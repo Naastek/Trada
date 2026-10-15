@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
 import { formatAppReleaseVersionLabel, RELEASE_METADATA, getReleaseHistory } from '@trada/shared/releaseVersions'
@@ -6,6 +6,11 @@ import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
 import { Modal } from './surfaces'
+import { PreviewChromeContext } from './previewContext'
+
+export { SidebarPreviewAction, ReadOnlyPreviewBanner, ReadOnlyPreviewDialog } from './readOnlyPreview'
+export { ReadOnlyPreviewBoundary } from './previewBoundary'
+export { usePreviewChrome } from './previewContext'
 
 export type AppSwitchMenuOption = TradaAppSwitchOption & { current: boolean }
 
@@ -278,6 +283,7 @@ export function AppShell({
   version,
   mobile,
   overlay,
+  statusBanner,
   collapsedModifier = 'app-shell--sidebar-collapsed',
   mainClassName = 'main-content',
   brandRowClassName = 'sidebar-top',
@@ -301,6 +307,8 @@ export function AppShell({
   expandLabel?: string
   /** Rendered after <main>, inside the app-shell wrapper (session-expired dialog, toasts, floating notices, etc.). */
   overlay?: ReactNode
+  /** Persistent session/preview state, above app content in desktop and mobile layouts. */
+  statusBanner?: ReactNode
   /** Some apps historically used `app-shell--collapsed`; default matches the shared shell.css. */
   collapsedModifier?: string
   /** Main content class. Defaults to `main-content`; FormDesk keeps `main-area`. */
@@ -313,6 +321,7 @@ export function AppShell({
   children: ReactNode
 }) {
   const mobileTitle = mobile.title ?? brand.title
+  const previewChrome = useContext(PreviewChromeContext)
   const mobileSubtitle = mobile.subtitle ?? brand.subtitle
   const { headerRef: mobileHeaderRef, menuRef: mobileMenuRef } = useMobileNavigationDisclosure({
     open: mobile.menuOpen,
@@ -336,6 +345,7 @@ export function AppShell({
         {mobile.menuOpen ? (
           <nav aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" ref={mobileMenuRef}>
             {mobile.menu}
+            {previewChrome?.action}
           </nav>
         ) : null}
       </header>
@@ -360,10 +370,10 @@ export function AppShell({
           </div>
         )}
         <div className="sidebar-end">
-          <div className="sidebar-footer">{footer}</div>
+          <div className="sidebar-footer">{footer}{previewChrome?.action}</div>
         </div>
       </aside>
-      <main className={mainClassName}>{children}</main>
+      <main className={mainClassName}>{previewChrome?.banner}{statusBanner}{children}</main>
       {overlay}
     </div>
   )

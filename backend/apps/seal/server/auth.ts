@@ -1,3 +1,5 @@
+import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
+import type { ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
 import type express from 'express'
 import { authenticatePassAuthModuleRequest, parseRequestCookies } from '@trada/backend-kit/passauthRequest'
 
@@ -10,7 +12,7 @@ import {
 import { HttpError } from './httpError.js'
 import type { Repository, SealActor } from './repository.js'
 
-export interface AuthenticatedRequest extends express.Request {
+export interface AuthenticatedRequest extends express.Request { readonlyPreview?: ReadOnlyPreviewContext;
   actor?: SealActor
   permissionDebug?: PermissionDebugContext | null
 }
@@ -37,7 +39,8 @@ export async function attachActor(
   }
 
   const access = await authenticatePassAuthModuleRequest({
-    cookieHeader: request.headers.cookie,
+    cookieHeader: request.headers.cookie, requestMethod: request.method, requestPreviewId: request.get('x-trada-preview-id') ?? (typeof request.query.readonlyPreview === 'string' ? request.query.readonlyPreview : undefined),
+    authorizePreviewRead: (access) => ({ ...readonlyPreviewRead(request.path), actorCanRead: Boolean(access.readonlyPreview && repository.getProfileByAuthUserId(access.readonlyPreview.actor.accountId)) }),
     moduleKey: 'seal',
     appLabel: 'Seal',
     platformAuthMode: options.platformAuthMode,
@@ -46,6 +49,7 @@ export async function attachActor(
     verifyPlatformAccess: options.verifyPlatformAccess,
     createHttpError: (status, message) => new HttpError(status, message),
   })
+  request.readonlyPreview = access.readonlyPreview
   const profile = repository.getProfileByAuthUserId(access.accountId)
   const isPlatformAdmin = access.isPlatformAdmin === true
 

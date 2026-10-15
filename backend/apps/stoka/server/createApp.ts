@@ -1,3 +1,6 @@
+import { authorizePassAuthPreviewRequest } from '@trada/backend-kit/passauthRequest'
+import { READ_ONLY_PREVIEW_COOKIE } from '@trada/shared/moduleAccess'
+import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
 import { createPersonalPlanRoutes } from './modules/customerPlan/personalPlanRoutes.js'
 import { withPersonalPlanView } from './modules/customerPlan/personalPlanView.js'
 import { createDataEventRoutes } from './modules/dataEvents/dataEvents.js'
@@ -268,7 +271,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
     next()
   })
-  app.use('/api', async (request, _response, next) => {
+  app.use('/api', async (request, response, next) => {
     try {
       if (platformAuthMode === 'off' || request.path === '/health') {
         next()
@@ -302,7 +305,11 @@ export function createApp(options: CreateAppOptions = {}) {
         moduleKey: 'stoka',
         sessionToken: platformSessionToken,
         debugToken: String(request.cookies?.[permissionDebugCookieName('stoka')] ?? '') || undefined,
+        ...(request.cookies?.[READ_ONLY_PREVIEW_COOKIE] ? { previewToken: String(request.cookies?.[READ_ONLY_PREVIEW_COOKIE]) } : {}),
       })
+      authorizePassAuthPreviewRequest({ access, moduleKey: 'stoka', method: request.method, expectedPreviewId: request.get('x-trada-preview-id'), hasPreviewToken: Boolean(request.cookies?.[READ_ONLY_PREVIEW_COOKIE]), read: readonlyPreviewRead(request.path), createHttpError: (status, message) => new HttpError(status, message) })
+      if (access.readonlyPreview && request.get('x-stoka-plan-view')) throw new HttpError(403, '只读模拟不能叠加其他用户视图')
+      if (access.readonlyPreview && !await findActiveUserByAuthUserId(request.pool, access.readonlyPreview.actor.accountId)) throw new HttpError(403, '当前管理员尚未开通 Stoka，不能模拟此应用')
       const user = platformAuthMode === 'required'
         ? await findActiveUserByAuthUserId(request.pool, access.accountId)
         : await findActiveUserByUsername(request.pool, access.username)
@@ -317,11 +324,12 @@ export function createApp(options: CreateAppOptions = {}) {
           accountId: access.accountId,
           sessionFingerprint,
         }
-        if (isMutatingRequest(request) && !isAuthenticationRecoveryPath(request.path)) {
+        if (!access.readonlyPreview && isMutatingRequest(request) && !isAuthenticationRecoveryPath(request.path)) {
           await assertPlatformSessionCanMutate(request.pool, sessionFingerprint)
         }
       }
 
+      if (access.readonlyPreview) response.setHeader('Cache-Control', 'no-store')
       request.currentUser = {
         id: user.id,
         username: user.username,
@@ -330,6 +338,7 @@ export function createApp(options: CreateAppOptions = {}) {
         isPlatformAdmin: access.isPlatformAdmin === true,
         ...(access.roleLabel ? { roleLabel: access.roleLabel } : {}),
         ...(access.permissionDebug ? { permissionDebug: access.permissionDebug } : {}),
+        ...(access.readonlyPreview ? { readonlyPreview: access.readonlyPreview } : {}),
       }
       next()
     } catch (error) {
@@ -343,7 +352,7 @@ export function createApp(options: CreateAppOptions = {}) {
         return
       }
 
-      if (platformAuthMode !== 'required') {
+      if (platformAuthMode !== 'required' && !request.cookies?.[READ_ONLY_PREVIEW_COOKIE]) {
         next()
         return
       }

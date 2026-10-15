@@ -15,6 +15,7 @@ import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { AppShell } from '@trada/ui/shell'
 import { ToastProvider } from '@trada/ui/toast'
 
+import { PreviewChromeContext } from '../../../../trada/design-system/src/previewContext'
 import { App } from './App'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
@@ -2057,7 +2058,8 @@ describe('PassAuth UI', () => {
     vi.stubGlobal('fetch', fetchMock)
     const user = userEvent.setup()
 
-    render(<App />)
+    const refreshIdentity = vi.fn(async () => {})
+    render(<PreviewChromeContext.Provider value={{ action: null, banner: null, refreshIdentity }}><App /></PreviewChromeContext.Provider>)
 
     expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
     const usernameInput = screen.getByLabelText(/^用户名$/i) as HTMLInputElement
@@ -2076,6 +2078,7 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /打开软件/i }))
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    expect(refreshIdentity).toHaveBeenCalledOnce()
     expect(fetchMock).toHaveBeenCalledWith(
       '/trada/passauth/api/auth/login',
       expect.objectContaining({

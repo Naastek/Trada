@@ -317,6 +317,20 @@ describe('Feishu approval importer', () => {
     }))
   })
 
+  it('commits offline notices with their audit atomically and leaves historical completed events unnotified', () => {
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    const event = store.queueEvent({ connectionId: 'atomic-tenant', approvalCode: 'synthetic', instanceCode: 'atomic-offline', applicantFeishuUserId: 'synthetic' })
+    expect(store.claimEvent(event.id)).toBe(true)
+    db.exec("create trigger reject_offline_audit before insert on seal_audit_logs when new.action='feishu_offline_stamp_skipped' begin select raise(abort, 'synthetic audit failure'); end")
+    expect(() => store.markEventSkipped(event.id, { connectionId: 'atomic-tenant', instanceCode: 'atomic-offline', stampOptionIds: ['offline'] })).toThrow('synthetic audit failure')
+    expect(db.prepare('select status,outcome_code from seal_feishu_events where id=?').get(event.id)).toMatchObject({ status: 'processing', outcome_code: '' })
+    expect(store.listTerminalImportFailures(admin)).toEqual([])
+    db.exec('drop trigger reject_offline_audit')
+    store.markEventResult(event.id)
+    db.close()
+    expect(store.listTerminalImportFailures(admin, { includeAcknowledged: true })).toEqual([])
+  })
+
   it('skips a connection-local all-offline stamp approval without importing files or retrying', async () => {
     let attachmentDownloads = 0
     const connection: FeishuConnectionConfig = {
@@ -360,6 +374,31 @@ describe('Feishu approval importer', () => {
       header: { token: 'token' },
       event: { status: 'APPROVED', approval_code: 'approval-guanghui', instance_code: 'offline-only' },
     })).resolves.toBeNull()
+
+    const notice = store.listTerminalImportFailures(admin)[0]!
+    expect(notice).toMatchObject({ outcomeCode: 'offline_only', status: 'complete', canRetry: false, sealReason: '仅线下用章', offlineStampNames: ['财务专用章', '法定代表人章', '发票专用章'] })
+    expect(store.listTerminalImportFailures(admin)).toHaveLength(1)
+    const owner = { authUserId: 'operator-1', username: 'operator', displayName: '经办人' }
+    const other = { authUserId: 'other', username: 'other', displayName: '其他用户' }
+    expect(store.listTerminalImportFailures(owner)).toEqual([])
+    expect(() => store.acknowledgeImportFailure(notice.id, other)).toThrow()
+    store.upsertIdentityLink({ connectionId: 'different-tenant', feishuUserId: 'not-bound', authUserId: owner.authUserId }, admin)
+    expect(store.listTerminalImportFailures(owner)).toEqual([])
+    store.upsertIdentityLink({ connectionId: 'guanghui', feishuUserId: 'not-bound', authUserId: owner.authUserId }, admin)
+    expect(store.listTerminalImportFailures(owner)).toHaveLength(1)
+    store.acknowledgeImportFailure(notice.id, admin)
+    expect(store.listTerminalImportFailures(owner)).toHaveLength(1)
+    expect(store.listTerminalImportFailures(owner)[0]?.acknowledged).toBe(false)
+    store.acknowledgeImportFailure(notice.id, owner)
+    expect(store.listTerminalImportFailures(owner)).toEqual([])
+    expect(store.listTerminalImportFailures(owner, { includeAcknowledged: true })).toHaveLength(1)
+    expect(store.listTerminalImportFailures(owner, { includeAcknowledged: true })[0]?.acknowledged).toBe(true)
+    await importer.importEvent('guanghui', { header: { token: 'token' }, event: { status: 'APPROVED', approval_code: 'approval-guanghui', instance_code: 'offline-only' } })
+    expect(store.listTerminalImportFailures(owner)).toEqual([])
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    db.prepare("update seal_feishu_events set outcome_code='',outcome_detail_json='{}' where instance_code='offline-only'").run()
+    db.close()
+    expect(store.listTerminalImportFailures(admin, { includeAcknowledged: true })).toEqual([])
 
     expect(attachmentDownloads).toBe(0)
     expect(repository.listCases(admin)).toEqual([])
@@ -1024,7 +1063,7 @@ describe('Feishu approval importer', () => {
     const failureId = ownerFailures[0]!.id
     await request(otherApp)
       .post(`/api/feishu/import-failures/${failureId}/acknowledge`)
-      .expect(404, { message: '未找到可确认的飞书导入失败通知' })
+      .expect(404, { message: '未找到可确认的飞书审批通知' })
     await request(ownerApp)
       .post(`/api/feishu/import-failures/${failureId}/acknowledge`)
       .expect(200, { acknowledgedFailureId: failureId })

@@ -4,6 +4,10 @@ import {
   parseModuleKey,
   parsePlatformAuthMode,
   permissionDebugCookieName,
+  READ_ONLY_PREVIEW_COOKIE,
+  assertReadOnlyPreviewRequest,
+  ReadOnlyPreviewError,
+  type PreviewReadAuthorization,
   type PlatformAuthMode,
   type VerifyPlatformModuleAccess,
 } from '@trada/shared/moduleAccess'
@@ -11,6 +15,25 @@ import type { ModuleKey } from '@trada/shared/appManifest'
 import type { PlatformModuleAccessDto } from '@trada/contracts/passauth'
 
 export type CreateHttpError = (status: number, message: string) => Error
+
+export function authorizePassAuthPreviewRequest(input: {
+  access: PlatformModuleAccessDto
+  moduleKey: ModuleKey
+  method: string
+  expectedPreviewId?: string
+  hasPreviewToken: boolean
+  read?: PreviewReadAuthorization
+  createHttpError: CreateHttpError
+}) {
+  const preview = input.access.readonlyPreview
+  if ((input.hasPreviewToken && !preview) || (preview && input.expectedPreviewId !== preview.id) ||
+    (!preview && input.expectedPreviewId && input.expectedPreviewId !== 'none')) {
+    throw input.createHttpError(403, '模拟视图已变化，请刷新页面')
+  }
+  if (preview) assertReadOnlyPreviewRequest({ context: preview, moduleKey: input.moduleKey,
+    verifiedModuleKey: input.access.moduleKey, effectiveAccountId: input.access.accountId,
+    method: input.method, read: input.read })
+}
 
 export interface AuthenticatePassAuthModuleRequestOptions {
   cookieHeader: string | undefined
@@ -22,6 +45,10 @@ export interface AuthenticatePassAuthModuleRequestOptions {
   verifyPlatformAccess?: VerifyPlatformModuleAccess
   createHttpError: CreateHttpError
   onVerifierInfrastructureFailure?: (status: number) => void
+  requestMethod?: string
+  requestPreviewId?: string
+  /** App-owned endpoint/data authorization. Unclassified preview requests are denied. */
+  authorizePreviewRead?: (access: PlatformModuleAccessDto) => PreviewReadAuthorization
 }
 
 export function parseRequestCookies(header: string | undefined): Record<string, string> {
@@ -54,6 +81,9 @@ export async function authenticatePassAuthModuleRequest({
   verifyPlatformAccess,
   createHttpError,
   onVerifierInfrastructureFailure,
+  requestMethod,
+  requestPreviewId,
+  authorizePreviewRead,
 }: AuthenticatePassAuthModuleRequestOptions): Promise<PlatformModuleAccessDto> {
   if (parsePlatformAuthMode(platformAuthMode, 'required') !== 'required') {
     throw createHttpError(503, `${appLabel} 仅支持 PassAuth required 模式`)
@@ -78,12 +108,32 @@ export async function authenticatePassAuthModuleRequest({
   }
 
   try {
-    return await verify({
+    const previewToken = cookies[READ_ONLY_PREVIEW_COOKIE]
+    const access = await verify({
       moduleKey: grantableModuleKey,
       sessionToken,
       debugToken: cookies[permissionDebugCookieName(grantableModuleKey)] ?? undefined,
+      ...(previewToken ? { previewToken } : {}),
     })
+    if (previewToken && !access.readonlyPreview) {
+      throw createHttpError(403, '只读模拟会话不可用，请退出后重试')
+    }
+    if (access.readonlyPreview) {
+      if (requestPreviewId !== access.readonlyPreview.id) throw createHttpError(403, '模拟视图已变化，请刷新页面')
+      assertReadOnlyPreviewRequest({
+        context: access.readonlyPreview,
+        moduleKey: grantableModuleKey,
+        verifiedModuleKey: access.moduleKey,
+        effectiveAccountId: access.accountId,
+        method: requestMethod ?? '',
+        // Never evaluate a read authorizer on a mutating request.
+        read: requestMethod === 'GET' || requestMethod === 'HEAD' ? authorizePreviewRead?.(access) : undefined,
+      })
+    }
+    if (!access.readonlyPreview && requestPreviewId && requestPreviewId !== 'none') throw createHttpError(403, '模拟视图已变化，请刷新页面')
+    return access
   } catch (error) {
+    if (error instanceof ReadOnlyPreviewError) throw createHttpError(error.status, error.message)
     const normalized = normalizePlatformModuleAccessError(error)
     if (normalized.status >= 500) {
       onVerifierInfrastructureFailure?.(normalized.status)

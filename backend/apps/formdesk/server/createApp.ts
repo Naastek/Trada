@@ -1,3 +1,7 @@
+import { authorizePassAuthPreviewRequest } from '@trada/backend-kit/passauthRequest'
+import { READ_ONLY_PREVIEW_COOKIE } from '@trada/shared/moduleAccess'
+import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
+import type { ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
 import { createHash, randomUUID } from 'node:crypto'
 import express from 'express'
 
@@ -54,6 +58,7 @@ import { createFolioManagedSourceGuard } from './folioManagedSources.js'
 
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
+  readonlyPreview?: ReadOnlyPreviewContext
   previewUser?: UserRecord | null
   permissionDebug?: PermissionDebugContext | null
   platformAccess?: { accountId: string; isPlatformAdmin: boolean } | null
@@ -293,6 +298,7 @@ function buildBootstrapForUsers(
   permissionDebug?: PermissionDebugContext | null,
   modulePermissionOptions: { locked?: boolean } = {},
   authenticatedPermissionOptions: { locked?: boolean } = modulePermissionOptions,
+  readonlyPreview = false,
 ) {
   const currentUserWithPermissions = withModulePermissions(repository, currentUser, modulePermissionOptions)
   const authenticatedUserWithPermissions = authenticatedUser.id === currentUser.id
@@ -305,8 +311,8 @@ function buildBootstrapForUsers(
   const hasPermissions = (...keys: FormDeskPermissionKey[]) => keys.every(hasPermission)
 
   return {
-    currentUser: currentUserWithPermissions,
-    authenticatedUser: authenticatedUserWithPermissions,
+    currentUser: readonlyPreview ? { ...currentUserWithPermissions, signatureImage: '' } : currentUserWithPermissions,
+    authenticatedUser: readonlyPreview ? { ...authenticatedUserWithPermissions, signatureImage: '' } : authenticatedUserWithPermissions,
     ...(permissionDebug ? { permissionDebug } : {}),
     masterData: {
       customers: hasPermissions('formdesk.page.customers', 'formdesk.masterData.customers.read')
@@ -337,7 +343,7 @@ function buildBootstrapForUsers(
       operatorPhone: currentUser.phone,
     },
     signingPresets: hasPermissions('formdesk.page.signingPresets', 'formdesk.signingPresets.read')
-      ? repository.listSigningPresets(dataAccessUser)
+      ? repository.listSigningPresets(dataAccessUser, { sharedOnly: readonlyPreview })
       : [],
   }
 }
@@ -354,6 +360,7 @@ function buildBootstrap(repository: Repository, request: AuthenticatedRequest) {
     request.permissionDebug,
     permissionOptions(request),
     { locked: request.platformAccess?.isPlatformAdmin === true },
+    Boolean(request.readonlyPreview),
     ),
     ...(request.previewUser
       ? { preview: { userId: request.previewUser.id, name: request.previewUser.name } }
@@ -640,7 +647,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     }
     let access: Awaited<ReturnType<VerifyPlatformModuleAccess>>
     try {
-      access = await verifyPlatformAccess({ moduleKey: 'folio', sessionToken: platformSessionToken })
+      access = await verifyPlatformAccess({ moduleKey: 'folio', sessionToken: platformSessionToken, previewToken: parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE] || undefined })
     } catch (error) {
       const normalized = error instanceof HttpError ? error : normalizePlatformModuleAccessError(error)
       // A FormDesk administrator without a Folio grant can still manage local
@@ -649,7 +656,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (normalized.status === 403) return undefined
       throw new HttpError(normalized.status, normalized.message)
     }
-    if (request.platformAccess.accountId !== access.accountId) {
+    if (request.platformAccess.accountId !== access.accountId || request.readonlyPreview?.id !== access.readonlyPreview?.id) {
       throw new HttpError(403, 'Folio 登录身份不一致')
     }
     return fetchFolioConsumerCatalog(folioConnection)
@@ -679,7 +686,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     next()
   })
 
-  app.use('/api', async (request, _, next) => {
+  app.use('/api', async (request, response, next) => {
     try {
       if (platformAuthMode === 'off') {
         next()
@@ -719,7 +726,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         moduleKey: 'formdesk',
         sessionToken: platformSessionToken,
         debugToken: cookies[permissionDebugCookieName('formdesk')] ?? undefined,
+        ...(cookies[READ_ONLY_PREVIEW_COOKIE] ? { previewToken: String(cookies[READ_ONLY_PREVIEW_COOKIE]) } : {}),
       })
+      authorizePassAuthPreviewRequest({ access, moduleKey: 'formdesk', method: request.method, expectedPreviewId: request.get('x-trada-preview-id'), hasPreviewToken: Boolean(cookies[READ_ONLY_PREVIEW_COOKIE]), read: readonlyPreviewRead(request.path), createHttpError: (status, message) => new HttpError(status, message) })
+      if (access.readonlyPreview && request.get('x-formdesk-preview-user')) throw new HttpError(403, '只读模拟不能叠加其他用户视图')
+      if (access.readonlyPreview && !repository.getUserByAuthUserId(access.readonlyPreview.actor.accountId)) throw new HttpError(403, '当前管理员尚未开通 FormDesk，不能模拟此应用')
       const user = platformAuthMode === 'required'
         ? repository.getUserByAuthUserId(access.accountId)
         : repository.getUserByUsername(access.username)
@@ -735,6 +746,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         ...(access.roleLabel ? { roleLabel: access.roleLabel } : {}),
       }
       authRequest.platformAccess = { accountId: access.accountId, isPlatformAdmin: access.isPlatformAdmin === true }
+      authRequest.readonlyPreview = access.readonlyPreview
+      if (access.readonlyPreview) response.setHeader('Cache-Control', 'no-store')
       authRequest.permissionDebug = access.permissionDebug ?? null
       next()
     } catch (error) {
@@ -748,7 +761,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         return
       }
 
-      if (platformAuthMode !== 'required') {
+      if (platformAuthMode !== 'required' && !parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE]) {
         next()
         return
       }
@@ -884,7 +897,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const sessionToken = parseCookies(request.headers.cookie)[platformSessionCookieName]
       if (!verifyPlatformAccess || !sessionToken) throw new HttpError(403, '请先开通 Folio 访问权限')
       try {
-        const access = await verifyPlatformAccess({ moduleKey: 'folio', sessionToken })
+        const access = await verifyPlatformAccess({ moduleKey: 'folio', sessionToken, previewToken: parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE] || undefined })
+        if (access.readonlyPreview?.id !== actor.readonlyPreview?.id) throw new HttpError(403, 'Folio 模拟身份不一致')
         if (actor.platformAccess?.accountId !== access.accountId) throw new HttpError(403, 'Folio 登录身份不一致')
       } catch (error) {
         if (error instanceof HttpError) throw error
@@ -924,11 +938,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     })
 
     response.setHeader('ETag', etag)
-    if (authRequest.previewUser) {
+    if (authRequest.previewUser || authRequest.readonlyPreview) {
       response.setHeader('Cache-Control', 'private, no-store')
     }
 
-    if (!authRequest.previewUser && request.headers['if-none-match'] === etag) {
+    if (!authRequest.previewUser && !authRequest.readonlyPreview && request.headers['if-none-match'] === etag) {
       response.status(304).send()
       return
     }
@@ -1315,7 +1329,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           operatorName: currentUser.name,
           operatorPhone: currentUser.phone,
         },
-        signingPresets: repository.listSigningPresets(dataAccessUser),
+        signingPresets: repository.listSigningPresets(dataAccessUser, { sharedOnly: Boolean((request as AuthenticatedRequest).readonlyPreview) }),
       }
 
       response.json(
@@ -1384,7 +1398,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
             operatorName: currentUser.name,
             operatorPhone: currentUser.phone,
           },
-          signingPresets: repository.listSigningPresets(dataAccessUser),
+          signingPresets: repository.listSigningPresets(dataAccessUser, { sharedOnly: Boolean((request as AuthenticatedRequest).readonlyPreview) }),
         }
         if (
           draftRequiresContract(payload.draft, bootstrap.masterData.products) &&

@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { planViewHeaders } from '../../planViewContext'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, Download, ExternalLink, Filter, RefreshCw, Save, Settings2, X } from 'lucide-react'
@@ -104,7 +105,7 @@ function valueText(value: TableValue, field: SupplyDemandField) {
 }
 function safeJson<T>(value: string | null, fallback: T): T { try { return value ? JSON.parse(value) as T : fallback } catch { return fallback } }
 function storageKey(user?: User) { return `stoka:supply-demand-table:${user?.id ?? 'anonymous'}` }
-function localStorageOrNull() { return (globalThis as { localStorage?: Storage }).localStorage ?? null }
+function localStorageOrNull() { if (isReadOnlyPreviewActive()) return null; return (globalThis as { localStorage?: Storage }).localStorage ?? null }
 function isViewState(value: unknown): value is ViewState {
   if (!isRecord(value)) return false
   return dateOnly(value.from) && dateOnly(value.to) && ['horizon', 'day', 'week', 'month', 'custom'].includes(String(value.mode))
@@ -639,7 +640,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
 
   const body = (
     <section className="supply-demand-workspace" aria-label="供需明细工作区"><Stack>
-      <Panel title="筛选与展示" titleHint="日期范围、仓库、产品、客户和字段条件共同筛选整张表。近中远期的数字是从观察开始日算起的结束天数，默认第 7 / 30 / 90 天。最长查看 365 天。" actions={<PageActions>{loading ? <Button onClick={() => activeRequest.current?.abort()}>取消读取</Button> : <Button icon={<RefreshCw size={15} />} onClick={refreshSnapshot}>刷新快照</Button>}<Button icon={<Settings2 size={15} />} onClick={() => setColumnDialog(true)}>列设置</Button><Button icon={<Save size={15} />} onClick={() => setViewDialog(true)}>个人视图</Button><Button variant="primary" icon={<Download size={15} />} disabled={!response} onClick={() => setExportDialog(true)}>导出</Button></PageActions>}>
+      <Panel title="筛选与展示" titleHint="日期范围、仓库、产品、客户和字段条件共同筛选整张表。近中远期的数字是从观察开始日算起的结束天数，默认第 7 / 30 / 90 天。最长查看 365 天。" actions={<PageActions>{loading ? <Button onClick={() => activeRequest.current?.abort()}>取消读取</Button> : <Button icon={<RefreshCw size={15} />} onClick={refreshSnapshot}>刷新快照</Button>}<Button icon={<Settings2 size={15} />} onClick={() => setColumnDialog(true)}>列设置</Button><Button disabled={isReadOnlyPreviewActive()} icon={<Save size={15} />} onClick={() => setViewDialog(true)}>个人视图</Button><Button variant="primary" icon={<Download size={15} />} disabled={!response} onClick={() => setExportDialog(true)}>导出</Button></PageActions>}>
         <div className="supply-demand-period-toolbar">
           <SegmentedControl label="日期颗粒度" value={query.mode} onChange={changeMode} options={[{ value: 'horizon', label: '近中远期' }, { value: 'day', label: '按日' }, { value: 'week', label: '按周' }, { value: 'month', label: '按月' }, { value: 'custom', label: '自定义' }]} />
           <SegmentedControl label="表格布局" value={query.layout} onChange={(layout) => changeLayout(layout as SupplyDemandLayout)} options={[{ value: 'wide', label: '日期横向对比' }, { value: 'long', label: '日期明细' }]} />

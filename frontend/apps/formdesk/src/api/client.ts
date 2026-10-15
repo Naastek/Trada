@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import type { BootstrapPayload, DraftFormValues, FolioDocumentSnapshotReference, SignatureLayerState } from '../../shared/types'
 import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
@@ -176,7 +177,7 @@ export function clearCachedBootstrap() {
 }
 
 export async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
-  if (previewUserId()) return requestJson<BootstrapPayload>('/api/bootstrap')
+  if (previewUserId() || isReadOnlyPreviewActive()) return requestJson<BootstrapPayload>('/api/bootstrap')
   const cached = readCachedBootstrap()
   const response = await fetch(apiUrl('/api/bootstrap'), {
     credentials: 'include',

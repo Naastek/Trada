@@ -168,6 +168,7 @@ function requestGeneration(request: express.Request): number {
 export function createApp(repository: Repository, options: CreateAppOptions) {
   if (options.authOverride && process.env.NODE_ENV !== 'test') throw new Error('authOverride 仅可用于 NODE_ENV=test')
   const app = express()
+  app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   const upload = multer({ storage: boundedMemoryStorage(options.maxRequestBytes ?? MAX_REQUEST_BYTES, options.store), limits: { fileSize: MAX_FILE_BYTES, files: MAX_FILES, fields: 10 } })
   app.disable('x-powered-by')
   app.disable('etag')
@@ -178,7 +179,8 @@ export function createApp(repository: Repository, options: CreateAppOptions) {
     const authenticated = request as AuthenticatedRequest
     try { await attachActor(authenticated, options); next() }
     catch (error) {
-      if (error instanceof HttpError && (error.status === 401 || error.status === 403) && authenticated.sessionId) repository.clearSessionId(authenticated.sessionId)
+      if (error instanceof HttpError && (error.status === 401 || error.status === 403) && authenticated.sessionId &&
+        !request.headers.cookie?.includes('passauth_readonly_preview=')) repository.clearSessionId(authenticated.sessionId)
       next(error)
     }
   })

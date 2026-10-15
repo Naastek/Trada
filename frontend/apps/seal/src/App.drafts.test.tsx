@@ -133,7 +133,7 @@ describe('Seal draft workflow', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    const inbox = await screen.findByRole('region', { name: /^收件箱/ })
     expect(within(inbox).queryByRole('button', { name: '删除待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument()
     expect(within(inbox).getByRole('button', { name: '关闭任务 6.8批次，鹰嘴豆奶(1)' })).toHaveClass('text-action--danger')
     expect(fetchMock).not.toHaveBeenCalledWith(
@@ -175,7 +175,7 @@ describe('Seal draft workflow', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    const inbox = await screen.findByRole('region', { name: /^收件箱/ })
     fireEvent.click(within(inbox).getByRole('button', { name: '关闭任务 6.8批次，鹰嘴豆奶(1)' }))
     const closeDialog = await screen.findByRole('dialog', { name: '关闭任务' })
     expect(within(closeDialog).getByText(/附件和已保存的用印内容继续保留/)).toBeInTheDocument()
@@ -219,8 +219,8 @@ describe('Seal draft workflow', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(feishuBootstrap)))
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '收件箱' }))
-    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    fireEvent.click(await screen.findByRole('button', { name: /^收件箱/ }))
+    const inbox = await screen.findByRole('region', { name: /^收件箱/ })
     expect(within(inbox).queryByRole('button', { name: '关闭任务 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument()
   })
 
@@ -264,16 +264,16 @@ describe('Seal draft workflow', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '收件箱' }))
-    const inbox = await screen.findByRole('region', { name: '收件箱' })
-    expect(within(inbox).getByText('失败推送（1）')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: /^收件箱/ }))
+    const inbox = await screen.findByRole('region', { name: /^收件箱/ })
+    expect(within(inbox).getByText('审批通知（1）')).toBeInTheDocument()
     expect(within(inbox).getByText(/202607 BRF对账函\.xlsx/)).toBeInTheDocument()
     expect(within(inbox).queryByText('Trada：junyu；飞书：Junyu 飞书')).not.toBeInTheDocument()
     expect(within(inbox).getByText('1 次')).toBeInTheDocument()
 
     fireEvent.click(within(inbox).getByRole('button', { name: '我知道了，隐藏提醒' }))
-    expect(await within(inbox).findByText('未能隐藏失败提醒')).toBeInTheDocument()
-    expect(within(inbox).getByText('失败推送（1）')).toBeInTheDocument()
+    expect(await within(inbox).findByText('未能隐藏审批提醒')).toBeInTheDocument()
+    expect(within(inbox).getByText('审批通知（1）')).toBeInTheDocument()
 
     fireEvent.click(within(inbox).getByRole('button', { name: '我知道了，隐藏提醒' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -281,7 +281,7 @@ describe('Seal draft workflow', () => {
       expect.objectContaining({ method: 'POST' }),
     ))
     expect(acknowledgeAttempts).toBe(2)
-    await waitFor(() => expect(within(inbox).queryByText('失败推送（1）')).not.toBeInTheDocument())
+    await waitFor(() => expect(within(inbox).queryByText('审批通知（1）')).not.toBeInTheDocument())
   })
 
   it('shows the Trada username before the Feishu username and falls back to the Feishu user ID', async () => {
@@ -334,7 +334,7 @@ describe('Seal draft workflow', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(adminBootstrap)))
     render(<App />)
 
-    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    const inbox = await screen.findByRole('region', { name: /^收件箱/ })
     expect(within(inbox).getByText('我的失败记录')).toBeInTheDocument()
     expect(within(inbox).queryByText('Trada：toby；飞书：Toby 飞书')).not.toBeInTheDocument()
     expect(within(inbox).queryByText('飞书 ID：unbound-feishu-id')).not.toBeInTheDocument()
@@ -388,7 +388,7 @@ describe('Seal draft workflow', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    const inbox = await screen.findByRole('region', { name: /^收件箱/ })
     const transferGroup = within(inbox).getByRole('group', { name: '转交待办 6.8批次，鹰嘴豆奶(1)' })
     fireEvent.click(within(transferGroup).getByRole('combobox', { name: '选择 6.8批次，鹰嘴豆奶(1) 的转交同事' }))
     fireEvent.click(await screen.findByRole('option', { name: '同事小王' }))
@@ -457,7 +457,7 @@ describe('Seal draft workflow', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    const inbox = await screen.findByRole('region', { name: /^收件箱/ })
     expect(within(inbox).getByRole('button', { name: '关闭任务 多附件采购协议' })).toBeInTheDocument()
     expect(within(inbox).getByText('多附件采购协议-1.pdf')).toBeInTheDocument()
     expect(within(inbox).getByText('多附件采购协议-2.pdf')).toBeInTheDocument()
@@ -520,7 +520,7 @@ describe('Seal draft workflow', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    const inbox = await screen.findByRole('region', { name: /^收件箱/ })
     expect(within(inbox).getByRole('button', { name: '开始用印 6.8批次，鹰嘴豆奶(1)' })).toBeInTheDocument()
     expect(within(inbox).queryByText('同事的采购合同')).not.toBeInTheDocument()
     expect(within(inbox).queryByRole('region', { name: '全员收件箱' })).not.toBeInTheDocument()

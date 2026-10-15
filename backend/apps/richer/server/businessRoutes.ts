@@ -462,8 +462,8 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
     const [recognizeContracts, recognitionSettings, businessPortfolios] = await Promise.all([
-      recognitionIsConfigured(contractRecognizer),
-      apiSettingsStore?.getStatus(),
+      request.readonlyPreview ? false : recognitionIsConfigured(contractRecognizer),
+      request.readonlyPreview ? undefined : apiSettingsStore?.getStatus(),
       repository.listBusinessPortfolios(actor),
     ])
     const manageContracts = hasRicherPermission(actor, 'contracts.manage')

@@ -716,3 +716,26 @@
     font-size: 11px;
   }
 }
+/* Remains in the content flow on narrow screens; long account labels wrap. */
+.readonly-preview-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+}
+.readonly-preview-banner__identity {
+  display: grid;
+  flex: 1 1 220px;
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.readonly-preview-banner__identity span { font-size: 12px; }
+.readonly-preview-banner__error { flex-basis: 100%; margin: 0; }
+.readonly-preview-dialog { width: min(440px, calc(100vw - 32px)); }

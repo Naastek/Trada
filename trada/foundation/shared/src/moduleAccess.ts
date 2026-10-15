@@ -1,4 +1,7 @@
 import { MODULE_KEYS, parseModuleKey as parseManifestModuleKey, type ModuleKey } from './appManifest.js'
+import { READ_ONLY_PREVIEW_COOKIE, parseReadOnlyPreviewContext, type ReadOnlyPreviewContext } from './readOnlyPreview.js'
+
+export { READ_ONLY_PREVIEW_COOKIE, assertReadOnlyPreviewRequest, ReadOnlyPreviewError, type ReadOnlyPreviewContext, type PreviewReadAuthorization } from './readOnlyPreview.js'
 
 export { MODULE_KEYS, type ModuleKey }
 
@@ -20,6 +23,7 @@ export interface PlatformModuleAccess {
   isPlatformAdmin?: boolean
   moduleKey: ModuleKey
   permissionDebug?: PermissionDebugContext
+  readonlyPreview?: ReadOnlyPreviewContext
 }
 
 export interface PermissionDebugAccount {
@@ -39,6 +43,7 @@ export interface VerifyPlatformModuleAccessInput {
   moduleKey: ModuleKey
   sessionToken: string
   debugToken?: string
+  previewToken?: string
 }
 
 export type VerifyPlatformModuleAccess = (
@@ -312,12 +317,13 @@ export function createPlatformModuleAccessVerifier({
   const normalizedBaseUrl = endpointBaseUrl.trim()
   const timeoutMs = requestTimeout(requestTimeoutMs)
 
-  return async ({ moduleKey, sessionToken, debugToken }) => {
+  return async ({ moduleKey, sessionToken, debugToken, previewToken }) => {
     const url = new URL(`/internal/passauth/module-access/${moduleKey}`, normalizedBaseUrl)
     const cookies = [`${sessionCookieName}=${encodeURIComponent(sessionToken)}`]
     if (debugToken) {
       cookies.push(`${permissionDebugCookieName(moduleKey)}=${encodeURIComponent(debugToken)}`)
     }
+    if (previewToken) cookies.push(`${READ_ONLY_PREVIEW_COOKIE}=${encodeURIComponent(previewToken)}`)
     let response: Response
 
     try {
@@ -354,6 +360,15 @@ export function createPlatformModuleAccessVerifier({
       throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), { cause })
     }
 
+    let readonlyPreview: ReadOnlyPreviewContext | undefined
+    if (previewToken || access.readonlyPreview !== undefined) {
+      try {
+        readonlyPreview = parseReadOnlyPreviewContext(access.readonlyPreview, access.accountId)
+      } catch (cause) {
+        throw new PlatformModuleAccessError(403, '只读模拟会话不可用，请退出后重试', { cause })
+      }
+    }
+
     return {
       accountId: access.accountId,
       username: access.username,
@@ -362,6 +377,7 @@ export function createPlatformModuleAccessVerifier({
       isPlatformAdmin: access.isPlatformAdmin === true,
       moduleKey: responseModuleKey,
       permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
+      ...(readonlyPreview ? { readonlyPreview } : {}),
     }
   }
 }

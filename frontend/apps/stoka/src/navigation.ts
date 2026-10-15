@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Boxes, ClipboardList, Cog, FileClock, Home, Package, Table2, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { readAllowedSearchParam } from '@trada/shared/navigationState'
@@ -150,7 +151,7 @@ export function readStoredActiveView(user: User, options?: NavigationOptions) {
       return 'component_demo'
     }
     const urlView = readAllowedSearchParam('view', urlViewIds)
-    const requestedView = urlView || localStorage.getItem(activeViewStorageKey(user))
+    const requestedView = urlView || (isReadOnlyPreviewActive() ? null : localStorage.getItem(activeViewStorageKey(user)))
     const replacedView = requestedView ? legacyViewReplacements.get(requestedView) ?? requestedView : requestedView
     const storedView = replacedView && legacyWorkbenchViews.has(replacedView) ? defaultActiveView : replacedView
     if (storedView === 'sku_trend' && hasStokaPermission(user, 'workbench.sku_timeline.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'])) return storedView
@@ -176,7 +177,7 @@ export function readWorkbenchSubview(user?: User): WorkbenchSubview {
   const rawSubview = readAllowedSearchParam('subview', [...workbenchSubviews, 'warehouse_pool'])
   let storedView: string | null = null
   try {
-    storedView = user ? localStorage.getItem(activeViewStorageKey(user)) : null
+    storedView = user && !isReadOnlyPreviewActive() ? localStorage.getItem(activeViewStorageKey(user)) : null
   } catch {
     // A blocked storage API must not prevent URL navigation.
   }
@@ -193,6 +194,7 @@ export function readWorkbenchSubview(user?: User): WorkbenchSubview {
 }
 
 export function writeStoredActiveView(user: User, viewId: string) {
+  if (isReadOnlyPreviewActive()) return
   try {
     localStorage.setItem(activeViewStorageKey(user), viewId)
   } catch {

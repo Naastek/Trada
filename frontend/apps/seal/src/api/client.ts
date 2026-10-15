@@ -1,3 +1,4 @@
+import { previewReadUrl } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import type {
@@ -95,6 +96,7 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
 }
 
 export interface BootstrapPayload {
+  restrictedContent?: string[]
   assetFolders: SealAssetFolder[]
   assets: SealAssetVersion[]
   cases: SealCaseRecord[]
@@ -477,26 +479,26 @@ export function casePdfUrl(caseId: string, version: string) {
   const designUrl = sealDesignPdfUrl(caseId)
   if (designUrl) return designUrl
 
-  return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/pdf?v=${encodeURIComponent(version)}`)
+  return previewReadUrl(apiUrl(`/api/cases/${encodeURIComponent(caseId)}/pdf?v=${encodeURIComponent(version)}`))
 }
 
 export function caseApprovalProofUrl(caseId: string, version: string) {
   const designUrl = sealDesignApprovalProofUrl(caseId)
   if (designUrl) return designUrl
 
-  return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/approval-proof?v=${encodeURIComponent(version)}`)
+  return previewReadUrl(apiUrl(`/api/cases/${encodeURIComponent(caseId)}/approval-proof?v=${encodeURIComponent(version)}`))
 }
 
 export function sealedPdfUrl(caseId: string) {
   const designUrl = sealDesignPdfUrl(caseId)
   if (designUrl) return designUrl
 
-  return apiUrl(`/api/cases/${encodeURIComponent(caseId)}/sealed-pdf`)
+  return previewReadUrl(apiUrl(`/api/cases/${encodeURIComponent(caseId)}/sealed-pdf`))
 }
 
 export function assetImageUrl(assetId: string) {
   const designUrl = sealDesignAssetImageUrl(assetId)
   if (designUrl) return designUrl
 
-  return apiUrl(`/api/assets/${encodeURIComponent(assetId)}/image`)
+  return previewReadUrl(apiUrl(`/api/assets/${encodeURIComponent(assetId)}/image`))
 }

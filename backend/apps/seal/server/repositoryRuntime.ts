@@ -2317,16 +2317,16 @@ async restoreAssetCrop(id: string, actor: SealActor): Promise<SealAssetVersion> 
       return { ...asset, canRestoreCrop: false }
     }
 
-listAssets(actor: SealActor): SealAssetVersion[] {
+listAssets(actor: SealActor, options: { sharedOnly?: boolean } = {}): SealAssetVersion[] {
       const rows = this.db
         .prepare(
           `select *
            from seal_asset_versions
            where kind = 'stamp'
-              or owner_auth_user_id = ?
+              or (? = 0 and owner_auth_user_id = ?)
            order by kind asc, enabled desc, name asc, created_at desc`,
         )
-        .all(actor.authUserId) as unknown as AssetRow[]
+        .all(options.sharedOnly ? 1 : 0, actor.authUserId) as unknown as AssetRow[]
 
       const assets: SealAssetVersion[] = []
       for (const row of rows) assets.push(this.withCropRestoreStatus(mapAsset(row)))

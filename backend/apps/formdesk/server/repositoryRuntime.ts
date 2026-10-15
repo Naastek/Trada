@@ -2032,7 +2032,7 @@ mapSigningPreset(row: {
     }
   }
 
-listSigningPresets(user?: UserRecord): SigningPresetRecord[] {
+listSigningPresets(user?: UserRecord, options: { sharedOnly?: boolean } = {}): SigningPresetRecord[] {
     const isScopedUser = Boolean(user)
     const query = `select
              id,
@@ -2045,13 +2045,13 @@ listSigningPresets(user?: UserRecord): SigningPresetRecord[] {
              default_layers as defaultLayers,
              is_default as isDefault
            from signing_presets
-           ${isScopedUser ? "where kind <> 'signature' or user_id = ?" : ''}
+           ${options.sharedOnly ? "where kind <> 'signature'" : isScopedUser ? "where kind <> 'signature' or user_id = ?" : ''}
            order by kind asc, user_id asc, is_default desc, service_company_id desc, name asc`
 
     return (
       this.db
         .prepare(query)
-        .all(...(isScopedUser ? [user?.id ?? ''] : [])) as Array<{
+        .all(...(isScopedUser && !options.sharedOnly ? [user?.id ?? ''] : [])) as Array<{
         id: string
         kind: string
         name: string

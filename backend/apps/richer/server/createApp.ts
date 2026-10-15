@@ -95,6 +95,7 @@ function richerBusinessPermissions(
 
 export function createApp(options: CreateAppOptions = {}) {
   const app = express()
+  app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   app.disable('x-powered-by')
   app.use(express.json({ limit: '14mb' }))
   app.get('/api/health', (_request, response) => {

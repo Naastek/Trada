@@ -18,7 +18,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure } from '@trada/ui/shell'
+import { AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure, usePreviewChrome } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -77,6 +77,7 @@ interface PassAuthSidebarProps {
 }
 
 function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onToggle, onViewChange }: PassAuthSidebarProps) {
+  const previewChrome = usePreviewChrome()
   return (
     <aside className="passauth-sidebar" aria-label="PassAuth 侧边栏">
       <div className="passauth-sidebar-top">
@@ -143,6 +144,7 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
             })()}
           </div>
           <IconButton disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
+          {previewChrome?.action}
         </div>
       </div>
     </aside>
@@ -274,6 +276,7 @@ function PassAuthWorkspace({
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const previewChrome = usePreviewChrome()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const { headerRef: mobileHeaderRef, menuRef: mobileMenuRef } = useMobileNavigationDisclosure({
     open: mobileMenuOpen,
@@ -358,6 +361,7 @@ function PassAuthWorkspace({
               </a>
             ))}
             <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={onLogout} />
+            {previewChrome?.action}
           </nav>
         ) : null}
       </header>
@@ -402,6 +406,7 @@ function PassAuthWorkspace({
 }
 
 export function App() {
+  const previewChrome = usePreviewChrome()
   const [account, setAccount] = useState<CurrentAccount | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isRedirecting, setIsRedirecting] = useState(false)
@@ -505,6 +510,7 @@ export function App() {
           onAuthenticated={(nextAccount) => {
             setAccount(nextAccount)
             setIsLoginFlow(false)
+            if (!nextAccount.mustChangePassword) void previewChrome?.refreshIdentity?.()
           }}
           onCredentialsVerified={(nextAccount) => {
             setAccount(nextAccount)
@@ -530,6 +536,7 @@ export function App() {
           onAuthenticated={(nextAccount) => {
             setAccount(nextAccount)
             setIsLoginFlow(false)
+            if (!nextAccount.mustChangePassword) void previewChrome?.refreshIdentity?.()
           }}
           onCredentialsVerified={(nextAccount) => {
             setAccount(nextAccount)

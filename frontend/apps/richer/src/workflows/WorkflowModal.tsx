@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { folioReferenceLabel } from '../folioReferenceLabel';
 import { MasterDataWorkflowModal } from "../MasterDataWorkflowModal"
 import { FolioBindingDialog } from "../FolioBindingDialog"
@@ -554,7 +555,7 @@ function WorkflowModalContent({
     ].filter(row => row.name),
   });
   const inputDraft = useInputDraft({
-    enabled: draftEnabled, contextKey: `${selection.kind}:${selection.inputDraftId ?? "new"}:${selection.contractDirection ?? ""}`,
+    enabled: draftEnabled && !isReadOnlyPreviewActive(), contextKey: `${selection.kind}:${selection.inputDraftId ?? "new"}:${selection.contractDirection ?? ""}`,
     draftId: selection.inputDraftId, formKind: draftContext.formKind ?? "trade_deal", dealId: draftContext.dealId,
     targetId: draftContext.targetId, baseVersion: draftContext.baseVersion, fields: draftFields, editRevision: JSON.stringify(draftFields),
     onHydrate: (draft) => {

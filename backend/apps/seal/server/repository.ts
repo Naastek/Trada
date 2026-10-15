@@ -52,7 +52,7 @@ export interface Repository {
   replaceAssetImage(id: string, input: StoredFileInput, actor: SealActor): Promise<SealAssetVersion>
   restoreAssetCrop(id: string, actor: SealActor): Promise<SealAssetVersion>
   updateAssetImageSettings(id: string, input: UpdateAssetImageSettingsInput, actor: SealActor): Promise<SealAssetVersion>
-  listAssets(actor: SealActor): SealAssetVersion[]
+  listAssets(actor: SealActor, options?: { sharedOnly?: boolean }): SealAssetVersion[]
   setAssetEnabled(id: string, enabled: boolean, actor: SealActor): SealAssetVersion
   updateAsset(id: string, input: UpdateAssetInput, actor: SealActor): SealAssetVersion
   deleteAsset(id: string, actor: SealActor): DeleteAssetResult
@@ -405,6 +405,8 @@ function ensureSchema(db: DatabaseSync) {
     );
   `)
 
+  ensureColumn(db, 'seal_feishu_events', 'outcome_code', `alter table seal_feishu_events add column outcome_code text not null default ''`)
+  ensureColumn(db, 'seal_feishu_events', 'outcome_detail_json', `alter table seal_feishu_events add column outcome_detail_json text not null default '{}'`)
   ensureColumn(db, 'seal_profiles', 'role', `alter table seal_profiles add column role text not null default 'operator'`)
   ensureColumn(db, 'seal_asset_versions', 'folder_id', `alter table seal_asset_versions add column folder_id text not null default ''`)
   ensureColumn(db, 'seal_asset_versions', 'image_size_bytes', `alter table seal_asset_versions add column image_size_bytes integer not null default 0`)

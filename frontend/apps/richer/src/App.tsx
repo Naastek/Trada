@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS,TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
@@ -316,7 +317,7 @@ export default function App() {
     }
   }, [load, navigationSubviews]);
   useEffect(() => {
-    if (!boot || restoredDraftRef.current) return;
+    if (!boot || restoredDraftRef.current || isReadOnlyPreviewActive()) return;
     restoredDraftRef.current = true;
     const id = new URLSearchParams(window.location.search).get("inputDraftId");
     if (!id) return;
@@ -394,7 +395,7 @@ export default function App() {
     const items = nav.filter((item) => item.group === group);
     return items.length ? <section className="richer-nav-group" key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(navigationItem)}</section> : null;
   });
-  navigationGroups.push(<section className="richer-nav-group" key="drafts"><button className="nav-item" type="button" onClick={() => { setDraftsOpen(true); setMenuOpen(false); }}><FileText size={17} /><span>我的草稿</span></button></section>);
+  navigationGroups.push(<section className="richer-nav-group" key="drafts"><button className="nav-item" type="button" disabled={isReadOnlyPreviewActive()} onClick={() => { setDraftsOpen(true); setMenuOpen(false); }}><FileText size={17} /><span>{isReadOnlyPreviewActive() ? "私人草稿不可模拟" : "我的草稿"}</span></button></section>);
   const navigation = (
     <nav aria-label="Richer 主导航" className="nav-list richer-nav">
       {navigationGroups}
@@ -479,7 +480,7 @@ export default function App() {
     pageNotices={usesWorkspaceTabsPage ? viewNotices : undefined}
   />;
   return (
-    <SummaryPreferencesProvider appId="richer" userId={boot.actor.authUserId}>
+    <SummaryPreferencesProvider appId="richer" userId={isReadOnlyPreviewActive() ? null : boot.actor.authUserId}>
     <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={() => refresh({ quiet: true, customerTitles: true })}>
     <AppShell
       appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
@@ -551,7 +552,7 @@ export default function App() {
         </>
       }
     >
-      <FloatingToolbar bare label="资料变更通知"><DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /></FloatingToolbar>
+      <FloatingToolbar bare label="资料变更通知"><DeletionNoticeCenter identityKey={isReadOnlyPreviewActive() ? null : boot.actor.authUserId} adapter={deletionNoticeAdapter} /></FloatingToolbar>
       {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
       <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={(draft) => {
         try { openWorkflow(selectionFromInputDraft(draft, boot)); setDraftsOpen(false); setDraftResumeError(""); }

@@ -1,3 +1,5 @@
+import { createBrowserPreviewController } from '@trada/shared/browserTransport'
+import { ReadOnlyPreviewBoundary } from '@trada/ui/shell'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -14,10 +16,11 @@ async function renderPlatformApp() {
     setupPlatformDesignMode()
   }
 
+  const previewController = import.meta.env.DEV && import.meta.env.VITE_DESIGN_MODE === 'true' ? null : createBrowserPreviewController()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ToastProvider eventName={PASSAUTH_TOAST_EVENT}>
-        <App />
+        {previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="passauth" blockedReason="当前按目标用户展示应用入口；账号、密码和安全设置不在模拟范围。"><App /></ReadOnlyPreviewBoundary> : <App />}
       </ToastProvider>
     </StrictMode>,
   )

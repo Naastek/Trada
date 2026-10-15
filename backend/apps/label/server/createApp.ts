@@ -11,6 +11,7 @@ const appDefinition = getTradaApp('label')
 
 export function createApp(repository: Repository, options: AuthOptions & { folio?: FolioCatalogOptions } = {}) {
   const app = express()
+  app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   app.disable('x-powered-by')
   app.use(express.json({ limit: '1mb' }))
   app.get('/api/health', (_request, response) => {

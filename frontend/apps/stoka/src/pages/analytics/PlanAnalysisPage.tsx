@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, CalendarDays, Columns3, Download, Filter, FolderTree, Grid2X2, Plus, RefreshCw, Save, Settings2, Table2, Users, Warehouse, X } from 'lucide-react'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
@@ -116,6 +117,7 @@ function PlanAnalysisWorkspace({ user, referenceData }: { user: User; referenceD
     setViewId(id); setState(next); setTool(null); openDetail(null)
   }
   function persistViews(next: AnalysisView[]) {
+    if (isReadOnlyPreviewActive()) return false
     try { localStorage.setItem(viewStorageKey(user.id), JSON.stringify(next)); setViews(next); setStorageError(''); return true }
     catch { setStorageError('个人视图未能保存，请检查浏览器存储设置后重试。'); return false }
   }
@@ -185,7 +187,7 @@ function PlanAnalysisWorkspace({ user, referenceData }: { user: User; referenceD
   ])
   return <div className="plan-analysis-workspace"><WorkspaceTabsPage title="计划分析" label="计划分析视图" value={viewId} onChange={selectView}
     options={[...presets.map((preset) => { const Icon = viewIcons[preset.id as keyof typeof viewIcons]; return { value: preset.id, label: preset.name, icon: <Icon size={15} /> } }), ...views.map((view) => ({ value: view.id, label: view.name, icon: <Table2 size={15} /> }))]}
-    actions={<Button icon={<Plus size={15} />} onClick={() => { setViewsOpen(true); setRenameId(null); setViewName('') }}>个人视图</Button>}>
+    actions={<Button disabled={isReadOnlyPreviewActive()} icon={<Plus size={15} />} onClick={() => { setViewsOpen(true); setRenameId(null); setViewName('') }}>个人视图</Button>}>
     <Stack>
       <div className="plan-analysis-toolbar">
         <div className="plan-analysis-basis"><span>100% 原始计划</span><HelpTip label="计划分析口径" content={`计划固定使用未放大的完整数量。计划落实显示超出、正好或不足及差额；未结束月份为截至目前。优先采用月初冻结计划；没有冻结证据的月份按最新计划回看。订单按预计出货日期归月，代表叫货而非实际发货。`} /></div>

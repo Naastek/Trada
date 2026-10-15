@@ -186,6 +186,9 @@ export interface FeishuAdminConnection {
 export type FeishuImportStatus = 'queued' | 'processing' | 'complete' | 'failed' | 'terminal'
 
 export interface FeishuImportFailure {
+  acknowledged?: boolean
+  outcomeCode?: 'offline_only'
+  offlineStampNames?: string[]
   canRetry?: boolean
   retryCount?: number
   status?: FeishuImportStatus

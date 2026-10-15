@@ -291,6 +291,7 @@ function publicFeishuBatchFinalizeResponse(result: FeishuBatchFinalizeResponse):
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
   const app = express()
+  app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   const pdfConverter = options.pdfConverter ?? createPdfConverter()
   const pdfRenderer = options.pdfRenderer ?? renderSealedPdf
   const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
@@ -494,7 +495,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json({
       currentUser: actor,
       assetFolders: repository.hasPermission(actor, 'asset.read') ? repository.listAssetFolders(actor) : [],
-      assets: repository.hasPermission(actor, 'asset.read') ? repository.listAssets(actor).map(publicAsset) : [],
+      assets: repository.hasPermission(actor, 'asset.read') ? repository.listAssets(actor, { sharedOnly: Boolean((request as AuthenticatedRequest).readonlyPreview) }).map(publicAsset) : [],
       cases: repository.hasPermission(actor, 'case.read')
         ? repository.listCases({}, actor)
         : [],
@@ -504,8 +505,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
             .map((user) => ({ authUserId: user.authUserId, displayName: user.displayName }))
         : [],
       feishuConnections: options.feishuImporter?.publicConnections() ?? [],
-      feishuIdentityLinks: options.feishuImporter ? options.feishuImporter.listIdentityLinks(actor) : [],
-      feishuBindings: options.feishuImporter ? options.feishuImporter.bindingStatuses(actor) : [],
+      feishuIdentityLinks: options.feishuImporter && !(request as AuthenticatedRequest).readonlyPreview ? options.feishuImporter.listIdentityLinks(actor) : [],
+      feishuBindings: options.feishuImporter && !(request as AuthenticatedRequest).readonlyPreview ? options.feishuImporter.bindingStatuses(actor) : [],
+      ...((request as AuthenticatedRequest).readonlyPreview ? { restrictedContent: ['私人签名', '个人绑定偏好'] } : {}),
       feishuImportFailures: options.feishuImporter ? options.feishuImporter.listTerminalImportFailures(actor) : [],
       manualCaseCreationEnabled: options.allowManualCases !== false,
     })
@@ -830,7 +832,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const actor = actorWithPermission(request, repository, 'case.read')
       const caseId = stringParam(request, 'id')
       const record = repository.requireCaseForActor(caseId, actor, 'download')
-      const refreshedPreview = await refreshFeishuPreview(record)
+      const refreshedPreview = (request as AuthenticatedRequest).readonlyPreview ? null : await refreshFeishuPreview(record)
       const pdfBytes = refreshedPreview ?? await repository.casePdfBytes(caseId, actor)
       response.setHeader('content-type', 'application/pdf')
       response.setHeader('content-disposition', 'inline')
@@ -991,7 +993,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/assets', (request, response) => {
     const actor = actorWithPermission(request, repository, 'asset.read')
-    response.json({ assets: repository.listAssets(actor).map(publicAsset) })
+    response.json({ assets: repository.listAssets(actor, { sharedOnly: Boolean((request as AuthenticatedRequest).readonlyPreview) }).map(publicAsset) })
   })
 
   app.get('/api/asset-folders', (request, response) => {
@@ -1044,11 +1046,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try {
       const actor = actorWithPermission(request, repository, 'asset.read')
       const asset = repository.getAssetImageForActor(stringParam(request, 'id'), actor)
+      if ((request as AuthenticatedRequest).readonlyPreview && asset.kind !== 'stamp') throw new HttpError(403, '私人签名不可在模拟中查看')
       const etag = assetImageEtag(asset)
       response.setHeader('content-type', 'image/png')
       response.setHeader('etag', etag)
-      response.setHeader('cache-control', 'private, max-age=0, must-revalidate')
-      if (requestHasMatchingEtag(request, etag)) {
+      response.setHeader('cache-control', (request as AuthenticatedRequest).readonlyPreview ? 'private, no-store' : 'private, max-age=0, must-revalidate')
+      if (!(request as AuthenticatedRequest).readonlyPreview && requestHasMatchingEtag(request, etag)) {
         response.status(304).end()
         return
       }

@@ -1,3 +1,5 @@
+import { createBrowserPreviewController } from '@trada/shared/browserTransport'
+import { ReadOnlyPreviewBoundary } from '@trada/ui/shell'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ToastProvider } from '@trada/ui/toast'
@@ -14,10 +16,11 @@ async function renderFormDeskApp() {
     setupFormDeskDesignMode()
   }
 
+  const previewController = import.meta.env.DEV && import.meta.env.VITE_DESIGN_MODE === 'true' ? null : createBrowserPreviewController({ onIdentityChange: () => { try { sessionStorage.removeItem('formdesk:bootstrap-cache') } catch { /* optional cache */ } } })
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ToastProvider eventName={FORMDESK_TOAST_EVENT}>
-        <App />
+        {previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="formdesk"><App /></ReadOnlyPreviewBoundary> : <App />}
       </ToastProvider>
     </StrictMode>,
   )

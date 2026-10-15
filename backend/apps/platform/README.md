@@ -8,6 +8,16 @@ Module display notes use `PUT /api/passauth/accounts/:id/module-grants/:moduleKe
 
 Seal local status is managed through `PUT /api/passauth/accounts/:id/business-permissions/seal/status` with `status` (`active` or `inactive`) and the target username `confirmation`. The owning Seal API persists and audits the change. Verified platform administrators receive effective active/admin access without rewriting an existing inactive local profile; demotion restores that local restriction.
 
+## Read-only user preview
+
+Platform administrators can start a 15-minute preview from the shared sidebar. `GET`, `POST` and `DELETE /api/passauth/readonly-preview` report, start and end the preview. A separate HttpOnly cookie binds the preview to the original login session; only its token hash is stored in `readonly_preview_sessions`. Start, replacement and exit are audited. Expiry, account suspension, required password changes, administrator demotion and session revocation invalidate access. Cleanup remains available after invalidation.
+
+This is an existing-access intersection, not impersonation with elevated access. Each app owns its read-route classification and target business permissions; missing profiles are never provisioned by preview. Unclassified reads and mutations are denied before business handlers. The browser binds every request and response body to the preview ID, stops stale reads across identity changes, and coordinates reloads across tabs. Entering or leaving can discard unsaved local edits, which the shared dialog explains before entry.
+
+Expenses, Calculator, Buttercheck and Label show a restricted workspace for private user/session content. Seal excludes private signatures and binding preferences; Richer excludes private input drafts and credential settings; Folio excludes private attachments and notifications. FormDesk and Stoka retain their app-owned access rules. A global administrator flag alone does not grant access to another person's private records.
+
+The new session table is additive within the existing PassAuth SQLite backup scope. Seal's structured approval outcomes are additive columns in its existing event table and are not backfilled. Rollback must restore a coherent frontend/API release under the normal release protocol; do not delete new tables/columns or restore an older database over newer business writes. Old preview cookies must be cleared before resuming an older client, and Folio's persistent read-model fence must remain intact.
+
 ## Local Run
 
 ```bash

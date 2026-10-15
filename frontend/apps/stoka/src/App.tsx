@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { STOKA_DATA_CHANGED_EVENT } from './api/client'
 import { getPlanViewToken, PERSONAL_PLAN_RESET_EVENT, setPlanViewToken } from './planViewContext'
 import { PlanPublicationNotice } from './components/PlanPublicationNotice'
@@ -171,6 +172,7 @@ function restoreReloginStorageKey(userId: string) {
 }
 
 function readStoredRestoreReloginMarker(userId: string): StoredRestoreReloginMarker | null {
+  if (isReadOnlyPreviewActive()) return null
   try {
     const raw = window.localStorage.getItem(restoreReloginStorageKey(userId))
     if (!raw) return null
@@ -188,6 +190,7 @@ function readStoredRestoreReloginMarker(userId: string): StoredRestoreReloginMar
 }
 
 function writeStoredRestoreReloginMarker(userId: string) {
+  if (isReadOnlyPreviewActive()) return
   try {
     window.localStorage.setItem(restoreReloginStorageKey(userId), JSON.stringify({
       version: 2,
@@ -198,6 +201,7 @@ function writeStoredRestoreReloginMarker(userId: string) {
 }
 
 function clearStoredRestoreReloginMarker(userId: string) {
+  if (isReadOnlyPreviewActive()) return
   try {
     window.localStorage.removeItem(restoreReloginStorageKey(userId))
   } catch {
@@ -329,7 +333,7 @@ function StokaWorkspace({
   const eventsReady = useStokaDataEvents(user.id, !loggingOut && !restoreReloginRequired && !sessionExpired)
   const { data, loading, loadError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: eventsReady })
   const [personalPlanActive, setPersonalPlanActive] = useState(false)
-  const planPublication = usePlanPublication(user.id, eventsReady)
+  const planPublication = usePlanPublication(user.id, eventsReady && !isReadOnlyPreviewActive())
   const deletionNoticeAdapter = useMemo<DeletionNoticeAdapter>(() => ({
     load: (signal) => requestJson('/trada/folio/api/deletion-notices?app=stoka', { signal }),
     markRead: (id) => requestJson(`/trada/folio/api/deletion-notices/${encodeURIComponent(id)}/read?app=stoka`, { method: 'POST', body: JSON.stringify({}) }),
@@ -926,15 +930,15 @@ function StokaWorkspace({
         {(
           <SyncStatusBar className="stoka-data-freshness" label="数据时效">
             {activeView === 'full_matrix' && workbenchSyncStatus ? workbenchSyncStatus : <StokaBackendReadStatus />}
-            <StokaFeishuPullStatus key={user.id} user={user} />
+            {isReadOnlyPreviewActive() ? <span className="muted">飞书连接状态不可模拟</span> : <StokaFeishuPullStatus key={user.id} user={user} />}
           </SyncStatusBar>
         )}
         <div className="stoka-plan-toolbar__actions">
-        <StokaFeishuFloatingSync user={user} />
+        {!isReadOnlyPreviewActive() ? <StokaFeishuFloatingSync user={user} /> : null}
         {activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
             editorRequest={planEditorRequest}
-            plans={data.customerPlans} canEdit canPush={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES]) && Boolean(planPublication.status)} publicationVersion={planPublication.status?.version ?? 0} personal={personalPlanActive} onApply={applyPlanAmplifications} onPreview={previewPlanAmplification}
+            plans={data.customerPlans} canEdit={!isReadOnlyPreviewActive()} canPush={!isReadOnlyPreviewActive() && hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES]) && Boolean(planPublication.status)} publicationVersion={planPublication.status?.version ?? 0} personal={personalPlanActive} onApply={applyPlanAmplifications} onPreview={previewPlanAmplification}
             loading={loading} loadError={loadError || planLoadError} onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }} />
         ) : null}
         <PlanPublicationNotice notice={planPublication.notice} onAcknowledged={() => planPublication.setNotice(null)} onChanged={() => planPublication.reload(true)} />
@@ -944,7 +948,7 @@ function StokaWorkspace({
             onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
           />
         ) : null}
-        <div className="stoka-plan-toolbar__notices"><DeletionNoticeCenter identityKey={user.id} adapter={deletionNoticeAdapter} mobileTrigger={{ label: '更多', icon: <Ellipsis aria-hidden="true" size={16} /> }} /></div>
+        <div className="stoka-plan-toolbar__notices"><DeletionNoticeCenter identityKey={isReadOnlyPreviewActive() ? null : user.id} adapter={deletionNoticeAdapter} mobileTrigger={{ label: '更多', icon: <Ellipsis aria-hidden="true" size={16} /> }} /></div>
         </div>
       </FloatingToolbar>
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>

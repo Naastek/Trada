@@ -221,6 +221,9 @@ export interface FeishuApprovalBatch {
 }
 
 export interface FeishuImportFailure {
+  acknowledged?: boolean
+  outcomeCode?: 'offline_only'
+  offlineStampNames?: string[]
   canRetry: boolean
   retryCount: number
   status: 'queued' | 'processing' | 'complete' | 'failed' | 'terminal'

@@ -1,5 +1,5 @@
 import express from 'express'
-import { parseRequestCookies } from '@trada/backend-kit/passauthRequest'
+import { authorizePassAuthPreviewRequest, parseRequestCookies } from '@trada/backend-kit/passauthRequest'
 import { createPlatformModuleAccessVerifier, normalizePlatformModuleAccessError, permissionDebugCookieName } from '@trada/shared/moduleAccess'
 import type { AuthOptions, FolioActor } from './auth.js'
 import { HttpError } from './httpError.js'
@@ -26,12 +26,16 @@ async function authenticate(request: express.Request, app: DeletionNoticeApp, op
   if (options.platformAuthMode && options.platformAuthMode !== 'required') throw new HttpError(503, '资料通知需要 PassAuth 认证')
   const cookieName = options.platformSessionCookieName ?? 'passauth_session'
   const cookies = parseRequestCookies(request.headers.cookie)
+  if (cookies.passauth_readonly_preview) throw new HttpError(403, '个人资料通知不可在模拟中查看')
   const sessionToken = cookies[cookieName]
   if (!sessionToken) throw new HttpError(401, '请先登录 PassAuth')
   const verify = options.verifyPlatformAccess ?? (options.platformAuthVerifyUrl ? createPlatformModuleAccessVerifier({ endpointBaseUrl: options.platformAuthVerifyUrl, sessionCookieName: cookieName }) : null)
   if (!verify) throw new HttpError(503, 'PassAuth 模块访问校验未配置')
   try {
     const access = await verify({ moduleKey: app, sessionToken, debugToken: cookies[permissionDebugCookieName(app)] })
+    authorizePassAuthPreviewRequest({ access, moduleKey: app, method: request.method,
+      expectedPreviewId: request.get('x-trada-preview-id') ?? (typeof request.query.readonlyPreview === 'string' ? request.query.readonlyPreview : undefined),
+      hasPreviewToken: Boolean(cookies.passauth_readonly_preview), createHttpError: (status, message) => new HttpError(status, message) })
     if (access.moduleKey !== app) throw new HttpError(403, '无权查看该应用的资料通知')
     return { authUserId: access.accountId, username: access.username, displayName: access.displayName?.trim() || access.username, isPlatformAdmin: access.isPlatformAdmin === true, canEdit: false }
   } catch (error) {

@@ -1,3 +1,5 @@
+import { createBrowserPreviewController } from '@trada/shared/browserTransport'
+import { ReadOnlyPreviewBoundary } from '@trada/ui/shell'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
@@ -13,10 +15,11 @@ async function renderStokaApp() {
     setupStokaDesignMode()
   }
 
+  const previewController = import.meta.env.DEV && import.meta.env.VITE_DESIGN_MODE === 'true' ? null : createBrowserPreviewController()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ToastProvider eventName={STOKA_TOAST_EVENT}>
-        <App />
+        {previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="stoka"><App /></ReadOnlyPreviewBoundary> : <App />}
       </ToastProvider>
     </StrictMode>,
   )

@@ -30,6 +30,15 @@ export type PlatformModuleAccessDto = {
   isPlatformAdmin?: boolean
   moduleKey: TradaModuleKeyDto
   permissionDebug?: PlatformPermissionDebugContextDto
+  readonlyPreview?: PlatformReadOnlyPreviewContextDto
+}
+
+export type PlatformReadOnlyPreviewContextDto = {
+  id: string
+  actor: PlatformPermissionDebugAccountDto & { isPlatformAdmin: true }
+  target: PlatformPermissionDebugAccountDto
+  readOnly: true
+  expiresAt: string
 }
 
 export type PlatformModuleAccessResponseDto = {

@@ -1453,10 +1453,6 @@ textarea {
   font-size: 13px;
 }
 
-.feishu-import-failures {
-  --color-border-panel: color-mix(in srgb, var(--color-danger, #a33a32) 36%, var(--color-border-medium));
-}
-
 .feishu-import-failure-list {
   display: grid;
   gap: 10px;
@@ -2585,4 +2581,12 @@ textarea {
     right: calc(var(--pdf-toolbar-rail-width) + 6px);
     width: min(168px, calc(100vw - 96px));
   }
+}
+
+.feishu-import-failure-card--offline {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+}
+.feishu-import-failure-card--offline .feishu-import-failure-card__heading {
+  color: var(--color-text);
 }

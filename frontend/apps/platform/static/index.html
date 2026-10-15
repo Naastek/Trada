@@ -145,9 +145,21 @@
           if (sessionCheckInFlight) return sessionCheckInFlight
           sessionCheckInFlight = (async () => {
             try {
+              const previewResponse = await fetch('/trada/passauth/api/passauth/readonly-preview', {
+                credentials: 'same-origin', cache: 'no-store',
+                headers: { accept: 'application/json' },
+              })
+              if (!previewResponse.ok) throw new Error('身份状态暂不可用')
+              const preview = await previewResponse.json()
+              if (!preview || typeof preview.invalid !== 'boolean' || !Object.prototype.hasOwnProperty.call(preview, 'context')) throw new Error('身份状态无效')
+              if (preview.context !== null || preview.invalid) {
+                launcher.hidden = true
+                window.location.assign('/trada/passauth/')
+                return false
+              }
               const response = await fetch('/trada/passauth/api/auth/me', {
                 credentials: 'same-origin',
-                headers: { accept: 'application/json' },
+                headers: { accept: 'application/json', 'x-trada-preview-id': 'none' },
               })
 
               if (!response.ok) {
@@ -194,7 +206,6 @@
           void (async () => {
             const sessionActive = await loadSession({ redirectOnMissing: false })
             if (sessionActive) window.location.assign(link.href)
-            else showLoginEntry()
           })()
         })
         window.addEventListener('storage', (event) => {

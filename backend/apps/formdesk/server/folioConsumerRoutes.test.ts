@@ -22,10 +22,13 @@ it('retains bound legacy identities and inactive codes without permitting new us
 })
 
 afterEach(() => cleanup.splice(0).reverse().forEach(fn => fn()))
-function fixture(granted = true, isPlatformAdmin = true) {
+function fixture(granted = true, isPlatformAdmin = true, preview = false) {
   const directory = mkdtempSync(join(tmpdir(), 'formdesk-consumer-'))
   const repository = createRepository({ sqlitePath: join(directory, 'formdesk.sqlite') })
   repository.provisionPlatformUserProfile('auth-test', { username: 'consumer-test', name: '合成操作人' })
+  if (preview) repository.provisionPlatformUserProfile('auth-actor', { username: 'preview-actor', displayName: '模拟管理员' })
+  const previewCalls: Array<{ moduleKey: string; previewToken?: string }> = []
+  const previewContext = { id: 'preview-catalog', readOnly: true as const, expiresAt: new Date(Date.now() + 900000).toISOString(), actor: { accountId: 'auth-actor', username: 'preview-actor', displayName: '模拟管理员', isPlatformAdmin: true as const }, target: { accountId: 'auth-test', username: 'consumer-test', displayName: '合成操作人' } }
   const product = { id: 'folio-product-test', kind: 'products', version: 1, availability: 'available', fields: { 产品名称: '合成中心产品', 资料状态: '使用中' } }
   let registrationFailed = false
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
@@ -35,15 +38,17 @@ function fixture(granted = true, isPlatformAdmin = true) {
     return new Response(JSON.stringify({ registered: true, sourceSystem: 'formdesk', sourceTable: body.sourceTable, sourceRecordId: body.sourceRecordId }))
   })
   const app = createApp(repository, { platformAuthMode: 'required', folioServiceToken: 'test-only-service', folioApiBaseUrl: 'http://127.0.0.1:8797', folioFetch: fetcher,
-    verifyPlatformAccess: async ({ moduleKey }) => {
+    verifyPlatformAccess: async ({ moduleKey, previewToken }) => {
+      previewCalls.push({ moduleKey, previewToken })
+      if (preview && previewToken !== 'synthetic-preview') throw new HttpError(403, 'preview missing')
       if (moduleKey === 'folio' && !granted) throw new HttpError(403, 'no grant')
-      return { moduleKey, accountId: 'auth-test', username: 'consumer-test', isPlatformAdmin }
+      return { moduleKey, accountId: 'auth-test', username: 'consumer-test', isPlatformAdmin, ...(preview ? { readonlyPreview: previewContext } : {}) }
     },
   })
   cleanup.push(() => { repository.close(); rmSync(directory, { recursive: true, force: true }) })
   const post = () => request(app).post('/api/folio-bindings/products').set('Cookie', 'passauth_session=test-only')
   const body = { folioRecordId: product.id, recordVersion: 1, settings: { unit: '桶', requiresContract: false } }
-  return { app, repository, fetcher, post, body, setFailure(value: boolean) { registrationFailed = value } }
+  return { app, repository, fetcher, post, body, previewCalls, setFailure(value: boolean) { registrationFailed = value } }
 }
 
 it('requires a Folio grant even when the caller has FormDesk write permission', async () => {
@@ -267,4 +272,14 @@ it('projects archival only for exact bound fields and retains the source for his
   await request(f.app).put(path).set('x-folio-service-token', 'test-only-service').send(payload).expect(200)
   expect(f.repository.listRecords('products').some(record => record.id === created.body.record.id)).toBe(false)
   expect(f.repository.getFolioSourceRecord('products', created.body.record.id)).toMatchObject({ officialName: '合成中心产品' })
+})
+
+it('carries the same preview to Folio catalogue reads and rejects binding writes before fetching', async () => {
+  const f = fixture(true, false, true)
+  const headers = { Cookie: 'passauth_session=test-only; passauth_readonly_preview=synthetic-preview', 'x-trada-preview-id': 'preview-catalog' }
+  await request(f.app).get('/api/folio-catalog?resource=products').set(headers).expect(200)
+  expect(f.previewCalls).toEqual([{ moduleKey: 'formdesk', previewToken: 'synthetic-preview' }, { moduleKey: 'folio', previewToken: 'synthetic-preview' }])
+  f.fetcher.mockClear()
+  await request(f.app).post('/api/folio-bindings/products').set(headers).send(f.body).expect(403)
+  expect(f.fetcher).not.toHaveBeenCalled()
 })

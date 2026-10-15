@@ -27,7 +27,7 @@ async function ownerKey(request: Request) {
   return createHash('sha256').update(JSON.stringify([
     user.id, user.role, user.isPlatformAdmin === true, request.platformAuth?.sessionFingerprint ?? request.sessionID,
     scope ? [...scope].sort() : null, [...permissions].sort(), await currentSourceFingerprint(request.pool),
-    personalPlanViewIdentity(),
+    personalPlanViewIdentity(), user.readonlyPreview?.id ?? null,
   ])).digest('hex')
 }
 

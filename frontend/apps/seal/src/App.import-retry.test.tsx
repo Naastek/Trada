@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('./components/PdfWorkspace', () => ({ PdfWorkspace: () => <div aria-label="PDF 用印预览" /> }))
 import App from './App'
@@ -8,6 +8,40 @@ const data = (): BootstrapPayload => ({currentUser:{authUserId:'operator',userna
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}})
 beforeEach(()=>window.history.replaceState({},'', '/?view=drafts'))
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks()})
+it.each(['acknowledge', 'retry', 'check', 'history'])('discards an older poll after %s updates the notification feed', async (action) => {
+ let resolvePoll!: (response: Response) => void
+ let feedRead = false
+ let bootstrapReads = 0
+ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const url = String(input)
+  if (url.endsWith('/acknowledge')) return json({ ok: true })
+  if (url.endsWith('/retry')) return json({ failureId: failure.id, status: 'queued', attempts: 0, retryCount: 1 })
+  if (url.includes('/import-failures')) {
+   if (!feedRead) { feedRead = true; return new Promise<Response>(resolve => { resolvePoll = resolve }) }
+   return json({ failures: [] })
+  }
+  const result = data()
+  if (bootstrapReads++ > 0) result.feishuImportFailures = []
+  return json(result)
+ })
+ vi.stubGlobal('fetch', fetchMock)
+ render(<App />)
+ await screen.findByText('审批编号 approval-a')
+ fireEvent(window, new Event('focus'))
+ await waitFor(() => expect(resolvePoll).toBeTypeOf('function'))
+ const button = { acknowledge: '我知道了，隐藏提醒', retry: '重新导入', check: '检查状态', history: '查看已隐藏通知' }[action]!
+ fireEvent.click(screen.getByRole('button', { name: button }))
+ if (action === 'retry') await screen.findByText('已排队，等待导入')
+ else await waitFor(() => expect(screen.queryByText('审批编号 approval-a')).not.toBeInTheDocument())
+ await act(async () => { resolvePoll(json({ failures: [failure] })) })
+ if (action === 'retry') {
+  expect(screen.getByText('已排队，等待导入')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '重新导入' })).not.toBeInTheDocument()
+ } else {
+  expect(screen.queryByText('审批编号 approval-a')).not.toBeInTheDocument()
+  expect(screen.queryByText('审批通知，1 条待处理')).not.toBeInTheDocument()
+ }
+})
 it('locks duplicate requests and reports queued separately from imported, then checks current state',async()=>{
  let resolve!: (value:Response)=>void
  const payload=data()
@@ -51,9 +85,19 @@ it('makes hidden failure recovery discoverable when all reminders are hidden',as
  const payload=data();payload.feishuImportFailures=[]
  const fetchMock=vi.fn(async(input:RequestInfo|URL)=>String(input).includes('/import-failures')?json({failures:String(input).includes('?')?[failure]:[]}):json(payload))
  vi.stubGlobal('fetch',fetchMock);render(<App />)
- fireEvent.click(await screen.findByRole('button',{name:'查看已隐藏失败'}))
+ fireEvent.click(await screen.findByRole('button',{name:'查看已隐藏通知'}))
  expect(await screen.findByRole('button',{name:'重新导入'})).toBeEnabled()
  expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/feishu/import-failures?includeAcknowledged=true',expect.any(Object))
- fireEvent.click(screen.getByRole('button',{name:'只看未隐藏失败'}))
+ fireEvent.click(screen.getByRole('button',{name:'只看未隐藏通知'}))
  await waitFor(()=>expect(screen.queryByRole('button',{name:'重新导入'})).not.toBeInTheDocument())
+})
+
+it('does not count acknowledged history as pending notifications', async () => {
+ const payload = data(); payload.feishuImportFailures = []
+ vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).includes('/import-failures')
+  ? json({ failures: [{ ...failure, acknowledged: true }] }) : json(payload)))
+ render(<App />)
+ fireEvent.click(await screen.findByRole('button', { name: '查看已隐藏通知' }))
+ await screen.findByText('审批编号 approval-a')
+ expect(screen.queryByText('审批通知，1 条待处理')).not.toBeInTheDocument()
 })

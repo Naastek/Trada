@@ -73,7 +73,7 @@ class UnboundFeishuApplicantError extends HttpError {
 }
 
 class OfflineStampOnlyApproval extends Error {
-  constructor(readonly stampOptionIds: string[]) {
+  constructor(readonly stampOptionIds: string[], readonly stampNames: string[], readonly companyName: string, readonly sealReason: string) {
     super('审批仅包含线下用章，不导入 Seal')
   }
 }
@@ -809,6 +809,7 @@ export class FeishuApprovalImporter {
           connectionId: event.connectionId,
           instanceCode: event.instanceCode,
           stampOptionIds: error.stampOptionIds,
+          stampNames: error.stampNames, companyName: error.companyName, sealReason: error.sealReason,
         })
         return null
       }
@@ -890,7 +891,7 @@ export class FeishuApprovalImporter {
     const electronicStampOptionIds = stampOptionIds.filter((id) => !ignoredStampOptionIds.has(id))
     if (offlineStampOptionIds.length > 0 && electronicStampOptionIds.length === 0) {
       if (requireDefinition) throw new HttpError(409, '当前审批仅含线下用章，无法核验原电子用章任务')
-      throw new OfflineStampOnlyApproval(offlineStampOptionIds)
+      throw new OfflineStampOnlyApproval(offlineStampOptionIds, offlineStampOptionIds.map(id => currentStampOptionLabels.get(id)!), resolvedCompany?.mapping.companyName ?? '', sealReason)
     }
     if (!resolvedCompany) throw new HttpError(409, '飞书审批中的公司主体尚未配置映射')
     const { optionId: companyOption, mapping: company } = resolvedCompany

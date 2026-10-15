@@ -1,4 +1,6 @@
 import { MODULE_KEYS, parseModuleKey as parseManifestModuleKey } from './appManifest.js';
+import { READ_ONLY_PREVIEW_COOKIE, parseReadOnlyPreviewContext } from './readOnlyPreview.js';
+export { READ_ONLY_PREVIEW_COOKIE, assertReadOnlyPreviewRequest, ReadOnlyPreviewError } from './readOnlyPreview.js';
 export { MODULE_KEYS };
 export const PLATFORM_AUTH_MODES = ['off', 'bridge', 'required'];
 export const DEFAULT_MODULE_HTTP_TIMEOUT_MS = 5_000;
@@ -180,12 +182,14 @@ function parsePermissionDebugContext(value, moduleKey) {
 export function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTimeoutMs, sessionCookieName = 'passauth_session', }) {
     const normalizedBaseUrl = endpointBaseUrl.trim();
     const timeoutMs = requestTimeout(requestTimeoutMs);
-    return async ({ moduleKey, sessionToken, debugToken }) => {
+    return async ({ moduleKey, sessionToken, debugToken, previewToken }) => {
         const url = new URL(`/internal/passauth/module-access/${moduleKey}`, normalizedBaseUrl);
         const cookies = [`${sessionCookieName}=${encodeURIComponent(sessionToken)}`];
         if (debugToken) {
             cookies.push(`${permissionDebugCookieName(moduleKey)}=${encodeURIComponent(debugToken)}`);
         }
+        if (previewToken)
+            cookies.push(`${READ_ONLY_PREVIEW_COOKIE}=${encodeURIComponent(previewToken)}`);
         let response;
         try {
             response = await fetch(url, {
@@ -217,6 +221,15 @@ export function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTim
             const cause = new Error('PassAuth module access response is invalid');
             throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), { cause });
         }
+        let readonlyPreview;
+        if (previewToken || access.readonlyPreview !== undefined) {
+            try {
+                readonlyPreview = parseReadOnlyPreviewContext(access.readonlyPreview, access.accountId);
+            }
+            catch (cause) {
+                throw new PlatformModuleAccessError(403, '只读模拟会话不可用，请退出后重试', { cause });
+            }
+        }
         return {
             accountId: access.accountId,
             username: access.username,
@@ -225,6 +238,7 @@ export function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTim
             isPlatformAdmin: access.isPlatformAdmin === true,
             moduleKey: responseModuleKey,
             permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
+            ...(readonlyPreview ? { readonlyPreview } : {}),
         };
     };
 }

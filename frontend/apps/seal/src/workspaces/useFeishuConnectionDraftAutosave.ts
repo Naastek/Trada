@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { requestErrorMessage, saveFeishuConnectionDraft, type FeishuConnectionDraft } from '../api/client'
@@ -54,11 +55,12 @@ export function useFeishuConnectionDraftAutosave({ enabled, form, onDraftSaved, 
 
   useEffect(() => {
     formRef.current = form
-    if (!enabled || !hasFeishuConnectionDraftContent(form)) return
+    if (!enabled || isReadOnlyPreviewActive() || !hasFeishuConnectionDraftContent(form)) return
     if (feishuConnectionDraftSignature(form) !== lastSavedSignatureRef.current) setStatus('pending')
   }, [enabled, form])
 
   const persist = useCallback(async () => {
+    if (isReadOnlyPreviewActive()) return false
     const current = formRef.current
     if (!hasFeishuConnectionDraftContent(current)) return true
     const signature = feishuConnectionDraftSignature(current)
@@ -85,7 +87,7 @@ export function useFeishuConnectionDraftAutosave({ enabled, form, onDraftSaved, 
   }, [onDraftSaved, onError])
 
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || isReadOnlyPreviewActive()) return
     const intervalId = window.setInterval(() => {
       if (validationInFlightRef.current) return
       void persist()

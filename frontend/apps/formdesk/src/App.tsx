@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { BookUser, Building2, Database, FileText, LogOut, Package, ScrollText, Settings, Signature, UserRound, Warehouse } from "lucide-react"
@@ -626,7 +627,7 @@ export default function App() {
   const userPreviewControl = !bootstrap.permissionDebug && canManageUserPreferences(bootstrap.authenticatedUser ?? bootstrap.currentUser)
     ? <UserPreviewControl currentId={previewUserId()} currentName={bootstrap.currentUser.name || bootstrap.currentUser.username} onChange={changeUserPreview} />
     : null
-  const workspaceTools = <>{userPreviewControl}{!previewUserId() ? <DeletionNoticeCenter identityKey={bootstrap.currentUser.id} adapter={deletionNoticeAdapter} /> : null}</>
+  const workspaceTools = <>{userPreviewControl}{!previewUserId() && !isReadOnlyPreviewActive() ? <DeletionNoticeCenter identityKey={bootstrap.currentUser.id} adapter={deletionNoticeAdapter} /> : null}</>
 
   return (
     <MasterDataPreferencesProvider key={`${bootstrap.currentUser.id}:${previewUserId()}`} canManage={canManageUserPreferences(bootstrap.currentUser) && !previewUserId() && !bootstrap.permissionDebug}>

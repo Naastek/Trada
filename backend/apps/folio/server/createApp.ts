@@ -39,7 +39,8 @@ function requireProjectionAdmin(request: AuthenticatedRequest) { const actor = r
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
   if (Boolean(repository.readModel) !== Boolean(options.readModel)) throw new Error('隔离读取资料库与 HTTP 模式必须一致')
   if (options.readModel && (options.sync || options.feishuEventRouter || options.changeInbox)) throw new Error('只读预览禁止接入旧同步或飞书事件写入器')
-  const app = express(); app.disable('x-powered-by')
+  const app = express()
+  app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() }); app.disable('x-powered-by')
   app.get('/api/health', (_request, response) => response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled, ...(options.maintenancePaused ? { maintenancePaused: true } : {}) }))
   if (options.maintenancePaused) app.use((request, response, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) { next(); return }

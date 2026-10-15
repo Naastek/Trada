@@ -5,7 +5,8 @@ import type { PlatformModuleAccessResponseDto } from '@trada/contracts/passauth'
 
 import { getTradaApp } from '@trada/shared/appManifest'
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
-import { MODULE_KEYS, PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS, PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, READ_ONLY_PREVIEW_COOKIE, parseModuleKey, permissionDebugCookieName, type ModuleKey, type ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
+import { READ_ONLY_PREVIEW_TTL_MS } from './db/readOnlyPreview.js'
 import { TRADA_DEPLOY_BASE_PATHS, tradaAuthRecoveryPath, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import { evaluatePassword } from '@trada/shared/passwordPolicy'
 import {
@@ -1281,7 +1282,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       setSessionCookie(response, token)
     }
 
-    if (currentAccount?.mustChangePassword && !PASSWORD_CHANGE_ALLOWED_PATHS.has(request.path)) {
+    const previewRecovery = request.path === '/api/passauth/readonly-preview' && (request.method === 'GET' || request.method === 'DELETE')
+    if (currentAccount?.mustChangePassword && !PASSWORD_CHANGE_ALLOWED_PATHS.has(request.path) && !previewRecovery) {
       next(new HttpError(401, '请先在 PassAuth 修改临时密码'))
       return
     }
@@ -1305,6 +1307,71 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     next()
+  })
+
+  function previewContext(request: express.Request): ReadOnlyPreviewContext | null {
+    const auth = request as AuthenticatedRequest
+    const token = parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE]
+    if (!token) return null
+    const session = repository.readonlyPreview().resolve(token, auth.sessionToken ?? '')
+    const actor = auth.currentAccount
+    const target = session && repository.getAccountById(session.targetAccountId)
+    if (!session || !actor?.isPlatformAdmin || !target) throw new HttpError(403, '只读模拟会话已失效，请退出模拟')
+    return { id: session.id, actor: { ...permissionDebugAccount(actor), isPlatformAdmin: true },
+      target: permissionDebugAccount(target), readOnly: true, expiresAt: session.expiresAt }
+  }
+
+  const previewControlPath = '/api/passauth/readonly-preview'
+  app.get(previewControlPath, (request, response) => {
+    const actor = (request as AuthenticatedRequest).currentAccount
+    if (!actor) {
+      response.set('Cache-Control', 'no-store').json({ actor: null, canStart: false, context: null,
+        invalid: Boolean(parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE]), accounts: [], modules: [] })
+      return
+    }
+    let context: ReadOnlyPreviewContext | null = null
+    let invalid = false
+    try { context = previewContext(request) } catch { invalid = true }
+    const target = context && repository.getAccountById(context.target.accountId)
+    response.set('Cache-Control', 'no-store').json({
+      actor: permissionDebugAccount(actor), canStart: actor.isPlatformAdmin && !actor.mustChangePassword, context, invalid,
+      accounts: actor.isPlatformAdmin && !actor.mustChangePassword ? repository.listAccounts().filter((account) => account.status === 'active' && !account.mustChangePassword && account.id !== actor.id).map(permissionDebugAccount) : [],
+      modules: target ? MODULE_KEYS.filter((key) => target.isPlatformAdmin || repository.getModuleGrant(target.id, key).enabled) : [],
+    })
+  })
+  app.post(previewControlPath, async (request, response) => {
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const targetId = isPlainObject(request.body) ? stringField(request.body, 'targetAccountId') : ''
+    const started = await serializeExistingAdminAccountMutation(actor.id, targetId, async () =>
+      repository.readonlyPreview().start((request as AuthenticatedRequest).sessionToken ?? '', targetId))
+    response.cookie(READ_ONLY_PREVIEW_COOKIE, started.token, { httpOnly: true, sameSite: 'lax', secure: secureSessionCookie,
+      path: sessionCookiePath, maxAge: READ_ONLY_PREVIEW_TTL_MS })
+    response.set('Cache-Control', 'no-store').json({ ok: true })
+  })
+  app.delete(previewControlPath, (request, response) => {
+    repository.readonlyPreview().end(parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE] ?? '', (request as AuthenticatedRequest).sessionToken ?? '')
+    for (const key of MODULE_KEYS) response.clearCookie(permissionDebugCookieName(key), { httpOnly: true, sameSite: 'lax', secure: secureSessionCookie, path: permissionDebugCookiePath(key) })
+    response.clearCookie(READ_ONLY_PREVIEW_COOKIE, { httpOnly: true, sameSite: 'lax', secure: secureSessionCookie, path: sessionCookiePath })
+    response.set('Cache-Control', 'no-store').json({ ok: true })
+  })
+  app.use((request, response, next) => {
+    if (!parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE]) {
+      const expected = request.get('x-trada-preview-id')
+      if (expected && expected !== 'none' && !request.path.startsWith('/internal/')) { next(new HttpError(403, '模拟视图已变化，请刷新页面')); return }
+      next(); return
+    }
+    response.set('Cache-Control', 'no-store')
+    // Session keepalive and real-session logout are control operations, not target business writes.
+    if (request.path.startsWith('/internal/')) { next(); return }
+    if ((request.method === 'GET' && request.path === '/api/auth/me') || (request.method === 'POST' && request.path === '/api/auth/logout')) {
+      try {
+        const context = previewContext(request)
+        if (!context || request.get('x-trada-preview-id') !== context.id) throw new HttpError(403, '模拟视图已变化，请刷新页面')
+        next()
+      } catch (error) { next(error) }
+      return
+    }
+    next(new HttpError(403, '只读模拟中不能执行此操作，请先退出模拟'))
   })
 
   app.post('/api/auth/login', async (request, response) => {
@@ -1385,7 +1452,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
   app.post('/api/auth/logout', (request, response) => {
     const authRequest = request as AuthenticatedRequest
+    repository.readonlyPreview().end(parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE] ?? '', authRequest.sessionToken ?? '')
     repository.revokeSessionToken(authRequest.sessionToken ?? '')
+    response.clearCookie(READ_ONLY_PREVIEW_COOKIE, { httpOnly: true, sameSite: 'lax', secure: secureSessionCookie, path: sessionCookiePath })
     response.clearCookie(sessionCookieName, {
       httpOnly: true,
       sameSite: 'lax',
@@ -1396,6 +1465,14 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
   app.get('/api/auth/me', async (request, response) => {
+    const preview = previewContext(request)
+    if (preview) {
+      const target = repository.getAccountById(preview.target.accountId)!
+      response.set('Cache-Control', 'no-store').json({ account: { ...permissionDebugAccount(target), id: target.id,
+        isPlatformAdmin: target.isPlatformAdmin, status: target.status,
+        grants: repository.listModuleGrants(target.id), readonlyPreview: preview } })
+      return
+    }
     const account = (request as AuthenticatedRequest).currentAccount
     response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account ?? null) })
   })
@@ -2166,53 +2243,19 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }))
   })
 
+  // Keep existing launch links compatible; all newly issued sessions are read-only and login-bound.
   app.post('/api/passauth/accounts/:id/permission-debug/:moduleKey', async (request, response) => {
-    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const actor = requirePlatformAdmin(request as AuthenticatedRequest)
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
-    const launch = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
-      if (account.id === actor.id) throw new HttpError(400, '不能对当前登录管理员自己启动权限调试')
-
-      const accessStatus = await resolveModuleAccessStatus(moduleKey, account, actor)
-      if (!accessStatus.canOpen) {
-        throw new HttpError(400, accessStatus.blockingReason ?? `${moduleLabel(moduleKey)} 入口条件未满足`)
-      }
-
-      const expiresAt = new Date(Date.now() + 1000 * 60 * 30).toISOString()
-      const result = repository.createPermissionDebugSessionWithAudit({
-        actorAccountId: actor.id,
-        targetAccountId: account.id,
-        moduleKey,
-        expiresAt,
-      }, {
-        actorAccountId: actor.id,
-        targetAccountId: account.id,
-        action: 'start_permission_debug_session',
-        moduleKey,
-        detail: {
-          targetUsername: account.username,
-          targetDisplayName: account.displayName,
-          expiresAt,
-        },
-      })
-      return { ...result, account }
+    const launch = await serializeExistingAdminAccountMutation(actor.id, request.params.id, async (account) => {
+      const grant = repository.getModuleGrant(account.id, moduleKey)
+      if (!account.isPlatformAdmin && !grant.enabled) throw new HttpError(403, '目标账号模块访问未启用')
+      return { ...repository.readonlyPreview().start((request as AuthenticatedRequest).sessionToken ?? '', account.id), account }
     })
-
-    response.cookie(permissionDebugCookieName(moduleKey), launch.token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: secureSessionCookie,
-      path: permissionDebugCookiePath(moduleKey),
-      maxAge: 1000 * 60 * 30,
-    })
-    response.json({
-      debug: {
-        actorAccountId: launch.session.actorAccountId,
-        targetAccountId: launch.session.targetAccountId,
-        moduleKey: launch.session.moduleKey,
-        launchUrl: moduleLaunchUrl(moduleKey, launch.account.username),
-        expiresAt: launch.session.expiresAt,
-      },
-    })
+    response.cookie(READ_ONLY_PREVIEW_COOKIE, launch.token, { httpOnly: true, sameSite: 'lax', secure: secureSessionCookie,
+      path: sessionCookiePath, maxAge: READ_ONLY_PREVIEW_TTL_MS })
+    response.set('Cache-Control', 'no-store').json({ debug: { actorAccountId: actor.id, targetAccountId: launch.account.id,
+      moduleKey, launchUrl: moduleLaunchUrl(moduleKey, launch.account.username), expiresAt: launch.session.expiresAt } })
   })
 
   app.put('/api/passauth/accounts/:id/module-grants/:moduleKey', async (request, response) => {
@@ -2365,42 +2408,21 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/internal/passauth/module-access/:moduleKey', async (request, response) => {
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
     const account = requireAccount(request as AuthenticatedRequest)
-    const debugToken = parseCookies(request.headers.cookie)[permissionDebugCookieName(moduleKey)] ?? ''
-    const debugSession = repository.getPermissionDebugSessionByToken(debugToken, moduleKey)
-
-    if (debugToken) {
-      if (!debugSession) {
-        throw new HttpError(403, '权限调试会话已失效')
-      }
-
-      if (!account.isPlatformAdmin || debugSession.actorAccountId !== account.id) {
-        throw new HttpError(403, '权限调试会话不属于当前管理员')
-      }
-
-      const targetAccount = repository.getAccountById(debugSession.targetAccountId)
-
-      if (!targetAccount || targetAccount.status !== 'active') {
-        throw new HttpError(403, '目标共享账号不可用')
-      }
-
-      const targetGrant = repository.getModuleGrant(targetAccount.id, moduleKey)
-
-      if (!targetAccount.isPlatformAdmin && !targetGrant.enabled) {
-        throw new HttpError(403, '目标账号模块访问未启用')
-      }
-
-      if (targetAccount.isPlatformAdmin && !targetGrant.enabled) {
-        await ensureModuleProfile(moduleKey, moduleAdminClient, targetAccount, account)
-      }
-
-      response.json(platformModuleAccessResponse(targetAccount, targetGrant, moduleKey, {
-        actor: permissionDebugAccount(account),
-        target: permissionDebugAccount(targetAccount),
-        moduleKey,
-        expiresAt: debugSession.expiresAt,
-      }))
+    const preview = previewContext(request)
+    if (preview) {
+      const target = repository.getAccountById(preview.target.accountId)!
+      const grant = repository.getModuleGrant(target.id, moduleKey)
+      if (!target.isPlatformAdmin && !grant.enabled) throw new HttpError(403, '目标账号模块访问未启用')
+      // No profile creation or grant expansion while simulating a user.
+      repository.recordAuditLog({ actorAccountId: account.id, targetAccountId: target.id,
+        action: 'verify_readonly_preview', moduleKey, detail: { previewId: preview.id } })
+      const result = platformModuleAccessResponse(target, grant, moduleKey)
+      result.access.readonlyPreview = preview
+      response.set('Cache-Control', 'no-store').json(result)
       return
     }
+    const debugToken = parseCookies(request.headers.cookie)[permissionDebugCookieName(moduleKey)] ?? ''
+    if (debugToken) throw new HttpError(403, '旧权限调试已停止，请从只读模拟入口重新进入')
 
     const grant = repository.getModuleGrant(account.id, moduleKey)
 

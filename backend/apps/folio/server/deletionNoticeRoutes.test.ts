@@ -22,6 +22,17 @@ async function fixture(options: AuthOptions = {}) {
 }
 
 describe('Folio notification-only grant boundary', () => {
+  it.each(['header', 'query', 'cookie'])('rejects preview identity via %s before notification or restoration actions', async (source) => {
+    const { app, actions } = await fixture({ verifyPlatformAccess: async ({ moduleKey }) => ({ accountId: 'admin', username: 'admin', moduleKey, isPlatformAdmin: true }) })
+    for (const path of ['/deletion-notices', '/deletion-notices/id/read', '/deletions/id/restore', '/deletions/id/restore-binding']) {
+      const url = `${path}?app=folio${source === 'query' ? '&readonlyPreview=old-preview' : ''}`
+      const call = path === '/deletion-notices' ? request(app).get(url) : request(app).post(url)
+      call.set('Cookie', `passauth_session=synthetic${source === 'cookie' ? '; passauth_readonly_preview=synthetic' : ''}`)
+      if (source === 'header') call.set('x-trada-preview-id', 'old-preview')
+      await call.send({ version: 1, externalId: 'recSynthetic', confirmed: true }).expect(403)
+    }
+    for (const action of Object.values(actions)) expect(action).not.toHaveBeenCalled()
+  })
   it('requires a valid session and an explicitly supported app', async () => {
     const { app, actions } = await fixture()
     await request(app).get('/deletion-notices?app=stoka').expect(401)

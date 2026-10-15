@@ -227,3 +227,19 @@ npm --workspace ./backend/apps/seal run test:run
 npm --workspace ./backend/apps/seal run lint
 npm --workspace ./backend/apps/seal run build
 ```
+
+### Offline approval notices
+
+Newly processed approvals containing only verified offline stamp options retain
+`complete` queue status and create no Seal task or downloaded attachment. Their
+structured `offline_only` outcome is committed atomically with the skip audit and
+appears as a normal approval notice with the verified stamp names and offline
+handling instructions. Existing completed events are not backfilled or requeued.
+The notice uses the existing connection-scoped applicant binding and per-viewer
+acknowledgement boundary; duplicate callbacks do not re-open acknowledged notices.
+An unbound applicant is visible only to Seal administrators until bound. No grant
+is created to deliver a notice. The Seal inbox refreshes notices on focus and once
+per minute while visible, and shows a shared navigation count. This is an in-app
+notification, not a Feishu DM or browser system notification. Read-only preview
+cannot acknowledge or retry notices. An approval's human-facing serial number is
+not inferred from its instance identifier.

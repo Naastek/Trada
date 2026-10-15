@@ -10,6 +10,7 @@ const appDefinition = getTradaApp('calculator')
 
 export function createApp(repository: Repository, options: AuthOptions = {}) {
   const app = express()
+  app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   app.disable('x-powered-by')
   app.use(express.json({ limit: '256kb' }))
   app.get('/api/health', (_request, response) => response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled }))

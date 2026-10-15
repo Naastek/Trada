@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import type { TableColumnSettingsState } from '../../components/TableSystem'
 import { isNumberFilterActive, matchNumberFilter, matchTextQuery, type NumberColumnFilter } from '../../tableColumnFilters'
 
@@ -137,6 +138,7 @@ export function writeAnalysisUrl(state: ViewState, viewId: string) {
 }
 export function viewStorageKey(userId: string) { return `stoka:plan-analysis:v1:${userId}` }
 export function loadViews(userId: string, fallback: ViewState): AnalysisView[] {
+  if (isReadOnlyPreviewActive()) return []
   try {
     const value: unknown = JSON.parse(localStorage.getItem(viewStorageKey(userId)) ?? '[]')
     return Array.isArray(value) ? value.filter((item) => record(item) && typeof item.id === 'string' && typeof item.name === 'string' && item.name.trim() && record(item.state)).slice(0, 50).map((item) => ({ id: item.id, name: item.name.slice(0, 40), state: parseView(item.state, fallback) })) : []

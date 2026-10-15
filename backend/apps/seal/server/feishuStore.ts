@@ -147,7 +147,7 @@ export interface FeishuStore {
   listRetryableEvents(): QueuedFeishuEvent[]
   claimEvent(id: string): boolean
   markEventResult(id: string, error?: unknown, options?: { retryable?: boolean }): void
-  markEventSkipped(id: string, input: { connectionId: string; instanceCode: string; stampOptionIds: string[] }): void
+  markEventSkipped(id: string, input: { connectionId: string; instanceCode: string; stampOptionIds: string[]; stampNames?: string[]; companyName?: string; sealReason?: string }): void
 }
 
 export interface QueueFeishuEventInput {
@@ -205,6 +205,9 @@ interface EventRow {
 }
 
 interface ImportFailureRow {
+  acknowledged: number
+  outcome_code: string
+  outcome_detail_json: string
   event_id: string
   status: QueuedFeishuEvent['status']
   failure_id: string
@@ -940,7 +943,10 @@ export function createFeishuStore(
       const rows = db.prepare(
         `select
            coalesce(batches.id, events.id) as failure_id,
-           events.id as event_id, events.status,
+           events.id as event_id, events.status, events.outcome_code, events.outcome_detail_json,
+           exists (select 1 from seal_feishu_import_failure_acknowledgements ack
+             where ack.batch_id = coalesce(batches.id, events.id)
+               and ack.auth_user_id = ? and ack.acknowledged_at >= events.updated_at) as acknowledged,
            events.instance_code,
            coalesce(nullif(batches.applicant_feishu_user_id, ''), events.applicant_feishu_user_id, '') as applicant_feishu_user_id,
            case
@@ -966,6 +972,7 @@ export function createFeishuStore(
            on profiles.auth_user_id = links.auth_user_id
          where (
              events.status = 'terminal'
+             or (events.status = 'complete' and events.outcome_code = 'offline_only')
              or (events.status in ('pending', 'processing', 'failed') and exists (select 1 from seal_audit_logs a where a.action = 'feishu_import_retry_requested' and json_extract(a.detail_json, '$.eventId') = events.id))
              or (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')
            )
@@ -978,23 +985,25 @@ export function createFeishuStore(
              end = ?
            )
            and not exists (select 1 from seal_cases c where c.feishu_connection_id = events.connection_id and c.feishu_instance_code = events.instance_code)
-           and (? = 1 or (events.status <> 'terminal' and not (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')) or not exists (
+           and (? = 1 or (events.status <> 'terminal' and events.outcome_code <> 'offline_only' and not (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')) or not exists (
              select 1 from seal_feishu_import_failure_acknowledgements acknowledgements
              where acknowledgements.batch_id = coalesce(batches.id, events.id)
                and acknowledgements.auth_user_id = ?
                and acknowledgements.acknowledged_at >= events.updated_at
            ))
          order by events.updated_at desc`,
-      ).all(admin, actor.authUserId, options?.includeAcknowledged === true ? 1 : 0, actor.authUserId) as unknown as ImportFailureRow[]
+      ).all(actor.authUserId, admin, actor.authUserId, options?.includeAcknowledged === true ? 1 : 0, actor.authUserId) as unknown as ImportFailureRow[]
       return rows.map((row): FeishuImportFailure => ({
         id: row.failure_id,
+        acknowledged: Boolean(row.acknowledged),
         instanceCode: row.instance_code,
         applicantFeishuUserId: row.applicant_feishu_user_id,
         operatorAuthUserId: row.operator_auth_user_id,
         tradaUsername: row.trada_username,
         feishuUserName: row.feishu_user_name,
-        companyName: row.company_name,
-        sealReason: row.seal_reason,
+        companyName: row.company_name || (row.outcome_code === 'offline_only' ? JSON.parse(row.outcome_detail_json).companyName : '') || '',
+        sealReason: row.seal_reason || (row.outcome_code === 'offline_only' ? JSON.parse(row.outcome_detail_json).sealReason : '') || '',
+        ...(row.outcome_code === 'offline_only' ? { outcomeCode: 'offline_only' as const, offlineStampNames: JSON.parse(row.outcome_detail_json).stampNames ?? [] } : {}),
         attempts: row.attempts,
         errorMessage: row.error_message,
         updatedAt: row.updated_at,
@@ -1017,6 +1026,7 @@ export function createFeishuStore(
          where coalesce(batches.id, events.id) = ?
            and (
              events.status = 'terminal'
+             or (events.status = 'complete' and events.outcome_code = 'offline_only')
              or (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')
            )
            and (
@@ -1028,7 +1038,7 @@ export function createFeishuStore(
              end = ?
            )`,
       ).get(failureId, admin, actor.authUserId) as { id: string; updated_at: string } | undefined
-      if (!failure) throw new HttpError(404, '未找到可确认的飞书导入失败通知')
+      if (!failure) throw new HttpError(404, '未找到可确认的飞书审批通知')
 
       db.prepare(
         `insert into seal_feishu_import_failure_acknowledgements(batch_id, auth_user_id, acknowledged_at)
@@ -1085,9 +1095,9 @@ export function createFeishuStore(
       try {
         db.prepare(
           `update seal_feishu_events
-           set status = 'complete', error_message = '已跳过：审批仅包含线下用章，不导入 Seal', updated_at = ?
+           set status = 'complete', outcome_code = 'offline_only', outcome_detail_json = ?, error_message = '审批仅包含线下用章，未创建 Seal 任务', updated_at = ?
            where id = ?`,
-        ).run(nowIso(), id)
+        ).run(JSON.stringify({ stampNames: input.stampNames ?? [], companyName: input.companyName ?? '', sealReason: input.sealReason ?? '' }), nowIso(), id)
         const existingAudit = db.prepare(
           `select id from seal_audit_logs
            where case_id = '' and action = 'feishu_offline_stamp_skipped' and detail_json = ?`,

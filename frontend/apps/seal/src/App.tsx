@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -13,6 +14,7 @@ import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { TableEmptyState } from '@trada/ui/table'
+import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { ToastMessage } from '@trada/ui/toast'
 import { Archive, CheckCircle2, CircleAlert, CircleX, Crop, FileSignature, FileText, FolderPlus, Inbox, Link2, LogOut, PanelLeft, Pencil, PenLine, Plus, Save, Stamp, Trash2, Upload, } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, } from 'react'
@@ -423,9 +425,11 @@ export default function App() {
   const [showHiddenImportFailures, setShowHiddenImportFailures] = useState(false)
   const [importFailureHistoryError, setImportFailureHistoryError] = useState('')
   const importFailureActionRef = useRef(false)
+  const noticeReadEpochRef = useRef(0)
   const [importFailureAction, setImportFailureAction] = useState<{ id: string; kind: 'retry' | 'check' } | null>(null)
   const [importFailureErrors, setImportFailureErrors] = useState<Record<string, string>>({})
   const [failureAcknowledgeError, setFailureAcknowledgeError] = useState('')
+  const [noticeRefreshError, setNoticeRefreshError] = useState('')
   const [acknowledgingImportFailureId, setAcknowledgingImportFailureId] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [needsLogin, setNeedsLogin] = useState(false)
@@ -666,13 +670,13 @@ export default function App() {
     const permissionKey = SEAL_NAV_ITEMS.find((item) => item.view === view)?.permissionKey
     return permissionKey ? hasSealPermission(bootstrap.currentUser, permissionKey) : false
   }, [bootstrap])
-  const canCreateCases = bootstrap
+  const canCreateCases = bootstrap && !bootstrap.restrictedContent
     ? bootstrap.manualCaseCreationEnabled !== false && hasSealPermission(bootstrap.currentUser, 'page.workbench') && hasSealPermission(bootstrap.currentUser, 'case.create')
     : false
-  const canFinalizeCases = bootstrap
+  const canFinalizeCases = bootstrap && !bootstrap.restrictedContent
     ? hasSealPermission(bootstrap.currentUser, 'page.workbench') && hasSealPermission(bootstrap.currentUser, 'case.finalize')
     : false
-  const canDeleteCases = bootstrap
+  const canDeleteCases = bootstrap && !bootstrap.restrictedContent
     ? hasSealPermission(bootstrap.currentUser, 'case.delete_draft')
     : false
   const canCloseInboxTasks = Boolean(canDeleteCases && bootstrap && hasSealPermission(bootstrap.currentUser, 'page.drafts'))
@@ -680,7 +684,7 @@ export default function App() {
     && (isSealAdmin || (record.operatorAuthUserId === currentAuthUserId && !taskHasPartialOwnership(record)))
   const inboxTaskStatus = (record: SealCaseRecord) => taskHasPartialOwnership(record) && !isSealAdmin
     ? '需管理员统一负责人' : taskIsCompleted(record) ? '已完成' : statusLabel(record.status)
-  const canTransferCases = bootstrap
+  const canTransferCases = bootstrap && !bootstrap.restrictedContent
     ? hasSealPermission(bootstrap.currentUser, 'case.update')
     : false
   const canVerifyStampRequirements = Boolean(activeCase && stampRequirementsNeedReview && canTransferCases
@@ -710,6 +714,32 @@ export default function App() {
   useEffect(() => {
     void loadBootstrap()
   }, [loadBootstrap])
+
+  const canReadNotices = Boolean(bootstrap && hasSealPermission(bootstrap.currentUser, 'page.drafts'))
+  useEffect(() => {
+    if (!currentAuthUserId || !canReadNotices || isReadOnlyPreviewActive()) return
+    let disposed = false
+    let loading = false
+    async function refreshNotices() {
+      if (loading || importFailureActionRef.current || document.visibilityState === 'hidden') return
+      loading = true
+      const epoch = noticeReadEpochRef.current
+      try {
+        const result = await fetchFeishuImportFailures(showHiddenImportFailures)
+        if (!disposed && epoch === noticeReadEpochRef.current) {
+          setBootstrap(current => current?.currentUser.authUserId === currentAuthUserId ? { ...current, feishuImportFailures: result.failures } : current)
+          setNoticeRefreshError('')
+        }
+      } catch {
+        if (!disposed && epoch === noticeReadEpochRef.current) setNoticeRefreshError('审批通知暂未更新，请稍后检查状态。')
+      }
+      finally { loading = false }
+    }
+    const timer = window.setInterval(() => void refreshNotices(), 60_000)
+    const onFocus = () => { void refreshNotices() }
+    window.addEventListener('focus', onFocus)
+    return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', onFocus) }
+  }, [currentAuthUserId, canReadNotices, showHiddenImportFailures])
 
   useEffect(() => {
     if (pendingFeishuBindings.length > 0) setFeishuBindingModalOpen(true)
@@ -912,6 +942,7 @@ export default function App() {
   async function toggleHiddenImportFailures() {
     if (importFailureActionRef.current) return
     importFailureActionRef.current = true
+    noticeReadEpochRef.current += 1
     setImportFailureAction({ id: 'history', kind: 'check' })
     setImportFailureHistoryError('')
     const includeAcknowledged = !showHiddenImportFailures
@@ -930,6 +961,7 @@ export default function App() {
   async function actOnImportFailure(failure: FeishuImportFailure, kind: 'retry' | 'check') {
     if (importFailureActionRef.current || (kind === 'retry' && !failure.canRetry)) return
     importFailureActionRef.current = true
+    noticeReadEpochRef.current += 1
     setImportFailureAction({ id: failure.id, kind })
     setImportFailureErrors((current) => ({ ...current, [failure.id]: '' }))
     try {
@@ -957,7 +989,9 @@ export default function App() {
   }
 
   async function acknowledgeImportFailure(failureId: string) {
-    if (!failureId || acknowledgingImportFailureId) return
+    if (!failureId || importFailureActionRef.current) return
+    importFailureActionRef.current = true
+    noticeReadEpochRef.current += 1
     setAcknowledgingImportFailureId(failureId)
     setFailureAcknowledgeError('')
     try {
@@ -973,6 +1007,7 @@ export default function App() {
         requestErrorMessage(acknowledgeError, '确认通知失败，请稍后重试'),
       )
     } finally {
+      importFailureActionRef.current = false
       setAcknowledgingImportFailureId('')
     }
   }
@@ -2166,6 +2201,7 @@ export default function App() {
             >
               <Icon size={16} />
               <span className="nav-item__label">{navigationLabel(view, label)}</span>
+              {view === 'drafts' ? <PendingCountBadge count={visibleFeishuImportFailures.filter(failure => !failure.acknowledged).length} label="审批通知" /> : null}
             </button>
             )
           })}
@@ -2209,6 +2245,7 @@ export default function App() {
               >
                 <Icon aria-hidden="true" size={16} />
                 <span>{navigationLabel(view, label)}</span>
+                {view === 'drafts' ? <PendingCountBadge count={visibleFeishuImportFailures.filter(failure => !failure.acknowledged).length} label="审批通知" /> : null}
               </button>
               )
             })}
@@ -2294,6 +2331,8 @@ export default function App() {
             </>
           ) : undefined}
         >
+          {activeView === 'feishu' && bootstrap?.restrictedContent ? <p role="status">飞书配置不可在模拟中查看</p> : null}
+          {bootstrap?.restrictedContent?.length ? <p role="status">{bootstrap.restrictedContent.join('、')}不可在模拟中查看</p> : null}
           {!activeViewAccessible ? (
             <EmptyState title="暂无可进入的页面" message="飞书集成和印章库仅 Seal 管理员可以进入。" />
           ) : null}
@@ -2572,7 +2611,7 @@ export default function App() {
 
         {activeView === 'drafts' && activeViewAccessible ? (
           <section className="archive-view" aria-label={feishuOnly ? '收件箱' : '草稿箱'}>
-            {feishuOnly && isSealAdmin ? (
+            {isSealAdmin ? (
               <div className="inbox-scope-toolbar">
                 <span className="muted">
                   {showAllAdminInboxes ? '当前显示所有人的收件箱。' : '当前只显示你自己的收件箱。'}
@@ -2582,30 +2621,32 @@ export default function App() {
                 </Button>
               </div>
             ) : null}
-            {feishuOnly ? <div className="inbox-scope-toolbar">
+            <div className="inbox-scope-toolbar">
               <Button disabled={Boolean(importFailureAction)} onClick={() => void toggleHiddenImportFailures()}>
-                {importFailureAction?.id === 'history' ? '正在读取…' : showHiddenImportFailures ? '只看未隐藏失败' : '查看已隐藏失败'}
+                {importFailureAction?.id === 'history' ? '正在读取…' : showHiddenImportFailures ? '只看未隐藏通知' : '查看已隐藏通知'}
               </Button>
               {importFailureHistoryError ? <p role="alert">{importFailureHistoryError}</p> : null}
-            </div> : null}
-            {feishuOnly && visibleFeishuImportFailures.length > 0 ? (
+              {noticeRefreshError ? <p role="alert">{noticeRefreshError}</p> : null}
+            </div>
+            {visibleFeishuImportFailures.length > 0 ? (
               <div className="feishu-import-failures">
                 <Panel
-                  title={`失败推送（${visibleFeishuImportFailures.length}）`}
-                  hint={isSealAdmin && showAllAdminInboxes ? '当前显示全员导入异常。' : undefined}
+                  title={`审批通知（${visibleFeishuImportFailures.length}）`}
+                  hint={isSealAdmin && showAllAdminInboxes ? '当前显示全员审批通知。' : undefined}
                 >
                 <div className="feishu-import-failure-list">
                   {visibleFeishuImportFailures.map((failure) => {
                     const acknowledging = acknowledgingImportFailureId === failure.id
                     return (
-                      <article className="feishu-import-failure-card" key={failure.id}>
+                      <article className={`feishu-import-failure-card${failure.outcomeCode === 'offline_only' ? ' feishu-import-failure-card--offline' : ''}`} key={failure.id}>
                         <div className="feishu-import-failure-card__heading">
-                          <span><CircleAlert aria-hidden="true" size={17} /></span>
+                          <span>{failure.outcomeCode === 'offline_only' ? <CheckCircle2 aria-hidden="true" size={17} /> : <CircleAlert aria-hidden="true" size={17} />}</span>
                           <div>
-                            <strong>{failure.status === 'queued' ? '已排队，等待导入' : failure.status === 'processing' ? '正在重新导入' : failure.status === 'complete' ? '导入已完成，请检查收件箱' : failure.status === 'failed' && !failure.canRetry ? '导入失败，等待自动重试' : '飞书审批导入失败'}</strong>
+                            <strong>{failure.outcomeCode === 'offline_only' ? '仅线下用章，未创建 Seal 任务' : failure.status === 'queued' ? '已排队，等待导入' : failure.status === 'processing' ? '正在重新导入' : failure.status === 'complete' ? '导入已完成，请检查收件箱' : failure.status === 'failed' && !failure.canRetry ? '导入失败，等待自动重试' : '飞书审批导入失败'}</strong>
                             <small>审批编号 {failure.instanceCode}</small>
                           </div>
                         </div>
+                        {failure.outcomeCode === 'offline_only' ? <><p>{failure.offlineStampNames?.length ? `线下章：${failure.offlineStampNames.join('、')}` : '审批仅包含线下用章。'}</p><p>请按已通过的飞书审批线下办理，无需在 Seal 重新导入；如用章方式有误，请先在飞书重新发起正确的审批。</p></> : null}
                         {!failure.status || failure.status === 'terminal' || failure.status === 'failed' ? <p>{failure.errorMessage}</p> : null}
                         <dl className="feishu-import-failure-details">
                           {isSealAdmin ? <div><dt>对应用户</dt><dd>{formatFeishuFailureIdentity(failure)}</dd></div> : null}
@@ -2616,14 +2657,14 @@ export default function App() {
                         </dl>
                         {importFailureErrors[failure.id] ? <p role="alert">{importFailureErrors[failure.id]}</p> : null}
                         <div className="feishu-import-failure-card__actions">
-                          {failure.canRetry ? <Button
+                          {failure.canRetry && !isReadOnlyPreviewActive() ? <Button
                             disabled={Boolean(importFailureAction)}
                             onClick={() => void actOnImportFailure(failure, 'retry')}
                           >{importFailureAction?.id === failure.id && importFailureAction.kind === 'retry' ? '正在提交…' : '重新导入'}</Button> : null}
                           <Button disabled={Boolean(importFailureAction)} onClick={() => void actOnImportFailure(failure, 'check')}>
                             {importFailureAction?.id === failure.id && importFailureAction.kind === 'check' ? '正在检查…' : '检查状态'}
                           </Button>
-                          <Button disabled={Boolean(acknowledgingImportFailureId) || Boolean(importFailureAction)} onClick={() => void acknowledgeImportFailure(failure.id)}>
+                          <Button disabled={isReadOnlyPreviewActive() || Boolean(acknowledgingImportFailureId) || Boolean(importFailureAction)} onClick={() => void acknowledgeImportFailure(failure.id)}>
                             {acknowledging ? '正在确认…' : '我知道了，隐藏提醒'}
                           </Button>
                         </div>
@@ -2632,7 +2673,7 @@ export default function App() {
                   })}
                 </div>
                 {failureAcknowledgeError ? (
-                  <ErrorState title="未能隐藏失败提醒" message={failureAcknowledgeError} />
+                  <ErrorState title="未能隐藏审批提醒" message={failureAcknowledgeError} />
                 ) : null}
                 </Panel>
               </div>
@@ -2866,7 +2907,7 @@ export default function App() {
 
         <FeishuAdminWorkspace
           ref={feishuWorkspaceRef}
-          active={activeView === 'feishu' && activeViewAccessible}
+          active={activeView === 'feishu' && activeViewAccessible && !bootstrap?.restrictedContent}
           assetFolders={assetFolders}
           stampLibraryAssets={stampLibraryAssets}
           isSaving={isSaving}

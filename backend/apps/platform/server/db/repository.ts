@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { hashPasswordAsync, verifyPassword } from '../auth/password.js'
 import { createSessionToken, hashSessionToken } from '../auth/session.js'
 import { migratePlatformDatabase } from './migrate.js'
+import { createReadOnlyPreviewStore, type ReadOnlyPreviewStore } from './readOnlyPreview.js'
 import {
   LOGIN_ATTEMPT_WINDOW_MS,
   LOGIN_LOCK_MS,
@@ -158,6 +159,7 @@ export interface InitialAdminBootstrapResult {
 }
 
 export interface PlatformRepository {
+  readonlyPreview(): ReadOnlyPreviewStore
   bootstrapInitialAdmin(input: { username: string; passwordHash: string }): InitialAdminBootstrapResult
   close(): void
   runPlatformAdminOperation<T>(operation: () => Promise<T>): Promise<T>
@@ -727,7 +729,13 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
     ).run(nowIso(), accountId)
   }
 
+  const previewStore = createReadOnlyPreviewStore({
+    db, transaction: runImmediateTransaction, authenticatedAccount: (token) => repository.getAccountBySessionToken(token),
+    accountById: getAccountById, audit: insertAuditLog, assertAvailable: assertRepositoryAvailable,
+  })
+
   const repository: PlatformRepository = {
+    readonlyPreview: () => previewStore,
     bootstrapInitialAdmin(input) {
       return runImmediateTransaction(() => {
         const marker = db

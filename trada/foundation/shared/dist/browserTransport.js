@@ -1,3 +1,4 @@
+export { createBrowserPreviewController, isReadOnlyPreviewActive, previewReadUrl } from './browserPreview.js';
 function createRequestError(message, status) {
     return Object.assign(new Error(message), { status });
 }

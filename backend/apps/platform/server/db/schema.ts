@@ -55,6 +55,20 @@ create table if not exists permission_debug_sessions (
   revoked_at text
 );
 
+create table if not exists readonly_preview_sessions (
+  id text primary key,
+  actor_account_id text not null references shared_accounts(id) on delete cascade,
+  target_account_id text not null references shared_accounts(id) on delete cascade,
+  login_session_id text not null references shared_sessions(id) on delete cascade,
+  token_hash text not null unique,
+  created_at text not null,
+  expires_at text not null,
+  revoked_at text,
+  check (actor_account_id <> target_account_id)
+);
+
+create index if not exists idx_readonly_preview_login on readonly_preview_sessions(login_session_id);
+
 create table if not exists platform_bootstrap_markers (
   marker_key text primary key,
   outcome text not null,

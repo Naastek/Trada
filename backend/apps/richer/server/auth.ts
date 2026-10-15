@@ -1,3 +1,5 @@
+import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
+import type { ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
 import type express from 'express'
 import { authenticatePassAuthModuleRequest } from '@trada/backend-kit/passauthRequest'
 import type { PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared/moduleAccess'
@@ -8,7 +10,7 @@ import { resolveRicherPermissionKeys } from './permissions.js'
 import { effectiveRicherRole } from './profile.js'
 import type { ProfileRepository } from './profileRepository.js'
 
-export interface RicherAuthenticatedRequest extends express.Request { actor?: RicherActor }
+export interface RicherAuthenticatedRequest extends express.Request { readonlyPreview?: ReadOnlyPreviewContext; actor?: RicherActor }
 export type RicherAuthOptions = {
   authOverride?: RicherActor
   platformAuthMode?: PlatformAuthMode
@@ -20,7 +22,7 @@ export type RicherAuthOptions = {
 export async function attachRicherActor(request: RicherAuthenticatedRequest, profiles: ProfileRepository, options: RicherAuthOptions) {
   if (options.authOverride) { request.actor = options.authOverride; return }
   const access = await authenticatePassAuthModuleRequest({
-    cookieHeader: request.headers.cookie,
+    cookieHeader: request.headers.cookie, requestMethod: request.method, requestPreviewId: request.get('x-trada-preview-id') ?? (typeof request.query.readonlyPreview === 'string' ? request.query.readonlyPreview : undefined), authorizePreviewRead: () => readonlyPreviewRead(request.path),
     moduleKey: 'richer',
     appLabel: 'Richer',
     platformAuthMode: options.platformAuthMode,
@@ -29,9 +31,13 @@ export async function attachRicherActor(request: RicherAuthenticatedRequest, pro
     verifyPlatformAccess: options.verifyPlatformAccess,
     createHttpError: (status, message) => new HttpError(status, message),
   })
+  request.readonlyPreview = access.readonlyPreview
+  if (access.readonlyPreview && !await profiles.getByAuthUserId(access.readonlyPreview.actor.accountId)) {
+    throw new HttpError(403, '当前管理员尚未开通 Richer，不能模拟此应用')
+  }
   const isPlatformAdmin = access.isPlatformAdmin === true
   let profile = await profiles.getByAuthUserId(access.accountId)
-  if (!profile && isPlatformAdmin) {
+  if (!profile && isPlatformAdmin && !access.readonlyPreview) {
     profile = await profiles.provision({
       authUserId: access.accountId,
       displayName: access.displayName?.trim() || access.username,

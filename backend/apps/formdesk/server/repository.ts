@@ -166,7 +166,7 @@ export interface Repository {
     fieldRecords: Record<string, string>,
   ): MasterDataSet[K][number]
   deleteRecord(resource: MasterDataResourceName, id: string, user?: UserRecord): void
-  listSigningPresets(user?: UserRecord): SigningPresetRecord[]
+  listSigningPresets(user?: UserRecord, options?: { sharedOnly?: boolean }): SigningPresetRecord[]
   createSigningPreset(input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
   updateSigningPreset(id: string, input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
   deleteSigningPreset(id: string, user?: UserRecord): void

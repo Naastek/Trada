@@ -1,3 +1,5 @@
+import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
+import type { ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
 import type express from 'express'
 import { authenticatePassAuthModuleRequest } from '@trada/backend-kit/passauthRequest'
 import type { PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared/moduleAccess'
@@ -5,7 +7,7 @@ import type { PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared
 import { HttpError } from './httpError.js'
 
 export interface CalculatorActor { authUserId: string; username: string; displayName: string; isPlatformAdmin: boolean }
-export interface AuthenticatedRequest extends express.Request { actor?: CalculatorActor }
+export interface AuthenticatedRequest extends express.Request { readonlyPreview?: ReadOnlyPreviewContext; actor?: CalculatorActor }
 export interface AuthOptions {
   authOverride?: CalculatorActor
   platformAuthMode?: PlatformAuthMode
@@ -17,7 +19,7 @@ export interface AuthOptions {
 export async function attachActor(request: AuthenticatedRequest, options: AuthOptions) {
   if (options.authOverride) { request.actor = options.authOverride; return }
   const access = await authenticatePassAuthModuleRequest({
-    cookieHeader: request.headers.cookie,
+    cookieHeader: request.headers.cookie, requestMethod: request.method, requestPreviewId: request.get('x-trada-preview-id') ?? (typeof request.query.readonlyPreview === 'string' ? request.query.readonlyPreview : undefined), authorizePreviewRead: () => readonlyPreviewRead(request.path),
     moduleKey: 'calculator',
     appLabel: 'Calculator 计算',
     platformAuthMode: options.platformAuthMode,
@@ -26,6 +28,7 @@ export async function attachActor(request: AuthenticatedRequest, options: AuthOp
     verifyPlatformAccess: options.verifyPlatformAccess,
     createHttpError: (status, message) => new HttpError(status, message),
   })
+  request.readonlyPreview = access.readonlyPreview
   request.actor = {
     authUserId: access.accountId,
     username: access.username,

@@ -27,6 +27,43 @@ beforeEach(() => { window.history.replaceState({}, '', '/') })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('Seal inbox task presentation and cleanup', () => {
+  it('refreshes new notices on focus and preserves them with an explicit refresh error', async () => {
+    let unavailable = false
+    const failures = [{ id: 'new-notice', instanceCode: 'synthetic-new', operatorAuthUserId: 'operator-inbox', companyName: '', sealReason: '新审批', attempts: 1, errorMessage: '审批字段需管理员检查', updatedAt: '2026-10-15T00:00:00Z', status: 'terminal', canRetry: true }]
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/feishu/import-failures')) {
+        if (unavailable) throw new Error('network unavailable')
+        return json({ failures })
+      }
+      return json(payload([]))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+    await screen.findByRole('region', { name: '收件箱' })
+    expect(screen.queryByText('审批字段需管理员检查')).not.toBeInTheDocument()
+    fireEvent(window, new Event('focus'))
+    await screen.findByText('审批字段需管理员检查')
+    expect(screen.getByText('审批通知，1 条待处理')).toBeInTheDocument()
+    unavailable = true
+    fireEvent(window, new Event('focus'))
+    await screen.findByText('审批通知暂未更新，请稍后检查状态。')
+    expect(screen.getByText('审批字段需管理员检查')).toBeInTheDocument()
+  })
+
+  it('shows offline-only approvals as normal notices with next steps, without retry or false completion', async () => {
+    const data = payload([])
+    data.feishuImportFailures = [{ id: 'offline-notice', instanceCode: 'synthetic-offline', applicantFeishuUserId: 'synthetic-user', operatorAuthUserId: 'operator-inbox', tradaUsername: 'operator', feishuUserName: '经办人', companyName: '', sealReason: '线下办理', attempts: 1, errorMessage: '', updatedAt: '2026-10-15T00:00:00Z', status: 'complete', outcomeCode: 'offline_only', offlineStampNames: ['财务专用章'], canRetry: false }]
+    vi.stubGlobal('fetch', vi.fn(async () => json(data)))
+    render(<App />)
+    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    expect(within(inbox).getByText('仅线下用章，未创建 Seal 任务')).toBeInTheDocument()
+    expect(within(inbox).getByText(/请按已通过的飞书审批线下办理/)).toBeInTheDocument()
+    expect(within(inbox).queryByRole('button', { name: '重新导入' })).not.toBeInTheDocument()
+    expect(within(inbox).queryByText('导入已完成，请检查收件箱')).not.toBeInTheDocument()
+    expect(within(inbox).queryByText('飞书审批导入失败')).not.toBeInTheDocument()
+    expect(screen.getByText('审批通知，1 条待处理')).toBeInTheDocument()
+  })
+
   it('uses the reason and lists every file in attachment order, including search hits on the second file', async () => {
     vi.stubGlobal('fetch',vi.fn(async () => json(payload([second,base]))))
     render(<App />)

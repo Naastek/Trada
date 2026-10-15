@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useEffect, useState } from 'react'
 import { apiUrl, notifyDataChanged, refreshPassAuthSession } from '../api/client'
 
@@ -6,7 +7,7 @@ export function useStokaDataEvents(ownerId: string, enabled: boolean) {
   const [readyOwner, setReadyOwner] = useState<string | null>(null)
   useEffect(() => {
     setReadyOwner(null)
-    if (!enabled || typeof EventSource === 'undefined') return
+    if (!enabled || isReadOnlyPreviewActive() || typeof EventSource === 'undefined') return
     const source = new EventSource(apiUrl('/api/data-events'), { withCredentials: true })
     let revision: string | undefined
     let readWithoutConnection = false
@@ -28,5 +29,5 @@ export function useStokaDataEvents(ownerId: string, enabled: boolean) {
     source.onerror = () => { readWithoutConnection = true; setReadyOwner(ownerId); void refreshPassAuthSession() }
     return () => source.close()
   }, [enabled, ownerId])
-  return typeof EventSource === 'undefined' || (enabled && readyOwner === ownerId)
+  return isReadOnlyPreviewActive() || typeof EventSource === 'undefined' || (enabled && readyOwner === ownerId)
 }

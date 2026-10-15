@@ -1,4 +1,6 @@
 import { MODULE_KEYS, type ModuleKey } from './appManifest.js';
+import { type ReadOnlyPreviewContext } from './readOnlyPreview.js';
+export { READ_ONLY_PREVIEW_COOKIE, assertReadOnlyPreviewRequest, ReadOnlyPreviewError, type ReadOnlyPreviewContext, type PreviewReadAuthorization } from './readOnlyPreview.js';
 export { MODULE_KEYS, type ModuleKey };
 export declare const PLATFORM_AUTH_MODES: readonly ["off", "bridge", "required"];
 export type PlatformAuthMode = (typeof PLATFORM_AUTH_MODES)[number];
@@ -16,6 +18,7 @@ export interface PlatformModuleAccess {
     isPlatformAdmin?: boolean;
     moduleKey: ModuleKey;
     permissionDebug?: PermissionDebugContext;
+    readonlyPreview?: ReadOnlyPreviewContext;
 }
 export interface PermissionDebugAccount {
     accountId: string;
@@ -32,6 +35,7 @@ export interface VerifyPlatformModuleAccessInput {
     moduleKey: ModuleKey;
     sessionToken: string;
     debugToken?: string;
+    previewToken?: string;
 }
 export type VerifyPlatformModuleAccess = (input: VerifyPlatformModuleAccessInput) => Promise<PlatformModuleAccess>;
 export interface PlatformModuleAccessVerifierOptions {

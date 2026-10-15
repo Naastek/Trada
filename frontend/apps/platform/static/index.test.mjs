@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { setImmediate } from 'node:timers'
+import vm from 'node:vm'
 import { URL } from 'node:url'
 import { tsImport } from 'tsx/esm/api'
 
@@ -43,6 +45,21 @@ const appManifest = JSON.parse(await readFile(
   'utf8',
 ))
 const runtimeEnabledManifestApps = appManifest.apps.filter((app) => app.runtimeEnabled)
+
+test('root launcher routes active or invalid previews to the shared recovery UI before ordinary session checks', async () => {
+  for (const preview of [{ context: { id: 'synthetic' }, invalid: false }, { context: null, invalid: true }]) {
+    const navigations = [], requests = []
+    const elements = new Map()
+    const window = { location: { assign: path => navigations.push(path) }, addEventListener() {}, setTimeout() { return 1 }, clearTimeout() {} }
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, { hidden: false, addEventListener() {} }); return elements.get(id) }, addEventListener() {} }
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    vm.runInNewContext(scripts.at(-1)[1], { window, document, Date, fetch: async path => { requests.push(path); return { ok: true, json: async () => preview } } })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(requests, ['/trada/passauth/api/passauth/readonly-preview'])
+    assert.deepEqual(navigations, ['/trada/passauth/'])
+    assert.equal(elements.get('app-launcher').hidden, true)
+  }
+})
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

@@ -786,97 +786,23 @@ describe('PassAuth module grants', () => {
       .expect(401, { message: '请先在 PassAuth 修改临时密码' })
   })
 
-  it('allows a platform admin to open a module as a debuggable target account', async () => {
+  it('upgrades the existing launch action to a globally bound read-only preview without provisioning', async () => {
     const actor = await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
+    repository.setModuleGrant(target.id, 'stoka', true)
     const app = await createTestServer({ sessionCookieName: 'passauth_test' })
     const admin = request.agent(app)
-
     await login(admin, 'admin')
-    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/stoka`).send({ enabled: true }).expect(200)
-
-    const launch = await admin
-      .post(`/api/passauth/accounts/${target.id}/permission-debug/stoka`)
-      .send()
-      .expect(200)
-
-    expect(launch.body).toEqual({
-      debug: expect.objectContaining({
-        actorAccountId: actor.id,
-        targetAccountId: target.id,
-        moduleKey: 'stoka',
-        launchUrl: '/trada/stoka/?passauthDebug=operator',
-        expiresAt: expect.any(String),
-      }),
-    })
-
-    const debugCookie = String(launch.headers['set-cookie']).match(/passauth_debug_stoka=([^;]+)/)?.[1]
-    expect(debugCookie).toBeTruthy()
-
-    const access = await admin
-      .get('/internal/passauth/module-access/stoka')
-      .set('Cookie', `passauth_debug_stoka=${debugCookie}`)
-      .expect(200)
-
-    expect(access.body.access).toEqual({
-      accountId: target.id,
-      username: target.username,
-      displayName: target.username,
-      isPlatformAdmin: false,
-      moduleKey: 'stoka',
-      permissionDebug: {
-        actor: {
-          accountId: actor.id,
-          username: actor.username,
-          displayName: actor.username,
-        },
-        target: {
-          accountId: target.id,
-          username: target.username,
-          displayName: target.username,
-        },
-        moduleKey: 'stoka',
-        expiresAt: launch.body.debug.expiresAt,
-      },
-    })
-
-    expect(repository.listAuditLogs().find((log) => log.action === 'start_permission_debug_session')).toEqual(
-      expect.objectContaining({
-        actorAccountId: actor.id,
-        targetAccountId: target.id,
-        action: 'start_permission_debug_session',
-        moduleKey: 'stoka',
-      }),
-    )
-  })
-
-  it('does not apply a permission debug token across modules', async () => {
-    const actor = await createAccount('admin', { isPlatformAdmin: true })
-    const target = await createAccount('operator')
-    const app = await createTestServer({ sessionCookieName: 'passauth_test' })
-    const admin = request.agent(app)
-
-    await login(admin, 'admin')
-    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/stoka`).send({ enabled: true }).expect(200)
-
-    const launch = await admin
-      .post(`/api/passauth/accounts/${target.id}/permission-debug/stoka`)
-      .send()
-      .expect(200)
-    const debugCookie = String(launch.headers['set-cookie']).match(/passauth_debug_stoka=([^;]+)/)?.[1]
-
-    await admin
-      .get('/internal/passauth/module-access/formdesk')
-      .set('Cookie', `passauth_debug_stoka=${debugCookie}`)
-      .expect(200, {
-        access: {
-          accountId: actor.id,
-          username: actor.username,
-          displayName: actor.username,
-          isPlatformAdmin: true,
-          moduleKey: 'formdesk',
-        },
-      })
+    const launch = await admin.post(`/api/passauth/accounts/${target.id}/permission-debug/stoka`).send().expect(200)
+    expect(launch.body.debug).toMatchObject({ actorAccountId: actor.id, targetAccountId: target.id, moduleKey: 'stoka', launchUrl: '/trada/stoka/?passauthDebug=operator' })
+    expect(String(launch.headers['set-cookie'])).toContain('passauth_readonly_preview=')
+    expect(String(launch.headers['set-cookie'])).not.toContain('passauth_debug_stoka=')
+    const access = await admin.get('/internal/passauth/module-access/stoka').expect(200)
+    expect(access.body.access).toMatchObject({ accountId: target.id, isPlatformAdmin: false,
+      readonlyPreview: { readOnly: true, actor: { accountId: actor.id, isPlatformAdmin: true }, target: { accountId: target.id } } })
+    // A different application must not silently fall back to the real administrator.
+    await admin.get('/internal/passauth/module-access/formdesk').expect(403)
+    expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'start_readonly_preview', actorAccountId: actor.id, targetAccountId: target.id })]))
   })
 
   it('rejects non-admin permission debug launches', async () => {
@@ -901,8 +827,8 @@ describe('PassAuth module grants', () => {
     const response = await admin
       .post(`/api/passauth/accounts/${target.id}/permission-debug/stoka`)
       .send()
-      .expect(400)
+      .expect(403)
 
-    expect(response.body.message).toBe('Stoka 共享访问开关未打开')
+    expect(response.body.message).toBe('目标账号模块访问未启用')
   })
 })

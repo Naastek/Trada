@@ -1,3 +1,5 @@
+import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
+import type { ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
 import { createHash } from 'node:crypto'
 import type express from 'express'
 import { authenticatePassAuthModuleRequest, parseRequestCookies } from '@trada/backend-kit/passauthRequest'
@@ -6,7 +8,7 @@ import type { PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared
 import { HttpError } from './httpError.js'
 import type { SessionActor } from './repository.js'
 
-export interface AuthenticatedRequest extends express.Request { actor?: SessionActor; sessionId?: string }
+export interface AuthenticatedRequest extends express.Request { readonlyPreview?: ReadOnlyPreviewContext; actor?: SessionActor; sessionId?: string }
 export interface AuthOptions {
   authOverride?: SessionActor
   platformAuthMode?: PlatformAuthMode
@@ -27,7 +29,7 @@ export async function attachActor(request: AuthenticatedRequest, options: AuthOp
   if (token) request.sessionId = createHash('sha256').update(`buttercheck:${token}`).digest('hex')
 
   const access = await authenticatePassAuthModuleRequest({
-    cookieHeader: request.headers.cookie,
+    cookieHeader: request.headers.cookie, requestMethod: request.method, requestPreviewId: request.get('x-trada-preview-id') ?? (typeof request.query.readonlyPreview === 'string' ? request.query.readonlyPreview : undefined), authorizePreviewRead: () => readonlyPreviewRead(request.path),
     moduleKey: 'buttercheck',
     appLabel: '为了黄油！',
     platformAuthMode: options.platformAuthMode,
@@ -36,6 +38,7 @@ export async function attachActor(request: AuthenticatedRequest, options: AuthOp
     verifyPlatformAccess: options.verifyPlatformAccess,
     createHttpError: (status, message) => new HttpError(status, message),
   })
+  request.readonlyPreview = access.readonlyPreview
   if (!request.sessionId) throw new HttpError(401, '请先登录 PassAuth')
   request.actor = {
     authUserId: access.accountId,

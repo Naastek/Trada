@@ -1,3 +1,4 @@
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import {
   mappingsEqual,
   ORDER_MAPPING_FIELDS,
@@ -242,6 +243,7 @@ export function buildFeishuSettingsDraft(input: {
 }
 
 export function readFeishuSettingsDraft(userId: string): FeishuBitableSettingsDraft | null {
+  if (isReadOnlyPreviewActive()) return null
   if (!userId.trim()) return null
   try {
     const raw = window.localStorage.getItem(feishuSettingsDraftStorageKey(userId))
@@ -253,6 +255,7 @@ export function readFeishuSettingsDraft(userId: string): FeishuBitableSettingsDr
 }
 
 export function writeFeishuSettingsDraft(userId: string, draft: FeishuBitableSettingsDraft | null) {
+  if (isReadOnlyPreviewActive()) return
   if (!userId.trim()) return
   const key = feishuSettingsDraftStorageKey(userId)
   const sanitized = sanitizeFeishuSettingsDraft(draft)

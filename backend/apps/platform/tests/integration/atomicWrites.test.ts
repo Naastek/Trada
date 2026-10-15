@@ -49,7 +49,7 @@ function installAuditFailure(action: string) {
   db.close()
 }
 
-function countRows(tableName: 'shared_sessions' | 'permission_debug_sessions') {
+function countRows(tableName: 'shared_sessions' | 'permission_debug_sessions' | 'readonly_preview_sessions') {
   const db = new DatabaseSync(sqlitePath)
   const row = db.prepare(`select count(*) as count from ${tableName}`).get() as { count: number }
   db.close()
@@ -408,15 +408,15 @@ describe('PassAuth atomic writes', () => {
     })
     const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
-    installAuditFailure('start_permission_debug_session')
+    installAuditFailure('start_readonly_preview')
 
     const response = await admin
       .post(`/api/passauth/accounts/${target.id}/permission-debug/stoka`)
       .send({})
       .expect(500)
 
-    expect(String(response.headers['set-cookie'] ?? '')).not.toContain('passauth_debug_stoka=')
-    expect(countRows('permission_debug_sessions')).toBe(0)
+    expect(String(response.headers['set-cookie'] ?? '')).not.toContain('passauth_readonly_preview=')
+    expect(countRows('readonly_preview_sessions')).toBe(0)
   })
 
   it('serializes admins demoting each other and rejects the stale actor', async () => {
@@ -2069,7 +2069,6 @@ describe('PassAuth atomic writes', () => {
 
   it.each([
     ['access-status GET', 'access-status'],
-    ['permission-debug launch', 'permission-debug'],
   ] as const)('repairs deferred %s provisioning after an independent profile commit', async (_label, route) => {
     createAccount('admin', { isPlatformAdmin: true })
     const target = repository.createAccount({

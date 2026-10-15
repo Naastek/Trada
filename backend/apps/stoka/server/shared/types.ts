@@ -1,5 +1,5 @@
 import type { Pool, QueryResult, QueryResultRow } from 'pg'
-import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
+import type { PermissionDebugContext, ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
 
 export type Role =
   | 'admin'
@@ -33,6 +33,7 @@ export type CurrentUser = {
   roleLabel?: string
   isPlatformAdmin?: boolean
   permissionDebug?: PermissionDebugContext
+  readonlyPreview?: ReadOnlyPreviewContext
 }
 
 export type PlatformAuthRequestContext = {
