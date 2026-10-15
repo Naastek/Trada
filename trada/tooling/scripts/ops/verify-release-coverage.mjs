@@ -19,6 +19,10 @@ const toolPaths = Object.freeze([
 // receive an explicit reviewed App/storage/component binding here. Changing
 // only release-coverage.json cannot make an old daily script cover a new App.
 const reviewedToolCoverage = Object.freeze({
+  // Reviewed 2026-10-15: explicit --backup-only skips retention; default flow,
+  // backup function bytes and Trada component coverage remain unchanged.
+  'ef2dca14c19ae50252cd8a413033d9a598ecb850222d9b45f0e57d45af4488e9:d510210bb47d2835d902638856e661cda55cc251ee96db89d8cdedaa4109f6f3:560ae1d48fe3e73cb5a69f56de08dd5725edceaba5cdff0010792df653b59cf2':
+    '8185720cf5aeada07758c0c8c033cc7fedb4dc0456c493bae135d80ebffc1fbb',
   // Reviewed 2026-10-08: added health preflight and retention safeguards;
   // Trada App/storage/daily component coverage is unchanged. This binding
   // does not certify transitive host tools or successful backup execution.
