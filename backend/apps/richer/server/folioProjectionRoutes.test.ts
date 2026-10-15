@@ -1,3 +1,5 @@
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
+import { afterEach as afterHttpTest } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +11,9 @@ import { expect, it } from 'vitest'
 import { MemoryRicherBusinessRepository } from './businessRepository.js'
 import type { RicherActor } from './domain.js'
 import { createFolioProjectionRoutes } from './folioProjectionRoutes.js'
+
+const httpServers = createTestServerRegistry()
+afterHttpTest(() => httpServers.closeAll())
 
 const actor: RicherActor = { authUserId: 'fixture-admin', username: 'fixture', displayName: '合成管理员', role: 'admin', isPlatformAdmin: false }
 
@@ -37,21 +42,21 @@ it('projects only shared party fields and preserves Richer roles and contacts', 
   const url = `/internal/folio/projections/parties/${party.id}`
   const payload = { app: 'richer', folioRecordId: 'folio-entity-1', expected: { name: '合成供应商' }, fields: { name: '合成供应商新名' }, fieldRecords: { name: 'folio-entity-1' } }
 
-  await request(app).get(url).expect(401)
-  const snapshot = await request(app).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
+  await request(await httpServers.listen(app)).get(url).expect(401)
+  const snapshot = await request(await httpServers.listen(app)).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
   expect(snapshot.body).toEqual({ app: 'richer', collection: 'parties', sourceId: party.id, fields: { name: '合成供应商', taxId: null }, recordLinks: [] })
-  await request(app).put(url).send(payload).expect(401)
-  await request(app).put(url).set('x-trada-internal-token', 'folio-test-token').send(payload).expect(401)
-  await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, fields: { roles: [] }, expected: { roles: [] } }).expect(400)
-  await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, fieldRecords: { name: 'wrong' } }).expect(409)
-  await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, expected: { name: '过时名称' } }).expect(409)
-  await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send(payload).expect(200)
+  await request(await httpServers.listen(app)).put(url).send(payload).expect(401)
+  await request(await httpServers.listen(app)).put(url).set('x-trada-internal-token', 'folio-test-token').send(payload).expect(401)
+  await request(await httpServers.listen(app)).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, fields: { roles: [] }, expected: { roles: [] } }).expect(400)
+  await request(await httpServers.listen(app)).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, fieldRecords: { name: 'wrong' } }).expect(409)
+  await request(await httpServers.listen(app)).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, expected: { name: '过时名称' } }).expect(409)
+  await request(await httpServers.listen(app)).put(url).set('x-folio-service-token', 'folio-test-token').send(payload).expect(200)
   expect((await repository.listParties(actor)).find((item) => item.id === party.id)).toMatchObject({
     name: '合成供应商新名', roles: ['supplier'], contactName: '合成联系人', contactPhone: '000',
   })
   expect(commands).toContain('commit')
   expect(commands.some((command) => command.includes('insert into audit_events'))).toBe(true)
-  await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send(payload).expect(409)
+  await request(await httpServers.listen(app)).put(url).set('x-folio-service-token', 'folio-test-token').send(payload).expect(409)
   expect(commands).toContain('rollback')
   rmSync(directory, { recursive: true, force: true })
 })
@@ -63,7 +68,7 @@ it('returns registered binding metadata for a pending source only to the Folio s
   const app = express()
   app.use('/internal/folio', createFolioProjectionRoutes({ token: 'folio-test-token', managedSourcesPath: undefined, pool: { connect: async () => client } as never, repositoryForTransaction: () => new MemoryRicherBusinessRepository() }))
   const url = '/internal/folio/projections/parties/P-1'
-  await request(app).get(url).expect(401)
-  const snapshot = await request(app).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
+  await request(await httpServers.listen(app)).get(url).expect(401)
+  const snapshot = await request(await httpServers.listen(app)).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
   expect(snapshot.body.registeredBinding).toEqual({ status: 'pending', folioRecordId: 'folio-party', fieldRecords: { name: 'folio-party' }, fieldNames: { name: '主体名称' }, recordLinks: [] })
 })

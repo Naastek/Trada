@@ -1,3 +1,4 @@
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
 import { existsSync } from 'node:fs'
 import express from 'express'
 import request from 'supertest'
@@ -8,8 +9,15 @@ import { HttpError } from './httpError.js'
 import { prepareProjectionService } from './projectionService.js'
 import { createReadModelService } from './readModelService.js'
 
+const httpServers = createTestServerRegistry()
+
 const cleanups: Array<() => void> = []
-afterEach(() => { cleanups.splice(0).reverse().forEach(close => close()); vi.unstubAllGlobals() })
+afterEach(async () => {
+  try { await httpServers.closeAll() } finally {
+    cleanups.splice(0).reverse().forEach(close => close())
+    vi.unstubAllGlobals()
+  }
+})
 async function setup() {
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Real network forbidden in read-model system tests') }))
   const f = createReadModelFixture()
@@ -26,14 +34,15 @@ async function setup() {
   await model.run()
   const group = f.repository.findRecordByExternalId('groups', 'rec_group')!
   const body = { sourceTable: 'customers', sourceRecordId: 'qa-customer', fields: { name: 'QA 集团' }, fieldBindings: { name: { recordId: group.id, fieldName: '集团名称' } }, recordVersions: { [group.id]: group.version } }
-  const post = () => request(app).post('/internal/consumers/formdesk/bindings').set('x-folio-service-token', consumer.config.formdesk.token)
-  const catalog = () => request(app).get('/internal/consumers/formdesk/catalog').set('x-folio-service-token', consumer.config.formdesk.token)
+  const server = await httpServers.listen(app)
+  const post = () => request(server).post('/internal/consumers/formdesk/bindings').set('x-folio-service-token', consumer.config.formdesk.token)
+  const catalog = () => request(server).get('/internal/consumers/formdesk/catalog').set('x-folio-service-token', consumer.config.formdesk.token)
   return { ...f, consumer, projection, model, app, group, body, post, catalog }
 }
 
 it('serves five decoded records through the real consumer route and projects only bound fields', async () => {
   const f = await setup()
-  await request(f.app).get('/internal/consumers/formdesk/catalog').expect(401)
+  await request(await httpServers.listen(f.app)).get('/internal/consumers/formdesk/catalog').expect(401)
   const before = await f.catalog().expect(200)
   expect(before.body.records).toHaveLength(5)
   const sku = f.repository.findRecordByExternalId('skus', 'rec_sku')!

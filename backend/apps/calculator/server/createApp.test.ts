@@ -1,9 +1,12 @@
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
 import request from 'supertest'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { calculateProfit } from './calculation.js'
 import { createApp } from './createApp.js'
 import { createRepository } from './repository.js'
+
+const httpServers = createTestServerRegistry()
 
 const actor = { authUserId: 'user-1', username: 'junyu', displayName: 'Junyu', isPlatformAdmin: false }
 const input = {
@@ -16,11 +19,13 @@ const input = {
 
 describe('Calculator service', () => {
   const repositories: ReturnType<typeof createRepository>[] = []
-  afterEach(() => { while (repositories.length) repositories.pop()?.close() })
+  afterEach(async () => {
+    try { await httpServers.closeAll() } finally { while (repositories.length) repositories.pop()?.close() }
+  })
 
   it('reports the manifest runtime state from health', async () => {
     const repository = createRepository(':memory:'); repositories.push(repository)
-    const response = await request(createApp(repository, { authOverride: actor })).get('/api/health').expect(200)
+    const response = await request(await httpServers.listen(createApp(repository, { authOverride: actor }))).get('/api/health').expect(200)
     expect(response.body).toEqual({ status: 'ok', app: 'calculator', runtimeEnabled: true })
   })
 
@@ -40,24 +45,24 @@ describe('Calculator service', () => {
 
   it('isolates saved calculations by auth user, including administrators', async () => {
     const repository = createRepository(':memory:'); repositories.push(repository)
-    await request(createApp(repository, { authOverride: actor })).post('/api/calculations').send({ name: '华东订单', input }).expect(201)
-    const other = await request(createApp(repository, { authOverride: { ...actor, authUserId: 'admin-1', isPlatformAdmin: true } })).get('/api/bootstrap').expect(200)
+    await request(await httpServers.listen(createApp(repository, { authOverride: actor }))).post('/api/calculations').send({ name: '华东订单', input }).expect(201)
+    const other = await request(await httpServers.listen(createApp(repository, { authOverride: { ...actor, authUserId: 'admin-1', isPlatformAdmin: true } }))).get('/api/bootstrap').expect(200)
     expect(other.body.calculations).toEqual([])
   })
 
   it('prevents cross-user deletion at the database boundary', async () => {
     const repository = createRepository(':memory:'); repositories.push(repository)
-    const created = await request(createApp(repository, { authOverride: actor })).post('/api/calculations').send({ name: '订单', input }).expect(201)
-    await request(createApp(repository, { authOverride: { ...actor, authUserId: 'user-2' } })).delete(`/api/calculations/${created.body.calculation.id}`).expect(404)
+    const created = await request(await httpServers.listen(createApp(repository, { authOverride: actor }))).post('/api/calculations').send({ name: '订单', input }).expect(201)
+    await request(await httpServers.listen(createApp(repository, { authOverride: { ...actor, authUserId: 'user-2' } }))).delete(`/api/calculations/${created.body.calculation.id}`).expect(404)
     expect(repository.list(actor.authUserId)).toHaveLength(1)
   })
 
   it('rejects malformed calculation payloads without persisting them', async () => {
     const repository = createRepository(':memory:'); repositories.push(repository)
     const app = createApp(repository, { authOverride: actor })
-    await request(app).post('/api/calculations').send({ name: '非法币种', input: { ...input, currency: 'INVALID' } }).expect(400, { message: '币种无效' })
-    await request(app).post('/api/calculations').send({ name: '缺少条款', input: { ...input, purchaseTerms: null } }).expect(400, { message: '采购付款条件无效' })
-    await request(app).post('/api/calculations').send({ name: '缺少输入' }).expect(400, { message: '计算输入无效' })
+    await request(await httpServers.listen(app)).post('/api/calculations').send({ name: '非法币种', input: { ...input, currency: 'INVALID' } }).expect(400, { message: '币种无效' })
+    await request(await httpServers.listen(app)).post('/api/calculations').send({ name: '缺少条款', input: { ...input, purchaseTerms: null } }).expect(400, { message: '采购付款条件无效' })
+    await request(await httpServers.listen(app)).post('/api/calculations').send({ name: '缺少输入' }).expect(400, { message: '计算输入无效' })
     expect(repository.list(actor.authUserId)).toEqual([])
   })
 })

@@ -6,6 +6,18 @@ describe('loadRuntimeConfig', () => {
   const strongInternalToken = 'formdesk-internal-token-32-bytes-minimum'
   const platformAuthVerifyUrl = 'http://127.0.0.1:5176'
 
+  it.each([undefined, '', '0', 'false', ' FALSE '])('keeps evidence deduplication off for %s', value => {
+    expect(loadRuntimeConfig({ FORMDESK_EVIDENCE_DEDUPLICATION_ENABLED: value }).evidenceDeduplicationEnabled).toBe(false)
+  })
+
+  it.each(['1', 'true', ' TRUE '])('enables new evidence deduplication explicitly with %s', value => {
+    expect(loadRuntimeConfig({ FORMDESK_EVIDENCE_DEDUPLICATION_ENABLED: value }).evidenceDeduplicationEnabled).toBe(true)
+  })
+
+  it.each(['yes', 'tru', '2'])('rejects ambiguous evidence configuration %s', value => {
+    expect(() => loadRuntimeConfig({ FORMDESK_EVIDENCE_DEDUPLICATION_ENABLED: value })).toThrow(/FORMDESK_EVIDENCE_DEDUPLICATION_ENABLED/)
+  })
+
   it('binds to localhost by default', () => {
     expect(loadRuntimeConfig({}, '/tmp/formdesk').host).toBe('127.0.0.1')
   })

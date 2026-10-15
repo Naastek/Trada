@@ -465,6 +465,11 @@ function normalizeSql(statement) {
     .toLowerCase()
 }
 
+// One complete, side-effect-free trigger on a newly introduced FormDesk table.
+// Keep the whole body: splitting at its inner semicolon would approve only a
+// prefix and lose the evidence that it exclusively rejects UPDATE operations.
+const FORMDESK_IMAGE_IMMUTABILITY_TRIGGER = "create trigger if not exists document_export_images_immutable before update on document_export_image_assets begin select raise(abort, 'immutable_document_image'); end"
+
 const DDL_PATTERN = /^(create\s+(?:unique\s+)?index|create\s+table|create\s+trigger|alter\s+table|drop\s+|truncate\s+table|rename\s+table)/
 const DATA_MUTATION_PATTERN = /\b(?:delete\s+from|update\s+.+?\s+set|insert\s+(?:or\s+\w+\s+)?into|replace\s+into|truncate(?:\s+table)?|merge\s+into)\b/
 
@@ -1626,6 +1631,7 @@ function buildDatabaseAnalyses(root, sourceSpecs) {
     const context = contextsBySourceFile.get(entry.sourceFile)
     const { roots, unresolvedConstructors } = startupRoots(context, entry.entrypoints)
     const statements = []
+    let hasImageAssetsDeclaration = false
     const dynamicCalls = [...unresolvedConstructors]
     const visitStartup = (visitor) => roots.forEach((rootNode) => {
       const owner = contextsBySourceFile.get(rootNode.getSourceFile()) ?? context
@@ -1682,7 +1688,14 @@ function buildDatabaseAnalyses(root, sourceSpecs) {
       }
       const statement = evaluateString(sqlArgument, nodeContext)
       if (statement !== null) {
-        statements.push(...statement.split(';').map(normalizeSql).filter(Boolean))
+        const normalized = normalizeSql(statement)
+        // Detect prior target tables before raw statement splitting: a semicolon
+        // inside a leading SQL comment must not hide an existing declaration.
+        // This is an extra rejection check, not broader DDL admission.
+        hasImageAssetsDeclaration ||= normalized.split(';').some(part => declaresImageAssetsTable(part.trim()))
+        statements.push(...(normalized === FORMDESK_IMAGE_IMMUTABILITY_TRIGGER
+          ? [normalized]
+          : statement.split(';').map(normalizeSql).filter(Boolean)))
         return
       }
       const argumentText = compactSource(sqlArgument.getText(nodeContext.sourceFile))
@@ -1693,6 +1706,7 @@ function buildDatabaseAnalyses(root, sourceSpecs) {
     })
     return {
       context,
+      declaresImageAssetsTable: hasImageAssetsDeclaration || statements.some(declaresImageAssetsTable),
       dataMutations: statements.filter((statement) => DATA_MUTATION_PATTERN.test(statement)),
       ddl: new Set(statements.filter((statement) => DDL_PATTERN.test(statement))),
       dynamicCalls,
@@ -1908,7 +1922,19 @@ function sqliteIndexTable(statement) {
   )
 }
 
-function allowedAdditiveSqlite(database, statement, newlyCreatedTables) {
+function declaresImageAssetsTable(statement) {
+  // This exception must reject every spelling of an existing target table,
+  // including declarations without IF NOT EXISTS and qualified/quoted names.
+  const namespace = '(?:"[^"]+"|`[^`]+`|\\[[^\\]]+\\]|\'[^\']+\'|[a-z_][a-z0-9_]*)'
+  const table = '(?:"document_export_image_assets"|`document_export_image_assets`|\\[document_export_image_assets\\]|\'document_export_image_assets\'|document_export_image_assets)'
+  return new RegExp(`^create\\s+(?:temp(?:orary)?\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?(?:${namespace}\\s*\\.\\s*)?${table}(?=\\s|\\()`).test(statement)
+}
+
+function allowedAdditiveSqlite(database, statement, newlyCreatedTables, previousHasImageAssets) {
+  if (statement === FORMDESK_IMAGE_IMMUTABILITY_TRIGGER) {
+    return database === 'formdesk' && newlyCreatedTables.has('document_export_image_assets')
+      && !previousHasImageAssets
+  }
   if (/^create\s+table\s+if\s+not\s+exists\s+/.test(statement)) return true
   if (/^create\s+unique\s+index\s+if\s+not\s+exists\s+/.test(statement)) {
     const table = sqliteIndexTable(statement)
@@ -1972,6 +1998,7 @@ function verifySqliteSources(previousRoot, releaseRoot) {
         throw new Error(`Forward-only ${database} schema removed or rewrote existing DDL: ${statement}`)
       }
     }
+    const previousHasImageAssets = previousAnalyses.some(analysis => analysis.declaresImageAssetsTable)
     const newlyCreatedTables = new Set(
       [...release]
         .filter((statement) => !previous.has(statement))
@@ -1980,7 +2007,7 @@ function verifySqliteSources(previousRoot, releaseRoot) {
     )
     for (const statement of release) {
       if (previous.has(statement)) continue
-      if (!allowedAdditiveSqlite(database, statement, newlyCreatedTables)) {
+      if (!allowedAdditiveSqlite(database, statement, newlyCreatedTables, previousHasImageAssets)) {
         throw new Error(`Forward-only ${database} schema contains unsafe non-additive DDL: ${statement}`)
       }
       added.push({ database, statement })

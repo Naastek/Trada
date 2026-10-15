@@ -3,6 +3,8 @@
 // files still require full verification until their consumers are registered.
 export const verificationGroups = {
   tooling: [
+    'trada/tooling/scripts/verification-runtime-impact.mjs',
+    'trada/tooling/scripts/verification-runtime-impact.test.mjs',
     'trada/tooling/scripts/verify-affected.mjs',
     'trada/tooling/scripts/verify-affected.test.mjs',
     'trada/tooling/scripts/verification-groups.mjs',
@@ -55,6 +57,10 @@ export const verificationGroups = {
     'trada/tooling/scripts/ops/app-release-schema.mjs',
     'trada/tooling/scripts/ops/app-release-schema.test.mjs',
     'trada/tooling/scripts/ops/backup-integrity.mjs',
+    'trada/tooling/scripts/ops/backup-content-store.py',
+    'trada/tooling/scripts/ops/backup-content-adapters.py',
+    'trada/tooling/scripts/ops/backup-content-store.test.py',
+    'trada/tooling/scripts/ops/backup-content-store.test.mjs',
     'trada/tooling/scripts/ops/create-app-maintenance-nginx.mjs',
     'trada/tooling/scripts/ops/create-app-maintenance-nginx.test.mjs',
     'trada/tooling/scripts/ops/create-deploy-backups.mjs',

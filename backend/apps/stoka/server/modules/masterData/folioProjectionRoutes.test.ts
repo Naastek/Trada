@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import express from 'express'
 import request from 'supertest'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { cleanupTestServers, createListeningTestServer } from '../../../tests/fixtures/testHttp.js'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const { updateCustomer, updateProduct } = vi.hoisted(() => ({
   updateCustomer: vi.fn(async (_client: unknown, _actor: unknown, sourceId: string, fields: unknown) => ({ id: sourceId, ...fields as object })),
@@ -17,6 +18,7 @@ vi.mock('../calculation/autoCalculation.js', () => ({
 import { createFolioProjectionRoutes } from './folioProjectionRoutes.js'
 
 beforeEach(() => updateCustomer.mockClear())
+afterEach(cleanupTestServers)
 
 it('rejects other credentials, unknown fields and stale source values before any write', async () => {
   const app = express()
@@ -26,25 +28,29 @@ it('rejects other credentials, unknown fields and stale source values before any
     next()
   })
   const directory = mkdtempSync(join(tmpdir(), 'stoka-folio-projection-'))
-  const path = join(directory, 'managed.json')
-  writeFileSync(path, JSON.stringify({ customers: { 'C-1': { customerName: 'folio-G-1' } } }))
-  app.use('/internal/folio', createFolioProjectionRoutes('folio-test-token', path))
-  app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
-  const url = '/internal/folio/projections/customers/C-1'
-  const payload = { app: 'stoka', folioRecordId: 'folio-G-1', expected: { customerName: '合成客户' }, fields: { customerName: '合成客户新名' }, fieldRecords: { customerName: 'folio-G-1' } }
+  try {
+    const path = join(directory, 'managed.json')
+    writeFileSync(path, JSON.stringify({ customers: { 'C-1': { customerName: 'folio-G-1' } } }))
+    app.use('/internal/folio', createFolioProjectionRoutes('folio-test-token', path))
+    app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
+    const server = await createListeningTestServer(app)
+    const url = '/internal/folio/projections/customers/C-1'
+    const payload = { app: 'stoka', folioRecordId: 'folio-G-1', expected: { customerName: '合成客户' }, fields: { customerName: '合成客户新名' }, fieldRecords: { customerName: 'folio-G-1' } }
 
-  await request(app).get(url).expect(401)
-  const snapshot = await request(app).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
-  expect(snapshot.body).toEqual({ app: 'stoka', collection: 'customers', sourceId: 'C-1', fields: { customerName: '合成客户' }, recordLinks: [] })
-  await request(app).put(url).send(payload).expect(401)
-  await request(app).put(url).set('x-trada-internal-token', 'folio-test-token').send(payload).expect(401)
-  await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, fields: { customerCode: 'other' }, expected: { customerCode: 'C-1' } }).expect(400)
-  await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, fieldRecords: { customerName: 'wrong' } }).expect(409)
-  await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, expected: { customerName: '过时名称' } }).expect(409)
-  expect(updateCustomer).not.toHaveBeenCalled()
-  await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send(payload).expect(200)
-  expect(updateCustomer).toHaveBeenCalledWith(expect.anything(), undefined, 'C-1', { customerName: '合成客户新名' }, { service: 'folio', sourceId: 'C-1', fieldRecords: { customerName: 'folio-G-1' } })
-  rmSync(directory, { recursive: true, force: true })
+    await request(server).get(url).expect(401)
+    const snapshot = await request(server).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
+    expect(snapshot.body).toEqual({ app: 'stoka', collection: 'customers', sourceId: 'C-1', fields: { customerName: '合成客户' }, recordLinks: [] })
+    await request(server).put(url).send(payload).expect(401)
+    await request(server).put(url).set('x-trada-internal-token', 'folio-test-token').send(payload).expect(401)
+    await request(server).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, fields: { customerCode: 'other' }, expected: { customerCode: 'C-1' } }).expect(400)
+    await request(server).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, fieldRecords: { customerName: 'wrong' } }).expect(409)
+    await request(server).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, expected: { customerName: '过时名称' } }).expect(409)
+    expect(updateCustomer).not.toHaveBeenCalled()
+    await request(server).put(url).set('x-folio-service-token', 'folio-test-token').send(payload).expect(200)
+    expect(updateCustomer).toHaveBeenCalledWith(expect.anything(), undefined, 'C-1', { customerName: '合成客户新名' }, { service: 'folio', sourceId: 'C-1', fieldRecords: { customerName: 'folio-G-1' } })
+  } finally {
+    try { await cleanupTestServers() } finally { rmSync(directory, { recursive: true, force: true }) }
+  }
 })
 
 it('returns registered binding metadata for a pending source only to the Folio service', async () => {
@@ -56,8 +62,9 @@ it('returns registered binding metadata for a pending source only to the Folio s
     next()
   })
   app.use('/internal/folio', createFolioProjectionRoutes('folio-test-token', undefined))
+  const server = await createListeningTestServer(app)
   const url = '/internal/folio/projections/customers/C-1'
-  await request(app).get(url).expect(401)
-  const snapshot = await request(app).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
+  await request(server).get(url).expect(401)
+  const snapshot = await request(server).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
   expect(snapshot.body.registeredBinding).toEqual({ status: 'pending', folioRecordId: 'folio-customer', fieldRecords: { customerName: 'folio-customer' }, fieldNames: { customerName: '主体名称' }, recordLinks: [] })
 })

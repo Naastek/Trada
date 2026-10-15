@@ -1,10 +1,12 @@
 import express from 'express'
 import request from 'supertest'
+import { cleanupTestServers, createListeningTestServer } from '../../../tests/fixtures/testHttp.js'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { createFolioBindingRoutes } from './folioBindingRoutes.js'
 import { createTestPool } from '../../../tests/fixtures/testDb.js'
 
+afterEach(cleanupTestServers)
 afterEach(() => vi.unstubAllGlobals())
 
 it('creates one stable pending customer identity, activates it only on an exact Folio receipt, and replays it', async () => {
@@ -23,17 +25,20 @@ it('creates one stable pending customer identity, activates it only on an exact 
     app.use((req, _res, next) => { req.pool = pool; req.currentUser = { id: user.id, username: user.username, displayName: user.display_name, role: user.role }; req.platformAuth = { accountId: 'qa-account', sessionFingerprint: 'qa-session' }; next() })
     app.use('/api', createFolioBindingRoutes({ token: 'folio-token', baseUrl: 'http://host.docker.internal/trada/folio', platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: 'qa-account', username: 'qa', moduleKey: 'folio', isPlatformAdmin: false }) }))
     app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
+    const server = await createListeningTestServer(app)
     const body = { sourceTable: 'customers', folioRecordId: 'group-qa' }
 
-    const first = await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body)
+    const first = await request(server).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body)
     expect(first.status, JSON.stringify(first.body)).toBe(201)
     sourceId = first.body.sourceId
     expect(first.body).toMatchObject({ sourceTable: 'customers', sourceId, status: 'active', registration: { registered: true } })
-    await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(200)
+    await request(server).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(200)
     expect((await pool.query('select * from folio_source_bindings where source_table=$1 and source_id=$2', ['customers', sourceId])).rows).toHaveLength(1)
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://host.docker.internal/trada/folio/internal/consumers/stoka/catalog')
-  } finally { await pool.end() }
+  } finally {
+    try { await cleanupTestServers() } finally { await pool.end() }
+  }
 })
 
 it('selects a Folio SKU without local configuration, preserves blank local classification, and replays the same identity', async () => {
@@ -58,16 +63,19 @@ it('selects a Folio SKU without local configuration, preserves blank local class
     app.use((req, _res, next) => { req.pool = pool; req.currentUser = { id: user.id, username: user.username, displayName: user.display_name, role: user.role }; req.platformAuth = { accountId: 'qa-account', sessionFingerprint: 'qa-session' }; next() })
     app.use('/api', createFolioBindingRoutes({ token: 'folio-token', baseUrl: 'http://host.docker.internal/trada/folio', platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: 'qa-account', username: 'qa', moduleKey: 'folio', isPlatformAdmin: false }) }))
     app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
+    const server = await createListeningTestServer(app)
     const body = { sourceTable: 'products', folioRecordId: 'product-qa', folioSkuRecordId: 'sku-qa' }
 
-    const first = await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(201)
-    const second = await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body)
+    const first = await request(server).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(201)
+    const second = await request(server).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body)
     expect(second.status, JSON.stringify(second.body)).toBe(200)
     expect(second.body.sourceId).toBe(first.body.sourceId)
     expect((await pool.query('select product_name,product_family,box_weight_kg from products where id=$1', [first.body.sourceId])).rows[0]).toMatchObject({ product_name: '合成起酥油', product_family: '', box_weight_kg: 2 })
     expect((await pool.query('select * from folio_source_bindings where source_table=$1 and source_id=$2', ['products', first.body.sourceId])).rows).toHaveLength(1)
     expect(fetchMock).toHaveBeenCalledTimes(3)
-  } finally { await pool.end() }
+  } finally {
+    try { await cleanupTestServers() } finally { await pool.end() }
+  }
 })
 
 
@@ -115,8 +123,9 @@ it.each([
     app.use((req, _res, next) => { req.pool = pool; req.currentUser = { id: user.id, username: user.username, displayName: user.display_name, role: user.role }; req.platformAuth = { accountId: authUserId, sessionFingerprint: 'qa-session' }; next() })
     app.use('/api', createFolioBindingRoutes({ token: 'synthetic-only', baseUrl: 'http://127.0.0.1:1', platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: authUserId, username: 'qa', moduleKey: 'folio', isPlatformAdmin: false }) }))
     app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
+    const server = await createListeningTestServer(app)
     const body = { sourceTable: 'customers', folioRecordId: group.id, configuration: {} as Record<string, unknown> }
-    await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(503)
+    await request(server).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(503)
     const readBinding = async () => (await pool.query<{ source_id: string; status: string; record_versions: Record<string, number>; binding_fingerprint: string | null }>('select * from folio_source_bindings where folio_record_id=$1', [group.id])).rows[0]!
     const original = await readBinding()
     expect(original.status).toBe('pending')
@@ -125,7 +134,7 @@ it.each([
     if (scenario === 'changed configuration') body.configuration = { localSetting: 'changed' }
     if (scenario === 'another user') authUserId = 'other-account'
     if (scenario === 'missing fingerprint' || scenario === 'invalid fingerprint') await pool.query('update folio_source_bindings set binding_fingerprint=$1 where source_id=$2', [scenario === 'missing fingerprint' ? null : '{invalid', original.source_id])
-    const retry = await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body)
+    const retry = await request(server).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body)
     expect(retry.status, JSON.stringify(retry.body)).toBe(expectedStatus)
     const binding = await readBinding()
     expect(binding.source_id).toBe(original.source_id)
@@ -136,7 +145,7 @@ it.each([
       expect(binding.record_versions).toEqual({ [group.id]: 4 })
       expect(registrationBodies).toHaveLength(2)
       expect(registrationBodies[1]).toMatchObject({ sourceRecordId: original.source_id, recordVersions: { [group.id]: 4 } })
-      await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(200)
+      await request(server).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(200)
       expect(registrationBodies).toHaveLength(2)
     } else if (scenario === 'concurrent activation') {
       expect(binding.status).toBe('active')
@@ -147,5 +156,7 @@ it.each([
       if (!scenario.includes('fingerprint')) expect(binding.binding_fingerprint).toBe(original.binding_fingerprint)
       expect(registrationBodies).toHaveLength(scenario === 'version changed during registration' ? 2 : 1)
     }
-  } finally { await pool.end() }
+  } finally {
+    try { await cleanupTestServers() } finally { await pool.end() }
+  }
 })

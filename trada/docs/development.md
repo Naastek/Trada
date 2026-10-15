@@ -51,15 +51,19 @@ npm run verify:full                 # 显式运行完整 test + lint + build
 npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" # 仅明确授权的生产发布
 ```
 
-`verify:affected` 以 App manifest 的 workspace 归属为依据：纯业务前端改动只验证前端；业务后端改动继续验证该 App 的前后端，因为局部响应、权限和错误码也可能影响前端消费者，而不经过共享 contracts。`@trada/ui` 扩大到全部前端，同时仍追加本轮有改动的业务后端，不能因共享 UI 覆盖而漏验后端。FormDesk domain 同时验证 FormDesk 两端及 domain 包。共享 package、Platform/PassAuth、全局工具链及无法归属的路径保守扩大到全仓。已登记的发布工具与验证工具分别追加 ops 和 tooling 检查组，与实际业务 App 范围取并集；运维配置和未登记脚本仍保守全仓。根 `package.json` 区分测试命令与运行配置，npm v3 锁文件比较前后依赖解析及所有消费者；仅业务 App 私有依赖变化时保留该 App 范围，根工具链、共享消费者、无法解析或无法归属的依赖仍扩大。`docs/ops/*.md` 等普通运维文档不单独触发全仓，已登记原型执行独立临时构建。具体规则、失败回退和维护方式见 [范围验证](development/verification-scope.md)。显式 `verify:app` 保持指定 App 的前后端完整验证，不能覆盖同一工作区内其它未提交改动的交付结论。
+**当前自动验证门槛**：下述 App/工具/原型判断仅生成 `candidateScope`。非文档变化缺少经审查的运行时闭包，实际 `scope` 一律上提 full；未知影响继续 full。显式 `verify:app` 仅作开发检查点，不替代 affected 或发布验证。
 
-验证入口必须能在只有 `npm ci` 结果的干净检出中独立运行，不能依赖工作区残留的 `dist`。因此非文档型 `verify:affected` 计划会在 App 或前端测试前执行 `build:packages`，全量验证中的 `test:packages` 也会先构建共享 package，再进入任何会加载其 package exports 的测试；`test:delete-auth` 会先构建 Platform 后端，再运行依赖其迁移产物的运维回归；`test:ops:core` 会先执行 Seal 后端的独立构建，再验证生产资源重压缩命令只加载已编译 JavaScript。Expenses API 集成测试统一通过自己的 test server registry 显式监听 `127.0.0.1`，并在 fixture 清理前等待关闭，不能依赖 Supertest `listen(0)` 的默认地址族；否则并发进程可能在 IPv4/IPv6 上复用同一端口，使请求命中错误服务。
+`verify:affected` 的候选归属（不是当前实际执行范围）以 App manifest 的 workspace 归属为依据：纯业务前端改动只验证前端；业务后端改动继续验证该 App 的前后端，因为局部响应、权限和错误码也可能影响前端消费者，而不经过共享 contracts。`@trada/ui` 扩大到全部前端，同时仍追加本轮有改动的业务后端，不能因共享 UI 覆盖而漏验后端。FormDesk domain 同时验证 FormDesk 两端及 domain 包。共享 package、Platform/PassAuth、全局工具链及无法归属的路径保守扩大到全仓。已登记的发布工具与验证工具分别追加 ops 和 tooling 检查组，与实际业务 App 范围取并集；运维配置和未登记脚本仍保守全仓。根 `package.json` 区分测试命令与运行配置，npm v3 锁文件比较前后依赖解析及所有消费者；仅业务 App 私有依赖变化时保留该 App 范围，根工具链、共享消费者、无法解析或无法归属的依赖仍扩大。`docs/ops/*.md` 等普通运维文档不单独触发全仓，已登记原型执行独立临时构建。具体规则、失败回退和维护方式见 [范围验证](development/verification-scope.md)。显式 `verify:app` 保持指定 App 的前后端完整验证，不能覆盖同一工作区内其它未提交改动的交付结论。
+
+验证入口必须能在只有 `npm ci` 结果的干净检出中独立运行，不能依赖工作区残留的 `dist`。因此非文档型 `verify:affected` 计划会在 App 或前端测试前执行 `build:packages`，全量验证中的 `test:packages` 也会先构建共享 package，再进入任何会加载其 package exports 的测试；`test:delete-auth` 会先构建 Platform 后端，再运行依赖其迁移产物的运维回归；`test:ops:core` 会先统一构建共享包，再分别以 `build:workspace` 编译 Seal 与 Platform，公开的 `test:delete-auth` 仍独立准备依赖；不依赖残留 dist 或跨运行缓存。生产资源重压缩检查仍只加载已编译 JavaScript。Expenses API 集成测试统一通过自己的 test server registry 显式监听 `127.0.0.1`，并在 fixture 清理前等待关闭，不能依赖 Supertest `listen(0)` 的默认地址族；否则并发进程可能在 IPv4/IPv6 上复用同一端口，使请求命中错误服务。
 
 App 的 `build` 是可独立调用的完整接口，会先构建自身依赖的共享 package；根级 `build:web`、`build:api` 和 `build:workspaces` 会统一准备共享 package，再通过各 App 的 `build:workspace` 只编译当前 workspace，避免在一次聚合构建中重复编译相同依赖。`build:workspace` 有“共享依赖已经构建”的前置条件，只供根级聚合任务和受控构建工具调用，日常单 App 构建仍使用 `npm run build`。
 
 `verify:affected` 同样先准备共享依赖，再调用 App 的 `build:workspace`。共享 UI 验证通过 `verify:architecture:prepared` 复用已准备的依赖；`test:packages:prepared` 和 `verify:architecture:prepared` 是编排内部入口，检查清单仍由根 `package.json` 统一定义。完整 `build` 通过架构验证准备依赖一次，`verify:full` 复用前面的测试准备结果再编译各 workspace。它们都保留独立运行能力；单 App 自己的 test/lint wrapper 所需的依赖准备仍保留。
 
 每次范围验证输出各命令及总耗时，失败时报告失败命令与已完成比例。先依据实际耗时定位瓶颈；当前没有跨会话任务结果缓存，也不会根据一次历史成功自动跳过测试。已在同轮完成且输入未变的验证，不因进入 commit 或部署阶段而人工重复。提交之后使用 `--base` 指向本次实际变更基线；默认 `HEAD` 比较的是未提交改动，干净工作区的空 diff 不能证明新提交已验证。
+
+验证提效第一阶段另提供显式 `verify:shadow`：风险和候选命令只观察，实际执行保持原样 `verify:full`。本阶段尚未接入 CI、真实测试 ID 比较或缩小检查范围。报告将内部 npm 阶段计时和未执行/未观测状态分开记录，保留认证、迁移、共享及未知依赖的全量回退；用法与限制见 [影子验证](development/verification-shadow.md)。
 
 Stoka 后端的内存数据库 fixture 会在当前测试 worker 内复用已完成真实迁移和 seed 的初始数据快照，以避免每个用例重复计算相同示例账号的密码哈希。每次借用先恢复基线，同时借用的数据库相互独立；关闭后的 pool、client 和快照句柄不能再访问下一次借用的数据。未 seed 的数据库、模拟时钟用例及发生 DDL/非普通数据语句的数据库不复用。生产迁移、seed、密码算法和真实 PostgreSQL 回归保持原路径；这只是测试准备数据的复用，不保存或跳过测试结果。隔离、密码校验、schema 与 seed 回归入口：
 
@@ -69,7 +73,13 @@ npm --workspace ./backend/apps/stoka run test:run -- tests/fixtures/testDb.test.
 
 备份测试除数据库隔离外，还必须显式注入任务专属的系统临时目录。关闭测试 HTTP 服务后再清理该目录；不得让内存数据库测试落到 App 默认 `backups/`。Stoka 当前 helper 与回归入口见 [后端 README](../../backend/apps/stoka/README.md)。既有历史测试备份的删除需要单独核实所有权，不由新 fixture 顺带清理。
 
-脚手架恢复回归仅对拥有不同临时仓库的两组故障矩阵启用有限并行：可用 CPU 和内存满足条件时最多两个，否则串行。每个故障点仍执行原有恢复与真实构建检查；首个失败停止新增任务并等待已启动任务清理，测试取消会终止整个子进程组。部署与备份操作不使用这一测试调度方式。
+脚手架恢复回归仅对拥有不同临时仓库的两组故障矩阵启用有限并行：可用 CPU 和内存满足条件时最多两个，否则串行。每个故障点仍执行原有恢复与真实构建检查；首个失败停止新增任务并等待已启动任务清理，测试取消会终止整个子进程组。测试 worker 收到 SIGTERM/SIGINT 时等待所有已登记子进程组停止后才以原信号退出；回归通过真实 Node 测试 CLI 检查两个进程组及忽略 TERM 的后代。SIGKILL 无法由进程自行处理。部署与备份操作不使用这一测试调度方式。
+
+完整 `test:ops:core` 把原有六文件发布回归组和完整脚手架组放入同一次 Node 测试调用，文件级并发上限为 2，其余阶段顺序不变。每个文件仍在独立测试进程中执行，全部文件结束且通过后才继续；不按改动范围选择、缓存或省略场景。脚手架内部已有最多两个恢复任务，资源预算须计入它们。fixture 只链接已安装依赖与 `.bin`，`.vite`、`.vite-temp` 等可写缓存留在各自临时目录；生产控制器的等待、监护、备份和回滚没有改动。
+
+Stoka API 使用显式 `forks` 和 `isolate: true`，内存数据库回归最多两个文件 worker，用例内保持串行；配置任一专用 PostgreSQL 验收变量时保留单 worker。需要串行复现时可运行 `npm --workspace ./backend/apps/stoka run test:run -- --fileParallelism=false`。测试服务器、备份目录和 pg-mem 基线保持 worker/fixture 私有，不能用关闭隔离来扩大复用。HTTP fixture 显式监听 `127.0.0.1` 的随机端口，重复关闭调用等待同一任务；即使部分关闭失败，也等待其余关闭尝试完成后再汇总错误。真实登录回归检查两个 fixture 的同 ID 账号、会话 cookie 与备份目录互相隔离。并行调度不代表 PostgreSQL、真实 Docker 或浏览器验收已通过；原有 opt-in/skip 边界仍逐项报告。
+
+HTTP 路由测试应显式监听 `127.0.0.1` 并等待 listening，随后将 server 交给 Supertest。不要让 Supertest 对 Express 函数隐式 `listen(0)` 后再连接 IPv4：在部分系统上，IPv6 通配监听可与另一 IPv4 服务共用端口，请求会命中不同服务。Richer、Folio、Label、Calculator 和 Buttercheck 的原隐式监听测试统一使用 `trada/tooling/test-fixtures/http-server.mjs` 的逐文件登记器；已有显式 IPv4 server 保留原所有权。登记器等待启动完成，按 app 复用监听，并等待全部关闭尝试完成后再释放数据库、目录或全局替身；关闭失败保留所有权供清理重试，不能用请求重试掩盖传输问题。返回 Supertest Test 的 fluent helper 保持同步，先 await server 再构造请求链，避免 thenable 被提前执行。
 
 仅修改验证工具或测试 fixture 时，验收对象是实际 CLI 计划、故障退出与隔离测试，不需要为未修改的业务 App 新建示例数据或启动服务。业务服务、数据库、上传目录与生产环境不属于这些测试的清理范围。
 
@@ -162,3 +172,5 @@ GitHub Actions 提供 PR 上可追溯、可复现的范围验证。当前约定�
 - Richer 规则：[Richer Rules](../../docs/domain/richer-rules.md)
 - PR Review：[PR Review Checklist](checklists/PR_REVIEW_CHECKLIST.md)
 - 回归：[Regression Checklist](checklists/REGRESSION_CHECKLIST.md)
+
+现有 `verify.yml` 调用 `verify:affected`；采用该护栏后，非文档变化的自动执行范围会扩大为 full，不能沿用旧 App 缩减预算估计 CI。影子工具仍不启用选择性 gate。

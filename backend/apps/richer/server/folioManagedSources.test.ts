@@ -1,3 +1,5 @@
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
+import { afterEach as afterHttpTest } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +12,9 @@ import { MemoryRicherBusinessRepository } from './businessRepository.js'
 import type { RicherActor } from './domain.js'
 import { createFolioManagedSourceGuard } from './folioManagedSources.js'
 import type { RicherAuthenticatedRequest } from './auth.js'
+
+const httpServers = createTestServerRegistry()
+afterHttpTest(() => httpServers.closeAll())
 
 const actor: RicherActor = { authUserId: 'fixture-admin', username: 'fixture', displayName: '合成管理员', role: 'admin', isPlatformAdmin: false }
 
@@ -38,13 +43,15 @@ it('guards kebab-case managed routes while preserving local party relationships 
     app.delete('/api/:collection/:sourceId', (_req, res) => res.status(204).end())
     app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
     const partyBody = { name: '合成供应商', taxId: null, roles: ['supplier'], contactName: '新联系人', status: 'active' }
-    await request(app).patch(`/api/parties/${party.id}`).send({ ...partyBody, name: '另一供应商' }).expect(409)
-    await request(app).patch(`/api/customer-groups/${group.id}`).send({ name: '另一集团', status: 'active' }).expect(409)
-    await request(app).delete(`/api/customer-groups/${group.id}`).expect(409)
-    await request(app).patch(`/api/parties/${party.id}`).send(partyBody).expect(409)
-    await request(app).patch(`/api/parties/${party.id}/business-settings`).send({ roles: ['supplier'], contactName: '新联系人', status: 'active' }).expect(200, { businessSettings: true })
-    await request(app).patch('/api/parties/unknown').send({ name: '未知' }).expect(200)
-  } finally { rmSync(directory, { recursive: true, force: true }) }
+    await request(await httpServers.listen(app)).patch(`/api/parties/${party.id}`).send({ ...partyBody, name: '另一供应商' }).expect(409)
+    await request(await httpServers.listen(app)).patch(`/api/customer-groups/${group.id}`).send({ name: '另一集团', status: 'active' }).expect(409)
+    await request(await httpServers.listen(app)).delete(`/api/customer-groups/${group.id}`).expect(409)
+    await request(await httpServers.listen(app)).patch(`/api/parties/${party.id}`).send(partyBody).expect(409)
+    await request(await httpServers.listen(app)).patch(`/api/parties/${party.id}/business-settings`).send({ roles: ['supplier'], contactName: '新联系人', status: 'active' }).expect(200, { businessSettings: true })
+    await request(await httpServers.listen(app)).patch('/api/parties/unknown').send({ name: '未知' }).expect(200)
+  } finally {
+    try { await httpServers.closeAll() } finally { rmSync(directory, { recursive: true, force: true }) }
+  }
 })
 
 it('retains an omitted bound product specification during a local category edit', async () => {
@@ -69,9 +76,11 @@ it('retains an omitted bound product specification during a local category edit'
     app.patch('/api/:collection/:sourceId', (_req, res) => res.json({ passthrough: true }))
     app.patch('/api/:collection/:sourceId/business-settings', (_req, res) => res.json({ businessSettings: true }))
     app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
-    await request(app).patch(`/api/products/${product.id}`).send({ name: 'QA产品', categoryId: second.id, status: 'active' }).expect(409)
-    await request(app).patch(`/api/products/${product.id}/business-settings`).send({ categoryId: second.id, status: 'active' }).expect(200, { businessSettings: true })
-  } finally { rmSync(directory, { recursive: true, force: true }) }
+    await request(await httpServers.listen(app)).patch(`/api/products/${product.id}`).send({ name: 'QA产品', categoryId: second.id, status: 'active' }).expect(409)
+    await request(await httpServers.listen(app)).patch(`/api/products/${product.id}/business-settings`).send({ categoryId: second.id, status: 'active' }).expect(200, { businessSettings: true })
+  } finally {
+    try { await httpServers.closeAll() } finally { rmSync(directory, { recursive: true, force: true }) }
+  }
 })
 
 it('protects dynamically bound pending sources before Folio registration completes', async () => {
@@ -89,6 +98,6 @@ it('protects dynamically bound pending sources before Folio registration complet
   app.delete('/api/:collection/:sourceId', (_req, res) => res.status(204).end())
   app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
 
-  await request(app).patch('/api/parties/P-pending').send({ name: '不应修改' }).expect(409)
-  await request(app).delete('/api/parties/P-pending').expect(409)
+  await request(await httpServers.listen(app)).patch('/api/parties/P-pending').send({ name: '不应修改' }).expect(409)
+  await request(await httpServers.listen(app)).delete('/api/parties/P-pending').expect(409)
 })

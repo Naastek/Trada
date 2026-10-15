@@ -162,6 +162,8 @@ test('lints FormDesk domain changes within a shared UI plan without repeating it
 
 test('keeps explicit app verification bilateral and old plan input fail-closed', () => {
   const explicit = createExplicitAppClassification('richer')
+  assert.equal(explicit.verificationPurpose, 'explicit-app-checkpoint')
+  assert.equal(explicit.releaseCoverageEstablished, false)
   assert.deepEqual(explicit.frontendApps, ['richer'])
   assert.deepEqual(explicit.backendApps, ['richer'])
   for (const classification of [explicit, {
@@ -451,7 +453,7 @@ test('real CLI JSON is a dry run, resolves the base, and rejects missing history
   try {
     await mkdir(path.join(root, 'trada/tooling/scripts'), { recursive: true })
     await mkdir(path.join(root, 'trada/foundation/shared/src'), { recursive: true })
-    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs']) {
+    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs', 'verification-runtime-impact.mjs', 'verification-risk.mjs']) {
       await writeFile(path.join(root, 'trada/tooling/scripts', file), await readFile(new URL(file, import.meta.url)))
     }
     await writeFile(path.join(root, 'trada/foundation/shared/src/app-manifest.json'), JSON.stringify(manifest))
@@ -470,9 +472,10 @@ test('real CLI JSON is a dry run, resolves the base, and rejects missing history
     assert.equal(output.status, 0, output.stderr)
     const report = JSON.parse(output.stdout)
     assert.equal(report.base, sha)
-    assert.equal(report.scope, 'checks')
+    assert.equal(report.candidateScope, 'checks')
+    assert.equal(report.scope, 'full')
     assert.deepEqual(report.groups, ['ops', 'tooling'])
-    assert.ok(report.commands.some(([command, args]) => command === 'npm' && args.includes('test:ops:core')))
+    assert.ok(report.commands.some(([command, args]) => command === 'npm' && args.includes('verify:full')))
     assert.equal(loadDependencyContext(sha, root).headPackage.scripts['test:ops:app'], 'node --test trada/tooling/scripts/ops/app-release-plan.test.mjs')
     assert.equal(loadDependencyContext('missing-base', root), null)
     assert.notEqual(cli('--json', '--base', 'missing-base').status, 0)
@@ -489,7 +492,7 @@ test('real CLI executes only the selected workspaces and stops before lint/build
       'trada/foundation/shared/src/app-manifest.json': JSON.stringify(manifest),
       'package.json': JSON.stringify({
         name: 'verification-fixture', private: true, workspaces: ['frontend/apps/*'],
-        scripts: { 'build:packages': 'node record.mjs prepare', 'check:boundaries': 'node record.mjs boundaries' },
+        scripts: { 'build:packages': 'node record.mjs prepare', 'check:boundaries': 'node record.mjs boundaries', 'verify:full': 'node record.mjs full && node frontend/apps/richer/fail.mjs' },
       }),
       'record.mjs': "import {appendFileSync} from 'node:fs'; appendFileSync('executed.txt', process.argv[2]+'\\n');",
       'frontend/apps/richer/package.json': JSON.stringify({
@@ -501,7 +504,7 @@ test('real CLI executes only the selected workspaces and stops before lint/build
       'frontend/apps/richer/src/App.tsx': 'export const example = 1',
       'trada/design-system/test/progressive-help.test.mjs': "import test from 'node:test'; test('synthetic guard', () => {});",
     }
-    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs']) {
+    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs', 'verification-runtime-impact.mjs', 'verification-risk.mjs']) {
       files[`trada/tooling/scripts/${file}`] = await readFile(new URL(file, import.meta.url), 'utf8')
     }
     for (const [file, contents] of Object.entries(files)) {
@@ -513,12 +516,17 @@ test('real CLI executes only the selected workspaces and stops before lint/build
     assert.equal(git('add', '.').status, 0)
     assert.equal(git('-c', 'user.name=Trada Test', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'fixture').status, 0)
     await writeFile(path.join(root, 'frontend/apps/richer/src/App.tsx'), 'export const example = 2\n')
-    const output = spawnSync(process.execPath, ['trada/tooling/scripts/verify-affected.mjs'], { cwd: root, encoding: 'utf8' })
+    const output = spawnSync(process.execPath, ['trada/tooling/scripts/verify-affected.mjs', '--app', 'richer'], { cwd: root, encoding: 'utf8' })
     assert.equal(output.status, 17, output.stderr)
     assert.match(output.stdout, /Verification scope: apps/)
-    assert.match(output.stdout, /Verification failed: 4\/7 commands passed/)
+    assert.match(output.stdout, /Verification failed: 4\/10 commands passed/)
     assert.doesNotMatch(output.stdout, /> npm .*run (lint|build:workspace)/)
     assert.equal(await readFile(path.join(root, 'executed.txt'), 'utf8'), 'prepare\nboundaries\n')
+    await rm(path.join(root, 'executed.txt'))
+    const effective = spawnSync(process.execPath, ['trada/tooling/scripts/verify-affected.mjs'], { cwd: root, encoding: 'utf8' })
+    assert.equal(effective.status, 17, effective.stderr)
+    assert.match(effective.stdout, /Verification scope: full/)
+    assert.equal(await readFile(path.join(root, 'executed.txt'), 'utf8'), 'full\n')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

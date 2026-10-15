@@ -22,11 +22,20 @@ test('root test and architecture verification execute the tooling preset regress
   assert.match(packageJson.scripts['test:tooling'], /node --test trada\/tooling\/scripts\/verify-affected\.test\.mjs/)
   assert.match(packageJson.scripts['test:packages'], /^npm run build:packages && /)
   assert.match(packageJson.scripts['test:delete-auth'], /^npm --workspace \.\/backend\/apps\/platform run build && /)
-  assert.match(packageJson.scripts['test:ops:core'], /^npm --workspace \.\/backend\/apps\/seal run build && /)
-  assert.ok(
-    packageJson.scripts['test:ops:core'].indexOf('npm --workspace ./backend/apps/seal run build')
-      < packageJson.scripts['test:ops:core'].indexOf('node --test trada/tooling/scripts/check-boundaries.test.mjs'),
-  )
+  const opsCommands = (packageJson.scripts['test:ops:core'] as string).split(' && ')
+  const sharedBuild = 'npm run build:packages'
+  const sealBuild = 'npm --workspace ./backend/apps/seal run build:workspace'
+  const platformBuild = 'npm --workspace ./backend/apps/platform run build:workspace'
+  const boundaryTests = 'node --test trada/tooling/scripts/check-boundaries.test.mjs'
+  const deleteAuthTests = 'node trada/tooling/scripts/ops/run-delete-auth-user-tests.mjs'
+  assert.deepEqual(opsCommands.slice(0, 2), [sharedBuild, sealBuild])
+  for (const command of [sharedBuild, sealBuild, platformBuild, boundaryTests, deleteAuthTests]) {
+    assert.equal(opsCommands.filter(candidate => candidate === command).length, 1, `${command} must occur exactly once`)
+  }
+  assert.ok(opsCommands.indexOf(sealBuild) < opsCommands.indexOf(boundaryTests))
+  assert.ok(opsCommands.indexOf(sharedBuild) < opsCommands.indexOf(platformBuild))
+  assert.ok(opsCommands.indexOf(platformBuild) < opsCommands.indexOf(deleteAuthTests))
+  assert.doesNotMatch(packageJson.scripts['test:ops:core'], /npm run test:delete-auth|run build(?:\s|$)/)
   assert.equal(packageJson.scripts['test:packages'], 'npm run build:packages && npm run test:packages:prepared')
   assert.match(packageJson.scripts['test:packages:prepared'], /npm run test:tooling/)
   assert.equal(packageJson.scripts['verify:architecture:prepared'], 'npm run test:packages:prepared && node scripts/verify-architecture.mjs')

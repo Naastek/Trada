@@ -92,6 +92,13 @@ Trada 是统一平台，以 `trada/foundation/shared/src/app-manifest.json` 为�
 
 启动、测试和构建命令见 [根 README](README.md#快速开始)，验证范围与完成标准见 [开发规范](trada/docs/development.md)。数据库命令以目标后端 README 与 `package.json` 为准；执行迁移和 seed 前仍须满足下文数据安全约束。
 
+### 验证影子工具（第一阶段）
+
+- `verify:shadow` 仅为显式本地影子入口，实际执行仍以原样 `verify:full` 为依据；现有 CI 未切换，候选选择不可作为缩减门禁授权。
+- 未知依赖、共享、认证、迁移风险保守全量；import 图或路径命中不等于依赖闭合。合成漏测挑战不等于真实测试结果比较。`verify:shadow:compare` 只读校验归档与 Vitest JSON，缺同 SHA/环境/run attempt/独立清单/完整结果必须判缺证；旧失败或旧成功不得成为新 SHA 的资格，比较退出 0 也不授权 gate。
+- 最小本地采集入口 `verify:collect -- --out <新目录> [--run]` 记录实际内容 sourceId；dirty 的 committedSha 必须为空。Node 观察清单不是独立完整清单，skip 与真实数据库/容器项须明确缺证或 blocked；完整门禁须先协调重测试窗口。
+- 报告保存在仓库外新文件；缺失/跳过/取消状态不得写成通过。计时父子阶段不可相加；详细范围与后续门槛见 [影子验证](trada/docs/development/verification-shadow.md)。
+
 ## Git / 提交约定
 
 - 用户指定交付终点时，补齐该终点必需且已授权的前置步骤。当前约定的交付链为：整合已完成且相关的改动 → 自动测试 → 必要人工/业务验收 → 本地提交 → 部署同一提交 → 线上验证 → GitHub 推送。整合只纳入已核实完成、归属明确且获授权的改动，不把其他任务的 dirty 文件一并提交。
@@ -220,6 +227,7 @@ Trada 是统一平台，以 `trada/foundation/shared/src/app-manifest.json` 为�
 ### 验证与回归
 
 - 验证范围必须依据实际变更和依赖关系确定。单 App 内部改动默认只验证目标 App；共享包、认证、根依赖、架构、部署或未知范围改动自动扩大验证。高风险的 App 内部改动应加强该 App 的专项回归，不因风险高而无条件运行无关 App 的业务测试。标准入口和范围矩阵见 `trada/docs/development.md`。
+- 当前范围工具的 App/工具归属只是 `candidateScope`；实际执行看 `scope`。缺经审查运行时闭包的非文档变化自动 full，不能因已知 npm/import 消费者或已观察测试清单缩小。显式 `verify:app` 仅为聚焦诊断，不授予 affected/发布覆盖证明。不得把这些保守回退算成提速。
 - 同一轮工作先用 `verify:affected -- --dry-run` 确认范围。已通过的检查记录命令、对应版本/工作区状态和环境；仅在相关输入变化、失败或出现具体未覆盖风险时重跑。提交和发布阶段复用仍适用的验证证据，部署过程另行完成真实环境检查。
 - Critical / High / Medium 级别的修复必须带可重复的回归测试，证明问题被锁定。
 

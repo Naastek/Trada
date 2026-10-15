@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { todayInputValue } from '../shared/draftModel.js'
 import type { DraftFormValues, FolioDocumentSnapshotReference, ResolvedDocumentDraft, SignatureLayerState, SigningPresetKind, CreateRecordInputMap, CreateUserInput, AssignableUserAccount, CustomerAssignmentsPayload, CustomerRecord, CustomerSettingsInput, FolioAvailability, FolioManagedMasterDataResource, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProductSettingsInput, ProvisionPlatformUserProfileInput, SigningPresetInput, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UserRole, UserRecord, WarehouseRecord, WarehouseSettingsInput } from '../shared/types.js'
 import { FormDeskRuntimeRepository } from './repositoryRuntime.js'
+import { ensureDocumentEvidenceStorage } from './documentEvidenceStorage.js'
 
 export interface CustomerPermissionAuditActor {
   actorAuthUserId: string
@@ -55,6 +56,12 @@ export interface DocumentExportEvidence {
   createdAt: string
 }
 
+export interface DocumentEvidenceAccess {
+  actorUserId: string
+  requestFingerprint: string
+  assertCurrentAccess: (draft: DraftFormValues) => void
+}
+
 export interface DocumentExportFileEvidence {
   exportId: string
   side: 'pickup' | 'delivery'
@@ -72,6 +79,7 @@ export interface Repository {
   authenticateUser(username: string, password: string): UserRecord | null
   createSession(userId: string): string
   getUserByAuthUserId(authUserId: string): UserRecord | null
+  getUserById(id: string): UserRecord | null
   getUserByUsername(username: string): UserRecord | null
   revokeSession(token: string): void
   getUserBySessionToken(token: string): UserRecord | null
@@ -162,8 +170,8 @@ export interface Repository {
   createSigningPreset(input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
   updateSigningPreset(id: string, input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
   deleteSigningPreset(id: string, user?: UserRecord): void
-  getDocumentExportEvidence(exportId: string): DocumentExportEvidence | undefined
-  createDocumentExportEvidence(input: DocumentExportEvidence): { evidence: DocumentExportEvidence; created: boolean }
+  getDocumentExportEvidence(exportId: string, access: DocumentEvidenceAccess): DocumentExportEvidence | undefined
+  createDocumentExportEvidence(input: DocumentExportEvidence, assertCurrentAccess: DocumentEvidenceAccess['assertCurrentAccess']): { evidence: DocumentExportEvidence; created: boolean }
   recordDocumentExportFile(input: DocumentExportFileEvidence): void
 }
 
@@ -172,6 +180,7 @@ export type InitialPasswordEntropyProvider = (size: number) => Buffer
 
 export interface CreateRepositoryOptions {
   sqlitePath: string
+  evidenceDeduplicationEnabled?: boolean
   initialPasswordProvider?: InitialPasswordProvider
   initialPasswordEntropyProvider?: InitialPasswordEntropyProvider
 }
@@ -1227,19 +1236,21 @@ function seedDefaults(db: DatabaseSync, initialPasswordForUsername: InitialPassw
 }
 
 
-export function createRepository({ sqlitePath, initialPasswordProvider, initialPasswordEntropyProvider }: CreateRepositoryOptions): Repository {
+export function createRepository({ sqlitePath, initialPasswordProvider, initialPasswordEntropyProvider, evidenceDeduplicationEnabled = false }: CreateRepositoryOptions): Repository {
   const initialPasswordForUsername = createLifecycleInitialPasswordProvider(initialPasswordProvider, initialPasswordEntropyProvider)
   const db = new DatabaseSync(sqlitePath)
   // Keep migration and seed calls in this startup path. Runtime methods live on
   // the adapter prototype so ordinary writes do not change the startup fingerprint.
   ensureSchema(db, initialPasswordForUsername)
+  ensureDocumentEvidenceStorage(db)
   seedDefaults(db, initialPasswordForUsername)
-  const runtime = new FormDeskRuntimeRepository(db, initialPasswordForUsername)
+  const runtime = new FormDeskRuntimeRepository(db, initialPasswordForUsername, evidenceDeduplicationEnabled)
   return {
     close: runtime.close.bind(runtime),
     checkHealth: runtime.checkHealth.bind(runtime),
     getDataVersion: runtime.getDataVersion.bind(runtime),
     authenticateUser: runtime.authenticateUser.bind(runtime),
+    getUserById: runtime.getUserById.bind(runtime),
     getUserByUsername: runtime.getUserByUsername.bind(runtime),
     getUserByAuthUserId: runtime.getUserByAuthUserId.bind(runtime),
     getUserModulePermissions: runtime.getUserModulePermissions.bind(runtime),

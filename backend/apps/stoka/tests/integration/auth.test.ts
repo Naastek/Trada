@@ -29,6 +29,26 @@ async function createTestApp(options: Parameters<typeof createApp>[0]) {
 }
 
 describe('auth', () => {
+  it('keeps identical account IDs, sessions and backup directories private to each fixture', async () => {
+    const [first, second] = await Promise.all([createSeededTestApp(), createSeededTestApp()])
+    await first.pool.query("update users set display_name = 'FIRST-FIXTURE' where id = 'USER-ADMIN'")
+    await second.pool.query("update users set display_name = 'SECOND-FIXTURE' where id = 'USER-ADMIN'")
+    expect(first.backupDirectory).not.toBe(second.backupDirectory)
+    expect(first.app.address()).not.toEqual(second.app.address())
+    const firstAgent = request.agent(first.app)
+    const secondAgent = request.agent(second.app)
+    const login = await firstAgent.post('/api/auth/login')
+      .send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
+    const cookie = login.headers['set-cookie']?.[0]?.split(';')[0]
+    expect(cookie).toMatch(/^stoka_session=/)
+    const foreignSession = await request(second.app).get('/api/me').set('Cookie', cookie!).expect(200)
+    expect(foreignSession.body.user).toBeNull()
+    await secondAgent.post('/api/auth/login')
+      .send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
+    expect((await firstAgent.get('/api/me').expect(200)).body.user.displayName).toBe('FIRST-FIXTURE')
+    expect((await secondAgent.get('/api/me').expect(200)).body.user.displayName).toBe('SECOND-FIXTURE')
+  })
+
   it('protects the frontend release probe at api me in required mode', async () => {
     const pool = await createTestPool(false)
     const requiredApp = await createTestApp({ pool, useMemorySession: true, platformAuthMode: 'required' })

@@ -7,7 +7,7 @@ import { fetchPassAuthFormDeskUsers } from './passauthUsers.js'
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 
-const repository = createRepository({ sqlitePath: config.sqlitePath })
+const repository = createRepository({ sqlitePath: config.sqlitePath, evidenceDeduplicationEnabled: config.evidenceDeduplicationEnabled })
 const app = createApp(repository, {
   authBridgeSecret: config.authBridgeSecret,
   internalPlatformToken: config.internalPlatformToken,

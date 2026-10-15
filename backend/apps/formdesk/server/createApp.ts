@@ -19,6 +19,7 @@ import type {
   CreateRecordInputMap,
   AssignableUserAccount,
   CustomerSettingsInput,
+  DraftFormValues,
   ExportDocumentInput,
   ExportDocumentSide,
   FolioDocumentSnapshotReference,
@@ -1341,7 +1342,23 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const payload = request.body as ExportDocumentInput
       const exportId = documentExportId(payload.exportId)
       const fingerprint = documentExportFingerprint(payload)
-      let evidence = repository.getDocumentExportEvidence(exportId)
+      const assertEvidenceAccess = (draft: DraftFormValues) => {
+        const localUser = repository.getUserById(dataAccessUser.id)
+        if (!localUser) throw new HttpError(403, 'FormDesk 本地账号不存在')
+        const permissions = permissionOptions(authRequest)
+        if (['formdesk.page.draft', 'formdesk.document.exportPdf'].some(key => !repository.hasUserPermission(localUser.id, key, permissions))) {
+          throw new HttpError(403, '无权访问该 FormDesk 功能')
+        }
+        // Re-read local role/customer assignments after rendering. The platform
+        // administrator flag remains the identity verified for this HTTP request.
+        const currentAccessUser = permissions.locked ? { ...localUser, role: 'admin' as const } : localUser
+        folioDocumentSnapshots.assertCurrentAccess(draft, currentAccessUser)
+      }
+      let evidence = repository.getDocumentExportEvidence(exportId, {
+        actorUserId: dataAccessUser.id,
+        requestFingerprint: fingerprint,
+        assertCurrentAccess: assertEvidenceAccess,
+      })
       let exportDraft = payload.draft
       let resolved: ReturnType<typeof resolveDocument>
       let folioSnapshots: FolioDocumentSnapshotReference[]
@@ -1415,12 +1432,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           folioSnapshots,
           serviceCompanyLabels,
           createdAt: new Date().toISOString(),
-        })
+        }, assertEvidenceAccess)
         evidence = stored.evidence
         if (!stored.created) {
           if (evidence.actorUserId !== dataAccessUser.id || evidence.requestFingerprint !== fingerprint) {
             throw new HttpError(409, '导出批次已用于其它制单内容，请重新导出')
           }
+          assertEvidenceAccess(evidence.draft)
           exportDraft = evidence.draft
           resolved = evidence.resolved
           serviceCompanyLabels = evidence.serviceCompanyLabels

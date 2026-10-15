@@ -1,3 +1,4 @@
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
 import express from 'express'
 import request from 'supertest'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -8,9 +9,13 @@ import { createFolioBindingRoutes } from './folioBindingRoutes.js'
 import type { RicherAuthenticatedRequest } from './auth.js'
 import type { RicherActor } from './domain.js'
 
+const httpServers = createTestServerRegistry()
+
 const actor: RicherActor = { authUserId: 'qa-account', username: 'qa', displayName: 'QA', role: 'admin', isPlatformAdmin: false }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(async () => {
+  try { await httpServers.closeAll() } finally { vi.unstubAllGlobals() }
+})
 
 it('activates one stable local source only after an exact Folio receipt and replays it without another create', async () => {
   const repository = new MemoryRicherBusinessRepository()
@@ -34,9 +39,9 @@ it('activates one stable local source only after an exact Folio receipt and repl
   app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
   const body = { sourceTable: 'customer_groups', folioRecordId: 'group-1', configuration: {} }
 
-  const first = await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(201)
+  const first = await request(await httpServers.listen(app)).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(201)
   expect(first.body).toMatchObject({ sourceTable: 'customer_groups', sourceId, status: 'active', registration: { registered: true } })
-  await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(200)
+  await request(await httpServers.listen(app)).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(200)
   expect(await repository.listCustomerGroups(actor)).toHaveLength(1)
   expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://host.docker.internal/trada/folio/internal/consumers/richer/catalog')
@@ -77,8 +82,8 @@ it('replays an active party binding for another authorized user without applying
   }))
   app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
 
-  const first = await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=operator-a').send({ sourceTable: 'parties', folioRecordId: 'folio-party-1', configuration: { roles: ['supplier'] } }).expect(200)
-  const second = await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=operator-b').send({ sourceTable: 'parties', folioRecordId: 'folio-party-1', configuration: { roles: ['carrier'] } }).expect(200)
+  const first = await request(await httpServers.listen(app)).post('/api/folio-bindings').set('Cookie', 'passauth_session=operator-a').send({ sourceTable: 'parties', folioRecordId: 'folio-party-1', configuration: { roles: ['supplier'] } }).expect(200)
+  const second = await request(await httpServers.listen(app)).post('/api/folio-bindings').set('Cookie', 'passauth_session=operator-b').send({ sourceTable: 'parties', folioRecordId: 'folio-party-1', configuration: { roles: ['carrier'] } }).expect(200)
 
   expect(first.body).toMatchObject({ sourceId: existing.source_id, status: 'active', registration: { replayed: true } })
   expect(second.body).toMatchObject({ sourceId: existing.source_id, status: 'active', registration: { replayed: true } })
@@ -143,7 +148,7 @@ it.each([
   app.use('/api', createFolioBindingRoutes({ token: 'synthetic-only', baseUrl: 'http://127.0.0.1:1', pool: { connect: async () => client }, repositoryForTransaction: () => repository, auth: { platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: currentActor.authUserId, username: currentActor.username, moduleKey: 'folio', isPlatformAdmin: false }) } }))
   app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
   const body = { sourceTable: 'customer_groups', folioRecordId: group.id, configuration: {} as Record<string, unknown> }
-  await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(503)
+  await request(await httpServers.listen(app)).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(503)
   const originalId = binding!.source_id
   const originalFingerprint = binding!.binding_fingerprint
   group.version = scenario === 'older version' ? 2 : 4
@@ -152,7 +157,7 @@ it.each([
   if (scenario === 'another user') currentActor = { ...actor, authUserId: 'other-account' }
   if (scenario === 'missing fingerprint') binding!.binding_fingerprint = null
   if (scenario === 'invalid fingerprint') binding!.binding_fingerprint = '{invalid'
-  const retry = await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body)
+  const retry = await request(await httpServers.listen(app)).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body)
   expect(retry.status, JSON.stringify(retry.body)).toBe(expectedStatus)
   expect(binding!.source_id).toBe(originalId)
   expect(await repository.listCustomerGroups(actor)).toMatchObject([{ id: originalId, name: '隔离重试客户' }])
@@ -161,7 +166,7 @@ it.each([
     expect(binding!.record_versions).toEqual({ [group.id]: 4 })
     expect(registrationBodies).toHaveLength(2)
     expect(registrationBodies[1]).toMatchObject({ sourceRecordId: originalId, recordVersions: { [group.id]: 4 } })
-    await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(200)
+    await request(await httpServers.listen(app)).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(200)
     expect(registrationBodies).toHaveLength(2)
   } else if (scenario === 'concurrent activation') {
     expect(binding!.status).toBe('active')

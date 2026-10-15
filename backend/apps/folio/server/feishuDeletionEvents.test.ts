@@ -1,3 +1,5 @@
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
+import { afterEach as afterHttpTest } from 'vitest'
 import { createCipheriv, createHash } from 'node:crypto'
 import express from 'express'
 import request from 'supertest'
@@ -6,6 +8,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { FOLIO_KINDS, type FeishuConfig } from './feishuClient.js'
 import { createFeishuDeletionEventRouter, getFeishuDeletionEventState, loadFeishuDeletionEventConfig, parseFeishuDeletionEvent, type VerifiedFeishuDeletion } from './feishuDeletionEvents.js'
 import { HttpError } from './httpError.js'
+
+const httpServers = createTestServerRegistry()
+afterHttpTest(() => httpServers.closeAll())
 
 const config: FeishuConfig = {
   appId: 'cli_abcdefgh', appSecret: 'synthetic-secret', appToken: 'bascatalog001',
@@ -42,7 +47,7 @@ function signature(timestamp: string, nonce: string, encryptKey: string, body: u
 describe('Feishu deletion event router', () => {
   it('answers url verification without writing deletion evidence', async () => {
     const { app, onDeletion } = testApp()
-    await request(app).post('/api/integrations/feishu/events').send({ type: 'url_verification', token: 'event-token', challenge: 'challenge-value' }).expect(200, { challenge: 'challenge-value' })
+    await request(await httpServers.listen(app)).post('/api/integrations/feishu/events').send({ type: 'url_verification', token: 'event-token', challenge: 'challenge-value' }).expect(200, { challenge: 'challenge-value' })
     expect(onDeletion).not.toHaveBeenCalled()
   })
 
@@ -53,7 +58,7 @@ describe('Feishu deletion event router', () => {
       { action: 'record_edited', record_id: 'rec_edited_001' },
       { action: 'record_deleted', record_id: 'rec_deleted_002', before_value: [{ field_id: 'fld_name', field_value: '["删除前资料"]' }] },
     ]
-    await request(app).post('/api/integrations/feishu/events').send(payload).expect(200, { code: 0 })
+    await request(await httpServers.listen(app)).post('/api/integrations/feishu/events').send(payload).expect(200, { code: 0 })
     expect(onDeletion).toHaveBeenCalledWith(expect.objectContaining({
       eventId: 'evt_delete_001', actionIndex: 1, appToken: config.appToken, tableId: config.tables.groups.tableId,
       kind: 'groups', recordId: 'rec_deleted_002', updateTime: 1_726_000_001,
@@ -82,14 +87,14 @@ describe('Feishu deletion event router', () => {
       deletionPayload({ event: { ...(deletionPayload().event as object), file_token: 'basother001' } }),
       deletionPayload({ event: { ...(deletionPayload().event as object), table_id: 'tbl_other001' } }),
     ]
-    for (const payload of cases) await request(testApp().app).post('/api/integrations/feishu/events').send(payload).expect(401)
+    for (const payload of cases) await request(await httpServers.listen(testApp().app)).post('/api/integrations/feishu/events').send(payload).expect(401)
   })
 
   it('keeps replay handling with the durable receiver by forwarding the stable event ID again', async () => {
     const { app, onDeletion } = testApp()
     const payload = deletionPayload()
-    await request(app).post('/api/integrations/feishu/events').send(payload).expect(200)
-    await request(app).post('/api/integrations/feishu/events').send(payload).expect(200)
+    await request(await httpServers.listen(app)).post('/api/integrations/feishu/events').send(payload).expect(200)
+    await request(await httpServers.listen(app)).post('/api/integrations/feishu/events').send(payload).expect(200)
     expect(onDeletion).toHaveBeenCalledTimes(2)
     expect(onDeletion.mock.calls.map(([entry]) => entry.eventId)).toEqual(['evt_delete_001', 'evt_delete_001'])
   })
@@ -113,8 +118,8 @@ describe('Feishu deletion event router', () => {
     const payload = encrypted(deletionPayload(), encryptKey)
     const timestamp = '1726000001'; const nonce = 'nonce-001'
     const { app } = testApp(undefined, encryptKey)
-    await request(app).post('/api/integrations/feishu/events').set({ 'x-lark-request-timestamp': timestamp, 'x-lark-request-nonce': nonce, 'x-lark-signature': signature(timestamp, nonce, encryptKey, payload) }).send(payload).expect(200, { code: 0 })
-    await request(testApp(undefined, encryptKey).app).post('/api/integrations/feishu/events').set({ 'x-lark-request-timestamp': timestamp, 'x-lark-request-nonce': nonce, 'x-lark-signature': '0'.repeat(64) }).send(payload).expect(401, { message: '飞书事件签名校验失败' })
+    await request(await httpServers.listen(app)).post('/api/integrations/feishu/events').set({ 'x-lark-request-timestamp': timestamp, 'x-lark-request-nonce': nonce, 'x-lark-signature': signature(timestamp, nonce, encryptKey, payload) }).send(payload).expect(200, { code: 0 })
+    await request(await httpServers.listen(testApp(undefined, encryptKey).app)).post('/api/integrations/feishu/events').set({ 'x-lark-request-timestamp': timestamp, 'x-lark-request-nonce': nonce, 'x-lark-signature': '0'.repeat(64) }).send(payload).expect(401, { message: '飞书事件签名校验失败' })
   })
 
   it('reports a disabled route until both the Feishu config and Verification Token are present', () => {
@@ -138,6 +143,6 @@ describe('Feishu deletion event router', () => {
       void _next
       response.status(error instanceof HttpError ? error.status : 500).json({ message: error instanceof Error ? error.message : 'unknown' })
     })
-    await request(app).post('/api/integrations/feishu/events').send({}).expect(503, { message: '飞书删除事件尚未配置' })
+    await request(await httpServers.listen(app)).post('/api/integrations/feishu/events').send({}).expect(503, { message: '飞书删除事件尚未配置' })
   })
 })

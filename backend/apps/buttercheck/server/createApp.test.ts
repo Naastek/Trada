@@ -1,3 +1,4 @@
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -6,6 +7,8 @@ import { EvidenceStore } from './evidenceStore.js'
 import { ExtractionQueue } from './jobQueue.js'
 import { createRepository, type Repository, type SessionActor } from './repository.js'
 import type { Evidence, Task } from './types.js'
+
+const httpServers = createTestServerRegistry()
 
 const owner: SessionActor = { authUserId: 'owner-1', username: 'owner', displayName: '核对员', isPlatformAdmin: false, sessionId: 'session-owner' }
 const sameAccountNewSession: SessionActor = { ...owner, isPlatformAdmin: true, sessionId: 'session-owner-new' }
@@ -20,14 +23,16 @@ describe('ButterCheck memory-only API', () => {
     repository = createRepository({ onRemoveTask: (taskId) => store.deleteTask(taskId) })
     scheduled = 0
   })
-  afterEach(() => { repository.close(); store.clear() })
+  afterEach(async () => {
+    try { await httpServers.closeAll() } finally { repository.close(); store.clear() }
+  })
 
   function app(actor = owner) {
     return createApp(repository, { store, authOverride: actor, queue: { schedule: () => { scheduled += 1 } } })
   }
   async function start(actor = owner, expectedGeneration?: number) {
-    const expected = expectedGeneration ?? (await request(app(actor)).get('/api/bootstrap').expect(200)).body.sessionGeneration as number
-    const response = await request(app(actor)).post('/api/session/start').send({ expectedGeneration: expected }).expect(200)
+    const expected = expectedGeneration ?? (await request(await httpServers.listen(app(actor))).get('/api/bootstrap').expect(200)).body.sessionGeneration as number
+    const response = await request(await httpServers.listen(app(actor))).post('/api/session/start').send({ expectedGeneration: expected }).expect(200)
     return response.body.sessionGeneration as number
   }
   function evidence(taskId: string, fileId: string, id = 'e1'): Evidence {
@@ -36,8 +41,8 @@ describe('ButterCheck memory-only API', () => {
 
   it('rejects oversized text before accepting or storing attachments', async () => {
     const generation = await start()
-    const created = await request(app()).post('/api/tasks').set('X-Buttercheck-Generation', String(generation)).send({ name: 'text limit' }).expect(201)
-    await request(app()).post(`/api/tasks/${created.body.task.id}/files`).set('X-Buttercheck-Generation', String(generation)).field('revision', '1').attach('files', Buffer.from('a'.repeat(80001)), { filename: 'paste.txt', contentType: 'text/plain' }).expect(400)
+    const created = await request(await httpServers.listen(app())).post('/api/tasks').set('X-Buttercheck-Generation', String(generation)).send({ name: 'text limit' }).expect(201)
+    await request(await httpServers.listen(app())).post(`/api/tasks/${created.body.task.id}/files`).set('X-Buttercheck-Generation', String(generation)).field('revision', '1').attach('files', Buffer.from('a'.repeat(80001)), { filename: 'paste.txt', contentType: 'text/plain' }).expect(400)
     expect(repository.get(owner, created.body.task.id).materials).toHaveLength(0)
     expect(store.byteLength).toBe(0)
     expect(scheduled).toBe(0)
@@ -51,8 +56,8 @@ describe('ButterCheck memory-only API', () => {
       task.materials = [{ id: 'delivery', name: 'source.pdf', digest: 'fixture', mimeType: 'application/pdf', kind: 'delivery', status: 'ready', pages: 1, rows: [], observations: [], driverObservations: [{ field: 'driverName', raw: '测试司机', value: '测试司机', evidence: crop }], originalUrl: '/source' }]
     })
     store.put(created.id, 'delivery', 'evidence-driver-name.png', Buffer.from('original crop'))
-    await request(app()).get(`/api/tasks/${created.id}/files/delivery/evidence/driver-name.png`).set('X-Buttercheck-Generation', String(generation)).expect(200)
-    await request(app(sameAccountNewSession)).get(`/api/tasks/${created.id}/files/delivery/evidence/driver-name.png`).set('X-Buttercheck-Generation', String(generation)).expect(409)
+    await request(await httpServers.listen(app())).get(`/api/tasks/${created.id}/files/delivery/evidence/driver-name.png`).set('X-Buttercheck-Generation', String(generation)).expect(200)
+    await request(await httpServers.listen(app(sameAccountNewSession))).get(`/api/tasks/${created.id}/files/delivery/evidence/driver-name.png`).set('X-Buttercheck-Generation', String(generation)).expect(409)
   })
 
   it('requires a granted PassAuth session now that the runtime is enabled', async () => {
@@ -63,9 +68,9 @@ describe('ButterCheck memory-only API', () => {
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => { throw Object.assign(new Error('not granted'), { status: 403 }) },
     })
-    await request(deniedApp).get('/api/health').expect(200, { status: 'ok', app: 'buttercheck', runtimeEnabled: true })
-    await request(deniedApp).get('/api/bootstrap').expect(401, { message: '请先登录 PassAuth' })
-    await request(deniedApp).get('/api/bootstrap').set('Cookie', 'passauth_test=denied').expect(403, { message: '当前账号无权访问该模块' })
+    await request(await httpServers.listen(deniedApp)).get('/api/health').expect(200, { status: 'ok', app: 'buttercheck', runtimeEnabled: true })
+    await request(await httpServers.listen(deniedApp)).get('/api/bootstrap').expect(401, { message: '请先登录 PassAuth' })
+    await request(await httpServers.listen(deniedApp)).get('/api/bootstrap').set('Cookie', 'passauth_test=denied').expect(403, { message: '当前账号无权访问该模块' })
 
     const grantedApp = createApp(repository, {
       store,
@@ -74,7 +79,7 @@ describe('ButterCheck memory-only API', () => {
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async ({ moduleKey }) => ({ accountId: 'granted-user', username: 'granted', displayName: '核对员', moduleKey, isPlatformAdmin: false }),
     })
-    await request(grantedApp).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed').expect(200).expect(({ body }) => {
+    await request(await httpServers.listen(grantedApp)).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed').expect(200).expect(({ body }) => {
       expect(body).toMatchObject({ actor: { authUserId: 'granted-user', displayName: '核对员' }, tasks: [], sessionGeneration: 0 })
       expect(body.actor.sessionId).toBeUndefined()
     })
@@ -82,9 +87,9 @@ describe('ButterCheck memory-only API', () => {
 
   it('rejects an over-budget multipart request while streaming and releases its reservation', async () => {
     const generation = await start()
-    const created = await request(app()).post('/api/tasks').set('X-Buttercheck-Generation', String(generation)).send({ name: 'upload budget' }).expect(201)
+    const created = await request(await httpServers.listen(app())).post('/api/tasks').set('X-Buttercheck-Generation', String(generation)).send({ name: 'upload budget' }).expect(201)
     const limited = createApp(repository, { store, authOverride: owner, queue: { schedule() {} }, maxRequestBytes: 10 })
-    await request(limited).post(`/api/tasks/${created.body.task.id}/files`).set('X-Buttercheck-Generation', String(generation)).field('revision', '1')
+    await request(await httpServers.listen(limited)).post(`/api/tasks/${created.body.task.id}/files`).set('X-Buttercheck-Generation', String(generation)).field('revision', '1')
       .attach('files', Buffer.from('123456'), { filename: 'one.txt', contentType: 'text/plain' })
       .attach('files', Buffer.from('abcdef'), { filename: 'two.txt', contentType: 'text/plain' })
       .expect(413)
@@ -96,32 +101,32 @@ describe('ButterCheck memory-only API', () => {
   it('keeps bootstrap read-only and does not create or renew a work session', async () => {
     let clock = 1_000
     repository.close(); repository = createRepository({ idleTtlMs: 100, now: () => clock, onRemoveTask: (taskId) => store.deleteTask(taskId) })
-    await request(app()).get('/api/bootstrap').expect(200).expect(({ body }) => expect(body).toMatchObject({ tasks: [], sessionGeneration: 0 }))
-    await request(app()).get('/api/tasks').set('X-Buttercheck-Generation', '1').expect(409, { message: '当前核对页面已失效，请重新开始' })
-    await request(app()).get('/api/bootstrap').expect(200).expect(({ body }) => expect(body.sessionGeneration).toBe(0))
+    await request(await httpServers.listen(app())).get('/api/bootstrap').expect(200).expect(({ body }) => expect(body).toMatchObject({ tasks: [], sessionGeneration: 0 }))
+    await request(await httpServers.listen(app())).get('/api/tasks').set('X-Buttercheck-Generation', '1').expect(409, { message: '当前核对页面已失效，请重新开始' })
+    await request(await httpServers.listen(app())).get('/api/bootstrap').expect(200).expect(({ body }) => expect(body.sessionGeneration).toBe(0))
 
     const generation = await start()
     clock += 90
-    await request(app()).get('/api/bootstrap').expect(200).expect(({ body }) => expect(body.sessionGeneration).toBe(generation))
+    await request(await httpServers.listen(app())).get('/api/bootstrap').expect(200).expect(({ body }) => expect(body.sessionGeneration).toBe(generation))
     clock += 11
-    await request(app()).get('/api/tasks').set('X-Buttercheck-Generation', String(generation)).expect(409, { message: '当前核对页面已失效，请重新开始' })
+    await request(await httpServers.listen(app())).get('/api/tasks').set('X-Buttercheck-Generation', String(generation)).expect(409, { message: '当前核对页面已失效，请重新开始' })
   })
 
   it('requires a current generation and prevents stale create or delete requests from crossing a restart', async () => {
     const firstGeneration = await start()
-    await request(app()).post('/api/tasks').send({ name: '缺少请求版本' }).expect(409, { message: '当前核对页面尚未开始，请重新开始' })
-    await request(app()).post('/api/tasks').set('X-Buttercheck-Generation', String(firstGeneration)).send({ name: '旧工作区' }).expect(201)
+    await request(await httpServers.listen(app())).post('/api/tasks').send({ name: '缺少请求版本' }).expect(409, { message: '当前核对页面尚未开始，请重新开始' })
+    await request(await httpServers.listen(app())).post('/api/tasks').set('X-Buttercheck-Generation', String(firstGeneration)).send({ name: '旧工作区' }).expect(201)
 
-    const restarted = await request(app()).post('/api/session/start').send({ expectedGeneration: firstGeneration }).expect(200)
+    const restarted = await request(await httpServers.listen(app())).post('/api/session/start').send({ expectedGeneration: firstGeneration }).expect(200)
     const secondGeneration = restarted.body.sessionGeneration as number
     expect(secondGeneration).toBeGreaterThan(firstGeneration)
     expect(restarted.body).toMatchObject({ actor: { authUserId: owner.authUserId }, tasks: [] })
 
-    await request(app()).post('/api/tasks').set('X-Buttercheck-Generation', String(firstGeneration)).send({ name: '迟到的新建请求' }).expect(409, { message: '当前核对页面已失效，请重新开始' })
-    const current = await request(app()).post('/api/tasks').set('X-Buttercheck-Generation', String(secondGeneration)).send({ name: '新工作区' }).expect(201)
-    await request(app()).post('/api/session/start').send({ expectedGeneration: firstGeneration }).expect(409, { message: '当前核对页面已失效，请重新开始' })
-    await request(app()).delete('/api/session').set('X-Buttercheck-Generation', String(firstGeneration)).expect(409, { message: '当前核对页面已失效，请重新开始' })
-    await request(app()).get(`/api/tasks/${current.body.task.id}`).set('X-Buttercheck-Generation', String(secondGeneration)).expect(200)
+    await request(await httpServers.listen(app())).post('/api/tasks').set('X-Buttercheck-Generation', String(firstGeneration)).send({ name: '迟到的新建请求' }).expect(409, { message: '当前核对页面已失效，请重新开始' })
+    const current = await request(await httpServers.listen(app())).post('/api/tasks').set('X-Buttercheck-Generation', String(secondGeneration)).send({ name: '新工作区' }).expect(201)
+    await request(await httpServers.listen(app())).post('/api/session/start').send({ expectedGeneration: firstGeneration }).expect(409, { message: '当前核对页面已失效，请重新开始' })
+    await request(await httpServers.listen(app())).delete('/api/session').set('X-Buttercheck-Generation', String(firstGeneration)).expect(409, { message: '当前核对页面已失效，请重新开始' })
+    await request(await httpServers.listen(app())).get(`/api/tasks/${current.body.task.id}`).set('X-Buttercheck-Generation', String(secondGeneration)).expect(200)
   })
 
   it('rechecks the generation inside repository commits after authentication has already passed', () => {
@@ -134,28 +139,28 @@ describe('ButterCheck memory-only API', () => {
 
   it('isolates temporary tasks by authenticated session even for an administrator', async () => {
     const generation = await start()
-    const created = await request(app()).post('/api/tasks').set('X-Buttercheck-Generation', String(generation)).send({ name: '9 月黄油资料' }).expect(201)
-    await request(app()).get('/api/bootstrap').expect(200).expect('Cache-Control', 'private, no-store').expect(({ body, headers }) => {
+    const created = await request(await httpServers.listen(app())).post('/api/tasks').set('X-Buttercheck-Generation', String(generation)).send({ name: '9 月黄油资料' }).expect(201)
+    await request(await httpServers.listen(app())).get('/api/bootstrap').expect(200).expect('Cache-Control', 'private, no-store').expect(({ body, headers }) => {
       expect(headers.etag).toBeUndefined()
       expect(body.actor.sessionId).toBeUndefined(); expect(body.tasks).toHaveLength(1); expect(body.sessionGeneration).toBe(generation)
     })
     const otherGeneration = await start(sameAccountNewSession)
-    await request(app(sameAccountNewSession)).get(`/api/tasks/${created.body.task.id}`).set('X-Buttercheck-Generation', String(otherGeneration)).expect(404, { message: '核对任务不存在或会话已结束' })
-    await request(app()).post(`/api/tasks/${created.body.task.id}/ignore`).set('X-Buttercheck-Generation', String(generation)).send({ revision: 99, fileId: 'missing', reason: '无关' }).expect(409, { message: '任务已被更新，请刷新后重试' })
+    await request(await httpServers.listen(app(sameAccountNewSession))).get(`/api/tasks/${created.body.task.id}`).set('X-Buttercheck-Generation', String(otherGeneration)).expect(404, { message: '核对任务不存在或会话已结束' })
+    await request(await httpServers.listen(app())).post(`/api/tasks/${created.body.task.id}/ignore`).set('X-Buttercheck-Generation', String(generation)).send({ revision: 99, fileId: 'missing', reason: '无关' }).expect(409, { message: '任务已被更新，请刷新后重试' })
     expect(owner.requestGeneration).toBeUndefined()
   })
 
   it('holds uploaded bytes only in memory and clears the whole session on request', async () => {
     const generation = await start()
-    const created = await request(app()).post('/api/tasks').set('X-Buttercheck-Generation', String(generation)).send({ name: '上传测试' }).expect(201); const taskId = created.body.task.id as string
-    await request(app()).post(`/api/tasks/${taskId}/files`).set('X-Buttercheck-Generation', String(generation)).field('revision', '1').attach('files', Buffer.from('%PDF-not really'), { filename: 'fake.png', contentType: 'image/png' }).expect(400)
-    const uploaded = await request(app()).post(`/api/tasks/${taskId}/files`).set('X-Buttercheck-Generation', String(generation)).field('revision', '1').attach('files', Buffer.from('批次资料'), { filename: '资料.txt', contentType: 'text/plain' }).expect(202)
+    const created = await request(await httpServers.listen(app())).post('/api/tasks').set('X-Buttercheck-Generation', String(generation)).send({ name: '上传测试' }).expect(201); const taskId = created.body.task.id as string
+    await request(await httpServers.listen(app())).post(`/api/tasks/${taskId}/files`).set('X-Buttercheck-Generation', String(generation)).field('revision', '1').attach('files', Buffer.from('%PDF-not really'), { filename: 'fake.png', contentType: 'image/png' }).expect(400)
+    const uploaded = await request(await httpServers.listen(app())).post(`/api/tasks/${taskId}/files`).set('X-Buttercheck-Generation', String(generation)).field('revision', '1').attach('files', Buffer.from('批次资料'), { filename: '资料.txt', contentType: 'text/plain' }).expect(202)
     const file = uploaded.body.task.materials[0]
     expect(scheduled).toBe(1); expect(store.byteLength).toBeGreaterThan(0)
-    await request(app()).get(`/api/tasks/${taskId}/files/${file.id}/original`).set('X-Buttercheck-Generation', String(generation)).expect(200).expect(({ text }) => expect(text).toBe('批次资料'))
-    await request(app()).delete('/api/session').set('X-Buttercheck-Generation', String(generation)).expect(204)
+    await request(await httpServers.listen(app())).get(`/api/tasks/${taskId}/files/${file.id}/original`).set('X-Buttercheck-Generation', String(generation)).expect(200).expect(({ text }) => expect(text).toBe('批次资料'))
+    await request(await httpServers.listen(app())).delete('/api/session').set('X-Buttercheck-Generation', String(generation)).expect(204)
     expect(store.byteLength).toBe(0)
-    await request(app()).get('/api/bootstrap').expect(200).expect(({ body }) => expect(body).toMatchObject({ tasks: [], sessionGeneration: 0 }))
+    await request(await httpServers.listen(app())).get('/api/bootstrap').expect(200).expect(({ body }) => expect(body).toMatchObject({ tasks: [], sessionGeneration: 0 }))
     expect(repository.claimJob()).toBeNull()
   })
 
@@ -193,9 +198,9 @@ describe('ButterCheck memory-only API', () => {
     })
     store.put(created.id, 'file-1', 'evidence-e1.png', Buffer.from('first'))
     store.put(created.id, 'file-2', 'evidence-e1.png', Buffer.from('second'))
-    await request(app()).get(`/api/tasks/${created.id}/files/file-2/evidence/e1.png`).set('X-Buttercheck-Generation', String(generation)).expect(200).expect(({ body }) => expect(Buffer.from(body).toString()).toBe('second'))
+    await request(await httpServers.listen(app())).get(`/api/tasks/${created.id}/files/file-2/evidence/e1.png`).set('X-Buttercheck-Generation', String(generation)).expect(200).expect(({ body }) => expect(Buffer.from(body).toString()).toBe('second'))
     store.deleteFile(created.id, 'file-2')
-    await request(app()).post(`/api/tasks/${created.id}/complete`).set('X-Buttercheck-Generation', String(generation)).send({ revision: ready.revision }).expect(409, { message: '证据截图缺失，请重试材料识别' })
+    await request(await httpServers.listen(app())).post(`/api/tasks/${created.id}/complete`).set('X-Buttercheck-Generation', String(generation)).send({ revision: ready.revision }).expect(409, { message: '证据截图缺失，请重试材料识别' })
   })
 
   it('marking a problem reopens a completed task without changing evidence revision', async () => {
@@ -204,7 +209,7 @@ describe('ButterCheck memory-only API', () => {
     const complete = repository.mutate(owner, created.id, 1, 'fixture.complete', 'content', (task: Task) => {
       task.status = 'complete'; task.completedAt = new Date().toISOString(); task.checks = [{ id: 'b1:batch', batchId: 'b1', field: 'batch', label: '批次', status: 'consistent', message: '一致', sources: [] }]
     })
-    const response = await request(app()).post(`/api/tasks/${created.id}/problem`).set('X-Buttercheck-Generation', String(generation)).send({ revision: complete.revision, checkId: 'b1:batch', note: '需复核' }).expect(200)
+    const response = await request(await httpServers.listen(app())).post(`/api/tasks/${created.id}/problem`).set('X-Buttercheck-Generation', String(generation)).send({ revision: complete.revision, checkId: 'b1:batch', note: '需复核' }).expect(200)
     expect(response.body.task).toMatchObject({ revision: complete.revision, status: 'review' }); expect(response.body.task.completedAt).toBeUndefined()
   })
 })

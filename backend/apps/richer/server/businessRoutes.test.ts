@@ -1,3 +1,4 @@
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
 import type { Server } from 'node:http'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,8 @@ import { MemoryDocumentStorage } from './documentStorage.js'
 import type { RicherActor } from './domain.js'
 import { MemoryProfileRepository } from './profileRepository.js'
 import type { ApiSettingsStore } from './apiSettings.js'
+
+const httpServers = createTestServerRegistry()
 
 const admin: RicherActor = { authUserId: 'admin-1', username: 'admin', displayName: '管理员', role: 'admin', isPlatformAdmin: true }
 const finance: RicherActor = { authUserId: 'finance-1', username: 'finance', displayName: '财务', role: 'finance', isPlatformAdmin: false }
@@ -79,7 +82,15 @@ describe('Richer first vertical business slice', () => {
   }
 
   beforeEach(async () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(routeTestNow); appServers = new Map(); apiSettingsStoreIds = new WeakMap(); nextApiSettingsStoreId = 0; repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ name: '标准原料', categoryId: category.id }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0; await Promise.all([startAppFor(admin), startAppFor(finance), startAppFor(sales), startAppFor(otherSales)]) })
-  afterEach(async () => { try { const servers = [...appServers.values()]; appServers.clear(); await Promise.all(servers.map(closeServer)) } finally { vi.useRealTimers() } })
+  afterEach(async () => {
+    try {
+      const servers = [...appServers.values()]
+      appServers.clear()
+      const results = await Promise.allSettled([httpServers.closeAll(), ...servers.map(closeServer)])
+      const errors = results.filter(result => result.status === 'rejected').map(result => result.reason)
+      if (errors.length) throw new AggregateError(errors, 'Failed to close Richer business test servers')
+    } finally { vi.useRealTimers() }
+  })
 
   async function createDeal(includeLegacyFields = false) {
     const app = appFor(admin)
@@ -588,8 +599,8 @@ describe('Richer first vertical business slice', () => {
 
   it('requires PassAuth for every public business route', async () => {
     const app = createApp({ profileRepository: new MemoryProfileRepository(), businessRepository: repository, documentStorage: storage, auth: { platformAuthMode: 'required' } })
-    await request(app).get('/api/bootstrap').expect(401, { message: '请先登录 PassAuth' })
-    await request(app).get('/api/health').expect(200)
+    await request(await httpServers.listen(app)).get('/api/bootstrap').expect(401, { message: '请先登录 PassAuth' })
+    await request(await httpServers.listen(app)).get('/api/health').expect(200)
   })
 
   it('resolves a verified PassAuth session to the active Richer local profile', async () => {
@@ -606,7 +617,7 @@ describe('Richer first vertical business slice', () => {
       profileRepository: profiles, businessRepository: repository, documentStorage: storage,
       auth: { platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: 'sales-auth', username: 'sales', displayName: '业务员', isPlatformAdmin: false, moduleKey: 'richer' }) },
     })
-    const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
+    const response = await request(await httpServers.listen(app)).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
     expect(response.body.actor).toMatchObject({ authUserId: 'sales-auth', role: 'sales', isPlatformAdmin: false })
     expect(response.body.actor.permissionKeys).toContain('settlements.manage')
     expect(response.body.actor.permissionKeys).not.toContain('master_data.parties.create')
@@ -619,7 +630,7 @@ describe('Richer first vertical business slice', () => {
       profileRepository: profiles, businessRepository: repository, documentStorage: storage,
       auth: { platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: 'platform-admin', username: 'admin', displayName: '平台管理员', isPlatformAdmin: true, moduleKey: 'richer' }) },
     })
-    const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
+    const response = await request(await httpServers.listen(app)).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
     expect(response.body.actor).toMatchObject({ authUserId: 'platform-admin', role: 'admin', isPlatformAdmin: true })
     expect((await profiles.getByAuthUserId('platform-admin'))?.role).toBe('admin')
   })
@@ -632,7 +643,7 @@ describe('Richer first vertical business slice', () => {
       profileRepository: profiles, businessRepository: repository, documentStorage: storage,
       auth: { platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: 'platform-admin', username: 'admin', isPlatformAdmin: true, moduleKey: 'richer' }) },
     })
-    const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
+    const response = await request(await httpServers.listen(app)).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
     expect(response.body.actor.role).toBe('admin')
   })
 })

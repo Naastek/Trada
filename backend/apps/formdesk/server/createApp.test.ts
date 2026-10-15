@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
-import { createHmac, pbkdf2Sync } from 'node:crypto'
+import { createHash, createHmac, pbkdf2Sync } from 'node:crypto'
 
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ let tempDir = ''
 let repository: Repository
 let testServers: TestServerRegistry
 const adminUsername = 'junyu'
+type PdfRenderer = NonNullable<NonNullable<Parameters<typeof createApp>[1]>['renderPdf']>
 
 function initialPasswordFor(username: string): string {
   return `TestOnly-${username}-InitialPassword!`
@@ -2003,7 +2004,9 @@ describe('createApp', () => {
     expect(history.status).toBe(404)
   })
 
-  it('freezes Folio revisions at the first successful PDF of one export batch', async () => {
+  it.each([false, true])('freezes Folio revisions and rechecks current access with deduplication=%s', async evidenceDeduplicationEnabled => {
+    repository.close()
+    repository = createRepository({ sqlitePath: join(tempDir, 'test.sqlite'), initialPasswordProvider: initialPasswordFor, evidenceDeduplicationEnabled })
     const provision = repository.provisionFolioRecord(
       'serviceCompanies',
       'folio-service-freeze',
@@ -2011,7 +2014,7 @@ describe('createApp', () => {
       { name: 'folio-service-freeze', shortName: 'folio-service-freeze' },
     )
     repository.activateFolioRecord('serviceCompanies', provision.record.id)
-    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 frozen'))
+    const renderPdf = vi.fn<PdfRenderer>(async () => Buffer.from('%PDF-1.4 frozen'))
     const folioFetch = vi.fn(async (input: string | URL | Request) => {
       const url = String(input)
       if (!url.endsWith('/internal/consumers/formdesk/source-snapshots')) throw new Error(`unexpected Folio request: ${url}`)
@@ -2068,6 +2071,137 @@ describe('createApp', () => {
     expect(JSON.parse(evidence.folio_snapshots_json)).toEqual([expect.objectContaining({ sourceRecordId: provision.record.id, fieldRefs: expect.objectContaining({ name: expect.objectContaining({ version: 7 }) }) })])
     expect(JSON.parse(evidence.resolved_json).pickupDocument.serviceCompanyName).toBe('冻结主体')
     expect(files).toEqual([{ side: 'delivery' }, { side: 'pickup' }])
+    repository.setFolioAvailability('serviceCompanies', provision.record.id, 'archived', { name: 'folio-service-freeze', shortName: 'folio-service-freeze' })
+    await agent.post('/api/document-export/pdf/pickup').send({ draft, exportId, signatureLayers: { pickup: [], delivery: [] } }).expect(403)
+    expect(renderPdf).toHaveBeenCalledTimes(2)
+  })
+
+  it('exports exact image-bearing stored evidence and preserves raw PDF conflicts and actor isolation', async () => {
+    repository.close()
+    repository = createRepository({ sqlitePath: join(tempDir, 'test.sqlite'), initialPasswordProvider: initialPasswordFor, evidenceDeduplicationEnabled: true })
+    const imageUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='
+    const user = repository.createUser({ username: 'evidence-image-user', name: 'Synthetic image user', role: 'admin' })
+    const company = repository.createRecord('serviceCompanies', { name: 'Synthetic image company', shortName: 'Synthetic', stamp: { name: 'Synthetic stamp', imageData: imageUrl, documentSides: ['pickup', 'delivery'] } })
+    const preset = repository.listSigningPresets(user).find(record => record.serviceCompanyId === company.id)!
+    const layer = { id: 'synthetic-image', presetId: preset.id, kind: 'stamp', name: 'Synthetic stamp', imageUrl, x: 12, y: 13, width: 30, height: 30, rotation: 17 }
+    const payload = { exportId: 'evidence-api-image-batch-01', draft: buildExportDraft({ serviceCompanyId: company.id }), signatureLayers: { pickup: [layer], delivery: [layer] } }
+    const pdf = Buffer.from('%PDF-1.4 synthetic image API output')
+    const renderPdf = vi.fn<PdfRenderer>(async () => pdf)
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    await request(app).post('/api/document-export/pdf/pickup').send(payload).expect(401)
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: user.username, password: initialPasswordFor(user.username) }).expect(200)
+    const pickup = await agent.post('/api/document-export/pdf/pickup').send(payload).expect(200)
+    await agent.post('/api/document-export/pdf/delivery').send(payload).expect(200)
+    await agent.post('/api/document-export/pdf/delivery').send({ ...payload, deliveryIndex: 0 }).expect(200)
+    await agent.post('/api/document-export/pdf/delivery').send({ ...payload, deliveryIndex: 99 }).expect(400)
+    expect(renderPdf).toHaveBeenCalledTimes(3)
+    expect(renderPdf.mock.calls[1][0]).toEqual(renderPdf.mock.calls[0][0])
+    expect(JSON.stringify(renderPdf.mock.calls[1][0])).toContain(imageUrl)
+    const db = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    try {
+      expect(db.prepare('select count(*) as total from document_export_image_assets').get()?.total).toBe(1)
+      expect(db.prepare('select storage_format from document_export_evidence').get()?.storage_format).toBe(1)
+      expect(db.prepare("select filename, byte_length, sha256 from document_export_file_evidence where side = 'pickup'").get()).toEqual({
+        filename: attachmentFilename(pickup), byte_length: pdf.length, sha256: createHash('sha256').update(pdf).digest('hex'),
+      })
+    } finally { db.close() }
+    await agent.post('/api/document-export/pdf/pickup').send({ ...payload, draft: { ...payload.draft, pickupNotes: 'changed' } }).expect(409)
+    repository.createUser({ username: 'evidence-other', name: 'Synthetic other actor', role: 'admin' })
+    const other = request.agent(app)
+    await other.post('/api/auth/login').send({ username: 'evidence-other', password: initialPasswordFor('evidence-other') }).expect(200)
+    await other.post('/api/document-export/pdf/pickup').send(payload).expect(409)
+    expect(renderPdf).toHaveBeenCalledTimes(3)
+    renderPdf.mockResolvedValueOnce(Buffer.from('%PDF-1.4 different raw bytes'))
+    await agent.post('/api/document-export/pdf/pickup').send(payload).expect(409)
+    const corrupt = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    try { corrupt.exec("update document_export_evidence set draft_json = '{}'") } finally { corrupt.close() }
+    await agent.post('/api/document-export/pdf/pickup').send(payload).expect(409)
+    expect(renderPdf).toHaveBeenCalledTimes(4)
+  })
+
+  it('does not save deduplicated evidence after render failure', async () => {
+    repository.close()
+    repository = createRepository({ sqlitePath: join(tempDir, 'test.sqlite'), initialPasswordProvider: initialPasswordFor, evidenceDeduplicationEnabled: true })
+    const renderPdf = vi.fn<PdfRenderer>(async () => { throw new Error('Synthetic render failure') })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const payload = { exportId: 'evidence-api-failed-batch-01', draft: buildExportDraft(), signatureLayers: { pickup: [], delivery: [] } }
+    await agent.post('/api/document-export/pdf/pickup').send(payload).expect(500)
+    const db = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    try {
+      expect(db.prepare('select count(*) as total from document_export_evidence').get()?.total).toBe(0)
+      expect(db.prepare('select count(*) as total from document_export_image_assets').get()?.total).toBe(0)
+    } finally { db.close() }
+  })
+
+  it.each(['customer', 'role', 'module'] as const)('rejects real %s revocation during rendering before saving evidence', async reason => {
+    repository.close()
+    repository = createRepository({ sqlitePath: join(tempDir, 'test.sqlite'), initialPasswordProvider: initialPasswordFor, evidenceDeduplicationEnabled: true })
+    const customer = repository.provisionFolioRecord('customers', 'folio-evidence-customer', {
+      name: 'Synthetic evidence customer', shortName: 'Synthetic', pickupServiceCompanyId: 'service-giverny', deliveryServiceCompanyId: 'service-giverny',
+    }, { name: 'folio-evidence-customer', shortName: 'folio-evidence-customer' }).record
+    repository.activateFolioRecord('customers', customer.id)
+    const user = repository.createUser({ username: 'evidence-revoked', name: 'Synthetic revoked user', role: reason === 'role' ? 'admin' : 'user', customerIds: reason === 'role' ? [] : [customer.id] })
+    setFormDeskAuthUserId(user.username, 'evidence-revoked-auth')
+    const renderPdf = vi.fn<PdfRenderer>(async () => {
+      if (reason === 'module') {
+        repository.setUserPermissionOverridesByAuthUserId('evidence-revoked-auth', { allow: [], deny: ['formdesk.document.exportPdf'] }, { actorAuthUserId: 'synthetic-administrator' })
+      } else {
+        repository.updateUser(user.id, { ...user, role: 'user', customerIds: [] })
+      }
+      return Buffer.from('%PDF-1.4 synthetic revoked')
+    })
+    const folioFetch = vi.fn(async () => new Response(JSON.stringify({ snapshots: [{
+      sourceTable: 'customers', sourceRecordId: customer.id, managed: true, selectable: true,
+      fields: { name: customer.name, shortName: customer.shortName }, revisions: [], selectionIssues: [], resolvedAt: '2026-10-15T00:00:00Z',
+      fieldRefs: {
+        name: { recordId: 'folio-evidence-customer', kind: 'customers', version: 1, fieldName: '集团名称' },
+        shortName: { recordId: 'folio-evidence-customer', kind: 'customers', version: 1, fieldName: '简称' },
+      },
+    }] }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session', folioApiBaseUrl: 'http://127.0.0.1:9999', folioServiceToken: 'fixture-only', folioFetch })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: user.username, password: initialPasswordFor(user.username) }).expect(200)
+    await agent.post('/api/document-export/pdf/pickup').send({ exportId: 'evidence-revoked-during-render', draft: buildExportDraft({ customerId: customer.id }), signatureLayers: { pickup: [], delivery: [] } }).expect(403)
+    expect(renderPdf).toHaveBeenCalledTimes(1)
+    const db = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    try {
+      expect(db.prepare('select count(*) as total from document_export_evidence').get()?.total).toBe(0)
+      expect(db.prepare('select count(*) as total from document_export_image_assets').get()?.total).toBe(0)
+    } finally { db.close() }
+  })
+
+  it('reuses the authorized winning evidence when two exports finish their initial renders together', async () => {
+    repository.close()
+    repository = createRepository({ sqlitePath: join(tempDir, 'test.sqlite'), initialPasswordProvider: initialPasswordFor, evidenceDeduplicationEnabled: true })
+    let release!: () => void
+    const barrier = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Both initial renders did not enter the race')), 2000)
+      release = () => { clearTimeout(timer); resolve() }
+    })
+    let renders = 0
+    const renderPdf = vi.fn<PdfRenderer>(async () => {
+      renders += 1
+      if (renders === 2) release()
+      if (renders <= 2) await barrier
+      return Buffer.from('%PDF-1.4 stable synthetic race')
+    })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const payload = { exportId: 'evidence-api-race-batch-01', draft: buildExportDraft(), signatureLayers: { pickup: [], delivery: [] } }
+    const create = vi.spyOn(repository, 'createDocumentExportEvidence')
+    const responses = await Promise.all([0, 1].map(() => agent.post('/api/document-export/pdf/pickup').send(payload)))
+    expect(responses.map(response => response.status)).toEqual([200, 200])
+    expect(create.mock.results.map(result => result.value.created)).toEqual([true, false])
+    expect(renderPdf).toHaveBeenCalledTimes(3)
+    const db = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    try {
+      expect(db.prepare('select count(*) as total from document_export_evidence').get()?.total).toBe(1)
+      expect(db.prepare('select count(*) as total from document_export_file_evidence').get()?.total).toBe(1)
+    } finally { db.close(); create.mockRestore() }
   })
 
   it('enforces product contract requirements on the PDF export API', async () => {

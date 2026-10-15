@@ -52,6 +52,10 @@ Trada 是统一平台，包含 FormDesk、Stoka、Seal、Expenses、Richer、Cal
 - `.private/`：本地临时私有目录，不进入版本控制；服务器访问、SSH、生产 env 和共享服务器资源清单统一放在仓库外的共享服务器信息目录。
 审计报告、实施计划、执行台账和 release handoff 记录各自时点的历史证据，不定义当前开发规则。发生冲突时按 `trada/docs/development.md` 的规范层级处理。
 
+`verify:affected` 区分候选归属与有效执行范围；未证明运行时闭包的非文档变化执行 full。显式 `verify:app` 仅为开发检查点，不能证明 affected 或发布覆盖。该护栏不启用选择性 gate，也不代表提速；详见[范围验证](trada/docs/development/verification-scope.md)。
+
+验证提效目前进入本地影子工具第一阶段：`npm run verify:shadow -- --base <基线> --json` 可查看风险与候选计划；执行模式仍运行原有全量门禁，尚未接入 CI，也未减少发布检查。第二小阶段新增 `verify:shadow:compare` 只读归档比较；现有归档缺同 SHA 的完整逐测试制品，仍不接入 gate。最终本地采集可用 `verify:collect -- --out <新目录>` 查看计划，获测试窗口后再加 `--run`；dirty 内容按哈希绑定而非冒称 HEAD。计时口径与证据缺口见 [影子验证](trada/docs/development/verification-shadow.md)。 完整发布回归与脚手架现共用最多两个 Node 文件进程，Stoka 内存数据库测试最多两个隔离 worker；完整清单及专用 PostgreSQL 串行边界见 [开发规范](trada/docs/development.md)，这不启用影子选择或减少门禁。
+
 ## 快速开始
 
 先按 [AGENTS](AGENTS.md#环境与任务隔离) 固定任务环境并检查已有服务；本地配置使用各后端 `.env.example`，数据源须确认是任务专用开发库。Stoka/Richer 需要本地 PostgreSQL，受认证保护的应用还需要 PassAuth。以下命令不初始化生产配置或授权。

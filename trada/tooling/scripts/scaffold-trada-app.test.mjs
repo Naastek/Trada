@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { cp, mkdtemp, mkdir, readFile, readdir, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import { spawn, spawnSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
+import { runScaffoldChild } from './scaffold-test-process.mjs'
 import { evaluateDependencyBoundaries } from './check-boundaries.mjs'
 import {
   planTradaAppScaffold,
@@ -36,61 +37,6 @@ const processAvailableMemory = typeof process.availableMemory === 'function'
   : os.freemem()
 const availableRecoveryMemory = Math.min(os.freemem(), processAvailableMemory)
 const scaffoldRecoveryConcurrency = availableRecoveryCpus >= 4 && availableRecoveryMemory >= 1024 ** 3 ? 2 : 1
-
-function terminateScaffoldChild(child, signal) {
-  if (!Number.isInteger(child.pid) || child.pid <= 0) return
-  try {
-    process.kill(-child.pid, signal)
-  } catch (error) {
-    if (error?.code !== 'ESRCH') child.kill(signal)
-  }
-}
-
-async function runScaffoldChild(arguments_, { env = process.env, signal } = {}) {
-  if (signal?.aborted) throw signal.reason ?? new Error('Scaffold child was cancelled before it started')
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, arguments_, {
-      env,
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    let stdout = ''
-    let stderr = ''
-    let forceKillTimer
-    let cancelled = false
-    child.stdout.setEncoding('utf8')
-    child.stderr.setEncoding('utf8')
-    child.stdout.on('data', (chunk) => { stdout += chunk })
-    child.stderr.on('data', (chunk) => { stderr += chunk })
-    const cleanup = () => {
-      if (forceKillTimer) clearTimeout(forceKillTimer)
-      signal?.removeEventListener('abort', abort)
-    }
-    const abort = () => {
-      if (cancelled) return
-      cancelled = true
-      terminateScaffoldChild(child, 'SIGTERM')
-      forceKillTimer = setTimeout(() => terminateScaffoldChild(child, 'SIGKILL'), 2_000)
-      forceKillTimer.unref()
-    }
-    child.once('error', (error) => {
-      cleanup()
-      reject(error)
-    })
-    child.once('close', (status, terminationSignal) => {
-      if (cancelled) {
-        terminateScaffoldChild(child, 'SIGKILL')
-        cleanup()
-        reject(signal?.reason ?? new Error('Scaffold child was cancelled'))
-        return
-      }
-      cleanup()
-      resolve({ status, signal: terminationSignal, stdout, stderr })
-    })
-    signal?.addEventListener('abort', abort, { once: true })
-    if (signal?.aborted) abort()
-  })
-}
 
 async function forEachWithConcurrency(items, worker, concurrency = scaffoldRecoveryConcurrency) {
   let nextIndex = 0
@@ -202,6 +148,73 @@ test('recovery child rejects an already-aborted test signal without starting', a
   )
 })
 
+for (const terminationSignal of ['SIGTERM', 'SIGINT']) {
+  test(`CLI ${terminationSignal} drains both detached recovery process groups`, { timeout: 15_000 }, async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'trada-scaffold-cli-cancel-'))
+    const records = []
+    let runner
+    let completion
+    const alive = (pid) => {
+      try { process.kill(pid, 0); return true }
+      catch (error) { if (error?.code === 'ESRCH') return false; throw error }
+    }
+    const kill = (pid) => {
+      try { process.kill(pid, 'SIGKILL') }
+      catch (error) { if (error?.code !== 'ESRCH') throw error }
+    }
+    try {
+      const readyPaths = [0, 1].map(index => path.join(root, `ready-${index}.json`))
+      const childProgram = `
+const { spawn } = require('node:child_process')
+const { writeFileSync } = require('node:fs')
+if (process.argv[2] === '1') process.on('SIGTERM', () => {})
+const descendant = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); process.send('ready'); setInterval(() => {}, 1000)"], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+descendant.once('message', () => writeFileSync(process.argv[1], JSON.stringify({ child: process.pid, descendant: descendant.pid })))
+setInterval(() => {}, 1000)
+`
+      const suite = path.join(root, 'worker.test.mjs')
+      await writeFile(suite, `
+import test from 'node:test'
+import { runScaffoldChild } from ${JSON.stringify(new URL('./scaffold-test-process.mjs', import.meta.url).href)}
+test('owns two detached recovery groups', async () => {
+  await Promise.all(${JSON.stringify(readyPaths)}.map((ready, index) => runScaffoldChild(['-e', ${JSON.stringify(childProgram)}, ready, String(index)])))
+})
+`)
+      const env = { ...process.env }
+      delete env.NODE_TEST_CONTEXT // This must be a real nested CLI, not an inherited file worker.
+      runner = spawn(process.execPath, ['--test', suite], { env, detached: true, stdio: 'ignore' })
+      completion = new Promise((resolve, reject) => {
+        runner.once('error', reject)
+        runner.once('close', (status, signal) => resolve({ status, signal }))
+      })
+      for (const ready of readyPaths) {
+        const deadline = Date.now() + 5_000
+        while (Date.now() < deadline) {
+          try { records.push(JSON.parse(await readFile(ready, 'utf8'))); break }
+          catch (error) { if (error?.code !== 'ENOENT') throw error }
+          await new Promise(resolve => setTimeout(resolve, 10))
+        }
+      }
+      assert.equal(records.length, 2, 'both process groups must be ready before cancelling')
+      runner.kill(terminationSignal) // Signal only the CLI PID, not its entire process group.
+      const result = await completion
+      assert.ok(result.signal || result.status !== 0, 'cancelled CLI must not pass')
+      const pids = records.flatMap(record => [record.child, record.descendant])
+      const deadline = Date.now() + 3_000
+      while (pids.some(alive) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+      assert.deepEqual(pids.filter(alive), [], 'no detached leader or TERM-ignoring descendant may survive')
+    } finally {
+      if (runner && runner.exitCode === null && runner.signalCode === null) runner.kill('SIGTERM')
+      await completion?.catch(() => {})
+      for (const record of records) {
+        if (alive(record.child) || alive(record.descendant)) kill(-record.child)
+        if (alive(record.descendant)) kill(record.descendant)
+      }
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+}
+
 async function createFixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-app-scaffold-'))
   await Promise.all([
@@ -286,17 +299,59 @@ async function createBuildFixture({ withContracts = false } = {}) {
   }, null, 2)}\n`)
 
   const fixtureNodeModules = path.join(root, 'node_modules')
-  const repositoryNodeModules = path.join(repositoryRoot, 'node_modules')
-  await mkdir(fixtureNodeModules)
-  for (const entry of await readdir(repositoryNodeModules, { withFileTypes: true })) {
-    if (entry.name === '@trada' || entry.name === '.package-lock.json') continue
-    await symlink(path.join(repositoryNodeModules, entry.name), path.join(fixtureNodeModules, entry.name))
-  }
+  await linkFixtureDependencies(path.join(repositoryRoot, 'node_modules'), fixtureNodeModules)
   await mkdir(path.join(fixtureNodeModules, '@trada'))
   await symlink(path.join(root, 'trada/foundation/shared'), path.join(fixtureNodeModules, '@trada/shared'))
   await symlink(path.join(root, 'trada/design-system'), path.join(fixtureNodeModules, '@trada/ui'))
   return root
 }
+
+async function linkFixtureDependencies(source, destination) {
+  await mkdir(destination)
+  for (const entry of await readdir(source, { withFileTypes: true })) {
+    // Link immutable installed dependencies, never writable tool caches. Vite
+    // writes its bundled config into the nearest node_modules/.vite-temp.
+    if (entry.name === '@trada' || (entry.name.startsWith('.') && entry.name !== '.bin')) continue
+    await symlink(path.join(source, entry.name), path.join(destination, entry.name))
+  }
+}
+
+test('build fixtures keep writable dependency caches private', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-scaffold-cache-isolation-'))
+  const source = path.join(root, 'installed')
+  const destinations = ['first', 'second'].map((name) => path.join(root, name))
+  const caches = ['.vite', '.vite-temp', '.cache', '.tmp']
+  try {
+    await mkdir(source)
+    for (const name of [...caches, '.bin', 'dependency']) {
+      await mkdir(path.join(source, name))
+      await writeFile(path.join(source, name, 'original'), 'installed content\n')
+    }
+    await Promise.all(destinations.map((destination) => linkFixtureDependencies(source, destination)))
+    for (const destination of destinations) {
+      for (const name of ['.bin', 'dependency']) {
+        assert.equal(await realpath(path.join(destination, name)), await realpath(path.join(source, name)))
+      }
+    }
+    for (const cache of caches) {
+      const directories = destinations.map((destination) => path.join(destination, cache))
+      await Promise.all(directories.map((directory) => mkdir(directory)))
+      for (const [index, directory] of directories.entries()) {
+        assert.equal(await realpath(directory), path.join(await realpath(destinations[index]), cache))
+      }
+      const marker = 'fixture-private-cache-marker'
+      await writeFile(path.join(directories[0], marker), 'first fixture only\n')
+      await assert.rejects(readFile(path.join(directories[1], marker)), /ENOENT/)
+      await assert.rejects(readFile(path.join(source, cache, marker)), /ENOENT/)
+      await writeFile(path.join(directories[1], marker), 'second fixture only\n')
+      await rm(directories[0], { recursive: true })
+      assert.equal(await readFile(path.join(directories[1], marker), 'utf8'), 'second fixture only\n')
+      assert.equal(await readFile(path.join(source, cache, 'original'), 'utf8'), 'installed content\n')
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 async function readJson(file) {
   return JSON.parse(await readFile(file, 'utf8'))

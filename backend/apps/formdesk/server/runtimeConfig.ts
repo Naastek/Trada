@@ -21,6 +21,7 @@ export interface RuntimeConfig {
   platformAuthVerifyUrl?: string
   platformSessionCookieName: string
   sqlitePath: string
+  evidenceDeduplicationEnabled: boolean
   sessionCookieName: string
   sessionCookiePath: string
   secureSessionCookie: boolean
@@ -31,6 +32,11 @@ function resolveRuntimePath(cwd: string, value: string): string {
 }
 
 export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): RuntimeConfig {
+  const evidenceDeduplicationValue = env.FORMDESK_EVIDENCE_DEDUPLICATION_ENABLED?.trim().toLowerCase() ?? ''
+  if (!['', '0', 'false', '1', 'true'].includes(evidenceDeduplicationValue)) {
+    throw new Error('FORMDESK_EVIDENCE_DEDUPLICATION_ENABLED must be true, false, 1 or 0')
+  }
+  const evidenceDeduplicationEnabled = evidenceDeduplicationValue === '1' || evidenceDeduplicationValue === 'true'
   const port = Number.parseInt(env.PORT ?? '8791', 10)
   const authBridgeSecret = env.AUTH_BRIDGE_SECRET?.trim()
   const internalPlatformToken = env.TRADA_INTERNAL_TOKEN?.trim()
@@ -82,6 +88,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     platformAuthMode,
     platformAuthVerifyUrl,
     platformSessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
+    evidenceDeduplicationEnabled,
     sqlitePath: resolveRuntimePath(cwd, env.SQLITE_PATH?.trim() || 'data/formdesk.sqlite'),
     sessionCookieName: env.SESSION_COOKIE_NAME?.trim() || 'formdesk_session',
     sessionCookiePath: env.SESSION_COOKIE_PATH?.trim() || '/',

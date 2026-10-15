@@ -962,6 +962,44 @@ test('forward-only schema gate ignores commented ensureColumn calls when detecti
   }
 })
 
+test('forward-only schema gate admits only the complete immutable-image trigger on a new FormDesk table', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-image-trigger-'))
+  const trigger = "create trigger if not exists document_export_images_immutable before update on document_export_image_assets begin select raise(abort, 'IMMUTABLE_DOCUMENT_IMAGE'); end;"
+  const table = 'create table if not exists document_export_image_assets (digest text primary key, data_url text not null);'
+  try {
+    for (const [name, sql, existing, app, passes] of [
+      ['new-table', trigger, '', 'formdesk', true],
+      ['existing-table', trigger, table, 'formdesk', false],
+      ['existing-table-variant', trigger, 'create table if not exists document_export_image_assets (digest text primary key);', 'formdesk', false],
+      ['existing-without-if', trigger, 'create table document_export_image_assets (digest text);', 'formdesk', false],
+      ['existing-qualified', trigger, 'create table main.document_export_image_assets (digest text);', 'formdesk', false],
+      ['existing-quoted', trigger, 'create table "main"."document_export_image_assets" (digest text);', 'formdesk', false],
+      ['existing-brackets', trigger, 'create table [main].[document_export_image_assets] (digest text);', 'formdesk', false],
+      ['existing-backticks', trigger, 'create table `main`.`document_export_image_assets` (digest text);', 'formdesk', false],
+      ['existing-temp', trigger, 'create temp table document_export_image_assets (digest text);', 'formdesk', false],
+      ['existing-block-comment-semicolon', trigger, '/* note; */ create table document_export_image_assets (digest text);', 'formdesk', false],
+      ['existing-line-comment-semicolon', trigger, '-- note;\ncreate table document_export_image_assets (digest text);', 'formdesk', false],
+      ['wrong-app', trigger, '', 'seal', false],
+      ['missing-end', trigger.replace(' end;', ''), '', 'formdesk', false],
+      ['additional-body', trigger.replace('; end;', '; select 1; end;'), '', 'formdesk', false],
+      ['additional-statement', trigger + ' select 1;', '', 'formdesk', false],
+      ['changed-event', trigger.replace('before update', 'before insert'), '', 'formdesk', false],
+      ['changed-target', trigger.replace('on document_export_image_assets', 'on users'), '', 'formdesk', false],
+      ['changed-action', trigger.replace("raise(abort, 'IMMUTABLE_DOCUMENT_IMAGE')", '1'), '', 'formdesk', false],
+    ]) {
+      const previous = path.join(root, name, 'previous'), release = path.join(root, name, 'release')
+      await writeSchemaFixture(previous); await writeSchemaFixture(release)
+      const file = `backend/apps/${app}/server/repository.ts`
+      const base = "db.exec('create table if not exists users (id text primary key);')\n"
+      await writeFile(path.join(previous, file), base + (existing ? `db.exec(${JSON.stringify(existing)})\n` : ''))
+      await writeFile(path.join(release, file), base + (existing ? `db.exec(${JSON.stringify(existing)})\n` : '') + `db.exec(${JSON.stringify(table)})\ndb.exec(${JSON.stringify(sql)})\n`)
+      const result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { cwd: process.cwd(), encoding: 'utf8' })
+      assert.equal(result.status === 0, passes, `${name}: ${result.stderr}`)
+      if (!passes) assert.match(result.stderr, /unsafe|non-additive|forward/i, name)
+    }
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
 test('forward-only schema gate rejects new SQLite startup data mutations', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-sqlite-dml-'))
   try {

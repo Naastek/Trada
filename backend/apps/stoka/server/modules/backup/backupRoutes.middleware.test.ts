@@ -71,7 +71,7 @@ async function startSlowWriterRequest(input: {
     if (!response.headersSent) response.status(500).json({ message: 'failed' })
   })
 
-  const server = app.listen(0)
+  const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address() as AddressInfo
   const client = httpRequest({
@@ -466,7 +466,7 @@ describe('restore writer middleware', () => {
       await completeMutationRequest(request)
     })
 
-    const server = app.listen(0)
+    const server = app.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const address = server.address() as AddressInfo
     const responseEnded = deferred()

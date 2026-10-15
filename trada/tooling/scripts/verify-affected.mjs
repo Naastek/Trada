@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { analyzeDependencyChanges } from './verification-dependencies.mjs'
 import { groupForFile, analyzeRootScripts, prototypeForFile, prototypes } from './verification-groups.mjs'
+import { resolveVerificationScope } from './verification-runtime-impact.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 
@@ -178,6 +179,8 @@ export function classifyChangedFiles(inputFiles, manifest, { dependencyContext }
 
 export function createExplicitAppClassification(app) {
   return {
+    verificationPurpose: 'explicit-app-checkpoint',
+    releaseCoverageEstablished: false,
     scope: 'apps',
     apps: [app],
     frontendApps: [app],
@@ -446,9 +449,9 @@ function main() {
   options.base = baseResult.stdout.trim()
   const classification = options.app
     ? createExplicitAppClassification(options.app)
-    : classifyChangedFiles(collectChangedFiles(options.base), manifest, {
+    : resolveVerificationScope(classifyChangedFiles(collectChangedFiles(options.base), manifest, {
       dependencyContext: loadDependencyContext(options.base),
-    })
+    }), manifest)
   const availablePrototypes = Object.entries(prototypes)
     .filter(([, project]) => existsSync(path.join(repoRoot, project.config)))
     .map(([name]) => name)
@@ -459,6 +462,8 @@ function main() {
   }
 
   console.log(`Verification scope: ${classification.scope}`)
+  if (classification.candidateScope) console.log(`Candidate ownership scope: ${classification.candidateScope}; runtime closure: ${classification.impact.dependencyClosure}`)
+  if (options.app) console.log('Explicit App checkpoint only; this does not establish affected or release coverage.')
   console.log(`Base: ${options.base}`)
   if (classification.apps.length > 0) console.log(`Apps: ${classification.apps.join(', ')}`)
   if (classification.groups?.length) console.log(`Check groups: ${classification.groups.join(', ')}`)

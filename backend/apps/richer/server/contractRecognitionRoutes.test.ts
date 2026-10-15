@@ -1,3 +1,5 @@
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
+import { afterEach as afterHttpTest } from 'vitest'
 import request from 'supertest'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,6 +11,9 @@ import { createApp } from './createApp.js'
 import { MemoryDocumentStorage } from './documentStorage.js'
 import type { RicherActor } from './domain.js'
 import { MemoryProfileRepository } from './profileRepository.js'
+
+const httpServers = createTestServerRegistry()
+afterHttpTest(() => httpServers.closeAll())
 
 const admin: RicherActor = { authUserId: 'admin-1', username: 'admin', displayName: '管理员', role: 'admin', isPlatformAdmin: true }
 const sales: RicherActor = { authUserId: 'sales-1', username: 'sales', displayName: '业务员', role: 'sales', isPlatformAdmin: false }
@@ -65,7 +70,7 @@ describe('Richer contract recognition route', () => {
 
   it('recognizes a visible contract and resolves exact Richer master-data identities without writing a contract', async () => {
     const recognize = vi.fn(async () => recognitionResult())
-    const response = await request(appFor(sales, { recognize })).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同编号 PO-001 买方 集团交易主体 卖方 上游公司 人民币' }).expect(200)
+    const response = await request(await httpServers.listen(appFor(sales, { recognize }))).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同编号 PO-001 买方 集团交易主体 卖方 上游公司 人民币' }).expect(200)
 
     expect(recognize).toHaveBeenCalledWith(expect.objectContaining({ direction: 'purchase', documentType: 'contract', contractText: '合同编号 PO-001 买方 集团交易主体 卖方 上游公司 人民币', ownEntityCandidates: [expect.objectContaining({ name: '集团交易主体' })] }))
     expect(response.body.recognition).toMatchObject({ dealId, direction: 'purchase', matches: { partyMatchStatus: 'matched' } })
@@ -76,7 +81,7 @@ describe('Richer contract recognition route', () => {
 
   it('accepts an explicit addendum type instead of inferring it from the filename', async () => {
     const recognize = vi.fn(async () => recognitionResult())
-    const response = await request(appFor(sales, { recognize })).post('/api/contract-recognitions').send({
+    const response = await request(await httpServers.listen(appFor(sales, { recognize }))).post('/api/contract-recognitions').send({
       dealId,
       direction: 'purchase',
       documentType: 'addendum',
@@ -93,7 +98,7 @@ describe('Richer contract recognition route', () => {
     reversed.fields.counterpartyName = { value: '集团交易主体', sourceText: '乙方 集团交易主体', confidence: 'high' }
     const recognize = vi.fn(async () => reversed)
 
-    const response = await request(appFor(sales, { recognize })).post('/api/contract-recognitions').send({
+    const response = await request(await httpServers.listen(appFor(sales, { recognize }))).post('/api/contract-recognitions').send({
       dealId,
       direction: 'sale',
       documentType: 'quotation',
@@ -113,9 +118,9 @@ describe('Richer contract recognition route', () => {
     const prepare = vi.fn(async () => ({ images: [{ mimeType: 'image/png' as const, base64: 'page-one', pageNumber: 1 }, { mimeType: 'image/png' as const, base64: 'page-two', pageNumber: 2 }], pagesProcessed: 2, pagesTotal: 2 }))
     const app = appFor(sales, { recognize }, { prepare })
 
-    const bootstrap = await request(app).get('/api/bootstrap').expect(200)
+    const bootstrap = await request(await httpServers.listen(app)).get('/api/bootstrap').expect(200)
     expect(bootstrap.body.capabilities).toMatchObject({ contractVisionInput: true, recognizeContracts: true, recognizeContractFiles: true })
-    const response = await request(app).post('/api/contract-recognitions').send({
+    const response = await request(await httpServers.listen(app)).post('/api/contract-recognitions').send({
       dealId,
       direction: 'purchase',
       fileName: '采购合同.pdf',
@@ -134,7 +139,7 @@ describe('Richer contract recognition route', () => {
     const app = appFor(sales, { recognize }, { prepare })
     const oversized = Buffer.alloc(10 * 1024 * 1024 + 1)
     oversized.write('%PDF')
-    await request(app).post('/api/contract-recognitions').send({
+    await request(await httpServers.listen(app)).post('/api/contract-recognitions').send({
       dealId,
       direction: 'purchase',
       fileName: '超大合同.pdf',
@@ -146,17 +151,17 @@ describe('Richer contract recognition route', () => {
   })
 
   it('fails closed when Qwen is unconfigured and prevents cross-owner recognition', async () => {
-    await request(appFor(sales)).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同原文' }).expect(503, { message: '千问合同识别尚未配置' })
+    await request(await httpServers.listen(appFor(sales))).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同原文' }).expect(503, { message: '千问合同识别尚未配置' })
     const recognize = vi.fn(async () => recognitionResult())
-    await request(appFor(otherSales, { recognize })).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同原文' }).expect(404, { message: '业务不存在' })
+    await request(await httpServers.listen(appFor(otherSales, { recognize }))).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同原文' }).expect(404, { message: '业务不存在' })
     expect(recognize).not.toHaveBeenCalled()
   })
 
   it('rejects ambiguous recognition sources and files when visual input is unavailable', async () => {
     const recognize = vi.fn(async () => recognitionResult())
     const app = appFor(sales, { recognize })
-    await request(app).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同原文超过二十个字用于测试输入来源', base64: Buffer.from('%PDF-test').toString('base64') }).expect(400)
-    await request(app).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', fileName: '合同.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-test').toString('base64') }).expect(503, { message: '合同视觉输入尚未配置' })
+    await request(await httpServers.listen(app)).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同原文超过二十个字用于测试输入来源', base64: Buffer.from('%PDF-test').toString('base64') }).expect(400)
+    await request(await httpServers.listen(app)).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', fileName: '合同.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-test').toString('base64') }).expect(503, { message: '合同视觉输入尚未配置' })
     expect(recognize).not.toHaveBeenCalled()
   })
 })

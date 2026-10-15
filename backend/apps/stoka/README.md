@@ -56,6 +56,10 @@ npm --workspace ./backend/apps/stoka run lint
 npm --workspace ./backend/apps/stoka run build
 ```
 
+Tests use isolated fork workers, at most two files at a time, while cases within a file remain serial. Setting either `STOKA_PRODUCT_UNITS_TEST_DATABASE_URL` or `STOKA_FEISHU_INVENTORY_TEST_DATABASE_URL` keeps file execution serial for dedicated PostgreSQL acceptance. To reproduce a failure serially, append `-- --fileParallelism=false` to `test:run`; the same tests and timeouts still apply.
+
+HTTP fixtures bind random ports on `127.0.0.1`. Their registry waits for all close attempts before reporting failures, including concurrent cleanup calls; a failed server that remains listening stays registered for retry. Fixture regressions check port ownership, active-response draining and real login cookie isolation between two apps with the same account ID. Close test servers before releasing their database or backup directory.
+
 Full business rules are in [Stoka rules](../../../docs/domain/stoka-rules.md).
 
 ## Current allocation and retired runtime paths

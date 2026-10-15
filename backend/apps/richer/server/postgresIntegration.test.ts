@@ -1,3 +1,5 @@
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
+import { afterEach as afterHttpTest } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
@@ -14,6 +16,9 @@ import { MemoryDocumentStorage } from './documentStorage.js'
 import type { RicherActor } from './domain.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { PostgresProfileRepository } from './profileRepository.js'
+
+const httpServers = createTestServerRegistry()
+afterHttpTest(() => httpServers.closeAll())
 
 const databaseUrl = process.env.RICHER_TEST_DATABASE_URL?.trim()
 const testDatabaseName = databaseUrl ? new URL(databaseUrl).pathname.replace(/^\//, '') : ''
@@ -103,7 +108,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     expect(await repository.listDeals(other)).toEqual([])
     expect(await repository.getDeal(deal.id, other)).toBeNull()
     const app = createApp({ profileRepository: new PostgresProfileRepository(pool), businessRepository: repository, documentStorage: new MemoryDocumentStorage(), auth: { authOverride: owner } })
-    const response = await request(app).get('/api/trade-deals').expect(200)
+    const response = await request(await httpServers.listen(app)).get('/api/trade-deals').expect(200)
     expect(response.body.tradeDeals.map((row: { id: string }) => row.id)).toEqual([deal.id])
     expect(response.body.tradeDeals[0].contractClosureStatus.relationship).toBe('missing_direction')
   })
@@ -565,14 +570,14 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     await profiles.provision({ authUserId: ownerAuthUserId, displayName: '集成测试业务员', defaultRole: 'sales', targetIsPlatformAdmin: false, actor })
     // Shared master records are now provisioned by Folio. Seed existing app identities
     // in this persistence fixture; keep the retired public write endpoint closed.
-    await request(app).post('/api/parties').send({ name: `集成上游-${suffix}`, roles: ['supplier'] }).expect(409)
+    await request(await httpServers.listen(app)).post('/api/parties').send({ name: `集成上游-${suffix}`, roles: ['supplier'] }).expect(409)
     const supplier = await firstRepository.createParty({ name: `集成上游-${suffix}`, roles: ['supplier'] }, actor)
     const customer = await firstRepository.createParty({ name: `集成下游-${suffix}`, roles: ['customer'] }, actor)
-    const businessPortfolio = (await request(app).post('/api/business-portfolios').send({ customerGroupId: customer.customerGroupId, name: `集成业务组-${suffix}` }).expect(201)).body.businessPortfolio
-    const category = (await request(app).post('/api/categories').send({ name: `集成品类-${suffix}` }).expect(201)).body.category
+    const businessPortfolio = (await request(await httpServers.listen(app)).post('/api/business-portfolios').send({ customerGroupId: customer.customerGroupId, name: `集成业务组-${suffix}` }).expect(201)).body.businessPortfolio
+    const category = (await request(await httpServers.listen(app)).post('/api/categories').send({ name: `集成品类-${suffix}` }).expect(201)).body.category
     const product = await firstRepository.createProduct({ name: `集成品名-${suffix}`, categoryId: category.id }, actor)
     const ownEntity = await firstRepository.createOwnEntity({ name: `集成集团主体-${suffix}`, taxId: `INT-ENTITY-${suffix}` }, actor)
-    const dealResponse = await request(app).post('/api/trade-deals').send({ productId: product.id, businessPortfolioId: businessPortfolio.id, customerPartyId: customer.id, ownerAuthUserId })
+    const dealResponse = await request(await httpServers.listen(app)).post('/api/trade-deals').send({ productId: product.id, businessPortfolioId: businessPortfolio.id, customerPartyId: customer.id, ownerAuthUserId })
     expect(dealResponse.status, dealResponse.body?.message).toBe(201)
     const deal = dealResponse.body.tradeDeal
     const concurrentDeals = await Promise.all([
@@ -581,15 +586,15 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     ])
     expect(new Set([deal.code, ...concurrentDeals.map(row => row.code)]).size).toBe(3)
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY', quantity: '10.000', quantityUnit: '吨', taxBasis: 'tax_inclusive', taxRate: '13', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }
-    const purchase = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: `PO-${suffix}`, unitPrice: '8', priceBasis: 'ex_works' }).expect(201)).body.legalContract
-    const sale = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }).expect(201)).body.legalContract
-    const activationSale = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-ACTIVATE-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }).expect(201)).body.legalContract
-    await request(app).post('/api/documents').send({ fileName: `${activationSale.contractNumber}.pdf`, mimeType: 'application/pdf', base64: Buffer.from('%PDF-activation').toString('base64'), linkedType: 'legal_contract', linkedId: activationSale.id, documentKind: 'main_contract' }).expect(201)
+    const purchase = (await request(await httpServers.listen(app)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: `PO-${suffix}`, unitPrice: '8', priceBasis: 'ex_works' }).expect(201)).body.legalContract
+    const sale = (await request(await httpServers.listen(app)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }).expect(201)).body.legalContract
+    const activationSale = (await request(await httpServers.listen(app)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-ACTIVATE-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }).expect(201)).body.legalContract
+    await request(await httpServers.listen(app)).post('/api/documents').send({ fileName: `${activationSale.contractNumber}.pdf`, mimeType: 'application/pdf', base64: Buffer.from('%PDF-activation').toString('base64'), linkedType: 'legal_contract', linkedId: activationSale.id, documentKind: 'main_contract' }).expect(201)
     const otherCustomer = await firstRepository.createParty({ name: `集成其他客户-${suffix}`, roles: ['customer'] }, actor)
     await pool.query('update trade_deals set customer_party_id=null,customer_group_id=null,business_portfolio_id=null where id=$1', [deal.id])
     await expect(firstRepository.createLegalContract({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-UNBOUND-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }, actor)).rejects.toMatchObject({ status: 409 })
     await expect(firstRepository.reviseLegalContract(sale.id, { amendmentType: 'administrative', changeReason: '历史客户未补绑', contractNumber: sale.contractNumber }, actor)).rejects.toMatchObject({ status: 409 })
-    await request(app).post(`/api/legal-contracts/${activationSale.id}/activate`).expect(409, { message: '历史业务必须先补绑客户集团，才能启用销售合同' })
+    await request(await httpServers.listen(app)).post(`/api/legal-contracts/${activationSale.id}/activate`).expect(409, { message: '历史业务必须先补绑客户集团，才能启用销售合同' })
     const otherPortfolio = await firstRepository.createBusinessPortfolio({ customerGroupId: otherCustomer.customerGroupId!, name: `集成其他业务组-${suffix}` }, actor)
     await expect(firstRepository.updateDeal(deal.id, { businessPortfolioId: otherPortfolio.id, customerPartyId: otherCustomer.id }, actor)).rejects.toMatchObject({ status: 409 })
     await pool.query('update legal_contract_revisions set party_id=$2 where contract_id=$1 and revision_number=1', [sale.id, otherCustomer.id])
@@ -597,17 +602,17 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     await pool.query('update legal_contract_revisions set party_id=$2 where contract_id=$1 and revision_number=1', [sale.id, customer.id])
     await expect(firstRepository.updateDeal(deal.id, { businessPortfolioId: businessPortfolio.id, customerPartyId: customer.id }, actor)).resolves.toMatchObject({ customerGroupId: customer.customerGroupId, businessPortfolioId: businessPortfolio.id })
     await pool.query('update legal_contracts set party_id=$2 where id=$1', [activationSale.id, otherCustomer.id])
-    await request(app).post(`/api/legal-contracts/${activationSale.id}/activate`).expect(400, { message: '销售合同往来单位必须属于业务客户集团' })
+    await request(await httpServers.listen(app)).post(`/api/legal-contracts/${activationSale.id}/activate`).expect(400, { message: '销售合同往来单位必须属于业务客户集团' })
     await pool.query('update legal_contracts set party_id=$2 where id=$1', [activationSale.id, customer.id])
     const ownerActor: RicherActor = { ...actor, authUserId: ownerAuthUserId, role: 'sales', isPlatformAdmin: false }
     await expect(firstRepository.updateDeal(deal.id, { productId: product.id }, ownerActor)).resolves.toMatchObject({ id: deal.id })
     await expect(firstRepository.updateDeal(deal.id, { productId: product.id }, { ...ownerActor, authUserId: `other-owner-${suffix}` })).rejects.toMatchObject({ status: 404 })
     for (const contract of [purchase, sale]) {
-      await request(app).post('/api/documents').send({ fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', base64: Buffer.from('%PDF-integration').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id, documentKind: 'main_contract' }).expect(201)
-      await request(app).post(`/api/legal-contracts/${contract.id}/activate`).expect(200)
+      await request(await httpServers.listen(app)).post('/api/documents').send({ fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', base64: Buffer.from('%PDF-integration').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id, documentKind: 'main_contract' }).expect(201)
+      await request(await httpServers.listen(app)).post(`/api/legal-contracts/${contract.id}/activate`).expect(200)
     }
-    const contractLink = (await request(app).post('/api/contract-links').send({ purchaseContractId: purchase.id, saleContractId: sale.id }).expect(201)).body.contractLink
-    expect((await request(app).get('/api/contract-links').expect(200)).body.contractLinks).toContainEqual(expect.objectContaining({ id: contractLink.id, purchaseContractId: purchase.id, saleContractId: sale.id }))
+    const contractLink = (await request(await httpServers.listen(app)).post('/api/contract-links').send({ purchaseContractId: purchase.id, saleContractId: sale.id }).expect(201)).body.contractLink
+    expect((await request(await httpServers.listen(app)).get('/api/contract-links').expect(200)).body.contractLinks).toContainEqual(expect.objectContaining({ id: contractLink.id, purchaseContractId: purchase.id, saleContractId: sale.id }))
     await pool.query('update trade_deals set customer_party_id=null,customer_group_id=null,business_portfolio_id=null where id=$1', [deal.id])
     await expect(firstRepository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '1', idempotencyKey: `unbound-order-${suffix}` }, actor)).rejects.toMatchObject({ status: 409 })
     await expect(firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)).rejects.toMatchObject({ status: 409 })
@@ -616,7 +621,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     await expect(firstRepository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '1', idempotencyKey: `mismatch-order-${suffix}` }, actor)).rejects.toMatchObject({ status: 400 })
     await expect(firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)).rejects.toMatchObject({ status: 400 })
     await pool.query('update legal_contracts set party_id=$2 where id=$1', [sale.id, customer.id])
-    const execution = (await request(app).post('/api/executions').set('Idempotency-Key', `execution-${suffix}`).send({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '2' }).expect(201)).body.execution
+    const execution = (await request(await httpServers.listen(app)).post('/api/executions').set('Idempotency-Key', `execution-${suffix}`).send({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '2' }).expect(201)).body.execution
     const frozenPurchaseRevisionId = execution.purchaseContractRevisionId
     const repricedPurchase = await firstRepository.reviseLegalContract(purchase.id, { amendmentType: 'content_update', changeReason: '新报价调价', contractNumber: purchase.contractNumber, unitPrice: '9' }, actor, { fileName: `purchase-quotation-${suffix}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: `purchase-quotation-${suffix}`, storageKey: `purchase-quotation-${suffix}`, documentKind: 'addendum' })
     expect(repricedPurchase.revisions.at(-1)!.id).not.toBe(frozenPurchaseRevisionId)

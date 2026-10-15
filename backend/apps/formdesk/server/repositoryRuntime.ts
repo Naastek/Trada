@@ -3,8 +3,9 @@ import { DatabaseSync } from 'node:sqlite'
 import type { CreateRecordInputMap, CreateUserInput, AssignableUserAccount, ContractRecord, ContractType, CustomerAssignmentsPayload, CustomerRecord, CustomerSettingsInput, FolioAvailability, FolioManagedMasterDataResource, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProductSettingsInput, ProvisionPlatformUserProfileInput, ServiceCompanyRecord, ServiceCompanyStampInput, SigningDocumentSide, SigningPresetInput, SigningPresetDefaultLayers, SigningPresetKind, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UpstreamCompanyRecord, UserRole, UserRecord, WarehouseRecord, WarehouseSettingsInput } from '../shared/types.js'
 import { allFormDeskPermissionKeys, isFormDeskPermissionKey, resolveFormDeskModulePermissions, type FormDeskPermissionKey } from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
+import { insertDocumentEvidence, readDocumentEvidence } from './documentEvidenceStorage.js'
 import { todayInputValue } from '../shared/draftModel.js'
-import type { Repository, InitialPasswordProvider, CustomerPermissionAuditActor, CustomerPermissionAuditLog, DocumentExportEvidence, DocumentExportFileEvidence, PermissionAuditActor, FormDeskPermissionAuditLog } from './repository.js'
+import type { Repository, InitialPasswordProvider, CustomerPermissionAuditActor, CustomerPermissionAuditLog, DocumentExportEvidence, DocumentEvidenceAccess, DocumentExportFileEvidence, PermissionAuditActor, FormDeskPermissionAuditLog } from './repository.js'
 import { nowIso, createId, hashToken, hashPassword, verifyPassword, usesLegacyWeakInitialPassword, DATA_VERSION_METADATA_KEY, BOOTSTRAP_FINGERPRINT_METADATA_KEY, createBootstrapDataFingerprint } from './repository.js'
 
 function mapUser(row: {
@@ -241,7 +242,7 @@ function isServiceCompanyVisibleForAccess(
 export class FormDeskRuntimeRepository implements Repository {
 private dataVersion: number
 private bootstrapFingerprint: string | null
-constructor(private readonly db: DatabaseSync, private readonly initialPasswordForUsername: InitialPasswordProvider) {
+constructor(private readonly db: DatabaseSync, private readonly initialPasswordForUsername: InitialPasswordProvider, private readonly evidenceDeduplicationEnabled = false) {
   this.dataVersion = this.readDataVersion()
   this.bootstrapFingerprint = this.readMetadata(BOOTSTRAP_FINGERPRINT_METADATA_KEY)
   this.refreshBootstrapFingerprint()
@@ -3169,64 +3170,26 @@ deleteSigningPreset(id: string, user?: UserRecord): void {
       this.bumpDataVersion()
     }
 
-getDocumentExportEvidence(exportId: string): DocumentExportEvidence | undefined {
-      const row = this.db.prepare(
-        `select export_id as exportId, actor_user_id as actorUserId,
-                request_fingerprint as requestFingerprint, draft_json as draft,
-                signature_layers_json as signatureLayers, resolved_json as resolved,
-                folio_snapshots_json as folioSnapshots,
-                service_company_labels_json as serviceCompanyLabels, created_at as createdAt
-         from document_export_evidence where export_id = ?`,
-      ).get(exportId) as {
-        exportId: string
-        actorUserId: string
-        requestFingerprint: string
-        draft: string
-        signatureLayers: string
-        resolved: string
-        folioSnapshots: string
-        serviceCompanyLabels: string
-        createdAt: string
-      } | undefined
-      if (!row) return undefined
-      try {
-        return {
-          ...row,
-          draft: JSON.parse(row.draft),
-          signatureLayers: JSON.parse(row.signatureLayers),
-          resolved: JSON.parse(row.resolved),
-          folioSnapshots: JSON.parse(row.folioSnapshots),
-          serviceCompanyLabels: JSON.parse(row.serviceCompanyLabels),
-        } as DocumentExportEvidence
-      } catch {
-        throw new HttpError(409, '导出证据不完整，请重新导出')
-      }
+getDocumentExportEvidence(exportId: string, access: DocumentEvidenceAccess): DocumentExportEvidence | undefined {
+      return readDocumentEvidence(this.db, exportId, access)
     }
 
-createDocumentExportEvidence(input: DocumentExportEvidence): { evidence: DocumentExportEvidence; created: boolean } {
+createDocumentExportEvidence(input: DocumentExportEvidence, assertCurrentAccess: DocumentEvidenceAccess['assertCurrentAccess']): { evidence: DocumentExportEvidence; created: boolean } {
       this.db.exec('begin immediate')
       try {
-        const existing = this.getDocumentExportEvidence(input.exportId)
+        const existing = this.getDocumentExportEvidence(input.exportId, {
+          actorUserId: input.actorUserId,
+          requestFingerprint: input.requestFingerprint,
+          assertCurrentAccess,
+        })
         if (existing) {
           this.db.exec('commit')
           return { evidence: existing, created: false }
         }
-        this.db.prepare(
-          `insert into document_export_evidence(
-             export_id, actor_user_id, request_fingerprint, draft_json,
-             signature_layers_json, resolved_json, folio_snapshots_json, service_company_labels_json, created_at
-           ) values(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          input.exportId,
-          input.actorUserId,
-          input.requestFingerprint,
-          JSON.stringify(input.draft),
-          JSON.stringify(input.signatureLayers),
-          JSON.stringify(input.resolved),
-          JSON.stringify(input.folioSnapshots),
-          JSON.stringify(input.serviceCompanyLabels),
-          input.createdAt,
-        )
+        // Rendering is asynchronous. Recheck access within the write transaction
+        // so a permission revoked during rendering cannot create frozen evidence.
+        assertCurrentAccess(input.draft)
+        insertDocumentEvidence(this.db, input, this.evidenceDeduplicationEnabled)
         this.db.exec('commit')
         return { evidence: input, created: true }
       } catch (error) {
