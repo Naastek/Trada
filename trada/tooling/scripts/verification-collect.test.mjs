@@ -104,9 +104,10 @@ test('ordinary node children keep the signalled PID and cleanup handler through 
   try {
     writeFileSync(path.join(item.root, 'sample.test.mjs'), `import {test} from 'node:test'; import assert from 'node:assert/strict'; import {spawn} from 'node:child_process'; import {once} from 'node:events';
       test('child PID and signal survive', {timeout: 5000}, async t => {
-        const child = spawn('node', ['-e', "console.log(process.pid);process.on('SIGTERM',()=>process.exit(23));setInterval(()=>{},1000)"], {stdio:['ignore','pipe','pipe']});
+        const child = spawn('node', ['-e', "function fixtureTermHandler(){process.exit(23)};process.on('SIGTERM',fixtureTermHandler);console.log(JSON.stringify({pid:process.pid,handlerReady:process.listeners('SIGTERM').includes(fixtureTermHandler)}));setInterval(()=>{},1000)"], {stdio:['ignore','pipe','pipe']});
         t.after(()=>{if(child.exitCode===null && child.signalCode===null) child.kill('SIGKILL')});
-        const [bytes] = await once(child.stdout,'data'); assert.equal(Number(bytes.toString().trim()),child.pid);
+        const [bytes] = await once(child.stdout,'data'); const ready = JSON.parse(bytes.toString().trim());
+        assert.equal(ready.pid,child.pid); assert.equal(ready.handlerReady,true);
         const exited = once(child,'exit'); child.kill('SIGTERM'); assert.deepEqual(await exited,[23,null]);
       });`)
     const report = await collectVerification({ root: item.root, output: path.join(item.owned, 'pid-evidence'), execute: true })
