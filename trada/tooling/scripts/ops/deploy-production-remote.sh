@@ -1066,8 +1066,12 @@ prepare_trada_maintenance() {
     node "$release_root/trada/tooling/scripts/ops/create-trada-maintenance-nginx.mjs" \
       "$nginx_readable_snapshot" "$maintenance_candidate"
   fi
+  local verifier_args=(--allow-maintenance-gate)
+  if [[ -n "$folio_read_model_recovery_expected" ]]; then
+    verifier_args+=(--allow-live-maintenance-gate)
+  fi
   node "$release_root/trada/tooling/scripts/ops/verify-preserved-nginx-locations.mjs" \
-    "$nginx_readable_snapshot" "$maintenance_candidate" --allow-maintenance-gate
+    "$nginx_readable_snapshot" "$maintenance_candidate" "${verifier_args[@]}"
 }
 
 activate_trada_maintenance() {

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { createTradaMaintenanceNginx } from './create-trada-maintenance-nginx.mjs'
 
 const entryUrl = new URL('../../../../scripts/ops/deploy-production.sh', import.meta.url)
 const launcherUrl = new URL('./deploy-production.sh', import.meta.url)
@@ -3116,6 +3117,9 @@ case "\${1:-}" in
     cp -- "$2" "$3"
     printf '\n# TRADA_MAINTENANCE_GATE\n' >> "$3"
     ;;
+  *verify-preserved-nginx-locations.mjs)
+    if [[ -n "\${TRADA_TEST_FAILED_RELEASE:-}" ]]; then exec "${process.execPath}" "$@"; fi
+    ;;
   *create-app-maintenance-nginx.mjs)
     cp -- "$2" "$3"
     printf '\n# TRADA_APP_MAINTENANCE_GATE:folio\n' >> "$3"
@@ -5321,7 +5325,9 @@ async function failedReadModelRecoveryFixture() {
   const failedRollback = path.join(fixture.remoteRoot, '.trada-deploy/rollbacks/failed-read-model')
   await mkdir(failedRollback, { recursive: true })
   for (const app of ['stoka', 'richer']) await writeFile(path.join(failedRollback, `${app}.postgres.json`), '{"fixture":true}\n')
-  await writeFile(fixture.nginx, 'old nginx\n# TRADA_MAINTENANCE_GATE\n')
+  const normalNginx = 'server {\n  listen 443 ssl;\n  location /shared-service/ { proxy_pass http://shared; }\n  location /trada/ { proxy_pass http://trada; }\n}\n'
+  await writeFile(fixture.nginx, createTradaMaintenanceNginx(normalNginx))
+  await writeFile(path.join(incoming, 'docs/ops/nginx-trada-dual-app.conf'), normalNginx)
   await writeFile(path.join(fixture.state, 'maintenance-active'), '')
   for (const service of ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'trada-buttercheck', 'trada-label']) {
     await writeFile(path.join(fixture.state, 'active-' + service), 'active\n')

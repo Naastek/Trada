@@ -442,6 +442,39 @@ test('rejects root directive drift and top-level server reordering even when eve
   }
 })
 
+test('verified existing maintenance gate compares exactly on both sides and preserves non-Trada routes', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-nginx-existing-gate-'))
+  const normalPath = path.join(tmpdir, 'normal.conf')
+  const livePath = path.join(tmpdir, 'live.conf')
+  const candidatePath = path.join(tmpdir, 'candidate.conf')
+  const normal = sharedServerConfig()
+  const verify = (...flags) => spawnSync(process.execPath, [verifierPath, livePath, candidatePath, ...flags], {
+    cwd: process.cwd(), encoding: 'utf8',
+  })
+  try {
+    await writeFile(normalPath, normal)
+    const generated = spawnSync(process.execPath, [maintenanceGeneratorPath, normalPath, livePath], {
+      cwd: process.cwd(), encoding: 'utf8',
+    })
+    assert.equal(generated.status, 0, generated.stderr)
+    const gated = await readFile(livePath, 'utf8')
+    await writeFile(candidatePath, gated)
+    const missingLiveFlag = verify('--allow-maintenance-gate')
+    assert.notEqual(missingLiveFlag.status, 0)
+    const sameGate = verify('--allow-live-maintenance-gate', '--allow-maintenance-gate')
+    assert.equal(sameGate.status, 0, sameGate.stderr)
+    await writeFile(candidatePath, gated.replace('proxy_pass http://shared_v1;', 'proxy_pass http://other_project;'))
+    const changedSharedRoute = verify('--allow-live-maintenance-gate', '--allow-maintenance-gate')
+    assert.notEqual(changedSharedRoute.status, 0)
+    await writeFile(candidatePath, gated.replace('return 503;', 'return 200;'))
+    const weakenedGate = verify('--allow-live-maintenance-gate', '--allow-maintenance-gate')
+    assert.notEqual(weakenedGate.status, 0)
+    assert.match(weakenedGate.stderr, /gate|503|exact/i)
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
 test('maintenance candidate gates every Trada route while preserving ACME, internal, and other-project routes', async () => {
   const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-nginx-maintenance-'))
   const livePath = path.join(tmpdir, 'live.conf')
