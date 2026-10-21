@@ -166,6 +166,37 @@ describe('isolated read model publication', () => {
     f.source.groups[0].fields['集团名称'] = 'QA新采集获胜'; await f.service.run(); release(); await rejected
     expect(group(f).fields['集团名称']).toBe('QA新采集获胜'); expect(older.status()?.status).toBe('failed')
   })
+  it('publishes an unbound source package change to 件 while preserving history and replaying idempotently', async () => {
+    const f = setup(); f.source.skus[0].fields['包装单位'] = '箱'; await f.service.run()
+    const before = f.repository.findRecordByExternalId('skus', 'rec_sku')!
+    f.source.skus[0].fields['包装单位'] = '件'
+    expect((await f.service.run()).batch.status).toBe('published')
+    const after = f.repository.findRecordByExternalId('skus', 'rec_sku')!
+    expect(after).toMatchObject({ id: before.id, externalId: before.externalId, version: before.version + 1, fields: { ...before.fields, 包装单位: '件', 规格名称: '500 g/件' } })
+    expect(f.repository.listRecordRevisions('skus', before.id).find(revision => revision.version === before.version)!.fields).toEqual(before.fields)
+    const revisions = f.repository.listRecordRevisions('skus', after.id)
+    expect((await f.service.run()).batch.status).toBe('published')
+    expect(f.repository.findRecordByExternalId('skus', 'rec_sku')).toEqual(after)
+    expect(f.repository.listRecordRevisions('skus', after.id)).toEqual(revisions)
+    expect(f.source.skus[0].fields['规格名称']).toBeUndefined()
+    expect(f.requests.filter(request => request.method !== 'GET').every(request => request.method === 'POST' && request.path.endsWith('/tenant_access_token/internal'))).toBe(true)
+  })
+  it('accepts an unchanged 件 package for a Stoka-bound SKU', async () => {
+    const f = setup(); f.source.skus[0].fields['包装单位'] = '件'; await f.service.run()
+    const sku = f.repository.findRecordByExternalId('skus', 'rec_sku')!
+    f.repository.registerSourceMapping({ kind: 'skus', sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'qa-bound-piece-sku', recordId: sku.id, externalId: 'rec_sku' })
+    expect((await f.service.run()).batch.status).toBe('published')
+    expect(f.repository.getRecord('skus', sku.id)).toMatchObject({ fields: sku.fields, version: sku.version, availability: 'available', readModelState: { status: 'available' } })
+  })
+  it('quarantines a bound package change from 箱 to 件 without rewriting historical facts', async () => {
+    const f = setup(); f.source.skus[0].fields['包装单位'] = '箱'; await f.service.run()
+    const sku = f.repository.findRecordByExternalId('skus', 'rec_sku')!
+    f.repository.registerSourceMapping({ kind: 'skus', sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'qa-bound-box-sku', recordId: sku.id, externalId: 'rec_sku' })
+    f.source.skus[0].fields['包装单位'] = '件'
+    await expect(f.service.run()).rejects.toThrow('校验失败')
+    expect(f.repository.getRecord('skus', sku.id)).toMatchObject({ fields: sku.fields, availability: 'archived', readModelState: { status: 'rejected' } })
+    expect(f.repository.listRecordRevisions('skus', sku.id).find(revision => revision.version === sku.version)!.fields).toEqual(sku.fields)
+  })
   it('quarantines a changed bound SKU instead of allowing new use of old packaging facts', async () => {
     const f = setup(); await f.service.run(); const sku = f.repository.findRecordByExternalId('skus', 'rec_sku')!
     f.repository.registerSourceMapping({ kind: 'skus', sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'qa-bound-sku', recordId: sku.id, externalId: 'rec_sku' })

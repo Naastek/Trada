@@ -25,7 +25,7 @@ export const CATALOGS: readonly Catalog[] = [
   { key: 'entities', label: '主体', nameField: '全名', fields: [text('全名', true), text('简称'), multiSelect('主体用途', ['我方主体', '往来主体']), link('所属集团', 'groups', false, true), text('税号'), text('登记地址'), attachment('营业执照'), attachment('其他资质'), select('资料状态', status)] },
   { key: 'products', label: '产品', nameField: '产品名称', fields: [text('产品名称', true), text('品牌'), select('资料状态', status)] },
   // 规格名称由包装事实生成；它不是另一个可编辑或同步冲突来源。
-  { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [link('所属产品', 'products', true, true), { name: '规格名称', type: 'text', derived: true }, { name: '每包装净含量', type: 'number' }, select('计量单位', CONTENT_UNITS), select('包装单位', ['箱', '桶', '瓶', '袋', '罐', '托盘', '车']), { name: '每包装净重', type: 'number' }, select('净重单位', NET_WEIGHT_UNITS), select('资料状态', status)] },
+  { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [link('所属产品', 'products', true, true), { name: '规格名称', type: 'text', derived: true }, { name: '每包装净含量', type: 'number' }, select('计量单位', CONTENT_UNITS), select('包装单位', ['箱', '桶', '瓶', '袋', '罐', '托盘', '车', '件']), { name: '每包装净重', type: 'number' }, select('净重单位', NET_WEIGHT_UNITS), select('资料状态', status)] },
   { key: 'locations', label: '仓库资料', nameField: '仓库名称', fields: [text('仓库名称', true), link('所属集团', 'groups', false, true), text('所在地区'), text('详细地址'), text('联系人'), text('联系电话'), select('资料状态', status)] },
 ]
 

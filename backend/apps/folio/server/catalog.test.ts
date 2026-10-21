@@ -27,6 +27,12 @@ describe('Folio catalog normalization', () => {
     expect(fields).toMatchObject({ 规格名称: '0.5 MT/箱', 计量单位: 'MT', 每包装净重: 0.5, 净重单位: 'MT' })
     expect(() => normalizeFields('skus', { 所属产品: ['product-id'], 每包装净含量: 10, 计量单位: '未知单位', 包装单位: '箱' })).toThrow('计量单位选项无效')
   })
+  it('accepts the Feishu package unit 件 without changing mass facts or accepting unknown options', () => {
+    const fields = normalizeFields('skus', { 所属产品: ['product-id'], 每包装净含量: 16, 计量单位: 'kg', 包装单位: '件' })
+    expect(fields).toMatchObject({ 每包装净含量: 16, 计量单位: 'kg', 包装单位: '件', 每包装净重: 16, 净重单位: 'kg', 规格名称: '16 kg/件' })
+    expect(CATALOGS.find(catalog => catalog.key === 'skus')!.fields.find(field => field.name === '包装单位')!.options).toEqual(['箱', '桶', '瓶', '袋', '罐', '托盘', '车', '件'])
+    expect(() => normalizeFields('skus', { 所属产品: ['product-id'], 每包装净含量: 16, 计量单位: 'kg', 包装单位: '未知包装' })).toThrow('包装单位选项无效')
+  })
   it('does not require an unknown legacy package unit and keeps incomplete specs explicit', () => {
     expect(normalizeFields('skus', { 所属产品: ['product-id'], 每包装净含量: 12, 计量单位: 'kg', 包装单位: null })['规格名称']).toBe('12 kg')
     expect(normalizeFields('skus', { 所属产品: ['product-id'] })['规格名称']).toBe('待完善规格')
