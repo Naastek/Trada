@@ -1,3 +1,4 @@
+import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Copy, LogOut, Plus, Printer, Save, Tag, Trash2 } from 'lucide-react'
@@ -5,7 +6,7 @@ import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
-import { Button, IconButton } from '@trada/ui/controls'
+import { Button } from '@trada/ui/controls'
 import { CheckboxField, Field, FormGrid, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
@@ -29,6 +30,7 @@ function sampleIndexFromLocation() {
 export default function App() {
   const [template, setTemplate] = useState<Template>(makeTemplate), [version, setVersion] = useState(0)
   const [catalog, setCatalog] = useState<Catalog>(emptyCatalog), [catalogError, setCatalogError] = useState('')
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
   const [actor, setActor] = useState(''), [loading, setLoading] = useState(true), [authStatus, setAuthStatus] = useState(0)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false)
   const [collapsed, setCollapsed] = useState(true), [menuOpen, setMenuOpen] = useState(false), [loggingOut, setLoggingOut] = useState(false)
@@ -48,7 +50,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search)
     if (params.get('view') !== 'editor') { params.set('view', 'editor'); window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params}${window.location.hash}`) }
     let active = true
-    void api.bootstrap().then(async data => { if (!active) return; setActor(data.actor.displayName); const saved = await api.template(); if (!active) return; if (saved.template) setTemplate({...saved.template, fields:saved.template.fields.map(f => f.kind === 'title' && f.label === '标题' ? {...f,label:'样品名称'} : f)}); setVersion(saved.version) }).catch((cause: unknown) => { if (!active) return; if (cause instanceof ApiError && [401,403].includes(cause.status)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : '加载失败') }).finally(() => { if (active) setLoading(false) })
+    void api.bootstrap().then(async data => { if (!active) return; setActor(data.actor.displayName); setIsPlatformAdmin(data.actor.isPlatformAdmin === true); const saved = await api.template(); if (!active) return; if (saved.template) setTemplate({...saved.template, fields:saved.template.fields.map(f => f.kind === 'title' && f.label === '标题' ? {...f,label:'样品名称'} : f)}); setVersion(saved.version) }).catch((cause: unknown) => { if (!active) return; if (cause instanceof ApiError && [401,403].includes(cause.status)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : '加载失败') }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [])
   useEffect(() => { if (!actor) return; let active = true; void api.catalog().then(c => { if (active) setCatalog(c) }).catch((e: unknown) => { if (active) setCatalogError(e instanceof Error ? e.message : '资料加载失败') }); return () => { active = false } }, [actor])
@@ -144,7 +146,9 @@ export default function App() {
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="样品标签" module="label" />
   if (!actor) return <FullscreenState><ErrorState message={error || 'Label 加载失败'} action={<Button onClick={() => window.location.reload()}>重新加载</Button>} /></FullscreenState>
   const nav = <button type="button" className="nav-item nav-item--active" aria-label="样品标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} /><span className={collapsed && !menuOpen ? 'sr-only' : undefined}>样品标签</span></button>
-  return <AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={nav} footer={<><div><strong>{actor}</strong></div><IconButton label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} /></>} mobile={{ menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{nav}<MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} />}>
+  return <AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={nav} footer={<SidebarUserMenu identity={<><strong>{actor}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'}</span></>}>
+<SidebarUserMenuAction label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} />
+</SidebarUserMenu>} mobile={{ menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{nav}<MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} />}>
     <Page title="Label 画布编辑台" className="label-page" showTitle action={<PageActions><span>{dirty ? '未保存' : ''}</span><Button icon={<Save size={15} />} disabled={busy || saveDateError || !plan.valid} onClick={() => void save()}>保存</Button><Button icon={<Printer size={15} />} variant="primary" disabled={sessionExpired || printing} onClick={() => setOutputOpen(true)}>打印 / PDF</Button></PageActions>}>
       {error && <ErrorState message={error} />}
       <section className="label-layout-toolbar" aria-label="A4 版式">

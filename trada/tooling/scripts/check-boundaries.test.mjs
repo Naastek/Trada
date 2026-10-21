@@ -729,6 +729,11 @@ test('application-owned support packages keep their real consumers after the pub
     await writeFixtureFile(fixtureRoot, 'backend/apps/buttercheck/server/evidence.ts', "import { extractDocumentEvidence } from '@trada/document-text'\n")
     await writeFixtureFile(fixtureRoot, 'frontend/apps/formdesk/src/intake.ts', "import { parse } from '@trada/formdesk-domain/intake'\n")
     await writeFixtureFile(fixtureRoot, 'backend/apps/formdesk/server/intake.ts', "import { parse } from '@trada/formdesk-domain/intake'\n")
+    for (const app of ['platform', 'seal', 'expenses']) {
+      await writeFixtureFile(fixtureRoot, `backend/apps/${app}/server/identity.ts`, "import type { SharedIdentity } from '@trada/feishu-identity'\n")
+    }
+    await writeFixtureFile(fixtureRoot, 'packages/feishu-identity/package.json', JSON.stringify({ name: '@trada/feishu-identity' }))
+    await writeFixtureFile(fixtureRoot, 'packages/feishu-identity/src/store.ts', "import { DatabaseSync } from 'node:sqlite'\n")
     const allowed = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })
     assert.equal(allowed.ok, true, JSON.stringify(allowed.violations))
 
@@ -738,15 +743,23 @@ test('application-owned support packages keep their real consumers after the pub
     await writeFixtureFile(fixtureRoot, 'frontend/apps/expenses/src/intake.ts', "export * from '@trada/formdesk-domain/intake'\n")
     await writeFixtureFile(fixtureRoot, 'backend/apps/richer/package.json', JSON.stringify({ name: '@trada/richer-api', devDependencies: { '@trada/document-text': 'file:../../../packages/document-text' } }))
     await writeFixtureFile(fixtureRoot, 'packages/formdesk-domain/src/bad.ts', "import fs from 'node:fs'\n")
+    await writeFixtureFile(fixtureRoot, 'frontend/apps/platform/src/identity.ts', "import { createFeishuIdentityStore } from '@trada/feishu-identity/store'\n")
+    await writeFixtureFile(fixtureRoot, 'trada/foundation/contracts/src/identity.ts', "export * from '@trada/feishu-identity'\n")
+    await writeFixtureFile(fixtureRoot, 'packages/feishu-identity/src/bad.ts', "import { repository } from '../../../backend/apps/seal/server/repository'\n")
+    await writeFixtureFile(fixtureRoot, 'packages/feishu-identity/package.json', JSON.stringify({ name: '@trada/feishu-identity', dependencies: { react: 'latest' } }))
     const rejected = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })
     assert.deepEqual(rejected.violations.filter(({ rule }) => rule === 'app-owned-package-consumer').map(({ file }) => file).sort(), [
       'backend/apps/richer/package.json',
       'backend/apps/richer/server/ocr.ts',
       'backend/apps/seal/server/ocr.ts',
       'frontend/apps/expenses/src/intake.ts',
+      'frontend/apps/platform/src/identity.ts',
+      'trada/foundation/contracts/src/identity.ts',
       'trada/foundation/shared/src/ocr.ts',
     ])
     assert.ok(rejected.violations.some(({ file, rule }) => file === 'packages/formdesk-domain/src/bad.ts' && rule === 'app-domain-no-framework-or-io-imports'))
+    assert.ok(rejected.violations.some(({ file, rule }) => file === 'packages/feishu-identity/src/bad.ts' && rule === 'backend-shared-no-app-source-imports'))
+    assert.ok(rejected.violations.some(({ file, rule }) => file === 'packages/feishu-identity/package.json' && rule === 'backend-shared-manifest-no-frontend-runtime-deps'))
   } finally {
     await rm(fixtureRoot, { recursive: true, force: true })
   }

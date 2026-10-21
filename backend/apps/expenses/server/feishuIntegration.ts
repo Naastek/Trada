@@ -3,6 +3,7 @@ import { constants as fsConstants } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import type { IdentityBridge, IdentityConnection } from '@trada/feishu-identity'
 
 import type { ExpensesActor } from './auth.js'
 import { assertBatchInformationConfirmed, assertNoDuplicateInvoices, assertNoOpenBatchExceptions, buildExpenseWorkbook, buildFeishuExpensePdf, exportRows, reimbursementDate } from './createApp.js'
@@ -853,6 +854,8 @@ interface RevisionRow { id: string; source_submission_id: string; source_batch_i
 interface InboxRow { id: string; batch_id: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; batch_title: string; total_amount_cents: number; invoice_count: number; connection_id: string; connection_name: string; feishu_user_id: string; serial_number: string; return_task_id: string; return_reason: string; detail_pruned_at: string; submitted_at: string; event_status: string | null; event_updated_at: string | null }
 
 export class ExpensesFeishuIntegration {
+  private sharedProjectionReady = false
+  private sharedIdentityValidated = false
   private readonly db: DatabaseSync
   private readonly encryptionKey: Buffer
   private readonly activityMetadataCache = new Map<string, { expiresAt: number; value?: ReturnType<typeof activityMetadata>; inFlight?: Promise<ReturnType<typeof activityMetadata>> }>()
@@ -864,6 +867,7 @@ export class ExpensesFeishuIntegration {
     private readonly options: { now?: () => Date; pdfFontPath?: string; readPdfFile?: (path: string) => Promise<Buffer>; connectMetadataBudgetMs?: number; storageDir?: string } = {},
   ) {
     this.db = new DatabaseSync(sqlitePath)
+    this.sharedProjectionReady = Boolean(this.db.prepare("select 1 from sqlite_master where name='expenses_shared_identity_projection' and type='table'").get())
     this.encryptionKey = createHash('sha256').update(encryptionSecret).digest()
     this.db.exec(`
       pragma journal_mode = WAL;
@@ -1371,7 +1375,7 @@ export class ExpensesFeishuIntegration {
     const connectionConfigured = Boolean(connection?.enabled)
     const identityConfigured = Boolean(identity)
     return {
-      ready: connectionConfigured && identityConfigured,
+      ready: eligibleConnections.length > 0,
       defaultConnectionId,
       defaultConnectionResolution: defaultConnection.resolution,
       eligibleConnections,
@@ -1387,10 +1391,13 @@ export class ExpensesFeishuIntegration {
   }
   assertUserSetupReady(actor: ExpensesActor) {
     const status = this.setupStatus(actor)
-    if (!status.connectionConfigured) throw new HttpError(409, 'Expenses 飞书报销流程尚未配置或已停用，请联系管理员')
-    if (!status.identityConfigured) throw new HttpError(409, '请先绑定飞书账号后再使用报销工作台')
+    if (!status.ready) {
+      if (!this.connections().some((connection) => connection.enabled)) throw new HttpError(409, 'Expenses 飞书报销流程尚未配置或已停用，请联系管理员')
+      throw new HttpError(409, '请先绑定飞书账号后再使用报销工作台')
+    }
     return status
   }
+
   saveConnectionDraft(value: unknown, actor: ExpensesActor) {
     this.requireAdmin(actor)
     const input = connectionDraftInput(value)
@@ -1535,7 +1542,61 @@ export class ExpensesFeishuIntegration {
   async subscribeApproval(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { this.requireAdmin(actor); const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.verificationToken) throw new HttpError(400, '请先填写并保存飞书 Verification Token'); await this.api.subscribeApproval(connection); return { ok: true, approvalCode: connection.approvalCode } }
   async availableOptions(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const definition = await this.api.getApprovalDefinition(connection); const accountWidget = widgetById(definition, connection.fields.account); return { connectionId: connection.id, accountOptions: widgetOptionChoices(accountWidget), accountWidgetType: text(accountWidget?.type), categoryOptions: widgetOptionChoices(widgetById(definition, connection.fields.detailType)), actorAuthUserId: actor.authUserId } }
   private identityFromRow(row: IdentityRow): FeishuIdentityLink { return { connectionId: row.connection_id, authUserId: row.auth_user_id, feishuUserId: row.feishu_user_id, feishuUserName: row.feishu_user_name, accountOptionId: row.account_option_id, adminManaged: Boolean(row.admin_managed), updatedAt: row.updated_at } }
-  identity(authUserId: string, connectionId = CONNECTION_ID) { const row = this.db.prepare('select * from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(connectionId, authUserId) as unknown as IdentityRow | undefined; return row ? this.identityFromRow(row) : null }
+  identity(authUserId: string, connectionId = CONNECTION_ID) {
+    const row = this.db.prepare('select * from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(connectionId, authUserId) as unknown as IdentityRow | undefined
+    if (this.sharedProjectionReady) {
+      const shared=this.db.prepare('select * from expenses_shared_identity_projection where connection_id=? and auth_user_id=?').get(connectionId,authUserId) as {tenant_key:string;app_id:string;user_id:string;status:string}|undefined
+      const current=this.connectionRow(connectionId)
+      if (shared && (!this.sharedIdentityValidated || shared.status!=='active' || shared.tenant_key!==current?.tenant_key || shared.app_id!==current?.app_id || shared.user_id!==row?.feishu_user_id)) return null
+    }
+    return row ? this.identityFromRow(row) : null
+  }
+  sharedIdentityConnections(): IdentityConnection[] {
+    return this.connections().filter(c=>Boolean(c.tenantKey)).map(c=>({module:'expenses',connectionId:c.id,tenantKey:c.tenantKey!,appId:c.appId,name:c.name,enabled:c.enabled}))
+  }
+  selfBindingCapability(authUserId: string, connectionId: string) {
+    const connection = this.connectionRow(connectionId)
+    if (!connection?.enabled) return { selfBindAllowed: false, reason: 'unavailable' as const }
+    // The shared projection can hide a legacy row after revocation. Ownership remains
+    // authoritative even then: a user must not replace an administrator's mapping.
+    return this.isAdminManagedIdentity(authUserId, connectionId) ? { selfBindAllowed: false, reason: 'admin_managed' as const } : { selfBindAllowed: true as const }
+  }
+  private isAdminManagedIdentity(authUserId: string, connectionId: string) {
+    const row = this.db.prepare('select admin_managed from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(connectionId, authUserId) as { admin_managed: number } | undefined
+    return Boolean(row?.admin_managed)
+  }
+  async synchronizeSharedIdentity(actor: ExpensesActor, cookie: string, bridge: IdentityBridge) {
+    const connections=this.sharedIdentityConnections(), resolved=await bridge.resolve(cookie,connections)
+    this.sharedIdentityValidated=true
+    if (!this.sharedProjectionReady) {
+      this.db.exec(`create table if not exists expenses_shared_identity_projection (
+        connection_id text not null,auth_user_id text not null,tenant_key text not null,app_id text not null,
+        user_id text not null,status text not null,version integer not null,primary key(connection_id,auth_user_id))`)
+      this.sharedProjectionReady=true
+    }
+    this.db.exec('begin immediate')
+    try {
+      for (const c of connections) {
+        const result=resolved.find(r=>r.connectionId===c.connectionId)
+        if (!result) throw new HttpError(503,'共享身份响应不完整，请重试')
+        const global=result.identity
+        const prior=this.db.prepare('select 1 from expenses_shared_identity_projection where connection_id=? and auth_user_id=?').get(c.connectionId,actor.authUserId)
+        if (!global && !prior) continue
+        if (global && (global.authUserId!==actor.authUserId || global.tenantKey!==c.tenantKey)) throw new HttpError(409,'共享身份组织或账号不匹配')
+        let status=global?.status==='active'&&c.enabled?'active':'blocked'
+        const local=this.db.prepare('select * from expenses_feishu_identity_links where connection_id=? and auth_user_id=?').get(c.connectionId,actor.authUserId) as unknown as IdentityRow|undefined
+        const claimed=global?this.db.prepare('select auth_user_id from expenses_feishu_identity_links where connection_id=? and feishu_user_id=?').get(c.connectionId,global.userId) as {auth_user_id:string}|undefined:undefined
+        if (global && ((local && local.feishu_user_id!==global.userId) || (claimed && claimed.auth_user_id!==actor.authUserId))) status='blocked'
+        this.db.prepare(`insert into expenses_shared_identity_projection values(?,?,?,?,?,?,?) on conflict(connection_id,auth_user_id) do update set
+          tenant_key=excluded.tenant_key,app_id=excluded.app_id,user_id=excluded.user_id,status=excluded.status,version=excluded.version`).run(c.connectionId,actor.authUserId,c.tenantKey,c.appId,global?.userId??'',status,global?.version??0)
+        if (status==='active' && global && !local) {
+          this.db.prepare(`insert into expenses_feishu_identity_links(connection_id,auth_user_id,feishu_user_id,feishu_user_name,account_option_id,updated_at) values(?,?,?,?,?,?)`).run(c.connectionId,actor.authUserId,global.userId,global.displayName,'',this.timestamp())
+          this.db.prepare('insert into expenses_audit_logs(id,actor_auth_user_id,actor_display_name,action,category_name,summary,created_at) values(?,?,?,?,?,?,?)').run(randomUUID(),actor.authUserId,actor.displayName,'shared_feishu_identity_applied',c.connectionId,'使用已验证的共享飞书身份',this.timestamp())
+        }
+      }
+      this.db.exec('commit')
+    } catch(error) {this.db.exec('rollback');throw error}
+  }
   receiptAccountSetting(actor: ExpensesActor) {
     const row = this.db.prepare('select * from expenses_feishu_receipt_accounts where auth_user_id = ?').get(actor.authUserId) as unknown as ReceiptAccountRow | undefined
     if (!row) return { value: RECEIPT_ACCOUNT_TEMPLATE, configured: false, updatedAt: '' }
@@ -1774,8 +1835,8 @@ export class ExpensesFeishuIntegration {
     return this.identity(authUserId, connectionId)!
   }
   updateAccountOption(accountOptionId: unknown, actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { const connectionId = stableConnectionId(connectionIdInput); const identity = this.identity(actor.authUserId, connectionId); if (!identity) throw new HttpError(409, '请先绑定飞书账号'); if (identity.adminManaged) throw new HttpError(409, '当前飞书审批身份和收款账户由管理员配置，不能自行修改'); const value = text(accountOptionId); if (!value) throw new HttpError(400, '请选择飞书收款账户选项'); const timestamp = this.timestamp(); this.db.prepare('update expenses_feishu_identity_links set account_option_id = ?, updated_at = ? where connection_id = ? and auth_user_id = ?').run(value, timestamp, connectionId, actor.authUserId); return this.identity(actor.authUserId, connectionId) }
-  authorizeUrl(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); if (this.identity(actor.authUserId, connection.id)?.adminManaged) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定'); const payload = Buffer.from(JSON.stringify({ authUserId: actor.authUserId, connectionId: connection.id, exp: Date.now() + 10 * 60_000 })).toString('base64url'); const signature = createHmac('sha256', connection.appSecret).update(payload).digest('base64url'); const url = new URL('https://accounts.feishu.cn/open-apis/authen/v1/authorize'); url.searchParams.set('client_id', connection.appId); url.searchParams.set('redirect_uri', connection.oauthRedirectUrl); url.searchParams.set('state', `${payload}.${signature}`); return url.toString() }
-  async completeBinding(code: unknown, state: unknown, actor: ExpensesActor) {
+  authorizeUrl(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); if (this.isAdminManagedIdentity(actor.authUserId, connection.id)) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定'); const payload = Buffer.from(JSON.stringify({ authUserId: actor.authUserId, connectionId: connection.id, exp: Date.now() + 10 * 60_000 })).toString('base64url'); const signature = createHmac('sha256', connection.appSecret).update(payload).digest('base64url'); const url = new URL('https://accounts.feishu.cn/open-apis/authen/v1/authorize'); url.searchParams.set('client_id', connection.appId); url.searchParams.set('redirect_uri', connection.oauthRedirectUrl); url.searchParams.set('state', `${payload}.${signature}`); return url.toString() }
+  async completeBinding(code: unknown, state: unknown, actor: ExpensesActor, shared?: {bridge:IdentityBridge;cookie:string}) {
     const [payload, signature] = text(state).split('.')
     let parsed: { authUserId?: unknown; connectionId?: unknown; exp?: unknown }; try { parsed = JSON.parse(Buffer.from(payload ?? '', 'base64url').toString('utf8')) as typeof parsed } catch { throw new HttpError(401, '飞书绑定状态无效') }
     const connection = this.connection(stableConnectionId(parsed.connectionId, false))!
@@ -1783,15 +1844,19 @@ export class ExpensesFeishuIntegration {
     if (!payload || !signature || !safeEqual(signature, expected)) throw new HttpError(401, '飞书绑定状态校验失败')
     if (text(parsed.authUserId) !== actor.authUserId || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) throw new HttpError(401, '飞书绑定已过期或与当前用户不匹配')
     if (!connection.enabled) throw new HttpError(409, '飞书集成已停用')
-    if (this.identity(actor.authUserId, connection.id)?.adminManaged) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定')
+    if (this.isAdminManagedIdentity(actor.authUserId, connection.id)) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定')
     const accessToken = await this.api.exchangeOauthCode(connection, text(code)); const user = await this.api.getUserInfo(accessToken)
     if (connection.tenantKey && text(user.tenant_key) !== connection.tenantKey) throw new HttpError(409, '飞书用户不属于当前连接的租户')
     const feishuUserId = text(user.user_id); if (!feishuUserId) throw new HttpError(409, '飞书未返回 user_id，请为企业自建应用开通“获取用户 user ID”字段权限后重新绑定')
+    if (this.isAdminManagedIdentity(actor.authUserId, connection.id)) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定')
+    if (shared && connection.tenantKey && text(user.tenant_key)===connection.tenantKey) {
+      await shared.bridge.record(shared.cookie,{module:'expenses',connectionId:connection.id,appId:connection.appId,tenantKey:connection.tenantKey,name:connection.name,enabled:true,idType:'user_id',userId:feishuUserId,displayName:text(user.name)||'飞书用户',verification:'oauth-user-info'})
+    }
     const timestamp = this.timestamp()
     this.db.exec('begin immediate')
     try {
       const currentIdentity = this.identity(actor.authUserId, connection.id)
-      if (currentIdentity?.adminManaged) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定')
+      if (this.isAdminManagedIdentity(actor.authUserId, connection.id)) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定')
       this.db.prepare(`insert into expenses_feishu_identity_links(connection_id,auth_user_id,feishu_user_id,feishu_user_name,account_option_id,updated_at) values(?,?,?,?,?,?)
         on conflict(connection_id,auth_user_id) do update set
         feishu_user_id=excluded.feishu_user_id,feishu_user_name=excluded.feishu_user_name,updated_at=excluded.updated_at`
@@ -1799,6 +1864,7 @@ export class ExpensesFeishuIntegration {
       this.db.prepare('insert or ignore into expenses_feishu_user_defaults(auth_user_id,connection_id,updated_at) values(?,?,?)').run(actor.authUserId, connection.id, timestamp)
       this.db.exec('commit')
     } catch (error) { this.db.exec('rollback'); throw error }
+    if (shared) await this.synchronizeSharedIdentity(actor,shared.cookie,shared.bridge)
     return this.identity(actor.authUserId, connection.id)
   }
   private previewFromItems(items: BatchItemForExport[], actor: ExpensesActor) {

@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import type { IdentityConnection, SharedIdentity } from '@trada/feishu-identity'
 
 import type {
   FeishuApprovalBatch,
@@ -113,6 +114,8 @@ export interface StampVerificationContext {
 type StampVerificationSelection = Pick<ImportFeishuApprovalInput, 'connectionId' | 'approvalCode' | 'instanceCode' | 'applicantFeishuUserId' | 'companyName' | 'companyFolderId' | 'allowedStampAssetIds' | 'stampApprovalProof' | 'validateCurrentSource'>
 
 export interface FeishuStore {
+  applySharedIdentity(connection:IdentityConnection, identity:SharedIdentity|null, actor:SealActor): void
+  invalidateSharedIdentity(connection:IdentityConnection, userId:string): void
   close(): void
   stampVerificationContext(caseId: string, actor: SealActor): StampVerificationContext
   confirmStampRequirements(context: StampVerificationContext, selection: StampVerificationSelection, actor: SealActor): { case: SealCaseRecord; cases: SealCaseRecord[] }
@@ -363,6 +366,8 @@ export function createFeishuStore(
   encryptionSecret = 'seal-feishu-local-development-key',
 ): FeishuStore {
   const db = new DatabaseSync(sqlitePath)
+  let sharedProjectionReady=Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='seal_shared_identity_projection'").get())
+  let sharedIdentityValidated=false
   const encryptionKey = createHash('sha256').update(encryptionSecret).digest()
   const recoveryTimestamp = nowIso()
   db.exec('begin immediate')
@@ -422,7 +427,16 @@ export function createFeishuStore(
       `select * from seal_feishu_identity_links
        where connection_id = ? and feishu_user_id = ?`,
     ).get(connectionId.trim(), feishuUserId.trim()) as LinkRow | undefined
-    return row ? mapLink(row) : null
+    return row && sharedLinkAllowed(row) ? mapLink(row) : null
+  }
+
+  function sharedLinkAllowed(row:LinkRow) {
+    if (!sharedProjectionReady) return true
+    const shared=db.prepare('select * from seal_shared_identity_projection where connection_id=? and auth_user_id=?').get(row.connection_id,row.auth_user_id) as {status:string;user_id:string;tenant_key:string;app_id:string}|undefined
+    if (!shared) return true
+    if (!sharedIdentityValidated) return false
+    const c=getConnectionConfig(row.connection_id)
+    return shared.status==='active' && shared.user_id===row.feishu_user_id && (!c || (c.tenantKey===shared.tenant_key && c.appId===shared.app_id))
   }
 
   function stampVerificationContext(caseId: string, actor: SealActor): StampVerificationContext {
@@ -505,7 +519,7 @@ export function createFeishuStore(
       `select * from seal_feishu_identity_links
        where connection_id = ? and auth_user_id = ?`,
     ).get(connectionId.trim(), authUserId.trim()) as LinkRow | undefined
-    return row ? mapLink(row) : null
+    return row && sharedLinkAllowed(row) ? mapLink(row) : null
   }
 
   function findBatch(connectionId: string, instanceCode: string) {
@@ -533,6 +547,37 @@ export function createFeishuStore(
   }
 
   return {
+    invalidateSharedIdentity(c, userId) {
+      if (!sharedProjectionReady) return
+      db.prepare(`update seal_shared_identity_projection set status='blocked'
+        where connection_id=? and tenant_key=? and app_id=? and user_id=?`).run(c.connectionId,c.tenantKey,c.appId,userId)
+    },
+    applySharedIdentity(c, shared, actor) {
+      sharedIdentityValidated=true
+      if (shared && (shared.tenantKey!==c.tenantKey || shared.authUserId!==actor.authUserId)) throw new HttpError(409,'共享身份组织或账号不匹配')
+      if (!sharedProjectionReady) {
+        db.exec(`create table if not exists seal_shared_identity_projection (
+          connection_id text not null,auth_user_id text not null,tenant_key text not null,app_id text not null,
+          user_id text not null,status text not null,version integer not null,primary key(connection_id,auth_user_id))`)
+        sharedProjectionReady=true
+      }
+      const prior=db.prepare('select 1 from seal_shared_identity_projection where connection_id=? and auth_user_id=?').get(c.connectionId,actor.authUserId)
+      if (!shared && !prior) return
+      db.exec('begin immediate')
+      try {
+        let status=shared?.status==='active' && c.enabled && eligibleRecipient(actor.authUserId)?'active':'blocked'
+        const local=db.prepare('select * from seal_feishu_identity_links where connection_id=? and auth_user_id=?').get(c.connectionId,actor.authUserId) as LinkRow|undefined
+        const claimed=shared?db.prepare('select auth_user_id from seal_feishu_identity_links where connection_id=? and feishu_user_id=?').get(c.connectionId,shared.userId) as {auth_user_id:string}|undefined:undefined
+        if (shared && ((local && local.feishu_user_id!==shared.userId) || (claimed && claimed.auth_user_id!==actor.authUserId))) status='blocked'
+        db.prepare(`insert into seal_shared_identity_projection values(?,?,?,?,?,?,?) on conflict(connection_id,auth_user_id) do update set
+          tenant_key=excluded.tenant_key,app_id=excluded.app_id,user_id=excluded.user_id,status=excluded.status,version=excluded.version`).run(c.connectionId,actor.authUserId,c.tenantKey,c.appId,shared?.userId??'',status,shared?.version??0)
+        if (status==='active' && shared && !local) {
+          db.prepare('insert into seal_feishu_identity_links(id,connection_id,feishu_user_id,feishu_user_name,auth_user_id,created_at,updated_at) values(?,?,?,?,?,?,?)').run(createId('feishu-link'),c.connectionId,shared.userId,shared.displayName,actor.authUserId,nowIso(),nowIso())
+          recordAudit('',actor,'shared_feishu_identity_applied',{connectionId:c.connectionId,version:shared.version})
+        }
+        db.exec('commit')
+      }catch(error){db.exec('rollback');throw error}
+    },
     close() {
       db.close()
     },
@@ -642,8 +687,15 @@ export function createFeishuStore(
       let savedLink: FeishuIdentityLink | null = null
       db.exec('begin immediate')
       try {
-        const existing = findLink(connectionId, feishuUserId)
-        const existingForAuthUser = findLinkByAuthUser(connectionId, authUserId)
+        const existingRow = db.prepare('select * from seal_feishu_identity_links where connection_id=? and feishu_user_id=?').get(connectionId,feishuUserId) as LinkRow|undefined
+        const existingForAuthRow = db.prepare('select * from seal_feishu_identity_links where connection_id=? and auth_user_id=?').get(connectionId,authUserId) as LinkRow|undefined
+        const existing = existingRow ? mapLink(existingRow) : null
+        const existingForAuthUser = existingForAuthRow ? mapLink(existingForAuthRow) : null
+        if (sharedProjectionReady) {
+          const projection=db.prepare('select status,user_id from seal_shared_identity_projection where connection_id=? and auth_user_id=?').get(connectionId,authUserId) as {status:string;user_id:string}|undefined
+          const claimedProjection=existing && existing.authUserId!==authUserId ? db.prepare('select 1 from seal_shared_identity_projection where connection_id=? and auth_user_id=?').get(connectionId,existing.authUserId) : undefined
+          if (claimedProjection || projection && (!sharedIdentityValidated || projection.status!=='active' || projection.user_id!==feishuUserId || existingForAuthRow && !sharedLinkAllowed(existingForAuthRow))) throw new HttpError(409,'共享飞书身份已变更，请通过飞书设置重新绑定')
+        }
         if (existing && existing.authUserId !== authUserId && (options?.selfService || !canManageFeishu(actor))) {
           throw new HttpError(409, '该飞书用户已经绑定其他 Seal 用户，请联系管理员处理')
         }
@@ -697,7 +749,8 @@ export function createFeishuStore(
       ).all(actor.authUserId) as unknown as Array<{ connection_id: string; updated_at: string }>
       const skipped = new Map(skippedRows.map((row) => [row.connection_id, row.updated_at]))
       return connections.map((connection) => {
-        const link = links.get(connection.id)
+        const candidate = links.get(connection.id)
+        const link = candidate && findLink(connection.id,candidate.feishuUserId)
         if (link) return {
           connectionId: connection.id,
           connectionName: connection.name,

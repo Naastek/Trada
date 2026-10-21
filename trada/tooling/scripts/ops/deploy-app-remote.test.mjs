@@ -106,7 +106,7 @@ if (command === 'app-manifest') { const directory = args[args.indexOf('--directo
     await mkdir(directory, { recursive: true })
     await writeFile(path.join(directory, 'package.json'), packageJson(`@trada/${workspace}`))
   }
-  for (const workspace of ['formdesk-domain', 'document-text']) {
+  for (const workspace of ['formdesk-domain', 'document-text', 'feishu-identity']) {
     const directory = path.join(root, 'packages', workspace)
     await mkdir(directory, { recursive: true })
     await writeFile(path.join(directory, 'package.json'), packageJson(`@trada/${workspace}`))

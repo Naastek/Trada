@@ -48,7 +48,7 @@ export function ReadOnlyPreviewBoundary({ controller, appKey, blockedReason, chi
       </Page>
     </AppShell>
   ) : children
-  return <PreviewChromeContext.Provider value={{ action, banner, refreshIdentity: controller.refresh }}>
+  return <PreviewChromeContext.Provider value={{ action, banner, onOpenPreview: action ? () => setOpen(true) : undefined, previewBusy: busy, refreshIdentity: controller.refresh }}>
     {content}
     <ReadOnlyPreviewDialog open={open && !state.context} onClose={() => setOpen(false)} accounts={state.accounts} selectedAccountId={selected}
       onSelectAccount={setSelected} busy={busy} error={error || state.error} onStart={() => void run(() => controller.start(selected))} />

@@ -12,10 +12,10 @@ test('installs and builds only selected app surfaces and their local workspace d
   assert.deepEqual(plan.backendApps, [{ key: 'expenses', workspace: 'backend/apps/expenses', surface: 'backend' }])
   assert.deepEqual(plan.installWorkspaces, [
     'packages/formdesk-domain', 'trada/foundation/shared', 'trada/design-system', 'frontend/apps/formdesk',
-    'trada/foundation/contracts', 'trada/foundation/backend-kit', 'packages/document-text', 'backend/apps/expenses',
+    'trada/foundation/contracts', 'trada/foundation/backend-kit', 'packages/document-text', 'packages/feishu-identity', 'backend/apps/expenses',
   ])
   assert.deepEqual(plan.packageBuilds, [
-    'packages/formdesk-domain', 'trada/foundation/shared', 'trada/design-system', 'trada/foundation/contracts', 'trada/foundation/backend-kit', 'packages/document-text',
+    'packages/formdesk-domain', 'trada/foundation/shared', 'trada/design-system', 'trada/foundation/contracts', 'trada/foundation/backend-kit', 'packages/document-text', 'packages/feishu-identity',
   ])
   assert.deepEqual(plan.installArgs.slice(0, 7), ['ci', '--include=dev', '--include-workspace-root=false', '--prefer-offline', '--no-audit', '--no-fund', '--workspace'])
   assert.equal(plan.installArgs.includes('./backend/apps/stoka'), false)
@@ -30,6 +30,16 @@ test('backend-only release does not install or build the UI workspace', () => {
   ])
   assert.equal(plan.installWorkspaces.includes('trada/design-system'), false)
   assert.equal(plan.appBuilds.some((app) => app.surface === 'frontend'), false)
+  assert.equal(plan.installWorkspaces.includes('packages/feishu-identity'), false)
+})
+
+test('Seal and Expenses build their declared identity dependency before their API workspaces', () => {
+  const plan = createAppBuildPlan(manifest, [], ['seal', 'expenses'])
+  assert.equal(plan.installWorkspaces.filter((workspace) => workspace === 'packages/feishu-identity').length, 1)
+  assert.ok(plan.installWorkspaces.indexOf('packages/feishu-identity') < plan.installWorkspaces.indexOf('backend/apps/seal'))
+  assert.ok(plan.installWorkspaces.indexOf('packages/feishu-identity') < plan.installWorkspaces.indexOf('backend/apps/expenses'))
+  assert.ok(plan.packageBuilds.includes('packages/feishu-identity'))
+  assert.equal(plan.installWorkspaces.includes('trada/design-system'), false)
 })
 
 test('ButterCheck scoped build includes its document extraction dependency without unrelated Apps', () => {

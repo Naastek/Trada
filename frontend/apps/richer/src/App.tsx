@@ -1,10 +1,11 @@
+import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS,TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { AccessDeniedScreen,PassAuthRedirectScreen,SessionExpiredDialog } from "@trada/ui/authScreens"
-import { Button,IconButton } from "@trada/ui/controls"
+import { Button } from "@trada/ui/controls"
 import { SummaryPreferencesProvider } from "@trada/ui/dynamicSummary"
 import { PageActions } from "@trada/ui/layout"
 import { notifySessionRevoked,useIdleSessionGuard } from "@trada/ui/sessionGuard"
@@ -488,19 +489,18 @@ export default function App() {
       collapsed={collapsed}
       version={getAppReleaseVersion("richer")}
       footer={
-        <>
-          <div>
+        <SidebarUserMenu identity={<>
             <strong>{boot.actor.displayName}</strong>
             <span>{roleLabel}</span>
-          </div>
-          <IconButton
+          </>}>
+<SidebarUserMenuAction
             icon={<LogOut aria-hidden="true" size={16} />}
             disabled={loggingOut}
             label={loggingOut ? "正在退出" : "退出"}
-            light={false}
+
             onClick={() => void logout()}
           />
-        </>
+</SidebarUserMenu>
       }
       mobile={{
         menuOpen,

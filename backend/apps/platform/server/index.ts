@@ -1,4 +1,7 @@
 import { hashPassword } from './auth/password.js'
+import { createFeishuIdentityStore } from '@trada/feishu-identity/store'
+import { mkdirSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { createApp } from './createApp.js'
 import { createRepository } from './db/repository.js'
 import { ensurePlatformRuntimeDirectories, loadPlatformConfig } from './env.js'
@@ -8,6 +11,12 @@ const config = loadPlatformConfig()
 ensurePlatformRuntimeDirectories(config)
 
 const repository = createRepository({ sqlitePath: config.sqlitePath })
+// Explicit activation and a separate database are required; no auth database migration.
+const identityPath = process.env.TRADA_FEISHU_IDENTITY_ENABLED === '1' ? process.env.FEISHU_IDENTITY_SQLITE_PATH?.trim() : undefined
+if (process.env.TRADA_FEISHU_IDENTITY_ENABLED === '1' && !identityPath) throw new Error('Shared identity requires FEISHU_IDENTITY_SQLITE_PATH')
+if (identityPath && resolve(identityPath) === resolve(config.sqlitePath)) throw new Error('Shared identity must use an independent database')
+if (identityPath) mkdirSync(dirname(resolve(identityPath)),{recursive:true})
+const feishuIdentity=identityPath?createFeishuIdentityStore(resolve(identityPath)):undefined
 
 if (config.initialAdminPassword) {
   const bootstrap = repository.bootstrapInitialAdmin({
@@ -21,6 +30,7 @@ if (config.initialAdminPassword) {
 }
 
 const app = createApp(repository, {
+  feishuIdentity,
   internalToken: config.internalToken,
   sessionCookieName: config.sessionCookieName,
   sessionCookiePath: config.sessionCookiePath,

@@ -1167,16 +1167,16 @@ describe('Richer management accounting workspace', () => {
     expect(within(businessCenter).getAllByRole('button').map((button) => button.textContent)).toEqual(['业务地图', '全局台账'])
     expect(within(within(navigation).getByRole('region', { name: '资料与治理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['资料中心', '权限与审计', '系统设置'])
     const footer = container.querySelector('.sidebar-footer')
-    expect(footer?.children).toHaveLength(2)
+    expect(footer?.querySelectorAll('.sidebar-user-menu__trigger')).toHaveLength(1)
     expect(footer?.querySelector('strong')).toHaveTextContent('林可')
-    expect(footer?.querySelector('span')).toHaveTextContent('管理员 · 全局范围')
-    expect(screen.getByRole('button', { name: '退出' })).toHaveClass('icon-button')
+    expect(footer?.querySelector('.sidebar-user-menu__identity')).toHaveTextContent('管理员 · 全局范围')
+    expect(screen.getByRole('button', { name: '用户菜单' })).toHaveAttribute('aria-haspopup', 'menu')
 
     fireEvent.click(screen.getByRole('button', { name: '收起导航' }))
     expect(container.querySelector('.app-shell')).toHaveClass('app-shell--sidebar-collapsed')
     expect(screen.getByRole('button', { name: '展开导航' })).toHaveClass('sidebar-collapse-button')
     expect(footer?.querySelector('strong')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '退出' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '用户菜单' })).toBeInTheDocument()
   })
   it('uses Richer business roles in the footer and gives platform administrators precedence', async () => {
     const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }

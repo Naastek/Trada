@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Field, SelectField, TextAreaField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
@@ -77,6 +77,7 @@ export function SubmissionReviewModal({
   items,
   loadingConnection = false,
   onClose,
+  onRetry,
   onClearError,
   onCompanyOptionChange,
   onConnectionChange = () => undefined,
@@ -103,6 +104,7 @@ export function SubmissionReviewModal({
   isRevision?: boolean
   items: BatchItem[]
   loadingConnection?: boolean
+  onRetry?: () => void
   onClose: () => void
   onClearError: () => void
   onCompanyOptionChange: (value: string) => void
@@ -128,6 +130,7 @@ export function SubmissionReviewModal({
   const [saving, setSaving] = useState(false)
   const [previewState, setPreviewState] = useState<{ itemId: string; status: 'loading' | 'ready' | 'error' }>({ itemId: '', status: 'loading' })
   const [localError, setLocalError] = useState('')
+  const reviewRef = useRef<HTMLDivElement>(null)
   const previewConnectionId = preview?.connectionId ?? ''
   const orderedItems = useMemo(() => items.map((item, originalIndex) => ({ item, originalIndex })).sort((left, right) => {
     const leftDate = left.item.invoice_date
@@ -181,6 +184,17 @@ export function SubmissionReviewModal({
     { label: '类别', value: currentItem.classification_category || '待确认' },
     ...(currentItem.matched_item_type_keys?.length ? [{ label: '识别项目', value: currentItem.matched_item_type_keys.join('、') }] : []),
   ] : [], [currentItem])
+
+  useEffect(() => {
+    if (!open || submitting || !error) return
+    const dialog = reviewRef.current?.closest<HTMLElement>('[role="dialog"]')
+    const active = document.activeElement
+    // Disabling the submit button can leave keyboard focus on body after failure.
+    // Restore the existing dialog's keyboard handling without stealing field focus.
+    if (dialog && (active === document.body || (active instanceof HTMLButtonElement && active.disabled && dialog.contains(active)))) {
+      dialog.focus({ preventScroll: true })
+    }
+  }, [error, open, submitting])
 
   useEffect(() => {
     if (!open) return
@@ -313,34 +327,33 @@ export function SubmissionReviewModal({
   const reviewTitle = isRevision ? '重新提交前核对发票' : '提交前核对发票'
   const submitLabel = isRevision ? '确认并重新提交原审批' : '确认并提交'
   const loadingSubmitLabel = isRevision ? '正在重新提交…' : '正在提交…'
-  const alternativeConnectionNames = connections.filter((connection) => connection.id !== connectionId).map((connection) => connection.name)
+
   const companyWorkflowField = preview?.workflowFields?.find((field) => field.placement === 'topLevel' && ['所属公司', '公司名称'].includes(field.name))
   const companyLabel = preview?.companyField?.name ?? companyWorkflowField?.name
   const selectedCompany = preview?.companyField
     ? preview.companyField.options.find((option) => option.value === companyOptionId)?.label
     : companyWorkflowField?.options.find((option) => option.value === workflowValues[companyWorkflowField.selectionKey])?.label
   const previewMatchesConnection = Boolean(preview && connectionId && preview.connectionId === connectionId)
-  if (open && preview && currentItem && !previewMatchesConnection) {
+  if (open && (!preview || !previewMatchesConnection)) {
     const selectedConnectionName = connections.find((connection) => connection.id === connectionId)?.name ?? '所选飞书主体'
     return <Modal className="submission-review-modal" open title={reviewTitle} onClose={onClose}>
-      <div className="submission-review">
+      <div className="submission-review" ref={reviewRef}>
         <section className="submission-review__connection" aria-label="本次审批连接">
-          {!isRevision && connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择审批连接" label="审批连接" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
-          <small role="status">{isRevision ? '沿原审批重新提交，审批连接和审批流程保持不变。' : `当前选择：${selectedConnectionName}。正在读取对应审批流程。`}</small>
+          {!isRevision && connections.length > 1 ? <SelectField disabled={submitting} emptyLabel="请选择本次飞书组织" label="飞书组织" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
+          {connectionId ? <small role="status">{isRevision ? '沿原审批重新提交，审批连接和审批流程保持不变。' : `提交至：${selectedConnectionName}`}</small> : null}
         </section>
-        {error
-          ? <ErrorState message={error} action={<Button onClick={onClearError}>关闭提示</Button>} />
-          : <LoadingState message="正在加载所选飞书主体的审批流程..." />}
+        {error ? <ErrorState message={error} action={onRetry ? <Button onClick={onRetry}>重新加载</Button> : undefined} /> : loadingConnection ? <LoadingState message="正在加载飞书提交信息…" /> : <p>请选择本次报销提交的飞书组织。</p>}
+        <Button onClick={onClose}>取消</Button>
       </div>
     </Modal>
   }
 
   return <Modal className="submission-review-modal" open={open && Boolean(preview)} title={reviewTitle} onClose={onClose}>
-    {preview && currentItem ? <div className="submission-review">
+    {preview && currentItem ? <div className="submission-review" ref={reviewRef}>
       <section className="submission-review__connection" aria-label="本次审批连接">
-        {!isRevision && connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择审批连接" label="审批连接" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
-        {!isRevision && alternativeConnectionNames.length ? <small>{`可切换至：${alternativeConnectionNames.join('、')}。切换后需重新填写审批信息并核对发票。`}</small> : null}
-        {loadingConnection ? <small role="status">正在加载所选飞书主体…</small> : <div className="submission-review__connection-summary"><span>审批连接：{preview.connectionName}</span>{companyLabel ? <span>{companyLabel}：{selectedCompany || '待选择'}</span> : null}<span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span>{isRevision ? <span>重新提交原审批{revision?.serialNumber ? ` · 编号 ${revision.serialNumber}` : ''}</span> : null}</div>}
+        {!isRevision && connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书组织" label="飞书组织" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
+
+        {loadingConnection ? <small role="status">正在加载所选飞书主体…</small> : <div className="submission-review__connection-summary"><span>提交至：{preview.connectionName}</span>{companyLabel ? <span>{companyLabel}：{selectedCompany || '待选择'}</span> : null}<span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span>{isRevision ? <span>重新提交原审批{revision?.serialNumber ? ` · 编号 ${revision.serialNumber}` : ''}</span> : null}</div>}
         {isRevision ? <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交，审批连接和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div> : null}
       </section>
       <section aria-label="预览与提交操作" className="submission-review__preview-controls">

@@ -1,3 +1,4 @@
+import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { STOKA_DATA_CHANGED_EVENT } from './api/client'
 import { getPlanViewToken, PERSONAL_PLAN_RESET_EVENT, setPlanViewToken } from './planViewContext'
@@ -35,7 +36,7 @@ import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button } from './components/Primitives'
 import { StokaFeishuPullStatus } from './components/StokaFeishuPullStatus'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
-import { IconButton } from '@trada/ui/controls'
+
 import { HelpTip } from '@trada/ui/surfaces'
 import { FloatingToolbar } from '@trada/ui/floating'
 import { SyncStatusBar } from '@trada/ui/syncStatus'
@@ -851,8 +852,7 @@ function StokaWorkspace({
         </nav>
       }
       footer={
-        <>
-          <div>
+        <SidebarUserMenu identity={<>
             <strong>{user.displayName}</strong>
             <span>{(() => {
               const role = user.isPlatformAdmin ? 'admin' : user.role
@@ -860,9 +860,9 @@ function StokaWorkspace({
               const remark = displayRemark(user.roleLabel, [role, label, ...(user.isPlatformAdmin ? ['平台管理员'] : [])])
               return remark ? `${label} · 备注：${remark}` : label
             })()}</span>
-          </div>
-          <IconButton disabled={loggingOut} icon={<LogOut size={16} />} label="退出" light={false} onClick={() => void logout()} />
-        </>
+          </>}>
+<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={16} />} label="退出" onClick={() => void logout()} />
+</SidebarUserMenu>
       }
       mobile={{
         menuOpen: mobileMenuOpen,

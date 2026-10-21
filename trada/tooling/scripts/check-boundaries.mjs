@@ -6,6 +6,7 @@ const appManifestRelativePath = 'trada/foundation/shared/src/app-manifest.json'
 const appOwnedPackages = [
   { packageName: '@trada/formdesk-domain', root: 'packages/formdesk-domain', role: 'app-domain', consumers: ['frontend/apps/formdesk', 'backend/apps/formdesk'] },
   { packageName: '@trada/document-text', root: 'packages/document-text', role: 'backend-shared', consumers: ['backend/apps/expenses', 'backend/apps/buttercheck'] },
+  { packageName: '@trada/feishu-identity', root: 'packages/feishu-identity', role: 'backend-shared', consumers: ['backend/apps/platform', 'backend/apps/seal', 'backend/apps/expenses'] },
 ]
 const sharedSourceDescriptors = [
   { sourceRoot: 'trada/foundation/contracts/src', role: 'contracts' },
@@ -345,12 +346,12 @@ const rules = [
   },
   {
     id: 'backend-shared-no-app-source-imports',
-    appliesTo: (file) => file.startsWith('trada/foundation/backend-kit/src/') || file.startsWith('packages/document-text/src/'),
+    appliesTo: (file) => file.startsWith('trada/foundation/backend-kit/src/') || appOwnedPackages.some(({root,role})=>role==='backend-shared' && file.startsWith(`${root}/src/`)),
     matches: (specifier) => /(^|\/)(?:frontend|backend)\/apps\//.test(specifier),
   },
   {
     id: 'backend-shared-no-frontend-runtime-imports',
-    appliesTo: (file) => file.startsWith('trada/foundation/backend-kit/src/') || file.startsWith('packages/document-text/src/'),
+    appliesTo: (file) => file.startsWith('trada/foundation/backend-kit/src/') || appOwnedPackages.some(({root,role})=>role==='backend-shared' && file.startsWith(`${root}/src/`)),
     matches: (specifier) =>
       isFrontendRuntimeDependency(specifier) ||
       /\.css($|\?)/.test(specifier),
@@ -628,7 +629,7 @@ function classifyPackageManifest(file) {
     return 'backend-shared'
   }
   if (file === 'packages/formdesk-domain/package.json') return 'app-domain'
-  if (file === 'packages/document-text/package.json') {
+  if (file === 'packages/document-text/package.json' || file === 'packages/feishu-identity/package.json') {
     return 'backend-shared'
   }
   if (/^backend\/apps\/[^/]+\/package\.json$/.test(file)) {

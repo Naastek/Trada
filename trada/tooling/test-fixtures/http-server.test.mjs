@@ -41,13 +41,13 @@ test('accepts an already bound IPv4 server without taking its ownership', async 
   assert.equal(await read(server), 'owned-fixture')
 })
 
-test('rejects unbound or wildcard servers and invalid listeners', async t => {
+test('rejects unbound servers, wildcard address metadata and invalid listeners', async () => {
   const registry = createTestServerRegistry()
   await assert.rejects(registry.listen(createServer(ok)), /127\.0\.0\.1/)
   await assert.rejects(registry.listen({}), /request listener/)
-  const wildcard = createServer(ok).listen(0, '0.0.0.0')
-  t.after(() => closeServer(wildcard))
-  await once(wildcard, 'listening')
+  // Test rejected metadata without opening a wildcard listener.
+  const wildcard = createServer(ok)
+  wildcard.address = () => ({ address: '0.0.0.0', family: 'IPv4', port: 1 })
   await assert.rejects(registry.listen(wildcard), /127\.0\.0\.1/)
 })
 

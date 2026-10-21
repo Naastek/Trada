@@ -425,3 +425,15 @@ test('gzip is enabled for text app assets and API responses', () => {
   assert.match(config, /gzip_types[\s\S]*application\/json/)
   assert.match(config, /gzip_types[\s\S]*(image\/svg\+xml|svg\/xml)/)
 })
+
+
+test('shared Feishu settings use the deployed PassAuth API proxy namespace', async () => {
+  const settings = await readFile(new URL('../../trada/design-system/src/feishuSettings.tsx', import.meta.url), 'utf8')
+  const publicRoutes = [...settings.matchAll(/\/trada\/passauth\/api\/[^'"`\s]+/g)].map(match => match[0])
+  assert.ok(publicRoutes.length > 0, 'identity UI must use a deployed API route')
+  for (const route of publicRoutes) {
+    const prefix = ['/trada/passauth/api/auth/', '/trada/passauth/api/passauth/'].find(value => route.startsWith(value))
+    assert.ok(prefix, `No deployed API proxy for ${route}`)
+    assert.match(locationBlock(prefix), /proxy_pass\s+http:\/\/127\.0\.0\.1:5176\/api\/(?:auth|passauth)\/;/)
+  }
+})

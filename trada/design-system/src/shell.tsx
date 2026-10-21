@@ -1,12 +1,17 @@
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Link2, LogOut, Menu, X } from 'lucide-react'
 import { formatAppReleaseVersionLabel, RELEASE_METADATA, getReleaseHistory } from '@trada/shared/releaseVersions'
 import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
 import { Modal } from './surfaces'
+import { FeishuSettingsDialog } from './feishuSettings'
 import { PreviewChromeContext } from './previewContext'
+
+export { MobileFeishuSettingsAction }
+
+export { SidebarUserMenu, SidebarUserMenuAction } from './userMenu'
 
 export { SidebarPreviewAction, ReadOnlyPreviewBanner, ReadOnlyPreviewDialog } from './readOnlyPreview'
 export { ReadOnlyPreviewBoundary } from './previewBoundary'
@@ -43,6 +48,9 @@ export function useMobileNavigationDisclosure({
 
     function handlePointerDown(event: PointerEvent) {
       const target = event.target
+      // Portaled dialogs own their pointer interactions; dismissing this menu
+      // would unmount a dialog opened by one of its actions.
+      if (target instanceof Element && target.closest('.modal-backdrop')) return
       if (target instanceof Node && !headerRef.current?.contains(target)) {
         onCloseRef.current()
       }
@@ -175,6 +183,16 @@ export function MobileMenuLogoutAction({
       <span>{label}</span>
     </button>
   )
+}
+
+function MobileFeishuSettingsAction() {
+  const [open, setOpen] = useState(false)
+  const preview = useContext(PreviewChromeContext)
+  if (preview?.banner) return null
+  return <>
+    <button className="mobile-menu__item" type="button" onClick={() => setOpen(true)}><Link2 aria-hidden="true" size={16} /><span>飞书设置</span></button>
+    {open ? <FeishuSettingsDialog open onClose={() => setOpen(false)} /> : null}
+  </>
 }
 
 export interface AppShellBrand {
@@ -345,6 +363,7 @@ export function AppShell({
         {mobile.menuOpen ? (
           <nav aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" ref={mobileMenuRef}>
             {mobile.menu}
+            <MobileFeishuSettingsAction />
             {previewChrome?.action}
           </nav>
         ) : null}
@@ -370,7 +389,7 @@ export function AppShell({
           </div>
         )}
         <div className="sidebar-end">
-          <div className="sidebar-footer">{footer}{previewChrome?.action}</div>
+          <div className="sidebar-footer">{footer}</div>
         </div>
       </aside>
       <main className={mainClassName}>{previewChrome?.banner}{statusBanner}{children}</main>

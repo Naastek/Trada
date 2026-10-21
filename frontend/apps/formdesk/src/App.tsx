@@ -1,3 +1,4 @@
+import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -8,7 +9,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtime
 import { ContentRefreshTransition } from "@trada/ui/motion"
 import { FloatingToolbar } from "@trada/ui/floating"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
-import { Button, IconButton } from "@trada/ui/controls"
+import { Button } from "@trada/ui/controls"
 import { useConfirmDialog } from "@trada/ui/surfaces"
 import { ErrorState, FullscreenState, LoadingState } from "@trada/ui/states"
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from "@trada/ui/shell"
@@ -643,8 +644,7 @@ export default function App() {
       version={getAppReleaseVersion('formdesk')}
       nav={<FormDeskSidebarNav activeView={activeView} user={bootstrap.currentUser} onNavigate={handleNavigate} />}
       footer={
-        <>
-          <div>
+        <SidebarUserMenu identity={<>
             <strong>{(bootstrap.authenticatedUser ?? bootstrap.currentUser).name}</strong>
             <span>
               {(() => {
@@ -656,15 +656,15 @@ export default function App() {
                 return roleRemark ? `${effectiveRole} · 备注：${roleRemark}` : effectiveRole
               })()}
             </span>
-          </div>
-          <IconButton
+          </>}>
+<SidebarUserMenuAction
             disabled={loggingOut}
             icon={<LogOut aria-hidden="true" size={16} />}
             label="退出登录"
-            light={false}
+
             onClick={() => void handleLogout()}
           />
-        </>
+</SidebarUserMenu>
       }
       mobile={{
         menuOpen: mobileMenuOpen,

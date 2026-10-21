@@ -473,7 +473,8 @@ label {
 .passauth-layout--sidebar-collapsed .passauth-sidebar-brand,
 .passauth-layout--sidebar-collapsed .sidebar-switch-cluster,
 .passauth-layout--sidebar-collapsed .sidebar-app-switch,
-.passauth-layout--sidebar-collapsed .passauth-sidebar-footer div {
+.passauth-layout--sidebar-collapsed .sidebar-user-menu__identity,
+.passauth-layout--sidebar-collapsed .sidebar-user-menu__chevron {
   display: none;
 }
 
@@ -502,7 +503,7 @@ label {
 
 .passauth-sidebar-footer {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   border-top: 1px solid rgba(247, 244, 236, 0.14);

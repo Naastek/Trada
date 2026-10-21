@@ -571,3 +571,12 @@ it('supports arrow navigation and returns focus when closing the field menu', as
   fireEvent.keyDown(document.activeElement!, {key:'Escape'})
   await waitFor(() => expect(trigger).toHaveFocus())
 })
+
+
+it('shows the effective administrator identity alongside the label user name', async () => {
+  vi.mocked(api.bootstrap).mockResolvedValue({ actor: { displayName: '管理员验收', isPlatformAdmin: true } })
+  render(<App />)
+  const menu = await screen.findByRole('button', { name: '用户菜单' })
+  expect(menu).toHaveTextContent('管理员验收')
+  expect(menu).toHaveTextContent('管理员')
+})

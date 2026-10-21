@@ -59,6 +59,33 @@ test('backend identity proves running cwd, unit, env, App bytes and shared runti
   assert.throws(() => verifyBackendEntries({ expenses: entry }, f.deployRoot, f.run), /drift/)
 })
 
+test('identity runtime dependencies are proven for Seal and Expenses and reject drift', (t) => {
+  const f = fixture(t)
+  for (const app of ['seal', 'expenses']) {
+    f.save(path.join(f.root, `backend/apps/${app}/package.json`), JSON.stringify({ dependencies: {
+      '@trada/feishu-identity': 'file:../../../packages/feishu-identity',
+    } }))
+    f.save(path.join(f.root, `backend/apps/${app}/dist-server/server/index.js`), 'export const app = true')
+  }
+  f.save(path.join(f.root, 'packages/feishu-identity/package.json'), '{"type":"module"}')
+  for (const name of ['client', 'store', 'types']) {
+    f.save(path.join(f.root, `packages/feishu-identity/dist/${name}.js`), `export const ${name} = true`)
+  }
+  for (const app of ['seal', 'expenses']) {
+    const artifacts = backendArtifacts(f.root, app)
+    assert.ok(artifacts['packages/feishu-identity/package.json'])
+    for (const name of ['client', 'store', 'types']) assert.ok(artifacts[`packages/feishu-identity/dist/${name}.js`])
+  }
+  const entry = captureBackend(f.root, 'expenses', commit, f.config, f.run)
+  verifyBackendEntries({ expenses: entry }, f.deployRoot, f.run)
+  f.save(path.join(f.root, 'packages/feishu-identity/dist/client.js'), 'changed identity reader')
+  assert.throws(() => verifyBackendEntries({ expenses: entry }, f.deployRoot, f.run), /drift/)
+  f.save(path.join(f.root, 'backend/apps/expenses/package.json'), JSON.stringify({ dependencies: {
+    '@trada/unapproved': 'file:../../../packages/unapproved',
+  } }))
+  assert.throws(() => backendArtifacts(f.root, 'expenses'), /outside approved packages/)
+})
+
 test('controller paths and the systemd data bindings must match the recorded runtime', (t) => {
   const f = fixture(t)
   assertRuntimeConfig('expenses', f.config, { ...f.config })

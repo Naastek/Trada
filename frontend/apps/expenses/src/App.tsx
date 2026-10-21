@@ -1,3 +1,4 @@
+import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert, Workflow } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -5,7 +6,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
-import { Button, IconButton } from '@trada/ui/controls'
+import { Button } from '@trada/ui/controls'
 import { Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
@@ -363,7 +364,9 @@ export default function App() {
   return <SummaryPreferencesProvider appId="expenses" userId={authUserId}><AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={{ title: 'Expenses', subtitle: '费用报销' }} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('expenses')}
     nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="nav-group" key={group}><span className="nav-group__label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</div> : null })}</nav>}
-    footer={<><div><strong>{currentUserName}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'}</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => void logout()} /></>}
+    footer={<SidebarUserMenu identity={<><strong>{currentUserName}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'}</span></>}>
+<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
+</SidebarUserMenu>}
     mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view, isPlatformAdmin), menu: <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>
       {logoutError && !sessionExpired ? (

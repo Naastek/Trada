@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { SharedIdentityError, type IdentityBridge } from '@trada/feishu-identity'
 import { createWriteStream } from 'node:fs'
 import { lstat, mkdir, readFile, realpath, rename, rm } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
@@ -27,7 +28,7 @@ import { extractRailwayTicketFareCents, isRailwayElectronicTicketText } from './
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
 import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchAttachment, type UploadBatchItem } from './repository.js'
 
-export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; renderPdfPreview?: (path: string, pageNumber: number) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
+export interface CreateAppOptions extends AuthOptions { identityBridge?: IdentityBridge; feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; renderPdfPreview?: (path: string, pageNumber: number) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
 /** Keep below the deployed 50m proxy limit, including multipart framing. */
 export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
@@ -530,6 +531,22 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.post('/api/integrations/feishu/events', handleFeishuEvent('primary'))
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
 
+  app.use('/api', async (request,_response,next) => {
+    if (!options.identityBridge || !options.feishuIntegration || !(request.path.startsWith('/feishu') || request.path.includes('/feishu/') || request.path==='/identity-connections')) {next();return}
+    try {
+      if ((request as AuthenticatedRequest).readonlyPreview) {next();return}
+      await options.feishuIntegration.synchronizeSharedIdentity(requireActor(request as AuthenticatedRequest),request.headers.cookie??'',options.identityBridge)
+      next()
+    } catch(error) {next(error instanceof SharedIdentityError?new HttpError(error.status,error.message):error)}
+  })
+  app.get('/api/identity-connections', (request,response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    if ((request as AuthenticatedRequest).readonlyPreview) throw new HttpError(403,'只读模拟中不能管理飞书身份')
+    response.set('Cache-Control','no-store').json({enabled:Boolean(options.identityBridge),connections:(options.feishuIntegration?.sharedIdentityConnections()??[]).map(connection=>({
+      ...connection,
+      ...options.feishuIntegration!.selfBindingCapability(actor.authUserId,connection.connectionId),
+    }))})
+  })
   app.get('/api/feishu/status', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
@@ -613,8 +630,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      await options.feishuIntegration.completeBinding(request.query.code, request.query.state, actor)
-      response.redirect('/trada/expenses/?feishu=bound')
+      await options.feishuIntegration.completeBinding(request.query.code, request.query.state, actor, options.identityBridge?{bridge:options.identityBridge,cookie:request.headers.cookie??''}:undefined)
+      response.redirect(options.identityBridge?'/trada/passauth/?view=account&feishuSettings=1':'/trada/expenses/?feishu=bound')
     } catch (error) { next(error) }
   })
   app.patch('/api/feishu/identity/account', (request, response, next) => {

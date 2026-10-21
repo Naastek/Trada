@@ -1,3 +1,4 @@
+import type { IdentityBridge, IdentityConnection } from '@trada/feishu-identity'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import { UnsupportedContractFormatError, type PdfConverter } from './documentConverter.js'
@@ -408,6 +409,7 @@ export class FeishuApprovalImporter {
     private readonly api: FeishuApiClient,
     private readonly pdfConverter: PdfConverter,
     private readonly previewPdfRenderer: PreviewPdfRenderer,
+    private readonly identityBridge?: IdentityBridge,
   ) {
     const configuredById = new Map(configuredConnections.map((connection) => [connection.id, connection]))
     for (const stored of store.listConnectionConfigs()) {
@@ -489,6 +491,20 @@ export class FeishuApprovalImporter {
 
   listIdentityLinks(actor: SealActor) {
     return this.store.listIdentityLinks(actor)
+  }
+
+  sharedIdentityEnabled() {return Boolean(this.identityBridge)}
+  sharedIdentityConnections():IdentityConnection[] {
+    return this.connections.filter(c=>Boolean(c.tenantKey)).map(c=>({module:'seal',connectionId:c.id,tenantKey:c.tenantKey!,appId:c.appId,name:c.name,enabled:c.enabled!==false}))
+  }
+  async synchronizeSharedIdentity(actor:SealActor,cookie:string) {
+    if (!this.identityBridge) return
+    const connections=this.sharedIdentityConnections(), results=await this.identityBridge.resolve(cookie,connections)
+    for (const c of connections) {
+      const result=results.find(r=>r.connectionId===c.connectionId)
+      if (!result) throw new HttpError(503,'共享身份响应不完整，请重试')
+      this.store.applySharedIdentity(c,result.identity,actor)
+    }
   }
 
   bindingStatuses(actor: SealActor) {
@@ -831,6 +847,15 @@ export class FeishuApprovalImporter {
     if (textValue(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, '飞书审批尚未通过')
     if (instance.approval_code !== connection.approvalCode) throw new HttpError(409, '飞书审批定义不匹配')
     const applicantFeishuUserId = textValue(instance.user_id || instance.open_id)
+    if (this.identityBridge?.resolveEvent && connection.tenantKey && textValue(instance.user_id)) {
+      const c=this.sharedIdentityConnections().find(c=>c.connectionId===connection.id)!
+      const shared=await this.identityBridge.resolveEvent(c,textValue(instance.user_id))
+      if (shared) {
+        const profile=this.repository.getProfileByAuthUserId(shared.authUserId)
+        this.store.applySharedIdentity(c,shared,{authUserId:shared.authUserId,username:profile?.username??'',displayName:profile?.displayName??''})
+      } else this.store.invalidateSharedIdentity(c,textValue(instance.user_id))
+      validateCurrentSource()
+    }
     if (fallbackApplicant && applicantFeishuUserId !== fallbackApplicant) throw new HttpError(409, '飞书审批申请人已变更，无法重新导入')
     if (!requireDefinition) this.store.rememberApplicant(connection.id, instanceCode, applicantFeishuUserId)
     const widgets = formWidgets(instance)
@@ -965,7 +990,7 @@ export class FeishuApprovalImporter {
     return url.toString()
   }
 
-  async completeBinding(connectionId: string, code: string, state: string, currentActor: SealActor) {
+  async completeBinding(connectionId: string, code: string, state: string, currentActor: SealActor, cookie = '') {
     const connection = this.connection(connectionId)
     if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
     const [payload, signature] = state.split('.')
@@ -983,6 +1008,11 @@ export class FeishuApprovalImporter {
     if (connection.tenantKey && user.tenant_key !== connection.tenantKey) throw new HttpError(409, '飞书用户不属于当前连接的租户')
     const feishuUserId = textValue(user.user_id || user.open_id)
     if (!feishuUserId) throw new HttpError(409, '飞书未返回可绑定的用户 ID')
+    if (this.identityBridge && connection.tenantKey && user.tenant_key===connection.tenantKey && textValue(user.user_id)) {
+      const proof={module:'seal' as const,connectionId:connection.id,appId:connection.appId,tenantKey:connection.tenantKey,name:connection.name,enabled:true,idType:'user_id' as const,userId:textValue(user.user_id),displayName:textValue(user.name)||'飞书用户',verification:'oauth-user-info' as const}
+      const shared=await this.identityBridge.record(cookie,proof)
+      this.store.applySharedIdentity(proof,shared,currentActor)
+    }
     return this.store.upsertIdentityLink({
       connectionId: connection.id,
       feishuUserId,

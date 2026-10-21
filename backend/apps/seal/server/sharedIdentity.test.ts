@@ -1,0 +1,109 @@
+import {mkdtemp,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
+import request from 'supertest'
+import type {IdentityConnection,SharedIdentity} from '@trada/feishu-identity'
+import {createApp} from './createApp.js'
+import {createRepository,type Repository,type SealActor} from './repository.js'
+import {createFeishuStore,type FeishuStore} from './feishuStore.js'
+import {FeishuApprovalImporter,type FeishuApiClient,type FeishuConnectionConfig} from './feishuIntegration.js'
+
+const connection:IdentityConnection={module:'seal',connectionId:'seal-a',appId:'seal-app',tenantKey:'tenant-a',name:'合成组织',enabled:true}
+const operator:SealActor={authUserId:'operator',username:'operator',displayName:'合成经办人'}
+const admin:SealActor={authUserId:'admin',username:'admin',displayName:'合成管理员'}
+const shared:SharedIdentity={tenantKey:'tenant-a',authUserId:'operator',userId:'tenant-user',displayName:'飞书用户',status:'active',version:1}
+let directory:string,repository:Repository,store:FeishuStore
+beforeEach(async()=>{directory=await mkdtemp(join(tmpdir(),'seal-shared-identity-'));const path=join(directory,'seal.sqlite');repository=createRepository({sqlitePath:path,storageDir:join(directory,'files')});repository.provisionPlatformUserProfile('admin',{username:'admin',displayName:'合成管理员'});repository.provisionPlatformUserProfile('operator',{username:'operator',displayName:'合成经办人'});repository.setSealRole('admin',{actor:admin,role:'admin'});store=createFeishuStore(path,repository)})
+afterEach(async()=>{store.close();repository.close();await rm(directory,{recursive:true,force:true})})
+describe('Seal shared identity projection',()=>{
+  it('reports current-user binding eligibility without exposing identity data',async()=>{
+    const config:FeishuConnectionConfig={id:'seal-a',name:'合成组织',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',tenantKey:'tenant-a',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
+    const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(),getUserInfo:vi.fn()}
+    const bridge={resolve:vi.fn(async()=>[{connectionId:'seal-a',identity:null}]),record:vi.fn()}
+    const importer=new FeishuApprovalImporter(repository,store,[config],api,async b=>b,async b=>b,bridge)
+    const app=createApp(repository,{authOverride:operator,feishuImporter:importer})
+    const allowed=await request(app).get('/api/identity-connections').expect(200)
+    expect(allowed.headers['cache-control']).toBe('no-store')
+    expect(allowed.body.connections).toEqual([expect.objectContaining({connectionId:'seal-a',selfBindAllowed:true})])
+    expect(JSON.stringify(allowed.body)).not.toContain('tenant-user')
+    repository.setPermissionOverrides('operator',{overrides:[{key:'case.finalize',effect:'deny'}],actor:admin})
+    const denied=await request(app).get('/api/identity-connections').expect(200)
+    expect(denied.body.connections).toEqual([expect.objectContaining({connectionId:'seal-a',selfBindAllowed:false,reason:'missing_permissions'})])
+  })
+  it('uses a verified shared identity without changing local sealing permissions',()=>{
+    store.applySharedIdentity(connection,shared,operator)
+    expect(store.listBindingStatuses([{id:'seal-a',name:'合成组织'}],operator)[0].status).toBe('bound')
+    expect(repository.getProfileByAuthUserId('operator')?.role).toBe('operator')
+    expect(store.listIdentityLinks(operator)[0].feishuUserId).toBe('tenant-user')
+  })
+  it('does not use global identity to grant missing execution permission',()=>{
+    repository.setPermissionOverrides('operator',{overrides:[{key:'case.finalize',effect:'deny'}],actor:admin})
+    store.applySharedIdentity(connection,shared,operator)
+    expect(store.listIdentityLinks(operator)).toEqual([])
+    expect(store.listBindingStatuses([{id:'seal-a',name:'合成组织'}],operator)[0].status).not.toBe('bound')
+  })
+  it('keeps legacy binding bytes when a shared proof conflicts',()=>{
+    store.upsertIdentityLink({connectionId:'seal-a',feishuUserId:'legacy-user',authUserId:'operator'},admin)
+    store.applySharedIdentity(connection,shared,operator)
+    expect(store.listIdentityLinks(operator)[0].feishuUserId).toBe('legacy-user')
+    expect(store.listBindingStatuses([{id:'seal-a',name:'合成组织'}],operator)[0].status).not.toBe('bound')
+  })
+  it('does not resurrect a revoked projection when the feature is disabled after restart',()=>{
+    store.applySharedIdentity(connection,shared,operator);store.applySharedIdentity(connection,{...shared,status:'revoked',version:2},operator);store.close()
+    store=createFeishuStore(join(directory,'seal.sqlite'),repository)
+    expect(store.listIdentityLinks(operator)[0].feishuUserId).toBe('tenant-user')
+    expect(store.listBindingStatuses([{id:'seal-a',name:'合成组织'}],operator)[0].status).not.toBe('bound')
+  })
+  it('requires a newly verified projection before local rebinding can restore access',()=>{
+    store.applySharedIdentity(connection,shared,operator)
+    store.applySharedIdentity(connection,{...shared,status:'revoked',version:2},operator)
+    const input={connectionId:'seal-a',feishuUserId:'tenant-user',authUserId:'operator'}
+    expect(()=>store.upsertIdentityLink(input,operator,{selfService:true})).toThrow('共享飞书身份已变更')
+    expect(store.listIdentityLinks(operator)[0].feishuUserId).toBe('tenant-user')
+    store.applySharedIdentity(connection,{...shared,version:3},operator)
+    expect(store.upsertIdentityLink(input,operator,{selfService:true}).authUserId).toBe('operator')
+    expect(store.listBindingStatuses([{id:'seal-a',name:'合成组织'}],operator)[0].status).toBe('bound')
+  })
+  it('invalidates only the matching shared projection when the canonical identity disappears',()=>{
+    store.upsertIdentityLink({connectionId:'legacy',feishuUserId:'tenant-user',authUserId:'operator'},admin)
+    store.applySharedIdentity(connection,shared,operator)
+    store.invalidateSharedIdentity({...connection,tenantKey:'foreign'},'tenant-user')
+    expect(store.listBindingStatuses([{id:'seal-a',name:'合成组织'}],operator)[0].status).toBe('bound')
+    store.invalidateSharedIdentity(connection,'tenant-user')
+    expect(store.listBindingStatuses([{id:'seal-a',name:'合成组织'}],operator)[0].status).not.toBe('bound')
+    expect(store.listBindingStatuses([{id:'legacy',name:'旧连接'}],operator)[0].status).toBe('bound')
+  })
+  it('does not let a local admin reassign a blocked shared identity',()=>{
+    store.applySharedIdentity(connection,shared,operator)
+    store.applySharedIdentity(connection,{...shared,status:'revoked',version:2},operator)
+    expect(()=>store.upsertIdentityLink({connectionId:'seal-a',feishuUserId:'tenant-user',authUserId:'admin'},admin)).toThrow('共享飞书身份已变更')
+    expect(store.listIdentityLinks(operator)[0].authUserId).toBe('operator')
+  })
+  it('refreshes the revoked local projection after a newly verified OAuth callback',async()=>{
+    store.applySharedIdentity(connection,shared,operator)
+    store.applySharedIdentity(connection,{...shared,status:'revoked',version:2},operator)
+    const config:FeishuConnectionConfig={id:'seal-a',name:'合成组织',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',tenantKey:'tenant-a',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
+    const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(async()=> 'synthetic-access'),getUserInfo:vi.fn(async()=>({user_id:'tenant-user',tenant_key:'tenant-a',name:'飞书用户'}))}
+    const record=vi.fn(async()=>({...shared,version:3}))
+    const importer=new FeishuApprovalImporter(repository,store,[config],api,async b=>b,async b=>b,{resolve:vi.fn(),record})
+    const state=new URL(importer.authorizeUrl('seal-a',operator)).searchParams.get('state')!
+    expect((await importer.completeBinding('seal-a','synthetic-code',state,operator,'synthetic-cookie')).authUserId).toBe('operator')
+    expect(record).toHaveBeenCalledWith('synthetic-cookie',expect.objectContaining({tenantKey:'tenant-a',idType:'user_id',userId:'tenant-user'}))
+    expect(store.listBindingStatuses([{id:'seal-a',name:'合成组织'}],operator)[0].status).toBe('bound')
+    expect(api.downloadAttachment).not.toHaveBeenCalled()
+    expect(repository.getProfileByAuthUserId('operator')?.role).toBe('operator')
+  })
+  it('blocks a previously shared applicant when the trusted background lookup returns no identity',async()=>{
+    store.applySharedIdentity(connection,shared,operator)
+    const config:FeishuConnectionConfig={id:'seal-a',name:'合成组织',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',tenantKey:'tenant-a',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
+    const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(async()=>({status:'APPROVED',approval_code:'synthetic',user_id:'tenant-user',form:'[]'})),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(),getUserInfo:vi.fn()}
+    const resolveEvent=vi.fn(async()=>null)
+    const importer=new FeishuApprovalImporter(repository,store,[config],api,async b=>b,async b=>b,{resolve:vi.fn(),record:vi.fn(),resolveEvent})
+    await expect(importer.importEvent('seal-a',{header:{token:'synthetic-only'},event:{status:'APPROVED',approval_code:'synthetic',instance_code:'synthetic-instance'}})).rejects.toThrow('必须且只能选择一个公司主体')
+    expect(resolveEvent).toHaveBeenCalledWith(expect.objectContaining({tenantKey:'tenant-a'}),'tenant-user')
+    expect(store.listBindingStatuses([{id:'seal-a',name:'合成组织'}],operator)[0].status).not.toBe('bound')
+    expect(api.downloadAttachment).not.toHaveBeenCalled()
+    expect(repository.listCases(admin)).toEqual([])
+  })
+})

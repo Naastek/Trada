@@ -88,6 +88,6 @@ test('shared shell owns the default desktop brand row and collapsed alignment', 
   )
   assert.match(
     source,
-    /\.app-shell--sidebar-collapsed \.brand-block,\s*\.app-shell--sidebar-collapsed \.sidebar-footer div,\s*\.app-shell--sidebar-collapsed \.sidebar-switch-cluster\s*\{[^}]*display:\s*none;/s,
+    /\.app-shell--sidebar-collapsed \.brand-block,\s*\.app-shell--sidebar-collapsed \.sidebar-user-menu__identity,\s*\.app-shell--sidebar-collapsed \.sidebar-user-menu__chevron,\s*\.app-shell--sidebar-collapsed \.sidebar-switch-cluster\s*\{[^}]*display:\s*none;/s,
   )
 })

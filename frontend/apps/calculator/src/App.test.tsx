@@ -157,7 +157,8 @@ describe('Calculator', () => {
   it('revokes the PassAuth session before leaving from the logout action', async () => {
     render(<App />); await screen.findByText('测试用户')
 
-    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
 
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
       '/trada/passauth/api/auth/logout',

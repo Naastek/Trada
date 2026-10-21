@@ -652,7 +652,7 @@ describe('App', () => {
   })
 
   it('renders generic FormDesk action controls through shared control components', () => {
-    expect(appSource).toMatch(/import\s*\{[^}]*\bButton\b[^}]*\bIconButton\b[^}]*\}\s*from\s*['"]@trada\/ui\/controls['"]/)
+    expect(appSource).toMatch(/import\s*\{[^}]*\bButton\b[^}]*\}\s*from\s*['"]@trada\/ui\/controls['"]/)
     expect(appSource).toContain('SessionExpiredDialog')
     expect(documentPreviewSource).toContain("import { Button, IconButton } from '@trada/ui/controls'")
 
@@ -944,8 +944,9 @@ describe('App', () => {
       expect(moduleKeepAliveCalls()).toBe(1)
       expect(passAuthKeepAliveCalls()).toBe(1)
 
+      fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
       })
 
       fireEvent.pointerDown(window)
@@ -968,7 +969,8 @@ describe('App', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/trada/login?next=/trada/formdesk/')
@@ -1004,7 +1006,8 @@ describe('App', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
     expect(logoutEvents).toEqual(['passauth:start', 'passauth:complete', 'formdesk'])
@@ -1015,7 +1018,8 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('提货仓'), '青岛')
-    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
     const dialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
     expect(window.confirm).not.toHaveBeenCalled()
@@ -1059,7 +1063,8 @@ describe('App', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('PassAuth 退出失败')
@@ -1099,7 +1104,8 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
     const warehouseInput = screen.getByLabelText('提货仓')
     await userEvent.type(warehouseInput, '青岛')
-    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
     await userEvent.click(within(
       await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' }),
     ).getByRole('button', { name: '放弃并继续' }))
@@ -1147,10 +1153,11 @@ describe('App', () => {
       return baseImplementation(input, init)
     })
 
-    const { container } = render(<App />)
+    render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('PassAuth 已退出')
@@ -1163,14 +1170,16 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const retryLogout = within(alert).getByRole('button', { name: '重试退出' })
-    const desktopLogout = container.querySelector<HTMLButtonElement>('.sidebar-footer button[aria-label="退出登录"]')
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    const desktopLogout = screen.getByRole('menuitem', { name: '退出登录' })
     const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '退出登录' })
 
     fireEvent.click(retryLogout)
     await waitFor(() => expect(formDeskLogoutAttempts).toBe(2))
 
     expect(retryLogout).toBeDisabled()
-    expect(desktopLogout).toBeDisabled()
+    if (screen.getByRole('button', { name: '用户菜单' }).getAttribute('aria-expanded') === 'false') fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    expect(screen.getByRole('menuitem', { name: '退出登录' })).toBeDisabled()
     expect(mobileLogout).toBeDisabled()
     fireEvent.click(retryLogout)
     fireEvent.click(desktopLogout!)
@@ -1211,19 +1220,21 @@ describe('App', () => {
       return baseImplementation(input, init)
     })
 
-    const { container } = render(<App />)
+    render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
 
-    const desktopLogout = container.querySelector<HTMLButtonElement>('.sidebar-footer button[aria-label="退出登录"]')
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    const desktopLogout = screen.getByRole('menuitem', { name: '退出登录' })
     const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '退出登录' })
     expect(desktopLogout).not.toBeNull()
 
     fireEvent.click(desktopLogout!)
     await waitFor(() => expect(passAuthLogoutAttempts).toBe(1))
 
-    expect(desktopLogout).toBeDisabled()
+    if (screen.getByRole('button', { name: '用户菜单' }).getAttribute('aria-expanded') === 'false') fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    expect(screen.getByRole('menuitem', { name: '退出登录' })).toBeDisabled()
     expect(mobileLogout).toBeDisabled()
     fireEvent.click(desktopLogout!)
     fireEvent.click(mobileLogout)

@@ -1,3 +1,4 @@
+import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -5,7 +6,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { SessionExpiredDialog, AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen, } from '@trada/ui/authScreens'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
+import { Button, ButtonLink, TextAction, TextActionLink } from '@trada/ui/controls'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { FileInput, SearchField, SelectField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
@@ -500,6 +501,14 @@ export default function App() {
     () => feishuBindings.filter((binding) => binding.status === 'pending'),
     [feishuBindings],
   )
+  useEffect(() => {
+    if (!bootstrap || new URLSearchParams(window.location.search).get('feishuAccount') !== '1') return
+    setFeishuBindingModalOpen(true)
+    const url = new URL(window.location.href)
+    url.searchParams.delete('feishuAccount')
+    window.history.replaceState(window.history.state, '', url)
+  }, [bootstrap])
+
   const activeSealUsers = useMemo(
     () => sealUsers.slice()
       .sort((left, right) => left.displayName.localeCompare(right.displayName, 'zh-Hans-CN')),
@@ -2208,8 +2217,7 @@ export default function App() {
         </nav>
       }
       footer={
-        <>
-          <div title={bootstrap.currentUser.username}>
+        <SidebarUserMenu identity={<>
             <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
             <span>{(() => {
               const user = bootstrap.currentUser
@@ -2217,12 +2225,12 @@ export default function App() {
               const remark = displayRemark(user.roleLabel, [user.isPlatformAdmin ? 'admin' : user.role ?? '', label, `Seal ${label}`, ...(user.isPlatformAdmin ? ['平台管理员'] : [])])
               return remark ? `${label} · 备注：${remark}` : label
             })()}</span>
-          </div>
-          {feishuBindings.length > 0 ? (
-            <IconButton disabled={loggingOut} label="飞书账号" icon={<Link2 size={15} />} light={false} onClick={() => setFeishuBindingModalOpen(true)} />
+          </>}>
+{feishuBindings.length > 0 ? (
+            <SidebarUserMenuAction disabled={loggingOut} label="飞书账号" icon={<Link2 size={15} />} onClick={() => setFeishuBindingModalOpen(true)} />
           ) : null}
-          <IconButton disabled={loggingOut} label="退出到登录页" icon={<LogOut size={15} />} light={false} onClick={logoutToLogin} />
-        </>
+          <SidebarUserMenuAction disabled={loggingOut} label="退出到登录页" icon={<LogOut size={15} />} onClick={logoutToLogin} />
+</SidebarUserMenu>
       }
       mobile={{
         menuOpen: mobileMenuOpen,

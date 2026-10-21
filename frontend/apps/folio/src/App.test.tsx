@@ -378,7 +378,8 @@ describe('Folio runtime', () => {
     let attempts = 0
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : String(url).includes('/auth/logout') ? (attempts += 1, json({ message: '退出失败' }, 500)) : json({ record }))
     renderFolio(); await screen.findByText('华东集团')
-    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
     const retry = await screen.findByRole('button', { name: '重试退出' })
     expect(retry.closest('.workspace')).not.toBeNull()
     fireEvent.click(retry)

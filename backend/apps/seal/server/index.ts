@@ -1,3 +1,4 @@
+import { createIdentityBridge } from '@trada/feishu-identity/client'
 import { createApp } from './createApp.js'
 import { ensureDefaultSealAssets } from './defaultAssets.js'
 import { createPdfConverter } from './documentConverter.js'
@@ -26,6 +27,7 @@ const feishuStore = createFeishuStore(
 await ensureDefaultSealAssets(repository, config.seedDemoAssets)
 const pdfConverter = createPdfConverter(config.libreOfficeBin)
 const previewPdfRenderer = createRasterPreviewPdfRenderer(config.pdftoppmBin)
+const identityBridge=process.env.TRADA_FEISHU_IDENTITY_ENABLED==='1'?createIdentityBridge({module:'seal',baseUrl:config.platformAuthVerifyUrl??'',internalToken:config.internalPlatformToken}):undefined
 const feishuImporter = new FeishuApprovalImporter(
   repository,
   feishuStore,
@@ -33,6 +35,7 @@ const feishuImporter = new FeishuApprovalImporter(
   createFeishuApiClient(),
   pdfConverter,
   previewPdfRenderer,
+  identityBridge,
 )
 await feishuImporter.subscribeAll()
 setImmediate(() => {

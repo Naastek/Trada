@@ -42,7 +42,7 @@ describe('为了黄油！单工作台', () => {
       if (url.includes('/page/') || url.includes('/original')) return new Response('page', { status: 200, headers: { 'Content-Type': 'image/png' } })
       return new Response(JSON.stringify({ message: '未知请求' }), { status: 404 })
     }))
-    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:evidence'), revokeObjectURL: vi.fn() })
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => 'blob:evidence'), revokeObjectURL: vi.fn() }))
     vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel)
   })
 
@@ -141,7 +141,8 @@ describe('为了黄油！单工作台', () => {
     logoutFailures = 2
     render(<App />)
     await screen.findByText('华东 2 月送货单.pdf')
-    fireEvent.click(screen.getByRole('button', { name: '退出并清除当前核对' }))
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出并清除当前核对' }))
     await screen.findByText('退出登录失败，请重试。')
     expect(screen.queryByText('华东 2 月送货单.pdf')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重试退出' }))

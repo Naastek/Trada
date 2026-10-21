@@ -373,7 +373,8 @@ describe('Expenses app', () => {
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
     fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
 
-    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
     fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '取消' }))
 
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/auth/logout'))).toBe(false)
@@ -410,7 +411,8 @@ describe('Expenses app', () => {
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
     fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
 
-    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
     fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '放弃并继续' }))
     expect(await screen.findByText(/退出失败：PassAuth 暂不可用/)).toBeInTheDocument()
 

@@ -1,3 +1,4 @@
+import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { useEffect, useRef, useState } from 'react'
 import { LogOut, ScanSearch, Upload } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -5,7 +6,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, IconButton, TextAction } from '@trada/ui/controls'
+import { Button, TextAction } from '@trada/ui/controls'
 import { FileInput, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
@@ -42,6 +43,7 @@ function EvidenceImage({ evidence, generation, label, onReady, onPreview }: { ev
 }
 
 export default function App() {
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
   const [actor, setActor] = useState('')
   const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get('task')); const [task, setTask] = useState<Task | null>(null)
   const [batchId, setBatchId] = useState(() => new URLSearchParams(window.location.search).get('batch') ?? '')
@@ -57,7 +59,7 @@ export default function App() {
   function releasePreviewUrl(url?: string) { if (url && previewUrls.current.delete(url)) URL.revokeObjectURL(url) }
   function currentBackendGeneration() { const generation = backendGeneration.current; if (!generation) throw new ApiError('当前核对会话已失效，请重新开始。', 409); return generation }
   function clearCurrentCheck() { sessionGeneration.current += 1; backendGeneration.current = null; setBackendGenerationValue(null); previewUrls.current.forEach((url) => URL.revokeObjectURL(url)); previewUrls.current.clear(); setTask(null); setSelectedId(null); setBatchId(''); setFiles([]); setPastedText(''); setEvidenceReady({}); setDialog(null); setBusy(false); setUrl({ task: null, batch: null, tab: null }) }
-  function clearLocalSession() { clearCurrentCheck(); setActor('') }
+  function clearLocalSession() { clearCurrentCheck(); setActor(''); setIsPlatformAdmin(false) }
   function applyTask(next: Task, generation = sessionGeneration.current) { if (!isSessionCurrent(generation)) return; setTask(next); setSelectedId(next.id); const abnormal = next.batches.find((item) => next.checks.some((check) => check.batchId === item.id && check.status !== 'consistent')); const batch = next.batches.some((item) => item.id === batchId) ? batchId : abnormal?.id ?? next.batches[0]?.id ?? ''; setBatchId(batch); setUrl({ task: next.id, batch, tab: null }) }
   async function refreshTask(id = selectedId) { if (!id) return; const generation = sessionGeneration.current; const next = await buttercheckApi.task(id, currentBackendGeneration()); applyTask(next.task, generation) }
   // Bootstrap runs on initial entry and on bfcache restoration; later changes come from task actions or polling.
@@ -74,6 +76,7 @@ export default function App() {
         setBackendGenerationValue(nextBackendGeneration)
         sessionChannel.current?.postMessage({ type: 'buttercheck:session-restarted', generation: nextBackendGeneration })
         setActor(nextActor.displayName)
+        setIsPlatformAdmin(nextActor.isPlatformAdmin === true)
         const requested = selectedId && nextTasks.some((item) => item.id === selectedId) ? selectedId : nextTasks[0]?.id ?? null
         setSelectedId(requested)
         if (requested) {
@@ -217,7 +220,9 @@ export default function App() {
   if (!actor) return <FullscreenState><ErrorState message={error || '为了黄油！加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
   const hasMaterials = Boolean(task?.materials.length)
   const nav = <nav aria-label="为了黄油！主导航" className="nav-list butter-nav"><button aria-current="page" className="nav-item nav-item--active" type="button"><ScanSearch size={16} />即时核对</button></nav>
-  return <AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Buttercheck', subtitle: '为了黄油！' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={nav} footer={<><div><strong>{actor}</strong><span>退出后清除</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出并清除当前核对" light={false} onClick={() => void logout()} /></>} mobile={{ menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: hasMaterials ? '当前资料' : '上传资料', menu: <>{nav}{APP_SWITCH_OPTIONS.map((option) => <a className="mobile-menu__item" href={option.href} key={option.key}>{option.label}<strong>{option.description}</strong></a>)}<p className="butter-exit-note">退出后清除当前核对</p><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} />{renderDialog()}</>}>
+  return <AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Buttercheck', subtitle: '为了黄油！' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={nav} footer={<SidebarUserMenu identity={<><strong>{actor}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'} · 退出后清除</span></>}>
+<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出并清除当前核对" onClick={() => void logout()} />
+</SidebarUserMenu>} mobile={{ menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: hasMaterials ? '当前资料' : '上传资料', menu: <>{nav}{APP_SWITCH_OPTIONS.map((option) => <a className="mobile-menu__item" href={option.href} key={option.key}>{option.label}<strong>{option.description}</strong></a>)}<p className="butter-exit-note">退出后清除当前核对</p><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} />{renderDialog()}</>}>
     <Page title="为了黄油！" action={hasMaterials ? <PageActions><Button disabled={busy} icon={<Upload size={15} />} onClick={() => setDialog({ kind: 'upload' })}>补充资料</Button><Button disabled={busy} onClick={() => setDialog({ kind: 'restart' })}>重新开始</Button></PageActions> : undefined}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       {task && hasMaterials && backendGenerationValue ? <><AttachmentOverview task={task} busy={busy} onOpen={(material) => void openOriginal(material)} onRetry={(material) => void mutate(() => buttercheckApi.retry(task.id, task.revision, material.id, backendGenerationValue), '已重新开始处理资料')} /><Checks task={task} batch={batch} checks={checks} generation={backendGenerationValue} evidenceReady={evidenceReady} ready={(id, ok) => setEvidenceReady((current) => ({ ...current, [id]: ok }))} preview={(evidence, imageLabel) => void openEvidence(evidence, imageLabel)} associate={(source) => setDialog({ kind: 'associate', source })} busy={busy} setBatch={(id) => setBatchId(id)} /></> : <Panel title="上传核对资料">{renderUploadFields()}<PageActions><Button disabled={(!files.length && !pastedText.trim()) || busy} variant="primary" onClick={() => void uploadFiles()}>上传并识别</Button></PageActions></Panel>}

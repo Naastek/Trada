@@ -234,6 +234,15 @@ describe('Seal workspace', () => {
     vi.unstubAllGlobals()
   })
 
+  it('opens existing personal Feishu bindings from the shared settings link without rebinding', async () => {
+    window.history.replaceState(null, '', '/trada/seal/?feishuAccount=1&keep=preserved')
+    render(<App />)
+    expect(await screen.findByRole('dialog', { name: '飞书账号' })).toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).has('feishuAccount')).toBe(false)
+    expect(new URLSearchParams(window.location.search).get('keep')).toBe('preserved')
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method && init.method !== 'GET')).toBe(false)
+  })
+
   it('waits for A4 preparation before rendering legacy layers and saves the returned revision', async () => {
     const legacy = { ...bootstrap.cases[0], sourceFileName: 'scanner.pdf', source: 'feishu', status: 'ready',
       allowedStampAssetIds: ['asset-stamp'], companyFolderId: 'folder-wanhui', feishuBatchId: '',
@@ -289,7 +298,7 @@ describe('Seal workspace', () => {
       return jsonResponse({ ...bootstrap, cases: [old] })
     })
     vi.stubGlobal('fetch', fetchMock)
-    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:replacement'), revokeObjectURL: vi.fn() })
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => 'blob:replacement'), revokeObjectURL: vi.fn() }))
     render(<App />)
     await openDraft()
     expect(screen.getByRole('button', { name: '选择第一个图层' })).toBeInTheDocument()
@@ -373,7 +382,8 @@ describe('Seal workspace', () => {
     fireEvent.click(within(tenantB!).getByRole('button', { name: '不绑定' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: '飞书账号' }))
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '飞书账号' }))
     const laterDialog = await screen.findByRole('dialog', { name: '飞书账号' })
     expect(within(laterDialog).getAllByRole('button', { name: '继续绑定' })).toHaveLength(2)
     expect(within(laterDialog).getByRole('button', { name: '关闭' })).toBeInTheDocument()
@@ -1065,8 +1075,9 @@ describe('Seal workspace', () => {
       expect(moduleKeepAliveCalls()).toBe(initialModuleKeepAliveCalls + 1)
       expect(passAuthKeepAliveCalls()).toBe(1)
 
+      fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
       })
 
       fireEvent.pointerDown(window)
@@ -1257,11 +1268,10 @@ describe('Seal workspace', () => {
       return jsonResponse({ message: 'unexpected request' }, 500)
     })
     vi.stubGlobal('fetch', fetchMock)
-    vi.stubGlobal('URL', {
-      ...URL,
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
       createObjectURL: vi.fn(() => 'blob:seal-preview'),
       revokeObjectURL: vi.fn(),
-    })
+    }))
     render(<App />)
 
     await screen.findByRole('heading', { name: 'PDF 预览用印' })
@@ -1441,11 +1451,10 @@ describe('Seal workspace', () => {
       return jsonResponse({ message: 'unexpected request' }, 500)
     })
     vi.stubGlobal('fetch', fetchMock)
-    vi.stubGlobal('URL', {
-      ...URL,
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
       createObjectURL: vi.fn(() => 'blob:discarded-preview'),
       revokeObjectURL: vi.fn(),
-    })
+    }))
     render(<App />)
 
     await screen.findByRole('heading', { name: 'PDF 预览用印' })
@@ -1674,7 +1683,8 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await openDraft()
-    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
 
     expect(await screen.findByRole('dialog', { name: '离开前保存草稿？' })).toBeInTheDocument()
     expect(confirmSpy).not.toHaveBeenCalled()
@@ -1714,7 +1724,8 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await openDraft()
-    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
     fireEvent.click(await screen.findByRole('button', { name: '不保存离开' }))
 
     await waitFor(() =>
@@ -1746,7 +1757,8 @@ describe('Seal workspace', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('退出失败')
@@ -2609,7 +2621,8 @@ describe('Seal workspace', () => {
     vi.useRealTimers()
     expect(draftSaveCount).toBe(1)
     fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-before-logout' } })
-    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
     expect(fetchMock).not.toHaveBeenCalledWith(
       '/trada/passauth/api/auth/logout',
       expect.anything(),

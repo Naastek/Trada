@@ -309,7 +309,8 @@ describe('App account management', () => {
 
     render(<App />)
 
-    const logoutButton = await screen.findByRole('button', { name: '退出' })
+    await userEvent.click(await screen.findByRole('button', { name: '用户菜单' }))
+    const logoutButton = await screen.findByRole('menuitem', { name: '退出' })
     await userEvent.click(logoutButton)
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
@@ -392,7 +393,8 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '退出' }))
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '退出' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('PassAuth 退出失败')
@@ -441,7 +443,8 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '退出' }))
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '退出' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('PassAuth 已退出')
@@ -2521,8 +2524,9 @@ describe('App account management', () => {
       expect(moduleKeepAliveCalls()).toBe(initialModuleKeepAliveCalls + 1)
       expect(passAuthKeepAliveCalls()).toBe(1)
 
+      fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: '退出' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: '退出' }))
       })
 
       fireEvent.pointerDown(window)

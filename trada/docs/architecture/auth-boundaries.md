@@ -49,6 +49,16 @@ manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platfo
 
 `authUserId` 是全部 Trada 应用之间唯一稳定的身份桥。Fapiao 生产历史数据已于 2026-08-12 永久擦除，不再参与账号擦除；工具只保留“主库、SQLite sidecar 与上传路径全部不存在即已退役”的兼容判断。
 
+## 飞书个人身份与应用配置分离
+
+`packages/feishu-identity/` 是独立 integration 模块，由 PassAuth 托管 HTTP 入口，使用 `FEISHU_IDENTITY_SQLITE_PATH` 指定的独立数据库。PassAuth 账号表和会话内容不扩展；该身份库拒绝打开已有账号或业务数据库。生产默认关闭，只有显式 `TRADA_FEISHU_IDENTITY_ENABLED=1` 才装配。
+
+个人身份以经 OAuth 验证的 `tenant_key + user_id` 为桥。同租户不同应用可复用；`open_id`、未知类型和仅凭名称的旧记录不能自动提升。浏览器不能写身份断言，来源应用必须同时提供有效会话和既有内部 token；源模块 grant、账号状态、临时密码和只读模拟限制仍独立检查。Seal 后台解析已通过审批的申请人时，内部只读解析还会核对目标账号及 Seal grant；接收/执行权限继续由 Seal 本地校验。
+
+旧模块绑定、默认连接、收款字段、管理员配置和历史审批保持原归属。共享派生关系冲突时停用该关系，不覆盖旧绑定。撤销使用版本比较；旧 OAuth 证明不能自动恢复撤销身份，必须从全局入口明确重新开始绑定。关闭共享消费后，未经本次服务验证的派生绑定保持不可用；未提升的旧本地绑定可继续使用。回退旧二进制不能保证尊重撤销，不能作为默认回滚。
+
+身份服务不拥有 App Secret、OAuth token、审批定义、收款账户或业务权限。持久化、备份覆盖、存量核对和生产启用门槛见 [共享身份实施与切换](../../../packages/feishu-identity/README.md)。
+
 ## 共享 Auth 禁止拥有的数据
 
 共享 platform/auth 不应保存或管理：

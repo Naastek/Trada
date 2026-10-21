@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { useState } from 'react'
-import { act, render as renderWithTestingLibrary, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render as renderWithTestingLibrary, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAppReleaseVersion, formatAppReleaseVersionLabel, formatTradaReleaseVersionLabel, TRADA_RELEASE_VERSION } from '@trada/shared/releaseVersions'
@@ -3035,7 +3035,8 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /退出登录/i }))
+    await user.click(screen.getByRole('button', { name: '用户菜单' }))
+    await user.click(screen.getByRole('menuitem', { name: /退出登录/i }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/退出失败|请重试/)
 
     act(() => window.dispatchEvent(new Event('passauth:session-expired')))
@@ -3089,7 +3090,8 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: /我的账号/i })
-    await user.click(screen.getByRole('button', { name: /退出登录/i }))
+    await user.click(screen.getByRole('button', { name: '用户菜单' }))
+    await user.click(screen.getByRole('menuitem', { name: /退出登录/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/auth/logout',
@@ -3120,8 +3122,8 @@ describe('PassAuth UI', () => {
 
     await screen.findByRole('heading', { name: /我的账号/i })
     await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
-    const desktopLogout = within(screen.getByRole('complementary', { name: 'PassAuth 侧边栏' }))
-      .getByRole('button', { name: '退出登录' })
+    act(() => { screen.getByRole('button', { name: '用户菜单' }).click() })
+    const desktopLogout = screen.getByRole('menuitem', { name: '退出登录' })
     const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' }))
       .getByRole('button', { name: '退出' })
 
@@ -3131,7 +3133,8 @@ describe('PassAuth UI', () => {
     })
 
     expect(logoutAttempts).toBe(1)
-    expect(desktopLogout).toBeDisabled()
+    if (screen.getByRole('button', { name: '用户菜单' }).getAttribute('aria-expanded') === 'false') fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    expect(screen.getByRole('menuitem', { name: '退出登录' })).toBeDisabled()
     expect(mobileLogout).toBeDisabled()
 
     finishLogout()
@@ -3156,7 +3159,8 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /退出登录/i }))
+    await user.click(screen.getByRole('button', { name: '用户菜单' }))
+    await user.click(screen.getByRole('menuitem', { name: /退出登录/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/退出失败|请重试/)
     expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()

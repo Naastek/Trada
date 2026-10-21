@@ -1,3 +1,4 @@
+import { SharedIdentityError } from '@trada/feishu-identity'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
@@ -404,8 +405,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (!code || !state) throw new HttpError(400, '飞书授权回调缺少 code 或 state')
       await attachActor(request as AuthenticatedRequest, repository, options)
       const actor = requireActor(request as AuthenticatedRequest)
-      await options.feishuImporter.completeBinding(stringParam(request, 'connectionId'), code, state, actor)
-      response.redirect(`/trada/seal/?feishuBound=${encodeURIComponent(stringParam(request, 'connectionId'))}`)
+      await options.feishuImporter.completeBinding(stringParam(request, 'connectionId'), code, state, actor, request.headers.cookie??'')
+      response.redirect(options.feishuImporter.sharedIdentityEnabled()?'/trada/passauth/?view=account&feishuSettings=1':`/trada/seal/?feishuBound=${encodeURIComponent(stringParam(request, 'connectionId'))}`)
     } catch (error) {
       next(error)
     }
@@ -487,6 +488,31 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     } catch (error) {
       next(error)
     }
+  })
+
+  app.use('/api',async(request,_response,next)=>{
+    if (!options.feishuImporter || (request as AuthenticatedRequest).readonlyPreview || !(request.path==='/bootstrap' || request.path==='/identity-connections' || request.path.startsWith('/feishu/'))) {next();return}
+    try {await options.feishuImporter.synchronizeSharedIdentity(requireActor(request as AuthenticatedRequest),request.headers.cookie??'');next()}
+    catch(error){next(error instanceof SharedIdentityError?new HttpError(error.status,error.message):error)}
+  })
+  app.get('/api/identity-connections',(request,response)=>{
+    const actor=requireActor(request as AuthenticatedRequest)
+    if ((request as AuthenticatedRequest).readonlyPreview) throw new HttpError(403,'只读模拟中不能管理飞书身份')
+    const profile=repository.getProfileByAuthUserId(actor.authUserId)
+    const required=['page.workbench','page.drafts','case.read','case.layers.manage','case.finalize','case.download_pdf','asset.read','asset.stamp.use'] as const
+    const effective=new Set(repository.getPermissionState(actor.authUserId).effectivePermissions)
+    const eligible=profile?.status==='active'&&required.every(permission=>effective.has(permission))
+    response.set('Cache-Control','no-store').json({enabled:options.feishuImporter?.sharedIdentityEnabled()??false,connections:(options.feishuImporter?.sharedIdentityConnections()??[]).map(connection=>({
+      ...connection,
+      selfBindAllowed:connection.enabled&&eligible,
+      ...(!connection.enabled?{reason:'unavailable'}:!eligible?{reason:'missing_permissions'}:{}),
+    }))})
+  })
+  app.get('/api/identity-connections/:connectionId/authorize',(request,response)=>{
+    const actor=requireActor(request as AuthenticatedRequest)
+    if ((request as AuthenticatedRequest).readonlyPreview) throw new HttpError(403,'只读模拟中不能绑定飞书身份')
+    if (!options.feishuImporter) throw new HttpError(503,'飞书连接未配置')
+    response.redirect(options.feishuImporter.authorizeUrl(stringParam(request,'connectionId'),actor))
   })
 
   app.get('/api/bootstrap', async (request, response) => {

@@ -1,3 +1,4 @@
+import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Boxes, Building2, ContactRound, FilePlus2, Files, History, ListTodo, LogOut, Package, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
@@ -6,7 +7,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { ChoiceSelectField } from '@trada/ui/choiceSelect'
-import { Button, IconButton, TextAction } from '@trada/ui/controls'
+import { Button, TextAction } from '@trada/ui/controls'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { FloatingToolbar } from '@trada/ui/floating'
@@ -287,7 +288,9 @@ export default function App() {
   }
   const activityErrors = ACTIVITY_VIEWS.has(view) ? <>{logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}</> : null
   const content = view === 'contacts' ? <FolioContactsPage boot={boot} onDirtyChange={setContactsDirty} onSaved={() => toast('联系人已保存', 'success')} /> : view === 'history' ? <FolioHistoryPage boot={boot} onOpenRecord={openActivityRecord} /> : view === 'tasks' && readonlyPreview ? <Page title="待处理事项"><p role="status">个人事项不可在模拟中查看</p></Page> : view === 'tasks' ? <FolioTasksPage boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load(); void loadTaskCounts() }} /> : workspace
-  return embedded ? <main className="folio-embedded">{syncReadout}{activityErrors}{content}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</main> : <AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Folio', subtitle: '资料中心' }} collapsed={collapsed} footer={<><div><strong>{boot.actor.displayName}</strong><span>{readModelMode ? '主档只读' : boot.actor.canEdit ? '可维护' : '只读'}</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => void logout()} /></>} mobile={{ menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}{APP_SWITCH_OPTIONS.map((option) => <a className="mobile-menu__item" href={option.href} key={option.key}>{option.label}</a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{syncReadout}{activityErrors}{content}{editor}</AppShell>
+  return embedded ? <main className="folio-embedded">{syncReadout}{activityErrors}{content}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</main> : <AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Folio', subtitle: '资料中心' }} collapsed={collapsed} footer={<SidebarUserMenu identity={<><strong>{boot.actor.displayName}</strong><span>{boot.actor.isPlatformAdmin ? '管理员 · ' : ''}{readModelMode ? '主档只读' : boot.actor.canEdit ? '可维护' : '只读'}</span></>}>
+<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
+</SidebarUserMenu>} mobile={{ menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}{APP_SWITCH_OPTIONS.map((option) => <a className="mobile-menu__item" href={option.href} key={option.key}>{option.label}</a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{syncReadout}{activityErrors}{content}{editor}</AppShell>
 }
 
 async function downloadAttachment(attachment: Attachment) {

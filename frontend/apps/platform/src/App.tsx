@@ -18,7 +18,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure, usePreviewChrome } from '@trada/ui/shell'
+import { MobileFeishuSettingsAction, SidebarUserMenu, SidebarUserMenuAction, AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure, usePreviewChrome } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -77,7 +77,6 @@ interface PassAuthSidebarProps {
 }
 
 function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onToggle, onViewChange }: PassAuthSidebarProps) {
-  const previewChrome = usePreviewChrome()
   return (
     <aside className="passauth-sidebar" aria-label="PassAuth 侧边栏">
       <div className="passauth-sidebar-top">
@@ -133,7 +132,7 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
 
       <div className="passauth-sidebar-end">
         <div className="passauth-sidebar-footer">
-          <div>
+          <SidebarUserMenu identity={<>
             <strong>{accountDisplayName(account)}</strong>
             <span>
               {account.username} · {accountRoleLabel(account)}
@@ -142,9 +141,9 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
               const remark = displayRemark(account.platformRoleLabel, [accountRoleLabel(account), ...(account.isPlatformAdmin ? ['admin', 'platform_admin', '管理员'] : ['standard', '普通用户'])])
               return remark ? <small>备注：{remark}</small> : null
             })()}
-          </div>
-          <IconButton disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
-          {previewChrome?.action}
+          </>}>
+          <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" onClick={onLogout} />
+          </SidebarUserMenu>
         </div>
       </div>
     </aside>
@@ -361,6 +360,7 @@ function PassAuthWorkspace({
               </a>
             ))}
             <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={onLogout} />
+            <MobileFeishuSettingsAction />
             {previewChrome?.action}
           </nav>
         ) : null}
