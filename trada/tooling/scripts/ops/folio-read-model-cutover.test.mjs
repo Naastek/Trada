@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { prepare, prepareNext, recovery, secureDirectory, installFence, advance, assertStart, readJournal } from './folio-read-model-cutover.mjs'
+import { prepare, prepareNext, prepareFailedCommit, recovery, secureDirectory, installFence, advance, assertStart, readJournal } from './folio-read-model-cutover.mjs'
 const helper = fileURLToPath(new URL('./folio-read-model-cutover.mjs', import.meta.url))
 function fixture(fn) {
  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'folio-cutover-')))
@@ -68,6 +68,34 @@ test('forward upgrade preserves irreversible writer fence and previous binding',
  advance(file,'initializing','recovery-required');assert.throws(()=>prepareNext(file,b,next.commit),/active/)
 }))
 
+test('failed-commit forward recovery requires a fresh verified candidate and preserves failed binding',()=>fixture((file,b)=>{
+ prepare(file,b);advance(file,'prepared','initializing');recovery(file)
+ const failed=readJournal(file)
+ const releasePath=path.join(path.dirname(file),'repaired');fs.mkdirSync(releasePath)
+ const next={...b,releasePath,commit:'d'.repeat(40),backupDigest:'e'.repeat(64)}
+ fs.writeFileSync(path.join(releasePath,'.trada-release.json'),JSON.stringify({source:{commit:next.commit,dirty:false}}))
+ assert.throws(()=>prepareFailedCommit(file,next,'f'.repeat(40)),/matching failed/)
+ assert.throws(()=>prepareFailedCommit(file,{...next,backupDigest:b.backupDigest},b.commit),/fresh backup/)
+ assert.throws(()=>prepareFailedCommit(file,{...next,sourceIdentity:'f'.repeat(64)},b.commit),/cannot change/)
+ assert.throws(()=>advance(file,'recovery-required','prepared'),/Invalid phase/)
+ assert.deepEqual(readJournal(file),failed)
+ prepareFailedCommit(file,next,b.commit)
+ const j=readJournal(file)
+ assert.equal(j.phase,'prepared');assert.equal(j.commit,next.commit)
+ assert.equal(j.previousBindings.at(-1).commit,b.commit)
+ assert.equal(j.previousBindings.at(-1).phase,'recovery-required')
+ assert.equal(j.previousRelease,b.previousRelease)
+ assert.throws(()=>assertStart(file,{...next,mode:'legacy'}),/fenced/)
+ assert.throws(()=>assertStart(file,next),/not permitted/)
+ advance(file,'prepared','initializing');assertStart(file,next)
+ recovery(file)
+ const retryPath=path.join(path.dirname(file),'retry');fs.mkdirSync(retryPath)
+ const retry={...next,releasePath:retryPath,commit:'f'.repeat(40),backupDigest:'1'.repeat(64)}
+ fs.writeFileSync(path.join(retryPath,'.trada-release.json'),JSON.stringify({source:{commit:retry.commit,dirty:false}}))
+ prepareFailedCommit(file,retry,next.commit)
+ assert.equal(readJournal(file).previousRelease,b.previousRelease)
+ assert.deepEqual(readJournal(file).previousBindings.map(item=>item.commit),[b.commit,next.commit])
+}))
 test('recovery is atomic and idempotent; inspect exposes only release status',()=>fixture((file,b)=>{
  prepare(file,b);recovery(file);const before=readJournal(file);recovery(file);assert.deepEqual(readJournal(file),before)
  assert.throws(()=>assertStart(file,b),/not permitted/)

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const phases = ['prepared', 'initializing', 'validating', 'active', 'recovery-required']
-const transitions = { prepared: ['initializing', 'recovery-required'], initializing: ['validating', 'recovery-required'], validating: ['active', 'recovery-required'], active: ['recovery-required', 'prepared'], 'recovery-required': ['validating'] }
+const transitions = { prepared: ['initializing', 'recovery-required'], initializing: ['validating', 'recovery-required'], validating: ['active', 'recovery-required'], active: ['recovery-required', 'prepared'], 'recovery-required': ['validating', 'prepared'] }
 const present = file => { try { fs.lstatSync(file); return true } catch (error) { if (error.code === 'ENOENT') return false; throw error } }
 const hex = /^[a-f0-9]{64}$/
 export function canonicalPath(value) {
@@ -70,6 +70,29 @@ export function prepareNext(file, binding, expectedCommit) {
     j.previousRelease = j.releasePath; j.releasePath = release.root; j.commit = binding.commit; j.backupDigest = binding.backupDigest
     j.phase = 'prepared'; j.history.push({ phase: 'prepared', at: new Date().toISOString(), previousBinding })
     persist(file, j); return j
+  })
+}
+export function prepareFailedCommit(file, binding, expectedCommit) {
+  return locked(file, () => {
+    const j = readJournal(file)
+    if (j.phase !== 'recovery-required' || j.commit !== expectedCommit) throw new Error('Recovery requires matching failed candidate')
+    if (binding.sourceIdentity !== j.sourceIdentity || canonicalPath(binding.sqlitePath) !== j.sqlitePath ||
+      canonicalPath(binding.previousRelease) !== j.previousRelease) throw new Error('Recovery cannot change source, database or prior release')
+    const release = releaseIdentity(binding.releasePath)
+    if (release.commit !== binding.commit || binding.commit === j.commit || release.root === j.releasePath ||
+      !hex.test(binding.backupDigest) || binding.backupDigest === j.backupDigest) {
+      throw new Error('Recovery requires distinct verified candidate and fresh backup digest')
+    }
+    const failedBinding = { commit: j.commit, releasePath: j.releasePath, sourceIdentity: j.sourceIdentity,
+      sqlitePath: j.sqlitePath, backupDigest: j.backupDigest, phase: j.phase }
+    j.previousBindings = [...(j.previousBindings ?? []), failedBinding]
+    // The logical current remains the old release until a healthy recovery
+    // commits it. A second failed candidate must still bind that same current.
+    j.releasePath = release.root; j.commit = binding.commit; j.backupDigest = binding.backupDigest
+    j.phase = 'prepared'
+    j.history.push({ phase: 'prepared', at: new Date().toISOString(), failedBinding })
+    persist(file, j)
+    return j
   })
 }
 export function recovery(file) {
@@ -166,7 +189,7 @@ export function installFence(options, trust = { root: '/', uid: 0, gid: 0 }) {
 function main(args) {
   const [command, ...rest] = args; const options = {}
   for (let i = 0; i < rest.length; i += 2) { if (!rest[i].startsWith('--') || !rest[i + 1] || options[rest[i].slice(2)]) throw new Error('Invalid arguments'); options[rest[i].slice(2)] = rest[i + 1] }
-  const accepted = { 'secure-directory': ['directory'], 'install-fence': ['journal', 'guard', 'drop-in', 'runtime-env', 'database', 'source'], prepare: ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup'], 'prepare-next': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], recovery: ['journal'], inspect: ['journal'], verify: ['journal'], advance: ['journal', 'expected', 'phase'], 'assert-start': ['journal', 'mode', 'database', 'source', 'release', 'commit'] }
+  const accepted = { 'secure-directory': ['directory'], 'install-fence': ['journal', 'guard', 'drop-in', 'runtime-env', 'database', 'source'], prepare: ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup'], 'prepare-next': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], 'prepare-failed-commit': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], recovery: ['journal'], inspect: ['journal'], 'inspect-recovery': ['journal'], verify: ['journal'], advance: ['journal', 'expected', 'phase'], 'assert-start': ['journal', 'mode', 'database', 'source', 'release', 'commit'] }
   if (!accepted[command] || Object.keys(options).some(key => !accepted[command].includes(key))) throw new Error('Unsupported command or option')
   const file = options.journal
   const binding = { commit: options.commit, releasePath: options.release, previousRelease: options.previous, sqlitePath: options.database, sourceIdentity: options.source, backupDigest: options.backup, mode: options.mode }
@@ -174,8 +197,10 @@ function main(args) {
   else if (command === 'install-fence') { if (process.getuid?.() !== 0) throw new Error('Root installation required'); installFence({ journal: file, guard: options.guard, dropIn: options['drop-in'], runtimeEnv: options['runtime-env'], database: options.database, source: options.source }) }
   else if (command === 'prepare') prepare(file, binding)
   else if (command === 'prepare-next') prepareNext(file, binding, options['expected-commit'])
+  else if (command === 'prepare-failed-commit') prepareFailedCommit(file, binding, options['expected-commit'])
   else if (command === 'recovery') recovery(file)
   else if (command === 'inspect') { const { phase, commit, releasePath } = readJournal(file); process.stdout.write(`${JSON.stringify({ phase, commit, releasePath })}\n`); return }
+  else if (command === 'inspect-recovery') { const { phase, commit, releasePath, previousRelease } = readJournal(file); process.stdout.write(`${JSON.stringify({ phase, commit, releasePath, previousRelease })}\n`); return }
   else if (command === 'advance') advance(file, options.expected, options.phase)
   else if (command === 'assert-start') {
     binding.releasePath = process.cwd()

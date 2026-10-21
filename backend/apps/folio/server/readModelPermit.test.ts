@@ -34,6 +34,14 @@ it('rejects forged release identity and prepared state', () => {
  journal.phase = 'prepared'; save(); expect(() => verifyReadModelStartup(input)).toThrow('not permitted')
 })
 
+it('accepts a validated failed-commit recovery history only after initialization', () => {
+ const { input, journal, save } = fixture()
+ journal.history = [{ phase: 'prepared' }, { phase: 'initializing' }, { phase: 'recovery-required' }, { phase: 'prepared' }]
+ journal.phase = 'prepared'; save()
+ expect(() => verifyReadModelStartup(input)).toThrow('not permitted')
+ journal.history.push({ phase: 'initializing' }, { phase: 'validating' }); journal.phase = 'validating'; save()
+ expect(() => verifyReadModelStartup(input)).not.toThrow()
+})
 it.each(['read-model-first-table', 'repository-index'])('preserves records and history after %s initialization failure and guarded recovery', (boundary) => {
  const { input, journal, save } = fixture()
  const initial = createRepository(input.sqlitePath)

@@ -13,9 +13,9 @@ if [[ "$#" -ge 6 && "${@: -4:1}" == --prebuilt-images && "${@: -2:1}" == --prebu
   set -- "${@:1:retained_argument_count}"
 fi
 
-deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | --folio-read-model | --tools-only | --app <app>] [--prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>]'
+deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | (--folio-read-model | --tools-only) [--recover-failed-commit <failed-full-sha>] | --app <app>] [--prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>]'
 
-if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) ) ]]; then
+if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) || ( "$#" -eq 5 && ( "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) && "${4:-}" == --recover-failed-commit && "${5:-}" =~ ^[a-f0-9]{40}$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
   echo "$deploy_usage" >&2
   exit 2
@@ -23,7 +23,9 @@ fi
 
 confirmed_head="$2"
 requested_release_mode="${3:-auto}"
-requested_app_scope="${4:-}"
+requested_app_scope=""
+if [[ "$requested_release_mode" == --app ]]; then requested_app_scope="${4:-}"; fi
+requested_recovery_commit="${5:-}"
 if [[ "$prebuilt_requested" == 1 ]]; then
   [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model ]] || { echo 'Prebuilt images require explicit full or read-model release.' >&2; exit 2; }
   [[ "$prebuilt_manifest_sha" =~ ^[0-9a-f]{64}$ && -d "$prebuilt_images_dir" && ! -L "$prebuilt_images_dir" ]] || { echo 'Invalid prebuilt directory or trusted manifest digest.' >&2; exit 2; }
@@ -184,7 +186,7 @@ nginx_site_bak="${nginx_site}.bak"
 public_origin="${TRADA_PUBLIC_ORIGIN:-}"
 public_origin="${public_origin%/}"
 health_attempts="${TRADA_HEALTH_ATTEMPTS:-30}"
-ssh_args=(-i "$ssh_key" -p "$ssh_port")
+ssh_args=(-i "$ssh_key" -p "$ssh_port" -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
 
 require_value() {
   local name="$1"
@@ -387,6 +389,7 @@ node "$tmpdir/trada/tooling/scripts/ops/frontend-release-plan.mjs" inventory \
 [[ -s "$tmpdir/.trada-source.json" ]] || { echo 'Source inventory was not generated.' >&2; exit 1; }
 if [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model ]]; then : > "$tmpdir/.trada-force-full"; fi
 if [[ "$requested_release_mode" == --folio-read-model ]]; then : > "$tmpdir/.trada-folio-read-model"; fi
+if [[ -n "$requested_recovery_commit" ]]; then printf '%s\n' "$requested_recovery_commit" > "$tmpdir/.trada-folio-read-model-recovery"; fi
 if [[ "$requested_release_mode" == --tools-only ]]; then : > "$tmpdir/.trada-tools-only"; fi
 if [[ -n "$requested_app_scope" ]]; then printf '%s\n' "$requested_app_scope" > "$tmpdir/.trada-app-scope"; fi
 # Resolve from the confirmed archive's generator and Git objects, never local edits.
@@ -417,7 +420,7 @@ printf '%s\n' \
   "ssh_port_encoded=$ssh_port_encoded" \
   'ssh_key="$(printf '\''%s'\'' "$ssh_key_encoded" | base64 -d)"' \
   'ssh_port="$(printf '\''%s'\'' "$ssh_port_encoded" | base64 -d)"' \
-  'exec ssh -i "$ssh_key" -p "$ssh_port" "$@"' \
+  'exec ssh -i "$ssh_key" -p "$ssh_port" -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$@"' \
   > "$rsync_ssh_wrapper"
 chmod 700 "$rsync_ssh_wrapper"
 

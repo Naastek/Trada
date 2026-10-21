@@ -172,6 +172,8 @@ test('production launcher rejects implicit or stale confirmation before loading 
       [...productionDeployArgs(committedDeploy.head), '--app', 'unknown'],
       [...productionDeployArgs(committedDeploy.head), '--app', 'unknown'],
       [...productionDeployArgs(committedDeploy.head), '--app', 'expenses', '--full'],
+      [...productionDeployArgs(committedDeploy.head), '--folio-read-model', '--recover-failed-commit', 'f'.repeat(12)],
+      [...productionDeployArgs(committedDeploy.head), '--full', '--recover-failed-commit', 'f'.repeat(40)],
     ]) {
       const rejected = spawnSync('bash', args, { cwd: process.cwd(), encoding: 'utf8', env })
       assert.equal(rejected.status, 2, rejected.stderr)
@@ -193,6 +195,32 @@ test('production launcher rejects implicit or stale confirmation before loading 
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('confirmed launcher transports exact failed-SHA markers without App scope', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-recovery-launcher-'))
+  try {
+    const bin = path.join(root, 'bin'), key = path.join(root, 'key.pem'), nginxConfig = path.join(root, 'nginx.conf')
+    const log = path.join(root, 'markers.log')
+    await mkdir(bin)
+    await writeFile(key, 'fixture-only')
+    await writeFile(nginxConfig, 'fixture nginx')
+    const committedDeploy = await createCommittedDeployRepository(root)
+    await executable(path.join(bin, 'git'), '#!/usr/bin/env bash\nexec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"\n')
+    await executable(path.join(bin, 'rsync'), '#!/usr/bin/env bash\nif [[ "$*" == *--version* ]]; then exit 1; fi\nsource_dir="$(printf "%s\\n" "$@" | tail -n 2 | head -n 1)"\nsource_dir="$(printf "%s" "$source_dir" | sed "s:/$::")"\nprintf "failed=%s\\n" "$(cat "$source_dir/.trada-folio-read-model-recovery")" >> "$TRADA_TEST_RECOVERY_LOG"\nif [[ -e "$source_dir/.trada-app-scope" ]]; then printf "unexpected-app-scope\\n" >> "$TRADA_TEST_RECOVERY_LOG"; fi\nif [[ -e "$source_dir/.trada-tools-only" ]]; then printf "tools\\n" >> "$TRADA_TEST_RECOVERY_LOG"; fi\nif [[ -e "$source_dir/.trada-folio-read-model" ]]; then printf "folio\\n" >> "$TRADA_TEST_RECOVERY_LOG"; fi\nexit 23\n')
+    await executable(path.join(bin, 'ssh'), '#!/usr/bin/env bash\ncat >/dev/null || true\nexit 0\n')
+    const failed = 'f'.repeat(40)
+    for (const mode of ['--tools-only', '--folio-read-model']) {
+      const result = spawnSync('bash', [...productionDeployArgs(committedDeploy.head), mode, '--recover-failed-commit', failed], {
+        cwd: process.cwd(), encoding: 'utf8',
+        env: { ...launcherTransportEnv({ bin, committedDeploy, key, nginxConfig, root, transportMarker: path.join(root, 'transport') }), TRADA_TEST_RECOVERY_LOG: log },
+      })
+      assert.equal(result.status, 23, result.stdout + result.stderr)
+    }
+    const markers = await readFile(log, 'utf8')
+    assert.equal(markers, 'failed=' + failed + '\ntools\nfailed=' + failed + '\nfolio\n')
+    assert.doesNotMatch(markers, /unexpected-app-scope/)
+  } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 test('launcher refuses a newly enabled App without maintenance and backup coverage before reading production config', async () => {
@@ -3027,6 +3055,10 @@ printf '{"schemaVersion":1,"application":"richer"}\n' > "$destination/backup-man
 if [[ "\${1:-}" == -u ]]; then
   shift 2
 fi
+if [[ "\${1:-}" == readlink && "\${2:-}" == -f && "\${3:-}" == /proc/4242/cwd && -n "\${TRADA_TEST_FAILED_RELEASE:-}" ]]; then
+  printf '%s\\n' "$TRADA_TEST_FAILED_RELEASE"
+  exit 0
+fi
 # Redirect only synthetic canonical-path probes, never write host /var paths.
 if [[ "\${1:-}" == test && "\${3:-}" == "\${TRADA_TEST_CANONICAL_FAPIAO_PATH:-unset}" ]]; then
   exec /bin/test "$2" "$TRADA_TEST_CANONICAL_FAPIAO_FIXTURE"
@@ -3216,7 +3248,15 @@ set -euo pipefail
 state="$TRADA_TEST_STATE"; command="$1"; shift || true
 printf 'systemctl:%s %s\n' "$command" "$*" >> "$state/log"
 case "$command" in
-  show) printf '%s' "\${TRADA_TEST_FAPIAO_LOAD_STATE:-not-found}" ;;
+  show)
+    if [[ "$*" == *MainPID* && -n "\${TRADA_TEST_FAILED_RELEASE:-}" ]]; then
+      if [[ "$1" == trada-folio ]]; then printf '0'; else printf '4242'; fi
+    elif [[ "$*" == *WorkingDirectory* && -n "\${TRADA_TEST_FAILED_RELEASE:-}" ]]; then printf '%s' "$TRADA_TEST_FAILED_RELEASE"
+    elif [[ "$*" == *ExecStart* && -n "\${TRADA_TEST_FAILED_RELEASE:-}" ]]; then
+      service="\${1#trada-}"; service="\${service%.service}"
+      [[ "$service" != passauth ]] || service=platform
+      printf '/usr/bin/npm --workspace ./backend/apps/%s run start' "$service"
+    else printf '%s' "\${TRADA_TEST_FAPIAO_LOAD_STATE:-not-found}"; fi ;;
   is-enabled) service="\${1%.service}"; cat "$state/enabled-$service"; [[ "$(cat "$state/enabled-$service")" == enabled ]] ;;
   is-active) [[ "\${1:-}" == --quiet ]] && shift; service="\${1%.service}"; cat "$state/active-$service" 2>/dev/null || printf inactive; [[ -f "$state/active-$service" ]] ;;
   enable) for service in "$@"; do printf enabled > "$state/enabled-\${service%.service}"; done ;;
@@ -3241,7 +3281,9 @@ esac
   await executable(path.join(bin, 'docker'), `#!/usr/bin/env bash
 set -euo pipefail
 state="$TRADA_TEST_STATE"; printf 'docker:%s\n' "$*" >> "$state/log"
+if [[ "$1" == inspect && "$*" == *org.opencontainers.image.revision* && -n "\${TRADA_TEST_FAILED_RELEASE:-}" ]]; then printf '%s' "$TRADA_TEST_FAILED_COMMIT"; exit 0; fi
 if [[ "$1" == inspect ]]; then printf old-image; exit 0; fi
+if [[ "$1" == ps && "$*" == *label=com.docker.compose.service=app* && -n "\${TRADA_TEST_FAILED_RELEASE:-}" ]]; then printf 'aaaaaaaaaaaa\n'; exit 0; fi
 if [[ "$1" == ps ]]; then
   [[ "$*" != *'label=com.docker.compose.service=app'* ]] || exit 0
   original="\${!#}"; original="\${original#id=}"
@@ -3590,7 +3632,7 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   assert.match(remote, /preflight_richer_production_env\(\) \{\s+verify_private_richer_env/)
   assert.match(remote, /flock -n 9/)
   assert.match(remote, /sudo cat -- "\$rollback_root\/nginx\.site" > "\$nginx_readable_snapshot"/)
-  assert.match(remote, /create-trada-maintenance-nginx\.mjs" \\\n+    "\$nginx_readable_snapshot"/)
+  assert.match(remote, /create-trada-maintenance-nginx\.mjs" \\\n+      "\$nginx_readable_snapshot"/)
 
   const install = remote.indexOf('npm ci')
   const allBuilds = remote.indexOf('npm run build\n')
@@ -5197,7 +5239,7 @@ case "\${1:-}" in
     esac ;;
   --input-type=module)
     if [[ "$*" == *createFeishuReadClient* ]]; then printf '%s\\n' '${'b'.repeat(64)}'; exit 0; fi
-    if [[ "$*" == *readFileSync* || "$*" == *process.stdin* ]]; then exec ${JSON.stringify(process.execPath)} "$@"; fi ;;
+    if [[ "$*" == *readFileSync* || "$*" == *process.stdin* || "$*" == *RECOVERY_STATE* ]]; then exec ${JSON.stringify(process.execPath)} "$@"; fi ;;
 esac
 exec ${JSON.stringify(path.join(fixture.bin, 'node-fixture'))} "$@"
 `)
@@ -5241,6 +5283,135 @@ async function assertReadModelRecovery(fixture, { afterStart = false, afterOpen 
   await readFile(path.join(fixture.remoteRoot, '.trada-deploy/rollbacks/test-release/stoka.env'))
   assert.match(await readFile(path.join(fixture.units, 'trada-folio.service.d/90-read-model-fence.conf'), 'utf8'), /ExecStartPre=.*guard.mjs assert-start/)
 }
+
+async function failedReadModelRecoveryFixture() {
+  const fixture = await readModelControllerFixture()
+  const incoming = path.join(fixture.remoteRoot, '.trada-deploy/incoming-test-release')
+  const failedCommit = 'f'.repeat(40)
+  const failedRelease = path.join(fixture.remoteRoot, '.trada-deploy/releases/failed-read-model')
+  await mkdir(path.join(failedRelease, 'trada/tooling/scripts/ops'), { recursive: true })
+  await writeFile(path.join(failedRelease, '.trada-release.json'), JSON.stringify({ source: { commit: failedCommit, dirty: false } }))
+  const guard = await readFile(path.join(incoming, 'trada/tooling/scripts/ops/folio-read-model-cutover.mjs'))
+  await writeFile(path.join(failedRelease, 'trada/tooling/scripts/ops/folio-read-model-cutover.mjs'), guard)
+  await mkdir(fixture.cutover, { recursive: true })
+  await writeFile(path.join(fixture.cutover, 'guard.mjs'), guard)
+  await writeFile(path.join(fixture.cutover, 'runtime.env'), 'FOLIO_RUNTIME_MODE=read-model\n')
+  await mkdir(path.join(fixture.units, 'trada-folio.service.d'), { recursive: true })
+  await writeFile(path.join(fixture.units, 'trada-folio.service.d/90-read-model-fence.conf'), '[Service]\nExecStartPre=/usr/bin/node guard.mjs\n')
+  await writeFile(path.join(fixture.cutover, 'pending.json'), JSON.stringify({
+    schemaVersion: 1, phase: 'recovery-required', commit: failedCommit, releasePath: failedRelease,
+    previousRelease: fixture.remoteRoot, sqlitePath: path.join(fixture.root, 'folio-data/folio.sqlite'),
+    sourceIdentity: 'b'.repeat(64), backupDigest: 'c'.repeat(64),
+    history: [{ phase: 'prepared' }, { phase: 'initializing' }, { phase: 'recovery-required' }],
+  }))
+  await writeFile(path.join(incoming, '.trada-folio-read-model-recovery'), failedCommit + '\n')
+  for (const [source, live] of [
+    ['frontend/apps/platform/dist', fixture.web.passauth], ['frontend/apps/platform/dist-selector', fixture.web.selector],
+    ['frontend/apps/formdesk/dist', fixture.web.formdesk], ['frontend/apps/stoka/dist', fixture.web.stoka],
+    ['frontend/apps/seal/dist', fixture.web.seal], ['frontend/apps/expenses/dist', fixture.web.expenses],
+    ['frontend/apps/richer/dist', fixture.web.richer], ['frontend/apps/calculator/dist', fixture.web.calculator],
+    ['frontend/apps/folio/dist', fixture.web.folio], ['frontend/apps/buttercheck/dist', fixture.web.buttercheck],
+    ['frontend/apps/label/dist', fixture.web.label],
+  ]) {
+    await mkdir(path.join(failedRelease, source), { recursive: true })
+    const bytes = await readFile(path.join(incoming, source, 'index.txt'))
+    await writeFile(path.join(failedRelease, source, 'index.txt'), bytes)
+    await writeFile(path.join(live, 'index.txt'), bytes)
+  }
+  const failedRollback = path.join(fixture.remoteRoot, '.trada-deploy/rollbacks/failed-read-model')
+  await mkdir(failedRollback, { recursive: true })
+  for (const app of ['stoka', 'richer']) await writeFile(path.join(failedRollback, `${app}.postgres.json`), '{"fixture":true}\n')
+  await writeFile(fixture.nginx, 'old nginx\n# TRADA_MAINTENANCE_GATE\n')
+  await writeFile(path.join(fixture.state, 'maintenance-active'), '')
+  for (const service of ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'trada-buttercheck', 'trada-label']) {
+    await writeFile(path.join(fixture.state, 'active-' + service), 'active\n')
+  }
+  await rm(path.join(fixture.state, 'active-trada-folio'))
+  return { ...fixture, failedCommit, failedRelease, readModelEnv: { ...fixture.readModelEnv, TRADA_TEST_FAILED_RELEASE: failedRelease, TRADA_TEST_FAILED_COMMIT: failedCommit } }
+}
+
+test('formal failed-commit recovery runs the full controller and activates only the new SHA', async () => {
+  const fixture = await failedReadModelRecoveryFixture()
+  try {
+    const result = runRemote(fixture, '', fixture.readModelEnv)
+    assert.equal(result.status, 0, result.stdout + result.stderr + await readFile(path.join(fixture.state, 'log'), 'utf8'))
+    const journal = JSON.parse(await readFile(path.join(fixture.cutover, 'pending.json'), 'utf8'))
+    assert.equal(journal.phase, 'active')
+    assert.equal(journal.commit, productionHead)
+    assert.equal(journal.previousBindings.at(-1).commit, fixture.failedCommit)
+    assert.deepEqual(journal.history.map(item => item.phase), ['prepared', 'initializing', 'recovery-required', 'prepared', 'initializing', 'validating', 'active'])
+    assert.equal(await realpath(path.join(fixture.remoteRoot, '.trada-deploy/current')), journal.releasePath)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.ok(log.indexOf('read-model-guard:prepare-failed-commit') < log.indexOf('systemctl:restart trada-folio'), log)
+    assert.ok(log.indexOf('read-model:readiness') < log.lastIndexOf('nginx-install:final'), log)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('failed-commit recovery rejects wrong failed SHA before build or backup', async () => {
+  const fixture = await failedReadModelRecoveryFixture()
+  try {
+    const incoming = path.join(fixture.remoteRoot, '.trada-deploy/incoming-test-release')
+    await writeFile(path.join(incoming, '.trada-folio-read-model-recovery'), 'e'.repeat(40) + '\n')
+    const result = runRemote(fixture, '', fixture.readModelEnv)
+    assert.notEqual(result.status, 0)
+    const journal = JSON.parse(await readFile(path.join(fixture.cutover, 'pending.json'), 'utf8'))
+    assert.equal(journal.phase, 'recovery-required')
+    assert.equal(journal.commit, fixture.failedCommit)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /npm:|pg_dump|docker:.*build|systemctl:stop/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('failed-commit recovery tooling stage proves scene without changing journal or business', async () => {
+  const fixture = await failedReadModelRecoveryFixture()
+  try {
+    const incoming = path.join(fixture.remoteRoot, '.trada-deploy/incoming-test-release')
+    await rm(path.join(incoming, '.trada-force-full'))
+    await rm(path.join(incoming, '.trada-folio-read-model'))
+    await writeFile(path.join(incoming, '.trada-tools-only'), '')
+    const result = runRemote(fixture, '', fixture.readModelEnv)
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    const journal = JSON.parse(await readFile(path.join(fixture.cutover, 'pending.json'), 'utf8'))
+    assert.equal(journal.phase, 'recovery-required')
+    assert.equal(journal.commit, fixture.failedCommit)
+    const receipt = await readFile(path.join(fixture.remoteRoot, '.trada-deploy/rollbacks/test-release/folio-recovery-topology.txt'), 'utf8')
+    assert.match(receipt, /proof=systemd,docker,static-bytes,postgres,maintenance/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /npm:|systemctl:restart|docker:.*build|read-model-guard:prepare-failed-commit/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('failed-commit recovery preserves maintenance and old current after a post-CAS fault', async () => {
+  const fixture = await failedReadModelRecoveryFixture()
+  try {
+    const result = runRemote(fixture, 'folio-read-model-fenced', fixture.readModelEnv)
+    assert.notEqual(result.status, 0)
+    const journal = JSON.parse(await readFile(path.join(fixture.cutover, 'pending.json'), 'utf8'))
+    assert.equal(journal.phase, 'recovery-required')
+    assert.equal(journal.commit, productionHead)
+    assert.equal(journal.previousBindings.at(-1).commit, fixture.failedCommit)
+    assert.equal(journal.previousRelease, fixture.remoteRoot)
+    assert.equal(await realpath(path.join(fixture.remoteRoot, '.trada-deploy/current')), fixture.remoteRoot)
+    await readFile(path.join(fixture.state, 'maintenance-active'))
+    await assert.rejects(readFile(path.join(fixture.state, 'active-trada-folio')), /ENOENT/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /docker:image tag old-image stoka-app:latest|retirement-database-restore/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('failed-commit recovery rejects static drift before build and keeps the failed journal', async () => {
+  const fixture = await failedReadModelRecoveryFixture()
+  try {
+    await writeFile(path.join(fixture.web.selector, 'index.txt'), 'drifted selector bytes\n')
+    const result = runRemote(fixture, '', fixture.readModelEnv)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Recovery static bytes differ/)
+    const journal = JSON.parse(await readFile(path.join(fixture.cutover, 'pending.json'), 'utf8'))
+    assert.equal(journal.commit, fixture.failedCommit)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /npm:|pg_dump|docker:.*build/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
 
 test('read-model controller completes full cutover only after readiness and preserves a durable fence', async () => {
   const fixture = await readModelControllerFixture()

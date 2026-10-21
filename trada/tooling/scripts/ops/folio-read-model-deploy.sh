@@ -5,6 +5,8 @@ folio_read_model_state_dir="${TRADA_FOLIO_CUTOVER_DIR:-/var/lib/trada-folio-cuto
 folio_read_model_journal="$folio_read_model_state_dir/pending.json"
 folio_read_model_guard="$folio_read_model_state_dir/guard.mjs"
 folio_read_model_source=""
+folio_read_model_recovery_expected=""
+folio_read_model_failed_release=""
 
 folio_read_model_preflight() {
   [[ "$folio_read_model_state_dir" == /* ]] || return 1
@@ -15,9 +17,33 @@ folio_read_model_preflight() {
     }
     folio_read_model_requested=1
   fi
+  if [[ -f "$release_root/.trada-folio-read-model-recovery" ]]; then
+    [[ ( "$folio_read_model_requested" == 1 || -f "$release_root/.trada-tools-only" ) && "$folio_v2_cutover" != 1 ]] || return 1
+    folio_read_model_recovery_expected="$(cat "$release_root/.trada-folio-read-model-recovery")"
+    [[ "$folio_read_model_recovery_expected" =~ ^[a-f0-9]{40}$ ]] || return 1
+    sudo test -s "$folio_read_model_journal" || return 1
+    local recovery_state
+    recovery_state="$(sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" inspect-recovery --journal "$folio_read_model_journal")" || return 1
+    RECOVERY_STATE="$recovery_state" node --input-type=module -e '
+      const j=JSON.parse(process.env.RECOVERY_STATE);
+      if(j.phase!=="recovery-required" || j.commit!==process.argv[1] || j.previousRelease!==process.argv[2] ||
+        j.releasePath===process.argv[2]) process.exit(1)
+    ' "$folio_read_model_recovery_expected" "$previous_active_release" || return 1
+    folio_read_model_failed_release="$(RECOVERY_STATE="$recovery_state" node --input-type=module -e 'console.log(JSON.parse(process.env.RECOVERY_STATE).releasePath)')" || return 1
+    sudo cmp -s "$folio_read_model_guard" "$folio_read_model_failed_release/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" || return 1
+    sudo test -s "$folio_read_model_state_dir/runtime.env" || return 1
+    sudo test -s "$systemd_unit_dir/trada-folio.service.d/90-read-model-fence.conf" || return 1
+    ! sudo systemctl is-active --quiet trada-folio || return 1
+    [[ "$(sudo systemctl show trada-folio -p MainPID --value)" == 0 ]] || return 1
+    sudo grep -Fq 'TRADA_MAINTENANCE_GATE' "$nginx_site" || return 1
+    wait_for_http_status read-model-recovery-maintenance https://127.0.0.1/trada/ '503' insecure || return 1
+    # Arm the durable-fence failure path before any build, backup or service mutation.
+    maintenance_active=1
+    folio_read_model_fenced=1
+  fi
   if sudo test -e "$folio_read_model_journal" || sudo test -L "$folio_read_model_journal"; then
     sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" verify --journal "$folio_read_model_journal" || return 1
-    if [[ "$folio_read_model_requested" == 1 ]]; then
+    if [[ "$folio_read_model_requested" == 1 && -z "$folio_read_model_recovery_expected" ]]; then
       sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" inspect --journal "$folio_read_model_journal" |
         node --input-type=module -e 'let raw="";for await(const c of process.stdin)raw+=c;if(JSON.parse(raw).phase!=="active")throw Error("Pending read-model recovery must be reconciled before a new release")' || return 1
     fi
@@ -26,6 +52,76 @@ folio_read_model_preflight() {
       echo 'Folio is persistently fenced; application releases require explicit read-model handling.' >&2; return 1;
     }
   fi
+}
+
+# The logical current link still names the old release after an interrupted
+# cutover. Verify the actual failed candidate across every already-switched
+# surface before allowing a new commit to touch services or data.
+folio_read_model_verify_failed_topology() {
+  [[ -n "$folio_read_model_recovery_expected" && -n "$folio_read_model_failed_release" ]] || return 1
+  local app unit package cwd command project container revision index pid process_cwd
+  local units=(passauth formdesk seal expenses calculator trada-folio trada-buttercheck trada-label)
+  local packages=(platform formdesk seal expenses calculator folio buttercheck label)
+  for index in "${!units[@]}"; do
+    unit="${units[$index]}"
+    package="${packages[$index]}"
+    cwd="$(sudo systemctl show "$unit" -p WorkingDirectory --value)" || return 1
+    command="$(sudo systemctl show "$unit" -p ExecStart --value)" || return 1
+    [[ "$cwd" == "$folio_read_model_failed_release" &&
+       "$command" == *"/usr/bin/npm --workspace ./backend/apps/$package run start"* ]] || {
+      echo "Recovery service identity differs from the failed candidate: $unit" >&2
+      return 1
+    }
+    if [[ "$unit" != trada-folio ]]; then
+      sudo systemctl is-active --quiet "$unit" || return 1
+      pid="$(sudo systemctl show "$unit" -p MainPID --value)" || return 1
+      [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+      process_cwd="$(sudo readlink -f "/proc/$pid/cwd")" || return 1
+      [[ "$process_cwd" == "$folio_read_model_failed_release" ]] || {
+        echo "Recovery running process differs from the failed candidate: $unit" >&2
+        return 1
+      }
+    fi
+  done
+  for project in "$stoka_project" "$richer_project"; do
+    container="$(sudo docker ps --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.service=app' --format '{{.ID}}')" || return 1
+    [[ "$container" =~ ^[a-f0-9]+$ ]] || {
+      echo "Recovery requires exactly one running $project app container." >&2
+      return 1
+    }
+    revision="$(sudo docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$container")" || return 1
+    [[ "$revision" == "$folio_read_model_recovery_expected" ]] || {
+      echo "Recovery container revision differs from the failed candidate: $project" >&2
+      return 1
+    }
+  done
+  local -a sources=(
+    frontend/apps/platform/dist frontend/apps/platform/dist-selector
+    frontend/apps/formdesk/dist frontend/apps/stoka/dist
+    frontend/apps/seal/dist frontend/apps/expenses/dist
+    frontend/apps/richer/dist frontend/apps/calculator/dist
+    frontend/apps/folio/dist frontend/apps/buttercheck/dist frontend/apps/label/dist
+  )
+  local -a lives=(
+    "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$stoka_web_root"
+    "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root"
+    "$folio_web_root" "$buttercheck_web_root" "$label_web_root"
+  )
+  for index in "${!sources[@]}"; do
+    local source="$folio_read_model_failed_release/${sources[$index]}"
+    local live="${lives[$index]}"
+    [[ -d "$source" && ! -L "$source" && -d "$live" && ! -L "$live" ]] || return 1
+    [[ -z "$(sudo find "$source" "$live" -type l -print -quit)" ]] || return 1
+    sudo diff -qr -- "$source" "$live" >/dev/null || {
+      echo "Recovery static bytes differ from the failed candidate: ${sources[$index]}" >&2
+      return 1
+    }
+  done
+  local failed_rollback="$deploy_root/rollbacks/$(basename "$folio_read_model_failed_release")"
+  for app in stoka richer; do
+    sudo test -s "$failed_rollback/$app.postgres.json" || return 1
+    sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs"       verify "$failed_rollback/$app.postgres.json" || return 1
+  done
 }
 
 # Run before maintenance: validate actual file definitions without inheriting a
@@ -74,7 +170,10 @@ folio_read_model_prepare() {
   backup_digest="$(sudo node --input-type=module -e 'import {readFileSync} from "node:fs"; import {createHash} from "node:crypto"; console.log(createHash("sha256").update(readFileSync(process.argv[1])).digest("hex"))' "$quiesced_backup_root/backup-manifest.json")"
   local prepare_command=prepare existing_commit=""
   local prepare_args=(--journal "$folio_read_model_journal" --release "$release_root" --previous "$previous_active_release" --commit "$confirmed_release_head" --database "$folio_sqlite_path" --source "$folio_read_model_source" --backup "$backup_digest")
-  if sudo test -e "$folio_read_model_journal"; then
+  if [[ -n "$folio_read_model_recovery_expected" ]]; then
+    prepare_command=prepare-failed-commit
+    prepare_args+=(--expected-commit "$folio_read_model_recovery_expected")
+  elif sudo test -e "$folio_read_model_journal"; then
     existing_commit="$(sudo node "$candidate_guard" inspect --journal "$folio_read_model_journal" | node --input-type=module -e 'let raw="";for await(const c of process.stdin)raw+=c;const s=JSON.parse(raw);if(s.phase!=="active")process.exit(1);console.log(s.commit)')"
     [[ "$existing_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
     prepare_command=prepare-next

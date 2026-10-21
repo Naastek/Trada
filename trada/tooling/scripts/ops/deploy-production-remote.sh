@@ -1058,8 +1058,14 @@ prepare_trada_maintenance() {
   # Preserve the privileged snapshot and expose only a private, deploy-user
   # copy to the Node verifiers. The live Nginx file may be root-only.
   (umask 077; sudo cat -- "$rollback_root/nginx.site" > "$nginx_readable_snapshot")
-  node "$release_root/trada/tooling/scripts/ops/create-trada-maintenance-nginx.mjs" \
-    "$nginx_readable_snapshot" "$maintenance_candidate"
+  if [[ -n "$folio_read_model_recovery_expected" ]]; then
+    # The live site is already the verified maintenance gate. Reuse its exact
+    # bytes; the normal generator rejects an existing reserved gate by design.
+    cp -- "$nginx_readable_snapshot" "$maintenance_candidate"
+  else
+    node "$release_root/trada/tooling/scripts/ops/create-trada-maintenance-nginx.mjs" \
+      "$nginx_readable_snapshot" "$maintenance_candidate"
+  fi
   node "$release_root/trada/tooling/scripts/ops/verify-preserved-nginx-locations.mjs" \
     "$nginx_readable_snapshot" "$maintenance_candidate" --allow-maintenance-gate
 }
@@ -1355,6 +1361,20 @@ if sudo test -e "$deploy_root/folio-v2-pending.json" || sudo test -L "$deploy_ro
   folio_v2_cutover=1
 fi
 folio_read_model_preflight
+if [[ -n "$folio_read_model_recovery_expected" ]]; then
+  folio_read_model_verify_failed_topology
+  # The current symlink is the old logical release, while all inspected
+  # services, images and static files belong to the failed candidate.
+  # Keep that distinction alongside the new backup/rollback evidence.
+  (umask 077
+    printf 'schemaVersion=1\nlogicalCurrent=%s\nfailedCommit=%s\nfailedRelease=%s\nproof=systemd,docker,static-bytes,postgres,maintenance\n' \
+      "$previous_active_release" "$folio_read_model_recovery_expected" "$folio_read_model_failed_release" \
+      > "$rollback_root/folio-recovery-topology.txt")
+  if [[ ! -f "$release_root/.trada-tools-only" ]]; then
+    node "$release_root/trada/tooling/scripts/ops/tooling-release-state.mjs" proof \
+      "$deploy_root" "$previous_active_release" "$confirmed_release_head"
+  fi
+fi
 # All release modes require current maintenance/backup coverage, including tools-only.
 # This is read-only: it neither runs retention nor creates/restores a backup.
 sudo node "$release_root/trada/tooling/scripts/ops/verify-release-coverage.mjs" "$release_root" --installed
@@ -1385,6 +1405,9 @@ node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" ca
   "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" \
   "$label_sqlite_path" "$nginx_site"
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" retained-backends "$previous_active_release" "$deploy_root/frontend-source.json" > "$release_root/.trada-retained-backend-roots"
+if [[ -n "$folio_read_model_failed_release" ]]; then
+  printf '%s\n' "$folio_read_model_failed_release" >> "$release_root/.trada-retained-backend-roots"
+fi
 [[ -r "$stoka_env_file" ]] || { echo "Stoka production env is not readable" >&2; exit 1; }
 sudo bash -c '
 set -euo pipefail
@@ -2146,6 +2169,10 @@ if [[ "$folio_v2_cutover" == 1 ]]; then
   sudo systemctl is-active --quiet trada-folio && { echo 'Old Folio timer must remain stopped throughout v2 cutover.' >&2; exit 1; }
 elif sudo systemctl is-active --quiet trada-folio; then
   wait_for_http_status baseline-folio http://127.0.0.1:8797/api/bootstrap '401'
+elif [[ -n "$folio_read_model_recovery_expected" ]]; then
+  # An exact journal and PID-zero preflight established the intentionally
+  # stopped failed candidate. No other release gets this exception.
+  :
 elif sudo test -e "$systemd_unit_dir/trada-folio.service"; then
   echo 'Existing Folio unit is inactive; refusing deployment.' >&2
   exit 1

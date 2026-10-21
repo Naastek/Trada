@@ -230,6 +230,14 @@ fixture 在系统临时目录构造合成静态文件、版本清单和命令替
 4. **基线与开门。** readiness 后、开放流量前记录九个业务后端真实运行基线；late-health 后、提交 current 前再次校验。Folio 只接受精确的持久 fence：root 所有权、guard 哈希、唯一 drop-in、runtime env、active journal、候选/旧版本与备份摘要、配置来源身份全部绑定。所有捕获/校验入口通过窄的 `sudo node` 只读 helper 返回非敏感 proof；控制器仍负责写自己的基线文件。额外 drop-in、所有权或状态漂移一律拒绝。
 5. **提交后保护。** 异常 trap 同时核对 current 实际链接；current 已切至候选后，不因后续清理失败停止已提交 Folio，也不回滚数据库。未提交且 fence 已建立时保留维护、锁故障证据和备份，按原授权恢复同一候选。不要删除 journal 解锁。
 
+### 失败候选后的向前换版
+
+仅适用于已证明的完整失败组合：生产 `current` 仍指向旧逻辑版本，cutover journal 为指定失败 SHA 的 `recovery-required`，Folio 单元存在但 MainPID 为 0，全局 Trada 维护门持续返回 503，其他 systemd 单元的工作目录与启动命令、Stoka/Richer 运行容器的镜像 revision、十一个前端目录与 selector 的全部文件字节都与 journal 指向的失败 release 一致，且原 PostgreSQL 身份快照仍能验证。预检只读；任何一项不符都保留现场，先重新只读核对，不把旧逻辑 `current` 误当作实际运行的业务版本。本协议不适用于任意阶段或混合候选的自动恢复。
+
+修复在**新完整提交**内，先以 `--tools-only --recover-failed-commit <失败完整 SHA>` 固化同一新 SHA 的工具状态并独立 proof，再以 `--folio-read-model --recover-failed-commit <同一失败完整 SHA>` 运行完整发布；两次都使用 `--confirm-production-head <新完整 HEAD>`。本恢复计划中的工具发布必须携带精确失败 SHA，以证明现场；普通 `--full` 和普通 `--folio-read-model` 不绕过待恢复门禁。第二步在新备份通过后，journal 以锁内 compare-and-swap 从指定失败 SHA 的 `recovery-required` 转为新 SHA 的 `prepared`，保留逻辑旧 current、失败候选绑定、历史、来源与数据库身份；安装独立守卫后才进入初始化。新停写备份记录的是当时实际失败组合的恢复检查点，不能冒称最初切换前的原始备份。成功需通过同一套消费者、Folio readiness、后端基线、边缘及公网验证后才原子切换 `current`；原失败 release、回滚目录、原备份和新备份均保留。
+
+预检确认现场后，控制器立即进入“只保留并围栏”的失败路径；任何构建、备份、切换、readiness 或验证失败，都保持维护和 Folio 停止，绝不回到旧 writer，也不删 journal 指向的候选。若新候选切换途中再次失败，服务和静态目录可能是混合组合，自动入口会拒绝再次尝试；先只读核对实际组合并制定下一次受控恢复。SSH keepalive 只降低闲置连接中断概率，不构成发布成功证明或重试授权。
+
 回归覆盖真实 Vite 构建、保留 `0600/0700` 的 rsync 复制、完整 controller 故障注入、认证 HTTP 超时及 fence 漂移。`.github/workflows/deploy-protocol.yml` 在隔离 PostgreSQL 16 验证真实会话锁互斥/转换，并在 Linux 使用真实 root-only 文件和 sudo 验证普通控制器读取边界；不使用生产凭据或生产数据库。本地没有 PostgreSQL 时会明确跳过数据库场景，必须查看该 CI 结果，不能用 SQL 字符串断言替代协议验收。
 
 ## 发布耗时与恢复目标

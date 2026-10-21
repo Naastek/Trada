@@ -102,6 +102,17 @@ for (const env of [{ TEST_STOP_FAIL: '1' }, { TEST_MAINTENANCE_FAIL: '1' }]) tes
     assert.match(events, /systemctl:stop trada-folio/)
   } finally { f.close() }
 })
+test('recovery preflight requires the exact failed commit, old current, stopped Folio and maintenance before mutation', () => {
+ const source = readFileSync(path.join(here, 'folio-read-model-deploy.sh'), 'utf8')
+ assert.match(source, /inspect-recovery --journal/)
+ assert.match(source, /j.phase!=="recovery-required"/)
+ assert.match(source, /j.previousRelease!==process.argv\[2\]/)
+ assert.match(source, /sudo cmp -s "\$folio_read_model_guard"/)
+ assert.match(source, /MainPID --value/)
+ assert.match(source, /read-model-recovery-maintenance .*'503'/)
+ assert.ok(source.indexOf('maintenance_active=1\n    folio_read_model_fenced=1') < source.indexOf('folio_read_model_prepare()'))
+ assert.match(source, /prepare_command=prepare-failed-commit/)
+})
 test('full controller arms persistent-cutover failure handling outside its guarded child and retains evidence', () => {
   const source = readFileSync(path.join(here, 'deploy-production-remote.sh'), 'utf8')
   assert.match(source, /folio_read_model_fenced=1; fi\nrun_with_stoka_lock_watchdog folio_read_model_prepare/)
