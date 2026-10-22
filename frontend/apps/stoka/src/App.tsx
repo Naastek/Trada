@@ -50,6 +50,7 @@ import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planMo
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
 import { useRiskBadges, type MatrixAlertKind } from './hooks/useRiskBadges'
 import { usePlanToolbarStack } from './hooks/usePlanToolbarStack'
+import { stokaRoleLabel, permissionDebugAccountLabel } from './appIdentityLabels'
 
 const CoverageBoardPage = lazy(() =>
   import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage })),
@@ -97,16 +98,6 @@ const LogsPage = lazy(() =>
   import('./pages/system/LogsPage').then((module) => ({ default: module.LogsPage })),
 )
 
-const STOKA_ROLE_LABELS: Record<string, string> = {
-  admin: '管理员',
-  planner: '计划员',
-  sales_assistant: '销售助理',
-  key_account: 'KA',
-  upstream_china: '库存更新员',
-  upstream_singapore: '船期计划员',
-  dashboard_viewer: '总览看板',
-}
-
 const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'outbound_registration', 'inventory'])
 const INTERNAL_DRILLDOWN_VIEWS = new Set(['sku_trend'])
 const INVENTORY_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_china'])
@@ -117,14 +108,6 @@ const WORKBENCH_SUBVIEWS: Array<{ id: WorkbenchSubview; label: string }> = [
   { id: 'matrix', label: '矩阵' },
   { id: 'supply_demand_table', label: '供需明细表' },
 ]
-
-function stokaRoleLabel(role: string | undefined) {
-  return role ? STOKA_ROLE_LABELS[role] ?? '角色待确认' : '角色待确认'
-}
-
-function permissionDebugAccountLabel(account: { displayName: string; username: string }) {
-  return account.displayName.trim() || account.username
-}
 
 function canRenderActiveView(viewId: string, user: User) {
   if (canAccessView(viewId, user)) return true
