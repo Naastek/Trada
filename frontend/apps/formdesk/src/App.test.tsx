@@ -654,11 +654,11 @@ describe('App', () => {
   it('renders generic FormDesk action controls through shared control components', () => {
     expect(appSource).toMatch(/import\s*\{[^}]*\bButton\b[^}]*\}\s*from\s*['"]@trada\/ui\/controls['"]/)
     expect(appSource).toContain('SessionExpiredDialog')
-    expect(documentPreviewSource).toContain("import { Button, IconButton } from '@trada/ui/controls'")
-
-    for (const [fileName, source] of [
-      ...workspaceSources,
-      ['DocumentPreview.tsx', documentPreviewSource],
+    const dialogSource = readFileSync(resolve(__dirname, 'components/DocumentPreviewDialog.tsx'), 'utf8')
+    expect(documentPreviewSource).toContain("import { IconButton } from '@trada/ui/controls'")
+    expect(dialogSource).toContain("import { Button } from '@trada/ui/controls'")
+    for (const [fileName, source] of [...workspaceSources,
+      ['DocumentPreview.tsx', documentPreviewSource], ['DocumentPreviewDialog.tsx', dialogSource],
     ] as const) {
       expect(source.match(/className=["'`](?:primary|secondary|danger|icon)-button/g), fileName).toBeNull()
     }
