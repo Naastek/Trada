@@ -17,7 +17,7 @@
     "backend/apps/platform/server/moduleAdminClient.ts": 1091,
     "backend/apps/platform/tests/integration/atomicWrites.test.ts": 2904,
     "backend/apps/platform/tests/integration/idManager.test.ts": 2272,
-    "backend/apps/richer/server/businessRepository.ts": 1932,
+    "backend/apps/richer/server/businessRepository.ts": 1800,
     "backend/apps/richer/server/postgresBusinessRepository.ts": 3208,
     "backend/apps/seal/server/createApp.test.ts": 1376,
     "backend/apps/seal/server/createApp.ts": 1146,
