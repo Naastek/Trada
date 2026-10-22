@@ -8,6 +8,11 @@ import type { IdentityBridge, IdentityConnection } from '@trada/feishu-identity'
 import type { ExpensesActor } from './auth.js'
 import { assertBatchInformationConfirmed, assertNoDuplicateInvoices, assertNoOpenBatchExceptions, buildExpenseWorkbook, buildFeishuExpensePdf, exportRows, reimbursementDate } from './createApp.js'
 import { HttpError } from './httpError.js'
+import {
+  text, object, definitionObjects, definitionFormWidgets, approvalDefinitionName, widgetById,
+  uniqueWidgets, widgetLabel, hasWidgetType, hasTopLevelWidgetType, categoryOptionMap,
+  widgetOptionChoices, workflowFields, activeWorkflowFields,
+} from './feishuDefinitionModel.js'
 import type { BatchItemForExport, PdfExportSettings, Repository } from './repository.js'
 
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
@@ -143,13 +148,11 @@ export function createFeishuStateRefresher(source: FeishuStateRefreshSource, onE
   }
 }
 
-function text(value: unknown) { return typeof value === 'string' ? value.trim() : '' }
 function stableConnectionId(value: unknown, allowLegacyPrimary = true) {
   const id = text(value) || (allowLegacyPrimary ? CONNECTION_ID : '')
   if (!id || !/^[a-z][a-z0-9_-]{0,63}$/u.test(id)) throw new HttpError(400, '飞书连接 ID 必须以小写字母开头，且只能包含小写字母、数字、下划线或连字符')
   return id
 }
-function object(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
 function normalizedReceiptAccount(value: unknown) {
   if (typeof value !== 'string') throw new HttpError(400, '请按指定格式填写收款账户')
   const normalized = value.replace(/\r\n?/gu, '\n').trim()
@@ -231,33 +234,6 @@ function formFingerprint(value: unknown) {
   if (!Array.isArray(parsed)) return ''
   return createHash('sha256').update(JSON.stringify(canonicalJson(parsed))).digest('hex')
 }
-function definitionObjects(value: unknown): Record<string, unknown>[] {
-  if (typeof value === 'string') { try { return definitionObjects(JSON.parse(value) as unknown) } catch { return [] } }
-  if (Array.isArray(value)) return value.flatMap(definitionObjects)
-  if (!object(value)) return []
-  return [value, ...Object.values(value).flatMap(definitionObjects)]
-}
-function definitionFormWidgets(value: unknown) {
-  let form: unknown = object(value) ? value.form : value
-  if (typeof form === 'string') { try { form = JSON.parse(form) as unknown } catch { return [] } }
-  return Array.isArray(form) ? form.filter(object) : []
-}
-function approvalDefinitionName(value: Record<string, unknown>) {
-  return text(value.approval_name) || text(value.name)
-}
-function widgetById(value: unknown, id: string) { return definitionObjects(value).find((entry) => text(entry.id) === id) }
-function uniqueWidgets(value: unknown) {
-  const seen = new Set<string>()
-  return definitionObjects(value).filter((entry) => {
-    const id = text(entry.id)
-    if (!id || seen.has(id)) return false
-    seen.add(id)
-    return true
-  })
-}
-function widgetLabel(widget: Record<string, unknown>) {
-  return text(widget.name || widget.label || widget.title || widget.text || widget.placeholder)
-}
 function selectWidget(candidates: Record<string, unknown>[], terms: string[], label: string) {
   const scored = candidates.map((entry) => ({ entry, score: terms.reduce((score, term) => score + (widgetLabel(entry).includes(term) ? term.length : 0), 0) }))
   const highest = Math.max(...scored.map(({ score }) => score), 0)
@@ -273,21 +249,6 @@ function pickWidget(value: unknown, types: string[], terms: string[], label: str
 }
 function pickTopLevelWidget(value: unknown, types: string[], terms: string[], label: string) {
   return selectWidget(definitionFormWidgets(value).filter((entry) => types.includes(text(entry.type))), terms, label)
-}
-function hasWidgetType(value: unknown, id: string, types: string[]) {
-  return Boolean(id && uniqueWidgets(value).some((entry) => text(entry.id) === id && types.includes(text(entry.type))))
-}
-function hasTopLevelWidgetType(value: unknown, id: string, types: string[]) {
-  return Boolean(id && definitionFormWidgets(value).some((entry) => text(entry.id) === id && types.includes(text(entry.type))))
-}
-function categoryOptionMap(categories: string[], choices: Array<{ value: string; label: string }>, existing: Record<string, string>) {
-  const byLabel = new Map(choices.map((choice) => [choice.label.trim(), choice.value]))
-  return Object.fromEntries(categories.flatMap((category) => {
-    const existingValue = existing[category]
-    if (existingValue && choices.some((choice) => choice.value === existingValue)) return [[category, existingValue]]
-    const exact = byLabel.get(category.trim())
-    return exact ? [[category, exact]] : []
-  }))
 }
 function assertOneToOneCategoryOptions(categoryOptions: Record<string, string>) {
   const categoriesByOption = new Map<string, string[]>()
@@ -305,30 +266,6 @@ function assertOneToOneCategoryOptions(categoryOptions: Record<string, string>) 
 function assertCompleteCategoryOptions(categoryOptions: Record<string, string>, categories: string[]) {
   const missing = categories.filter((category) => !categoryOptions[category])
   if (missing.length) throw new HttpError(400, `请为以下 Expenses 分类配置飞书报销类型：${missing.join('、')}`)
-}
-function widgetOptionChoices(widget: Record<string, unknown> | undefined) {
-  if (!widget) return []
-  const choices = new Map<string, string>()
-  for (const entry of definitionObjects(widget)) {
-    if (text(entry.type)) continue
-    const id = text(entry.id || entry.value)
-    const label = text(entry.name || entry.text || entry.label || entry.value)
-    if (id && label && id !== text(widget.id)) choices.set(id, label)
-  }
-  return [...choices].map(([value, label]) => ({ value, label }))
-}
-function widgetDisplayCondition(widget: Record<string, unknown>) {
-  const condition = object(widget.display_condition) ? widget.display_condition : undefined
-  if (!condition) return undefined
-  for (const entry of definitionObjects(condition)) {
-    const sourceWidget = object(entry.source_widget) ? entry.source_widget : undefined
-    const sourceWidgetId = text(sourceWidget?.id)
-    if (!sourceWidgetId || text(entry.compare_type) !== 'is') continue
-    const rawValues = Array.isArray(entry.standard_value) ? entry.standard_value : [entry.standard_value]
-    const values = rawValues.map(text).filter(Boolean)
-    if (values.length) return { sourceWidgetId, values }
-  }
-  return undefined
 }
 
 function supportedReceiptAccountDisplayCondition(widget: Record<string, unknown>): { sourceWidgetId: string; values: string[] } | undefined {
@@ -405,59 +342,6 @@ function approvalDefinitionFingerprint(definition: unknown) {
 
 function assertSupportedAccountWidget(widget: Record<string, unknown> | undefined) {
   if (text(widget?.type) === 'account') throw new HttpError(409, UNSUPPORTED_NATIVE_ACCOUNT_MESSAGE)
-}
-function workflowFields(
-  definition: unknown,
-  fields: FeishuFieldMapping,
-  previewDetails: Array<{ category: string }>,
-  categoryOptions: Record<string, string>,
-): FeishuWorkflowField[] {
-  const supportedTypes = ['radio', 'radioV2', 'number', 'amount', 'input', 'textarea', 'date'] as const
-  const standardTopLevelIds = new Set([fields.company, fields.reason, fields.details, fields.account, fields.attachments].filter(Boolean))
-  const standardDetailIds = new Set([fields.detailType, fields.detailContent, fields.detailDate, fields.detailAmount].filter(Boolean))
-  const topLevel = definitionFormWidgets(definition)
-    .filter((widget) => widget.required === true && widgetLabel(widget) !== '所属公司' && !standardTopLevelIds.has(text(widget.id)) && supportedTypes.includes(text(widget.type) as typeof supportedTypes[number]))
-    .map((widget): FeishuWorkflowField => {
-      const condition = widgetDisplayCondition(widget)
-      return {
-        widgetId: text(widget.id),
-        selectionKey: text(widget.id),
-        name: widgetLabel(widget),
-        type: text(widget.type) as FeishuWorkflowField['type'],
-        required: true,
-        placement: 'topLevel',
-        categories: [],
-        options: widgetOptionChoices(widget),
-        ...(condition ? { visibleWhen: { selectionKey: condition.sourceWidgetId, values: condition.values } } : {}),
-      }
-    })
-  const detailWidget = widgetById(definition, fields.details)
-  const children = Array.isArray(detailWidget?.children) ? detailWidget.children.filter(object) : []
-  const detailFields = previewDetails.flatMap((row) => {
-    const categoryOptionId = categoryOptions[row.category]
-    return children
-      .filter((widget) => widget.required === true && !standardDetailIds.has(text(widget.id)) && supportedTypes.includes(text(widget.type) as typeof supportedTypes[number]))
-      .flatMap((widget): FeishuWorkflowField[] => {
-        const condition = widgetDisplayCondition(widget)
-        if (condition?.sourceWidgetId === fields.detailType && !condition.values.includes(categoryOptionId)) return []
-        const suffix = categoryOptionId
-        return [{
-          widgetId: text(widget.id),
-          selectionKey: `${text(widget.id)}:${suffix}`,
-          name: widgetLabel(widget),
-          type: text(widget.type) as FeishuWorkflowField['type'],
-          required: true,
-          placement: 'detailRow',
-          categories: [row.category],
-          options: widgetOptionChoices(widget),
-          ...(condition && condition.sourceWidgetId !== fields.detailType ? { visibleWhen: { selectionKey: `${condition.sourceWidgetId}:${suffix}`, values: condition.values } } : {}),
-        }]
-      })
-  })
-  return [...topLevel, ...detailFields]
-}
-function activeWorkflowFields(fields: FeishuWorkflowField[], values: Record<string, string>) {
-  return fields.filter((field) => !field.visibleWhen || field.visibleWhen.values.includes(text(values[field.visibleWhen.selectionKey])))
 }
 function workflowFieldValue(field: FeishuWorkflowField, rawValue: unknown) {
   const value = text(rawValue)
