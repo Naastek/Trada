@@ -17,7 +17,6 @@
     "backend/apps/seal/server/createApp.test.ts": 1376,
     "backend/apps/seal/server/createApp.ts": 1146,
     "backend/apps/seal/server/feishuImport.test.ts": 1186,
-    "backend/apps/seal/server/feishuIntegration.test.ts": 1522,
     "backend/apps/seal/server/feishuStore.ts": 1248,
     "backend/apps/seal/server/repositoryRuntime.ts": 2378,
     "backend/apps/stoka/server/modules/backup/backupRoutes.ts": 1701,
