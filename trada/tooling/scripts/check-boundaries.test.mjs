@@ -497,7 +497,7 @@ test('root build prepares shared packages and runs architecture verification bef
   const sharedManifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/package.json'), 'utf8'))
   assert.match(manifest.scripts?.build ?? '', /^npm run verify:architecture && /)
   assert.match(manifest.scripts?.['test:packages'] ?? '', /^npm run build:packages && /)
-  assert.match(manifest.scripts?.test ?? '', /^npm run verify:architecture && /)
+  assert.match(manifest.scripts?.test ?? '', /^npm run check:file-size && npm run verify:architecture && /)
   assert.equal(
     manifest.scripts?.['generate:app-manifest'],
     'npm --workspace ./trada/foundation/shared run generate:app-manifest',

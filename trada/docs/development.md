@@ -83,6 +83,12 @@ HTTP 路由测试应显式监听 `127.0.0.1` 并等待 listening，随后将 ser
 
 仅修改验证工具或测试 fixture 时，验收对象是实际 CLI 计划、故障退出与隔离测试，不需要为未修改的业务 App 新建示例数据或启动服务。业务服务、数据库、上传目录与生产环境不属于这些测试的清理范围。
 
+### 文件体量与依赖安装门禁
+
+`npm run check:file-size` 检查 Git 跟踪及未忽略的新建 `frontend/`、`backend/` 源码、测试、样式和 SQL；不扫描生成的 JSON 快照。新文件最多 1000 个物理行，现有超限文件由 `trada/tooling/file-size-baseline.json` 登记，不能增长。缩小后必须同步降低基线，降至 1000 行以内或删除时移除条目；不得提高旧额度或为新巨文件补豁免。门禁已接入根 `test`、`verify:full` 和 CI；不进入无 Git 发布归档共用的 `build`/架构检查路径。规则和更新方法见[文件体量门禁](development/file-size-gate.md)。
+
+新增或更新依赖必须在 Linux/Node.js `22.16.0` 环境先运行 `npm ci --dry-run --ignore-scripts`，再运行真实 `npm ci` 和所需验证。dry-run 只验证安装计划与 lock 一致性，不能替代原生依赖安装和构建；macOS 安装通过也不能证明 Linux 可安装。CI 在 PR 和 main push 两条路径都执行这两步，不自动重写 lock，也不使用 `--force` 或省略可选依赖来绕过失败。
+
 ## 版本追溯
 
 界面版本由 `trada/tooling/scripts/release/resolve-release-metadata.mjs` 根据 Git 提交生成，10 个运行前端通过共享 Vite 插件注入同一份构建标识。无需逐个修改 `package.json`、版本常量或快照；npm 包版本不是界面发布版本。
@@ -118,7 +124,7 @@ node trada/tooling/scripts/release/build-container-release.mjs --app stoka
 
 授权、前置阶段及继续条件统一见 [AGENTS](../../AGENTS.md#git--提交约定)。发布前先跑 `npm run deploy:status` 和 `npm run deploy:plan`；操作卡、常见错误和模式决策见 [发布 Quickstart](../../docs/ops/release-quickstart.md)，实际发布入口、工具前置、空间、版本证明和故障恢复见 [按范围发布](ops/scoped-release.md)。本地检查可按前述输入一致性条件复用，CI 成功不能替代生产备份、迁移门禁、线上版本与业务验收。
 
-`.github/workflows/verify.yml` 定义 PR 验证：它以最小权限，针对精确 PR base 执行 `verify:affected`，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
+`.github/workflows/verify.yml` 定义 PR 和 main push 验证：它以最小权限，针对精确 PR base 执行 `verify:affected`，在 main push 后执行 `verify:full`，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
 
 ### 为什么先引入 GitHub Actions
 
@@ -136,12 +142,14 @@ GitHub Actions 提供 PR 上可追溯、可复现的范围验证。当前约定�
 
 当前 `.github/workflows/verify.yml` 的可信边界由实现和 `trada/tooling/scripts/github-actions.test.mjs` 共同锁定：
 
-- 只响应 `pull_request`；不响应 `push`、`workflow_dispatch` 或定时任务；当前没有夜间 `verify:full`；
-- 顶层权限只有 `contents: read`，`actions/checkout` 与 `actions/setup-node` 固定到完整 commit SHA，checkout 设置 `persist-credentials: false`，并检出 `github.event.pull_request.head.sha`，让前端构建从带中文说明的 PR 提交生成版本记录，而不是 GitHub 合成的合并提交；
-- 使用 Node.js `22.16.0` 和 `npm ci`，完整拉取历史后校验并使用 `github.event.pull_request.base.sha`；
-- job 运行在 GitHub 托管的 `ubuntu-latest` runner；PR 验证不连接生产服务器，也不要求生产服务器主动连接 GitHub；
+- 响应 `pull_request` 和 `main` 分支的 `push`；不响应 `workflow_dispatch` 或定时任务；当前没有夜间 `verify:full`；
+- 顶层权限只有 `contents: read`，`actions/checkout` 与 `actions/setup-node` 固定到完整 commit SHA，checkout 设置 `persist-credentials: false`；PR 检出 `github.event.pull_request.head.sha`，main push 检出 `github.sha`，从实际提交生成版本记录；
+- 使用 Node.js `22.16.0`，依次执行 `npm ci --dry-run --ignore-scripts` 和真实 `npm ci`；PR 完整拉取历史后校验并使用 `github.event.pull_request.base.sha`，缺失、全零或不存在的 base 均失败；
+- job 级 `TRADA_FILE_SIZE_BASE` 在 PR 使用 base SHA、在 main push 使用 `event.before`；文件体量门禁读取此前基线，拒绝同一变更提高额度或新增巨文件豁免，无法解析基线时失败；
+- job 运行在 GitHub 托管的 `ubuntu-latest` runner；验证不连接生产服务器，也不要求生产服务器主动连接 GitHub；
+- 明确安装 `poppler-utils` 与 `fonts-liberation`，供 Seal PDF/SVG 像素对照使用；不依赖 runner 预装字体，也不放宽日期文字渲染阈值；
 - `setup-node` 的 `cache: npm` 只复用 npm 依赖下载缓存，`npm ci` 和验证仍会执行；它不是 Turbo 式任务输出缓存，不会跳过 build、lint 或 test；
-- 只运行 `npm run verify:affected -- --base "$BASE_SHA"`；不引用 `secrets.*`，不执行 SSH、rsync、scp、curl、wget 或生产部署命令；
+- 先运行文件体量检查；PR 执行 `npm run verify:affected -- --base "$BASE_SHA"`，main push 无条件执行 `npm run verify:full`；工作流不引用 `secrets.*`，不执行远端 SSH、rsync、scp、curl、wget 或生产部署命令；
 - 同一 PR 的新运行会取消旧运行，避免过期结果继续占用资源或被误当成最新证据。
 
 工作流必须先推送到 GitHub 才会运行；只有在 GitHub 将 `verification` 配置为目标分支的 required check 后，它才是不可绕过的合并门禁。`verify:affected` 只证明其风险判定范围内的检查通过；本地 `verify:full`、端到端验收和生产发布验证仍按实际风险单独执行。
@@ -173,4 +181,4 @@ GitHub Actions 提供 PR 上可追溯、可复现的范围验证。当前约定�
 - PR Review：[PR Review Checklist](checklists/PR_REVIEW_CHECKLIST.md)
 - 回归：[Regression Checklist](checklists/REGRESSION_CHECKLIST.md)
 
-现有 `verify.yml` 调用 `verify:affected`；采用该护栏后，非文档变化的自动执行范围会扩大为 full，不能沿用旧 App 缩减预算估计 CI。影子工具仍不启用选择性 gate。
+现有 `verify.yml` 的 PR 路径调用 `verify:affected`；采用该护栏后，非文档变化的自动执行范围会扩大为 full，main push 直接执行 full，不能沿用旧 App 缩减预算估计 CI。影子工具仍不启用选择性 gate。

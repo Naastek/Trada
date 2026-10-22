@@ -141,7 +141,7 @@ test('real CLI dry run and full gate failure receipt; never runs exploratory pla
 test('full successful lifecycle is observed without replacing scripts or npm hooks', () => fixture(root => {
   const scripts = Object.fromEntries(expectedStages.map(stage => [stage, 'node -e "process.exit(0)"']))
   scripts['verify:full'] = 'npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps'
-  scripts.test = 'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core'
+  scripts.test = 'npm run check:file-size && npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core'
   scripts['verify:architecture'] = 'npm run test:packages'
   scripts['test:packages'] = 'npm run build:packages && npm run test:packages:prepared'
   scripts['test:packages:prepared'] = 'npm run test:tooling'
@@ -177,6 +177,8 @@ test('missing, duplicate, orphan and malformed timing events never count as comp
     { event: 'end', pid: index + 1, parentPid: 100, stage, at: 2, exitCode: 0, durationMs: 1 },
   ])
   assert.equal(summarizeTimings(events).complete, true)
+  assert.ok(expectedStages.includes('check:file-size'))
+  assert.equal(summarizeTimings(events.filter(event => event.stage !== 'check:file-size')).complete, false)
   for (const changed of [
     events.map(event => ({ ...event, durationMs: undefined })),
     events.map(event => ({ ...event, durationMs: -1 })),

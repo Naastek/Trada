@@ -10,7 +10,7 @@ import { assessVerificationRisk } from './verification-risk.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 export const fullCommand = ['npm', ['run', 'verify:full']]
-export const expectedStages = ['verify:full', 'test', 'verify:architecture', 'test:packages', 'build:packages', 'test:packages:prepared', 'test:tooling', 'test:web', 'test:api', 'test:ops:core', 'lint', 'lint:packages', 'lint:web', 'lint:api', 'build:web:apps', 'build:api:apps']
+export const expectedStages = ['verify:full', 'test', 'check:file-size', 'verify:architecture', 'test:packages', 'build:packages', 'test:packages:prepared', 'test:tooling', 'test:web', 'test:api', 'test:ops:core', 'lint', 'lint:packages', 'lint:web', 'lint:api', 'build:web:apps', 'build:api:apps']
 
 function git(args, cwd = root) {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8' })
