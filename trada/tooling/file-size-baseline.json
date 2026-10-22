@@ -32,7 +32,7 @@
     "backend/apps/stoka/server/modules/inspection/inspectionService.test.ts": 1390,
     "backend/apps/stoka/server/modules/inspection/inspectionService.ts": 1665,
     "backend/apps/stoka/server/modules/masterData/masterDataService.ts": 1236,
-    "backend/apps/stoka/server/modules/warehouseInventory/warehouseInventoryService.ts": 1033,
+    "backend/apps/stoka/server/modules/warehouseInventory/warehouseInventoryService.ts": 1017,
     "backend/apps/stoka/tests/integration/backup.test.ts": 3958,
     "frontend/apps/expenses/src/components/Workbench.test.tsx": 1955,
     "frontend/apps/expenses/src/components/Workbench.tsx": 1139,

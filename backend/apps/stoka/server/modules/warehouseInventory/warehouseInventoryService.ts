@@ -16,6 +16,7 @@ import {
 import type { CustomerOrderInput, DemandInput, ShipmentInput } from '../calculation/calculationTypes.js'
 import { simulateSharedSupplyTimeline } from '../calculation/calculationEngine.js'
 import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
+import { dateTimeIso, sourceLabel } from './warehouseInventoryHistoryPresentation.js'
 
 type ProductRow = {
   id: string
@@ -805,23 +806,6 @@ export async function getForecastWarningsForCustomerPlan(
   options: { today?: unknown; horizonDays?: unknown } = {},
 ) {
   return getForecastWarningsForCustomerPlans(pool, [plan], options)
-}
-
-function dateTimeIso(value: unknown): string | null {
-  if (!value) return null
-  if (value instanceof Date) return value.toISOString()
-  const parsed = new Date(String(value))
-  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString()
-}
-
-function sourceLabel(source: string) {
-  if (/^shipment:.+:undo$/.test(source)) return '船期撤销库存录入'
-  if (source.startsWith('shipment:')) return '船期录入库存'
-  if (source === 'manual_date_correction') return '库存有效日期更正'
-  if (source === 'manual_alignment') return '手动对齐'
-  if (source === 'alignment') return '表格对齐'
-  if (source === 'manual') return '库存录入'
-  return source
 }
 
 function inFilter(column: string, params: unknown[], values: string[] | null) {
