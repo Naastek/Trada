@@ -188,25 +188,6 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(screen.queryByLabelText('密码')).not.toBeInTheDocument()
   })
 
-  it('opens the module named by the URL hash after bootstrap', async () => {
-    window.history.replaceState(null, '', '/#customers')
-
-    render(<App />)
-
-    expect(await screen.findByRole('heading', { name: '客户' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '制单台' })).not.toBeInTheDocument()
-  })
-
-  it('stores the current module in the URL hash when navigating', async () => {
-    render(<App />)
-
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '产品' }))
-
-    expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
-    expect(window.location.hash).toBe('#products')
-  })
-
   it('uses the shared notification provider through a FormDesk-owned event adapter', () => {
     expect(appEntrySource).toContain("import { ToastProvider } from '@trada/ui/toast'")
     expect(appEntrySource).toContain("import '@trada/ui/toast.css'")

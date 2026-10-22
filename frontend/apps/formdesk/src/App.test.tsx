@@ -22,6 +22,25 @@ describe('App', () => {
     installAppTestMocks(bootstrap)
   })
 
+  it('opens the module named by the URL hash after bootstrap', async () => {
+    window.history.replaceState(null, '', '/#customers')
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '客户' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '制单台' })).not.toBeInTheDocument()
+  })
+
+  it('stores the current module in the URL hash when navigating', async () => {
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '产品' }))
+
+    expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
+    expect(window.location.hash).toBe('#products')
+  })
+
   it.each([
     ['customers', '客户', 'customer-fresh', '鲜生活冷链有限公司'],
     ['serviceCompanies', '主体', 'service-giverny', '吉维尼（上海）实业发展有限公司'],
