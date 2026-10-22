@@ -27,7 +27,7 @@
     "backend/apps/seal/server/repositoryRuntime.ts": 2441,
     "backend/apps/stoka/server/modules/backup/backupRoutes.ts": 1701,
     "backend/apps/stoka/server/modules/backup/backupService.ts": 1389,
-    "backend/apps/stoka/server/modules/coverage/coverageService.ts": 1542,
+    "backend/apps/stoka/server/modules/coverage/coverageService.ts": 1162,
     "backend/apps/stoka/server/modules/customerPlan/customerPlanService.ts": 1077,
     "backend/apps/stoka/server/modules/inspection/inspectionService.test.ts": 1390,
     "backend/apps/stoka/server/modules/inspection/inspectionService.ts": 1665,
