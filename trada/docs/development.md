@@ -116,7 +116,7 @@ node trada/tooling/scripts/release/build-container-release.mjs --app stoka
 
 ## 提交、CI 与生产发布
 
-授权、前置阶段及继续条件统一见 [AGENTS](../../AGENTS.md#git--提交约定)。实际发布入口、工具前置、空间、版本证明和故障恢复统一见 [按范围发布](ops/scoped-release.md)。本地检查可按前述输入一致性条件复用，CI 成功不能替代生产备份、迁移门禁、线上版本与业务验收。
+授权、前置阶段及继续条件统一见 [AGENTS](../../AGENTS.md#git--提交约定)。发布前先跑 `npm run deploy:status` 和 `npm run deploy:plan`；操作卡、常见错误和模式决策见 [发布 Quickstart](../../docs/ops/release-quickstart.md)，实际发布入口、工具前置、空间、版本证明和故障恢复见 [按范围发布](ops/scoped-release.md)。本地检查可按前述输入一致性条件复用，CI 成功不能替代生产备份、迁移门禁、线上版本与业务验收。
 
 `.github/workflows/verify.yml` 定义 PR 验证：它以最小权限，针对精确 PR base 执行 `verify:affected`，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
 

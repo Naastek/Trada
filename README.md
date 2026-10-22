@@ -163,6 +163,9 @@ npm run dev:label
 根目录命令：
 
 ```bash
+npm run setup:hooks              # 每个 clone 一次：安装 commit-msg 钩子
+npm run deploy:status            # 只读：生产版本 / read-model / 维护门 / 锁
+npm run deploy:plan              # 只读：范围 + blocked 原因 + 建议命令
 npm run verify:affected -- --dry-run
 npm run verify:affected
 npm run verify:architecture
@@ -174,7 +177,7 @@ npm run test
 
 `npm run build` 和 `npm run test` 都会执行架构门禁；架构敏感改动仍应先单独运行 `npm run verify:architecture`，以便更快定位 manifest、生成产物或依赖边界问题。
 
-环境、授权和交付终点以 [AGENTS](AGENTS.md#git--提交约定) 为准；正式发布命令、范围判定、空间与回滚见 [按范围发布](trada/docs/ops/scoped-release.md)。本页列出的启动/验证命令不会自动提交或发布。
+环境、授权和交付终点以 [AGENTS](AGENTS.md#git--提交约定) 为准。发布前先跑 `npm run deploy:status` 和 `npm run deploy:plan`；操作卡、范围判定、维护窗口和回滚见 [发布 Quickstart](docs/ops/release-quickstart.md) 与 [按范围发布](trada/docs/ops/scoped-release.md)。本页列出的启动/验证命令不会自动提交或发布。
 
 源码存在、测试通过、生产上线是不同状态。运行应用清单只说明当前候选接入范围；Seal 多电子章、Expenses 重提和 Folio 单向读模型等整合改动的证据与未验项见 [2026-10-09 文档核对](docs/development/2026-10-09-documentation-alignment.md)。生产版本须按发布规程独立核对，不从本地 README 推断。
 
