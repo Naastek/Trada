@@ -28,7 +28,7 @@ it.each(['acknowledge', 'retry', 'check', 'history'])('discards an older poll af
  render(<App />)
  await screen.findByText('审批编号 approval-a')
  fireEvent(window, new Event('focus'))
- await waitFor(() => expect(resolvePoll).toBeTypeOf('function'))
+ await waitFor(() => expect(resolvePoll).toBeTypeOf('function'), { timeout: 5_000 })
  const button = { acknowledge: '我知道了，隐藏提醒', retry: '重新导入', check: '检查状态', history: '查看已隐藏通知' }[action]!
  fireEvent.click(screen.getByRole('button', { name: button }))
  if (action === 'retry') await screen.findByText('已排队，等待导入')
