@@ -19,6 +19,9 @@ const toolPaths = Object.freeze([
 // receive an explicit reviewed App/storage/component binding here. Changing
 // only release-coverage.json cannot make an old daily script cover a new App.
 const reviewedToolCoverage = Object.freeze({
+  // Proposed isolation candidate; activation requires the recorded host review.
+  'ef2dca14c19ae50252cd8a413033d9a598ecb850222d9b45f0e57d45af4488e9:ae12334dca58ecc01444ca6e5c01634ba96f05a6158514dd55b3f0ec17009881:a410c3873e9308410ceb1f73ed09d481f28303b48ef9761053febc7c2e8e6277':
+    '8185720cf5aeada07758c0c8c033cc7fedb4dc0456c493bae135d80ebffc1fbb',
   // Reviewed 2026-10-15: explicit --backup-only skips retention; default flow,
   // backup function bytes and Trada component coverage remain unchanged.
   'ef2dca14c19ae50252cd8a413033d9a598ecb850222d9b45f0e57d45af4488e9:d510210bb47d2835d902638856e661cda55cc251ee96db89d8cdedaa4109f6f3:560ae1d48fe3e73cb5a69f56de08dd5725edceaba5cdff0010792df653b59cf2':
