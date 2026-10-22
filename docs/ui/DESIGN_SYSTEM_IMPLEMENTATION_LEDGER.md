@@ -1,6 +1,13 @@
 # Design System 实施账本
 
-本账本记录当前实施状态，不替代[目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)或[现行 UI 规范](../../trada/docs/ui/trada-ui-design-system.md)。版本基线为 `03fa65adcb68870c4deb1fe32089548763fc5d9f`；日期为 2026-10-22。工作区为获授权的 `design-system-contract/Trada`，并发主工作区不在此次修改范围。未授权提交、推送或部署。
+本账本记录当前实施状态，不替代[目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)或[现行 UI 规范](../../trada/docs/ui/trada-ui-design-system.md)。版本基线为 `03fa65adcb68870c4deb1fe32089548763fc5d9f`；日期为 2026-10-22。工作区为获授权的 `design-system-contract/Trada`，并发主工作区其他任务的未提交文件不在此次修改范围。本轮已授权分批本地提交、修复、验证与整合；未授权推送、部署或创建 PR。
+
+## P0 收口进度
+
+- P0-1 已完成：分支 `codex/design-system-m1-batch1`，冻结提交 `df889042`、`23e9664c`、`a7d6ac18`、`93bfe850`、`02c54bf5`。全部20个新增文件已纳入版本控制；冻结后工作树干净。五份 `git format-patch` 与 SHA-256 清单保存在 worktree 外的任务备份目录。提交前仅清除了3个文件末尾多余空行。
+- P0-2 已完成 worktree 文档校准：本契约是有效版本，README 指向实际实施与账本；飞书入口归属产品集成层，纯 Token 与兼容样式入口保持一致。主工作区旧副本留待整合时替换，不接管另一任务文件。
+- P0-3 待完成受控 JSON 与独立重放入口；旧浏览器收据属于历史实测，不补造原来没有记录的提交/运行器哈希。
+- P0-4/P0-5 待主工作区另一任务提交后整合与完整复跑。以下验证表是冻结前的历史结果，不能代替整合后的门禁。
 
 ## 当前阶段与证据边界
 
@@ -121,4 +128,4 @@ node --test trada/design-system/test/architecture-catalog.test.mjs
 
 为避免与正在修改CI/验证工具/体量门禁的任务冲突，改动留在独立worktree，未整合main。后续整合须核对双方最终文件状态，并在集成后的结果上验证；FormDesk App.css缩短需同步收紧新体量baseline，本任务不修改另一任务仍在维护的baseline。
 
-主会话创建的4个服务（5299/5280/5282/15327）已经停止并核验PID退出、端口释放；合成SQLite完整保留。独立入口验收者的5290也已释放、所有登记PID已退出；一次性clearable目录演示也已通过并关闭。服务、浏览器及其停止证据登记在 `.codex-local/design-system-implementation/session.json`。结束时停止本任务服务并核验PID/端口，保留合成SQLite、录屏和工作树；不清理主工作区或其他任务资源。未提交、push或部署。验收地址与安全重启方法记录在同一私有证据目录的 `REPLAY.md`，共享独立目录也可按[浏览器说明](../../trada/design-system/test/browser/README.md)重启。
+主会话创建的4个服务（5299/5280/5282/15327）已经停止并核验PID退出、端口释放；合成SQLite完整保留。独立入口验收者的5290也已释放、所有登记PID已退出；一次性clearable目录演示也已通过并关闭。服务、浏览器及其停止证据登记在 `.codex-local/design-system-implementation/session.json`。结束时停止本任务服务并核验PID/端口，保留合成SQLite、录屏和工作树；不清理主工作区或其他任务资源。第一批已完成五个本地冻结提交；未 push、未部署。验收地址与安全重启方法记录在同一私有证据目录的 `REPLAY.md`，共享独立目录也可按[浏览器说明](../../trada/design-system/test/browser/README.md)重启。

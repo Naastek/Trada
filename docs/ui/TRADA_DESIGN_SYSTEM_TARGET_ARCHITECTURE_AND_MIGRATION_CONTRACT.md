@@ -93,7 +93,7 @@ FormDesk 的 [rawInput.ts](../../frontend/apps/formdesk/src/features/draft/rawIn
 | `Page`、`Panel`、`Modal`、`WorkspaceTabsPage` | 模式层；统一内容流和组合规则 | 页头唯一来源、弹窗生命周期、页签和窄屏表现 |
 | `DynamicSummary`、`SyncStatus`、`DeletionNoticeCenter` | Trada 任务模式；保留窄接口及独立 adapter | 摘要显示稳定、用户隔离、真实时效、恢复回调与异步生命周期 |
 | AppShell、App switch、版本、session/auth、readonly preview | 产品集成；明确系统依赖及测试边界 | 登录门禁、真实退出、跨标签撤销、预览安全边界 |
-| `FeishuSettingsDialog` 的身份控制器 | 迁至独立前端产品集成 adapter；具体路径在实施设计中确定，不进入 foundation 或 platform 的业务存储 | 桌面/移动入口、`?feishuSettings=1`、预览屏蔽、401、能力重查、绑定/解除和安全跳转 |
+| `FeishuSettingsDialog` 的身份控制器 | 第一批已迁至 `frontend/integrations/feishuIdentity/` 产品集成 adapter；不进入 foundation 或 platform 的业务存储 | 桌面/移动入口、`?feishuSettings=1`、预览屏蔽、401、能力重查、绑定/解除和安全跳转 |
 | Stoka 表格/库存矩阵、FormDesk 文档、Seal PDF、Label 打印等 | App 适配；只抽取有两个长期 adapter 的共同交互 | 计算、版式、精度、历史记录、业务权限、真实操作 |
 
 飞书身份控制器由 App 或产品组合根装配，通过具名 action/slot 注入共享用户菜单和移动入口。共享 UI 不反向导入该 adapter，也不内置连接能力、业务 API 或绑定状态机，依赖保持为 `App/产品组合根 → adapter → UI`。URL 参数消费、预览屏蔽和请求生命周期由 adapter 明确承接，逐项验证原有行为。本次建议迁移仅涉及前端控制器；现有独立 `packages/feishu-identity`、PassAuth HTTP 托管以及各业务 App 的存储和权限归属不随 UI 迁移改变。
