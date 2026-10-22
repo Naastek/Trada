@@ -13,8 +13,8 @@ Checklist 只引用并检查规范，不新增设计规则。新增或修改 UI 
 
 ## 实施契约与账本
 
-- [Trada Design System 目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)：已授权分阶段实施；第一批已完成本地整合验收并同步主工作区；当前A已完成最小机器目录验证，B在独立工作树按顺序接续，其余迁移范围见账本。契约保持分层、职责、Token、门禁、例外与阶段验收，不替代当前规范。
-- [Design System 实施账本](DESIGN_SYSTEM_IMPLEMENTATION_LEDGER.md)：包含第一批历史证据及本轮已通过静态门禁的M1机器基线的10 App/70页面入口、未验证边界与阶段检查点；不代表 M1–M5 全部完成。
+- [Trada Design System 目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)：已授权分阶段实施；第一批已完成本地整合验收并同步主工作区；当前A最小机器目录及B的FormDesk预览回流已通过阶段验收，完整验证在独立工作树按顺序接续，其余迁移范围见账本。契约保持分层、职责、Token、门禁、例外与阶段验收，不替代当前规范。
+- [Design System 实施账本](DESIGN_SYSTEM_IMPLEMENTATION_LEDGER.md)：包含第一批历史证据及本轮已通过静态门禁的M1机器基线的10 App/70页面入口、未验证边界、FormDesk单一合成任务验收与阶段检查点；不代表 M1–M5 全部完成。
 
 ## 历史决策与证据
 

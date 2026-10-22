@@ -460,7 +460,10 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 | Platform / PassAuth 壳层 | 保留 `passauth-layout` / `passauth-sidebar` / `passauth-main`，暂不使用共享 `AppShell` | Platform | 认证关键面包含多套整页状态，直接替换类钩子会扩大视觉和会话回归面；其余共享 Page、Modal、状态、表单、Toast 规则仍适用 | Platform 壳层可仅靠共享 token/slots 表达，且具备登录、强制改密、不可用状态和窄屏视觉回归覆盖 |
 | PassAuth forced-password 全屏状态页 | `Page showTitle` + `eyebrow` | Platform | 页面脱离侧栏，必须明确当前强制改密状态 | 该状态进入带可识别导航标题的统一壳层 |
 | PassAuth unavailable 全屏状态页 | `Page showTitle` | Platform | 页面脱离侧栏，必须明确加载失败状态 | 该状态进入带可识别导航标题的统一壳层 |
-| Seal PDF 工作区 / FormDesk 文档预览 | 保留业务专用预览 surface，不迁移为通用 `Modal` | 各应用 | 需要专用画布、缩放、拖拽或固定文档版式，不是通用确认/编辑弹窗 | 只有出现至少两个长期消费者且共享不变量稳定后才重新评估 |
+| Seal PDF 工作区 | 保留业务专用预览 surface，不迁移为通用 `Modal` | Seal | 需要专用画布、缩放与拖拽，不是通用确认/编辑弹窗 | 出现至少两个长期消费者且共同画布不变量稳定后重新评估 |
+| FormDesk 横版 A4 与双纸张缩放 | `frontend/apps/formdesk/src/components/DocumentPreview.tsx` 的 `FORMAL_SHEET_WIDTH_PX` / `FORMAL_SHEET_HEIGHT_PX`；`src/App.css` 的 `.paper-sheet`、`.dual-sheet-stage`、`.document-frame__stage` / `__scale` | FormDesk | 正式纸张保持1080px设计宽度与297:210横版比例；提货委托书一张、送货单按车辆分页，屏幕缩放不能改变文档内容与分页语义 | 至少两个长期文档消费者证明相同几何不变量，并通过宽窄屏、分页及真实导出回归后，再评估独立的纸张能力；此条不允许改动业务分页/导出实现 |
+| FormDesk 纸内快速编辑 | `frontend/apps/formdesk/src/components/DocumentPreview.tsx` 的 `EditablePreviewValue`；`src/App.css` 的 `.paper-field-input`、`.paper-field-input--multiline`、`.paper-field-select` / `.paper-field-select-control` | FormDesk | 编辑器必须落在固定纸张单元格中；选择与日期继续复用共享控件，文本/多行覆盖层保留纸内尺寸。只读状态不得呈现可写假象，业务字段和提交仍归App | 共享控件的显式尺寸能力能在至少两个长期纸张消费者保持同样版式、输入格式、键盘与只读行为后移除专用尺寸；不豁免权限、错误或焦点恢复 |
+| FormDesk 放大预览 surface | `frontend/apps/formdesk/src/components/DocumentPreview.tsx` 的 `ExpandedSheetDialog` 与 `frontend/apps/formdesk/src/components/DocumentPreviewDialog.tsx`；`src/App.css` 的 `.document-preview-modal__dialog`、`__body`、`__sheet-shell` | FormDesk | 现有放大审阅需要容纳自然纸张宽度、内部滚动及窄屏表面；只豁免通用Modal组件形态，仍使用共享焦点生命周期、按钮、动效与状态 | 共享Modal的已有显式扩展能覆盖固定纸张表面且至少两个长期消费者完成宽窄屏/焦点/滚动回归后迁移；禁止扩大到其他FormDesk弹窗或修改共享API绕过本批边界 |
 
 例外只豁免表中写明的 seam，不豁免可访问性、权限后端校验、z-index、滚动条、状态反馈或响应式要求。
 
