@@ -40,12 +40,14 @@ import {
   type RecognitionMode,
   type DraftVehicleGroup,
 } from "./rawInput"
-import type { BootstrapPayload, ContractRecord, CreateRecordInputMap, DraftFormValues, DraftLineItem, FolioDocumentSnapshotReference, ResolvedDocumentDraft, SignatureLayer, SignatureLayerState, SigningPresetKind, SigningPresetRecord, UpstreamCompanyRecord } from "../../../shared/types"
-import { displayDate, sortContractsByAddedDateDesc, type DocumentSide, canAccessFormDeskPermission, formatCustomerName, isSigningPresetVisibleForUser, signingKindLabel, sideLabel } from "../../workspaceModel"
+import type { BootstrapPayload, ContractRecord, CreateRecordInputMap, DraftFormValues, DraftLineItem, ResolvedDocumentDraft, SignatureLayer, SignatureLayerState, SigningPresetKind, SigningPresetRecord } from "../../../shared/types"
+import { sortContractsByAddedDateDesc, type DocumentSide, canAccessFormDeskPermission, formatCustomerName, isSigningPresetVisibleForUser, signingKindLabel, sideLabel } from "../../workspaceModel"
 import { emptyFolioCatalog, folioSourceTable, type FolioCatalogPayload, type FolioViewResource } from "../../components/folioCatalog"
 
 import { directFolioValue, directFolioId, directFolioKind, isDirectFolioRecord, directFolioLabel, directFolioProductOptions } from "../../components/folioSelectionOptions"
 import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences } from "../../components/masterDataPreferences"
+import { formatUpstreamCompanyName, formatContractOptionLabel, pickSigningPreset } from "./draftChoicePresentation"
+import { selectedFolioSourceKeys, retainFolioSnapshots, type CapturedFolioSnapshot } from "./draftFolioSnapshots"
 
 type FieldHighlight = false | 'required' | 'optional'
 
@@ -62,21 +64,6 @@ const directFolioWritePermissionKeys: Record<FolioViewResource, string> = {
   upstreamCompanies: 'formdesk.masterData.upstreamCompanies.write',
   products: 'formdesk.masterData.products.write',
   warehouses: 'formdesk.masterData.warehouses.write',
-}
-
-type CapturedFolioSnapshot = FolioDocumentSnapshotReference & { fields: Record<string, string> }
-
-function selectedFolioSourceKeys(values: DraftFormValues) {
-  return new Set([
-    ...(values.customerId ? [`customers:${values.customerId}`] : []),
-    ...[values.serviceCompanyId, values.pickupServiceCompanyId, values.deliveryServiceCompanyId].filter(Boolean).map(id => `service_companies:${id}`),
-    ...[values.productId, ...values.lineItems.map(item => item.productId)].filter(Boolean).map(id => `products:${id}`),
-  ])
-}
-
-function retainFolioSnapshots(snapshots: CapturedFolioSnapshot[], values: DraftFormValues) {
-  const selected = selectedFolioSourceKeys(values)
-  return snapshots.filter(snapshot => selected.has(`${snapshot.sourceTable}:${snapshot.sourceRecordId}`))
 }
 
 function copyTextWithLegacyCommand(text: string): boolean {
@@ -184,28 +171,6 @@ function RecognitionRawInputBox({
   )
 }
 
-function formatUpstreamCompanyName(company: UpstreamCompanyRecord | undefined): string {
-  if (!company) {
-    return ''
-  }
-
-  return company.shortName && company.shortName !== company.name
-    ? company.shortName
-    : company.name
-}
-
-function formatContractLabel(contract: ContractRecord): string {
-  return contract.description.trim()
-    ? `${contract.contractNumber}（${contract.description}）`
-    : contract.contractNumber
-}
-
-function formatContractOptionLabel(contract: ContractRecord): string {
-  const label = formatContractLabel(contract)
-
-  return contract.addedDate ? `${label} - ${displayDate(contract.addedDate)}` : label
-}
-
 function filterContracts(
   contracts: ContractRecord[],
   targetType: 'upstream' | 'downstream',
@@ -214,21 +179,6 @@ function filterContracts(
     contracts.filter(
       (contract) => contract.contractType === targetType || contract.contractType === 'general',
     ),
-  )
-}
-
-function pickSigningPreset(
-  presets: SigningPresetRecord[],
-  kind: SigningPresetKind,
-  selectedId: string,
-): SigningPresetRecord | null {
-  const candidates = presets.filter((preset) => preset.kind === kind)
-
-  return (
-    candidates.find((preset) => preset.id === selectedId) ??
-    candidates.find((preset) => preset.isDefault) ??
-    candidates[0] ??
-    null
   )
 }
 
