@@ -16,7 +16,7 @@ import {
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 const favicon = await readFile(new URL('../public/assets/trada-favicon.svg', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
-const formDeskStyles = await readFile(new URL('../../formdesk/src/App.css', import.meta.url), 'utf8')
+const formDeskStyles = await readCssSource(new URL('../../formdesk/src/App.styles.css', import.meta.url))
 const sealApp = await readFile(new URL('../../seal/src/App.tsx', import.meta.url), 'utf8')
 const sealStyles = await readFile(new URL('../../seal/src/App.css', import.meta.url), 'utf8')
 const expensesApp = await readFile(new URL('../../expenses/src/App.tsx', import.meta.url), 'utf8')

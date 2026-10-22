@@ -4,10 +4,11 @@ import { resolve } from 'node:path'
 import type { ReactElement } from 'react'
 import { vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
+import { readFormDeskAppStyles } from './readAppStyles'
 import type { BootstrapPayload } from '../../shared/types'
 import { FORMDESK_TOAST_EVENT } from '../../src/components/toastEvents'
 
-export const appStyles = readFileSync(resolve(__dirname, '../../src/App.css'), 'utf8')
+export const appStyles = readFormDeskAppStyles()
 export const appSource = readFileSync(resolve(__dirname, '../../src/App.tsx'), 'utf8')
 export const workspaceSources = [
   ['App.tsx', appSource],
