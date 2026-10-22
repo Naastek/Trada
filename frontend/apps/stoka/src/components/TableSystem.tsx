@@ -1,10 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { ChevronRight, GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectControl, ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
 import { DateInput } from '@trada/ui/form'
 import { FloatingPopover } from '@trada/ui/floating'
-import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec, type DataTableColumnWidth } from '@trada/ui/table'
+import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
 import {
   type DateColumnFilter,
   type NumberColumnFilter,
@@ -13,150 +13,9 @@ import {
 import { FormulaValue } from './FormulaValue'
 import { Button, Checkbox, type CheckedState } from './Primitives'
 import './tableEnhancements.css'
-
-export type TableSortDirection = 'asc' | 'desc'
-
-export type TableSortState = {
-  field: string
-  direction: TableSortDirection
-}
-
-export type TableSortStack = TableSortState[]
-
-export type DataTableColumn<Row extends Record<string, unknown> = Record<string, unknown>> = {
-  key: string
-  title: string
-  /**
-   * Geometry only. Pages explicitly opt in for operational lists so a
-   * stable column meaning reserves space without moving local sorting,
-   * filtering, status or renderer behavior into the shared UI package.
-   */
-  width: DataTableColumnWidth
-  /** An explicit, user-controlled width in pixels. The semantic width remains the stable default. */
-  pixelWidth?: number
-  /** Keeps this column at the left edge of a horizontally scrollable table. */
-  pinned?: boolean
-  /** Required identity columns stay visible when a page supplies controlled column settings. */
-  required?: boolean
-  groupTitle?: string
-  titleContent?: ReactNode
-  render: (row: Row) => ReactNode
-  sortField?: string
-  filterControl?: ReactNode
-  filterActive?: boolean
-  footer?: ReactNode
-}
-
-export type TableColumnPreference = {
-  visible?: boolean
-  pixelWidth?: number
-  pinned?: boolean
-}
-
-/**
- * Page-owned visual preferences. They intentionally contain no business data
- * and can safely be stored per user/view by the caller.
- */
-export type TableColumnSettingsState = {
-  order?: readonly string[]
-  columns?: Readonly<Record<string, TableColumnPreference | undefined>>
-}
-
-export type DataTableRowGroupSegment = {
-  /** A stable full path, for example `warehouse\u001fseries\u001fsku`. */
-  key: string
-  label: ReactNode
-  summary?: ReactNode
-  ariaLabel?: string
-}
-
-export type DataTableVirtualRows = boolean | {
-  /** Fixed estimate for body and group rows. The caller can opt in per view. */
-  rowHeight?: number
-  overscan?: number
-  height?: number
-}
-
-export type DataTableHorizontalWindow = boolean | {
-  overscanPx?: number
-}
-
-export type DataTableRowClickMeta = {
-  event: MouseEvent<HTMLTableRowElement> | KeyboardEvent<HTMLTableRowElement>
-  rowElement: HTMLTableRowElement
-  trigger: 'keyboard' | 'pointer'
-  clientX?: number
-  clientY?: number
-}
-
-export type DataTableRowPopupState = {
-  hasPopup?: boolean | 'menu' | 'listbox' | 'tree' | 'grid' | 'dialog'
-  expanded?: boolean
-  controls?: string
-}
-
-export type DataTableProps<Row extends Record<string, unknown> = Record<string, unknown>> = {
-  columns: Array<DataTableColumn<Row>>
-  rows: Row[]
-  empty?: string
-  compact?: boolean
-  controlMode?: boolean
-  sort?: TableSortState | TableSortStack
-  onSort?: (field: string) => void
-  controlsPosition?: 'top' | 'bottom'
-  controlSummary?: ReactNode
-  bulkSelection?: DataTableBulkSelection
-  rowClassName?: (row: Row) => string | undefined
-  onRowClick?: (row: Row, meta?: DataTableRowClickMeta) => void
-  onRowContextMenu?: (row: Row, meta?: DataTableRowClickMeta) => void
-  rowPopupState?: (row: Row) => DataTableRowPopupState | undefined
-  /** Controlled visual state for visible order, widths and fixed columns. */
-  columnSettings?: TableColumnSettingsState
-  onColumnResize?: (columnKey: string, pixelWidth: number) => void
-  /** Grouping is display-only: filtering, sorting and summaries remain page-owned. */
-  rowGroupPath?: (row: Row) => readonly DataTableRowGroupSegment[]
-  collapsedGroupKeys?: ReadonlySet<string> | readonly string[]
-  onToggleGroup?: (groupKey: string) => void
-  /** Opt-in vertical windowing for long, scrollable result tables. */
-  virtualRows?: DataTableVirtualRows
-  /** Opt-in horizontal windowing for very wide period tables. Pinned columns remain rendered. */
-  horizontalWindow?: DataTableHorizontalWindow
-  ariaLabel?: string
-}
-
-export type DataTableBulkAction = {
-  key: string
-  label: string
-  icon?: ReactNode
-  variant?: 'default' | 'danger'
-  disabled?: boolean
-  onClick: () => void
-}
-
-export type DataTableBulkSelection = {
-  selectAllLabel: string
-  selectedCount: number
-  totalCount: number
-  allSelected: boolean
-  disabled?: boolean
-  summaryLabel?: string
-  onToggleAll: () => void
-  actions: DataTableBulkAction[]
-}
-
-export type MatrixTableProps = {
-  ariaLabel?: string
-  children: ReactNode
-  tableClassName: string
-  wrapClassName: string
-}
-
-export type TableSortChip = {
-  key: string
-  label: string
-  direction: TableSortDirection
-  onClear?: () => void
-}
+import type { TableSortState, TableSortStack, DataTableColumn, TableColumnSettingsState, DataTableProps, DataTableBulkSelection, MatrixTableProps, TableSortChip, RenderedColumn } from './tableSystemTypes'
+import { semanticColumnWidths, minResizableColumnWidth, maxResizableColumnWidth, clampColumnWidth, defaultTableColumnWidth, buildGroupedEntries, groupedColumns } from './tableSystemModel'
+import { shouldExplainTableCell, formulaForTableCell } from './tableSystemPresentation'
 
 function sortStackFromTableSort(sort?: TableSortState | TableSortStack): TableSortStack {
   if (!sort) return []
@@ -215,7 +74,6 @@ export const tableSystemClassNames = {
   rowSelected: 'data-table-row--selected',
 } as const
 
-const explainableColumnTitlePattern = /日期|时间|吨|数量|箱|率|比例|天|周期|库存|缺口|需求|计划|覆盖|预警|大小|更新|创建|到仓|入仓|期末|期初/
 const rowClickInteractiveSelector = [
   'a',
   'button',
@@ -247,20 +105,6 @@ function isInteractiveRowClickTarget(target: EventTarget | null, rowElement: HTM
   return Boolean(interactiveElement && interactiveElement !== rowElement && rowElement.contains(interactiveElement))
 }
 
-function shouldExplainTableCell(title: string, content: string | number) {
-  const text = String(content).trim()
-  if (!text || text === '-') return false
-  return explainableColumnTitlePattern.test(title) && /\d/.test(text)
-}
-
-function formulaForTableCell(title: string, content: string | number) {
-  const text = String(content)
-  if (/\d{4}[-/年]\d{1,2}[-/月]\d{1,2}|^\d{2}\/\d{2}/.test(text) || /日期|时间|更新|创建|周期|到仓|入仓/.test(title)) {
-    return `${title} = 当前记录日期字段；派生日期由服务端按业务日历和节点耗时计算后返回。`
-  }
-  return `${title} = 当前记录数值字段；如为汇总值，则为当前筛选范围内相关记录求和。`
-}
-
 function renderTableCellContent<Row extends Record<string, unknown>>(column: DataTableColumn<Row>, row: Row) {
   const content = column.render(row)
   if (!isPrimitiveCellContent(content) || !shouldExplainTableCell(column.title, content)) return content
@@ -269,37 +113,6 @@ function renderTableCellContent<Row extends Record<string, unknown>>(column: Dat
       {content}
     </FormulaValue>
   )
-}
-
-const semanticColumnWidths: Record<DataTableColumnWidth, number> = {
-  identity: 152,
-  status: 88,
-  'compact-control': 72,
-  date: 152,
-  quantity: 120,
-  actions: 160,
-  'wide-actions': 224,
-  content: 128,
-  'wide-content': 224,
-}
-
-const minResizableColumnWidth = 72
-const maxResizableColumnWidth = 1200
-
-type RenderedColumn<Row extends Record<string, unknown>> =
-  | { type: 'column'; column: DataTableColumn<Row>; sourceIndex: number; pixelWidth: number; pinnedOffset?: number }
-  | { type: 'spacer'; key: string; pixelWidth: number }
-
-type RenderedBodyEntry<Row extends Record<string, unknown>> =
-  | { type: 'group'; group: DataTableRowGroupSegment; depth: number; collapsed: boolean }
-  | { type: 'row'; row: Row; sourceIndex: number }
-
-function clampColumnWidth(value: number) {
-  return Math.min(maxResizableColumnWidth, Math.max(minResizableColumnWidth, Math.round(value)))
-}
-
-export function defaultTableColumnWidth(column: Pick<DataTableColumn, 'width' | 'pixelWidth'>) {
-  return clampColumnWidth(column.pixelWidth ?? semanticColumnWidths[column.width])
 }
 
 function orderedVisibleColumns<Row extends Record<string, unknown>>(
@@ -319,47 +132,6 @@ function orderedVisibleColumns<Row extends Record<string, unknown>>(
     ...visible.filter(({ column }) => preferences[column.key]?.pinned ?? column.pinned),
     ...visible.filter(({ column }) => !(preferences[column.key]?.pinned ?? column.pinned)),
   ].map(({ column }) => column)
-}
-
-function buildGroupedEntries<Row extends Record<string, unknown>>(
-  rows: readonly Row[],
-  rowGroupPath: DataTableProps<Row>['rowGroupPath'],
-  collapsedGroupKeys: ReadonlySet<string>,
-): RenderedBodyEntry<Row>[] {
-  if (!rowGroupPath) return rows.map((row, sourceIndex) => ({ type: 'row', row, sourceIndex }))
-
-  const entries: RenderedBodyEntry<Row>[] = []
-  let previousPath: readonly DataTableRowGroupSegment[] = []
-  for (let sourceIndex = 0; sourceIndex < rows.length; sourceIndex += 1) {
-    const row = rows[sourceIndex]
-    const path = rowGroupPath(row)
-    let firstDifferentIndex = path.findIndex((segment, index) => previousPath[index]?.key !== segment.key)
-    if (firstDifferentIndex < 0) firstDifferentIndex = previousPath.length === path.length ? path.length : previousPath.length
-
-    let hiddenByCollapsedAncestor = false
-    for (let index = 0; index < path.length; index += 1) {
-      const segment = path[index]
-      const collapsed = collapsedGroupKeys.has(segment.key)
-      if (index >= firstDifferentIndex && !hiddenByCollapsedAncestor) {
-        entries.push({ type: 'group', group: segment, depth: index, collapsed })
-      }
-      hiddenByCollapsedAncestor ||= collapsed
-    }
-    if (!hiddenByCollapsedAncestor) entries.push({ type: 'row', row, sourceIndex })
-    previousPath = path
-  }
-  return entries
-}
-
-function groupedColumns<Row extends Record<string, unknown>>(columns: readonly RenderedColumn<Row>[]) {
-  const groups: Array<{ title: string; count: number }> = []
-  for (const entry of columns) {
-    const title = entry.type === 'column' ? entry.column.groupTitle ?? '' : ''
-    const previous = groups.at(-1)
-    if (previous && previous.title === title) previous.count += 1
-    else groups.push({ title, count: 1 })
-  }
-  return groups
 }
 
 export function DataTable({
@@ -1138,6 +910,9 @@ export function MatrixTable({
     </div>
   )
 }
+
+export type { TableSortDirection, TableSortState, TableSortStack, DataTableColumn, TableColumnPreference, TableColumnSettingsState, DataTableRowGroupSegment, DataTableVirtualRows, DataTableHorizontalWindow, DataTableRowClickMeta, DataTableRowPopupState, DataTableProps, DataTableBulkAction, DataTableBulkSelection, MatrixTableProps, TableSortChip } from './tableSystemTypes'
+export { defaultTableColumnWidth } from './tableSystemModel'
 
 export { TableColumnSettings } from './TableColumnSettings'
 export type { TableColumnSettingsColumn, TableColumnSettingsProps } from './TableColumnSettings'
