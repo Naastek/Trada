@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { emptyData } from '../../src/types'
+import { readStokaRedesignCss } from './stokaCssSources'
 
 function resolveCssImport(fromFile: string, importPath: string): string {
   if (importPath.startsWith('@trada/ui/')) {
@@ -18,7 +19,7 @@ function readCssWithImports(filePath: string, visited = new Set<string>()): stri
   )
 }
 
-export const redesignStyles = readFileSync(resolve(__dirname, '../../src/styles/trada-redesign.css'), 'utf8')
+export const redesignStyles = readStokaRedesignCss()
 export const appStyles = readCssWithImports(resolve(__dirname, '../../src/App.css'))
 
 export function lastCssRule(selector: string) {

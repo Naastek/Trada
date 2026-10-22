@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { FloatingAction, FloatingToolbar } from '@trada/ui/floating'
+import { readStokaRedesignCss, readStokaWorkbenchCss } from '../../tests/fixtures/stokaCssSources'
 
 it('uses compact toolbar elevation and right-aligned period controls through the Stoka cascade', () => {
   const style = document.createElement('style')
@@ -12,7 +13,11 @@ it('uses compact toolbar elevation and right-aligned period controls through the
     '../styles/shell.css',
     '../styles/workbench.css',
     '../styles/trada-redesign.css',
-  ].map((file) => readFileSync(resolve(__dirname, file), 'utf8')).join('\n')
+  ].map((file) => file === '../styles/workbench.css'
+    ? readStokaWorkbenchCss()
+    : file === '../styles/trada-redesign.css'
+      ? readStokaRedesignCss()
+      : readFileSync(resolve(__dirname, file), 'utf8')).join('\n')
   document.head.append(style)
   try {
     render(<>

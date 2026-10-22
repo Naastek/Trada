@@ -5,6 +5,7 @@ import { setImmediate } from 'node:timers'
 import vm from 'node:vm'
 import { URL } from 'node:url'
 import { tsImport } from 'tsx/esm/api'
+import { readCssSource } from '../tests/fixtures/readCssSource.mjs'
 
 import {
   collectCssRules,
@@ -21,7 +22,10 @@ const sealStyles = await readFile(new URL('../../seal/src/App.css', import.meta.
 const expensesApp = await readFile(new URL('../../expenses/src/App.tsx', import.meta.url), 'utf8')
 const expensesStyles = await readFile(new URL('../../expenses/src/App.css', import.meta.url), 'utf8')
 const stokaApp = await readFile(new URL('../../stoka/src/App.tsx', import.meta.url), 'utf8')
-const stokaStyles = await readFile(new URL('../../stoka/src/styles/trada-redesign.css', import.meta.url), 'utf8')
+const stokaStyles = await readCssSource(
+  new URL('../../stoka/src/App.css', import.meta.url),
+  (url) => /\/stoka\/src\/styles\/trada-redesign(?:-[^/]+)?\.css$/.test(url.pathname),
+)
 const stokaAuthPages = await readFile(new URL('../../stoka/src/pages/auth/AuthPages.tsx', import.meta.url), 'utf8')
 const stokaNavigation = await readFile(new URL('../../stoka/src/navigation.ts', import.meta.url), 'utf8')
 const platformApp = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
