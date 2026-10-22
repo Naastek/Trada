@@ -20,7 +20,7 @@
     "backend/apps/richer/server/businessRepository.ts": 1932,
     "backend/apps/richer/server/postgresBusinessRepository.ts": 3208,
     "backend/apps/seal/server/createApp.test.ts": 1376,
-    "backend/apps/seal/server/createApp.ts": 1185,
+    "backend/apps/seal/server/createApp.ts": 1146,
     "backend/apps/seal/server/feishuImport.test.ts": 1186,
     "backend/apps/seal/server/feishuIntegration.test.ts": 1522,
     "backend/apps/seal/server/feishuIntegration.ts": 1029,

@@ -14,6 +14,7 @@ import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest 
 import { createPdfConverter, isSupportedContractFile, type PdfConverter } from './documentConverter.js'
 import { HttpError } from './httpError.js'
 import { runWithPermissionDebug } from './permissionDebugContext.js'
+import { publicAsset, publicFeishuBatch, publicFeishuBatchFinalizeResponse } from './publicResponse.js'
 import { roleFromPayload, normalizePermissionOverrides, type SealPermissionKey } from './permissions.js'
 import { isCurrentRasterPreview, type PreviewPdfRenderer } from './previewPdf.js'
 import type { PassAuthSealUser } from './passauthUsers.js'
@@ -23,8 +24,6 @@ import { assertSealLayerGeometry } from './pdfPageGeometry.js'
 import { isA4WorkingPaper, WORKING_PAPER_VERSION } from './workingPaper.js'
 import type {
   FeishuApprovalFieldMapping,
-  FeishuBatchFinalizeResponse,
-  FeishuBatchWorkbench,
   FeishuCompanyOptionMapping,
   FeishuStampOptionMapping,
   SealAssetVersion,
@@ -251,44 +250,6 @@ function frameworkRequestError(error: unknown): { status: 400 | 413; message: st
   if (type === 'entity.parse.failed') return { status: 400, message: '请求内容格式无效' }
   if (type === 'entity.too.large') return { status: 413, message: '请求内容过大' }
   return null
-}
-
-function publicAsset(asset: SealAssetVersion) {
-  return {
-    id: asset.id,
-    assetId: asset.assetId,
-    kind: asset.kind,
-    name: asset.name,
-    folderId: asset.folderId,
-    ownerAuthUserId: asset.ownerAuthUserId,
-    imageHash: asset.imageHash,
-    widthPx: asset.widthPx,
-    heightPx: asset.heightPx,
-    defaultRotation: asset.defaultRotation,
-    canRestoreCrop: asset.canRestoreCrop,
-    enabled: asset.enabled,
-    createdAt: asset.createdAt,
-  }
-}
-
-function publicFeishuBatch(batch: FeishuBatchWorkbench): FeishuBatchWorkbench {
-  return {
-    ...batch,
-    attachments: batch.attachments.map((attachment) => ({
-      ...attachment,
-      case: {
-        ...attachment.case,
-        sourceFilePath: '',
-        normalizedPdfPath: '',
-        previewPdfPath: '',
-        archivedPdfPath: '',
-      },
-    })),
-  }
-}
-
-function publicFeishuBatchFinalizeResponse(result: FeishuBatchFinalizeResponse): FeishuBatchFinalizeResponse {
-  return { ...result, batch: publicFeishuBatch(result.batch) }
 }
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
