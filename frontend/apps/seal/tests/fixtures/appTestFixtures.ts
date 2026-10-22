@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect } from 'vitest'
+import { readSealAppStyles } from './readAppStyles'
 import type { BootstrapPayload } from '../../src/api/client'
 
 export const appSource = [
@@ -10,7 +11,7 @@ export const appSource = [
     .filter((file) => file.endsWith('.tsx') && !file.includes('.test.'))
     .map((file) => readFileSync(resolve(__dirname, '../../src/workspaces', file), 'utf8')),
 ].join('\n')
-export const appStyles = readFileSync(resolve(__dirname, '../../src/App.css'), 'utf8')
+export const appStyles = readSealAppStyles()
 export const pdfWorkspaceSource = readFileSync(resolve(__dirname, '../../src/components/PdfWorkspace.tsx'), 'utf8')
 export const viteConfigSource = readFileSync(resolve(__dirname, '../../vite.config.ts'), 'utf8')
 

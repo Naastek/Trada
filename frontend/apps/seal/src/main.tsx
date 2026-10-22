@@ -8,7 +8,7 @@ import '@trada/ui/motion.css'
 import '@trada/ui/toast.css'
 import { ToastProvider } from '@trada/ui/toast'
 import { SEAL_TOAST_EVENT } from './components/toastEvents'
-import './App.css'
+import './App.styles.css'
 
 async function renderSealApp() {
   if (import.meta.env.DEV && import.meta.env.VITE_DESIGN_MODE === 'true') {
