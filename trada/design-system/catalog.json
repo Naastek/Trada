@@ -1,0 +1,968 @@
+{
+  "schemaVersion": 1,
+  "baseline": {"head": "03fa65adcb68870c4deb1fe32089548763fc5d9f", "scope": "当前工作树；仅源码盘点，运行与体验证据待验"},
+  "layerPolicy": {
+    "foundation": ["foundation"],
+    "component": ["foundation", "component"],
+    "pattern": ["foundation", "component", "pattern"],
+    "integration": ["foundation", "component", "pattern", "integration"],
+    "aggregate": ["foundation", "component", "pattern", "integration", "aggregate"]
+  },
+  "entries": [
+    {
+      "entry": "./dynamicSummary",
+      "source": "trada/design-system/src/dynamicSummary.tsx",
+      "layer": "pattern",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "受控摘要呈现、偏好隔离与稳定排序",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "pattern",
+          "names": ["DynamicSummary", "DynamicSummaryItem", "DynamicSummaryProps", "SummaryDataState", "SummaryPreferences", "SummaryPreferencesProvider", "SummarySeverity"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "richer", "source": "frontend/apps/richer/src/views/DealsView.tsx", "import": "@trada/ui/dynamicSummary"},
+        {"app": "stoka", "source": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx", "import": "@trada/ui/dynamicSummary"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/dynamicSummary.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./displayRemark",
+      "source": "trada/design-system/src/displayRemark.ts",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "保留调用方原文的展示边界",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["displayRemark"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "formdesk", "source": "frontend/apps/formdesk/src/App.tsx", "import": "@trada/ui/displayRemark"},
+        {"app": "passauth", "source": "frontend/apps/platform/src/App.tsx", "import": "@trada/ui/displayRemark"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/displayRemark.ts", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./floating",
+      "source": "trada/design-system/src/floating.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "浮层定位、层级、焦点与视觉生命周期",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["FloatingAction", "FloatingInteractionScope", "FloatingLayerOptions", "FloatingPlacement", "FloatingPoint", "FloatingPopover", "FloatingPopoverProps", "FloatingToolbar", "useFloatingLayerPosition", "useFloatingPresence"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "expenses", "source": "frontend/apps/expenses/src/components/Workbench.tsx", "import": "@trada/ui/floating"},
+        {"app": "folio", "source": "frontend/apps/folio/src/App.tsx", "import": "@trada/ui/floating"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/floating.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./syncStatus",
+      "source": "trada/design-system/src/syncStatus.tsx",
+      "layer": "pattern",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "调用方给定同步读数与解释",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "pattern",
+          "names": ["SyncStatusBar", "SyncStatusReadout"]
+        },
+        {
+          "layer": "component",
+          "names": ["FeishuMark"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "folio", "source": "frontend/apps/folio/src/App.tsx", "import": "@trada/ui/syncStatus"},
+        {"app": "stoka", "source": "frontend/apps/stoka/src/App.tsx", "import": "@trada/ui/syncStatus"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/syncStatus.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./deletionNotices",
+      "source": "trada/design-system/src/deletionNotices.tsx",
+      "layer": "pattern",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "adapter提供资料变更与恢复回调，UI只拥有呈现和反馈",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "pattern",
+          "names": ["DeletionNotice", "DeletionNoticeAdapter", "DeletionNoticeCenter", "DeletionNoticeFeed"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "folio", "source": "frontend/apps/folio/src/App.tsx", "import": "@trada/ui/deletionNotices"},
+        {"app": "stoka", "source": "frontend/apps/stoka/src/App.tsx", "import": "@trada/ui/deletionNotices"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/deletionNotices.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./pendingCount",
+      "source": "trada/design-system/src/pendingCount.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "待处理数与可访问名称",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["PendingCountBadge", "PendingCountBadgeProps", "formatPendingCount"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "folio", "source": "frontend/apps/folio/src/App.tsx", "import": "@trada/ui/pendingCount"},
+        {"app": "seal", "source": "frontend/apps/seal/src/App.tsx", "import": "@trada/ui/pendingCount"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/pendingCount.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./appSwitch",
+      "source": "trada/design-system/src/appSwitch.ts",
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "manifest派生的Trada软件导航",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "integration",
+          "names": ["TRADA_APP_CATEGORIES", "TRADA_APP_SWITCH_OPTIONS", "TradaAppKey", "TradaAppSwitchOption", "appSwitchOptionsFor", "buildTradaAppSwitchOptions", "groupAppSwitchOptions"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/appSwitch"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/App.tsx", "import": "@trada/ui/appSwitch"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/appSwitch.ts", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./choiceSelect",
+      "source": "trada/design-system/src/choiceSelect.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "受控选值、键盘、搜索与浮层",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["ChoiceSelectControl", "ChoiceSelectCreateAction", "ChoiceSelectField", "ChoiceSelectMenu", "ChoiceSelectOption"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/choiceSelect"},
+        {"app": "folio", "source": "frontend/apps/folio/src/App.tsx", "import": "@trada/ui/choiceSelect"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/choiceSelect.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./checkbox",
+      "source": "trada/design-system/src/checkbox.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "受控勾选/混合/禁用语义",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["Checkbox", "CheckboxField", "CheckboxProps", "CheckedState", "Switch", "SwitchField", "SwitchProps"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "expenses", "source": "frontend/apps/expenses/src/components/PdfExportSettingsPage.tsx", "import": "@trada/ui/checkbox"},
+        {"app": "formdesk", "source": "frontend/apps/formdesk/src/components/AdminPreferencePanel.tsx", "import": "@trada/ui/checkbox"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/checkbox.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./radio",
+      "source": "trada/design-system/src/radio.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "受控单选与键盘分组",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["RadioGroup", "RadioGroupOption", "RadioGroupProps", "RadioGroupSection"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "passauth", "source": "frontend/apps/platform/src/routes/BusinessPermissionPanel.tsx", "import": "@trada/ui/radio"},
+        {"app": "stoka", "source": "frontend/apps/stoka/src/pages/workbench/ComponentDemoPage.tsx", "import": "@trada/ui/radio"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/radio.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./controls",
+      "source": "trada/design-system/src/controls.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "按钮/链接状态与语义",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["Button", "ButtonLink", "ButtonVariant", "IconButton", "TextAction", "TextActionLink"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/controls"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/App.tsx", "import": "@trada/ui/controls"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/controls.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./layout",
+      "source": "trada/design-system/src/layout.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "紧凑操作区和流式布局",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["Chip", "ChipList", "PageActions", "RowActions", "Stack", "TableActions"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/layout"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/App.tsx", "import": "@trada/ui/layout"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/layout.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./form",
+      "source": "trada/design-system/src/form.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "受控字段、错误与选择输入交互",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["CheckboxField", "DateInput", "DisplayField", "Field", "FieldFrame", "FieldHighlight", "FileInput", "FilterGrid", "FormActions", "FormGrid", "FormSummary", "MonthInput", "SearchField", "SelectField", "TextAreaField"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/form"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/App.tsx", "import": "@trada/ui/form"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/form.tsx", "status": "inspected"},
+        {"kind": "source", "path": "trada/design-system/src/searchField.tsx", "status": "inspected"},
+        {"kind": "behavior", "path": "trada/design-system/test/search-field.test.mjs", "status": "exists-not-run"}
+      ]
+    },
+    {
+      "entry": "./surfaces",
+      "source": "trada/design-system/src/surfaces.tsx",
+      "layer": "pattern",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "Page/Panel/Modal内容流与浮层焦点生命周期",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "pattern",
+          "names": ["CollapsiblePanel", "ConfirmDialog", "ConfirmDialogOptions", "Modal", "ModalActions", "ModalProps", "Page", "PageProps", "Panel", "Section", "SectionProps", "useConfirmDialog"]
+        },
+        {
+          "layer": "component",
+          "names": ["HelpTip", "useDialogFocusLifecycle"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/surfaces"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/App.tsx", "import": "@trada/ui/surfaces"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/surfaces.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./states",
+      "source": "trada/design-system/src/states.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "显式加载/空/错/成功/无权限呈现",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["EmptyState", "EmptyStateProps", "ErrorState", "ErrorStateProps", "FullscreenState", "FullscreenStateProps", "LoadingState", "LoadingStateProps", "PermissionGate", "PermissionGateProps", "SuccessState", "SuccessStateProps"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/states"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/App.tsx", "import": "@trada/ui/states"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/states.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./table",
+      "source": "trada/design-system/src/table.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "caller提供列几何与空行跨度",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["DataTableColumnGroup", "DataTableColumnGroupProps", "DataTableColumnSpec", "DataTableColumnWidth", "TableEmptyState", "TableEmptyStateProps"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "expenses", "source": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx", "import": "@trada/ui/table"},
+        {"app": "folio", "source": "frontend/apps/folio/src/FolioCatalogTable.tsx", "import": "@trada/ui/table"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/table.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./shell",
+      "source": "trada/design-system/src/shell.tsx",
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "Trada壳层、导航、版本及可注入产品操作",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "integration",
+          "names": [
+            "AppShell",
+            "AppShellBrand",
+            "AppShellMobileConfig",
+            "AppSwitchMenu",
+            "AppSwitchMenuOption",
+            "MobileMenuAction",
+            "MobileMenuLogoutAction",
+            "PermissionDebugFloatingNotice",
+            "ReadOnlyPreviewBanner",
+            "ReadOnlyPreviewBoundary",
+            "ReadOnlyPreviewDialog",
+            "SidebarCollapseButton",
+            "SidebarPreviewAction",
+            "SidebarReleaseVersion",
+            "SidebarUserMenu",
+            "SidebarUserMenuAction",
+            "useMobileNavigationDisclosure",
+            "usePreviewChrome"
+          ]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/shell"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/App.tsx", "import": "@trada/ui/shell"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/shell.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./scrollArea",
+      "source": "trada/design-system/src/scrollArea.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "共享滚动容器与合法溢出区域",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["ScrollArea", "ScrollAreaProps"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "richer", "source": "frontend/apps/richer/src/BusinessContractPairs.tsx", "import": "@trada/ui/scrollArea"},
+        {"app": "seal", "source": "frontend/apps/seal/src/components/PdfWorkspace.tsx", "import": "@trada/ui/scrollArea"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/scrollArea.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./authScreens",
+      "source": "trada/design-system/src/authScreens.tsx",
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "现有Trada认证状态与不可关闭的会话门禁",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "integration",
+          "names": ["AccessDeniedScreen", "PassAuthRedirectScreen", "SESSION_EXPIRED_MESSAGE", "SessionExpiredDialog"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/authScreens"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/App.tsx", "import": "@trada/ui/authScreens"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/authScreens.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./sessionGuard",
+      "source": "trada/design-system/src/sessionGuard.ts",
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "最小会话存活、空闲和跨标签撤销",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "integration",
+          "names": ["IdleSessionGuardOptions", "SESSION_IDLE_TIMEOUT_MS", "SESSION_KEEPALIVE_INTERVAL_MS", "SESSION_REVOKED_EVENT", "SESSION_REVOKED_STORAGE_KEY", "notifySessionRevoked", "useIdleSessionGuard"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/sessionGuard"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/App.tsx", "import": "@trada/ui/sessionGuard"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/sessionGuard.ts", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./motion",
+      "source": "trada/design-system/src/motion.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "可打断视觉生命周期，不取消业务写入",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["ContentRefreshTransition", "MotionList", "MotionListVariant", "MotionSurface", "MotionSurfaceVariant"]
+        },
+        {
+          "layer": "foundation",
+          "names": ["TRADA_MOTION_DURATION_MS"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "formdesk", "source": "frontend/apps/formdesk/src/App.tsx", "import": "@trada/ui/motion"},
+        {"app": "passauth", "source": "frontend/apps/platform/src/App.tsx", "import": "@trada/ui/motion"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/motion.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./toast",
+      "source": "trada/design-system/src/toast.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "瞬时通知队列、关闭和存续时间",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "component",
+          "names": ["DEFAULT_TOAST_DURATION_MS", "ToastDispatcher", "ToastEventDetail", "ToastItem", "ToastMessage", "ToastOptions", "ToastProvider", "ToastTone", "ToastToneResolver", "ToastViewport", "createToastDispatcher", "useToast", "useToastEventListener"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/App.tsx", "import": "@trada/ui/toast"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/main.tsx", "import": "@trada/ui/toast"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/toast.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./toast.css",
+      "source": "trada/design-system/src/toast.css",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "共享toast.css样式；保持现有消费者的呈现与加载兼容",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/main.tsx", "import": "@trada/ui/toast.css"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/main.tsx", "import": "@trada/ui/toast.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/toast.css", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./motion.css",
+      "source": "trada/design-system/src/motion.css",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "共享motion.css样式；保持现有消费者的呈现与加载兼容",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/main.tsx", "import": "@trada/ui/motion.css"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/main.tsx", "import": "@trada/ui/motion.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/motion.css", "status": "inspected"}
+      ],
+      "facets": ["foundation", "component"]
+    },
+    {
+      "entry": "./styles.css",
+      "source": "trada/design-system/src/styles.css",
+      "layer": "aggregate",
+      "owner": "@trada/ui",
+      "lifecycle": "compatibility",
+      "invariant": "共享styles.css样式；保持现有消费者的呈现与加载兼容",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": false,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/main.tsx", "import": "@trada/ui/styles.css"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/main.tsx", "import": "@trada/ui/styles.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/styles.css", "status": "inspected"}
+      ],
+      "facets": ["foundation", "component", "pattern", "integration"]
+    },
+    {
+      "entry": "./styles/foundation.css",
+      "source": "trada/design-system/src/styles/foundation.css",
+      "layer": "aggregate",
+      "owner": "@trada/ui",
+      "lifecycle": "compatibility",
+      "invariant": "共享styles/foundation.css样式；保持现有消费者的呈现与加载兼容",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": false,
+      "adapters": [
+        {"app": "expenses", "source": "frontend/apps/expenses/src/App.css", "import": "@trada/ui/styles/foundation.css"},
+        {"app": "formdesk", "source": "frontend/apps/formdesk/src/App.css", "import": "@trada/ui/styles/foundation.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/styles/foundation.css", "status": "inspected"}
+      ],
+      "facets": ["foundation", "component", "pattern", "integration"]
+    },
+    {
+      "entry": "./styles/typography.css",
+      "source": "trada/design-system/src/styles/typography.css",
+      "layer": "foundation",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "共享styles/typography.css样式；保持现有消费者的呈现与加载兼容",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": false,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/main.tsx", "import": "@trada/ui/styles.css"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/main.tsx", "import": "@trada/ui/styles.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/styles/typography.css", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./styles/components.css",
+      "source": "trada/design-system/src/styles/components.css",
+      "layer": "aggregate",
+      "owner": "@trada/ui",
+      "lifecycle": "compatibility",
+      "invariant": "共享styles/components.css样式；保持现有消费者的呈现与加载兼容",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": false,
+      "adapters": [
+        {"app": "expenses", "source": "frontend/apps/expenses/src/App.css", "import": "@trada/ui/styles/components.css"},
+        {"app": "formdesk", "source": "frontend/apps/formdesk/src/App.css", "import": "@trada/ui/styles/components.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/styles/components.css", "status": "inspected"}
+      ],
+      "facets": ["foundation", "component", "pattern", "integration"]
+    },
+    {
+      "entry": "./styles/workspaceTabs.css",
+      "source": "trada/design-system/src/styles/workspaceTabs.css",
+      "layer": "pattern",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "共享styles/workspaceTabs.css样式；保持现有消费者的呈现与加载兼容",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "expenses", "source": "frontend/apps/expenses/src/App.css", "import": "@trada/ui/styles/workspaceTabs.css"},
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/main.tsx", "import": "@trada/ui/styles.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/styles/workspaceTabs.css", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./styles/deletionNotices.css",
+      "source": "trada/design-system/src/styles/deletionNotices.css",
+      "layer": "pattern",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "共享styles/deletionNotices.css样式；保持现有消费者的呈现与加载兼容",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "formdesk", "source": "frontend/apps/formdesk/src/App.css", "import": "@trada/ui/styles/deletionNotices.css"},
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/main.tsx", "import": "@trada/ui/styles.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/styles/deletionNotices.css", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./styles/pendingCount.css",
+      "source": "trada/design-system/src/styles/pendingCount.css",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "共享styles/pendingCount.css样式；保持现有消费者的呈现与加载兼容",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "seal", "source": "frontend/apps/seal/src/App.css", "import": "@trada/ui/styles/pendingCount.css"},
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/main.tsx", "import": "@trada/ui/styles.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/styles/pendingCount.css", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./styles/shell.css",
+      "source": "trada/design-system/src/styles/shell.css",
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "共享styles/shell.css样式；保持现有消费者的呈现与加载兼容",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "expenses", "source": "frontend/apps/expenses/src/App.css", "import": "@trada/ui/styles/shell.css"},
+        {"app": "formdesk", "source": "frontend/apps/formdesk/src/App.css", "import": "@trada/ui/styles/shell.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/styles/shell.css", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./workspaceTabs",
+      "source": "trada/design-system/src/workspaceTabs.tsx",
+      "layer": "pattern",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "caller提供页签/值/回调的页面结构",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [
+        {
+          "layer": "pattern",
+          "names": ["WorkspaceTab", "WorkspaceTabsPage", "WorkspaceTabsPageProps"]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {"app": "richer", "source": "frontend/apps/richer/src/views/MasterDataView.tsx", "import": "@trada/ui/workspaceTabs"},
+        {"app": "stoka", "source": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx", "import": "@trada/ui/workspaceTabs"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/workspaceTabs.tsx", "status": "inspected"}
+      ]
+    },
+    {
+      "entry": "./styles/tokens.css",
+      "source": "trada/design-system/src/styles/tokens.css",
+      "layer": "foundation",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "三层token值与兼容别名的唯一来源",
+      "excludes": ["业务数据/权限/金额计算", "业务API与写入流程"],
+      "members": [],
+      "requiresTwoAdapters": false,
+      "adapters": [
+        {"app": "buttercheck", "source": "frontend/apps/buttercheck/src/main.tsx", "import": "@trada/ui/styles.css"},
+        {"app": "calculator", "source": "frontend/apps/calculator/src/main.tsx", "import": "@trada/ui/styles.css"}
+      ],
+      "evidence": [
+        {"kind": "source", "path": "trada/design-system/src/styles/tokens.css", "status": "inspected"}
+      ]
+    }
+  ],
+  "modules": {
+    "trada/design-system/src/appSwitch.ts": {
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "systemImports": ["@trada/shared/appManifest"]
+    },
+    "trada/design-system/src/authScreens.tsx": {
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "systemImports": ["@trada/shared/appManifest", "@trada/shared/runtimeTopology"]
+    },
+    "trada/design-system/src/checkbox.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/choiceSelect.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/controls.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/deletionNotices.tsx": {"layer": "pattern", "owner": "@trada/ui"},
+    "trada/design-system/src/displayRemark.ts": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/dynamicSummary.tsx": {"layer": "pattern", "owner": "@trada/ui"},
+    "trada/design-system/src/floating.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/form.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/layout.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/motion.css": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/motion.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/pendingCount.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/previewBoundary.tsx": {
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "systemImports": ["@trada/shared/browserTransport", "@trada/shared/appManifest"]
+    },
+    "trada/design-system/src/previewContext.ts": {"layer": "integration", "owner": "@trada/ui"},
+    "trada/design-system/src/radio.css": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/radio.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/readOnlyPreview.tsx": {"layer": "integration", "owner": "@trada/ui"},
+    "trada/design-system/src/scrollArea.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/searchField.tsx": {
+      "layer": "component",
+      "owner": "@trada/ui",
+      "publicVia": "./form",
+      "member": "SearchField",
+      "adapters": [
+        {"app": "folio", "source": "frontend/apps/folio/src/FolioCatalogTable.tsx", "import": "@trada/ui/form", "member": "SearchField"},
+        {"app": "richer", "source": "frontend/apps/richer/src/views/MasterDataView.tsx", "import": "@trada/ui/form", "member": "SearchField"}
+      ],
+      "pendingEvidence": ["真实App键盘/触控/错误恢复及动效验收"]
+    },
+    "trada/design-system/src/sessionGuard.ts": {"layer": "integration", "owner": "@trada/ui"},
+    "trada/design-system/src/shell.tsx": {
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "systemImports": ["@trada/shared/releaseVersions"]
+    },
+    "trada/design-system/src/states.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/styles.css": {"layer": "aggregate", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/authentication.css": {"layer": "integration", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/base.css": {"layer": "foundation", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/components.css": {"layer": "aggregate", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/deletionNotices.css": {"layer": "pattern", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/dynamicSummary.css": {"layer": "pattern", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/floating.css": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/fonts/hanken-grotesk/face.css": {"layer": "foundation", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/fonts/newsreader/face.css": {"layer": "foundation", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/fonts/noto-sans-sc/face.css": {"layer": "foundation", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/fonts/noto-serif-sc/face.css": {"layer": "foundation", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/fonts/space-grotesk/face.css": {"layer": "foundation", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/fonts/spline-sans-mono/face.css": {"layer": "foundation", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/foundation.css": {"layer": "aggregate", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/inputs.css": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/pendingCount.css": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/searchField.css": {
+      "layer": "component",
+      "owner": "@trada/ui",
+      "consumers": [
+        {"source": "trada/design-system/src/styles/components.css", "import": "./searchField.css"}
+      ]
+    },
+    "trada/design-system/src/styles/shell.css": {"layer": "integration", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/tokens.css": {"layer": "foundation", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/typography.css": {"layer": "foundation", "owner": "@trada/ui"},
+    "trada/design-system/src/styles/workspaceTabs.css": {"layer": "pattern", "owner": "@trada/ui"},
+    "trada/design-system/src/summaryModel.ts": {"layer": "pattern", "owner": "@trada/ui"},
+    "trada/design-system/src/surfaces.tsx": {"layer": "pattern", "owner": "@trada/ui"},
+    "trada/design-system/src/syncStatus.tsx": {"layer": "pattern", "owner": "@trada/ui"},
+    "trada/design-system/src/table.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/toast.css": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/toast.tsx": {"layer": "component", "owner": "@trada/ui"},
+    "trada/design-system/src/userMenu.tsx": {"layer": "integration", "owner": "@trada/ui"},
+    "trada/design-system/src/workspaceTabs.tsx": {"layer": "pattern", "owner": "@trada/ui"}
+  },
+  "debts": [],
+  "appBaselines": [
+    {
+      "app": "passauth",
+      "owner": "frontend/apps/platform",
+      "entry": "frontend/apps/platform/src/App.tsx",
+      "urlState": ["view", "next", "feishuSettings"],
+      "task": "登录 → 模块进入；账号/授权管理；改密；真实退出",
+      "disposition": "retain-specialized",
+      "runtimeEvidence": "pending",
+      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+    },
+    {
+      "app": "formdesk",
+      "owner": "frontend/apps/formdesk",
+      "entry": "frontend/apps/formdesk/src/App.tsx",
+      "urlState": ["#viewKey", "previewUser (需按实际 adapter 核实)"],
+      "task": "原文/客户产品选择 → 制单编辑 → 双 A4 预览 → PDF；资料/签名维护",
+      "disposition": "retain-specialized",
+      "runtimeEvidence": "pending",
+      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+    },
+    {
+      "app": "stoka",
+      "owner": "frontend/apps/stoka",
+      "entry": "frontend/apps/stoka/src/App.tsx",
+      "urlState": ["view", "subview", "sdtContext", "各 workspace 的子状态 (仍需逐项)"],
+      "task": "全盘透视/筛选 → 缺口/SKU → 计划/订单；库存与在途；配置同步",
+      "disposition": "retain-specialized",
+      "runtimeEvidence": "pending",
+      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+    },
+    {
+      "app": "seal",
+      "owner": "frontend/apps/seal",
+      "entry": "frontend/apps/seal/src/App.tsx",
+      "urlState": ["view", "case", "飞书一次性参数 feishuBound/feishuAccount"],
+      "task": "审批资料/上传 → 选择素材 → PDF 盖章/日期/骑缝 → 归档导出",
+      "disposition": "retain-specialized",
+      "runtimeEvidence": "pending",
+      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+    },
+    {
+      "app": "expenses",
+      "owner": "frontend/apps/expenses",
+      "entry": "frontend/apps/expenses/src/App.tsx",
+      "urlState": ["view", "connection", "batch"],
+      "task": "上传 → 分类/批次核对 → 报销提交/真实结果/重试；规则与飞书设置",
+      "disposition": "converge",
+      "runtimeEvidence": "pending",
+      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+    },
+    {
+      "app": "richer",
+      "owner": "frontend/apps/richer",
+      "entry": "frontend/apps/richer/src/App.tsx",
+      "urlState": ["view", "subview", "layout", "ledgerView", "customerGroup", "businessPortfolio", "deal", "tab", "masterSearch.<section>"],
+      "task": "经营看板 → 清单/业务地图 → 合同/订单/对账/证据；资料中心普通清单",
+      "disposition": "converge",
+      "runtimeEvidence": "pending",
+      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+    },
+    {
+      "app": "calculator",
+      "owner": "frontend/apps/calculator",
+      "entry": "frontend/apps/calculator/src/App.tsx",
+      "urlState": ["record"],
+      "task": "录入金额/单位/付款条件 → 自动计算 → 命名保存 → 重新载入",
+      "disposition": "converge",
+      "runtimeEvidence": "pending",
+      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+    },
+    {
+      "app": "folio",
+      "owner": "frontend/apps/folio",
+      "entry": "frontend/apps/folio/src/App.tsx",
+      "urlState": ["view (kind 兼容)", "record", "q", "status", "sort", "order", "sourceApp/sourceTable/sourceId/sourceKind", "action=create (只在可编辑兼容模式)", "embed"],
+      "task": "只读清单筛选/排序 → 查看详情/来源历史 → 关闭或后退；联系人/事项是独立任务",
+      "disposition": "converge",
+      "runtimeEvidence": "pending",
+      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+    },
+    {
+      "app": "buttercheck",
+      "owner": "frontend/apps/buttercheck",
+      "entry": "frontend/apps/buttercheck/src/App.tsx",
+      "urlState": ["task", "batch"],
+      "task": "资料输入/上传 → 识别 → 核对差异 → 重置",
+      "disposition": "converge",
+      "runtimeEvidence": "pending",
+      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+    },
+    {
+      "app": "label",
+      "owner": "frontend/apps/label",
+      "entry": "frontend/apps/label/src/App.tsx",
+      "urlState": ["view=editor", "sample (1..50)"],
+      "task": "Folio 主体/联系人选择 → 编辑 → A4预览 → 打印；模板按用户隔离",
+      "disposition": "retain-specialized",
+      "runtimeEvidence": "pending",
+      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+    }
+  ],
+  "defaultPendingEvidence": ["独立行为回归与当前版本真实App验收", "键盘/窄屏/减少动态效果与适用读屏证据"]
+}
