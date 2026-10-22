@@ -4,7 +4,6 @@
   "files": {
     "backend/apps/expenses/server/createApp.test.ts": 1854,
     "backend/apps/expenses/server/createApp.ts": 1133,
-    "backend/apps/expenses/server/feishuIntegration.test.ts": 2584,
     "backend/apps/expenses/server/feishuIntegration.ts": 2160,
     "backend/apps/expenses/server/repository.ts": 1510,
     "backend/apps/formdesk/server/createApp.ts": 1505,
