@@ -1,0 +1,2968 @@
+{
+  "schemaVersion": 1,
+  "evidenceStatus": "historical-import",
+  "currentReplay": false,
+  "environment": {
+    "browserVersion": "151.0.7922.34",
+    "engine": "headless Chromium",
+    "viewports": [
+      {
+        "width": 1366,
+        "height": 900
+      },
+      {
+        "width": 390,
+        "height": 900
+      }
+    ],
+    "reducedMotion": "reduce",
+    "headless": true,
+    "actualEnvironmentProbe": [
+      {
+        "width": 1366,
+        "isPreview": false,
+        "height": 900,
+        "reducedMotion": true
+      },
+      {
+        "width": 1366,
+        "isPreview": true,
+        "height": 900,
+        "reducedMotion": true
+      },
+      {
+        "width": 390,
+        "isPreview": false,
+        "height": 900,
+        "reducedMotion": true
+      },
+      {
+        "width": 390,
+        "isPreview": true,
+        "height": 900,
+        "reducedMotion": true
+      }
+    ]
+  },
+  "originalRun": {
+    "total": 40,
+    "passed": 36,
+    "blocked": 4,
+    "passedApplications": 9,
+    "blockedApplication": "seal"
+  },
+  "effectiveCoverage": {
+    "total": 40,
+    "passed": 40,
+    "initialPassedCases": 36,
+    "sealSupplementCases": 4,
+    "applications": 10,
+    "perApp": [
+      {
+        "app": "platform",
+        "total": 4,
+        "passed": 4
+      },
+      {
+        "app": "formdesk",
+        "total": 4,
+        "passed": 4
+      },
+      {
+        "app": "stoka",
+        "total": 4,
+        "passed": 4
+      },
+      {
+        "app": "expenses",
+        "total": 4,
+        "passed": 4
+      },
+      {
+        "app": "richer",
+        "total": 4,
+        "passed": 4
+      },
+      {
+        "app": "calculator",
+        "total": 4,
+        "passed": 4
+      },
+      {
+        "app": "folio",
+        "total": 4,
+        "passed": 4
+      },
+      {
+        "app": "buttercheck",
+        "total": 4,
+        "passed": 4
+      },
+      {
+        "app": "label",
+        "total": 4,
+        "passed": 4
+      },
+      {
+        "app": "seal",
+        "total": 4,
+        "passed": 4
+      }
+    ]
+  },
+  "cases": [
+    {
+      "app": "platform",
+      "width": 1366,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "platform",
+      "width": 1366,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "platform",
+      "width": 390,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "platform",
+      "width": 390,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "formdesk",
+      "width": 1366,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/master-data-preferences"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/master-data-preferences"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [
+        "GET /trada/folio/api/deletion-notices",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/master-data-preferences",
+        "GET /trada/folio/api/deletion-notices",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/master-data-preferences",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "formdesk",
+      "width": 1366,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/master-data-preferences"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/master-data-preferences"
+        }
+      ],
+      "unconfigured": [
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/master-data-preferences",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/master-data-preferences"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "formdesk",
+      "width": 390,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/master-data-preferences"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/master-data-preferences"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [
+        "GET /trada/folio/api/deletion-notices",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/master-data-preferences",
+        "GET /trada/folio/api/deletion-notices",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/master-data-preferences"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "formdesk",
+      "width": 390,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/master-data-preferences"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/folio-catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/formdesk/api/master-data-preferences"
+        }
+      ],
+      "unconfigured": [
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/master-data-preferences",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/folio-catalog",
+        "GET /trada/formdesk/api/master-data-preferences"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "stoka",
+      "width": 1366,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/feishu-bitable/status"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/risk-badges"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/feishu-bitable/status"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/risk-badges"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/data-events"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/products"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customers"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/warehouses"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/product-customer-bindings"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/parameters"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/plan-amplifications"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customer-orders"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inventories"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/shipments"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/plan-amplifications/publication"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/full-matrix"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/full-matrix"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [
+        "GET /trada/folio/api/deletion-notices",
+        "GET /trada/stoka/api/inspection/risk-badges",
+        "GET /trada/folio/api/deletion-notices",
+        "GET /trada/stoka/api/inspection/risk-badges",
+        "GET /trada/stoka/api/data-events"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "stoka",
+      "width": 1366,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/risk-badges"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/products"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customers"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/warehouses"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/product-customer-bindings"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/parameters"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/plan-amplifications"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customer-orders"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inventories"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/shipments"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/risk-badges"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/products"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customers"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/warehouses"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/product-customer-bindings"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/parameters"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/plan-amplifications"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customer-orders"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inventories"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/shipments"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/full-matrix"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/full-matrix"
+        }
+      ],
+      "unconfigured": [
+        "GET /trada/stoka/api/inspection/risk-badges",
+        "GET /trada/stoka/api/inspection/risk-badges"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "stoka",
+      "width": 390,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/feishu-bitable/status"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/risk-badges"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/feishu-bitable/status"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/risk-badges"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/data-events"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/products"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customers"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/warehouses"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/product-customer-bindings"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/parameters"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/plan-amplifications"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customer-orders"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inventories"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/shipments"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/plan-amplifications/publication"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/full-matrix"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/full-matrix"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [
+        "GET /trada/folio/api/deletion-notices",
+        "GET /trada/stoka/api/inspection/risk-badges",
+        "GET /trada/folio/api/deletion-notices",
+        "GET /trada/stoka/api/inspection/risk-badges",
+        "GET /trada/stoka/api/data-events"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "stoka",
+      "width": 390,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/risk-badges"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/products"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customers"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/warehouses"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/product-customer-bindings"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/parameters"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/plan-amplifications"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customer-orders"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inventories"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/shipments"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/risk-badges"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/products"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customers"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/warehouses"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/product-customer-bindings"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/parameters"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/plan-amplifications"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/customer-orders"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inventories"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/shipments"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/full-matrix"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/stoka/api/inspection/full-matrix"
+        }
+      ],
+      "unconfigured": [
+        "GET /trada/stoka/api/inspection/risk-badges",
+        "GET /trada/stoka/api/inspection/risk-badges"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "expenses",
+      "width": 1366,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/rules/state"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/feishu/setup-status"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/rules/state"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/feishu/setup-status"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/batches"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/batches"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "expenses",
+      "width": 1366,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "expenses",
+      "width": 390,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/rules/state"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/feishu/setup-status"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/rules/state"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/feishu/setup-status"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/batches"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/batches"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "expenses",
+      "width": 390,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "richer",
+      "width": 1366,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/customer-groups"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/parties"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/categories"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/own-entities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/products"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/trade-deals"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/legal-contracts"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/contract-links"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/other-costs"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/executions"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/freight-orders"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/settlement-periods"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/documents"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/reporting/summary"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [
+        "GET /trada/folio/api/deletion-notices",
+        "GET /trada/folio/api/deletion-notices"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "richer",
+      "width": 1366,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/customer-groups"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/parties"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/categories"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/own-entities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/products"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/trade-deals"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/legal-contracts"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/contract-links"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/other-costs"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/executions"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/freight-orders"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/settlement-periods"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/documents"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/reporting/summary"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "richer",
+      "width": 390,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/customer-groups"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/parties"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/categories"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/own-entities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/products"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/trade-deals"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/legal-contracts"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/contract-links"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/other-costs"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/executions"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/freight-orders"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/settlement-periods"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/documents"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/reporting/summary"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [
+        "GET /trada/folio/api/deletion-notices",
+        "GET /trada/folio/api/deletion-notices"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "richer",
+      "width": 390,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/customer-groups"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/parties"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/categories"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/own-entities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/products"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/trade-deals"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/legal-contracts"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/contract-links"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/other-costs"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/executions"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/freight-orders"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/settlement-periods"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/documents"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/richer/api/reporting/summary"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "calculator",
+      "width": 1366,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/calculator/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/calculator/api/bootstrap"
+        },
+        {
+          "method": "POST",
+          "path": "/trada/calculator/api/calculate"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "calculator",
+      "width": 1366,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "calculator",
+      "width": 390,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/calculator/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/calculator/api/bootstrap"
+        },
+        {
+          "method": "POST",
+          "path": "/trada/calculator/api/calculate"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "calculator",
+      "width": 390,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "folio",
+      "width": 1366,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/tasks/counts"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "folio",
+      "width": 1366,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/bootstrap"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "folio",
+      "width": 390,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/tasks/counts"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/deletion-notices"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "folio",
+      "width": 390,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/folio/api/bootstrap"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "buttercheck",
+      "width": 1366,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/buttercheck/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/buttercheck/api/bootstrap"
+        },
+        {
+          "method": "POST",
+          "path": "/trada/buttercheck/api/session/start"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "DELETE",
+          "path": "/trada/buttercheck/api/session"
+        }
+      ],
+      "unconfigured": [
+        "DELETE /trada/buttercheck/api/session"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "buttercheck",
+      "width": 1366,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "buttercheck",
+      "width": 390,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/buttercheck/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/buttercheck/api/bootstrap"
+        },
+        {
+          "method": "POST",
+          "path": "/trada/buttercheck/api/session/start"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "DELETE",
+          "path": "/trada/buttercheck/api/session"
+        }
+      ],
+      "unconfigured": [
+        "DELETE /trada/buttercheck/api/session"
+      ],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "buttercheck",
+      "width": 390,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "label",
+      "width": 1366,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/label/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/label/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/label/api/template"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/label/api/catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "label",
+      "width": 1366,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "label",
+      "width": 390,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/label/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/label/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/label/api/template"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/label/api/catalog"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "label",
+      "width": 390,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run"
+    },
+    {
+      "app": "seal",
+      "width": 1366,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "seal-completed-choice-supplement",
+      "actualEnvironment": {
+        "width": 1366,
+        "height": 900,
+        "reducedMotion": true
+      }
+    },
+    {
+      "app": "seal",
+      "width": 1366,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "seal-completed-choice-supplement",
+      "actualEnvironment": {
+        "width": 1366,
+        "height": 900,
+        "reducedMotion": true
+      }
+    },
+    {
+      "app": "seal",
+      "width": 390,
+      "isPreview": false,
+      "passed": true,
+      "checks": [
+        "actual-app-identity-entry-opens-single-settings-dialog",
+        "dialog-close",
+        "identity-401-closes-settings-and-raises-actual-app-session-gate"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/expenses/api/identity-connections"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/feishu-identities"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "seal-completed-choice-supplement",
+      "actualEnvironment": {
+        "width": 390,
+        "height": 900,
+        "reducedMotion": true
+      }
+    },
+    {
+      "app": "seal",
+      "width": 390,
+      "isPreview": true,
+      "passed": true,
+      "checks": [
+        "actual-readonly-preview-hides-identity-actions-and-requests"
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "seal-completed-choice-supplement",
+      "actualEnvironment": {
+        "width": 390,
+        "height": 900,
+        "reducedMotion": true
+      }
+    }
+  ],
+  "originalBlockedCases": [
+    {
+      "app": "seal",
+      "width": 1366,
+      "isPreview": false,
+      "passed": false,
+      "checks": [],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run",
+      "failure": {
+        "type": "TimeoutError",
+        "operation": "open-user-menu",
+        "reason": "Existing first-binding-choice modal intercepted pointer events.",
+        "fixtureState": "Initial synthetic Seal bootstrap still required each subject binding choice."
+      },
+      "supersededForCoverageOnlyBy": "seal-completed-choice-supplement"
+    },
+    {
+      "app": "seal",
+      "width": 1366,
+      "isPreview": true,
+      "passed": false,
+      "checks": [],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run",
+      "failure": {
+        "type": "TimeoutError",
+        "operation": "open-user-menu",
+        "reason": "Existing first-binding-choice modal intercepted pointer events.",
+        "fixtureState": "Initial synthetic Seal bootstrap still required each subject binding choice."
+      },
+      "supersededForCoverageOnlyBy": "seal-completed-choice-supplement"
+    },
+    {
+      "app": "seal",
+      "width": 390,
+      "isPreview": false,
+      "passed": false,
+      "checks": [],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run",
+      "failure": {
+        "type": "TimeoutError",
+        "operation": "open-mobile-menu",
+        "reason": "Existing first-binding-choice modal intercepted pointer events.",
+        "fixtureState": "Initial synthetic Seal bootstrap still required each subject binding choice."
+      },
+      "supersededForCoverageOnlyBy": "seal-completed-choice-supplement"
+    },
+    {
+      "app": "seal",
+      "width": 390,
+      "isPreview": true,
+      "passed": false,
+      "checks": [],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/trada/passauth/api/passauth/readonly-preview"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        },
+        {
+          "method": "GET",
+          "path": "/trada/seal/api/bootstrap"
+        }
+      ],
+      "unconfigured": [],
+      "pageErrors": [],
+      "externalRequests": [],
+      "source": "initial-run",
+      "failure": {
+        "type": "TimeoutError",
+        "operation": "open-mobile-menu",
+        "reason": "Existing first-binding-choice modal intercepted pointer events.",
+        "fixtureState": "Initial synthetic Seal bootstrap still required each subject binding choice."
+      },
+      "supersededForCoverageOnlyBy": "seal-completed-choice-supplement"
+    }
+  ],
+  "supplementCondition": "Only the synthetic Seal bootstrap with first-binding choices already completed was supplemented. Initial pending-choice cases remain blocked historical observations; no business binding choice mutation was submitted.",
+  "limitations": [
+    "All API requests were intercepted with synthetic responses; no real login, OAuth, backend RBAC, account switching, binding/revoke mutation, or live deployment was validated.",
+    "The browser matrix used Chromium only, 1366x900 and 390x900, reducedMotion=reduce; no no-preference, other browsers, real touch device, or physical mobile device.",
+    "Seal uses a synthetic bootstrap whose existing first-bind choices are already skipped; the default pending fixture blocks navigation in an existing modal. The four blocked initial cases remain in identity-browser-results and are superseded only for this completed-choice state by identity-browser-seal-supplement.",
+    "FormDesk/Stoka/Richer non-identity read endpoints were not all modeled; their 404 synthetic responses and UI error states remain visible. This is identity entry acceptance, not a complete business workbench test.",
+    "Calculator automatic calculate requests were answered synthetic 503; no calculator result correctness was validated.",
+    "Buttercheck POST session/start was synthetic only; DELETE session triggered by session expiry was rejected with synthetic 405. No data was persisted or cleared on a real backend.",
+    "Two early fixture/script problems and their cleanup are retained in identity-browser-attempt1 and identity-browser-attempt2; neither is a product finding.",
+    "The private identity acceptance script was modified after these recorded runs. Its current bytes are not proof of the historical runner; original runner hash, tested commit and lockfile hash were not recorded and remain unknown.",
+    "This controlled JSON imports recorded results only; no browser replay was performed by this import."
+  ],
+  "projection": {
+    "preserved": [
+      "all 36 originally passed cases",
+      "all 4 Seal supplement cases",
+      "all 4 original blocked Seal observations",
+      "recorded checks, request methods and route paths, unmapped requests and browser errors",
+      "environment observations and synthetic-response limitations"
+    ],
+    "omitted": [
+      "filesystem paths and runtime module path",
+      "process and service ownership identifiers",
+      "raw timeout call logs",
+      "raw body text and synthetic actor display text",
+      "image/video references and resource lifecycle records"
+    ]
+  }
+}

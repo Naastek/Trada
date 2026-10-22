@@ -6,7 +6,7 @@
 
 - P0-1 已完成：分支 `codex/design-system-m1-batch1`，冻结提交 `df889042`、`23e9664c`、`a7d6ac18`、`93bfe850`、`02c54bf5`。全部20个新增文件已纳入版本控制；冻结后工作树干净。五份 `git format-patch` 与 SHA-256 清单保存在 worktree 外的任务备份目录。提交前仅清除了3个文件末尾多余空行。
 - P0-2 已完成 worktree 文档校准：本契约是有效版本，README 指向实际实施与账本；飞书入口归属产品集成层，纯 Token 与兼容样式入口保持一致。主工作区旧副本留待整合时替换，不接管另一任务文件。
-- P0-3 待完成受控 JSON 与独立重放入口；旧浏览器收据属于历史实测，不补造原来没有记录的提交/运行器哈希。
+- P0-3 已完成：受控历史 JSON/哈希及六文件便携重放入口已加入仓库；Node22最终重放68/68通过，7项负向检查通过，独立评审无遗留。原始日志、截图、录屏、SQLite继续私有保留。
 - P0-4/P0-5 待主工作区另一任务提交后整合与完整复跑。以下验证表是冻结前的历史结果，不能代替整合后的门禁。
 
 ## 当前阶段与证据边界
@@ -56,6 +56,36 @@ node --test trada/design-system/test/architecture-catalog.test.mjs
 本地证据保存在本worktree的 `.codex-local/design-system-implementation/`：`before`、`after-final`为20组兼容测量，`pilot-acceptance`为两条实际前端任务的结果/截图/录屏。样板运行使用Node22.23.3与任务专属headless Chromium151.0.7922.34，输入均为合成数据。Folio接真实本地HTTP与临时SQLite/read-model fixture，PassAuth状态显式模拟；Richer响应和跨App来源映射显式模拟，Folio详情仍由实际页面渲染。这些结果证明前端任务和状态处理，**不证明真实OAuth、生产权限、Richer Postgres或线上行为**。
 
 身份入口的独立证据在 `identity-browser-summary.json`。Seal默认合成数据中的首次绑定选择弹窗会阻挡导航，保留原始阻挡结果后，仅以已完成选择的合成状态补验；没有提交业务写入。其余非身份查询的合成404、Calculator计算503及Buttercheck过期清除405均在报告中明确记录，不能将入口通过泛化为业务工作台通过。
+
+## 受控浏览器证据与重放
+
+受控目录 [design-system-evidence](design-system-evidence/evidence-manifest.json) 只包含 JSON，原始截图、录屏、SQLite 和日志仍保存在本机私有目录且未提交。以下四份结果及其来源字节哈希、大小、导入方式由 `evidence-manifest.json` 登记。前后两份测量原样复制且字节相同；pilot 的原始结构只有4条条件记录，每条合并两个App任务，不能称为8次独立运行。
+
+| 受控文件 | 记录覆盖 | SHA-256 |
+|---|---|---|
+| [before-measurements.json](design-system-evidence/before-measurements.json) | 拆分前20组兼容测量 | `4c18d484c054477dcf9d2e8b4298ac31847ef45d25379ef3392ef5706eff91fa` |
+| [after-measurements.json](design-system-evidence/after-measurements.json) | 拆分后20组兼容测量 | `4c18d484c054477dcf9d2e8b4298ac31847ef45d25379ef3392ef5706eff91fa` |
+| [pilot-results.json](design-system-evidence/pilot-results.json) | 4个环境条件 × Folio/Richer 2条任务 | `3f022104a734653b98230d3c7d5fc87d3efc4b8b06a0cf3c17da3927cf1b25d7` |
+| [identity-summary.json](design-system-evidence/identity-summary.json) | 36项原始通过 + Seal 4项补验，另保留原4项阻挡 | `292d1bf9d81bc2746cf6c6771d0b2b237ab8e7475cebb382ba57178e14db5c8f` |
+
+以上结果均标为 `historical-import`、`currentReplay: false`。原始结果没有绑定不可变的 tested commit、dirty tree、runner、lockfile 哈希、精确调用命令或开始时间，缺失值保留为 `null`；当前源码哈希不能补作历史证明。原身份脚本在初轮运行后修改过，受控摘要保留最初 Seal 4项被首次绑定选择弹窗阻挡的失败，再单列“完成选择”合成状态下的4项补验。非身份请求中的合成404、Calculator计算503、Buttercheck清除405也保留。
+
+视口均为1366×900、390×900；兼容及身份入口使用减少动效，清单使用正常/减少动效。数据均为合成：兼容目录不访问API；Folio使用loopback HTTP、临时SQLite与QA actor；Richer和PassAuth明确模拟。身份入口使用App内design-mode fixture及隔离响应，不证明真实OAuth、业务后端RBAC或生产登录。
+
+便携入口为 [acceptance/run.mjs](../../trada/design-system/test/browser/acceptance/run.mjs)，只依赖仓库源码/fixture、现有项目依赖及本机已安装的 Playwright/Chromium，不读取私有证据目录，不自动安装依赖。从仓库根目录运行；Node使用项目要求的22.x，`PLAYWRIGHT_MODULE` 指向当前环境已安装的 Playwright 模块（例如其 `index.mjs` 的绝对路径）：
+
+```sh
+node --import tsx trada/design-system/test/browser/acceptance/run.mjs --verify-evidence
+node --import tsx trada/design-system/test/browser/acceptance/run.mjs --suite all --output "$PWD/output/design-system-replay-$(date +%Y%m%d-%H%M%S)" --playwright-module "$PLAYWRIGHT_MODULE"
+```
+
+`--suite compatibility` 生成当前20组测量并与受控before文件比较；`--suite pilots` 重放4个环境下两条清单任务；`--suite identity` 重放10App×桌面/移动×正常/只读预览。`--baseline` 可显式指定另一份JSON；`--apps` 只允许与 `compatibility` 或 `identity` 一起聚焦App，`pilots` 与 `all` 拒绝该参数。局部结果不得充作全量覆盖。输出目录必须不存在，避免覆盖原收据；默认不生成媒体，可用 `--screenshots` 另存本机截图。runner自分配loopback端口、使用空环境目录和合成响应；退出时关闭自身浏览器/服务，保留创建的SQLite。实际源码、运行器、依赖锁、浏览器及清理证据随新运行结果保存。
+
+2026-10-22 以 Node22.23.3、Playwright1.62.1、headless Chromium151.0.7922.34 执行上述 `--suite all` 命令，**退出0，68/68通过**（20兼容+8清单+40身份）。当前源码输入来自 `c5ebb3d9ca542291c9559b5bd93b8e204bec6889` 加待提交重放脚本/README；不是伪称该提交已包含新脚本。前后 runnable 输入SHA均为 `f2dcda74ed68fa4b509a84ff1115b59f689395dd1614609f317aadfd036110bb`，六个runner、fixture、lock的哈希均在 [replay-receipt.json](design-system-evidence/replay-receipt.json) 中可查。受控收据SHA-256为 `efe376d9fb81340a1ffd5bd370c666557bd039aa1e55862573b07f6d3521c3bb`；原始结果SHA-256为 `e61a5e44a74017d4618848f29c2fc2c687001bd61a12b22a494c9c34c846ee7b`。该收据是当前重放的脱敏投影，与 `evidence-manifest.json` 中四份历史结果分开；`--verify-evidence` 验证历史四份，当前投影可用 `shasum -a 256 docs/ui/design-system-evidence/replay-receipt.json` 对照此哈希。
+
+首次便携重放使用本机默认Node26.12.0并通过68项，原收据保留；最终结论以上述明确Node22运行及其源码哈希为准。7项负向检查在Node22下均按预期退出1：拒绝production环境、拒绝pilots/all搭配App筛选、拒绝复用输出目录、拒绝重算哈希后仍声明失败的历史身份结果、拒绝缺失Richer返回检查的历史pilot、拒绝错误兼容基线并完成实际失败清理。检查摘要及原始哈希见当前收据。
+
+最终68个browser context、浏览器和14项自有服务资源均已关闭，14个端口释放，运行PID退出；未生成截图/视频。合成SQLite关闭后保留并校验文件SHA。原始首轮、最终轮、负向收据与已关闭SQLite另存本worktree私有 `p0-replay/`，OS临时原件保留；没有删除失败证据或其他任务资源。
 
 ## 10 App 任务基线与迁移边界
 

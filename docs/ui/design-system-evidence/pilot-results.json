@@ -1,0 +1,150 @@
+[
+  {
+    "width": 1366,
+    "reducedMotion": "no-preference",
+    "motion": {
+      "animation": "trada-motion-dialog-enter",
+      "duration": "0.22s",
+      "active": [
+        220
+      ]
+    },
+    "folioScroll": {
+      "before": {
+        "top": 1052,
+        "x": 0
+      },
+      "after": {
+        "top": 1052,
+        "x": 0
+      }
+    },
+    "folioOverflow": false,
+    "errors": [],
+    "unknown": [],
+    "checks": [
+      "filter-empty-clear-focus",
+      "original-empty",
+      "slow-loading",
+      "status-sort",
+      "history-back-forward",
+      "URL-reload",
+      "row-detail-return",
+      "Richer-Folio-tab-return",
+      "error-retry",
+      "403-no-list",
+      "no-write-entry",
+      "no-page-overflow"
+    ]
+  },
+  {
+    "width": 1366,
+    "reducedMotion": "reduce",
+    "motion": {
+      "animation": "none",
+      "duration": "0s",
+      "active": []
+    },
+    "folioScroll": {
+      "before": {
+        "top": 1052,
+        "x": 0
+      },
+      "after": {
+        "top": 1052,
+        "x": 0
+      }
+    },
+    "folioOverflow": false,
+    "errors": [],
+    "unknown": [],
+    "checks": [
+      "filter-empty-clear-focus",
+      "original-empty",
+      "slow-loading",
+      "status-sort",
+      "history-back-forward",
+      "URL-reload",
+      "row-detail-return",
+      "Richer-Folio-tab-return",
+      "error-retry",
+      "403-no-list",
+      "no-write-entry",
+      "no-page-overflow"
+    ]
+  },
+  {
+    "width": 390,
+    "reducedMotion": "no-preference",
+    "motion": {
+      "animation": "trada-motion-dialog-enter",
+      "duration": "0.22s",
+      "active": [
+        220
+      ]
+    },
+    "folioScroll": {
+      "before": {
+        "top": 1052,
+        "x": 0
+      },
+      "after": {
+        "top": 1052,
+        "x": 0
+      }
+    },
+    "folioOverflow": false,
+    "errors": [],
+    "unknown": [],
+    "checks": [
+      "filter-empty-clear-focus",
+      "original-empty",
+      "slow-loading",
+      "status-sort",
+      "history-back-forward",
+      "URL-reload",
+      "row-detail-return",
+      "Richer-Folio-tab-return",
+      "error-retry",
+      "403-no-list",
+      "no-write-entry",
+      "no-page-overflow"
+    ]
+  },
+  {
+    "width": 390,
+    "reducedMotion": "reduce",
+    "motion": {
+      "animation": "none",
+      "duration": "0s",
+      "active": []
+    },
+    "folioScroll": {
+      "before": {
+        "top": 1052,
+        "x": 0
+      },
+      "after": {
+        "top": 1052,
+        "x": 0
+      }
+    },
+    "folioOverflow": false,
+    "errors": [],
+    "unknown": [],
+    "checks": [
+      "filter-empty-clear-focus",
+      "original-empty",
+      "slow-loading",
+      "status-sort",
+      "history-back-forward",
+      "URL-reload",
+      "row-detail-return",
+      "Richer-Folio-tab-return",
+      "error-retry",
+      "403-no-list",
+      "no-write-entry",
+      "no-page-overflow"
+    ]
+  }
+]
