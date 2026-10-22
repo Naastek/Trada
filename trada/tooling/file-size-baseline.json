@@ -35,7 +35,6 @@
     "frontend/apps/seal/src/components/PdfWorkspace.tsx": 1297,
     "frontend/apps/stoka/src/App.tsx": 1018,
     "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx": 1556,
-    "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx": 1200,
-    "frontend/apps/stoka/src/styles/workbench.css": 1236
+    "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx": 1200
   }
 }
