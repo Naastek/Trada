@@ -83,6 +83,7 @@
     "verify:collect": "node trada/tooling/scripts/verification-collect.mjs"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "4.1.10",
     "concurrently": "^10.0.4",
     "esbuild": "0.28.1",
     "tsx": "^4.23.0"

@@ -13,6 +13,7 @@
     "build:workspace": "tsc -p tsconfig.json",
     "test": "vitest",
     "test:run": "vitest run --fileParallelism=false",
+    "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage",
     "lint": "eslint ."
   },
   "dependencies": {
