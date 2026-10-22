@@ -190,18 +190,6 @@ describe('Richer management accounting workspace', () => {
     expect(within(dealDialog).getByLabelText('客户集团')).toHaveTextContent('广州客户集团')
     expect(within(dealDialog).getByLabelText('业务组')).toHaveTextContent('华南现货')
   })
-  it('restores the URL-selected page and embedded view after a browser refresh', async () => {
-    window.history.replaceState({}, '', '/trada/richer/?view=contracts&subview=calendar&source=bookmark#prices')
-    mockApi()
-    render(<App />)
-
-    expect(await screen.findByRole('table', { name: '合同台账' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '价格时间轴' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '合同台账', level: 2 })).toBeInTheDocument()
-    expect(window.location.search).toContain('source=bookmark')
-    expect(window.location.hash).toBe('#prices')
-  })
-
   it('falls back from a URL-selected page the actor cannot access and normalizes the URL', async () => {
     const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
     window.history.replaceState({}, '', '/trada/richer/?view=settings&subview=calendar&source=bookmark#guard')

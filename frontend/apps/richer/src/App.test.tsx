@@ -42,6 +42,18 @@ afterEach(() => {
 })
 
 describe('Richer management accounting workspace', () => {
+  it('restores the URL-selected page and embedded view after a browser refresh', async () => {
+    window.history.replaceState({}, '', '/trada/richer/?view=contracts&subview=calendar&source=bookmark#prices')
+    mockApi()
+    render(<App />)
+
+    expect(await screen.findByRole('table', { name: '合同台账' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '价格时间轴' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '合同台账', level: 2 })).toBeInTheDocument()
+    expect(window.location.search).toContain('source=bookmark')
+    expect(window.location.hash).toBe('#prices')
+  })
+
   it('reopens a saved draft with its frozen product label after the current product was renamed', async () => {
     const saved = {
       id: 'draft-frozen', formKind: 'trade_deal', dealId: null, targetId: null, schemaVersion: 1, version: 1, baseVersion: null, status: 'editing',
