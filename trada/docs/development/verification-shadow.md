@@ -82,7 +82,7 @@ npm run verify:collect -- --out /tmp/trada-final-plan-unique
 npm run verify:collect -- --out /tmp/trada-final-run-unique --run
 ```
 
-输出目录必须位于仓库外且尚不存在；不自动覆盖、续跑或复用旧 SHA。默认只记录计划。实际采集仍保留全部原有测试、lint、build：只有 `verify:full`、`test`、`lint` 三个聚合脚本精确匹配既有命令且没有额外 pre/post hooks 时，才按原顺序拆成 9 阶段；否则退回单个原样 `verify:full`。失败立即停止，后续保持 not-run；每个阶段完成即保存退出码和墙钟耗时，避免 CI 单 job 60 分钟限制丢失已完成阶段证据。这里不改变 CI。
+输出目录必须位于仓库外且尚不存在；不自动覆盖、续跑或复用旧 SHA。默认只记录计划。实际采集仍保留全部原有测试、lint、build：只有 `verify:full`、`test`、`lint` 三个聚合脚本精确匹配既有命令且没有额外 pre/post hooks 时，才按原顺序拆成 10 阶段，首段为 `check:file-size`；否则退回单个原样 `verify:full`。失败立即停止，后续保持 not-run；每个阶段完成即保存退出码和墙钟耗时，避免 CI 单 job 60 分钟限制丢失已完成阶段证据。这里不改变 CI。
 
 `source-before.json` / `source-after.json` 哈希 Git 跟踪文件及未忽略的未跟踪文件，包含路径、可执行位、大小、内容 SHA-256 和总 `sourceId`。`baseHead` 只是来源提交；dirty 时 `committedSha: null`，不能把未提交候选当成该 HEAD 已验证。前后内容或 HEAD 变化使本轮失败。忽略的依赖、构建产物和外部数据库不在源码哈希内，需另行记录依赖准备和真实运行门禁；前后哈希不能证明执行期间从未有改动后还原。
 

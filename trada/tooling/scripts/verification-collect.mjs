@@ -8,10 +8,10 @@ import { spawn, spawnSync } from 'node:child_process'
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const digest = value => createHash('sha256').update(value).digest('hex')
-const expanded = ['verify:architecture', 'test:web', 'test:api', 'test:ops:core', 'lint:packages', 'lint:web', 'lint:api', 'build:web:apps', 'build:api:apps']
+const expanded = ['check:file-size', 'verify:architecture', 'test:web', 'test:api', 'test:ops:core', 'lint:packages', 'lint:web', 'lint:api', 'build:web:apps', 'build:api:apps']
 const aggregates = {
   'verify:full': 'npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps',
-  test: 'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core',
+  test: 'npm run check:file-size && npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core',
   lint: 'npm run lint:packages && npm run lint:web && npm run lint:api',
 }
 function git(root, args) {

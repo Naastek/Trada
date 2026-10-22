@@ -67,7 +67,7 @@ test('aggregate verification builds and tests shared packages only once', async 
     assert.deepEqual(commands.toSorted(), expected.toSorted(), `${script} must compile every registered workspace exactly once`)
   }
 
-  assert.equal(scripts.test, 'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core')
+  assert.equal(scripts.test, 'npm run check:file-size && npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core')
   assert.equal(scripts['test:ops'], 'npm run test:ops:core && npm run test:packages')
   assert.doesNotMatch(scripts['test:ops:core'], /test:packages/)
   assert.equal(scripts['verify:full'], 'npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps')

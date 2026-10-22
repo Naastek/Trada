@@ -6769,7 +6769,12 @@ test('deploy production executes the uploaded controller instead of an inline SS
     })
 
     const sshArgs = (await readFile(capturePath)).toString('utf8').split('\0').filter(Boolean)
-    assert.equal(sshArgs.length, 6)
+    assert.equal(sshArgs.length, 10)
+    assert.deepEqual(sshArgs.slice(0, 9), [
+      '-i', keyPath, '-p', '22',
+      '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=6',
+      'deploy@example.invalid',
+    ])
     const sshCommand = sshArgs.at(-1) ?? ''
     assert.match(sshCommand, /^incoming=\$\(printf %s [A-Za-z0-9+/=]+ \| base64 -d\); exec bash "\$incoming\/trada\/tooling\/scripts\/ops\/deploy-production-remote\.sh" (?:[A-Za-z0-9+/=]+ ?)+$/)
     const remoteScript = await readFile(new URL('./deploy-production-remote.sh', import.meta.url), 'utf8')
@@ -6991,8 +6996,11 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     assert.deepEqual(decodedArgs.slice(36, 38), labelValues)
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
-    assert.deepEqual(rsyncSshArgs.slice(0, 4), ['-i', keyPath, '-p', '2222'])
-    const rsyncSshDestination = rsyncSshArgs.slice(4)
+    assert.deepEqual(rsyncSshArgs.slice(0, 8), [
+      '-i', keyPath, '-p', '2222',
+      '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=6',
+    ])
+    const rsyncSshDestination = rsyncSshArgs.slice(8)
     if (rsyncSshDestination[0] === '-l') {
       assert.deepEqual(rsyncSshDestination.slice(0, 3), ['-l', 'deploy', 'example.invalid'])
     } else if (rsyncSshDestination[0] !== 'deploy@example.invalid') {

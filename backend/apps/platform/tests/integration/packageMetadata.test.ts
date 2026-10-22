@@ -20,7 +20,7 @@ describe('PassAuth package metadata', () => {
 
   it('keeps root test scripts aligned with the split frontend/backend workspaces', () => {
     expect(rootPackage.scripts?.test).toBe(
-      'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core',
+      'npm run check:file-size && npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core',
     )
     expect(rootPackage.scripts?.['test:ops']).toBe('npm run test:ops:core && npm run test:packages')
     expect(rootPackage.scripts?.['test:platform']).toBe(

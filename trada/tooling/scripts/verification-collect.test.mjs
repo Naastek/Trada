@@ -36,10 +36,19 @@ test('source identity hashes all real source and never labels dirty contents as 
 })
 
 test('only exact aggregate semantics without lifecycle hooks allow expanded full stages', () => {
-  const scripts = { 'verify:full': 'npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps', test: 'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core', lint: 'npm run lint:packages && npm run lint:web && npm run lint:api' }
-  assert.equal(fullStages(scripts).commands.length, 9)
+  const scripts = { 'verify:full': 'npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps', test: 'npm run check:file-size && npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core', lint: 'npm run lint:packages && npm run lint:web && npm run lint:api' }
+  assert.deepEqual(fullStages(scripts).commands.map(stage => stage.name), ['check:file-size', 'verify:architecture', 'test:web', 'test:api', 'test:ops:core', 'lint:packages', 'lint:web', 'lint:api', 'build:web:apps', 'build:api:apps'])
+  assert.deepEqual(fullStages({ ...scripts, test: scripts.test.replace('npm run check:file-size && ', '') }).commands.map(stage => stage.name), ['verify:full'])
   assert.deepEqual(fullStages({ ...scripts, pretest: 'echo required' }).commands.map(stage => stage.name), ['verify:full'])
   assert.deepEqual(fullStages({ ...scripts, lint: 'custom' }).commands.map(stage => stage.name), ['verify:full'])
+})
+
+test('the current repository aggregate includes the file-size gate in its expanded collection', () => {
+  const { scripts } = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'))
+  const plan = fullStages(scripts)
+  assert.equal(plan.mode, 'expanded-equivalent-full')
+  assert.equal(plan.commands.length, 10)
+  assert.equal(plan.commands[0].name, 'check:file-size')
 })
 
 test('real Node subprocess retains nested/skip results with explicitly non-independent discovery', async () => {
