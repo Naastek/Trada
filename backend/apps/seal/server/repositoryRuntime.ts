@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
 import type { SealAssetFolder, ProvisionPlatformUserProfileInput, SealAssetKind, SealAssetVersion, SealAuditLog, SealCaseInput, SealCaseRecord, FeishuBatchFinalizeFile, FeishuBatchWorkbench, SealLayer, SealProfile } from '../shared/types.js'
 import { HttpError } from './httpError.js'
+import { mergePermissionDebugDetail } from './permissionDebugContext.js'
 import { assertStampCoverage, stampRequirements } from './stampRequirements.js'
 import { isA4WorkingPaper, normalizeA4WorkingPaper, layersOnA4Paper, WORKING_PAPER_VERSION } from './workingPaper.js'
 import type { PreviewPdfRenderer } from './previewPdf.js'
@@ -709,7 +710,7 @@ recordAuditLog(caseId: string, actor: PermissionAuditActor, action: string, deta
       actorUsername,
       actorDisplayName,
       action,
-      JSON.stringify(detail),
+      JSON.stringify(mergePermissionDebugDetail(detail)),
       nowIso(),
     )
   }

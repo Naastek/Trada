@@ -13,6 +13,7 @@ import {
 import { effectiveRicherRole, isRicherRole, type RicherProfileStatus } from './profile.js'
 import type { ProfileRepository } from './profileRepository.js'
 import { attachRicherActor, type RicherAuthenticatedRequest, type RicherAuthOptions } from './auth.js'
+import { runWithPermissionDebug } from './permissionDebugContext.js'
 import type { RicherBusinessRepository } from './businessRepository.js'
 import { createBusinessRouter } from './businessRoutes.js'
 import type { DocumentStorage } from './documentStorage.js'
@@ -113,8 +114,11 @@ export function createApp(options: CreateAppOptions = {}) {
 
   if (options.profileRepository && options.businessRepository && options.documentStorage) {
     app.use('/api', async (request: RicherAuthenticatedRequest, _response, next) => {
-      try { await attachRicherActor(request, options.profileRepository!, options.auth ?? {}); next() }
-      catch (error) { next(error) }
+      try {
+        await attachRicherActor(request, options.profileRepository!, options.auth ?? {})
+        if (request.permissionDebug) { runWithPermissionDebug(request.permissionDebug, next); return }
+        next()
+      } catch (error) { next(error) }
     })
     if (options.folioManagedSourcesPath || (options.folioProjectionPool && options.createBusinessRepositoryForTransaction)) {
       if (!options.folioProjectionPool || !options.createBusinessRepositoryForTransaction) throw new Error('Folio 受管来源需要 Richer 事务连接')

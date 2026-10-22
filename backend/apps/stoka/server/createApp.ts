@@ -26,6 +26,7 @@ import { createPool } from './db/client.js'
 import type { Queryable } from './shared/types.js'
 import { HttpError } from './shared/errors.js'
 import { completeMutationRequest } from './shared/mutationHandlerCompletion.js'
+import { runWithPermissionDebug } from './shared/permissionDebug.js'
 import { loadCurrentUser } from './modules/auth/permissions.js'
 import { createAuthRoutes } from './modules/auth/authRoutes.js'
 import { findActiveUserByAuthUserId, findActiveUserByUsername } from './modules/auth/authService.js'
@@ -340,6 +341,10 @@ export function createApp(options: CreateAppOptions = {}) {
         ...(access.roleLabel ? { roleLabel: access.roleLabel } : {}),
         ...(access.permissionDebug ? { permissionDebug: access.permissionDebug } : {}),
         ...(access.readonlyPreview ? { readonlyPreview: access.readonlyPreview } : {}),
+      }
+      if (access.permissionDebug) {
+        runWithPermissionDebug(access.permissionDebug, next)
+        return
       }
       next()
     } catch (error) {

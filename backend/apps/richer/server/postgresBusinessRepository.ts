@@ -6,6 +6,7 @@ import type { AuditEvent, BusinessPortfolio, Category, ContractAmountItem, Contr
 import { assertContractExecutableOn, deriveContractLifecycle, priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
 import { HttpError } from './httpError.js'
+import { permissionDebugAuditRow } from './permissionDebugContext.js'
 import { calculateProfitSnapshot, type ProfitSnapshot, type ProfitSnapshotInput } from './profit.js'
 import { decimalString } from './validation.js'
 import { dealCodePrefix, nextDealCode } from './dealCode.js'
@@ -209,6 +210,10 @@ async function recordIdempotency(client: PoolClient, operation: string, key: str
 
 async function audit(client: Queryable, actor: RicherActor, action: string, targetType: string, targetId: string) {
   await client.query('insert into audit_events(id,action,actor_auth_user_id,target_type,target_id,reason) values($1,$2,$3,$4,$5,$6)', [randomUUID(), action, actor.authUserId, targetType, targetId, auditReason])
+  const debugRow = permissionDebugAuditRow(action, targetType, targetId, actor.authUserId)
+  if (debugRow) {
+    await client.query('insert into audit_events(id,action,actor_auth_user_id,target_type,target_id,reason) values($1,$2,$3,$4,$5,$6)', [randomUUID(), debugRow.action, debugRow.actorAuthUserId, debugRow.targetType, debugRow.targetId, debugRow.reason])
+  }
 }
 
 type PartyRow = QueryResultRow & {

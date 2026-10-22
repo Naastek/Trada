@@ -1,5 +1,6 @@
 import type { Queryable } from '../../shared/types.js'
 import { createId } from '../../shared/ids.js'
+import { mergePermissionDebugValue } from '../../shared/permissionDebug.js'
 
 export async function logOperation(
   pool: Queryable,
@@ -24,7 +25,7 @@ export async function logOperation(
       input.objectType,
       input.objectId,
       JSON.stringify(input.oldValue ?? null),
-      JSON.stringify(input.newValue ?? null),
+      JSON.stringify(mergePermissionDebugValue(input.newValue)),
       input.reason ?? null,
     ],
   )

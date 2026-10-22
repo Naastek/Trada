@@ -2,7 +2,7 @@ import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
 import type { ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
 import type express from 'express'
 import { authenticatePassAuthModuleRequest } from '@trada/backend-kit/passauthRequest'
-import type { PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared/moduleAccess'
+import type { PermissionDebugContext, PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared/moduleAccess'
 
 import type { RicherActor } from './domain.js'
 import { HttpError } from './httpError.js'
@@ -10,7 +10,7 @@ import { resolveRicherPermissionKeys } from './permissions.js'
 import { effectiveRicherRole } from './profile.js'
 import type { ProfileRepository } from './profileRepository.js'
 
-export interface RicherAuthenticatedRequest extends express.Request { readonlyPreview?: ReadOnlyPreviewContext; actor?: RicherActor }
+export interface RicherAuthenticatedRequest extends express.Request { readonlyPreview?: ReadOnlyPreviewContext; actor?: RicherActor; permissionDebug?: PermissionDebugContext | null }
 export type RicherAuthOptions = {
   authOverride?: RicherActor
   platformAuthMode?: PlatformAuthMode
@@ -20,7 +20,7 @@ export type RicherAuthOptions = {
 }
 
 export async function attachRicherActor(request: RicherAuthenticatedRequest, profiles: ProfileRepository, options: RicherAuthOptions) {
-  if (options.authOverride) { request.actor = options.authOverride; return }
+  if (options.authOverride) { request.actor = options.authOverride; request.permissionDebug = null; return }
   const access = await authenticatePassAuthModuleRequest({
     cookieHeader: request.headers.cookie, requestMethod: request.method, requestPreviewId: request.get('x-trada-preview-id') ?? (typeof request.query.readonlyPreview === 'string' ? request.query.readonlyPreview : undefined), authorizePreviewRead: () => readonlyPreviewRead(request.path),
     moduleKey: 'richer',
@@ -32,6 +32,7 @@ export async function attachRicherActor(request: RicherAuthenticatedRequest, pro
     createHttpError: (status, message) => new HttpError(status, message),
   })
   request.readonlyPreview = access.readonlyPreview
+  request.permissionDebug = access.permissionDebug ?? null
   if (access.readonlyPreview && !await profiles.getByAuthUserId(access.readonlyPreview.actor.accountId)) {
     throw new HttpError(403, '当前管理员尚未开通 Richer，不能模拟此应用')
   }

@@ -13,6 +13,7 @@ import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { createPdfConverter, isSupportedContractFile, type PdfConverter } from './documentConverter.js'
 import { HttpError } from './httpError.js'
+import { runWithPermissionDebug } from './permissionDebugContext.js'
 import { roleFromPayload, normalizePermissionOverrides, type SealPermissionKey } from './permissions.js'
 import { isCurrentRasterPreview, type PreviewPdfRenderer } from './previewPdf.js'
 import type { PassAuthSealUser } from './passauthUsers.js'
@@ -484,7 +485,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.use('/api', async (request, _response, next) => {
     try {
-      await attachActor(request as AuthenticatedRequest, repository, options)
+      const authenticated = request as AuthenticatedRequest
+      await attachActor(authenticated, repository, options)
+      if (authenticated.permissionDebug) {
+        runWithPermissionDebug(authenticated.permissionDebug, next)
+        return
+      }
       next()
     } catch (error) {
       next(error)
