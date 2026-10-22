@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FullMatrixPage } from './FullMatrixPage'
-import { createFullMatrixFixtures, jsonResponse } from './fullMatrixTestFixtures'
+import { createFullMatrixFixtures, jsonResponse } from '../../../tests/fixtures/fullMatrixTestFixtures'
 
 type MatrixFixtures = ReturnType<typeof createFullMatrixFixtures>
 let data: MatrixFixtures['data']

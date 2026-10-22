@@ -8,7 +8,7 @@ import { getAppReleaseVersion, formatAppReleaseVersionLabel, formatTradaReleaseV
 import { App } from './App'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { render, openPermissionManagement, openAccountDetail } from './App.testHelpers'
-import { appStyles, sharedShellStyles, sharedComponentStyles, sharedFloatingStyles, appSource, loginSource, changeOwnPasswordPanelSource, idManagerSource, businessPermissionSource, accountTableSource, permissionDebugSource, cssBlock, cssDeclaration, relativeLuminance, contrastRatio } from './App.testSources'
+import { appStyles, sharedShellStyles, sharedComponentStyles, sharedFloatingStyles, appSource, loginSource, changeOwnPasswordPanelSource, idManagerSource, businessPermissionSource, accountTableSource, permissionDebugSource, cssBlock, cssDeclaration, relativeLuminance, contrastRatio } from '../tests/fixtures/App.testSources'
 import { createPassAuthFixture } from './App.testFixture'
 
 const { mockFetchForAdmin } = createPassAuthFixture()

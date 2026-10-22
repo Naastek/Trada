@@ -12,7 +12,7 @@ import { App } from './App'
 import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { safeNextPath } from './routes/loginNextPath'
 import { render, openPermissionManagement, getAccountRow, getAccountSettingsButton, softwarePicker } from './App.testHelpers'
-import { appStyles, loginSource } from './App.testSources'
+import { appStyles, loginSource } from '../tests/fixtures/App.testSources'
 import { createPassAuthFixture } from './App.testFixture'
 
 const { adminAccount, operatorAccount, jsonResponse, mockFetchForAdmin } = createPassAuthFixture()

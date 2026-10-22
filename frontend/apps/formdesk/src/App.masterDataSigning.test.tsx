@@ -9,7 +9,7 @@ import { resolveDocument } from '../shared/documentResolver'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers'
 import { type BootstrapPayload, type SignatureLayer, type SignatureLayerState } from '../shared/types'
 import { selectChoice } from './testChoice'
-import { render, createBootstrap, installAppTestMocks, appStyles, sharedComponentStyles } from './appTestFixtures'
+import { render, createBootstrap, installAppTestMocks, appStyles, sharedComponentStyles } from '../tests/fixtures/appTestFixtures'
 
 describe('App', () => {
   let bootstrap: BootstrapPayload

@@ -8,7 +8,7 @@ import { getAppReleaseVersion, formatAppReleaseVersionLabel } from '@trada/share
 import { App } from './App'
 import { selectChoice } from './testChoice'
 import { render, openPermissionManagement, getAccountRow, getAccountSettingsButton, openAccountDetail } from './App.testHelpers'
-import { appStyles, cssBlock, cssDeclaration } from './App.testSources'
+import { appStyles, cssBlock, cssDeclaration } from '../tests/fixtures/App.testSources'
 import { createPassAuthFixture } from './App.testFixture'
 
 const { adminListAccount, operatorAccount, disabledAccount, jsonResponse, mockedPassAuthApiPath, mockFetchForAdmin } = createPassAuthFixture()

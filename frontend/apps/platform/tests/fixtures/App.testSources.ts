@@ -1,27 +1,27 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-export const appStyles = readFileSync(resolve(__dirname, 'styles.css'), 'utf8')
+export const appStyles = readFileSync(resolve(__dirname, '../../src/styles.css'), 'utf8')
 
-export const sharedShellStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/shell.css'), 'utf8')
+export const sharedShellStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/shell.css'), 'utf8')
 
-export const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/components.css'), 'utf8')
+export const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/components.css'), 'utf8')
 
-export const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/floating.css'), 'utf8')
+export const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/floating.css'), 'utf8')
 
-export const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
+export const appSource = readFileSync(resolve(__dirname, '../../src/App.tsx'), 'utf8')
 
-export const loginSource = readFileSync(resolve(__dirname, 'routes/Login.tsx'), 'utf8')
+export const loginSource = readFileSync(resolve(__dirname, '../../src/routes/Login.tsx'), 'utf8')
 
-export const changeOwnPasswordPanelSource = readFileSync(resolve(__dirname, 'components/ChangeOwnPasswordPanel.tsx'), 'utf8')
+export const changeOwnPasswordPanelSource = readFileSync(resolve(__dirname, '../../src/components/ChangeOwnPasswordPanel.tsx'), 'utf8')
 
-export const idManagerSource = readFileSync(resolve(__dirname, 'routes/IdManager.tsx'), 'utf8')
+export const idManagerSource = readFileSync(resolve(__dirname, '../../src/routes/IdManager.tsx'), 'utf8')
 
-export const businessPermissionSource = readFileSync(resolve(__dirname, 'routes/BusinessPermissionPanel.tsx'), 'utf8')
+export const businessPermissionSource = readFileSync(resolve(__dirname, '../../src/routes/BusinessPermissionPanel.tsx'), 'utf8')
 
-export const accountTableSource = readFileSync(resolve(__dirname, 'components/AccountTable.tsx'), 'utf8')
+export const accountTableSource = readFileSync(resolve(__dirname, '../../src/components/AccountTable.tsx'), 'utf8')
 
-export const permissionDebugSource = readFileSync(resolve(__dirname, 'routes/PermissionDebug.tsx'), 'utf8')
+export const permissionDebugSource = readFileSync(resolve(__dirname, '../../src/routes/PermissionDebug.tsx'), 'utf8')
 
 export function cssBlock(source: string, selector: string) {
   const start = source.indexOf(`${selector} {`)

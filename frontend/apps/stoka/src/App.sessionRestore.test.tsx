@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { requestJson } from './api/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { render, installAppTestEnvironment, createAdminUser, createInitialUsers, rowsResponse, jsonResponse, appFetchFallback, isWarehouseProductOverviewUrl } from './appTestFixtures'
+import { render, installAppTestEnvironment, createAdminUser, createInitialUsers, rowsResponse, jsonResponse, appFetchFallback, isWarehouseProductOverviewUrl } from '../tests/fixtures/appTestFixtures'
 
 describe('App account management', () => {
   let adminUser: ReturnType<typeof createAdminUser>

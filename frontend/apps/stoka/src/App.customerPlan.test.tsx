@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { render, installAppTestEnvironment, createAdminUser, createInitialUsers, rowsResponse, jsonResponse } from './appTestFixtures'
+import { render, installAppTestEnvironment, createAdminUser, createInitialUsers, rowsResponse, jsonResponse } from '../tests/fixtures/appTestFixtures'
 
 describe('App account management', () => {
   let adminUser: ReturnType<typeof createAdminUser>

@@ -4,25 +4,25 @@ import { resolve } from 'node:path'
 import type { ReactElement } from 'react'
 import { vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
-import type { BootstrapPayload } from '../shared/types'
-import { FORMDESK_TOAST_EVENT } from './components/toastEvents'
+import type { BootstrapPayload } from '../../shared/types'
+import { FORMDESK_TOAST_EVENT } from '../../src/components/toastEvents'
 
-export const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
-export const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
+export const appStyles = readFileSync(resolve(__dirname, '../../src/App.css'), 'utf8')
+export const appSource = readFileSync(resolve(__dirname, '../../src/App.tsx'), 'utf8')
 export const workspaceSources = [
   ['App.tsx', appSource],
-  ...readdirSync(resolve(__dirname, 'features'), { recursive: true })
+  ...readdirSync(resolve(__dirname, '../../src/features'), { recursive: true })
     .filter((file): file is string => typeof file === 'string' && file.endsWith('.tsx') && !file.includes('.test.'))
-    .map((file) => [file, readFileSync(resolve(__dirname, 'features', file), 'utf8')]),
+    .map((file) => [file, readFileSync(resolve(__dirname, '../../src/features', file), 'utf8')]),
 ] as [string, string][]
 export const workspaceSource = workspaceSources.map(([, source]) => source).join('\n')
-export const appEntrySource = readFileSync(resolve(__dirname, 'main.tsx'), 'utf8')
-export const toastEventsSource = readFileSync(resolve(__dirname, 'components/toastEvents.ts'), 'utf8')
-export const documentPreviewSource = readFileSync(resolve(__dirname, 'components/DocumentPreview.tsx'), 'utf8')
-export const sharedShellStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/shell.css'), 'utf8')
-export const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/components.css'), 'utf8')
-export const sharedFoundationStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/foundation.css'), 'utf8')
-export const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/floating.css'), 'utf8')
+export const appEntrySource = readFileSync(resolve(__dirname, '../../src/main.tsx'), 'utf8')
+export const toastEventsSource = readFileSync(resolve(__dirname, '../../src/components/toastEvents.ts'), 'utf8')
+export const documentPreviewSource = readFileSync(resolve(__dirname, '../../src/components/DocumentPreview.tsx'), 'utf8')
+export const sharedShellStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/shell.css'), 'utf8')
+export const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/components.css'), 'utf8')
+export const sharedFoundationStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/foundation.css'), 'utf8')
+export const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/floating.css'), 'utf8')
 export const CARGO_RAW_INPUT_TEMPLATE_FOR_TEST = `产品：
 装运数量：
 批次：；

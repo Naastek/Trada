@@ -75,7 +75,7 @@ vi.mock('@trada/ui/authScreens', async () => {
 
 import App from './App'
 import type { BootstrapPayload } from './api/client'
-import { createBootstrap, createToastEventCleanupBucket, jsonResponse, openDraft } from './appTestFixtures'
+import { createBootstrap, createToastEventCleanupBucket, jsonResponse, openDraft } from '../tests/fixtures/appTestFixtures'
 
 let bootstrap: BootstrapPayload
 let toastEventCleanups: Array<() => void>

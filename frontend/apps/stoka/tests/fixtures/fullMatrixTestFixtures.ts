@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { emptyData } from '../../types'
+import { emptyData } from '../../src/types'
 
 function resolveCssImport(fromFile: string, importPath: string): string {
   if (importPath.startsWith('@trada/ui/')) {
-    return resolve(__dirname, '../../../../../../trada/design-system/src', importPath.slice('@trada/ui/'.length))
+    return resolve(__dirname, '../../../../../trada/design-system/src', importPath.slice('@trada/ui/'.length))
   }
   return resolve(dirname(fromFile), importPath)
 }
@@ -18,8 +18,8 @@ function readCssWithImports(filePath: string, visited = new Set<string>()): stri
   )
 }
 
-export const redesignStyles = readFileSync(resolve(__dirname, '../../styles/trada-redesign.css'), 'utf8')
-export const appStyles = readCssWithImports(resolve(__dirname, '../../App.css'))
+export const redesignStyles = readFileSync(resolve(__dirname, '../../src/styles/trada-redesign.css'), 'utf8')
+export const appStyles = readCssWithImports(resolve(__dirname, '../../src/App.css'))
 
 export function lastCssRule(selector: string) {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

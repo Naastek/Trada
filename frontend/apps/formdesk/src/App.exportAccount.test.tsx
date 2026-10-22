@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { type BootstrapPayload } from '../shared/types'
 import { selectChoice } from './testChoice'
-import { render, createBootstrap, installAppTestMocks } from './appTestFixtures'
+import { render, createBootstrap, installAppTestMocks } from '../tests/fixtures/appTestFixtures'
 
 describe('App', () => {
   let bootstrap: BootstrapPayload

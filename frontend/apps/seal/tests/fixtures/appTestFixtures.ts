@@ -2,17 +2,17 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect } from 'vitest'
-import type { BootstrapPayload } from './api/client'
+import type { BootstrapPayload } from '../../src/api/client'
 
 export const appSource = [
-  readFileSync(resolve(__dirname, 'App.tsx'), 'utf8'),
-  ...readdirSync(resolve(__dirname, 'workspaces'))
+  readFileSync(resolve(__dirname, '../../src/App.tsx'), 'utf8'),
+  ...readdirSync(resolve(__dirname, '../../src/workspaces'))
     .filter((file) => file.endsWith('.tsx') && !file.includes('.test.'))
-    .map((file) => readFileSync(resolve(__dirname, 'workspaces', file), 'utf8')),
+    .map((file) => readFileSync(resolve(__dirname, '../../src/workspaces', file), 'utf8')),
 ].join('\n')
-export const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
-export const pdfWorkspaceSource = readFileSync(resolve(__dirname, 'components/PdfWorkspace.tsx'), 'utf8')
-export const viteConfigSource = readFileSync(resolve(__dirname, '../vite.config.ts'), 'utf8')
+export const appStyles = readFileSync(resolve(__dirname, '../../src/App.css'), 'utf8')
+export const pdfWorkspaceSource = readFileSync(resolve(__dirname, '../../src/components/PdfWorkspace.tsx'), 'utf8')
+export const viteConfigSource = readFileSync(resolve(__dirname, '../../vite.config.ts'), 'utf8')
 
 export function createBootstrap(): BootstrapPayload {
   return {

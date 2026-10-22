@@ -4,7 +4,7 @@ import { Page } from './components/Primitives'
 import { STOKA_TOAST_EVENT } from './components/toastEvents'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { render, installAppTestEnvironment, createAdminUser, createDashboardViewerUser, appStyles, appSource, rowsResponse, jsonResponse, appFetchFallback, expectWorkbenchToolbarSyncStatus } from './appTestFixtures'
+import { render, installAppTestEnvironment, createAdminUser, createDashboardViewerUser, appStyles, appSource, rowsResponse, jsonResponse, appFetchFallback, expectWorkbenchToolbarSyncStatus } from '../tests/fixtures/appTestFixtures'
 
 describe('Shared Page chrome in Stoka', () => {
   it('keeps page titles accessible but removes visible title and description chrome', () => {

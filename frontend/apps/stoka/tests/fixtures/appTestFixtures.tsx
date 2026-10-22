@@ -3,13 +3,13 @@ import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { expect, vi } from 'vitest'
-import { STOKA_TOAST_EVENT } from './components/toastEvents'
+import { STOKA_TOAST_EVENT } from '../../src/components/toastEvents'
 import { ToastProvider } from '@trada/ui/toast'
-import { installResizeObserverFixture } from './test/resizeObserverFixture'
+import { installResizeObserverFixture } from '../../src/test/resizeObserverFixture'
 
 function resolveCssImport(fromFile: string, importPath: string): string {
   if (importPath.startsWith('@trada/ui/')) {
-    return resolve(__dirname, '../../../../trada/design-system/src', importPath.slice('@trada/ui/'.length))
+    return resolve(__dirname, '../../../../../trada/design-system/src', importPath.slice('@trada/ui/'.length))
   }
   return resolve(dirname(fromFile), importPath)
 }
@@ -23,9 +23,9 @@ function readCssWithImports(filePath: string, visited = new Set<string>()): stri
   )
 }
 
-export const appStyles = readCssWithImports(resolve(__dirname, 'App.css'))
-export const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
-export const operationGuideSource = readFileSync(resolve(__dirname, 'pages/system/StokaOperationGuide.tsx'), 'utf8')
+export const appStyles = readCssWithImports(resolve(__dirname, '../../src/App.css'))
+export const appSource = readFileSync(resolve(__dirname, '../../src/App.tsx'), 'utf8')
+export const operationGuideSource = readFileSync(resolve(__dirname, '../../src/pages/system/StokaOperationGuide.tsx'), 'utf8')
 
 export function render(
   ui: Parameters<typeof renderWithTestingLibrary>[0],

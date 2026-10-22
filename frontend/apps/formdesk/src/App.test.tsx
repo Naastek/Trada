@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 import { canAccessFormDeskView } from './workspaceModel'
 import { type BootstrapPayload } from '../shared/types'
 import { selectChoice } from './testChoice'
-import { render, createBootstrap, installAppTestMocks, appStyles, appSource, workspaceSources, workspaceSource, documentPreviewSource, sharedShellStyles, sharedComponentStyles, sharedFoundationStyles, sharedFloatingStyles } from './appTestFixtures'
+import { render, createBootstrap, installAppTestMocks, appStyles, appSource, workspaceSources, workspaceSource, documentPreviewSource, sharedShellStyles, sharedComponentStyles, sharedFoundationStyles, sharedFloatingStyles } from '../tests/fixtures/appTestFixtures'
 
 describe('App', () => {
   let bootstrap: BootstrapPayload

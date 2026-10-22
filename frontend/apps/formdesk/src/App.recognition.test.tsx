@@ -5,7 +5,7 @@ import App from './App'
 import { todayInputValue } from '../shared/draftModel'
 import { type BootstrapPayload } from '../shared/types'
 import { selectChoice } from './testChoice'
-import { render, createBootstrap, installAppTestMocks } from './appTestFixtures'
+import { render, createBootstrap, installAppTestMocks } from '../tests/fixtures/appTestFixtures'
 
 describe('App', () => {
   let bootstrap: BootstrapPayload

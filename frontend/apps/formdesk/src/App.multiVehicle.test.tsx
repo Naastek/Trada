@@ -6,7 +6,7 @@ import { createBlankDraftValues } from '../shared/draftModel'
 import { resolveDocument } from '../shared/documentResolver'
 import { type BootstrapPayload, type DraftFormValues, type DraftLineItem } from '../shared/types'
 import { selectChoice } from './testChoice'
-import { render, createBootstrap, installAppTestMocks, appStyles, CARGO_RAW_INPUT_TEMPLATE_FOR_TEST, VEHICLE_RAW_INPUT_TEMPLATE_FOR_TEST } from './appTestFixtures'
+import { render, createBootstrap, installAppTestMocks, appStyles, CARGO_RAW_INPUT_TEMPLATE_FOR_TEST, VEHICLE_RAW_INPUT_TEMPLATE_FOR_TEST } from '../tests/fixtures/appTestFixtures'
 
 describe('App', () => {
   let bootstrap: BootstrapPayload
