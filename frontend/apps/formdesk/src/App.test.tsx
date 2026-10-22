@@ -30,7 +30,7 @@ const toastEventsSource = readFileSync(resolve(__dirname, 'components/toastEvent
 const documentPreviewSource = readFileSync(resolve(__dirname, 'components/DocumentPreview.tsx'), 'utf8')
 const sharedShellStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/shell.css'), 'utf8')
 const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/components.css'), 'utf8')
-const sharedFoundationStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/foundation.css'), 'utf8')
+const sharedInputStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/inputs.css'), 'utf8')
 const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/floating.css'), 'utf8')
 const CARGO_RAW_INPUT_TEMPLATE_FOR_TEST = `产品：
 装运数量：
@@ -620,7 +620,7 @@ describe('App', () => {
   })
 
   it('uses shared motion for dropdowns and the shared modal shell', () => {
-    expect(sharedFoundationStyles).toContain('.choice-select-popover {')
+    expect(sharedInputStyles).toContain('.choice-select-popover {')
     expect(sharedFloatingStyles).toContain(".trada-floating-layer[data-state='open'] > .trada-floating-surface")
     expect(sharedFloatingStyles).toContain('animation: trada-floating-enter var(--trada-motion-duration-fast)')
     expect(appStyles).not.toMatch(/\.choice-select-popover\s*\{[^}]*animation:/s)
@@ -1735,7 +1735,7 @@ describe('App', () => {
   })
 
   it('keeps mobile form controls at iOS-safe text size to prevent focus zoom', () => {
-    expect(sharedFoundationStyles).toMatch(/@media \(max-width: 1023px\) \{[\s\S]*\.field input,[\s\S]*\.field textarea,[\s\S]*\.trada-search-field__input,[\s\S]*\.date-input__field\s*\{[\s\S]*font-size: 16px;/)
+    expect(sharedInputStyles).toMatch(/@media \(max-width: 1023px\) \{[\s\S]*\.field input,[\s\S]*\.field textarea,[\s\S]*\.trada-search-field__input,[\s\S]*\.date-input__field\s*\{[\s\S]*font-size: 16px;/)
     expect(appStyles).toMatch(/\.line-item input,[\s\S]*\.line-item textarea,[\s\S]*\.raw-input,[\s\S]*\.paper-field-input,[\s\S]*\.paper-field-select\s*\{[\s\S]*font-size: 16px;/)
     expect(appStyles).not.toMatch(/\.field input,[\s\S]*\.choice-select-trigger\s*\{[\s\S]*font-size: 16px;/)
   })

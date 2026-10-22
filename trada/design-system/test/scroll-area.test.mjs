@@ -1,3 +1,4 @@
+import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -24,7 +25,7 @@ function declarations(ruleBody) {
 test('ScrollArea owns visible scrollbar chrome and hides it after idle scrolling', async () => {
   const [component, foundation, components, packageJson] = await Promise.all([
     source('../src/scrollArea.tsx'),
-    source('../src/styles/foundation.css'),
+    readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)),
     source('../src/styles/components.css'),
     source('../package.json'),
   ])

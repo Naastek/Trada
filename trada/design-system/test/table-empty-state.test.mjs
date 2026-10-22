@@ -1,3 +1,4 @@
+import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
@@ -39,7 +40,7 @@ test('TableEmptyState owns the semantic empty table row behind a small interface
 test('TableEmptyState is centered on a shared subtle table-body surface', async () => {
   const [css, foundation] = await Promise.all([
     source('trada/design-system/src/styles/components.css'),
-    source('trada/design-system/src/styles/foundation.css'),
+    readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)),
   ])
 
   assert.match(foundation, /--trada-table-empty-state-min-height:\s*144px/)

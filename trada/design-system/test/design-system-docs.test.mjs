@@ -1,3 +1,4 @@
+import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -89,7 +90,7 @@ test('runtime app roots use the shared fullscreen state contract', async () => {
   const [statesSource, authScreensSource, foundation, motion] = await Promise.all([
     readRepoFile('trada/design-system/src/states.tsx'),
     readRepoFile('trada/design-system/src/authScreens.tsx'),
-    readRepoFile('trada/design-system/src/styles/foundation.css'),
+    readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)),
     readRepoFile('trada/design-system/src/motion.css'),
   ])
 

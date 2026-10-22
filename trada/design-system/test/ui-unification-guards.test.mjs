@@ -1,3 +1,4 @@
+import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -1000,7 +1001,7 @@ function resolveZIndexValue(value, foundation) {
 // layer so portal popovers (choice-select / table-filter menus) opened inside a
 // modal still render above it. This pins the ordering CX9 flagged + CX10 fixed.
 test('shared modal z-index sits above the mobile header but below the popover layer', async () => {
-  const foundation = await readFile(foundationCssUrl, 'utf8')
+  const foundation = await readCssBundle(foundationCssUrl)
   const components = await readFile(componentsCssUrl, 'utf8')
   const shell = await readFile(sharedShellCssUrl, 'utf8')
 
@@ -1031,7 +1032,7 @@ test('shared modal z-index sits above the mobile header but below the popover la
 })
 
 test('expired-session hard gate sits above every normal popover layer', async () => {
-  const foundation = await readFile(foundationCssUrl, 'utf8')
+  const foundation = await readCssBundle(foundationCssUrl)
   const components = await readFile(componentsCssUrl, 'utf8')
 
   const popover = readTokenValue(foundation, '--trada-z-popover')

@@ -1,0 +1,110 @@
+/* Authentication and fullscreen presentation. No identity or request logic. */
+.loading-screen,
+.login-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(20px, 4vw, 48px);
+}
+
+.trada-fullscreen-state {
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  color: var(--color-text);
+  background: var(--color-app-bg);
+  text-align: center;
+}
+
+.trada-fullscreen-state::before {
+  content: none;
+}
+
+.trada-fullscreen-state--loading::before {
+  content: '';
+  width: 30px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--color-brand);
+  opacity: 0.42;
+}
+
+.trada-fullscreen-state__content {
+  width: min(100%, 520px);
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.trada-fullscreen-state__content > * {
+  max-width: 100%;
+  margin-block: 0;
+}
+
+.page-loading-fallback {
+  min-height: min(420px, calc(100vh - 80px));
+  align-content: center;
+  gap: 10px;
+  color: var(--color-text-muted);
+}
+
+.page-loading-fallback span {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.login-panel {
+  width: 380px;
+  display: grid;
+  gap: 16px;
+  padding: 28px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.login-panel h1,
+.workspace-header h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.login-system-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-app-bg);
+}
+
+.login-system-option {
+  display: grid;
+  min-height: var(--trada-control-height, 32px);
+  place-items: center;
+  border-radius: 6px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.login-system-option--active {
+  background: var(--color-surface);
+  color: var(--color-accent);
+  box-shadow: var(--shadow-soft);
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}

@@ -1,0 +1,125 @@
+/* Token-only entry. No reset, selector, font download or component side effects.
+   Reference palette -> semantic roles -> component geometry. Applications consume
+   semantic/component tokens; only this file owns the fixed Trada theme. */
+:root {
+  /* Reference palette: retained turquoise green and warm neutrals. */
+  --trada-ref-green-700: #1c4a3f;
+  --trada-ref-green-950: #15241f;
+  --trada-ref-green-100: #e6efe9;
+  --trada-ref-cream-50: #f7f7ef;
+  --trada-ref-sand-200: #e8e4db;
+  --trada-ref-sand-25: #fbf9f4;
+  --trada-ref-sand-75: #f5f0e7;
+  --trada-ref-sand-100: #f3eee3;
+  --trada-ref-sand-0: #fffefa;
+  --trada-ref-sand-150: #ece8df;
+  --trada-ref-sand-125: #f1ece1;
+  --trada-ref-green-50: #f1f5ec;
+  --trada-ref-green-200: #cde7c4;
+  --trada-ref-green-150: #dcefce;
+  --trada-ref-ink-900: #1c2a25;
+  --trada-ref-ink-600: #565f59;
+  --trada-ref-ink-450: #7a8079;
+  --trada-ref-sand-450: #a89f92;
+  --trada-ref-success-700: #1f7d5a;
+  --trada-ref-success-50: #eaf3ec;
+  --trada-ref-warning-700: #b06f1c;
+  --trada-ref-warning-50: #fdf6ea;
+  --trada-ref-warning-25: #fff9ef;
+  --trada-ref-danger-700: #a5402f;
+  --trada-ref-danger-50: #f8ebe6;
+  --trada-ref-sand-raised: rgba(251, 249, 244, 0.94);
+  --trada-ref-sidebar-muted: rgba(225, 235, 222, 0.58);
+  --trada-ref-sidebar-hover: rgba(205, 231, 196, 0.16);
+  --trada-ref-sidebar-active: rgba(205, 231, 196, 0.18);
+  --trada-ref-ink-alpha-10: rgba(28, 42, 37, 0.1);
+  --trada-ref-ink-alpha-08: rgba(28, 42, 37, 0.08);
+  --trada-ref-ink-alpha-16: rgba(28, 42, 37, 0.16);
+  --trada-ref-shadow-alpha-14: rgba(20, 31, 26, 0.14);
+  --trada-ref-shadow-alpha-22: rgba(20, 31, 26, 0.22);
+  --trada-ref-shadow-alpha-08: rgba(20, 31, 26, 0.08);
+  --trada-ref-shadow-alpha-03: rgba(20, 31, 26, 0.03);
+
+  /* Semantic roles: public stable names. */
+  --color-brand: var(--trada-ref-green-700);
+  --color-brand-strong: var(--trada-ref-green-950);
+  --color-brand-soft: var(--trada-ref-green-100);
+  --color-brand-contrast: var(--trada-ref-cream-50);
+  --color-app-bg: var(--trada-ref-sand-200);
+  --color-surface: var(--trada-ref-sand-25);
+  --color-surface-subtle: var(--trada-ref-sand-75);
+  --color-surface-alt: var(--trada-ref-sand-100);
+  --color-surface-control: var(--trada-ref-sand-0);
+  --color-surface-muted: var(--trada-ref-sand-150);
+  --color-surface-raised: var(--trada-ref-sand-raised);
+  --color-surface-active: var(--trada-ref-sand-125);
+  --color-panel: var(--trada-ref-sand-25);
+  --color-sidebar-bg: var(--trada-ref-green-950);
+  --color-sidebar-text: var(--trada-ref-green-50);
+  --color-sidebar-muted: var(--trada-ref-sidebar-muted);
+  --color-sidebar-hover: var(--trada-ref-sidebar-hover);
+  --color-sidebar-active-bg: var(--trada-ref-sidebar-active);
+  --color-sidebar-active-border: var(--trada-ref-green-200);
+  --color-sidebar-active-bar: var(--color-sidebar-active-border);
+  --color-sidebar-active-text: var(--trada-ref-green-150);
+  --color-text: var(--trada-ref-ink-900);
+  --color-text-primary: var(--color-text);
+  --color-heading: var(--color-text);
+  --color-text-secondary: var(--trada-ref-ink-600);
+  --color-text-muted: var(--trada-ref-ink-450);
+  --color-text-faint: var(--trada-ref-sand-450);
+  --color-border: var(--trada-ref-ink-alpha-10);
+  --color-border-subtle: var(--trada-ref-ink-alpha-08);
+  --color-border-panel: var(--color-border);
+  --color-border-medium: var(--trada-ref-ink-alpha-16);
+  --color-divider: var(--color-border);
+  --color-accent: var(--color-brand);
+  --color-ok: var(--trada-ref-success-700);
+  --color-ok-soft: var(--trada-ref-success-50);
+  --color-warning: var(--trada-ref-warning-700);
+  --color-warning-soft: var(--trada-ref-warning-50);
+  --color-warning-surface: var(--trada-ref-warning-25);
+  --color-danger: var(--trada-ref-danger-700);
+  --color-danger-soft: var(--trada-ref-danger-50);
+  --shadow-panel: 0 24px 60px var(--trada-ref-shadow-alpha-14);
+  --shadow-floating: 0 30px 80px var(--trada-ref-shadow-alpha-22);
+  --shadow-soft: 0 8px 20px var(--trada-ref-shadow-alpha-08);
+  --shadow-hairline: 0 1px 0 var(--trada-ref-shadow-alpha-03);
+
+  /* Component geometry and interaction layers. */
+  --radius: 8px;
+  --radius-sm: 6px;
+  --control-h: var(--trada-control-height);
+  --control-h-sm: 28px;
+  /* Single row anchor height shared by Button, ChoiceSelectControl and SearchField so
+     toolbar/filter rows line up without any app-level per-control overrides. */
+  --trada-control-height: 32px;
+  --trada-table-empty-state-min-height: 144px;
+  --trada-table-cell-padding: 7px 10px;
+  --page-padding-x: clamp(16px, 1.4vw, 20px);
+  --page-padding-y: 16px;
+  --panel-gap: 12px;
+  --page-content-gap: var(--panel-gap);
+  --panel-padding: 14px;
+  --sidebar-width: 184px;
+  --sidebar-collapsed-width: 72px;
+  --trada-scrollbar-size: 10px;
+  --trada-scrollbar-track: color-mix(in srgb, var(--color-text-muted) 18%, transparent);
+  --trada-scrollbar-thumb: color-mix(in srgb, var(--color-brand) 42%, var(--color-surface-muted));
+  --trada-scrollbar-thumb-hover: color-mix(in srgb, var(--color-brand) 68%, var(--color-surface-muted));
+  /* Stacking layers. Normal modal content stays below body-ported popovers;
+     the non-dismissible expired-session gate is the only layer above them. */
+  --trada-z-table-header: 5;
+  --trada-z-mobile-header: 120;
+  --trada-z-modal: 1000;
+  --trada-z-popover: 2147483000;
+  --trada-z-session-gate: 2147483600;
+}
+
+@media (max-width: 1023px), (pointer: coarse) {
+  :root { --trada-control-height: 42px; }
+}
+
+@media (max-width: 600px) {
+  :root { --page-padding-x: 14px; --page-padding-y: 14px; }
+}

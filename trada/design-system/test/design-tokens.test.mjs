@@ -1,3 +1,4 @@
+import { readCssBundle } from './css-test-utils.mjs'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -56,7 +57,7 @@ test('shared UI radii stay on the 8px component scale', async () => {
 })
 
 test('text fields and choice triggers use the 6px control radius rather than the panel radius', async () => {
-  const css = await readFile(new URL('../src/styles/foundation.css', import.meta.url), 'utf8')
+  const css = await readCssBundle(new URL('../src/styles/foundation.css', import.meta.url))
   assert.match(css, /--radius-sm:\s*6px/)
   assert.match(css, /\.field textarea\s*\{[^}]*border-radius:\s*var\(--radius-sm\)/s)
   assert.match(css, /\.choice-select-trigger\s*\{[^}]*border-radius:\s*var\(--radius-sm\)/s)
@@ -94,7 +95,7 @@ test('shared text actions support links without local class wiring', async () =>
 })
 
 test('shared text buttons preserve complete action labels in flex toolbars', async () => {
-  const foundation = stripComments(await readFile(new URL('../src/styles/foundation.css', import.meta.url), 'utf8'))
+  const foundation = stripComments(await readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)))
   const components = stripComments(await readFile(new URL('../src/styles/components.css', import.meta.url), 'utf8'))
   const textButtonRule = foundation.match(
     /\.primary-button,\s*\.secondary-button,\s*\.danger-button,\s*\.black-button\s*\{([^}]*)\}/s,

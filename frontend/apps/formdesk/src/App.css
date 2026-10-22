@@ -198,38 +198,11 @@ button {
   gap: 6px;
 }
 
-.choice-select-menu__mode-button {
-  min-height: 30px;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 6px;
-  background: var(--color-surface-alt);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  padding: 0 8px;
-  font-size: 12px;
-  font-weight: 750;
-  white-space: nowrap;
-}
-
-.choice-select-menu__mode-button:hover,
-.choice-select-menu__mode-button:focus-visible,
-.choice-select-menu__mode-button--active {
-  border-color: var(--color-brand);
-  background: var(--color-brand-soft);
-  color: var(--color-brand-strong);
-}
-
 .choice-select-check-option {
-  min-height: 30px;
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
   align-items: center;
   gap: 7px;
-  border-radius: 6px;
-  color: var(--color-text);
-  padding: 0 8px;
-  font-size: 12px;
-  font-weight: 650;
 }
 
 .choice-select-check-option:hover,

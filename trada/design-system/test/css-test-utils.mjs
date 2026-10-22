@@ -1,3 +1,14 @@
+import { readFileSync } from 'node:fs'
+
+// Read the same stylesheet dependency graph the browser consumes. Keep existing
+// assertions on rules intact when a compatibility entry delegates to smaller files.
+export function readCssBundle(url, ancestors = new Set()) {
+  if (ancestors.has(url.href)) throw new Error(`CSS import cycle: ${url.href}`)
+  const next = new Set([...ancestors, url.href])
+  return readFileSync(url, 'utf8').replace(/@import\s+["'](\.[^"']+)["'];/g, (statement, relative) =>
+    `${statement}\n${readCssBundle(new URL(relative, url), next)}`)
+}
+
 export function stripCssComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ''))
 }

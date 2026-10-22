@@ -1,3 +1,4 @@
+import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -19,7 +20,7 @@ async function collectCssFiles(dirUrl) {
 }
 
 test('shared styles theme every horizontal, vertical, and root scrollbar', async () => {
-  const css = await readFile(foundationCssUrl, 'utf8')
+  const css = await readCssBundle(foundationCssUrl)
 
   assert.match(css, /--trada-scrollbar-size:\s*10px;/)
   assert.match(css, /--trada-scrollbar-track:/)
