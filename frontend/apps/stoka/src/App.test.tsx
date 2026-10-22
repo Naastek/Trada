@@ -1,4 +1,4 @@
-import { act, fireEvent, render as renderWithTestingLibrary, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as renderWithTestingLibrary, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -9,6 +9,7 @@ import { requestJson } from './api/client'
 import { Page } from './components/Primitives'
 import { STOKA_TOAST_EVENT } from './components/toastEvents'
 import { ToastProvider } from '@trada/ui/toast'
+import { installResizeObserverFixture } from './test/resizeObserverFixture'
 
 function resolveCssImport(fromFile: string, importPath: string): string {
   if (importPath.startsWith('@trada/ui/')) {
@@ -79,10 +80,7 @@ const initialUsers = [
 ]
 
 function rowsResponse(rows: unknown[] = []) {
-  return new Response(JSON.stringify({ rows, pagination: { page: 1, pageSize: 50, total: rows.length, totalPages: 1 } }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  })
+  return jsonResponse({ rows, pagination: { page: 1, pageSize: 50, total: rows.length, totalPages: 1 } })
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -149,12 +147,9 @@ describe('Shared Page chrome in Stoka', () => {
 })
 
 describe('App account management', () => {
+  let resizeObserverFixture: ReturnType<typeof installResizeObserverFixture>
   beforeEach(() => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
-    vi.stubGlobal('ResizeObserver', class {
-      observe() {}
-      disconnect() {}
-    })
+    resizeObserverFixture = installResizeObserverFixture()
     const localStorageData = new Map<string, string>()
     const localStorageMock = {
       getItem: vi.fn((key: string) => localStorageData.get(key) ?? null),
@@ -178,9 +173,14 @@ describe('App account management', () => {
   })
 
   afterEach(() => {
-    vi.restoreAllMocks()
-    vi.unstubAllGlobals()
-    window.localStorage.clear()
+    try {
+      cleanup()
+      expect(resizeObserverFixture.activeTargets()).toHaveLength(0)
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+      window.localStorage.clear()
+    }
   })
 
   it('receives the App-owned toast event through the real workspace listener', async () => {
