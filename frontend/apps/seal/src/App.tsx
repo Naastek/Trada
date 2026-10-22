@@ -27,10 +27,11 @@ import { FeishuBatchAttachmentSelector } from './components/FeishuBatchAttachmen
 import { TaskAttachmentNames } from './components/TaskAttachmentNames'
 import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
 import { dispatchToast } from './components/toastEvents'
-import { createConsecutiveSealLayers, createDateLayer, createNormalStampLayer, layerWidthMillimeters, synchronizeConsecutiveSealLayers, type PageSizeMillimeters, } from './layerGeometry'
+import { createConsecutiveSealLayers, createDateLayer, createNormalStampLayer, synchronizeConsecutiveSealLayers, type PageSizeMillimeters, } from './layerGeometry'
 import { AssetImageSettingsDialog } from './workspaces/AssetImageSettingsDialog'
 import { prepareCaseWorkspace } from './api/client'
-import { caseFormText, caseInfoInputFromReason, PENDING_CASE_INPUT, PENDING_CASE_TITLE, statusLabel } from './casePresentation'
+import { caseFormText, caseInfoInputFromReason, PENDING_CASE_INPUT, statusLabel } from './casePresentation'
+import { DEFAULT_PAGE_SIZE, assetFolderLabel, caseAssetUsage, caseDisplayReason, caseDisplayTitle, caseInfoMatchesRecord, clampLayerPosition, formatSealDateTime, layerDisplayWidthMillimeters, selectedPageSize, selectPreferredAsset } from './appPresentation'
 
 const WORKING_PAPER_VERSION = 'Trada Seal A4 working paper v1'
 const CLOSE_TASK_REASON_OPTIONS = [
@@ -82,7 +83,6 @@ const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSig
   { view: 'feishu', label: '飞书集成', icon: Link2, permissionKey: 'page.feishu.manage' },
 ]
 const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['assets', 'feishu'])
-const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
 const ALL_STAMP_FOLDER_ID = 'all-stamps'
 const UNFILED_STAMP_FOLDER_ID = 'unfiled-stamps'
 const EMPTY_LOCAL_DRAFT_FILES: LocalDraftFiles = {
@@ -94,20 +94,6 @@ const EMPTY_LOCAL_DRAFT_FILES: LocalDraftFiles = {
   sourceFileName: '',
   sourcePreviewUrl: '',
   sourceRemoved: false,
-}
-const SEAL_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-
-function formatSealDateTime(value: string | null | undefined) {
-  if (!value) return '-'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '-' : SEAL_DATE_TIME_FORMATTER.format(date)
 }
 
 function formatFeishuFailureIdentity(failure: FeishuImportFailure) {
@@ -146,53 +132,11 @@ function todayText() {
   return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
 }
 
-function caseDisplayTitle(record: SealCaseRecord | null) {
-  return record?.title.trim() || PENDING_CASE_TITLE
-}
-
-function caseDisplayReason(record: SealCaseRecord) {
-  return record.sealReason
-}
-
-function selectedPageSize(pageSizes: PageSizeMillimeters[], layer: SealLayer | null) {
-  return pageSizes[layer?.pageIndex ?? 0] ?? DEFAULT_PAGE_SIZE
-}
-
-function layerDisplayWidthMillimeters(layer: SealLayer, pageSize: PageSizeMillimeters) {
-  const layerWidth = layerWidthMillimeters(layer, pageSize)
-  if (layer.placement === 'consecutive' && layer.clip) {
-    return layerWidth / layer.clip.widthRatio
-  }
-  return layerWidth
-}
-
-function clampLayerPosition(value: number, sizeRatio: number) {
-  return Math.max(0, Math.min(0.98 - sizeRatio, value - sizeRatio / 2))
-}
-
-function selectPreferredAsset(assets: SealAssetVersion[], kind: SealAssetVersion['kind']) {
-  return assets.find((asset) => asset.kind === kind && asset.enabled) ?? null
-}
-
-function caseInfoMatchesRecord(record: SealCaseRecord, input: { title: string; sealReason: string; oaExternalRef?: string }) {
-  return (
-    record.title.trim() === input.title &&
-    (record.sealReason.trim() === input.sealReason || caseFormText(record) === input.sealReason) &&
-    (record.oaExternalRef || '') === (input.oaExternalRef ?? '')
-  )
-}
-
 function imageFileFromClipboardData(clipboardData: DataTransfer | null) {
   const items = Array.from(clipboardData?.items ?? [])
   const imageItem = items.find((item) => item.kind === 'file' && item.type.startsWith('image/'))
 
   return imageItem?.getAsFile() ?? undefined
-}
-
-function assetFolderLabel(asset: Pick<SealAssetVersion, 'folderId'>, folders: SealAssetFolder[]) {
-  if (!asset.folderId) return '未分类'
-
-  return folders.find((folder) => folder.id === asset.folderId)?.name ?? '未知文件夹'
 }
 
 function assetVersionTime(asset: SealAssetVersion) {
@@ -243,67 +187,6 @@ function latestAssetRecords(assets: SealAssetVersion[]) {
     if (left.enabled !== right.enabled) return left.enabled ? -1 : 1
 
     return left.name.localeCompare(right.name, 'zh-Hans-CN')
-  })
-}
-
-function layerAssetTypeLabel(layer: SealLayer) {
-  return layer.type === 'signature' ? '签名' : '印章'
-}
-
-function caseAssetUsage(record: SealCaseRecord) {
-  const usage = new Map<string, {
-    consecutiveGroups: Map<string, Set<number>>
-    id: string
-    label: string
-    normalCount: number
-    type: string
-  }>()
-  for (const layer of record.layers) {
-    if (!layer.assetVersionId) continue
-    const key = `${layer.type}:${layer.assetVersionId}:${layer.assetName ?? ''}`
-    let current = usage.get(key)
-    if (!current) {
-      current = {
-        consecutiveGroups: new Map(),
-        id: key,
-        label: layer.assetName || '未命名资产',
-        normalCount: 0,
-        type: layerAssetTypeLabel(layer),
-      }
-      usage.set(key, current)
-    }
-
-    if (layer.placement === 'consecutive') {
-      const groupId = layer.groupId || `legacy:${key}`
-      const pages = current.consecutiveGroups.get(groupId) ?? new Set<number>()
-      pages.add(layer.pageIndex)
-      current.consecutiveGroups.set(groupId, pages)
-    } else {
-      current.normalCount += 1
-    }
-  }
-
-  return Array.from(usage.values()).map((asset) => {
-    const consecutiveGroupCount = asset.consecutiveGroups.size
-    const consecutivePageCount = Array.from(asset.consecutiveGroups.values())
-      .reduce((count, pages) => count + pages.size, 0)
-    const details: string[] = []
-
-    if (asset.type === '印章' && asset.normalCount > 0) {
-      details.push(`普通章 ${asset.normalCount}处`)
-    } else if (asset.type === '签名' && asset.normalCount > 0) {
-      details.push(`${asset.normalCount}处`)
-    }
-    if (consecutiveGroupCount > 0) {
-      const pageLabel = consecutiveGroupCount === 1 ? `${consecutivePageCount}页` : `共${consecutivePageCount}页`
-      details.push(`骑缝章 ${consecutiveGroupCount}组（${pageLabel}）`)
-    }
-
-    return {
-      id: asset.id,
-      label: asset.label,
-      summary: `${asset.type}：${asset.label}${details.length > 0 ? ` · ${details.join(' · ')}` : ''}`,
-    }
   })
 }
 
