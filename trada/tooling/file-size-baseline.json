@@ -23,7 +23,6 @@
     "backend/apps/stoka/server/modules/backup/backupService.ts": 1389,
     "backend/apps/stoka/server/modules/coverage/coverageService.ts": 1162,
     "backend/apps/stoka/server/modules/customerPlan/customerPlanService.ts": 1019,
-    "backend/apps/stoka/server/modules/inspection/inspectionService.test.ts": 1390,
     "backend/apps/stoka/server/modules/inspection/inspectionService.ts": 1665,
     "backend/apps/stoka/server/modules/masterData/masterDataService.ts": 1236,
     "backend/apps/stoka/server/modules/warehouseInventory/warehouseInventoryService.ts": 1017,
