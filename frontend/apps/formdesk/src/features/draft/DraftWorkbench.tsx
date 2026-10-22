@@ -14,6 +14,7 @@ import { recognizeDraftFromRawInput } from "../../../shared/autoFill"
 import { applyCustomerServiceCompanyDefaults, calculateArrivalDate, createBlankDraftValues, createEmptyLineItem, DEFAULT_ARRIVAL_OFFSET_DAYS, draftRequiresContract, getDraftAttentionMissingFields, getDraftExportMissingFields, findReceiverWarehouseMatch, readArrivalOffsetDays, syncDraftFromLineItems, syncReceiverWarehouseFromMasterData, todayInputValue } from "../../../shared/draftModel"
 import { getProductFormalName, getProductInternalName } from "../../../shared/productDisplay"
 import { createSignatureLayerFromPreset, getSigningPresetDefaultLayers } from "../../../shared/signingLayers"
+import { PreviewReturnScope } from "../../components/PreviewReturnScope"
 import { DocumentPreview, type PreviewEditableField, type PreviewFieldOption, type PreviewFieldValues } from "../../components/DocumentPreview"
 import { resolveDocument } from "../../../shared/documentResolver"
 import { DOCUMENT_DETAIL_LINE_COUNT } from "../../../shared/documentLines"
@@ -1870,10 +1871,7 @@ export function DraftWorkbench({
   }
 
   return (
-    <Page
-      title="制单台"
-      className="workspace--draft"
-    >
+    <Page title="制单台" className="workspace--draft">
       <Modal
         className="unrecognized-info-dialog"
         open={unrecognizedItems.length > 0}
@@ -1954,7 +1952,7 @@ export function DraftWorkbench({
         </div>
       </FloatingPopover>
 
-      <div className="draft-layout">
+      <PreviewReturnScope>
         <div className="draft-top">
           <section className="panel draft-raw-panel">
             <div className="panel-heading">
@@ -2293,6 +2291,7 @@ export function DraftWorkbench({
           <div className="preview-column">
             <DocumentPreview
               draft={resolved}
+              readOnly={isReadOnly}
               editableField={activePreviewField}
               fieldOptions={previewFieldOptions}
               fieldValues={previewFieldValues}
@@ -2308,7 +2307,7 @@ export function DraftWorkbench({
             />
           </div>
         </section>
-      </div>
+      </PreviewReturnScope>
     </Page>
   )
 }

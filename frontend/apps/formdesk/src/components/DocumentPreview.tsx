@@ -1,9 +1,11 @@
-import { forwardRef, useEffect, useId, useRef, useState } from 'react'
+import { forwardRef, useEffect, useRef, useState } from 'react'
 import { Maximize2 } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, IconButton } from '@trada/ui/controls'
+import { IconButton } from '@trada/ui/controls'
 import { DateInput } from '@trada/ui/form'
-import { useDialogFocusLifecycle } from '@trada/ui/surfaces'
+import { LoadingState } from '@trada/ui/states'
+import { DocumentPreviewDialog } from './DocumentPreviewDialog'
+import { usePreviewReturn } from './previewReturnContext'
 import { normalizeBatchText } from '@trada/formdesk-domain/intake'
 
 import {
@@ -72,6 +74,7 @@ interface DocumentPreviewProps {
   requiredMissingFields?: string[]
   selectedSignatureLayer?: SignatureLayerSelection | null
   zoom?: PreviewZoom
+  readOnly?: boolean
   onActivateField: (field: string | null) => void
   onChangeField: (
     field: PreviewEditableField,
@@ -1555,6 +1558,7 @@ function ExpandedSheetDialog({
   onClose,
   onSelectSignatureLayer,
   deliveryContext,
+  readOnly,
 }: {
   draft: ResolvedDocumentDraft
   deliveryDocument?: ResolvedDocumentDraft['deliveryDocument']
@@ -1575,79 +1579,49 @@ function ExpandedSheetDialog({
   onClose: () => void
   onSelectSignatureLayer?: (selection: SignatureLayerSelection) => void
   deliveryContext?: string
+  readOnly: boolean
 }) {
   const title = expandedSide === 'pickup'
     ? '提货单放大审阅'
     : `送货单放大审阅${deliveryContext ? `：${deliveryContext}` : ''}`
-  const titleId = useId()
   const [localEditableField, setLocalEditableField] = useState<string | null>(null)
-  const { containerRef, handleDialogKeyDown } = useDialogFocusLifecycle<HTMLDivElement>({
-    open: true,
-    onClose,
-  })
+  const activateField = readOnly ? () => undefined : setLocalEditableField
 
   return (
-    <div
-      aria-labelledby={titleId}
-      aria-modal="true"
-      className="document-preview-modal trada-motion-backdrop"
-      ref={containerRef}
-      role="dialog"
-      tabIndex={-1}
-      onClick={onClose}
-      onKeyDown={handleDialogKeyDown}
-    >
-      <div className="document-preview-modal__dialog trada-motion-surface trada-motion-surface--dialog">
-        <div
-          className="document-preview-modal__header"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <strong id={titleId}>{title}</strong>
-          <Button aria-label="关闭放大预览" onClick={onClose}>
-            关闭
-          </Button>
-        </div>
-        <div className="document-preview-modal__body" onClick={onClose}>
-          <div
-            className="document-preview-modal__sheet-shell"
-            onClick={(event) => event.stopPropagation()}
-          >
-            {expandedSide === 'pickup' ? (
-              <PickupSheet
-                draft={draft.pickupDocument}
-                editableField={localEditableField}
-                fieldOptions={fieldOptions}
-                fieldValues={fieldValues}
-                highlightMissing={highlightMissing}
-                missingFields={missingFields}
-                requiredMissingFields={requiredMissingFields}
-                selectedSignatureLayer={selectedSignatureLayer}
-                onActivateField={setLocalEditableField}
-                onChangeField={onChangeField}
-                onChangeSignatureLayer={onChangeSignatureLayer}
-                onSelectSignatureLayer={onSelectSignatureLayer}
-              />
-            ) : (
-              <DeliverySheet
-                draft={deliveryDocument ?? draft.deliveryDocument}
-                editableField={localEditableField}
-                fieldOptions={fieldOptions}
-                fieldValues={fieldValues}
-                highlightMissing={highlightMissing}
-                missingFields={missingFields}
-                requiredMissingFields={requiredMissingFields}
-                selectedSignatureLayer={selectedSignatureLayer}
-                sourceLineIndex={(deliveryDocument ?? draft.deliveryDocument).lineItems[0]?.sourceLineIndex}
-                onActivateField={setLocalEditableField}
-                onChangeField={onChangeField}
-                onChangeSignatureLayer={onChangeSignatureLayer}
-                onSelectSignatureLayer={onSelectSignatureLayer}
-              />
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+    <DocumentPreviewDialog title={title} onClose={onClose}>
+      {expandedSide === 'pickup' ? (
+        <PickupSheet
+          draft={draft.pickupDocument}
+          editableField={readOnly ? null : localEditableField}
+          fieldOptions={fieldOptions}
+          fieldValues={fieldValues}
+          highlightMissing={highlightMissing}
+          missingFields={missingFields}
+          requiredMissingFields={requiredMissingFields}
+          selectedSignatureLayer={selectedSignatureLayer}
+          onActivateField={activateField}
+          onChangeField={onChangeField}
+          onChangeSignatureLayer={onChangeSignatureLayer}
+          onSelectSignatureLayer={onSelectSignatureLayer}
+        />
+      ) : (
+        <DeliverySheet
+          draft={deliveryDocument ?? draft.deliveryDocument}
+          editableField={readOnly ? null : localEditableField}
+          fieldOptions={fieldOptions}
+          fieldValues={fieldValues}
+          highlightMissing={highlightMissing}
+          missingFields={missingFields}
+          requiredMissingFields={requiredMissingFields}
+          selectedSignatureLayer={selectedSignatureLayer}
+          sourceLineIndex={(deliveryDocument ?? draft.deliveryDocument).lineItems[0]?.sourceLineIndex}
+          onActivateField={activateField}
+          onChangeField={onChangeField}
+          onChangeSignatureLayer={onChangeSignatureLayer}
+          onSelectSignatureLayer={onSelectSignatureLayer}
+        />
+      )}
+    </DocumentPreviewDialog>
   )
 }
 
@@ -1663,6 +1637,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
       requiredMissingFields = [],
       selectedSignatureLayer = null,
       zoom = 'fit',
+      readOnly = false,
       onActivateField,
       onChangeField,
       onChangeSignatureLayer,
@@ -1670,6 +1645,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
     },
     ref,
   ) {
+    const previewReturn = usePreviewReturn()
     const viewportRef = useRef<HTMLDivElement>(null)
     const [viewportWidth, setViewportWidth] = useState(0)
     const [expandedSide, setExpandedSide] = useState<DocumentSide | null>(null)
@@ -1710,7 +1686,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
     if (!draft) {
       return (
         <div className="document-preview-placeholder">
-          <p>正在根据当前选择解析正式单据...</p>
+          <LoadingState message="正在根据当前选择解析正式单据..." />
         </div>
       )
     }
@@ -1760,7 +1736,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                     onActivateField={onActivateField}
                     onChangeField={onChangeField}
                     onChangeSignatureLayer={onChangeSignatureLayer}
-                    onOpenExpanded={() => setExpandedSide('pickup')}
+                    onOpenExpanded={() => { previewReturn.prepare(); setExpandedSide('pickup') }}
                     onSelectSignatureLayer={onSelectSignatureLayer}
                     selectedSignatureLayer={selectedSignatureLayer}
                   />
@@ -1779,6 +1755,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                       onChangeField={onChangeField}
                       onChangeSignatureLayer={onChangeSignatureLayer}
                       onOpenExpanded={() => {
+                        previewReturn.prepare()
                         setExpandedDeliveryIndex(index)
                         setExpandedSide('delivery')
                       }}
@@ -1803,6 +1780,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
               deliveryDocuments.length,
             )}
             expandedSide={expandedSide}
+            readOnly={readOnly}
             fieldOptions={fieldOptions}
             fieldValues={fieldValues}
             highlightMissing={highlightMissing}
