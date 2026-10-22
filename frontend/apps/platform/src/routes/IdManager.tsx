@@ -16,8 +16,10 @@ import { AccountTable } from "../components/AccountTable"
 import type { TemporaryPasswordRowState } from "../components/AccountTable"
 import { ToastMessage } from "../components/Toast"
 import { PasswordStrength } from "../components/PasswordStrength"
-import { type RoleLabelSnapshot, MODULE_OPTIONS, moduleDefaultRoleLabel } from "./accountPermissionModel"
+import { MODULE_OPTIONS } from "./accountPermissionModel"
 import { BusinessPermissionPanel } from "./BusinessPermissionPanel"
+import { ROLE_LABEL_PROJECTS, accountStatusLabel, accountDisplayName, projectRoleLabelOverride, currentProjectRoleLabelText, connectionStatusLabel, formatTemporaryCredential } from './idManagerPresentation'
+import type { RoleLabelProject, RoleLabelProjectKey, RoleLabelSnapshots } from './idManagerPresentation'
 
 interface IdManagerProps {
   currentAccount: PublicAccount
@@ -27,32 +29,6 @@ interface IdManagerProps {
 type ModuleFilter = 'all' | ModuleKey
 
 type StatusFilter = 'all' | AccountStatus
-
-type RoleLabelProject =
-  | { key: 'passauth'; label: 'PassAuth'; kind: 'platform' }
-  | { key: ModuleKey; label: string; kind: 'module'; moduleKey: ModuleKey }
-
-type RoleLabelProjectKey = RoleLabelProject['key']
-
-type RoleLabelSnapshots = Record<string, RoleLabelSnapshot>
-
-const ROLE_LABEL_PROJECTS: RoleLabelProject[] = [
-  { key: 'passauth', label: 'PassAuth', kind: 'platform' },
-  ...MODULE_OPTIONS.map((module) => ({
-    key: module.key,
-    label: module.label,
-    kind: 'module' as const,
-    moduleKey: module.key,
-  })),
-]
-
-function accountStatusLabel(status: AccountStatus) {
-  return status === 'active' ? '启用' : '停用'
-}
-
-function accountDisplayName(account: PublicAccount) {
-  return account.displayName?.trim() || account.username
-}
 
 function accountTypeFromAccount(account: PublicAccount): AccountType {
   return account.isPlatformAdmin ? 'platform_admin' : 'standard'
@@ -78,38 +54,12 @@ function compareAccountsByType(left: AccountWithGrants, right: AccountWithGrants
   )
 }
 
-function accountGrantRoleLabel(account: AccountWithGrants, moduleKey: ModuleKey) {
-  return account.grants.find((grant) => grant.moduleKey === moduleKey)?.roleLabel?.trim() ?? ''
-}
-
-function platformRoleLabel(account: PublicAccount) {
-  return account.platformRoleLabel?.trim() ?? ''
-}
-
-function platformDefaultRoleLabel(account: PublicAccount) {
-  return account.isPlatformAdmin ? '平台管理员' : '普通账号'
-}
-
-function projectDefaultRoleLabel(account: PublicAccount, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {
-  return project.kind === 'platform'
-    ? platformDefaultRoleLabel(account)
-    : moduleDefaultRoleLabel(account, project.moduleKey, snapshots[account.id])
-}
-
-function projectRoleLabelOverride(account: AccountWithGrants, project: RoleLabelProject) {
-  return project.kind === 'platform' ? platformRoleLabel(account) : accountGrantRoleLabel(account, project.moduleKey)
-}
-
 function roleLabelDraftKey(accountId: string, projectKey: RoleLabelProjectKey) {
   return `${accountId}:${projectKey}`
 }
 
 function supportsDisplayNote(project: RoleLabelProject) {
   return project.kind === 'platform' || ['formdesk', 'stoka', 'seal'].includes(project.moduleKey)
-}
-
-function currentProjectRoleLabelText(account: AccountWithGrants, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {
-  return `实际角色：${projectDefaultRoleLabel(account, project, snapshots)}`
 }
 
 function mergeGrant(account: AccountWithGrants, grant: ModuleGrant): AccountWithGrants {
@@ -121,16 +71,6 @@ function mergeGrant(account: AccountWithGrants, grant: ModuleGrant): AccountWith
         : currentGrant,
     ),
   }
-}
-
-function connectionStatusLabel(status: ModuleConnectionDiagnostic['status']) {
-  if (status === 'ok') return '连接正常'
-  if (status === 'unconfigured') return '未配置'
-  if (status === 'unauthorized') return '认证失败'
-  if (status === 'forbidden') return '权限拒绝'
-  if (status === 'not_found') return '接口不存在'
-  if (status === 'module_error') return '模块错误'
-  return '连接失败'
 }
 
 function formatLoginTime(value: string) {
@@ -147,10 +87,6 @@ function formatLoginTime(value: string) {
   const minute = String(date.getMinutes()).padStart(2, '0')
   const second = String(date.getSeconds()).padStart(2, '0')
   return `${year}/${month}/${day} ${hour}:${minute}:${second}`
-}
-
-function formatTemporaryCredential(credential: TemporaryPasswordRowState['credential']) {
-  return `username: ${credential.username}\npassword: ${credential.password}`
 }
 
 export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerProps) {
