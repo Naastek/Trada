@@ -20,6 +20,9 @@ const BUMP_RANK = { patch: 1, minor: 2, major: 3 }
 
 // Reviewed Chinese summaries for the existing version history, keyed by full commit.
 const HISTORICAL_RELEASE_NOTES_ZH = {
+  "1526c69bc8562e7a9352e61d68f5c74691355f9e": "未设置 NODE_ENV 时按生产环境校验密钥，避免开发令牌兜底进入生产。",
+  "6d18d4c17bb59df8250dfd60fd33e16c408517e2": "补齐 Expenses、FormDesk、Seal 的共享分组样式加载，并增加 CSS 可达性护栏。",
+  "5d0646a03eed62ca177dcb9068eae63146a7fb71": "固定 Folio 开发端口，并增加 manifest 驱动的文档清单护栏。",
   "a17443863a779be79702901fffbe4dd3614822c0": "FormDesk 支持在应用内创建 Folio 共同资料，并统一资料维护入口。",
   "16640dd66cefb05101910b00370a8d1b0f71eaa7": "招待费支持关联活动类型为“其他”的已通过活动经费申请，保留申请人和流程校验。",
   "b55414c4f7ccfd60c16370249c0c0de37964be86": "加强账号同步与应用异常处理。",
