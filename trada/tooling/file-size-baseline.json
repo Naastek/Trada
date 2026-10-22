@@ -37,7 +37,6 @@
     "frontend/apps/expenses/src/components/Workbench.test.tsx": 1955,
     "frontend/apps/expenses/src/components/Workbench.tsx": 1139,
     "frontend/apps/formdesk/src/App.css": 3216,
-    "frontend/apps/formdesk/src/App.test.tsx": 5151,
     "frontend/apps/formdesk/src/components/DocumentPreview.tsx": 1610,
     "frontend/apps/formdesk/src/features/draft/DraftWorkbench.tsx": 2264,
     "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx": 1545,
