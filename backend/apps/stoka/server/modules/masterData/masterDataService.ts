@@ -10,6 +10,7 @@ import {
 } from '../shared/inputValidation.js'
 import { assertProductWeightConfigured, normalizeProductMeasureUnit, normalizeProductPackageUnit, productWeightFromMeasure } from '../shared/productPackaging.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
+import { cleanStringList, type AcceptedProductConfig } from './acceptedProductSequence.js'
 
 const ownedWarehouseType = '普通仓库'
 const internalUnpartitionedRegion = '未分区'
@@ -183,24 +184,6 @@ export async function createProductUnit(pool: Queryable, userId: string | undefi
   )
   if (result.rows[0]) await logOperation(pool, { userId, actionType: 'create', objectType: 'product_unit', objectId: String(result.rows[0].id), newValue: row })
   return row
-}
-
-type AcceptedProductConfig = {
-  productId: string
-  substituteProductIds: string[]
-}
-
-function cleanStringList(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  const seen = new Set<string>()
-  const result: string[] = []
-  for (const item of value) {
-    const text = String(item ?? '').trim()
-    if (!text || seen.has(text)) continue
-    seen.add(text)
-    result.push(text)
-  }
-  return result
 }
 
 function rejectRetiredAcceptedProductShape(input: unknown): void {
