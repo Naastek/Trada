@@ -1,3 +1,4 @@
+import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { useEffect, useState } from 'react'
 import { Calculator, FilePlus2, LogOut, Plus, Save, Trash2 } from 'lucide-react'
@@ -72,12 +73,12 @@ export default function App() {
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="盈利测算" module="calculator" />
   if (authStatus === 403) return <AccessDeniedScreen eyebrow="盈利测算" heading="尚未开通 Calculator" message="请联系平台管理员在账号中心开通 Calculator 访问权限。" />
   if (!actorName) return <FullscreenState><ErrorState message={error || 'Calculator 加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
-  return <AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} brand={{ title: 'Calculator', subtitle: '盈利测算' }} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('calculator')}
+  return <FeishuSettingsProvider key={actorName} disabled={sessionExpired}><AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} brand={{ title: 'Calculator', subtitle: '盈利测算' }} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('calculator')}
     nav={<nav aria-label="Calculator 保存记录" className="nav-list calculator-records">{recordNav}</nav>}
-    footer={<SidebarUserMenu identity={<><strong>{actorName}</strong><span>{admin ? '管理员' : '普通用户'}</span></>}>
+    footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<><strong>{actorName}</strong><span>{admin ? '管理员' : '普通用户'}</span></>}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
 </SidebarUserMenu>}
-    mobile={{ menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav}{APP_SWITCH_OPTIONS.map((option) => <a className="mobile-menu__item" href={option.href} key={option.key}>{option.label}<strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
+    mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav}{APP_SWITCH_OPTIONS.map((option) => <a className="mobile-menu__item" href={option.href} key={option.key}>{option.label}<strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`} />{confirmDialog}</>}>
     <Page title="盈利测算" action={<Button disabled={saving || !name.trim() || !result} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{selectedId ? '更新记录' : '保存记录'}</Button>}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{success ? <SuccessState message={success} /> : null}
@@ -145,5 +146,5 @@ export default function App() {
       </Panel>
       {selectedId ? <Panel title="记录管理"><footer className="calculator-record-management"><div><strong>删除当前记录</strong><p>删除后无法恢复该份盈利测算记录。</p></div><PageActions><Button disabled={saving} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeRecord()}>删除记录</Button></PageActions></footer></Panel> : null}
     </Page>
-  </AppShell>
+  </AppShell></FeishuSettingsProvider>
 }

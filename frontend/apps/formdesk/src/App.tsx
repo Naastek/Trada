@@ -1,3 +1,4 @@
+import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
@@ -632,7 +633,7 @@ export default function App() {
 
   return (
     <MasterDataPreferencesProvider key={`${bootstrap.currentUser.id}:${previewUserId()}`} canManage={canManageUserPreferences(bootstrap.currentUser) && !previewUserId() && !bootstrap.permissionDebug}>
-    <AppShell
+    <FeishuSettingsProvider key={(bootstrap.authenticatedUser ?? bootstrap.currentUser).id} disabled={sessionExpired}><AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
       brand={{ title: APP_NAME, subtitle: '制单' }}
@@ -644,7 +645,7 @@ export default function App() {
       version={getAppReleaseVersion('formdesk')}
       nav={<FormDeskSidebarNav activeView={activeView} user={bootstrap.currentUser} onNavigate={handleNavigate} />}
       footer={
-        <SidebarUserMenu identity={<>
+        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<>
             <strong>{(bootstrap.authenticatedUser ?? bootstrap.currentUser).name}</strong>
             <span>
               {(() => {
@@ -666,7 +667,7 @@ export default function App() {
           />
 </SidebarUserMenu>
       }
-      mobile={{
+      mobile={{ productActions: <FeishuSettingsMobileAction />,
         menuOpen: mobileMenuOpen,
         onToggleMenu: () => setMobileMenuOpen((current) => !current),
         subtitle: viewLabel(activeView),
@@ -745,7 +746,7 @@ export default function App() {
           ) : null}
         </ContentRefreshTransition>
       </>
-    </AppShell>
+    </AppShell></FeishuSettingsProvider>
     </MasterDataPreferencesProvider>
   )
 }

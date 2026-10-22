@@ -1,3 +1,4 @@
+import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -18,7 +19,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { MobileFeishuSettingsAction, SidebarUserMenu, SidebarUserMenuAction, AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure, usePreviewChrome } from '@trada/ui/shell'
+import { SidebarUserMenu, SidebarUserMenuAction, AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure, usePreviewChrome } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -132,7 +133,7 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
 
       <div className="passauth-sidebar-end">
         <div className="passauth-sidebar-footer">
-          <SidebarUserMenu identity={<>
+          <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<>
             <strong>{accountDisplayName(account)}</strong>
             <span>
               {account.username} · {accountRoleLabel(account)}
@@ -300,7 +301,7 @@ function PassAuthWorkspace({
   }
 
   return (
-    <SummaryPreferencesProvider appId="passauth" userId={account.id}>
+    <FeishuSettingsProvider key={account.id} disabled={sessionExpired}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
     <div className={sidebarCollapsed ? 'passauth-layout passauth-layout--sidebar-collapsed trada-root-ready' : 'passauth-layout trada-root-ready'}>
       <header className="mobile-header passauth-mobile-header" ref={mobileHeaderRef}>
         <div className="mobile-header__brand">
@@ -360,7 +361,7 @@ function PassAuthWorkspace({
               </a>
             ))}
             <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={onLogout} />
-            <MobileFeishuSettingsAction />
+            <FeishuSettingsMobileAction />
             {previewChrome?.action}
           </nav>
         ) : null}
@@ -401,7 +402,7 @@ function PassAuthWorkspace({
         loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`}
       />
     </div>
-    </SummaryPreferencesProvider>
+    </SummaryPreferencesProvider></FeishuSettingsProvider>
   )
 }
 

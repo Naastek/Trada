@@ -102,3 +102,21 @@ test('Richer Docker build receives the same archived version metadata as the hos
   assert.match(dockerfile, /^ARG TRADA_RELEASE_COMMIT$/m)
   assert.match(dockerfile, /^ENV TRADA_RELEASE_COMMIT=\$TRADA_RELEASE_COMMIT$/m)
 })
+
+
+test('container frontend builds include the product-owned Feishu identity source before compiling', async () => {
+  const integration = await readFile(new URL('../../frontend/integrations/feishuIdentity/index.tsx', import.meta.url), 'utf8')
+  assert.match(integration, /export function FeishuSettingsProvider/)
+  const verify = (source) => {
+    const buildStage = source.split(/^FROM .+ AS runtime$/m)[0]
+    const frontendBuild = buildStage.search(/^RUN npm --workspace \.\/frontend\/apps\/[^ ]+ run build$/m)
+    if (frontendBuild === -1) return false
+    const copy = buildStage.indexOf('COPY frontend/integrations/feishuIdentity ./frontend/integrations/feishuIdentity\n')
+    assert.ok(copy !== -1 && copy < frontendBuild, 'frontend compiler must receive the product integration source')
+    return true
+  }
+  assert.equal(verify(dockerfile), true)
+  assert.equal(verify(stokaDockerfile), false, 'Stoka container compiles only its backend')
+  assert.throws(() => verify(dockerfile.replace('COPY frontend/integrations/feishuIdentity ./frontend/integrations/feishuIdentity\n', '')), /product integration source/)
+  assert.doesNotMatch(dockerfile.split('FROM node:24-slim AS runtime')[1], /frontend\/integrations/)
+})

@@ -1,4 +1,4 @@
-import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { STOKA_DATA_CHANGED_EVENT } from './api/client'
 import { getPlanViewToken, PERSONAL_PLAN_RESET_EVENT, setPlanViewToken } from './planViewContext'
@@ -44,7 +44,7 @@ import { DeletionNoticeCenter, type DeletionNoticeAdapter } from '@trada/ui/dele
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
+import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
@@ -819,7 +819,7 @@ function StokaWorkspace({
   </>
 
   return (
-    <AppShell
+    <FeishuSettingsProvider key={user.id} disabled={sessionExpired}><AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       brand={{ title: 'Stoka', subtitle: '供应链调度' }}
@@ -852,7 +852,7 @@ function StokaWorkspace({
         </nav>
       }
       footer={
-        <SidebarUserMenu identity={<>
+        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<>
             <strong>{user.displayName}</strong>
             <span>{(() => {
               const role = user.isPlatformAdmin ? 'admin' : user.role
@@ -864,7 +864,7 @@ function StokaWorkspace({
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={16} />} label="退出" onClick={() => void logout()} />
 </SidebarUserMenu>
       }
-      mobile={{
+      mobile={{ productActions: <FeishuSettingsMobileAction />,
         menuOpen: mobileMenuOpen,
         onToggleMenu: () => setMobileMenuOpen((value) => !value),
         light: false,
@@ -956,7 +956,7 @@ function StokaWorkspace({
           {renderActiveView()}
         </Suspense>
       </ContentRefreshTransition>
-    </AppShell>
+    </AppShell></FeishuSettingsProvider>
   )
 }
 
