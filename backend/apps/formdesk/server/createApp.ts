@@ -55,6 +55,7 @@ import {
 import { createDocumentFolioSnapshotResolver } from './documentFolioSnapshots.js'
 import { createFolioDocumentSnapshotClient } from './folioDocumentSnapshots.js'
 import { createFolioManagedSourceGuard } from './folioManagedSources.js'
+import { folioPreferenceFieldText, folioPreferenceLabel } from './folioPreferencePresentation.js'
 
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
@@ -445,29 +446,6 @@ function requireMasterDataPreferenceAccess(
     return user
   }
   throw new HttpError(403, '无权设置资料显示偏好')
-}
-
-function folioPreferenceFieldText(record: { fields: Record<string, unknown> }, field: string): string {
-  const value = record.fields[field]
-  if (Array.isArray(value)) {
-    return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).join('、')
-  }
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-function folioPreferenceLabel(
-  resource: FolioManagedMasterDataResource,
-  record: { fields: Record<string, unknown> },
-): string {
-  const name = resource === 'customers'
-    ? folioPreferenceFieldText(record, '集团名称') || folioPreferenceFieldText(record, '简称')
-    : resource === 'products'
-      ? folioPreferenceFieldText(record, '产品名称')
-      : resource === 'warehouses'
-        ? folioPreferenceFieldText(record, '仓库名称')
-        : folioPreferenceFieldText(record, '简称') || folioPreferenceFieldText(record, '全名')
-  return `${name || '未命名资料'}（共同资料）`
 }
 
 function completeUserMasterDataPreferenceOptions(
