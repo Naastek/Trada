@@ -119,6 +119,9 @@
     "./styles/foundation.css": "./src/styles/foundation.css",
     "./styles/typography.css": "./src/styles/typography.css",
     "./styles/components.css": "./src/styles/components.css",
+    "./styles/workspaceTabs.css": "./src/styles/workspaceTabs.css",
+    "./styles/deletionNotices.css": "./src/styles/deletionNotices.css",
+    "./styles/pendingCount.css": "./src/styles/pendingCount.css",
     "./styles/shell.css": "./src/styles/shell.css",
     "./workspaceTabs": {
       "types": "./src/workspaceTabs.tsx",
