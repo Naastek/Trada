@@ -57,7 +57,7 @@
     "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx": 1670,
     "frontend/apps/stoka/src/components/TableSystem.tsx": 1153,
     "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.test.tsx": 1693,
-    "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx": 1646,
+    "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx": 1200,
     "frontend/apps/stoka/src/styles/trada-redesign.css": 3465,
     "frontend/apps/stoka/src/styles/workbench.css": 1236
   }
