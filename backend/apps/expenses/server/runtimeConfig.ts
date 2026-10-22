@@ -20,7 +20,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
   const port = Number.parseInt(env.PORT ?? String(TRADA_LOCAL_PORTS.expenses), 10)
   const internalPlatformToken = env.TRADA_INTERNAL_TOKEN?.trim()
   const configuredEnvironment = env.NODE_ENV?.trim().toLowerCase()
-  const productionLike = isProductionLikeEnvironment(configuredEnvironment || 'development')
+  const productionLike = isProductionLikeEnvironment(configuredEnvironment)
   const authModeValue = env.PLATFORM_AUTH_MODE?.trim()
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new Error(`无效端口: ${env.PORT ?? ''}`)
   if (productionLike) {

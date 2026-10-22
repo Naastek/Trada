@@ -292,6 +292,7 @@ function publicFeishuBatchFinalizeResponse(result: FeishuBatchFinalizeResponse):
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
   const app = express()
+  app.disable('x-powered-by')
   app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   const pdfConverter = options.pdfConverter ?? createPdfConverter()
   const pdfRenderer = options.pdfRenderer ?? renderSealedPdf

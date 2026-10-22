@@ -168,6 +168,16 @@ describe('env', () => {
     await expect(import('../../server/env')).rejects.toThrow()
   })
 
+  it('treats an unset NODE_ENV as production-like', async () => {
+    vi.resetModules()
+    delete process.env.NODE_ENV
+    delete process.env.SESSION_SECRET
+    delete process.env.AUTH_BRIDGE_SECRET
+    delete process.env.TRADA_INTERNAL_TOKEN
+
+    await expect(import('../../server/env')).rejects.toThrow()
+  })
+
   it('requires explicit non-dev secrets in production', async () => {
     vi.resetModules()
     process.env.NODE_ENV = 'production'

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { loadRuntimeConfig } from './runtimeConfig'
+import { loadRuntimeConfig as loadRuntimeConfigImpl } from './runtimeConfig'
+
+const loadRuntimeConfig = (env: NodeJS.ProcessEnv, cwd?: string) => loadRuntimeConfigImpl({ NODE_ENV: 'development', ...env }, cwd)
 
 describe('loadRuntimeConfig', () => {
   const strongBridgeSecret = 'formdesk-bridge-secret-32-bytes-minimum'
@@ -24,6 +26,10 @@ describe('loadRuntimeConfig', () => {
 
   it('allows an explicit host override', () => {
     expect(loadRuntimeConfig({ HOST: '0.0.0.0' }, '/tmp/formdesk').host).toBe('0.0.0.0')
+  })
+
+  it('fails closed when NODE_ENV is unset', () => {
+    expect(() => loadRuntimeConfigImpl({}, '/tmp/formdesk')).toThrow(/AUTH_BRIDGE_SECRET/)
   })
 
   it('requires an explicit auth bridge secret in production', () => {

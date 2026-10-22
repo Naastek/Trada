@@ -64,6 +64,7 @@ export declare const DEFAULT_MODULE_HTTP_TIMEOUT_MS = 5000;
 export declare const MIN_PRODUCTION_SECRET_BYTES = 32;
 /** Marks a 401 from session-identity as rejected internal credentials, not a user session denial. */
 export declare const PLATFORM_INTERNAL_AUTH_REJECTED_HEADER = "x-trada-internal-auth-rejected";
+/** Fail closed: only an explicit local environment bypasses production secret guards. */
 export declare function isProductionLikeEnvironment(nodeEnv: string | null | undefined): boolean;
 export declare class PlatformModuleAccessError extends Error {
     readonly status: number;

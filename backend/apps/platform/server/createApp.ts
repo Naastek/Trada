@@ -1134,6 +1134,7 @@ async function toCurrentAccount(
 
 export function createApp(repository: PlatformRepository, options: CreateAppOptions = {}) {
   const app = express()
+  app.disable('x-powered-by')
   const sessionCookieName = options.sessionCookieName ?? 'passauth_session'
   const sessionCookiePath = options.sessionCookiePath ?? '/'
   const secureSessionCookie = options.secureSessionCookie ?? false

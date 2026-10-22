@@ -601,7 +601,7 @@ describe('PassAuth platform auth API', () => {
   )
 
   it('parses trusted proxy hop counts without trusting every forwarded address', () => {
-    expect(loadPlatformConfig({ PLATFORM_TRUST_PROXY: '1' }, tempDir).trustProxy).toBe(1)
+    expect(loadPlatformConfig({ NODE_ENV: 'development', PLATFORM_TRUST_PROXY: '1' }, tempDir).trustProxy).toBe(1)
     expect(
       loadPlatformConfig(
         {
@@ -612,8 +612,8 @@ describe('PassAuth platform auth API', () => {
         tempDir,
       ).trustProxy,
     ).toBe(1)
-    expect(() => loadPlatformConfig({ PLATFORM_TRUST_PROXY: 'true' }, tempDir)).toThrow(/PLATFORM_TRUST_PROXY/)
-    expect(() => loadPlatformConfig({ PLATFORM_TRUST_PROXY: 'many' }, tempDir)).toThrow(/PLATFORM_TRUST_PROXY/)
+    expect(() => loadPlatformConfig({ NODE_ENV: 'development', PLATFORM_TRUST_PROXY: 'true' }, tempDir)).toThrow(/PLATFORM_TRUST_PROXY/)
+    expect(() => loadPlatformConfig({ NODE_ENV: 'development', PLATFORM_TRUST_PROXY: 'many' }, tempDir)).toThrow(/PLATFORM_TRUST_PROXY/)
   })
 
   it('platform auth tables do not include forbidden module business fields', () => {

@@ -175,6 +175,7 @@ export function resolveClientDistPath(moduleUrl = import.meta.url, configuredDis
 
 export function createApp(options: CreateAppOptions = {}) {
   const app = express()
+  app.disable('x-powered-by')
   const pool = options.pool ?? createPool()
   const PgSession = connectPgSimple(session)
   const authBridgeSecret = options.authBridgeSecret ?? env.AUTH_BRIDGE_SECRET

@@ -609,6 +609,7 @@ function frozenDocumentExportFilename(
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
   const app = express()
+  app.disable('x-powered-by')
   const authBridgeSecret = options.authBridgeSecret ?? 'dev-session-secret'
   const sessionCookieName = options.sessionCookieName ?? 'formdesk_session'
   const sessionCookiePath = options.sessionCookiePath ?? '/'

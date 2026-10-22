@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   createPlatformSessionVerifier,
+  isProductionLikeEnvironment,
   PLATFORM_INTERNAL_AUTH_REJECTED_HEADER,
 } from '../src/moduleAccess.ts'
 
@@ -45,5 +46,15 @@ describe('shared platform session verifier', () => {
       status: 401,
       message: '请先登录 PassAuth',
     })
+  })
+})
+
+describe('isProductionLikeEnvironment', () => {
+  it.each([undefined, null, '', ' ', 'production', 'staging', 'qa', 'unknown'])('fails closed for %j', (value) => {
+    expect(isProductionLikeEnvironment(value)).toBe(true)
+  })
+
+  it.each(['development', 'DEVELOPMENT', 'test', ' TEST '])('allows explicit local/test environment %j', (value) => {
+    expect(isProductionLikeEnvironment(value)).toBe(false)
   })
 })

@@ -94,7 +94,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
   const port = Number.parseInt(env.PORT ?? String(TRADA_LOCAL_PORTS.seal), 10)
   const internalPlatformToken = env.TRADA_INTERNAL_TOKEN?.trim()
   const configuredRuntimeEnvironment = env.NODE_ENV?.trim().toLowerCase()
-  const runtimeEnvironment = configuredRuntimeEnvironment || 'development'
+  const runtimeEnvironment = configuredRuntimeEnvironment ?? ''
   const isProductionLike = isProductionLikeEnvironment(runtimeEnvironment)
   const platformAuthModeValue = env.PLATFORM_AUTH_MODE?.trim()
   const seedDemoAssets = parseDemoAssetSeedFlag(env.SEAL_SEED_DEMO_ASSETS)

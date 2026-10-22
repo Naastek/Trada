@@ -501,6 +501,7 @@ export async function buildFeishuExpensePdf(detail: { items: BatchItemForExport[
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
   const app = express()
+  app.disable('x-powered-by')
   app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
   const storageDir = options.storageDir ?? resolve(process.cwd(), 'data/uploads')

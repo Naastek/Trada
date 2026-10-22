@@ -11,12 +11,16 @@ describe('loadRuntimeConfig', () => {
   const strongInternalToken = 'seal-internal-token-32-bytes-minimum'
   const platformAuthVerifyUrl = 'http://127.0.0.1:5176'
 
+  it('fails closed when NODE_ENV is unset', () => {
+    expect(() => loadRuntimeConfig({}, '/tmp/seal')).toThrow(/TRADA_INTERNAL_TOKEN/)
+  })
+
   it('binds to localhost by default', () => {
-    expect(loadRuntimeConfig({}, '/tmp/seal').host).toBe('127.0.0.1')
+    expect(loadRuntimeConfig({ NODE_ENV: 'development' }, '/tmp/seal').host).toBe('127.0.0.1')
   })
 
   it('disables demo asset seeding by default', () => {
-    expect(loadRuntimeConfig({}, '/tmp/seal').seedDemoAssets).toBe(false)
+    expect(loadRuntimeConfig({ NODE_ENV: 'development' }, '/tmp/seal').seedDemoAssets).toBe(false)
   })
 
   it('parses multiple Feishu tenant connections and rejects incomplete mappings', () => {
@@ -28,8 +32,8 @@ describe('loadRuntimeConfig', () => {
       companyOptions: { company_a: { companyName: '甲公司', folderId: 'folder-a' } },
       stampOptions: { contract: { assetId: 'asset-a' } },
     }
-    expect(loadRuntimeConfig({ SEAL_FEISHU_CONNECTIONS_JSON: JSON.stringify([connection, { ...connection, id: 'tenant-b', name: '租户 B' }]) }, '/tmp/seal').feishuConnections).toHaveLength(2)
-    expect(() => loadRuntimeConfig({ SEAL_FEISHU_CONNECTIONS_JSON: JSON.stringify([{ ...connection, fields: {} }]) }, '/tmp/seal')).toThrow(/审批控件 ID/)
+    expect(loadRuntimeConfig({ NODE_ENV: 'development', SEAL_FEISHU_CONNECTIONS_JSON: JSON.stringify([connection, { ...connection, id: 'tenant-b', name: '租户 B' }]) }, '/tmp/seal').feishuConnections).toHaveLength(2)
+    expect(() => loadRuntimeConfig({ NODE_ENV: 'development', SEAL_FEISHU_CONNECTIONS_JSON: JSON.stringify([{ ...connection, fields: {} }]) }, '/tmp/seal')).toThrow(/审批控件 ID/)
   })
 
   it('refuses to create a new empty SQLite database in production-like environments', () => {
@@ -235,6 +239,7 @@ describe('loadRuntimeConfig', () => {
     'rejects unsupported %s mode before Seal can health-start with unusable authentication',
     (platformAuthMode) => {
       expect(() => loadRuntimeConfig({
+        NODE_ENV: 'development',
         PLATFORM_AUTH_MODE: platformAuthMode,
         PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
       }, '/tmp/seal')).toThrow(/Seal.*required|required.*Seal/i)

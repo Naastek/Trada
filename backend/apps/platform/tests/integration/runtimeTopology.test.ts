@@ -71,7 +71,7 @@ describe('runtime topology defaults', () => {
   })
 
   it('uses shared topology defaults for PassAuth module internal URLs', () => {
-    const config = loadPlatformConfig({}, '/tmp/trada')
+    const config = loadPlatformConfig({ NODE_ENV: 'development' }, '/tmp/trada')
 
     expect(config.sessionCookiePath).toBe('/')
     expect(config.formdeskInternalBaseUrl).toBe(defaultModuleInternalBaseUrl('formdesk'))

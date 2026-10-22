@@ -73,7 +73,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
   const backupDir = path.resolve(env.RICHER_BACKUP_DIR?.trim() || './data/richer/backups')
   const apiSettingsFile = path.resolve(env.RICHER_API_SETTINGS_FILE?.trim() || path.join(storageDir, '.api-settings.enc.json'))
   if (storageDir === backupDir || storageDir.startsWith(`${backupDir}${path.sep}`) || backupDir.startsWith(`${storageDir}${path.sep}`)) throw new Error('Richer 上传目录和备份目录必须隔离')
-  const isProductionLike = isProductionLikeEnvironment(env.NODE_ENV?.trim().toLowerCase() || 'development')
+  const isProductionLike = isProductionLikeEnvironment(env.NODE_ENV)
   const qwenApiKey = env.QWEN_API_KEY?.trim()
   let qwen: RicherRuntimeConfig['qwen'] = null
   if (qwenApiKey) {

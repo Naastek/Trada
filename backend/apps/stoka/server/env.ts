@@ -71,7 +71,7 @@ function envBoolean(defaultValue: boolean) {
 }
 
 const envSchema = z.object({
-  NODE_ENV: z.string().default('development'),
+  NODE_ENV: z.string().default(''),
   PORT: z.coerce.number().default(3000),
   DATABASE_URL: z.string().default('postgres://stoka:stoka@localhost:5432/stoka'),
   SESSION_SECRET: z.string().default(devSessionSecret),

@@ -3,6 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { loadRuntimeConfig } from './runtimeConfig.js'
 
 describe('Richer runtime config', () => {
+  it('fails closed when NODE_ENV is unset', () => {
+    expect(() => loadRuntimeConfig({
+      RICHER_DATABASE_URL: 'postgresql://richer:secret@127.0.0.1:5432/richer',
+      RICHER_DATABASE_NAME: 'richer',
+      RICHER_DATABASE_USER: 'richer',
+      PLATFORM_AUTH_VERIFY_URL: 'http://127.0.0.1:5176/internal/passauth/module-access',
+    })).toThrow(/TRADA_INTERNAL_TOKEN/)
+  })
+
   it('requires an independent PostgreSQL URL', () => {
     expect(() => loadRuntimeConfig({})).toThrow('RICHER_DATABASE_URL')
     expect(() => loadRuntimeConfig({
@@ -60,7 +69,7 @@ describe('Richer runtime config', () => {
   })
 
   it('keeps Qwen optional and validates configured provider settings', () => {
-    const base = { RICHER_DATABASE_URL: 'postgresql://richer:secret@127.0.0.1:5432/richer', RICHER_DATABASE_NAME: 'richer', RICHER_DATABASE_USER: 'richer', PLATFORM_AUTH_VERIFY_URL: 'http://127.0.0.1:5176/internal/passauth/module-access' }
+    const base = { NODE_ENV: 'development', RICHER_DATABASE_URL: 'postgresql://richer:secret@127.0.0.1:5432/richer', RICHER_DATABASE_NAME: 'richer', RICHER_DATABASE_USER: 'richer', PLATFORM_AUTH_VERIFY_URL: 'http://127.0.0.1:5176/internal/passauth/module-access' }
     expect(loadRuntimeConfig(base).qwen).toBeNull()
     expect(loadRuntimeConfig({ ...base, QWEN_API_KEY: 'development-key' }).qwen).toMatchObject({ baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.8-max', timeoutMs: 45_000 })
     expect(loadRuntimeConfig({ ...base, QWEN_API_KEY: 'development-key', QWEN_MODEL: 'qwen3-vl-flash' }).qwen).toMatchObject({ model: 'qwen3-vl-flash' })

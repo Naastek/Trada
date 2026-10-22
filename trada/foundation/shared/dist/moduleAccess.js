@@ -7,9 +7,10 @@ export const DEFAULT_MODULE_HTTP_TIMEOUT_MS = 5_000;
 export const MIN_PRODUCTION_SECRET_BYTES = 32;
 /** Marks a 401 from session-identity as rejected internal credentials, not a user session denial. */
 export const PLATFORM_INTERNAL_AUTH_REJECTED_HEADER = 'x-trada-internal-auth-rejected';
+/** Fail closed: only an explicit local environment bypasses production secret guards. */
 export function isProductionLikeEnvironment(nodeEnv) {
     const normalized = nodeEnv?.trim().toLowerCase() ?? '';
-    return normalized !== '' && normalized !== 'development' && normalized !== 'test';
+    return normalized !== 'development' && normalized !== 'test';
 }
 const KNOWN_SECRET_PLACEHOLDERS = new Set([
     'change-me',
