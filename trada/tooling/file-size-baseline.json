@@ -13,7 +13,6 @@
     "backend/apps/platform/server/createApp.ts": 2628,
     "backend/apps/platform/server/db/repository.ts": 1198,
     "backend/apps/platform/server/moduleAdminClient.ts": 1091,
-    "backend/apps/platform/tests/integration/idManager.test.ts": 2272,
     "backend/apps/richer/server/businessRepository.ts": 1800,
     "backend/apps/richer/server/postgresBusinessRepository.ts": 3087,
     "backend/apps/seal/server/createApp.test.ts": 1376,
