@@ -9,10 +9,13 @@ import { afterEach, it, expect } from 'vitest'
 import { createApp } from './createApp.js'
 import { createRepository, type Repository } from './repository.js'
 import { createFolioManagedSourceGuard } from './folioManagedSources.js'
+import { createTestServerRegistry } from './testServer.js'
 
+const testServers = createTestServerRegistry()
 let directory = ''
 let repository: Repository | undefined
-afterEach(() => {
+afterEach(async () => {
+  await testServers.closeAll()
   repository?.close()
   repository = undefined
   if (directory) rmSync(directory, { recursive: true, force: true })
@@ -37,14 +40,15 @@ it('blocks shared edits and deletes for managed IDs while leaving local fields a
   })
   app.delete('/api/master-data/:resource/:id', (_req, res) => res.json({ ok: true }))
   app.use((error: { status?: number }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).end() })
+  const server = await testServers.listen(app)
   const url = `/api/master-data/products/${source.id}`
-  await request(app).put(url).send({ officialName: '另一个产品', requiresContract: true }).expect(409)
-  await request(app).delete(url).expect(409)
-  await request(app).put(url).send({ officialName: '合成产品', aliasName: '内部叫法', requiresContract: false }).expect(200)
+  await request(server).put(url).send({ officialName: '另一个产品', requiresContract: true }).expect(409)
+  await request(server).delete(url).expect(409)
+  await request(server).put(url).send({ officialName: '合成产品', aliasName: '内部叫法', requiresContract: false }).expect(200)
   expect(repository.listRecords('products').find((record) => record.id === source.id)).toMatchObject({ specification: '16kg/箱', aliasName: '内部叫法' })
-  await request(app).put(`/api/master-data/customers/${customer.id}`).send({ name: '合成客户', pickupServiceCompanyId: heading.id }).expect(200)
+  await request(server).put(`/api/master-data/customers/${customer.id}`).send({ name: '合成客户', pickupServiceCompanyId: heading.id }).expect(200)
   expect(repository.listRecords('customers').find((record) => record.id === customer.id)).toMatchObject({ name: '合成客户', shortName: '合成', pickupServiceCompanyId: heading.id })
-  await request(app).put('/api/master-data/products/unmapped').send({ officialName: '新产品' }).expect(200)
+  await request(server).put('/api/master-data/products/unmapped').send({ officialName: '新产品' }).expect(200)
 })
 
 it('accepts only a Folio token, exact source ID, allowed fields and matching previous values', async () => {
@@ -53,36 +57,36 @@ it('accepts only a Folio token, exact source ID, allowed fields and matching pre
   const source = repository.createRecord('serviceCompanies', { name: '合成主体', shortName: '合成' })
   const path = join(directory, 'managed.json')
   writeFileSync(path, JSON.stringify({ service_companies: { [source.id]: { name: 'folio-entity-1' } } }))
-  const app = createApp(repository, { folioServiceToken: 'test-folio-service-token', folioManagedSourcesPath: path })
+  const server = await testServers.listen(createApp(repository, { folioServiceToken: 'test-folio-service-token', folioManagedSourcesPath: path }))
   const url = `/internal/folio/projections/service_companies/${source.id}`
   const payload = { app: 'formdesk', folioRecordId: 'folio-entity-1', expected: { name: '合成主体' }, fields: { name: '合成主体新名' }, fieldRecords: { name: 'folio-entity-1' } }
 
-  await request(app).get(url).expect(401)
-  const snapshot = await request(app).get(url).set('x-folio-service-token', 'test-folio-service-token').expect(200)
+  await request(server).get(url).expect(401)
+  const snapshot = await request(server).get(url).set('x-folio-service-token', 'test-folio-service-token').expect(200)
   expect(snapshot.body).toEqual({ app: 'formdesk', collection: 'service_companies', sourceId: source.id, fields: { name: '合成主体', shortName: '合成' } })
-  await request(app).put(url).send(payload).expect(401)
-  await request(app).put(url).set('x-trada-internal-token', 'test-folio-service-token').send(payload).expect(401)
-  await request(app).put(url).set('x-folio-service-token', 'test-folio-service-token').send({ ...payload, fields: { customerId: 'other' }, expected: { customerId: '' } }).expect(400)
-  await request(app).put(url).set('x-folio-service-token', 'test-folio-service-token').send({ ...payload, app: 'richer' }).expect(400)
-  await request(app).put('/internal/folio/projections/service_companies/unknown').set('x-folio-service-token', 'test-folio-service-token').send(payload).expect(403)
-  await request(app).put(url).set('x-folio-service-token', 'test-folio-service-token').send({ ...payload, fieldRecords: { name: 'wrong-folio' } }).expect(409)
-  await request(app).put(url).set('x-folio-service-token', 'test-folio-service-token').send({ ...payload, expected: { name: '过时前值' } }).expect(409)
-  await request(app).put(url).set('x-folio-service-token', 'test-folio-service-token').send(payload).expect(200)
+  await request(server).put(url).send(payload).expect(401)
+  await request(server).put(url).set('x-trada-internal-token', 'test-folio-service-token').send(payload).expect(401)
+  await request(server).put(url).set('x-folio-service-token', 'test-folio-service-token').send({ ...payload, fields: { customerId: 'other' }, expected: { customerId: '' } }).expect(400)
+  await request(server).put(url).set('x-folio-service-token', 'test-folio-service-token').send({ ...payload, app: 'richer' }).expect(400)
+  await request(server).put('/internal/folio/projections/service_companies/unknown').set('x-folio-service-token', 'test-folio-service-token').send(payload).expect(403)
+  await request(server).put(url).set('x-folio-service-token', 'test-folio-service-token').send({ ...payload, fieldRecords: { name: 'wrong-folio' } }).expect(409)
+  await request(server).put(url).set('x-folio-service-token', 'test-folio-service-token').send({ ...payload, expected: { name: '过时前值' } }).expect(409)
+  await request(server).put(url).set('x-folio-service-token', 'test-folio-service-token').send(payload).expect(200)
   expect(repository.listRecords('serviceCompanies').find((record) => record.id === source.id)).toMatchObject({ name: '合成主体新名', shortName: '合成' })
-  await request(app).put(url).set('x-folio-service-token', 'test-folio-service-token').send(payload).expect(409)
+  await request(server).put(url).set('x-folio-service-token', 'test-folio-service-token').send(payload).expect(409)
 })
 
 it('reads pending and active registered binding identity only with the Folio token', async () => {
   directory = mkdtempSync(join(tmpdir(), 'formdesk-folio-readback-'))
   repository = createRepository({ sqlitePath: join(directory, 'test.sqlite') })
   const provision = repository.provisionFolioRecord('serviceCompanies', 'folio-entity-dynamic', { name: '合成新主体', shortName: '' }, { name: 'folio-entity-dynamic' })
-  const app = createApp(repository, { folioServiceToken: 'test-folio-service-token' })
+  const server = await testServers.listen(createApp(repository, { folioServiceToken: 'test-folio-service-token' }))
   const url = `/internal/folio/projections/service_companies/${provision.record.id}`
-  await request(app).get(url).expect(401)
-  const pending = await request(app).get(url).set('x-folio-service-token', 'test-folio-service-token').expect(200)
+  await request(server).get(url).expect(401)
+  const pending = await request(server).get(url).set('x-folio-service-token', 'test-folio-service-token').expect(200)
   expect(pending.body.registeredBinding).toEqual({ status: 'pending', folioRecordId: 'folio-entity-dynamic', fieldRecords: { name: 'folio-entity-dynamic' }, fieldNames: { name: '全名' }, recordLinks: [] })
   repository.activateFolioRecord('serviceCompanies', provision.record.id)
-  const active = await request(app).get(url).set('x-folio-service-token', 'test-folio-service-token').expect(200)
+  const active = await request(server).get(url).set('x-folio-service-token', 'test-folio-service-token').expect(200)
   expect(active.body.registeredBinding.status).toBe('active')
 })
 
@@ -113,11 +117,11 @@ it('enforces separate product and SKU Folio identities for fields on one source 
   const source = repository.createRecord('products', { officialName: '合成产品', aliasName: '内部别称', specification: '16kg/箱', unit: '箱', requiresContract: true })
   const path = join(directory, 'managed.json')
   writeFileSync(path, JSON.stringify({ products: { [source.id]: { officialName: 'folio-product-1', specification: 'folio-sku-1' } } }))
-  const app = createApp(repository, { folioServiceToken: 'test-folio-service-token', folioManagedSourcesPath: path })
+  const server = await testServers.listen(createApp(repository, { folioServiceToken: 'test-folio-service-token', folioManagedSourcesPath: path }))
   const url = `/internal/folio/projections/products/${source.id}`
   const payload = { app: 'formdesk', folioRecordId: 'folio-product-1', expected: { officialName: '合成产品', specification: '16kg/箱' }, fields: { officialName: '合成产品新名', specification: '20kg/箱' }, fieldRecords: { officialName: 'folio-product-1', specification: 'folio-sku-1' } }
-  await request(app).put(url).set('x-folio-service-token', 'test-folio-service-token').send({ ...payload, fieldRecords: { officialName: 'folio-product-1', specification: 'folio-product-1' } }).expect(409)
-  await request(app).put(url).set('x-folio-service-token', 'test-folio-service-token').send(payload).expect(200)
+  await request(server).put(url).set('x-folio-service-token', 'test-folio-service-token').send({ ...payload, fieldRecords: { officialName: 'folio-product-1', specification: 'folio-product-1' } }).expect(409)
+  await request(server).put(url).set('x-folio-service-token', 'test-folio-service-token').send(payload).expect(200)
   expect(repository.listRecords('products').find((record) => record.id === source.id)).toMatchObject({ officialName: '合成产品新名', specification: '20kg/箱', aliasName: '内部别称', unit: '箱' })
 })
 
@@ -138,10 +142,11 @@ it('projects one warehouse record\'s identity and contact fields without changin
   app.use('/api/master-data/:resource/:id', createFolioManagedSourceGuard(repository, path))
   app.put('/api/master-data/:resource/:id', (req, res) => res.json(repository!.updateRecord('warehouses', String(req.params.id), req.body)))
   app.use((error: { status?: number }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).end() })
+  const server = await testServers.listen(app)
   const url = `/api/master-data/warehouses/${warehouse.id}`
-  await request(app).put(url).send({ ...warehouse, destinationName: '绕过 Folio', warehouseName: 'QA旧仓' }).expect(409)
-  await request(app).put(url).send({ ...warehouse, receiverName: '绕过 Folio' }).expect(409)
-  await request(app).put(url).send({ ...warehouse, receiverPhone: '111' }).expect(409)
+  await request(server).put(url).send({ ...warehouse, destinationName: '绕过 Folio', warehouseName: 'QA旧仓' }).expect(409)
+  await request(server).put(url).send({ ...warehouse, receiverName: '绕过 Folio' }).expect(409)
+  await request(server).put(url).send({ ...warehouse, receiverPhone: '111' }).expect(409)
   repository.projectFolioRecord('warehouses', warehouse.id,
     { warehouseName: 'QA旧仓', receiverName: '原收货人', receiverPhone: '000', receiverAddress: 'QA旧地址' },
     { warehouseName: 'QA新仓', receiverName: '新收货人', receiverPhone: '', receiverAddress: 'QA新地址' },
@@ -149,7 +154,7 @@ it('projects one warehouse record\'s identity and contact fields without changin
   expect(repository.listRecords('warehouses').find((record) => record.id === warehouse.id)).toMatchObject({
     customerId: customer.id, destinationName: 'QA新仓', warehouseName: 'QA新仓', receiverAddress: 'QA新地址', receiverName: '新收货人', receiverPhone: '',
   })
-  await request(app).put(url).send({
+  await request(server).put(url).send({
     ...warehouse,
     destinationName: 'QA新仓', warehouseName: 'QA新仓', receiverAddress: 'QA新地址', receiverName: '新收货人', receiverPhone: '', customerId: customer.id,
   }).expect(200)
@@ -168,7 +173,7 @@ it('reads and projects warehouse contacts as optional text with field-level CAS'
   writeFileSync(path, JSON.stringify({ warehouses: { [warehouse.id]: {
     receiverName: 'folio-location-1', receiverPhone: 'folio-location-1',
   } } }))
-  const app = createApp(repository, { folioServiceToken: 'test-folio-service-token', folioManagedSourcesPath: path })
+  const server = await testServers.listen(createApp(repository, { folioServiceToken: 'test-folio-service-token', folioManagedSourcesPath: path }))
   const url = `/internal/folio/projections/warehouses/${warehouse.id}`
   const headers = { 'x-folio-service-token': 'test-folio-service-token' }
   const payload = {
@@ -178,14 +183,14 @@ it('reads and projects warehouse contacts as optional text with field-level CAS'
     fieldRecords: { receiverName: 'folio-location-1', receiverPhone: 'folio-location-1' },
   }
 
-  const snapshot = await request(app).get(url).set(headers).expect(200)
+  const snapshot = await request(server).get(url).set(headers).expect(200)
   expect(snapshot.body.fields).toEqual({
     warehouseName: 'QA仓', receiverName: '原收货人', receiverPhone: '000', receiverAddress: 'QA地址',
   })
-  await request(app).put(url).set(headers).send({ ...payload, fields: { receiverName: 123, receiverPhone: '' } }).expect(400)
-  await request(app).put(url).set(headers).send({ ...payload, expected: { receiverName: '原收货人', receiverPhone: '过时电话' } }).expect(409)
-  await request(app).put(url).set(headers).send({ ...payload, fieldRecords: { receiverName: 'wrong-record', receiverPhone: 'folio-location-1' } }).expect(409)
-  await request(app).put(url).set(headers).send(payload).expect(200)
+  await request(server).put(url).set(headers).send({ ...payload, fields: { receiverName: 123, receiverPhone: '' } }).expect(400)
+  await request(server).put(url).set(headers).send({ ...payload, expected: { receiverName: '原收货人', receiverPhone: '过时电话' } }).expect(409)
+  await request(server).put(url).set(headers).send({ ...payload, fieldRecords: { receiverName: 'wrong-record', receiverPhone: 'folio-location-1' } }).expect(409)
+  await request(server).put(url).set(headers).send(payload).expect(200)
   expect(repository.listRecords('warehouses').find((record) => record.id === warehouse.id)).toMatchObject({
     customerId: customer.id, destinationName: 'QA仓', warehouseName: 'QA仓', receiverName: '新收货人', receiverPhone: '', receiverAddress: 'QA地址',
   })
