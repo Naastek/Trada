@@ -867,101 +867,5027 @@
       "app": "passauth",
       "owner": "frontend/apps/platform",
       "entry": "frontend/apps/platform/src/App.tsx",
-      "urlState": ["view", "next", "feishuSettings"],
+      "urlState": [
+        "view",
+        "next",
+        "feishuSettings"
+      ],
       "task": "登录 → 模块进入；账号/授权管理；改密；真实退出",
       "disposition": "retain-specialized",
       "runtimeEvidence": "pending",
-      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [
+        {
+          "id": "passauth.login",
+          "urlState": "pathname=/trada/login",
+          "entry": "frontend/apps/platform/src/routes/Login.tsx",
+          "owner": "frontend/apps/platform",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "credentials",
+            "software-picker",
+            "required-password-change",
+            "session-changed",
+            "grant-changed"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/App.tsx",
+              "sha256": "5da5ae282491702081fb97adc09bb0cab9bf8579438c5603fa61ed5a7410b112"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/routes/Login.tsx",
+              "sha256": "7c41e8b72f0ca769463137fc9dd74fc6d7904dd4914c0b9073bed3cc8e0cd342"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/routes/loginNextPath.ts",
+              "sha256": "ef4abdb1b28b2b0fc7301d2c5724ceee334150ca51df9672fa4c0ebea67b7c58"
+            },
+            {
+              "kind": "source",
+              "path": "trada/foundation/shared/src/runtimeTopology.ts",
+              "sha256": "731474a90add3c9bb9877c9de0a8fc8fe37db1546ae9ae51a17d2328aacb9f5a"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.test.tsx",
+              "sha256": "e649776f6276b96a60f93487ddba5b4b8284a3bec8c908fdda2fed145d94827c"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/routes/loginNextPath.test.tsx",
+              "sha256": "f9da050e0adc1467da4e82dd57b2ebcfeebf30ef73985434fceb9196cff8da72"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "未登录表单也可能呈现在其他 PassAuth 入口；强制改密由账号状态呈现，无独立 pathname。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "pathname",
+              "key": "pathname",
+              "value": "/trada/login",
+              "kind": "literal",
+              "source": "trada/foundation/shared/src/runtimeTopology.ts",
+              "anchors": [
+                "export const TRADA_PUBLIC_ROOT_PATH = '/trada'",
+                "export const TRADA_LOGIN_PATH = `${TRADA_PUBLIC_ROOT_PATH}/login`"
+              ],
+              "limits": "由已绑定常量的模板拼接确定路径；无完整路径字符串字面量。App.tsx 比较 pathname === TRADA_LOGIN_PATH；门禁需限定模板常量求值。"
+            },
+            {
+              "location": "query",
+              "key": "next",
+              "value": ":safeNextPath",
+              "kind": "dynamic",
+              "source": "frontend/apps/platform/src/routes/Login.tsx",
+              "anchors": [
+                "const requestedNextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))",
+                "window.history.replaceState(null, '', pickerUrl)"
+              ],
+              "limits": "由 loginNextPath.ts::safeNextPath 校验内部相对 URL、非 //、同 origin、manifest App 前缀/Trada 根/兼容 account-center。query/hash 保留；合法路径不等于有权限/可达。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "passauth.account",
+          "urlState": "view=account",
+          "entry": "frontend/apps/platform/src/App.tsx",
+          "owner": "frontend/apps/platform",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "password-change",
+            "logout-retry"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/App.tsx",
+              "sha256": "5da5ae282491702081fb97adc09bb0cab9bf8579438c5603fa61ed5a7410b112"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.test.tsx",
+              "sha256": "e649776f6276b96a60f93487ddba5b4b8284a3bec8c908fdda2fed145d94827c"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "未知 query/hash 只保留，不构成页面路由。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "account",
+              "kind": "literal",
+              "source": "frontend/apps/platform/src/App.tsx",
+              "anchors": [
+                "const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug']",
+                "return readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'",
+                "replaceSearchParams({ view })"
+              ],
+              "limits": "枚举初始化读取；非法值/非管理员不可访问页回落 account；未验证浏览器前进后退。"
+            }
+          ]
+        },
+        {
+          "id": "passauth.permissions",
+          "urlState": "view=permissions",
+          "entry": "frontend/apps/platform/src/routes/IdManager.tsx",
+          "owner": "frontend/apps/platform",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "create-account-modal",
+            "role-label-modal",
+            "diagnostics",
+            "pending-save"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/App.tsx",
+              "sha256": "5da5ae282491702081fb97adc09bb0cab9bf8579438c5603fa61ed5a7410b112"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/routes/IdManager.tsx",
+              "sha256": "5599038500d9de4c1f31e4be762a76409de58944490be176425c4f5645b2a2c1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.test.tsx",
+              "sha256": "e649776f6276b96a60f93487ddba5b4b8284a3bec8c908fdda2fed145d94827c"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "仅平台管理员；403 场景由回落 account 表达。列表筛选/诊断展开是本地 state。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "permissions",
+              "kind": "literal",
+              "source": "frontend/apps/platform/src/App.tsx",
+              "anchors": [
+                "const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug']",
+                "return readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'",
+                "replaceSearchParams({ view })"
+              ],
+              "limits": "枚举初始化读取；非法值/非管理员不可访问页回落 account；未验证浏览器前进后退。"
+            }
+          ]
+        },
+        {
+          "id": "passauth.account-detail",
+          "urlState": "view=permissions&account=:accountId",
+          "entry": "frontend/apps/platform/src/routes/IdManager.tsx",
+          "owner": "frontend/apps/platform",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "pending-save",
+            "saving",
+            "readback-failed",
+            "missing-account"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/App.tsx",
+              "sha256": "5da5ae282491702081fb97adc09bb0cab9bf8579438c5603fa61ed5a7410b112"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/routes/IdManager.tsx",
+              "sha256": "5599038500d9de4c1f31e4be762a76409de58944490be176425c4f5645b2a2c1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.test.tsx",
+              "sha256": "e649776f6276b96a60f93487ddba5b4b8284a3bec8c908fdda2fed145d94827c"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "账号详情是 Modal 下钻；关闭清除 account；没有独立 pathname。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "permissions",
+              "kind": "literal",
+              "source": "frontend/apps/platform/src/App.tsx",
+              "anchors": [
+                "const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug']",
+                "return readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'",
+                "replaceSearchParams({ view })"
+              ],
+              "limits": "枚举初始化读取；非法值/非管理员不可访问页回落 account；未验证浏览器前进后退。"
+            },
+            {
+              "location": "query",
+              "key": "account",
+              "value": ":accountId",
+              "kind": "dynamic",
+              "source": "frontend/apps/platform/src/routes/IdManager.tsx",
+              "anchors": [
+                "const [selectedAccountId, setSelectedAccountId] = useState<string | null>(() => new URL(window.location.href).searchParams.get('account'))",
+                "const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null",
+                "replaceSearchParams({ account: account.id })",
+                "replaceSearchParams({ account: null })"
+              ],
+              "limits": "需与成功加载的 accounts[].id 精确匹配；加载失败保留；view=permissions 且平台管理员才进入组件。无 ID 格式校验。"
+            }
+          ]
+        },
+        {
+          "id": "passauth.permission-debug",
+          "urlState": "view=permission-debug",
+          "entry": "frontend/apps/platform/src/routes/PermissionDebug.tsx",
+          "owner": "frontend/apps/platform",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "readonly-inspection",
+            "launching-module"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/App.tsx",
+              "sha256": "5da5ae282491702081fb97adc09bb0cab9bf8579438c5603fa61ed5a7410b112"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/routes/PermissionDebug.tsx",
+              "sha256": "045eebc9d502a842712ad831eb47c0b1f16db016a47d41d9cbe94e9d98cf5c77"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.test.tsx",
+              "sha256": "e649776f6276b96a60f93487ddba5b4b8284a3bec8c908fdda2fed145d94827c"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "目标 selectedAccountId 是本地 state，不读 account query；服务端 launchUrl 的目标参数契约未复核。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "permission-debug",
+              "kind": "literal",
+              "source": "frontend/apps/platform/src/App.tsx",
+              "anchors": [
+                "const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug']",
+                "return readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'",
+                "replaceSearchParams({ view })"
+              ],
+              "limits": "枚举初始化读取；非法值/非管理员不可访问页回落 account；未验证浏览器前进后退。"
+            }
+          ]
+        },
+        {
+          "id": "passauth.feishu-settings",
+          "urlState": "feishuSettings=1",
+          "entry": "frontend/apps/platform/src/App.tsx",
+          "owner": "frontend/apps/platform",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "readonly-blocked",
+            "binding",
+            "unbinding"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/platform/src/App.tsx",
+              "sha256": "5da5ae282491702081fb97adc09bb0cab9bf8579438c5603fa61ed5a7410b112"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/integrations/feishuIdentity/index.tsx",
+              "sha256": "a8c0904c97a64817f8f9d75909d332a81603c35006ea1c0cd7e71c65f3980559"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/FeishuSettings.test.tsx",
+              "sha256": "4694f7435c84ec52d9514cf275a95275c85fb962b7377b68f31093f1b3af6436"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "集成证据不构成 PassAuth 实际绑定任务通过。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "feishuSettings",
+              "value": "1",
+              "kind": "literal",
+              "source": "frontend/integrations/feishuIdentity/index.tsx",
+              "anchors": [
+                "if (url.searchParams.get('feishuSettings') !== '1') return",
+                "setOpen(true)",
+                "url.searchParams.delete('feishuSettings')"
+              ],
+              "limits": "一次性入口，允许时打开弹窗并移除参数；会话/预览阻断时不消费。不是持久路由。"
+            }
+          ]
+        }
+      ]
     },
     {
       "app": "formdesk",
       "owner": "frontend/apps/formdesk",
       "entry": "frontend/apps/formdesk/src/App.tsx",
-      "urlState": ["#viewKey", "previewUser (需按实际 adapter 核实)"],
+      "urlState": [
+        "#viewKey",
+        "previewUser (需按实际 adapter 核实)"
+      ],
       "task": "原文/客户产品选择 → 制单编辑 → 双 A4 预览 → PDF；资料/签名维护",
       "disposition": "retain-specialized",
       "runtimeEvidence": "pending",
-      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [
+        {
+          "id": "formdesk.draft",
+          "urlState": "#draft",
+          "entry": "frontend/apps/formdesk/src/features/draft/DraftWorkbench.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "recognition",
+            "dual-a4-preview",
+            "enlarged-preview",
+            "multi-vehicle",
+            "exporting"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/workspaceModel.ts",
+              "sha256": "0f61e0a3555f4d4e06c12e80d4f4a3ce75aac02cc2f1460e22c6a659affef68c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/features/draft/DraftWorkbench.tsx",
+              "sha256": "2a55412e190a1dc2dcc427a2b8c28d44cec70e627dab57aa1379d26e2086a661"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.test.tsx",
+              "sha256": "1849b54418d65bdb1f01f9bf66225c770fa8d9d76361569ec671171d31eb8113"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "默认页；单据编辑和放大预览是本地 state。",
+            "401/403 是顶层会话/访问门禁或无权限回落，未逐页实际触发。",
+            "passauthDebug 仅发现退出时删除；其值/launch 契约未验，不登记可用 proof。",
+            "资料编辑记录/搜索/排序/预览等本地 state 未绑定 URL，不得称刷新恢复已验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "hash",
+              "key": "hash",
+              "value": "draft",
+              "kind": "literal",
+              "source": "frontend/apps/formdesk/src/App.tsx",
+              "anchors": [
+                "const viewKeys: readonly ViewKey[] = [\n  'draft',\n  'customers',\n  'upstreamCompanies',\n  'serviceCompanies',\n  'products',\n  'contracts',\n  'warehouses',\n  'signingPresets',\n  'settings',\n  'accounts',\n]",
+                "const value = decodeURIComponent(hash.replace(/^#/, '')).trim()",
+                "return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null",
+                "return parseViewHash(window.location.hash) ?? 'draft'",
+                "const nextHash = `#${encodeURIComponent(view)}`"
+              ],
+              "limits": "decode/trim 后精确匹配 viewKeys；无效值默认 draft，无权限回落首个可访问页。未做浏览器验收。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "formdesk.customers",
+          "urlState": "#customers",
+          "entry": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "folio-editor",
+            "local-settings",
+            "customer-assignees",
+            "display-preferences"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/workspaceModel.ts",
+              "sha256": "0f61e0a3555f4d4e06c12e80d4f4a3ce75aac02cc2f1460e22c6a659affef68c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.test.tsx",
+              "sha256": "1849b54418d65bdb1f01f9bf66225c770fa8d9d76361569ec671171d31eb8113"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "401/403 是顶层会话/访问门禁或无权限回落，未逐页实际触发。",
+            "passauthDebug 仅发现退出时删除；其值/launch 契约未验，不登记可用 proof。",
+            "资料编辑记录/搜索/排序/预览等本地 state 未绑定 URL，不得称刷新恢复已验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "hash",
+              "key": "hash",
+              "value": "customers",
+              "kind": "literal",
+              "source": "frontend/apps/formdesk/src/App.tsx",
+              "anchors": [
+                "const viewKeys: readonly ViewKey[] = [\n  'draft',\n  'customers',\n  'upstreamCompanies',\n  'serviceCompanies',\n  'products',\n  'contracts',\n  'warehouses',\n  'signingPresets',\n  'settings',\n  'accounts',\n]",
+                "const value = decodeURIComponent(hash.replace(/^#/, '')).trim()",
+                "return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null",
+                "return parseViewHash(window.location.hash) ?? 'draft'",
+                "const nextHash = `#${encodeURIComponent(view)}`"
+              ],
+              "limits": "decode/trim 后精确匹配 viewKeys；无效值默认 draft，无权限回落首个可访问页。未做浏览器验收。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "formdesk.service-companies",
+          "urlState": "#serviceCompanies",
+          "entry": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "folio-editor",
+            "display-preferences"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/workspaceModel.ts",
+              "sha256": "0f61e0a3555f4d4e06c12e80d4f4a3ce75aac02cc2f1460e22c6a659affef68c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.test.tsx",
+              "sha256": "1849b54418d65bdb1f01f9bf66225c770fa8d9d76361569ec671171d31eb8113"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "401/403 是顶层会话/访问门禁或无权限回落，未逐页实际触发。",
+            "passauthDebug 仅发现退出时删除；其值/launch 契约未验，不登记可用 proof。",
+            "资料编辑记录/搜索/排序/预览等本地 state 未绑定 URL，不得称刷新恢复已验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "hash",
+              "key": "hash",
+              "value": "serviceCompanies",
+              "kind": "literal",
+              "source": "frontend/apps/formdesk/src/App.tsx",
+              "anchors": [
+                "const viewKeys: readonly ViewKey[] = [\n  'draft',\n  'customers',\n  'upstreamCompanies',\n  'serviceCompanies',\n  'products',\n  'contracts',\n  'warehouses',\n  'signingPresets',\n  'settings',\n  'accounts',\n]",
+                "const value = decodeURIComponent(hash.replace(/^#/, '')).trim()",
+                "return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null",
+                "return parseViewHash(window.location.hash) ?? 'draft'",
+                "const nextHash = `#${encodeURIComponent(view)}`"
+              ],
+              "limits": "decode/trim 后精确匹配 viewKeys；无效值默认 draft，无权限回落首个可访问页。未做浏览器验收。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "formdesk.upstream-companies",
+          "urlState": "#upstreamCompanies",
+          "entry": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "folio-editor",
+            "display-preferences"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/workspaceModel.ts",
+              "sha256": "0f61e0a3555f4d4e06c12e80d4f4a3ce75aac02cc2f1460e22c6a659affef68c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.test.tsx",
+              "sha256": "1849b54418d65bdb1f01f9bf66225c770fa8d9d76361569ec671171d31eb8113"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "未找到此页专门的 URL 恢复测试断言。",
+            "401/403 是顶层会话/访问门禁或无权限回落，未逐页实际触发。",
+            "passauthDebug 仅发现退出时删除；其值/launch 契约未验，不登记可用 proof。",
+            "资料编辑记录/搜索/排序/预览等本地 state 未绑定 URL，不得称刷新恢复已验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "hash",
+              "key": "hash",
+              "value": "upstreamCompanies",
+              "kind": "literal",
+              "source": "frontend/apps/formdesk/src/App.tsx",
+              "anchors": [
+                "const viewKeys: readonly ViewKey[] = [\n  'draft',\n  'customers',\n  'upstreamCompanies',\n  'serviceCompanies',\n  'products',\n  'contracts',\n  'warehouses',\n  'signingPresets',\n  'settings',\n  'accounts',\n]",
+                "const value = decodeURIComponent(hash.replace(/^#/, '')).trim()",
+                "return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null",
+                "return parseViewHash(window.location.hash) ?? 'draft'",
+                "const nextHash = `#${encodeURIComponent(view)}`"
+              ],
+              "limits": "decode/trim 后精确匹配 viewKeys；无效值默认 draft，无权限回落首个可访问页。未做浏览器验收。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "formdesk.products",
+          "urlState": "#products",
+          "entry": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "folio-editor",
+            "local-settings",
+            "personal-favourites",
+            "display-preferences"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/workspaceModel.ts",
+              "sha256": "0f61e0a3555f4d4e06c12e80d4f4a3ce75aac02cc2f1460e22c6a659affef68c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.test.tsx",
+              "sha256": "1849b54418d65bdb1f01f9bf66225c770fa8d9d76361569ec671171d31eb8113"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "401/403 是顶层会话/访问门禁或无权限回落，未逐页实际触发。",
+            "passauthDebug 仅发现退出时删除；其值/launch 契约未验，不登记可用 proof。",
+            "资料编辑记录/搜索/排序/预览等本地 state 未绑定 URL，不得称刷新恢复已验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "hash",
+              "key": "hash",
+              "value": "products",
+              "kind": "literal",
+              "source": "frontend/apps/formdesk/src/App.tsx",
+              "anchors": [
+                "const viewKeys: readonly ViewKey[] = [\n  'draft',\n  'customers',\n  'upstreamCompanies',\n  'serviceCompanies',\n  'products',\n  'contracts',\n  'warehouses',\n  'signingPresets',\n  'settings',\n  'accounts',\n]",
+                "const value = decodeURIComponent(hash.replace(/^#/, '')).trim()",
+                "return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null",
+                "return parseViewHash(window.location.hash) ?? 'draft'",
+                "const nextHash = `#${encodeURIComponent(view)}`"
+              ],
+              "limits": "decode/trim 后精确匹配 viewKeys；无效值默认 draft，无权限回落首个可访问页。未做浏览器验收。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "formdesk.contracts",
+          "urlState": "#contracts",
+          "entry": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "local-editor",
+            "display-preferences"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/workspaceModel.ts",
+              "sha256": "0f61e0a3555f4d4e06c12e80d4f4a3ce75aac02cc2f1460e22c6a659affef68c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.test.tsx",
+              "sha256": "1849b54418d65bdb1f01f9bf66225c770fa8d9d76361569ec671171d31eb8113"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "合同由 FormDesk 本地维护，不属于 Folio common-record 编辑。",
+            "401/403 是顶层会话/访问门禁或无权限回落，未逐页实际触发。",
+            "passauthDebug 仅发现退出时删除；其值/launch 契约未验，不登记可用 proof。",
+            "资料编辑记录/搜索/排序/预览等本地 state 未绑定 URL，不得称刷新恢复已验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "hash",
+              "key": "hash",
+              "value": "contracts",
+              "kind": "literal",
+              "source": "frontend/apps/formdesk/src/App.tsx",
+              "anchors": [
+                "const viewKeys: readonly ViewKey[] = [\n  'draft',\n  'customers',\n  'upstreamCompanies',\n  'serviceCompanies',\n  'products',\n  'contracts',\n  'warehouses',\n  'signingPresets',\n  'settings',\n  'accounts',\n]",
+                "const value = decodeURIComponent(hash.replace(/^#/, '')).trim()",
+                "return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null",
+                "return parseViewHash(window.location.hash) ?? 'draft'",
+                "const nextHash = `#${encodeURIComponent(view)}`"
+              ],
+              "limits": "decode/trim 后精确匹配 viewKeys；无效值默认 draft，无权限回落首个可访问页。未做浏览器验收。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "formdesk.warehouses",
+          "urlState": "#warehouses",
+          "entry": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "folio-editor",
+            "customer-filter",
+            "local-service-customers",
+            "display-preferences"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/workspaceModel.ts",
+              "sha256": "0f61e0a3555f4d4e06c12e80d4f4a3ce75aac02cc2f1460e22c6a659affef68c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.test.tsx",
+              "sha256": "1849b54418d65bdb1f01f9bf66225c770fa8d9d76361569ec671171d31eb8113"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "401/403 是顶层会话/访问门禁或无权限回落，未逐页实际触发。",
+            "passauthDebug 仅发现退出时删除；其值/launch 契约未验，不登记可用 proof。",
+            "资料编辑记录/搜索/排序/预览等本地 state 未绑定 URL，不得称刷新恢复已验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "hash",
+              "key": "hash",
+              "value": "warehouses",
+              "kind": "literal",
+              "source": "frontend/apps/formdesk/src/App.tsx",
+              "anchors": [
+                "const viewKeys: readonly ViewKey[] = [\n  'draft',\n  'customers',\n  'upstreamCompanies',\n  'serviceCompanies',\n  'products',\n  'contracts',\n  'warehouses',\n  'signingPresets',\n  'settings',\n  'accounts',\n]",
+                "const value = decodeURIComponent(hash.replace(/^#/, '')).trim()",
+                "return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null",
+                "return parseViewHash(window.location.hash) ?? 'draft'",
+                "const nextHash = `#${encodeURIComponent(view)}`"
+              ],
+              "limits": "decode/trim 后精确匹配 viewKeys；无效值默认 draft，无权限回落首个可访问页。未做浏览器验收。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "formdesk.signing-presets",
+          "urlState": "#signingPresets",
+          "entry": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "uploading",
+            "saving",
+            "default-signing-preview"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/workspaceModel.ts",
+              "sha256": "0f61e0a3555f4d4e06c12e80d4f4a3ce75aac02cc2f1460e22c6a659affef68c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.test.tsx",
+              "sha256": "1849b54418d65bdb1f01f9bf66225c770fa8d9d76361569ec671171d31eb8113"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "401/403 是顶层会话/访问门禁或无权限回落，未逐页实际触发。",
+            "passauthDebug 仅发现退出时删除；其值/launch 契约未验，不登记可用 proof。",
+            "资料编辑记录/搜索/排序/预览等本地 state 未绑定 URL，不得称刷新恢复已验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "hash",
+              "key": "hash",
+              "value": "signingPresets",
+              "kind": "literal",
+              "source": "frontend/apps/formdesk/src/App.tsx",
+              "anchors": [
+                "const viewKeys: readonly ViewKey[] = [\n  'draft',\n  'customers',\n  'upstreamCompanies',\n  'serviceCompanies',\n  'products',\n  'contracts',\n  'warehouses',\n  'signingPresets',\n  'settings',\n  'accounts',\n]",
+                "const value = decodeURIComponent(hash.replace(/^#/, '')).trim()",
+                "return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null",
+                "return parseViewHash(window.location.hash) ?? 'draft'",
+                "const nextHash = `#${encodeURIComponent(view)}`"
+              ],
+              "limits": "decode/trim 后精确匹配 viewKeys；无效值默认 draft，无权限回落首个可访问页。未做浏览器验收。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "formdesk.settings",
+          "urlState": "#settings",
+          "entry": "frontend/apps/formdesk/src/features/settings/AppSettingsWorkspace.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "export-data",
+            "action-permission-gated"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/workspaceModel.ts",
+              "sha256": "0f61e0a3555f4d4e06c12e80d4f4a3ce75aac02cc2f1460e22c6a659affef68c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/features/settings/AppSettingsWorkspace.tsx",
+              "sha256": "3d77e028ddd50c0daf4e7bfc0de7bec3b13601618b04795faad99a9c5d0396d6"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.test.tsx",
+              "sha256": "1849b54418d65bdb1f01f9bf66225c770fa8d9d76361569ec671171d31eb8113"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/components/ReadOnlyUserPreview.test.tsx",
+              "sha256": "32ecd441543bf80dfb7d86d4da454b9cc4517bb5a5ff2db908a23bcb1484c3da"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "预览导出入口可见但禁用；按动作权限控制。",
+            "401/403 是顶层会话/访问门禁或无权限回落，未逐页实际触发。",
+            "passauthDebug 仅发现退出时删除；其值/launch 契约未验，不登记可用 proof。",
+            "资料编辑记录/搜索/排序/预览等本地 state 未绑定 URL，不得称刷新恢复已验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "hash",
+              "key": "hash",
+              "value": "settings",
+              "kind": "literal",
+              "source": "frontend/apps/formdesk/src/App.tsx",
+              "anchors": [
+                "const viewKeys: readonly ViewKey[] = [\n  'draft',\n  'customers',\n  'upstreamCompanies',\n  'serviceCompanies',\n  'products',\n  'contracts',\n  'warehouses',\n  'signingPresets',\n  'settings',\n  'accounts',\n]",
+                "const value = decodeURIComponent(hash.replace(/^#/, '')).trim()",
+                "return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null",
+                "return parseViewHash(window.location.hash) ?? 'draft'",
+                "const nextHash = `#${encodeURIComponent(view)}`"
+              ],
+              "limits": "decode/trim 后精确匹配 viewKeys；无效值默认 draft，无权限回落首个可访问页。未做浏览器验收。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "formdesk.accounts",
+          "urlState": "#accounts",
+          "entry": "frontend/apps/formdesk/src/features/accounts/AccountsWorkspace.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "own-profile",
+            "signature-edit",
+            "uploading",
+            "saving"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/workspaceModel.ts",
+              "sha256": "0f61e0a3555f4d4e06c12e80d4f4a3ce75aac02cc2f1460e22c6a659affef68c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/features/accounts/AccountsWorkspace.tsx",
+              "sha256": "77618b71c2ed40ae424f70d7522a77c02c018878e0d810b7550226d968a9f76c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.test.tsx",
+              "sha256": "1849b54418d65bdb1f01f9bf66225c770fa8d9d76361569ec671171d31eb8113"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/components/ReadOnlyUserPreview.test.tsx",
+              "sha256": "32ecd441543bf80dfb7d86d4da454b9cc4517bb5a5ff2db908a23bcb1484c3da"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "仅本人 FormDesk profile/签名，不是 PassAuth 账号管理。",
+            "401/403 是顶层会话/访问门禁或无权限回落，未逐页实际触发。",
+            "passauthDebug 仅发现退出时删除；其值/launch 契约未验，不登记可用 proof。",
+            "资料编辑记录/搜索/排序/预览等本地 state 未绑定 URL，不得称刷新恢复已验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "hash",
+              "key": "hash",
+              "value": "accounts",
+              "kind": "literal",
+              "source": "frontend/apps/formdesk/src/App.tsx",
+              "anchors": [
+                "const viewKeys: readonly ViewKey[] = [\n  'draft',\n  'customers',\n  'upstreamCompanies',\n  'serviceCompanies',\n  'products',\n  'contracts',\n  'warehouses',\n  'signingPresets',\n  'settings',\n  'accounts',\n]",
+                "const value = decodeURIComponent(hash.replace(/^#/, '')).trim()",
+                "return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null",
+                "return parseViewHash(window.location.hash) ?? 'draft'",
+                "const nextHash = `#${encodeURIComponent(view)}`"
+              ],
+              "limits": "decode/trim 后精确匹配 viewKeys；无效值默认 draft，无权限回落首个可访问页。未做浏览器验收。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "formdesk.feishu-settings",
+          "urlState": "feishuSettings=1",
+          "entry": "frontend/apps/formdesk/src/App.tsx",
+          "owner": "frontend/apps/formdesk",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly",
+            "readonly-blocked",
+            "binding",
+            "unbinding"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/App.tsx",
+              "sha256": "0cd09b16fd2a3bb63ae8c6347b7c2bbee01150699d31fa11450a89f4fdb88781"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "sha256": "67c13d2978e34f4ab225a114cac32f4cff8a3dbdfef10102ec6d8d023b6bafd1"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/integrations/feishuIdentity/index.tsx",
+              "sha256": "a8c0904c97a64817f8f9d75909d332a81603c35006ea1c0cd7e71c65f3980559"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/FeishuSettings.test.tsx",
+              "sha256": "4694f7435c84ec52d9514cf275a95275c85fb962b7377b68f31093f1b3af6436"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
+              "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            }
+          ],
+          "unknowns": [
+            "本条来源为源码及已有测试文件哈希；未提供真实浏览器任务证明。",
+            "安全本地账号和示例数据、窄屏、键盘、减少动效、读屏均未验。",
+            "一次性弹窗叠加当前 hash 页；FormDesk 用户预览与集成 provider 的实际组合行为未做浏览器验证。",
+            "passauthDebug 值与 launch 契约未验证。",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "feishuSettings",
+              "value": "1",
+              "kind": "literal",
+              "source": "frontend/integrations/feishuIdentity/index.tsx",
+              "anchors": [
+                "if (url.searchParams.get('feishuSettings') !== '1') return",
+                "setOpen(true)",
+                "url.searchParams.delete('feishuSettings')"
+              ],
+              "limits": "一次性入口，允许时打开弹窗并移除参数；会话/预览阻断时不消费。不是持久路由。"
+            },
+            {
+              "location": "query",
+              "key": "previewUser",
+              "value": ":userId",
+              "kind": "dynamic",
+              "source": "frontend/apps/formdesk/src/api/userPreview.ts",
+              "anchors": [
+                "const parameter = 'previewUser'",
+                "return typeof window === 'undefined' ? '' : new URL(window.location.href).searchParams.get(parameter) ?? ''",
+                "if (id) url.searchParams.set(parameter, id)",
+                "else url.searchParams.delete(parameter)"
+              ],
+              "limits": "目标 FormDesk 用户 ID；前端无格式/成员校验，由服务端授权；只读预览阻断写入/导出并保留 hash，未验证实际账号。",
+              "optional": true
+            }
+          ]
+        }
+      ]
     },
     {
       "app": "stoka",
       "owner": "frontend/apps/stoka",
       "entry": "frontend/apps/stoka/src/App.tsx",
-      "urlState": ["view", "subview", "sdtContext", "各 workspace 的子状态 (仍需逐项)"],
+      "urlState": [
+        "view",
+        "subview",
+        "sdtContext",
+        "各 workspace 的子状态 (仍需逐项)"
+      ],
       "task": "全盘透视/筛选 → 缺口/SKU → 计划/订单；库存与在途；配置同步",
       "disposition": "retain-specialized",
       "runtimeEvidence": "pending",
-      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [
+        {
+          "id": "stoka-full-matrix-overview",
+          "urlState": "view=full_matrix&subview=overview",
+          "entry": "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.tsx",
+              "sha256": "985b509fbf97055942858ff6ee133a20390fc5ded0b0f3929b0bf1638a079b0d"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.test.tsx",
+              "sha256": "7a73b3996a0f7a6e17f965549ece449f8f781ae29dba019604b5d5a888a9b442"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "full_matrix",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'full_matrix'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "overview",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('subview', [...workbenchSubviews, 'warehouse_pool'])",
+                "const workbenchSubviews = new Set<WorkbenchSubview>(['overview', 'matrix', 'supply_demand_table', 'shortage_processing'])"
+              ],
+              "limits": "按full_matrix/shortage_worklist权限回退"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-full-matrix-matrix",
+          "urlState": "view=full_matrix&subview=matrix",
+          "entry": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
+              "sha256": "9856fb022bb238ffd4e908699cb433027f6c74dd6e6d5c421865682870ef9bc2"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.test.tsx",
+              "sha256": "b80adbcfc444078b537ff56edd1b0b2038b664cab437e19740b0e660c2125cf9"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "full_matrix",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'full_matrix'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "matrix",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('subview', [...workbenchSubviews, 'warehouse_pool'])",
+                "const workbenchSubviews = new Set<WorkbenchSubview>(['overview', 'matrix', 'supply_demand_table', 'shortage_processing'])"
+              ],
+              "limits": "按full_matrix/shortage_worklist权限回退"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "matrixAlert/matrixAlertFrom/To/Grain/matrixSort/matrixTarget/customerIds：FullMatrixPage.tsx有独立parser；复杂筛选未逐值浏览器证明",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-full-matrix-supply_demand_table",
+          "urlState": "view=full_matrix&subview=supply_demand_table&sdtContext=:drilldownContext&sdt=:tableState",
+          "entry": "frontend/apps/stoka/src/pages/workbench/SupplyDemandTablePage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/workbench/SupplyDemandTablePage.tsx",
+              "sha256": "a806625e973d0113cb7e52f94c36962e303d9da8a6a87e28a0ca88d2408c074b"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/supplyDemandNavigation.ts",
+              "sha256": "4942998b7e0712446ba4e9ba6892dda6b97a5b6ffc772712ca0721867db9379c"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/workbench/SupplyDemandTablePage.test.tsx",
+              "sha256": "6430bd77cce26665db4a9dbc829179d0f68f646cf737566f100d34dae105e256"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "full_matrix",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'full_matrix'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "supply_demand_table",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('subview', [...workbenchSubviews, 'warehouse_pool'])",
+                "const workbenchSubviews = new Set<WorkbenchSubview>(['overview', 'matrix', 'supply_demand_table', 'shortage_processing'])"
+              ],
+              "limits": "按full_matrix/shortage_worklist权限回退"
+            },
+            {
+              "location": "query",
+              "key": "sdtContext",
+              "value": ":drilldownContext",
+              "kind": "dynamic",
+              "source": "frontend/apps/stoka/src/supplyDemandNavigation.ts",
+              "anchors": [
+                "params.get('sdtContext')"
+              ],
+              "limits": "JSON raw<=2000；ID/period/row串1..300；from/to严格真实日期且from<=to；仅合法下钻组合",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "sdt",
+              "value": ":tableState",
+              "kind": "dynamic",
+              "source": "frontend/apps/stoka/src/pages/workbench/SupplyDemandTablePage.tsx",
+              "anchors": [
+                "const encoded = params.get('sdt')"
+              ],
+              "limits": "queryFromUrl校验JSON；mode/layout/日期范围/filter/sort/group受parser约束；不是任意对象",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "sdtInspection可移植上下文由inspectionContext.ts校验；queryId/rowKey/periodKey是导出/下钻上下文，未逐项归类为独立页面",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-full-matrix-shortage_processing",
+          "urlState": "view=full_matrix&subview=shortage_processing&sdtContext=:drilldownContext",
+          "entry": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
+              "sha256": "051133cdb1cc29983627d0f3c91b637f1ee9169eb40e11fd3a8db8b99e295d7b"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/supplyDemandNavigation.ts",
+              "sha256": "4942998b7e0712446ba4e9ba6892dda6b97a5b6ffc772712ca0721867db9379c"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/analytics/ResultPage.test.tsx",
+              "sha256": "9068cf46e59303e9ee6ddad529d00949040ddfdfee12961e473b23d185bf662d"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "full_matrix",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'full_matrix'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "shortage_processing",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('subview', [...workbenchSubviews, 'warehouse_pool'])",
+                "const workbenchSubviews = new Set<WorkbenchSubview>(['overview', 'matrix', 'supply_demand_table', 'shortage_processing'])"
+              ],
+              "limits": "按full_matrix/shortage_worklist权限回退"
+            },
+            {
+              "location": "query",
+              "key": "sdtContext",
+              "value": ":drilldownContext",
+              "kind": "dynamic",
+              "source": "frontend/apps/stoka/src/supplyDemandNavigation.ts",
+              "anchors": [
+                "params.get('sdtContext')"
+              ],
+              "limits": "JSON raw<=2000；ID/period/row串1..300；from/to严格真实日期且from<=to；仅合法下钻组合",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-plan-analysis",
+          "urlState": "view=plan_analysis&paView=:analysisViewId&pa=:analysisState",
+          "entry": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx",
+              "sha256": "27beeb84fde7b904d325fefa1cb37113a69fa29fc5c90c7b4d81a138a9b77f1d"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/analytics/planAnalysisModel.ts",
+              "sha256": "d058c5e6efce14577837d41d699de7598ecd1ae077ce7edc0bc0f726b839284e"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.test.tsx",
+              "sha256": "487a90b740e20338c5bff6d0dbcc8ed3be68181ef7e017f688dc0d3dd9748e90"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "plan_analysis",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'plan_analysis'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            },
+            {
+              "location": "query",
+              "key": "paView",
+              "value": ":analysisViewId",
+              "kind": "dynamic",
+              "source": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('paView')"
+              ],
+              "limits": "customers/products/warehouses/months/pivot或当前用户个人视图ID",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "pa",
+              "value": ":analysisState",
+              "kind": "dynamic",
+              "source": "frontend/apps/stoka/src/pages/analytics/planAnalysisModel.ts",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('pa')"
+              ],
+              "limits": "parseView限定月份、维度、指标、table/pivot布局与排序；具体JSON筛选未穷举",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "paDetail为dimension=>string JSON，由本页readDetail解析，未逐项作为独立任务",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-inventory",
+          "urlState": "view=inventory",
+          "entry": "frontend/apps/stoka/src/pages/entry/InventoryPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/entry/InventoryPage.tsx",
+              "sha256": "64b0d57b724af3a4e7b827307befd2dc2549ccf49dd65435e76ebbe592654010"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/entry/InventoryPage.test.tsx",
+              "sha256": "37215b9120b4813608aab7c2d4344c9baf67830ec0b10b48ff5b5cebab1b522c"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "inventory",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'inventory'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "invView=snapshot|dynamic；dynamic需timeline权限。inv*/tr*筛选与排序由inventoryTransitQuery.ts/tableColumnFilters.ts定义，未扩大为独立page；invAlloc/invAvail只清理",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-demands",
+          "urlState": "view=demands",
+          "entry": "frontend/apps/stoka/src/pages/entry/DemandOrderPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/entry/DemandOrderPage.tsx",
+              "sha256": "b6d3100dd2bcedc29a6ebe68a5310ac166f2fcd53bd6e3671db922c64392281b"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/entry/DemandOrderPage.test.tsx",
+              "sha256": "89ee67ccecc6c67d469f9154983283b7ba4275b2dcee87e122135fcf3c8b950b"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "demands",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'demands'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "focus=plans|orders和customerId由demandOrderQuery.ts读取；plan*列筛选排序由planTableControls.ts定义，未逐项运行",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-customer-workbench",
+          "urlState": "view=customer_workbench",
+          "entry": "frontend/apps/stoka/src/pages/config/CustomerWorkbenchPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/config/CustomerWorkbenchPage.tsx",
+              "sha256": "9fcfba3ff98f17064c97ad7b6070e4a1dec1298cb2436c17f2b872cf6e0af1b7"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/config/CustomerCenterPage.test.tsx",
+              "sha256": "eca04be6119deb1481eec53089c90491e3a3ef8677a15ff2991608ae13c024ce"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "customer_workbench",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'customer_workbench'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "customerId动态已授权客户；customerSection=supply-products|priorities，由CustomerCenterPage.tsx读取；未逐项运行",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-products",
+          "urlState": "view=products",
+          "entry": "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
+              "sha256": "12138003bb8e5f58cf9f46ddd20a2ac9359f9798ffb4e59c5ee4f0f4b28755d6"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/config/MasterDataPage.test.tsx",
+              "sha256": "e0e0e8818f4cd2fc0f56b2bc89141b2be90a5babbea181de116ea7d8a304fc8e"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "products",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'products'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "productId/productFamily动态定位由MasterDataPage.tsx读取；未逐项运行",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-warehouses",
+          "urlState": "view=warehouses",
+          "entry": "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
+              "sha256": "12138003bb8e5f58cf9f46ddd20a2ac9359f9798ffb4e59c5ee4f0f4b28755d6"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/config/MasterDataPage.test.tsx",
+              "sha256": "e0e0e8818f4cd2fc0f56b2bc89141b2be90a5babbea181de116ea7d8a304fc8e"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "warehouses",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'warehouses'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-settings",
+          "urlState": "view=settings",
+          "entry": "frontend/apps/stoka/src/pages/system/SystemSettingsPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/system/SystemSettingsPage.tsx",
+              "sha256": "c599f14abc1ab4b03726d5acf5de76eff28ef8f35246f6162d7636f835bb4c03"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/system/SystemSettingsPage.test.tsx",
+              "sha256": "ef72db481928c31df8d5a630291467c5939eb89c88f27b1848181162bfdc7f6f"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "settings",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'settings'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "section=preferences|parameters|feishu|backups|guide（admin兼容parameters）；panel=credentials|tables|plan-mapping|order-mapping，仅feishu；settingsQuery.ts为parser，未逐项运行",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-logs",
+          "urlState": "view=logs",
+          "entry": "frontend/apps/stoka/src/pages/system/LogsPage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/system/LogsPage.tsx",
+              "sha256": "0c81f306d8045ee0245404006a512c7532acadc1974ee3ba0c7a76e9c3ebc0f0"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/system/LogsPage.test.tsx",
+              "sha256": "8e4f323ffad0417d1f1b87161ea6fda3d5ba1a53d5ab6b1699be48496c62553c"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "logs",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "id: 'logs'"
+              ],
+              "limits": "需Stoka业务权限；非法或无权限view回退"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "logPage正safe integer、logActor字符串由LogsPage.tsx解析；未逐项运行",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "stoka-sku-trend",
+          "urlState": "view=sku_trend&sdtContext=:drilldownContext",
+          "entry": "frontend/apps/stoka/src/pages/analytics/InventoryTimelinePage.tsx",
+          "owner": "frontend/apps/stoka",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/pages/analytics/InventoryTimelinePage.tsx",
+              "sha256": "02bb5f87ec953a05c3906aa6e09b1fa3981be81804eb47baa7509475d7f5e2b4"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/navigation.ts",
+              "sha256": "1bd5a49dd701b0206be07c65146e0f379e6188bd776bb509ed782f0a5b74904a"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/stoka/src/supplyDemandNavigation.ts",
+              "sha256": "4942998b7e0712446ba4e9ba6892dda6b97a5b6ffc772712ca0721867db9379c"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/supplyDemandNavigation.test.ts",
+              "sha256": "94d09beafc79189ba9a704b88395c627d642471a4f9c4a3f16b028450b7d982b"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "sku_trend",
+              "kind": "literal",
+              "source": "frontend/apps/stoka/src/navigation.ts",
+              "anchors": [
+                "readAllowedSearchParam('view', urlViewIds)",
+                "'sku_trend',",
+                "storedView === 'sku_trend'"
+              ],
+              "limits": "需workbench.sku_timeline.read权限"
+            },
+            {
+              "location": "query",
+              "key": "sdtContext",
+              "value": ":drilldownContext",
+              "kind": "dynamic",
+              "source": "frontend/apps/stoka/src/supplyDemandNavigation.ts",
+              "anchors": [
+                "params.get('sdtContext')"
+              ],
+              "limits": "仅view=sku_trend带合法workbench subview才读取；同JSON/日期校验",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "本行sdtContext为附加参数：缺少合法subview时会忽略；SKU选择/日期范围未全量静态穷举",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        }
+      ]
     },
     {
       "app": "seal",
       "owner": "frontend/apps/seal",
       "entry": "frontend/apps/seal/src/App.tsx",
-      "urlState": ["view", "case", "飞书一次性参数 feishuBound/feishuAccount"],
+      "urlState": [
+        "view",
+        "case",
+        "飞书一次性参数 feishuBound/feishuAccount"
+      ],
       "task": "审批资料/上传 → 选择素材 → PDF 盖章/日期/骑缝 → 归档导出",
       "disposition": "retain-specialized",
       "runtimeEvidence": "pending",
-      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [
+        {
+          "id": "seal-workbench",
+          "urlState": "view=workbench&case=:caseId",
+          "entry": "frontend/apps/seal/src/App.tsx",
+          "owner": "frontend/apps/seal",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/seal/src/App.tsx",
+              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.test.tsx",
+              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "workbench",
+              "kind": "literal",
+              "source": "frontend/apps/seal/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', SEAL_NAV_ITEMS.map((item) => item.view))",
+                "view: 'workbench'"
+              ],
+              "limits": "assets/feishu管理员限定；其他页面由page.*权限校验"
+            },
+            {
+              "location": "query",
+              "key": "case",
+              "value": ":caseId",
+              "kind": "dynamic",
+              "source": "frontend/apps/seal/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('case')"
+              ],
+              "limits": "仅当前bootstrap已授权Case；失效/状态不符按现有入口回退",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "seal-drafts",
+          "urlState": "view=drafts",
+          "entry": "frontend/apps/seal/src/App.tsx",
+          "owner": "frontend/apps/seal",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/seal/src/App.tsx",
+              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.test.tsx",
+              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "drafts",
+              "kind": "literal",
+              "source": "frontend/apps/seal/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', SEAL_NAV_ITEMS.map((item) => item.view))",
+                "view: 'drafts'"
+              ],
+              "limits": "assets/feishu管理员限定；其他页面由page.*权限校验"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "seal-archive",
+          "urlState": "view=archive",
+          "entry": "frontend/apps/seal/src/App.tsx",
+          "owner": "frontend/apps/seal",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/seal/src/App.tsx",
+              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.test.tsx",
+              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "archive",
+              "kind": "literal",
+              "source": "frontend/apps/seal/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', SEAL_NAV_ITEMS.map((item) => item.view))",
+                "view: 'archive'"
+              ],
+              "limits": "assets/feishu管理员限定；其他页面由page.*权限校验"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "archive导航实际名称为操作日志",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "seal-assets",
+          "urlState": "view=assets",
+          "entry": "frontend/apps/seal/src/App.tsx",
+          "owner": "frontend/apps/seal",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/seal/src/App.tsx",
+              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.test.tsx",
+              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "assets",
+              "kind": "literal",
+              "source": "frontend/apps/seal/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', SEAL_NAV_ITEMS.map((item) => item.view))",
+                "view: 'assets'"
+              ],
+              "limits": "assets/feishu管理员限定；其他页面由page.*权限校验"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "seal-feishu",
+          "urlState": "view=feishu",
+          "entry": "frontend/apps/seal/src/App.tsx",
+          "owner": "frontend/apps/seal",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/seal/src/App.tsx",
+              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.test.tsx",
+              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "feishu",
+              "kind": "literal",
+              "source": "frontend/apps/seal/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', SEAL_NAV_ITEMS.map((item) => item.view))",
+                "view: 'feishu'"
+              ],
+              "limits": "assets/feishu管理员限定；其他页面由page.*权限校验"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "seal-personal-feishu",
+          "urlState": "feishuAccount=1",
+          "entry": "frontend/apps/seal/src/App.tsx",
+          "owner": "frontend/apps/seal",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/seal/src/App.tsx",
+              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.test.tsx",
+              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "feishuAccount",
+              "value": "1",
+              "kind": "literal",
+              "source": "frontend/apps/seal/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('feishuAccount') !== '1'"
+              ],
+              "limits": "bootstrap后打开个人绑定弹窗并一次性删除"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "seal-feishu-bound-callback",
+          "urlState": "feishuBound=:connectionId",
+          "entry": "frontend/apps/seal/src/App.tsx",
+          "owner": "frontend/apps/seal",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/seal/src/App.tsx",
+              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.test.tsx",
+              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "feishuBound",
+              "value": ":connectionId",
+              "kind": "dynamic",
+              "source": "frontend/apps/seal/src/App.tsx",
+              "anchors": [
+                "searchParams.get('feishuBound')"
+              ],
+              "limits": "非空连接ID，一次性消费；仅匹配已bound连接才提示成功"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        }
+      ]
     },
     {
       "app": "expenses",
       "owner": "frontend/apps/expenses",
       "entry": "frontend/apps/expenses/src/App.tsx",
-      "urlState": ["view", "connection", "batch"],
+      "urlState": [
+        "view",
+        "connection",
+        "batch"
+      ],
       "task": "上传 → 分类/批次核对 → 报销提交/真实结果/重试；规则与飞书设置",
       "disposition": "converge",
       "runtimeEvidence": "pending",
-      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [
+        {
+          "id": "expenses-workbench",
+          "urlState": "view=workbench&batch=:batchId",
+          "entry": "frontend/apps/expenses/src/components/Workbench.tsx",
+          "owner": "frontend/apps/expenses",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/components/Workbench.tsx",
+              "sha256": "e6379100b952674156ba0221441aef948967ee18951964314cffbf90b364cd8e"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/App.tsx",
+              "sha256": "d4f9939ef388d6292211d87b6a6b311568174a6e3605e810c350812267b731f4"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/expenses/src/App.test.tsx",
+              "sha256": "cb53294c7b124a50557aafe2d01ac1ef2d5ef64dc0eb1a923b3f208c9fd91c6f"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "workbench",
+              "kind": "literal",
+              "source": "frontend/apps/expenses/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu-identities'])",
+                "view: 'workbench'"
+              ],
+              "limits": "规则/测试/审计/PDF设置/账号绑定管理员限定，普通用户回退工作台"
+            },
+            {
+              "location": "query",
+              "key": "batch",
+              "value": ":batchId",
+              "kind": "dynamic",
+              "source": "frontend/apps/expenses/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('batch')"
+              ],
+              "limits": "仅当前账号有效批次；URL优先于本地缓存",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "expenses-feishu",
+          "urlState": "view=feishu",
+          "entry": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
+          "owner": "frontend/apps/expenses",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
+              "sha256": "d09e62fb8d2fe1efa6b19fad85177750b1c4d0e1f7083c6c14b61e334bd45f42"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/App.tsx",
+              "sha256": "d4f9939ef388d6292211d87b6a6b311568174a6e3605e810c350812267b731f4"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/expenses/src/App.test.tsx",
+              "sha256": "cb53294c7b124a50557aafe2d01ac1ef2d5ef64dc0eb1a923b3f208c9fd91c6f"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "feishu",
+              "kind": "literal",
+              "source": "frontend/apps/expenses/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu-identities'])",
+                "view: 'feishu'"
+              ],
+              "limits": "规则/测试/审计/PDF设置/账号绑定管理员限定，普通用户回退工作台"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "expenses-feishu-inbox",
+          "urlState": "view=feishu-inbox",
+          "entry": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
+          "owner": "frontend/apps/expenses",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
+              "sha256": "ad3bc3ba57704638bc419e9e6b3080df931b448cdc7d6d062bc5ad60c8f97d94"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/App.tsx",
+              "sha256": "d4f9939ef388d6292211d87b6a6b311568174a6e3605e810c350812267b731f4"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/expenses/src/App.test.tsx",
+              "sha256": "cb53294c7b124a50557aafe2d01ac1ef2d5ef64dc0eb1a923b3f208c9fd91c6f"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "feishu-inbox",
+              "kind": "literal",
+              "source": "frontend/apps/expenses/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu-identities'])",
+                "view: 'feishu-inbox'"
+              ],
+              "limits": "规则/测试/审计/PDF设置/账号绑定管理员限定，普通用户回退工作台"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "expenses-rules",
+          "urlState": "view=rules",
+          "entry": "frontend/apps/expenses/src/components/RuleWorkspace.tsx",
+          "owner": "frontend/apps/expenses",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/components/RuleWorkspace.tsx",
+              "sha256": "80a965f50f85ec7efde42dda0396f377a2cb9d9dbc84db3921bc599cf997551f"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/App.tsx",
+              "sha256": "d4f9939ef388d6292211d87b6a6b311568174a6e3605e810c350812267b731f4"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/expenses/src/App.test.tsx",
+              "sha256": "cb53294c7b124a50557aafe2d01ac1ef2d5ef64dc0eb1a923b3f208c9fd91c6f"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "rules",
+              "kind": "literal",
+              "source": "frontend/apps/expenses/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu-identities'])",
+                "view: 'rules'"
+              ],
+              "limits": "规则/测试/审计/PDF设置/账号绑定管理员限定，普通用户回退工作台"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "expenses-test",
+          "urlState": "view=test",
+          "entry": "frontend/apps/expenses/src/App.tsx",
+          "owner": "frontend/apps/expenses",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/App.tsx",
+              "sha256": "d4f9939ef388d6292211d87b6a6b311568174a6e3605e810c350812267b731f4"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/expenses/src/App.test.tsx",
+              "sha256": "cb53294c7b124a50557aafe2d01ac1ef2d5ef64dc0eb1a923b3f208c9fd91c6f"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "test",
+              "kind": "literal",
+              "source": "frontend/apps/expenses/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu-identities'])",
+                "view: 'test'"
+              ],
+              "limits": "规则/测试/审计/PDF设置/账号绑定管理员限定，普通用户回退工作台"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "expenses-audit",
+          "urlState": "view=audit",
+          "entry": "frontend/apps/expenses/src/App.tsx",
+          "owner": "frontend/apps/expenses",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/App.tsx",
+              "sha256": "d4f9939ef388d6292211d87b6a6b311568174a6e3605e810c350812267b731f4"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/expenses/src/App.test.tsx",
+              "sha256": "cb53294c7b124a50557aafe2d01ac1ef2d5ef64dc0eb1a923b3f208c9fd91c6f"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "audit",
+              "kind": "literal",
+              "source": "frontend/apps/expenses/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu-identities'])",
+                "view: 'audit'"
+              ],
+              "limits": "规则/测试/审计/PDF设置/账号绑定管理员限定，普通用户回退工作台"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "expenses-pdf-export-settings",
+          "urlState": "view=pdf-export-settings",
+          "entry": "frontend/apps/expenses/src/components/PdfExportSettingsPage.tsx",
+          "owner": "frontend/apps/expenses",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/components/PdfExportSettingsPage.tsx",
+              "sha256": "3a668903b493de348dcaf30e892d2f7127853d6be0f19bf560551488b48d52c8"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/App.tsx",
+              "sha256": "d4f9939ef388d6292211d87b6a6b311568174a6e3605e810c350812267b731f4"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/expenses/src/App.test.tsx",
+              "sha256": "cb53294c7b124a50557aafe2d01ac1ef2d5ef64dc0eb1a923b3f208c9fd91c6f"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "pdf-export-settings",
+              "kind": "literal",
+              "source": "frontend/apps/expenses/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu-identities'])",
+                "view: 'pdf-export-settings'"
+              ],
+              "limits": "规则/测试/审计/PDF设置/账号绑定管理员限定，普通用户回退工作台"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "expenses-feishu-identities",
+          "urlState": "view=feishu-identities&connection=:connectionId",
+          "entry": "frontend/apps/expenses/src/components/FeishuIdentityMappingsPage.tsx",
+          "owner": "frontend/apps/expenses",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/components/FeishuIdentityMappingsPage.tsx",
+              "sha256": "d4a73f46bd5123cf925106c53cf6f313cab8e48b40b61b746150a13a1cdeda56"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/expenses/src/App.tsx",
+              "sha256": "d4f9939ef388d6292211d87b6a6b311568174a6e3605e810c350812267b731f4"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/expenses/src/App.test.tsx",
+              "sha256": "cb53294c7b124a50557aafe2d01ac1ef2d5ef64dc0eb1a923b3f208c9fd91c6f"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "feishu-identities",
+              "kind": "literal",
+              "source": "frontend/apps/expenses/src/App.tsx",
+              "anchors": [
+                "readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu-identities'])",
+                "'feishu-identities'"
+              ],
+              "limits": "规则/测试/审计/PDF设置/账号绑定管理员限定，普通用户回退工作台"
+            },
+            {
+              "location": "query",
+              "key": "connection",
+              "value": ":connectionId",
+              "kind": "dynamic",
+              "source": "frontend/apps/expenses/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('connection')"
+              ],
+              "limits": "仅本应用可访问连接；离开账号绑定页面清除",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        }
+      ]
     },
     {
       "app": "richer",
       "owner": "frontend/apps/richer",
       "entry": "frontend/apps/richer/src/App.tsx",
-      "urlState": ["view", "subview", "layout", "ledgerView", "customerGroup", "businessPortfolio", "deal", "tab", "masterSearch.<section>"],
+      "urlState": [
+        "view",
+        "subview",
+        "layout",
+        "ledgerView",
+        "customerGroup",
+        "businessPortfolio",
+        "deal",
+        "tab",
+        "masterSearch.<section>"
+      ],
       "task": "经营看板 → 清单/业务地图 → 合同/订单/对账/证据；资料中心普通清单",
       "disposition": "converge",
       "runtimeEvidence": "pending",
-      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [
+        {
+          "id": "richer-analysis",
+          "urlState": "view=analysis",
+          "entry": "frontend/apps/richer/src/views/ManagementCockpitView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/ManagementCockpitView.tsx",
+              "sha256": "c6c656910d9ff96c37f6dde9c33f9cde99a0ddbb1b6f444405b32e88b88e3767"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.test.tsx",
+              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "analysis",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"analysis\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-access",
+          "urlState": "view=access",
+          "entry": "frontend/apps/richer/src/views/AccessView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/AccessView.tsx",
+              "sha256": "7b3f2705290670ad4cde99c46faec7669ed5105d271ef26afe3185ce120de6c9"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.test.tsx",
+              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "access",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"access\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-settings",
+          "urlState": "view=settings",
+          "entry": "frontend/apps/richer/src/views/SettingsView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/SettingsView.tsx",
+              "sha256": "a6c612f26b2661388a00f0a5483a982d3033980618411064c3425591c5297774"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.test.tsx",
+              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "settings",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"settings\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-business-current",
+          "urlState": "view=business&subview=current&layout=:businessLayout&customerGroup=:customerGroupId&businessPortfolio=:portfolioId&deal=:dealId",
+          "entry": "frontend/apps/richer/src/views/DealsView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/DealsView.tsx",
+              "sha256": "78dbe6176f3e507493533e880091293dd621cb258e0385c298c62fe9f4d78a62"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/workspaceModel.ts",
+              "sha256": "cbd4b68355d7b7a17c70d02a34f23ade1d586099b13dc96c0b540662daba7160"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.test.tsx",
+              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "business",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"business\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "current",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"subview\")",
+                "const BUSINESS_LEDGER_VIEWS = new Set<BusinessLedgerView>([\"current\", \"full_cycle\"])"
+              ],
+              "limits": "非法值回退current"
+            },
+            {
+              "location": "query",
+              "key": "layout",
+              "value": ":businessLayout",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/views/DealsView.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get(\"layout\") === \"ledger\" ? \"ledger\" : \"tree\""
+              ],
+              "limits": "ledger或tree；业务地图还需businessPortfoliosSupported",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "customerGroup",
+              "value": ":customerGroupId",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/workspaceModel.ts",
+              "anchors": [
+                "params.get(\"customerGroup\")"
+              ],
+              "limits": "仅bootstrap中可访问实体ID；业务资料属于Richer",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "businessPortfolio",
+              "value": ":portfolioId",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/workspaceModel.ts",
+              "anchors": [
+                "params.get(\"businessPortfolio\")"
+              ],
+              "limits": "仅bootstrap中可访问实体ID；业务资料属于Richer",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "deal",
+              "value": ":dealId",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/workspaceModel.ts",
+              "anchors": [
+                "params.get(\"deal\")"
+              ],
+              "limits": "仅bootstrap中可访问实体ID；业务资料属于Richer",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "tab",
+              "value": ":businessTab",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/workspaceModel.ts",
+              "anchors": [
+                "const tab = params.get(\"tab\");",
+                "const BUSINESS_MAP_TABS = new Set<BusinessMapTab>([\"overview\", \"next\", \"outcome\", \"contracts\", \"orders\", \"settlements\", \"documents\"]);",
+                "tab: BUSINESS_MAP_TABS.has(tab as BusinessMapTab) ? tab as BusinessMapTab : \"overview\","
+              ],
+              "limits": "BUSINESS_MAP_TABS仅overview|next|outcome|contracts|orders|settlements|documents；非法或缺失回退overview；仅受授权bootstrap实体支持的业务地图任务，不授予读取权限",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "tab枚举overview/next/outcome/contracts/orders/settlements/documents见workspaceModel.BUSINESS_MAP_TABS；本行未逐tab运行",
+            "tab=contracts时ledgerView=calendar|ledger；filter=closure-gaps由历史tasks入口设置，未扩展任务实现",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-business-full_cycle",
+          "urlState": "view=business&subview=full_cycle&layout=:businessLayout&customerGroup=:customerGroupId&businessPortfolio=:portfolioId&deal=:dealId",
+          "entry": "frontend/apps/richer/src/views/DealsView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/DealsView.tsx",
+              "sha256": "78dbe6176f3e507493533e880091293dd621cb258e0385c298c62fe9f4d78a62"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/workspaceModel.ts",
+              "sha256": "cbd4b68355d7b7a17c70d02a34f23ade1d586099b13dc96c0b540662daba7160"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.test.tsx",
+              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "business",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"business\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "full_cycle",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"subview\")",
+                "const BUSINESS_LEDGER_VIEWS = new Set<BusinessLedgerView>([\"current\", \"full_cycle\"])"
+              ],
+              "limits": "非法值回退current"
+            },
+            {
+              "location": "query",
+              "key": "layout",
+              "value": ":businessLayout",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/views/DealsView.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get(\"layout\") === \"ledger\" ? \"ledger\" : \"tree\""
+              ],
+              "limits": "ledger或tree；业务地图还需businessPortfoliosSupported",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "customerGroup",
+              "value": ":customerGroupId",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/workspaceModel.ts",
+              "anchors": [
+                "params.get(\"customerGroup\")"
+              ],
+              "limits": "仅bootstrap中可访问实体ID；业务资料属于Richer",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "businessPortfolio",
+              "value": ":portfolioId",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/workspaceModel.ts",
+              "anchors": [
+                "params.get(\"businessPortfolio\")"
+              ],
+              "limits": "仅bootstrap中可访问实体ID；业务资料属于Richer",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "deal",
+              "value": ":dealId",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/workspaceModel.ts",
+              "anchors": [
+                "params.get(\"deal\")"
+              ],
+              "limits": "仅bootstrap中可访问实体ID；业务资料属于Richer",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "tab",
+              "value": ":businessTab",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/workspaceModel.ts",
+              "anchors": [
+                "const tab = params.get(\"tab\");",
+                "const BUSINESS_MAP_TABS = new Set<BusinessMapTab>([\"overview\", \"next\", \"outcome\", \"contracts\", \"orders\", \"settlements\", \"documents\"]);",
+                "tab: BUSINESS_MAP_TABS.has(tab as BusinessMapTab) ? tab as BusinessMapTab : \"overview\","
+              ],
+              "limits": "BUSINESS_MAP_TABS仅overview|next|outcome|contracts|orders|settlements|documents；非法或缺失回退overview；仅受授权bootstrap实体支持的业务地图任务，不授予读取权限",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "tab枚举overview/next/outcome/contracts/orders/settlements/documents见workspaceModel.BUSINESS_MAP_TABS；本行未逐tab运行",
+            "tab=contracts时ledgerView=calendar|ledger；filter=closure-gaps由历史tasks入口设置，未扩展任务实现",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-global-ledger-contracts",
+          "urlState": "view=globalLedger&subview=contracts&ledgerView=:contractLayout",
+          "entry": "frontend/apps/richer/src/views/GlobalLedgerView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/GlobalLedgerView.tsx",
+              "sha256": "a8cdcad967acdf4d22ea8f20a1119ea2f049f9290cd9863b3c8c2f8732a2db60"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.test.tsx",
+              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "globalLedger",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"globalLedger\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "contracts",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"subview\")",
+                "const GLOBAL_LEDGER_TABS = new Set<GlobalLedgerTab>([\"contracts\", \"orders\", \"reconciliation\"])"
+              ],
+              "limits": "非合法子页回退contracts"
+            },
+            {
+              "location": "query",
+              "key": "ledgerView",
+              "value": ":contractLayout",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"ledgerView\") ?? requestedSubview",
+                "const CONTRACT_VIEW_MODES = new Set<ContractViewMode>([\"calendar\", \"ledger\"])"
+              ],
+              "limits": "calendar|ledger，非法值回退ledger",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-global-ledger-orders",
+          "urlState": "view=globalLedger&subview=orders",
+          "entry": "frontend/apps/richer/src/views/GlobalLedgerView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/GlobalLedgerView.tsx",
+              "sha256": "a8cdcad967acdf4d22ea8f20a1119ea2f049f9290cd9863b3c8c2f8732a2db60"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.test.tsx",
+              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "globalLedger",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"globalLedger\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "orders",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"subview\")",
+                "const GLOBAL_LEDGER_TABS = new Set<GlobalLedgerTab>([\"contracts\", \"orders\", \"reconciliation\"])"
+              ],
+              "limits": "非合法子页回退contracts"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-global-ledger-reconciliation",
+          "urlState": "view=globalLedger&subview=reconciliation",
+          "entry": "frontend/apps/richer/src/views/GlobalLedgerView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/GlobalLedgerView.tsx",
+              "sha256": "a8cdcad967acdf4d22ea8f20a1119ea2f049f9290cd9863b3c8c2f8732a2db60"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.test.tsx",
+              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "globalLedger",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"globalLedger\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "reconciliation",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"subview\")",
+                "const GLOBAL_LEDGER_TABS = new Set<GlobalLedgerTab>([\"contracts\", \"orders\", \"reconciliation\"])"
+              ],
+              "limits": "非合法子页回退contracts"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-master-data-entities",
+          "urlState": "view=masterData&subview=entities&masterSearch.entities=:search",
+          "entry": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/MasterDataView.tsx",
+              "sha256": "4e64a6bebfef87cc833d5322835bb77c1f58a3580d0c2ec0a36ca69cdb4caa4a"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/views/MasterDataView.search.test.tsx",
+              "sha256": "b53d14ad4fd01b3c999d1c2dde4e063d56c8a87efd964fceac4e15584d9c217b"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "masterData",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"masterData\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "entities",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"subview\")",
+                "const MASTER_DATA_SECTION_VALUES = new Set<MasterDataSection>([\"entities\", \"customerGroups\", \"parties\", \"categories\", \"products\"])"
+              ],
+              "limits": "非法分类回退customerGroups"
+            },
+            {
+              "location": "query",
+              "key": "masterSearch.entities",
+              "value": ":search",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+              "anchors": [
+                "const MASTER_DATA_SECTIONS: Array<{ value: MasterDataSection; label: string }> = [\n  { value: \"entities\", label: \"自有主体\" },\n  { value: \"customerGroups\", label: \"客户集团\" },\n  { value: \"parties\", label: \"往来单位\" },\n  { value: \"categories\", label: \"品类\" },\n  { value: \"products\", label: \"产品信息\" },\n];",
+                "return Object.fromEntries(MASTER_DATA_SECTIONS.map(({ value }) => [value, params.get(`masterSearch.${value}`) ?? \"\"]));"
+              ],
+              "limits": "仅MASTER_DATA_SECTIONS对应key；任意搜索文案，不是业务写入",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-master-data-customerGroups",
+          "urlState": "view=masterData&subview=customerGroups&masterSearch.customerGroups=:search",
+          "entry": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/MasterDataView.tsx",
+              "sha256": "4e64a6bebfef87cc833d5322835bb77c1f58a3580d0c2ec0a36ca69cdb4caa4a"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/views/MasterDataView.search.test.tsx",
+              "sha256": "b53d14ad4fd01b3c999d1c2dde4e063d56c8a87efd964fceac4e15584d9c217b"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "masterData",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"masterData\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "customerGroups",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"subview\")",
+                "const MASTER_DATA_SECTION_VALUES = new Set<MasterDataSection>([\"entities\", \"customerGroups\", \"parties\", \"categories\", \"products\"])"
+              ],
+              "limits": "非法分类回退customerGroups"
+            },
+            {
+              "location": "query",
+              "key": "masterSearch.customerGroups",
+              "value": ":search",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+              "anchors": [
+                "const MASTER_DATA_SECTIONS: Array<{ value: MasterDataSection; label: string }> = [\n  { value: \"entities\", label: \"自有主体\" },\n  { value: \"customerGroups\", label: \"客户集团\" },\n  { value: \"parties\", label: \"往来单位\" },\n  { value: \"categories\", label: \"品类\" },\n  { value: \"products\", label: \"产品信息\" },\n];",
+                "return Object.fromEntries(MASTER_DATA_SECTIONS.map(({ value }) => [value, params.get(`masterSearch.${value}`) ?? \"\"]));"
+              ],
+              "limits": "仅MASTER_DATA_SECTIONS对应key；任意搜索文案，不是业务写入",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-master-data-parties",
+          "urlState": "view=masterData&subview=parties&masterSearch.parties=:search",
+          "entry": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/MasterDataView.tsx",
+              "sha256": "4e64a6bebfef87cc833d5322835bb77c1f58a3580d0c2ec0a36ca69cdb4caa4a"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/views/MasterDataView.search.test.tsx",
+              "sha256": "b53d14ad4fd01b3c999d1c2dde4e063d56c8a87efd964fceac4e15584d9c217b"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "masterData",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"masterData\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "parties",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"subview\")",
+                "const MASTER_DATA_SECTION_VALUES = new Set<MasterDataSection>([\"entities\", \"customerGroups\", \"parties\", \"categories\", \"products\"])"
+              ],
+              "limits": "非法分类回退customerGroups"
+            },
+            {
+              "location": "query",
+              "key": "masterSearch.parties",
+              "value": ":search",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+              "anchors": [
+                "const MASTER_DATA_SECTIONS: Array<{ value: MasterDataSection; label: string }> = [\n  { value: \"entities\", label: \"自有主体\" },\n  { value: \"customerGroups\", label: \"客户集团\" },\n  { value: \"parties\", label: \"往来单位\" },\n  { value: \"categories\", label: \"品类\" },\n  { value: \"products\", label: \"产品信息\" },\n];",
+                "return Object.fromEntries(MASTER_DATA_SECTIONS.map(({ value }) => [value, params.get(`masterSearch.${value}`) ?? \"\"]));"
+              ],
+              "limits": "仅MASTER_DATA_SECTIONS对应key；任意搜索文案，不是业务写入",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-master-data-categories",
+          "urlState": "view=masterData&subview=categories&masterSearch.categories=:search",
+          "entry": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/MasterDataView.tsx",
+              "sha256": "4e64a6bebfef87cc833d5322835bb77c1f58a3580d0c2ec0a36ca69cdb4caa4a"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/views/MasterDataView.search.test.tsx",
+              "sha256": "b53d14ad4fd01b3c999d1c2dde4e063d56c8a87efd964fceac4e15584d9c217b"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "masterData",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"masterData\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "categories",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"subview\")",
+                "const MASTER_DATA_SECTION_VALUES = new Set<MasterDataSection>([\"entities\", \"customerGroups\", \"parties\", \"categories\", \"products\"])"
+              ],
+              "limits": "非法分类回退customerGroups"
+            },
+            {
+              "location": "query",
+              "key": "masterSearch.categories",
+              "value": ":search",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+              "anchors": [
+                "const MASTER_DATA_SECTIONS: Array<{ value: MasterDataSection; label: string }> = [\n  { value: \"entities\", label: \"自有主体\" },\n  { value: \"customerGroups\", label: \"客户集团\" },\n  { value: \"parties\", label: \"往来单位\" },\n  { value: \"categories\", label: \"品类\" },\n  { value: \"products\", label: \"产品信息\" },\n];",
+                "return Object.fromEntries(MASTER_DATA_SECTIONS.map(({ value }) => [value, params.get(`masterSearch.${value}`) ?? \"\"]));"
+              ],
+              "limits": "仅MASTER_DATA_SECTIONS对应key；任意搜索文案，不是业务写入",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-master-data-products",
+          "urlState": "view=masterData&subview=products&masterSearch.products=:search",
+          "entry": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/views/MasterDataView.tsx",
+              "sha256": "4e64a6bebfef87cc833d5322835bb77c1f58a3580d0c2ec0a36ca69cdb4caa4a"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/views/MasterDataView.search.test.tsx",
+              "sha256": "b53d14ad4fd01b3c999d1c2dde4e063d56c8a87efd964fceac4e15584d9c217b"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "masterData",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"view\")",
+                "view: \"masterData\""
+              ],
+              "limits": "audit/systemSettings按bootstrap能力校验，其余仍受后端范围权限约束"
+            },
+            {
+              "location": "query",
+              "key": "subview",
+              "value": "products",
+              "kind": "literal",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "params.get(\"subview\")",
+                "const MASTER_DATA_SECTION_VALUES = new Set<MasterDataSection>([\"entities\", \"customerGroups\", \"parties\", \"categories\", \"products\"])"
+              ],
+              "limits": "非法分类回退customerGroups"
+            },
+            {
+              "location": "query",
+              "key": "masterSearch.products",
+              "value": ":search",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+              "anchors": [
+                "const MASTER_DATA_SECTIONS: Array<{ value: MasterDataSection; label: string }> = [\n  { value: \"entities\", label: \"自有主体\" },\n  { value: \"customerGroups\", label: \"客户集团\" },\n  { value: \"parties\", label: \"往来单位\" },\n  { value: \"categories\", label: \"品类\" },\n  { value: \"products\", label: \"产品信息\" },\n];",
+                "return Object.fromEntries(MASTER_DATA_SECTIONS.map(({ value }) => [value, params.get(`masterSearch.${value}`) ?? \"\"]));"
+              ],
+              "limits": "仅MASTER_DATA_SECTIONS对应key；任意搜索文案，不是业务写入",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "richer-input-draft",
+          "urlState": "inputDraftId=:inputDraftId",
+          "entry": "frontend/apps/richer/src/App.tsx",
+          "owner": "frontend/apps/richer",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/richer/src/App.tsx",
+              "sha256": "5f8852209859739e57bf4cc7c3231c43a82d43ecbf75262fd9bb9dd455f41d39"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.test.tsx",
+              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "inputDraftId",
+              "value": ":inputDraftId",
+              "kind": "dynamic",
+              "source": "frontend/apps/richer/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get(\"inputDraftId\")"
+              ],
+              "limits": "当前用户可访问草稿ID；失败显示真实恢复错误，不构造业务写入"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        }
+      ]
     },
     {
       "app": "calculator",
       "owner": "frontend/apps/calculator",
       "entry": "frontend/apps/calculator/src/App.tsx",
-      "urlState": ["record"],
+      "urlState": [
+        "record"
+      ],
       "task": "录入金额/单位/付款条件 → 自动计算 → 命名保存 → 重新载入",
       "disposition": "converge",
       "runtimeEvidence": "pending",
-      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [
+        {
+          "id": "calculator-workspace",
+          "urlState": "record=:recordId",
+          "entry": "frontend/apps/calculator/src/App.tsx",
+          "owner": "frontend/apps/calculator",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/calculator/src/App.tsx",
+              "sha256": "e850ed4517796c6dd1ff280d102d31b47ab5f270f1bc9169c03adc7e2d10edeb"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/calculator/src/App.test.tsx",
+              "sha256": "2473f305fe2fd006c9a44b3f63d5e6a43979877a3afc17357a6544009fc6768e"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "record",
+              "value": ":recordId",
+              "kind": "dynamic",
+              "source": "frontend/apps/calculator/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('record')"
+              ],
+              "limits": "仅当前用户保存记录；失效选择清除并保留无关URL状态",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        }
+      ]
     },
     {
       "app": "folio",
       "owner": "frontend/apps/folio",
       "entry": "frontend/apps/folio/src/App.tsx",
-      "urlState": ["view (kind 兼容)", "record", "q", "status", "sort", "order", "sourceApp/sourceTable/sourceId/sourceKind", "action=create (只在可编辑兼容模式)", "embed"],
+      "urlState": [
+        "view (kind 兼容)",
+        "record",
+        "q",
+        "status",
+        "sort",
+        "order",
+        "sourceApp/sourceTable/sourceId/sourceKind",
+        "action=create (只在可编辑兼容模式)",
+        "embed"
+      ],
       "task": "只读清单筛选/排序 → 查看详情/来源历史 → 关闭或后退；联系人/事项是独立任务",
       "disposition": "converge",
       "runtimeEvidence": "pending",
-      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [
+        {
+          "id": "folio-catalog",
+          "urlState": "view=:catalogKey&record=:recordId&q=:query&status=:status&sort=:columnKey&order=:direction",
+          "entry": "frontend/apps/folio/src/App.tsx",
+          "owner": "frontend/apps/folio",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/App.tsx",
+              "sha256": "60be06b9900acc099318a7907f88b6c8773f2dbf1a7d85ce8bc1117da553ec89"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/folio/src/App.test.tsx",
+              "sha256": "3596b018f822eaa7040c408733c2006bb094f725bfcbbd458b2ca054a2156229"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": ":catalogKey",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('view')",
+                "catalogs.some((item) => item.key === requested)"
+              ],
+              "limits": "必须是服务端本次bootstrap.catalogs中实际key；非法值回退首个catalog"
+            },
+            {
+              "location": "query",
+              "key": "record",
+              "value": ":recordId",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "const requested = params.get('record')"
+              ],
+              "limits": "仅boot.records中可访问且kind在catalogs内的资料；失效清除",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "q",
+              "value": ":query",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "params.get('q')"
+              ],
+              "limits": "任意查询文本",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "status",
+              "value": ":status",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "params.get('status')",
+                "status === 'active' || status === 'inactive'"
+              ],
+              "limits": "active|inactive；其余all",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "sort",
+              "value": ":columnKey",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "params.get('sort')",
+                "folioTableColumns(catalog).some(column => column.key === field && column.key !== 'actions')"
+              ],
+              "limits": "本catalog真实可排序列key且排除actions",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "order",
+              "value": ":direction",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "params.get('order')",
+                "direction === 'asc' || direction === 'desc'"
+              ],
+              "limits": "asc|desc；仅合法sort列生效",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "folio-legacy-kind",
+          "urlState": "kind=:catalogOrActivityKey",
+          "entry": "frontend/apps/folio/src/App.tsx",
+          "owner": "frontend/apps/folio",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/App.tsx",
+              "sha256": "60be06b9900acc099318a7907f88b6c8773f2dbf1a7d85ce8bc1117da553ec89"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/folio/src/App.test.tsx",
+              "sha256": "3596b018f822eaa7040c408733c2006bb094f725bfcbbd458b2ca054a2156229"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "kind",
+              "value": ":catalogOrActivityKey",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('kind')"
+              ],
+              "limits": "view缺失时兼容；与urlView相同白名单；规范化后移除kind"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "folio-contacts",
+          "urlState": "view=contacts&record=:contactId",
+          "entry": "frontend/apps/folio/src/FolioContactsPage.tsx",
+          "owner": "frontend/apps/folio",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/FolioContactsPage.tsx",
+              "sha256": "a643257c3891a527d6a9fcc5a26d96cf77f97d2573478d851b01213b16eb1e5c"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/App.tsx",
+              "sha256": "60be06b9900acc099318a7907f88b6c8773f2dbf1a7d85ce8bc1117da553ec89"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/folio/src/App.test.tsx",
+              "sha256": "3596b018f822eaa7040c408733c2006bb094f725bfcbbd458b2ca054a2156229"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "contacts",
+              "kind": "literal",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('view')",
+                "const ACTIVITY_VIEWS = new Set(['contacts', 'history', 'tasks'])"
+              ],
+              "limits": "独立活动任务，数据权限仍由服务端强制"
+            },
+            {
+              "location": "query",
+              "key": "record",
+              "value": ":contactId",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('record')"
+              ],
+              "limits": "当前可读取联系人ID；失效清除；未保存编辑离开前确认",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "folio-history",
+          "urlState": "view=history",
+          "entry": "frontend/apps/folio/src/FolioHistoryPage.tsx",
+          "owner": "frontend/apps/folio",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/FolioHistoryPage.tsx",
+              "sha256": "fcacad77e9737b282134108d89914185a5ca0c41eb3e2d42bc93ff53c0da8167"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/App.tsx",
+              "sha256": "60be06b9900acc099318a7907f88b6c8773f2dbf1a7d85ce8bc1117da553ec89"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/folio/src/App.test.tsx",
+              "sha256": "3596b018f822eaa7040c408733c2006bb094f725bfcbbd458b2ca054a2156229"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "history",
+              "kind": "literal",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('view')",
+                "const ACTIVITY_VIEWS = new Set(['contacts', 'history', 'tasks'])"
+              ],
+              "limits": "独立活动任务，数据权限仍由服务端强制"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "folio-tasks",
+          "urlState": "view=tasks&tasks_status=:taskStatus&tasks_assignee=:authUserId",
+          "entry": "frontend/apps/folio/src/FolioTasksPage.tsx",
+          "owner": "frontend/apps/folio",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/FolioTasksPage.tsx",
+              "sha256": "5c1593a24b7842dab0d6d9bc6d09a017882647f4c11afa89873f15c9abdc74c5"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/App.tsx",
+              "sha256": "60be06b9900acc099318a7907f88b6c8773f2dbf1a7d85ce8bc1117da553ec89"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/folio/src/FolioTasksPage.test.tsx",
+              "sha256": "5b3a0d0f1489dc7b65c759fa70b9607b71c43151829bc3efc49b9bfef3eef06a"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "tasks",
+              "kind": "literal",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('view')",
+                "const ACTIVITY_VIEWS = new Set(['contacts', 'history', 'tasks'])"
+              ],
+              "limits": "独立活动任务，数据权限仍由服务端强制"
+            },
+            {
+              "location": "query",
+              "key": "tasks_status",
+              "value": ":taskStatus",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/FolioTasksPage.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('tasks_status')",
+                "value === 'unassigned' || value === 'pending' || value === 'resolved'"
+              ],
+              "limits": "unassigned|pending|resolved，其他为空",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "tasks_assignee",
+              "value": ":authUserId",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/FolioTasksPage.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('tasks_assignee')"
+              ],
+              "limits": "动态处理人身份；服务端决定可见任务范围",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "folio-source-lookup",
+          "urlState": "sourceApp=:sourceApp&sourceTable=:sourceTable&sourceId=:sourceId&sourceKind=:sourceKind",
+          "entry": "frontend/apps/folio/src/App.tsx",
+          "owner": "frontend/apps/folio",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/App.tsx",
+              "sha256": "60be06b9900acc099318a7907f88b6c8773f2dbf1a7d85ce8bc1117da553ec89"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/folio/src/App.test.tsx",
+              "sha256": "3596b018f822eaa7040c408733c2006bb094f725bfcbbd458b2ca054a2156229"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "sourceApp",
+              "value": ":sourceApp",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "params.get('sourceApp')"
+              ],
+              "limits": "sourceApp/sourceTable/sourceId必须齐全；sourceKind可选；由Folio来源定位API鉴权"
+            },
+            {
+              "location": "query",
+              "key": "sourceTable",
+              "value": ":sourceTable",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "params.get('sourceTable')"
+              ],
+              "limits": "sourceApp/sourceTable/sourceId必须齐全；sourceKind可选；由Folio来源定位API鉴权"
+            },
+            {
+              "location": "query",
+              "key": "sourceId",
+              "value": ":sourceId",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "params.get('sourceId')"
+              ],
+              "limits": "sourceApp/sourceTable/sourceId必须齐全；sourceKind可选；由Folio来源定位API鉴权"
+            },
+            {
+              "location": "query",
+              "key": "sourceKind",
+              "value": ":sourceKind",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "params.get('sourceKind')"
+              ],
+              "limits": "sourceApp/sourceTable/sourceId必须齐全；sourceKind可选；由Folio来源定位API鉴权",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "folio-legacy-create",
+          "urlState": "view=:catalogKey&action=create",
+          "entry": "frontend/apps/folio/src/App.tsx",
+          "owner": "frontend/apps/folio",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/App.tsx",
+              "sha256": "60be06b9900acc099318a7907f88b6c8773f2dbf1a7d85ce8bc1117da553ec89"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/folio/src/App.test.tsx",
+              "sha256": "3596b018f822eaa7040c408733c2006bb094f725bfcbbd458b2ca054a2156229"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": ":catalogKey",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('view')",
+                "catalogs.some((item) => item.key === requested)"
+              ],
+              "limits": "必须是服务端本次bootstrap.catalogs中实际key；非法值回退首个catalog"
+            },
+            {
+              "location": "query",
+              "key": "action",
+              "value": "create",
+              "kind": "literal",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "params.get('action')",
+                "action === 'create' && canEditMasterData"
+              ],
+              "limits": "仅可编辑兼容模式；read-model不提供创建；一次性消费"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        },
+        {
+          "id": "folio-embedded",
+          "urlState": "view=:catalogKey&embed=1",
+          "entry": "frontend/apps/folio/src/App.tsx",
+          "owner": "frontend/apps/folio",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/folio/src/App.tsx",
+              "sha256": "60be06b9900acc099318a7907f88b6c8773f2dbf1a7d85ce8bc1117da553ec89"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/folio/src/App.test.tsx",
+              "sha256": "3596b018f822eaa7040c408733c2006bb094f725bfcbbd458b2ca054a2156229"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": ":catalogKey",
+              "kind": "dynamic",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('view')",
+                "catalogs.some((item) => item.key === requested)"
+              ],
+              "limits": "必须是服务端本次bootstrap.catalogs中实际key；非法值回退首个catalog"
+            },
+            {
+              "location": "query",
+              "key": "embed",
+              "value": "1",
+              "kind": "literal",
+              "source": "frontend/apps/folio/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('embed') === '1'"
+              ],
+              "limits": "嵌入显示模式，仍保留权限和会话门禁"
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        }
+      ]
     },
     {
       "app": "buttercheck",
       "owner": "frontend/apps/buttercheck",
       "entry": "frontend/apps/buttercheck/src/App.tsx",
-      "urlState": ["task", "batch"],
+      "urlState": [
+        "task",
+        "batch"
+      ],
       "task": "资料输入/上传 → 识别 → 核对差异 → 重置",
       "disposition": "converge",
       "runtimeEvidence": "pending",
-      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [
+        {
+          "id": "buttercheck-workspace",
+          "urlState": "task=:taskId&batch=:batchId",
+          "entry": "frontend/apps/buttercheck/src/App.tsx",
+          "owner": "frontend/apps/buttercheck",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "converge",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/buttercheck/src/App.tsx",
+              "sha256": "3f8e1bd3fe83d04fa40734182f8db40df52795149f3bdd8c11c017800b542a20"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/buttercheck/src/App.test.tsx",
+              "sha256": "5ed87d92f52ea0e7cb5c61c408bb6c758b82e9d862ecc2e7b7956c42713bf0f5"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "task",
+              "value": ":taskId",
+              "kind": "dynamic",
+              "source": "frontend/apps/buttercheck/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('task')"
+              ],
+              "limits": "当前bootstrap/startSession可见任务ID；刷新或bfcache可能开始新会话并清除",
+              "optional": true
+            },
+            {
+              "location": "query",
+              "key": "batch",
+              "value": ":batchId",
+              "kind": "dynamic",
+              "source": "frontend/apps/buttercheck/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('batch')"
+              ],
+              "limits": "必须属于当前task.batches，否则回退异常/首批次",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "tab参数明确清除，不是合法页面入口；附件预览仅内存/blob，不生成历史URL",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        }
+      ]
     },
     {
       "app": "label",
       "owner": "frontend/apps/label",
       "entry": "frontend/apps/label/src/App.tsx",
-      "urlState": ["view=editor", "sample (1..50)"],
+      "urlState": [
+        "view=editor",
+        "sample (1..50)"
+      ],
       "task": "Folio 主体/联系人选择 → 编辑 → A4预览 → 打印；模板按用户隔离",
       "disposition": "retain-specialized",
       "runtimeEvidence": "pending",
-      "unknowns": ["当前版本真实角色/安全本地数据/完整任务未验", "窄屏/键盘/减少动效/读屏/布局未测"]
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [
+        {
+          "id": "label-editor",
+          "urlState": "view=editor&sample=:sampleNumber",
+          "entry": "frontend/apps/label/src/App.tsx",
+          "owner": "frontend/apps/label",
+          "states": [
+            "normal",
+            "empty",
+            "loading",
+            "error",
+            "401",
+            "403",
+            "readonly"
+          ],
+          "disposition": "retain-specialized",
+          "runtimeEvidence": "unverified",
+          "evidence": [
+            {
+              "kind": "source",
+              "path": "frontend/apps/label/src/App.tsx",
+              "sha256": "53d99ff638cc6f17c095c8d114222b15c828990331e936d39c9670276b3f8435"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/label/src/App.test.tsx",
+              "sha256": "73895480eb728a7178431c0f27437e45ba9f9a39f276cfad470525e34b1071f6"
+            }
+          ],
+          "urlProof": [
+            {
+              "location": "query",
+              "key": "view",
+              "value": "editor",
+              "kind": "literal",
+              "source": "frontend/apps/label/src/App.tsx",
+              "anchors": [
+                "params.get('view') !== 'editor'",
+                "params.set('view', 'editor')"
+              ],
+              "limits": "其他view规范化editor"
+            },
+            {
+              "location": "query",
+              "key": "sample",
+              "value": ":sampleNumber",
+              "kind": "dynamic",
+              "source": "frontend/apps/label/src/App.tsx",
+              "anchors": [
+                "new URLSearchParams(window.location.search).get('sample')",
+                "Number.isInteger(value) && value >= 1 && value <= 50"
+              ],
+              "limits": "整数1..50且当前样品存在；否则回退首份，首份省略sample",
+              "optional": true
+            }
+          ],
+          "unknowns": [
+            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
+            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
+            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
+          ]
+        }
+      ]
     }
   ],
   "defaultPendingEvidence": ["独立行为回归与当前版本真实App验收", "键盘/窄屏/减少动态效果与适用读屏证据"]
