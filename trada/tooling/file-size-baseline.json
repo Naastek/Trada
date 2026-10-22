@@ -6,7 +6,7 @@
     "backend/apps/expenses/server/createApp.ts": 1133,
     "backend/apps/expenses/server/feishuIntegration.test.ts": 2584,
     "backend/apps/expenses/server/feishuIntegration.ts": 2276,
-    "backend/apps/expenses/server/repository.ts": 1557,
+    "backend/apps/expenses/server/repository.ts": 1510,
     "backend/apps/formdesk/server/createApp.test.ts": 2726,
     "backend/apps/formdesk/server/createApp.ts": 1505,
     "backend/apps/formdesk/server/documentPdfRenderer.ts": 1133,
