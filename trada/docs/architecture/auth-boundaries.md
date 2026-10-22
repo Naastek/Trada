@@ -278,6 +278,12 @@ node trada/tooling/scripts/ops/passauth-required-cutover.mjs apply --confirmatio
 
 来源路径和 PostgreSQL Compose 目录由显式环境变量提供，真实值仅保存在仓库外服务器信息目录。电话、签章、客户权限、Stoka 角色、仓库、产品、备份权限和业务操作日志始终留在模块自身，不写入共享账号表。
 
+## MFA 状态（未启用）
+
+当前共享账号库保留了 MFA 预留字段（mfa_secret_ciphertext、mfa_enabled_at、mfa_last_totp_counter、mfa_recovery_code_hashes_json）和 platform_mfa_login_challenges 表，但没有对应 API、前端入口或登录流程；管理员与普通账号仍只使用密码登录。现有回归测试也明确断言 MFA 接口返回 404。
+
+在上述字段启用前，不要删除列或表，也不要根据源码推断存量数据为空；不能把 MFA 字段当作已交付能力。真正启用时必须另立计划，覆盖加密密钥管理、TOTP 时钟窗口与重放保护、恢复码、限流、会话升级、审计、迁移和回滚，并保持账号中心与各 App 的边界不变。
+
 ## 回滚和验证
 
 认证迁移文档应包含：
