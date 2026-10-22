@@ -1,8 +1,45 @@
 # Design System 实施账本
 
-本账本记录当前实施状态，不替代[目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)或[现行 UI 规范](../../trada/docs/ui/trada-ui-design-system.md)。版本基线为 `03fa65adcb68870c4deb1fe32089548763fc5d9f`；日期为 2026-10-22。工作区为获授权的 `design-system-contract/Trada`，并发主工作区其他任务的未提交文件不在此次修改范围。本轮已授权分批本地提交、修复、验证与整合；未授权推送、部署或创建 PR。
+本账本记录当前实施状态，不替代[目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)或[现行 UI 规范](../../trada/docs/ui/trada-ui-design-system.md)。第一批历史基线为 `03fa65adcb68870c4deb1fe32089548763fc5d9f`，交付提交为 `aa430ac2`。当前 A→B 批次在获授权的新工作树 `design-system-a-b-20261022`、分支 `codex/design-system-a-b-20261022` 上独立执行；不得读取或修改并行债务工作树。允许本地修复、验证和提交；main 快进须成功后单独确认，未授权推送、部署或创建 PR。
 
-## P0 收口进度
+## M1 机器基线（A→B 批次）
+
+A 提交检查点：终态候选为 `SUCCESS-PENDING-FF`，整轮尚未达成。A 的目录与门禁已通过规定验证和独立评审，并按目录、测试、文档分为三个本地提交；B、全量验证和最终报告尚未开始。进入B前须回读三个提交及干净工作树。阶段顺序固定为 A 验证并提交、确认工作树干净后再开始 B。任务起点核实为 `aa430ac2`；受控证据目录实际已有 **8** 个 JSON（用户输入为6，以当前文件为准）。此轮不重跑上一批68场景。
+
+[机器目录](../../trada/design-system/catalog.json)保留原34个入口、53个模块与10条App基线，仅新增 `pages[]`。70行包含页面、URL下钻与一次性弹窗入口，不把“行数”称为70个独立屏幕。PassAuth的3个管理页及登录/账号详情/飞书入口共6行；FormDesk完整10个hash页面及飞书入口共11行。其余8 App将既有URL状态落到页面，复杂动态值保留解析限制与未知项。
+
+| App | 页面/入口行 | verified | unverified | n/a | 主要缺口 |
+|---|---:|---:|---:|---:|---|
+| passauth | 6 | 0 | 6 | 0 | 真实登录、授权和前进后退；next安全路径不等于可达性 |
+| formdesk | 11 | 0 | 11 | 0 | 预览返回任务尚待B；表内筛选仍为本地状态 |
+| stoka | 13 | 0 | 13 | 0 | 复杂JSON/个人视图/库存筛选仅记录parser边界 |
+| seal | 7 | 0 | 7 | 0 | 首次绑定及case对应对象、真实签章/导出 |
+| expenses | 8 | 0 | 8 | 0 | 真实批次/连接与写入结果 |
+| richer | 14 | 0 | 14 | 0 | 业务tab、动态实体、合同版式与财务流程 |
+| calculator | 1 | 0 | 1 | 0 | 真实记录读写和金额结果 |
+| folio | 8 | 0 | 8 | 0 | catalog来自服务端；兼容写入不等于只读任务 |
+| buttercheck | 1 | 0 | 1 | 0 | 仅会话task/batch；不能视为持久历史恢复 |
+| label | 1 | 0 | 1 | 0 | 真实打印几何、sample与实际样品数量边界 |
+
+所有70行均为 `runtimeEvidence: unverified`。`states` 的 normal、empty、loading、error、401、403、readonly 是待核验维度，适用性尚未逐项确认；没有用 n/a 消除缺口。每行 `evidence` 记录真实源码/已有测试文件和SHA-256，文件哈希只证明盘点输入，不代表该测试执行或真实业务任务通过。后续修改这些源码必须重新核对并更新证据。
+
+新增 [app-baseline-catalog.test.mjs](../../trada/design-system/test/app-baseline-catalog.test.mjs)负责manifest精确集合、路径归属、必填字段、页面完整性、URL来源与哈希一致性。PassAuth `PASSAUTH_VIEWS`、FormDesk `viewKeys` 从 TypeScript AST 独立提取；登录路径仅对已有字符串/模板常量进行受限求值。其余URL通过精确源码片段及AST字面量绑定，动态ID/JSON只核对读取/写入入口和已记录的限制，不证明服务端权限、有效数据或所有参数组合。70行精确审计集合及URL proof签名防止悄悄删页、换值或拼接不相关字面量；登记页新增或URL变化须同步审阅。此门禁不是通用路由分析器，其余8 App新增路由不会自动成为完整枚举，不能据此声称全路由或所有动态值已覆盖。
+
+A阶段规定检查全部退出0，Node 22.23.3 / macOS arm64；共享UI全套214项通过、0跳过，其中新目录门禁13组。首次A4全部通过后，仅将一条负向fixture换为真实Expenses源码片段，并要求错误只来自页面覆盖检查；重跑共享UI全套仍214/214。架构、边界及lint的输入没有因此改变，未重复无关检查。独立评审的两个URL证据漏洞与夹具准确性问题均已修复；2,431个独立删项fixture没有漏拒或异常。
+
+| A规定命令 | cwd | 退出码 | 关键结果 |
+|---|---|---:|---|
+| `node --test test/*.test.mjs` | `trada/design-system` | 0 | 最终214通过，0跳过；含新门禁13组 |
+| `npm run verify:architecture` | 仓库根 | 0 | 扫描666个源码、27个package manifest |
+| `npm run check:boundaries` | 仓库根 | 0 | strict边界通过 |
+| `npm run lint` | 仓库根 | 0 | 共享包、全部前后端通过 |
+
+[本批M1静态收据](design-system-evidence/m1-baseline-receipt.json)记录运行时点、输入指纹、逐命令耗时/退出码/原始日志哈希和覆盖计数；SHA-256为 `f35e05d1c20d6f28698f5d5ba18c3b1f18b5fc4053c7cef6197fa6f6691dde17`。A目录SHA-256为 `4f676c6679f95e09178cbb5370a3f3799a3af6707777b8bd537ee4d7320b5816`，门禁SHA-256为 `b4e4b42aa0d27fe4d7f36f529ca61fb4e002e019eb835212fc4fb4a79a794cef`；234项证据对应79个真实文件，逐项路径和SHA保存在目录每行。测试输入为 `aa430ac2` 加本批待提交改动，未冒充该旧提交已包含新代码。原有architecture-catalog保持独立且通过，未降低门禁。首次dry-run按预期选择full+user-guide，实际全量留到C阶段执行。
+
+下一动作：核验三个A提交和工作树干净后，才开始已限定的FormDesk预览返回任务。main仍为起点提交；本阶段没有服务、数据库写入或浏览器资源。
+
+
+## P0 收口进度（上一批历史）
 
 - P0-1 已完成：分支 `codex/design-system-m1-batch1`，冻结提交 `df889042`、`23e9664c`、`a7d6ac18`、`93bfe850`、`02c54bf5`。全部20个新增文件已纳入版本控制；冻结后工作树干净。五份 `git format-patch` 与 SHA-256 清单保存在 worktree 外的任务备份目录。提交前仅清除了3个文件末尾多余空行。
 - P0-2 已完成：主工作区与实施分支使用同一有效契约；旧 UI 文档已按原字节备份后同步。README、授权状态、飞书产品集成归属和样式入口均与实现一致。
@@ -15,7 +52,7 @@
 | 阶段 | 当前产物/目标 | 当前结论与退出条件 |
 |---|---|---|
 | M0 目标契约 | 五层职责、Token、M0–M5 路线；Folio→独立清单→表单/工作区 | 用户已授权实施；具体任务的运行证据继续按契约登记 |
-| M1 基线与目录 | [机器目录](../../trada/design-system/catalog.json)登记全部 public export/member、owner、层级、两个真实消费者及 10 App 的源码起点/URL/未知项 | 34个公开入口、53个内部模块及10个App的源码盘点已建立；两个清单任务已有实测。全部业务页面/状态和其余体验基线仍待补齐，**不宣称M1全范围退出** |
+| M1 基线与目录 | [机器目录](../../trada/design-system/catalog.json)登记全部 public export/member、owner、层级、两个真实消费者及 10 App 的源码起点/URL/未知项 | 34个入口、53个模块、10 App/70页面入口的最小机器清单已建立，A门禁已通过，全部页面仍为运行未验证；两个历史清单任务已有实测。真实业务任务、状态适用性和体验基线仍待补齐，**不宣称M1全范围退出** |
 | M2 基础层兼容迁移 | token-only 公开入口；foundation 兼容聚合；base/authentication/inputs 职责分开 | 引用图、启动页依赖闭包已验证；10 App真实CSS×桌面/窄屏共20组交互通过，11个选择器×11项computed style与拆分前完全相同。保留原主题与密度 |
 | M3 完整清单样板 | Folio 只读清单→Richer 产品普通清单的独立 adapter | 两条实际前端任务已在1366×900/390×900、正常/减少动效下通过筛选清除、详情返回、URL刷新、503重试、403和只读入口检查；鉴权/数据夹具边界见下，不推广所有清单为stable |
 | M4/M5 收敛与退出 | 由样板固化接口，再迁表单/专用工作区/其余 App | 产品集成批次已迁出飞书控制器并适配10 App；其余表单、专用工作区、主题差异及旧兼容层退出尚未完成 |
@@ -186,11 +223,11 @@ P0-3 冻结前重放于2026-10-22，以 Node22.23.3、Playwright1.62.1、headles
 
 五个初始冻结提交已各存一份外部format-patch。最终全部提交另以带基线前提的Git bundle和SHA清单补充备份；恢复前提为仓库已有 `03fa65ad`，外部目录为本任务的 `design-system-freeze` 目录，具体文件和校验结果随最终交付报告给出。
 
-## 下一增量候选（未开始）
+## 本轮已授权增量与顺序
 
 | 候选 | 范围 | 验收条件 | 风险与前提 |
 |---|---|---|---|
 | A：M1最小机器基线 | 补齐10 App页面/状态/入口/owner的最小清单；优先细化PassAuth与FormDesk的未验状态 | URL与源码入口可校验，每项标明已验/未验/不适用及证据；不将静态盘点或合成夹具提升为真实业务验收 | 需保留真实登录、文档导出和设备测试的证据缺口；不批量晋升stable |
 | B：M4单一表单任务 | 仅选FormDesk“编辑草稿→预览→返回继续编辑”，冻结3–5条文档版式/状态例外后再迁移外围共享控件 | 保留原文、空白、金额、双A4、返回位置与焦点；覆盖正常、空/错误和窄屏任务 | 与并行技术债拆分的DraftWorkbench/DocumentPreview存在文件交集，须先确定归属；不迁移金额、权限或文档业务规则 |
 
-两项均不新增依赖、不手改构建产物、不批量上移业务规则；等待用户选定一个增量后再实施。
+两项已获顺序实施授权：A验收并提交后才开始B，最后完成全量验证和报告。全程不新增依赖、不手改构建产物、不批量上移业务规则；满足任务终止条件即停止扩张。main保持原状，成功后仅发一次快进确认。
