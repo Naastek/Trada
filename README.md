@@ -135,7 +135,7 @@ npm run dev:calculator
 npm run dev:folio
 ```
 
-- 前端：以 Vite 输出地址为准，访问其 `/trada/folio/`；当前配置未固定开发端口，不假定为 5182
+- 前端：http://127.0.0.1:5182/trada/folio/
 - 后端：http://127.0.0.1:8797
 
 运行为了黄油！（Buttercheck）：

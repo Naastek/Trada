@@ -10,6 +10,6 @@ const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || de
 export default defineConfig({
   base: './',
   plugins: [react(), createTradaReleasePlugin({ appKey: 'folio' })],
-  server: { proxy: createTradaApiProxy({ application: 'folio', apiProxyTarget, passAuthApiProxyTarget }) },
+  server: { port: 5182, strictPort: true, proxy: createTradaApiProxy({ application: 'folio', apiProxyTarget, passAuthApiProxyTarget }) },
   test: { environment: 'jsdom', setupFiles: './src/test/setup.ts', globals: true },
 })
