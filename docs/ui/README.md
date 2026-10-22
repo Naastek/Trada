@@ -11,6 +11,10 @@ UI 规则只有一个当前 source of truth：[trada-ui-design-system.md](../../
 
 Checklist 只引用并检查规范，不新增设计规则。新增或修改 UI 规则时，先更新主规范和共享实现/护栏，再同步 checklist。
 
+## 待评审方案
+
+- [Trada Design System 目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)：架构与迁移提案，用于确认分层、职责、Token、门禁、例外与阶段验收。尚未实施，不替代当前规范，也不自动授权代码迁移。
+
 ## 历史决策与证据
 
 以下文档用于追溯设计演进、审计或发布证据，不是当前开发入口：

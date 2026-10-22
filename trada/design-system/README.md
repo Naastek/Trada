@@ -13,10 +13,11 @@
 - `form`, `controls`, `checkbox`, and `choiceSelect`: generic inputs, buttons, shared checkbox/switch controls, derived-value display fields, and custom selectors.
 - `workspaceTabs`: `WorkspaceTabsPage` composes `Page` with sticky, horizontally scrollable tabs and an associated panel. Supply a nonempty permitted `options` list and a valid `value`; callers own URL validation, permissions and child lifetimes. `actions` holds secondary status/actions. Stoka settings and supply workbench are the two long-lived adapters; removing either leaves this module and the other adapter independent. It contains no business imports or navigation persistence.
 - `table`: shared empty-body presentation plus ordinary operational-table column geometry; it does not own business rows, filtering, sorting, permissions, or data fetching.
-- `scrollArea`: interactive shared scroll surface; scrollbar visual tokens remain owned by `styles/foundation.css`.
+- `scrollArea`: interactive shared scroll surface; scrollbar visual tokens are owned by `styles/tokens.css`; the `foundation.css` compatibility entry loads the global fallback.
 - `states` and `toast`: shared loading, empty, error, success, permission, and transient feedback UI.
 - `authScreens` and `sessionGuard`: shared authentication/session-expiry presentation and client behavior.
-- `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations. `styles/typography.css` owns font roles and self-hosted variable fonts for all eight Apps and the independent launcher; see [font provenance](src/styles/fonts/README.md).
+- `styles/tokens.css`: the side-effect-free variable entry, with reference palette → semantic roles → component geometry. It does not reset elements or download fonts. `styles/foundation.css` remains a compatible ordered composition of typography, tokens, base reset, authentication presentation and inputs.
+- `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations. `styles/typography.css` owns font roles and self-hosted variable fonts for every runtime-enabled App and the independent launcher; see [font provenance](src/styles/fonts/README.md).
 - `motion` and `motion.css`: shared motion tokens, React helpers, and reduced-motion safeguards.
 - `floating`: `FloatingToolbar` / `FloatingAction` group workspace actions in a stable compact location; `FloatingPopover` owns anchored or pointer placement, shared surfaces, nested portals, menu navigation, explicit keyboard entry, focus return, same-group exclusivity and interruptible enter/exit motion. `HelpTip`, date/choice selectors and the software switch consume this layer. Keep a popover mounted and change `open`; closing immediately makes its retained exit frame inert and hidden from assistive technology. Business data, authorization and persistence remain in app adapters.
 - `syncStatus`: `SyncStatusBar` and `SyncStatusReadout` provide the compact shared status surface, including the official colored `FeishuMark`; details appear on hover, focus or tap. Stoka data/Feishu reads and Folio source/projection status are independent long-lived adapters; timestamps, failure states, API reads and business wording remain in each App. Removing either adapter leaves the component and the other App unchanged.
@@ -24,6 +25,14 @@
 - `deletionNotices`: `DeletionNoticeCenter` provides a non-blocking, user-scoped change feed with focus refresh and bounded polling. Folio and Stoka are long-lived adapters; each App owns endpoints, session handling, permission decisions, actor identity and restore callbacks. The shared layer only renders feed state, marks one user's notice as known through its callback, and clears state when that identity changes.
 
 Consumers import declared package entry points; deep imports from `src/` are not part of the contract.
+
+## Architecture catalog and product actions
+
+[`catalog.json`](catalog.json) indexes every public entry, exported member, internal module, owner and real App adapter. Its AST regression checks reject unregistered exports/modules, invented consumers, reverse layer dependencies and business/network code in shared UI. `existing-unverified` records source adoption; it does not mean a component or an App task has passed browser acceptance. New stable claims require versioned behavior and browser evidence.
+
+`SidebarUserMenu.productActions` and `AppShell.mobile.productActions` are named product slots. The product composition root owns the Feishu settings provider/controller in `frontend/integrations/feishuIdentity`; the shared shell neither imports it nor calls business APIs. Existing account/logout actions remain caller-owned. Mobile product actions use `MobileMenuAction`, which closes the menu before opening the supplied action.
+
+`SearchField` remains available from `@trada/ui/form`. Its opt-in `clearable` action emits exactly one empty query and returns focus to the input without submitting a surrounding form. The App owns the query, URL and filtering; disabled, empty and legacy fields do not expose an active clear action. Folio and Richer are independent adapters.
 
 ## Ownership boundary
 
