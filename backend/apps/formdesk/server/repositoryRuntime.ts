@@ -5,6 +5,7 @@ import { allFormDeskPermissionKeys, isFormDeskPermissionKey, resolveFormDeskModu
 import { HttpError } from './httpError.js'
 import { insertDocumentEvidence, readDocumentEvidence } from './documentEvidenceStorage.js'
 import { todayInputValue } from '../shared/draftModel.js'
+import { emptyMasterDataPreferenceHiddenKeys, masterDataPreferenceResources } from './repositoryPreferenceModel.js'
 import type { Repository, InitialPasswordProvider, CustomerPermissionAuditActor, CustomerPermissionAuditLog, DocumentExportEvidence, DocumentEvidenceAccess, DocumentExportFileEvidence, PermissionAuditActor, FormDeskPermissionAuditLog } from './repository.js'
 import { nowIso, createId, hashToken, hashPassword, verifyPassword, usesLegacyWeakInitialPassword, DATA_VERSION_METADATA_KEY, BOOTSTRAP_FINGERPRINT_METADATA_KEY, createBootstrapDataFingerprint } from './repository.js'
 
@@ -45,26 +46,6 @@ function assertResource(resource: string): MasterDataResourceName {
   }
 
   throw new HttpError(400, '不支持的资料类型')
-}
-
-const masterDataPreferenceResources = [
-  'customers',
-  'serviceCompanies',
-  'upstreamCompanies',
-  'products',
-  'contracts',
-  'warehouses',
-] as const satisfies readonly MasterDataResourceName[]
-
-function emptyMasterDataPreferenceHiddenKeys(): Record<MasterDataResourceName, string[]> {
-  return {
-    customers: [],
-    serviceCompanies: [],
-    upstreamCompanies: [],
-    products: [],
-    contracts: [],
-    warehouses: [],
-  }
 }
 
 function tableForResource(resource: MasterDataResourceName): string {
