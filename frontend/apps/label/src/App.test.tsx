@@ -31,6 +31,45 @@ it('keeps service errors visible instead of redirecting to login', async () => {
   expect(screen.queryByRole('heading', { name: 'PassAuth 登录' })).not.toBeInTheDocument()
 })
 
+it('keeps the session gate non-dismissible and blocks editor actions after a save returns 401', async () => {
+  await renderEditor()
+  changeSampleName('过期前的标签草稿')
+  const saveButton = screen.getByRole('button', { name: '保存' })
+  expect(saveButton).toBeEnabled()
+  expect(screen.queryByRole('dialog', { name: '登录已过期' })).not.toBeInTheDocument()
+
+  // Keep the real save adapter so the HTTP 401 must travel through the app event and shared guard.
+  const actual = await vi.importActual<typeof import('./api')>('./api')
+  vi.mocked(api.save).mockImplementationOnce(actual.api.save)
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ message: '请先登录 PassAuth' }), { status: 401 }))
+  try {
+    fireEvent.click(saveButton)
+
+    const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
+    expect(fetchMock).toHaveBeenCalledWith('/trada/label/api/template', expect.objectContaining({ method: 'PUT', credentials: 'include' }))
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/trada/login?next=%2Ftrada%2Flabel%2F')
+    expect(within(dialog).queryByRole('button', { name: /关闭|取消/ })).not.toBeInTheDocument()
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    fireEvent.click(dialog.closest('.session-expired-backdrop')!)
+    expect(screen.getByRole('dialog', { name: '登录已过期' })).toBeVisible()
+
+    fireEvent.click(saveButton)
+    fireEvent.click(screen.getByRole('button', { name: '复制当前样品' }))
+    fireEvent.click(screen.getByRole('button', { name: '打印 / PDF' }))
+    expect(fireEvent.keyDown(screen.getByLabelText('样品名称'), { key: 'a' })).toBe(false)
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('样品名称')).toHaveValue('过期前的标签草稿')
+    expect(screen.queryByRole('button', { name: '切换到样品 2' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '打印 / PDF' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'PassAuth 登录' })).not.toBeInTheDocument()
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((done) => { resolve = done })

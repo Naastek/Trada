@@ -177,4 +177,33 @@ describe('Calculator', () => {
 
     expect(await screen.findByRole('dialog', { name: '登录已过期' })).toBeInTheDocument()
   })
+  it('keeps the session gate non-dismissible and blocks workspace actions after a save returns 401', async () => {
+    render(<App />)
+    const recordName = await screen.findByLabelText('记录名称')
+    fireEvent.change(recordName, { target: { value: '过期前的测算草稿' } })
+    const saveButton = screen.getByRole('button', { name: '保存记录' })
+    await waitFor(() => expect(saveButton).toBeEnabled())
+    expect(screen.queryByRole('dialog', { name: '登录已过期' })).not.toBeInTheDocument()
+
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ message: '请先登录 PassAuth' }), { status: 401 }))
+    fireEvent.click(saveButton)
+
+    const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
+    expect(fetch).toHaveBeenCalledWith('/trada/calculator/api/calculations', expect.objectContaining({ method: 'POST', credentials: 'include' }))
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/trada/login?next=/trada/calculator/')
+    expect(within(dialog).queryByRole('button', { name: /关闭|取消/ })).not.toBeInTheDocument()
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    fireEvent.click(dialog.closest('.session-expired-backdrop')!)
+    expect(screen.getByRole('dialog', { name: '登录已过期' })).toBeVisible()
+
+    const requestCount = vi.mocked(fetch).mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: '新建计算' }))
+    fireEvent.click(saveButton)
+    expect(fireEvent.keyDown(recordName, { key: 'a' })).toBe(false)
+    expect(recordName).toHaveValue('过期前的测算草稿')
+    expect(fetch).toHaveBeenCalledTimes(requestCount)
+    expect(screen.queryByText('计算记录已保存')).not.toBeInTheDocument()
+  })
 })

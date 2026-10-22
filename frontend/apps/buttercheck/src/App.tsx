@@ -47,7 +47,7 @@ export default function App() {
   const [actor, setActor] = useState('')
   const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get('task')); const [task, setTask] = useState<Task | null>(null)
   const [batchId, setBatchId] = useState(() => new URLSearchParams(window.location.search).get('batch') ?? '')
-  const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [authStatus, setAuthStatus] = useState<number | null>(null); const [busy, setBusy] = useState(false); const [collapsed, setCollapsed] = useState(false); const [menuOpen, setMenuOpen] = useState(false); const [dialog, setDialog] = useState<Dialog>(null); const [files, setFiles] = useState<File[]>([]); const [pastedText, setPastedText] = useState(''); const [evidenceReady, setEvidenceReady] = useState<Record<string, boolean>>({}); const [loggingOut, setLoggingOut] = useState(false); const [logoutError, setLogoutError] = useState(''); const [bootstrapEpoch, setBootstrapEpoch] = useState(0)
+  const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [authStatus, setAuthStatus] = useState<number | null>(null); const [busy, setBusy] = useState(false); const [collapsed, setCollapsed] = useState(false); const [menuOpen, setMenuOpen] = useState(false); const [dialog, setDialog] = useState<Dialog>(null); const [files, setFiles] = useState<File[]>([]); const [pastedText, setPastedText] = useState(''); const [evidenceReady, setEvidenceReady] = useState<Record<string, boolean>>({}); const [loggingOut, setLoggingOut] = useState(false); const [logoutError, setLogoutError] = useState(''); const [bootstrapEpoch, setBootstrapEpoch] = useState(0); const [sessionEnded, setSessionEnded] = useState(false)
   const sessionGeneration = useRef(0)
   const backendGeneration = useRef<number | null>(null)
   const sessionChannel = useRef<BroadcastChannel | null>(null)
@@ -135,6 +135,7 @@ export default function App() {
   }, [])
   useEffect(() => {
     if (!sessionExpired) return
+    setSessionEnded(true)
     const backend = backendGeneration.current
     clearLocalSession(); if (backend) void buttercheckApi.clearSession(backend).catch(() => undefined)
   // Session revocation must run once for this signal, before the workspace can render again.
@@ -213,7 +214,7 @@ export default function App() {
       if (isSessionCurrent(generation)) setLoggingOut(false)
     }
   }
-  if (sessionExpired) return <FullscreenState><SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} /></FullscreenState>
+  if (sessionExpired || sessionEnded) return <FullscreenState><SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} /></FullscreenState>
   if (loading) return <FullscreenState loading><LoadingState message="为了黄油！正在加载" /></FullscreenState>
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="为了黄油！" module="buttercheck" />
   if (authStatus === 403) return <AccessDeniedScreen eyebrow="为了黄油！" heading="尚未开通为了黄油！" message="请联系平台管理员开通访问权限。" />

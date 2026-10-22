@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { BUTTERCHECK_WORKSPACE_INVALID_EVENT, type Evidence, type Material, type Task } from './api'
@@ -135,6 +135,34 @@ describe('为了黄油！单工作台', () => {
     fireEvent.click(screen.getByRole('button', { name: '清除并重新开始' }))
     await screen.findByText('清除当前核对失败，请重试退出。')
     expect(screen.getByText('华东 2 月送货单.pdf')).toBeInTheDocument()
+  })
+
+  it('keeps a non-dismissible session gate after an upload returns 401 and clears the workspace', async () => {
+    render(<App />)
+    await screen.findByRole('img', { name: '批次号 · 送货单，第 1 页原件截图' })
+    expect(screen.getByText('华东 2 月送货单.pdf')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '登录已过期' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '补充资料' }))
+    fireEvent.change(screen.getByLabelText('粘贴文字信息'), { target: { value: '司机张三，车牌沪A12345' } })
+
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ message: '请先登录 PassAuth' }), { status: 401 }))
+    fireEvent.click(screen.getByRole('button', { name: '上传并识别' }))
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/trada/buttercheck/api/tasks/task-1/files', expect.objectContaining({ method: 'POST', credentials: 'include' })))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/trada/buttercheck/api/session', expect.objectContaining({ method: 'DELETE', headers: expect.objectContaining({ 'X-Buttercheck-Generation': '2' }) })))
+    expect(screen.queryByText('华东 2 月送货单.pdf')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('粘贴文字信息')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '补充资料' })).not.toBeInTheDocument()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:evidence')
+
+    const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/trada/login?next=/trada/buttercheck/')
+    expect(within(dialog).queryByRole('button', { name: /关闭|取消/ })).not.toBeInTheDocument()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    fireEvent.click(dialog.closest('.session-expired-backdrop')!)
+    expect(screen.getByRole('dialog', { name: '登录已过期' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '上传并识别' })).not.toBeInTheDocument()
   })
 
   it('keeps logout retry available after the temporary workspace is cleared', async () => {
