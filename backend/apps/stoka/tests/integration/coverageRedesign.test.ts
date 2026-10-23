@@ -2,8 +2,8 @@
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { currentSourceFingerprint, PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
-import { addDays, today } from '../../server/shared/dates'
+import { describe, expect, it, vi } from 'vitest'
+import { addDays, stokaBusinessDate as today } from '../../server/shared/dates'
 import { coveragePeriods } from '../../server/modules/coverage/coverageService'
 import { deleteCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
 import { createSeededTestApp } from '../fixtures/testApp'
@@ -546,5 +546,35 @@ describe('coverage redesigned read model', () => {
       .expect(200)
     expect(diff.body).toMatchObject({ baseline: firstRunId, target: secondRunId })
     expect(diff.body.rows.length).toBeGreaterThan(0)
+  })
+
+  it('keeps default overview on the Shanghai business day while UTC is still the previous week', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime('2026-10-25T16:00:00.000Z')
+    try {
+      const { app, pool } = await createSeededTestApp()
+      const agent = await loginAdmin(app)
+      const runDate = today()
+      await confirmZeroSupply(pool, addDays(runDate, -1), 'INV-BUSINESS-DAY-BASELINE')
+      const source = await installCurrentFeishuTestSource(pool)
+      await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
+        id: 'PLAN-BUSINESS-DAY',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: runDate,
+        planEndDate: runDate,
+        totalQtyTon: 24,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
+      })
+      await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
+
+      const overview = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
+      expect(overview.body.periods[0]).toMatchObject({ key: 'this_week', start: '2026-10-26' })
+      const cell = overview.body.rows
+        .find((row: { rowKey: string }) => row.rowKey === 'WH-001::SKU-001')?.cells.this_week
+      expect(cell).toMatchObject({ requiredQtyTon: '24.000', periodStart: '2026-10-26' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

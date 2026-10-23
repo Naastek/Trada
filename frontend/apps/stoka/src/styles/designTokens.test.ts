@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { readStokaRedesignCss, readStokaWorkbenchCss } from '../../tests/fixtures/stokaCssSources'
 
 const stylesDir = join(process.cwd(), 'src/styles')
 const colorLiteralPattern = /#[0-9a-fA-F]{3,8}\b|rgba?\(/g
@@ -21,7 +22,7 @@ function stripRootTokenBlocks(source: string) {
 function forbiddenColorLiterals(filename: string) {
   const filePath = join(stylesDir, filename)
   const source = stripComments(readFileSync(filePath, 'utf8'))
-  const scanSource = filename === 'trada-redesign.css' ? stripRootTokenBlocks(source) : source
+  const scanSource = (filename === 'trada-redesign.css' || /^trada-redesign-[^/.]+\.css$/.test(filename)) ? stripRootTokenBlocks(source) : source
   return scanSource
     .split('\n')
     .flatMap((line, index) => {
@@ -54,10 +55,10 @@ describe('Stoka design token guardrails', () => {
   })
 
   it('keeps drawers and transient overlays on the shared z-index ladder', () => {
-    const workbenchStyles = readFileSync(join(stylesDir, 'workbench.css'), 'utf8')
+    const workbenchStyles = readStokaWorkbenchCss()
     const sharedToastStyles = readFileSync(join(process.cwd(), '../../../trada/design-system/src/toast.css'), 'utf8')
     const tableStyles = readFileSync(join(stylesDir, 'tables.css'), 'utf8')
-    const redesignStyles = readFileSync(join(stylesDir, 'trada-redesign.css'), 'utf8')
+    const redesignStyles = readStokaRedesignCss()
     const sharedFloatingSource = readFileSync(join(process.cwd(), '../../../trada/design-system/src/floating.tsx'), 'utf8')
 
     expect(cssRule(workbenchStyles, '.drill-drawer')).toMatch(

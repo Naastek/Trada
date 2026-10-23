@@ -7,9 +7,14 @@
 @import './styles/tables.css';
 @import './styles/popover.css';
 @import './styles/workbench.css';
+@import './styles/workbench-details.css';
 @import './styles/status-config.css';
 @import './styles/settings-responsive.css';
+@import './styles/trada-redesign-foundation.css';
 @import './styles/trada-redesign.css';
+@import './styles/trada-redesign-overview.css';
+@import './styles/trada-redesign-matrix.css';
+@import './styles/trada-redesign-details.css';
 
 .stoka-page-loading-fallback {
   display: grid;

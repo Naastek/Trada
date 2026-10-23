@@ -5,6 +5,7 @@ import { setImmediate } from 'node:timers'
 import vm from 'node:vm'
 import { URL } from 'node:url'
 import { tsImport } from 'tsx/esm/api'
+import { readCssSource } from '../tests/fixtures/readCssSource.mjs'
 
 import {
   collectCssRules,
@@ -16,17 +17,20 @@ import {
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 const favicon = await readFile(new URL('../public/assets/trada-favicon.svg', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
-const formDeskStyles = await readFile(new URL('../../formdesk/src/App.css', import.meta.url), 'utf8')
+const formDeskStyles = await readCssSource(new URL('../../formdesk/src/App.styles.css', import.meta.url))
 const sealApp = await readFile(new URL('../../seal/src/App.tsx', import.meta.url), 'utf8')
-const sealStyles = await readFile(new URL('../../seal/src/App.css', import.meta.url), 'utf8')
+const sealStyles = await readCssSource(new URL('../../seal/src/App.styles.css', import.meta.url))
 const expensesApp = await readFile(new URL('../../expenses/src/App.tsx', import.meta.url), 'utf8')
 const expensesStyles = await readFile(new URL('../../expenses/src/App.css', import.meta.url), 'utf8')
 const stokaApp = await readFile(new URL('../../stoka/src/App.tsx', import.meta.url), 'utf8')
-const stokaStyles = await readFile(new URL('../../stoka/src/styles/trada-redesign.css', import.meta.url), 'utf8')
+const stokaStyles = await readCssSource(
+  new URL('../../stoka/src/App.css', import.meta.url),
+  (url) => /\/stoka\/src\/styles\/trada-redesign(?:-[^/]+)?\.css$/.test(url.pathname),
+)
 const stokaAuthPages = await readFile(new URL('../../stoka/src/pages/auth/AuthPages.tsx', import.meta.url), 'utf8')
 const stokaNavigation = await readFile(new URL('../../stoka/src/navigation.ts', import.meta.url), 'utf8')
 const platformApp = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
-const platformStyles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8')
+const platformStyles = await readCssSource(new URL('../src/styles.entry.css', import.meta.url))
 const uiAppSwitch = await readFile(new URL('../../../../trada/design-system/src/appSwitch.ts', import.meta.url), 'utf8')
 const uiPackage = await readFile(new URL('../../../../trada/design-system/package.json', import.meta.url), 'utf8')
 const uiAuthScreens = await readFile(new URL('../../../../trada/design-system/src/authScreens.tsx', import.meta.url), 'utf8')

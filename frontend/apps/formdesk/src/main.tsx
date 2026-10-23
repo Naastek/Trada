@@ -8,7 +8,7 @@ import App from './App'
 import { FORMDESK_TOAST_EVENT } from './components/toastEvents'
 import '@trada/ui/motion.css'
 import '@trada/ui/toast.css'
-import './App.css'
+import './App.styles.css'
 
 async function renderFormDeskApp() {
   if (import.meta.env.DEV && import.meta.env.VITE_DESIGN_MODE === 'true') {

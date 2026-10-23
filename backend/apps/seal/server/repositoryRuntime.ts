@@ -12,6 +12,8 @@ import { isA4WorkingPaper, normalizeA4WorkingPaper, layersOnA4Paper, WORKING_PAP
 import type { PreviewPdfRenderer } from './previewPdf.js'
 import { SEAL_PERMISSION_CATALOG, SEAL_ROLE_CATALOG, effectivePermissionsForRole, normalizePermissionOverrides, permissionLabel, roleFromDatabase, type SealPermissionKey, type SealPermissionOverride, type SealRole } from './permissions.js'
 import type { Repository, SealActor, PermissionAuditActor, GetPermissionStateInput, SetSealRoleInput, SetProfileStatusInput, SetPermissionOverridesInput, SealPermissionState, SealCaseAction, LayerAssetValidationResult, StoredFileInput, CreateAssetInput, CreateAssetFolderInput, UpdateAssetFolderInput, UpdateAssetInput, AssetImageCropInput, UpdateAssetImageSettingsInput, DeleteAssetResult } from './repository.js'
+import { mapAsset, mapAssetFolder, usedAssetDetails } from './repositoryAssetModel.js'
+import type { AssetRow, AssetFolderRow } from './repositoryAssetModel.js'
 
 interface CaseRow {
   id: string
@@ -51,30 +53,6 @@ interface CaseRow {
   batch_has_split_owners?: number
 }
 
-
-interface AssetRow {
-  id: string
-  asset_id: string
-  kind: string
-  name: string
-  folder_id: string
-  owner_auth_user_id: string
-  image_path: string
-  image_hash: string
-  image_size_bytes: number
-  width_px: number
-  height_px: number
-  default_rotation: number
-  enabled: number
-  created_at: string
-}
-
-interface AssetFolderRow {
-  id: string
-  kind: string
-  name: string
-  created_at: string
-}
 
 interface AuditRow {
   id: string
@@ -208,25 +186,6 @@ function mapCases(rows: CaseRow[]): SealCaseRecord[] {
   return records
 }
 
-function mapAsset(row: AssetRow): SealAssetVersion {
-  return {
-    id: row.id,
-    assetId: row.asset_id,
-    kind: row.kind === 'signature' ? 'signature' : 'stamp',
-    name: row.name,
-    folderId: row.folder_id,
-    ownerAuthUserId: row.owner_auth_user_id,
-    imagePath: row.image_path,
-    imageHash: row.image_hash,
-    widthPx: row.width_px,
-    heightPx: row.height_px,
-    defaultRotation: row.default_rotation,
-    canRestoreCrop: false,
-    enabled: row.enabled === 1,
-    createdAt: row.created_at,
-  }
-}
-
 function normalizeAssetDefaultRotation(value: unknown, fallback = 0) {
   if (value === undefined) return fallback
   if (typeof value !== 'number' || !Number.isFinite(value) || value < -180 || value > 180) {
@@ -249,15 +208,6 @@ function normalizeAssetImageCrop(value: AssetImageCropInput) {
   }
 
   return value
-}
-
-function mapAssetFolder(row: AssetFolderRow): SealAssetFolder {
-  return {
-    id: row.id,
-    kind: 'stamp',
-    name: row.name,
-    createdAt: row.created_at,
-  }
 }
 
 function mapAudit(row: AuditRow): SealAuditLog {
@@ -476,19 +426,6 @@ export async function normalizeAssetImage(input: StoredFileInput) {
     widthPx: metadata.width ?? 0,
     heightPx: metadata.height ?? 0,
   }
-}
-
-function usedAssetDetails(layers: SealLayer[]) {
-  return layers
-    .filter((layer) => layer.assetVersionId)
-    .map((layer) => ({
-      assetId: layer.assetId ?? '',
-      assetName: layer.assetName ?? '',
-      assetVersionId: layer.assetVersionId ?? '',
-      pageIndex: layer.pageIndex,
-      placement: layer.placement ?? 'normal',
-      type: layer.type,
-    }))
 }
 
 function indexCase(db: DatabaseSync, record: SealCaseRecord) {

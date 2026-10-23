@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { hashPasswordAsync, verifyPassword } from '../auth/password.js'
 import { createSessionToken, hashSessionToken } from '../auth/session.js'
 import { migratePlatformDatabase } from './migrate.js'
-import { createReadOnlyPreviewStore, type ReadOnlyPreviewStore } from './readOnlyPreview.js'
+import { createReadOnlyPreviewStore } from './readOnlyPreview.js'
 import {
   LOGIN_ATTEMPT_WINDOW_MS,
   LOGIN_LOCK_MS,
@@ -18,103 +18,43 @@ import {
 import {
   createPlatformAdminOperationLock,
   type PlatformAdminOperationLock,
-  type PlatformAdminOperationLockOptions,
 } from './adminOperationLock.js'
+import type {
+  PlatformAccountStatus,
+  PlatformAccount,
+  ProfileSyncSnapshot,
+  ProfileSyncTarget,
+  PlatformAuditLog,
+  PlatformLoginRecord,
+  PermissionDebugSession,
+  PublicPlatformAccount,
+  CreateAccountInput,
+  AuditLogInput,
+  PlatformRepository,
+  CreateRepositoryOptions,
+} from './repositoryModels.js'
 
-export type PlatformAccountStatus = 'active' | 'disabled'
+export type {
+  PlatformAccountStatus,
+  PlatformAccount,
+  ProfileSyncSnapshot,
+  ProfileSyncTarget,
+  ModuleGrantSyncExpectation,
+  PlatformAuditLog,
+  PlatformLoginRecord,
+  PermissionDebugSession,
+  PublicPlatformAccount,
+  CreateAccountInput,
+  AuditLogInput,
+  InitialAdminBootstrapOutcome,
+  InitialAdminBootstrapResult,
+  PlatformRepository,
+  CreateRepositoryOptions,
+} from './repositoryModels.js'
+
+
 export const PLATFORM_SESSION_IDLE_TIMEOUT_MS = 1000 * 60 * 60
 export const PLATFORM_SESSION_ABSOLUTE_TIMEOUT_MS = 1000 * 60 * 60 * 8
-
-export interface PlatformAccount {
-  id: string
-  username: string
-  displayName: string
-  platformRoleLabel: string
-  passwordHash: string
-  status: PlatformAccountStatus
-  isPlatformAdmin: boolean
-  mustChangePassword: boolean
-  createdAt: string
-  updatedAt: string
-}
-
-export interface ProfileSyncSnapshot {
-  displayName: string
-  isPlatformAdmin: boolean
-  status: PlatformAccountStatus
-  enabledGrants: Array<{
-    moduleKey: ModuleKey
-    roleLabel: string
-  }>
-}
-
-export interface ProfileSyncTarget {
-  account: PlatformAccount
-  snapshot: ProfileSyncSnapshot
-}
-
-export interface ModuleGrantSyncExpectation {
-  profile: ProfileSyncSnapshot
-  previousGrant: ModuleGrant
-}
-
-export interface PlatformAuditLog {
-  id: string
-  actorAccountId: string
-  targetAccountId: string | null
-  action: string
-  moduleKey: ModuleKey | null
-  detail: Record<string, unknown>
-  createdAt: string
-}
-
-export interface PlatformLoginRecord {
-  id: string
-  accountId: string
-  username: string
-  displayName: string
-  loggedInAt: string
-  userAgent: string
-}
-
-export interface PermissionDebugSession {
-  id: string
-  actorAccountId: string
-  targetAccountId: string
-  moduleKey: ModuleKey
-  createdAt: string
-  expiresAt: string
-  revokedAt: string | null
-}
-
-export interface PublicPlatformAccount {
-  id: string
-  username: string
-  displayName: string
-  platformRoleLabel?: string
-  status: PlatformAccountStatus
-  isPlatformAdmin: boolean
-  mustChangePassword: boolean
-  createdAt: string
-  updatedAt: string
-}
-
-export interface CreateAccountInput {
-  username: string
-  displayName?: string
-  passwordHash: string
-  status?: PlatformAccountStatus
-  isPlatformAdmin?: boolean
-  mustChangePassword?: boolean
-}
-
-export interface AuditLogInput {
-  actorAccountId: string
-  targetAccountId?: string | null
-  action: string
-  moduleKey?: ModuleKey | null
-  detail?: Record<string, unknown>
-}
 
 export class LastActivePlatformAdminError extends Error {
   constructor(readonly operation: 'profile' | 'status') {
@@ -150,97 +90,6 @@ export class PlatformRepositoryUnavailableError extends Error {
 }
 
 export { PlatformCommitOutcomeUnknownError }
-
-export type InitialAdminBootstrapOutcome = 'created' | 'already_completed' | 'skipped_nonempty'
-
-export interface InitialAdminBootstrapResult {
-  outcome: InitialAdminBootstrapOutcome
-  account: PlatformAccount | null
-}
-
-export interface PlatformRepository {
-  readonlyPreview(): ReadOnlyPreviewStore
-  bootstrapInitialAdmin(input: { username: string; passwordHash: string }): InitialAdminBootstrapResult
-  close(): void
-  runPlatformAdminOperation<T>(operation: () => Promise<T>): Promise<T>
-  countActivePlatformAdmins(): number
-  createAccount(input: CreateAccountInput): PlatformAccount
-  createAccountWithAudit(input: CreateAccountInput, audit: Omit<AuditLogInput, 'targetAccountId'>): PlatformAccount
-  createPermissionDebugSession(input: {
-    actorAccountId: string
-    targetAccountId: string
-    moduleKey: ModuleKey
-    expiresAt: string
-  }): { session: PermissionDebugSession; token: string }
-  createPermissionDebugSessionWithAudit(input: {
-    actorAccountId: string
-    targetAccountId: string
-    moduleKey: ModuleKey
-    expiresAt: string
-  }, audit: AuditLogInput): { session: PermissionDebugSession; token: string }
-  authenticateAccount(username: string, password: string): Promise<PlatformAccount | null>
-  createSession(accountId: string): string
-  createSessionWithAudit(
-    accountId: string,
-    expected: { passwordHash: string; status: PlatformAccountStatus },
-    audit: AuditLogInput,
-  ): string
-  getAccountBySessionToken(token: string): PlatformAccount | null
-  refreshSessionToken(token: string): void
-  getAccountById(accountId: string): PlatformAccount | null
-  getProfileSyncTarget(accountId: string): ProfileSyncTarget | null
-  getPermissionDebugSessionByToken(token: string, moduleKey: ModuleKey): PermissionDebugSession | null
-  getAccountByUsername(username: string): PlatformAccount | null
-  getModuleGrant(accountId: string, moduleKey: ModuleKey): ModuleGrant
-  listAccounts(): PlatformAccount[]
-  listAuditLogs(): PlatformAuditLog[]
-  listLoginRecords(): PlatformLoginRecord[]
-  listModuleGrants(accountId: string): ModuleGrant[]
-  recordAuditLog(input: AuditLogInput): PlatformAuditLog
-  revokeSessionsForAccount(accountId: string): void
-  revokeSessionToken(token: string): void
-  checkLoginThrottle(scope: string, key: string): { allowed: true } | { allowed: false; retryAfterSeconds: number }
-  recordLoginThrottleFailure(scope: string, key: string): void
-  resetLoginThrottle(scope: string, key: string): void
-  setAccountProfile(accountId: string, input: { displayName: string; isPlatformAdmin: boolean }): PlatformAccount
-  setAccountProfileWithAudit(
-    accountId: string,
-    input: { displayName: string; isPlatformAdmin: boolean },
-    expected: ProfileSyncSnapshot,
-    audit: AuditLogInput,
-  ): PlatformAccount
-  setAccountPassword(accountId: string, password: string, options?: { mustChangePassword?: boolean }): Promise<PlatformAccount>
-  setAccountPasswordWithAudit(
-    accountId: string,
-    password: string,
-    options: {
-      mustChangePassword?: boolean
-      expectedPasswordHash: string
-      expectedStatus: PlatformAccountStatus
-    },
-    audit: AuditLogInput,
-  ): Promise<PlatformAccount>
-  setAccountStatus(accountId: string, status: PlatformAccountStatus): PlatformAccount
-  setAccountStatusWithAudit(accountId: string, status: PlatformAccountStatus, audit: AuditLogInput): PlatformAccount
-  setPlatformRoleLabel(accountId: string, roleLabel: string): PlatformAccount
-  setPlatformRoleLabelWithAudit(accountId: string, roleLabel: string, audit: AuditLogInput): PlatformAccount
-  setModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, roleLabel?: string): ModuleGrant
-  setModuleGrantWithAudit(
-    accountId: string,
-    moduleKey: ModuleKey,
-    enabled: boolean,
-    roleLabel: string | undefined,
-    expected: ModuleGrantSyncExpectation,
-    audit: AuditLogInput,
-  ): ModuleGrant
-}
-
-export interface CreateRepositoryOptions {
-  sqlitePath: string
-  closeDatabase?: (database: DatabaseSync) => void
-  adminOperationLock?: PlatformAdminOperationLock
-  adminOperationLockOptions?: Omit<PlatformAdminOperationLockOptions, 'sqlitePath'>
-}
 
 interface AccountRow {
   id: string

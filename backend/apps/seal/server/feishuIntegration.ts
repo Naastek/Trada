@@ -1,10 +1,21 @@
 import type { IdentityBridge, IdentityConnection } from '@trada/feishu-identity'
+import type {
+  FeishuConnectionConfig,
+  FeishuApiClient,
+  FeishuFormWidget,
+  FeishuApprovalInstance,
+  FeishuApprovalDefinition,
+  FeishuUserInfo,
+} from './feishuIntegrationTypes.js'
+
+export type { FeishuConnectionConfig, FeishuApiClient } from './feishuIntegrationTypes.js'
+
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import { UnsupportedContractFormatError, type PdfConverter } from './documentConverter.js'
 import { HttpError } from './httpError.js'
 import { stampRequirements } from './stampRequirements.js'
-import type { Repository, SealActor, StoredFileInput } from './repository.js'
+import type { Repository, SealActor } from './repository.js'
 import type { FeishuStore, QueuedFeishuEvent } from './feishuStore.js'
 import type { PreviewPdfRenderer } from './previewPdf.js'
 import type {
@@ -14,58 +25,6 @@ import type {
   FeishuStampOptionMapping,
   FeishuStampApprovalProof,
 } from '../shared/types.js'
-
-export interface FeishuConnectionConfig {
-  id: string
-  name: string
-  appId: string
-  appSecret: string
-  verificationToken: string
-  tenantKey?: string
-  approvalCode: string
-  oauthRedirectUrl: string
-  enabled?: boolean
-  fields: {
-    company: string
-    stampTypes: string
-    reason: string
-    attachments: string
-    title?: string
-  }
-  companyOptions: Record<string, { companyName: string; folderId?: string }>
-  stampOptions?: Record<string, { assetId: string; stampName?: string }>
-  stampMappings?: Record<string, Record<string, { assetId: string; stampName?: string }>>
-  ignoredStampOptionIds?: string[]
-  ignoredStampOptionLabels?: Record<string, string>
-}
-
-interface FeishuFormWidget {
-  id?: string
-  name?: string
-  type?: string
-  ext?: unknown
-  value?: unknown
-}
-
-interface FeishuApprovalInstance {
-  approval_code?: string
-  instance_code?: string
-  user_id?: string
-  open_id?: string
-  status?: string
-  form?: string | FeishuFormWidget[]
-}
-
-interface FeishuApprovalDefinition {
-  form?: unknown
-}
-
-interface FeishuUserInfo {
-  user_id?: string
-  open_id?: string
-  name?: string
-  tenant_key?: string
-}
 
 class UnboundFeishuApplicantError extends HttpError {
   constructor() {
@@ -77,15 +36,6 @@ class OfflineStampOnlyApproval extends Error {
   constructor(readonly stampOptionIds: string[], readonly stampNames: string[], readonly companyName: string, readonly sealReason: string) {
     super('审批仅包含线下用章，不导入 Seal')
   }
-}
-
-export interface FeishuApiClient {
-  subscribeApproval(connection: FeishuConnectionConfig): Promise<void>
-  getApprovalDefinitionOptions(connection: FeishuConnectionConfig): Promise<FeishuApprovalOptionControl[]>
-  getApprovalInstance(connection: FeishuConnectionConfig, instanceCode: string): Promise<FeishuApprovalInstance>
-  exchangeOauthCode(connection: FeishuConnectionConfig, code: string): Promise<string>
-  getUserInfo(userAccessToken: string): Promise<FeishuUserInfo>
-  downloadAttachment(connection: FeishuConnectionConfig, value: unknown): Promise<StoredFileInput>
 }
 
 function approvalDefinitionWidgets(value: unknown): Array<Record<string, unknown>> {
