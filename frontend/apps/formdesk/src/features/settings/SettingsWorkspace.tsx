@@ -11,9 +11,8 @@ import { TableEmptyState } from "@trada/ui/table"
 import type { ToastTone } from "@trada/ui/toast"
 import { todayInputValue } from "../../../shared/draftModel"
 import { getProductInternalName } from "../../../shared/productDisplay"
-import { createEmptySignatureLayers, getSigningPresetDefaultLayers } from "../../../shared/signingLayers"
-import { DocumentPreview, type PreviewEditableField, type PreviewFieldValues } from "../../components/DocumentPreview"
-import { DOCUMENT_DETAIL_LINE_COUNT } from "../../../shared/documentLines"
+import { getSigningPresetDefaultLayers } from "../../../shared/signingLayers"
+import { DocumentPreview } from "../../components/DocumentPreview"
 import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from "../../signingImage"
 import { requestErrorMessage, requestErrorStatus, requestJson } from "../../api/client"
 import { MasterDataPreferenceControls } from "../../components/MasterDataPreferenceControls"
@@ -21,6 +20,8 @@ import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences } fr
 import { preferenceOptions } from "../../components/preferenceOptions"
 import { FolioSourceLink } from "../../components/FolioSourceLink"
 import { FolioMasterDataActions } from "../../components/FolioMasterDataActions"
+import { type DataTableColumn, contractTypeLabel, recordActionLabel, settingsTableColumns, settingsTableEmptyCopy, tableCellClassName, tableColumnClassName } from './settingsTablePresentation'
+import { BLANK_PREVIEW_FIELD_VALUES, createBlankSigningPreviewDraft, createEmptySigningPresetForm, createSigningPresetPreviewLayers, signingPresetOwnerLabel, signingPresetToForm, updateSigningDefaultLayer } from './signingPresetPreviewModel'
 import { filterAndSortSettingsRecords, type SettingsTableSort } from "./settingsTableControls"
 import {
   folioCodeLabel,
@@ -31,95 +32,8 @@ import {
   type FolioCatalogPayload,
   type FolioViewResource,
 } from "../../components/folioCatalog"
-import type { BootstrapPayload, ContractRecord, CustomerAssignmentsPayload, CustomerRecord, CreateRecordInputMap, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ResolvedDocumentDraft, ResolvedDocumentLineItem, ServiceCompanyRecord, SignatureLayer, SignatureLayerState, SigningLayerGeometry, SigningPresetDefaultLayers, SigningPresetInput, SigningPresetKind, SigningPresetRecord, UpstreamCompanyRecord, UserRecord, WarehouseRecord } from "../../../shared/types"
+import type { BootstrapPayload, ContractRecord, CustomerAssignmentsPayload, CustomerRecord, CreateRecordInputMap, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ServiceCompanyRecord, SignatureLayer, SigningPresetInput, SigningPresetKind, SigningPresetRecord, UpstreamCompanyRecord, UserRecord, WarehouseRecord } from "../../../shared/types"
 import { type DocumentSide, signingKindLabel, type MasterDataSettingsPanel, formDeskEffectivePermissionKeys, canAccessFormDeskView, canAccessFormDeskPermission, type SettingsPanel, isSigningPresetVisibleForUser, sortContractsByAddedDateDesc, formatCustomerName, sideLabel, displayDate, settingsPanelLabels } from "../../workspaceModel"
-
-type DataTableColumnKind =
-  | 'customer'
-  | 'name'
-  | 'short-name'
-  | 'company'
-  | 'assignees'
-  | 'alias'
-  | 'spec'
-  | 'unit'
-  | 'requirement'
-  | 'contract-number'
-  | 'contract-type'
-  | 'date'
-  | 'description'
-  | 'destination'
-  | 'receiver'
-  | 'phone'
-  | 'address'
-  | 'username'
-  | 'role'
-  | 'signature'
-  | 'permissions'
-  | 'code'
-  | 'group'
-  | 'region'
-  | 'status'
-  | 'type'
-  | 'roles'
-  | 'tax'
-  | 'actions'
-
-type DataTableColumn = { label: string; kind: DataTableColumnKind; nowrap?: boolean }
-
-const BLANK_PREVIEW_VALUE = '\u200b'
-
-const PREVIEW_FIELDS: PreviewEditableField[] = [
-  'serviceCompanyId',
-  'customerId',
-  'productId',
-  'upstreamCompanyName',
-  'pickupWarehouseName',
-  'originName',
-  'destinationName',
-  'receiverWarehouseName',
-  'receiverName',
-  'receiverPhone',
-  'receiverAddress',
-  'pickupDate',
-  'shippingDate',
-  'arrivalDate',
-  'fillDate',
-  'pickupTonnage',
-  'deliveryTonnage',
-  'pickupQuantity',
-  'deliveryQuantity',
-  'shipmentQuantity',
-  'batch',
-  'upstreamContractNumber',
-  'downstreamContractNumber',
-  'customerReceivingTime',
-  'vehicleNumber',
-  'vehicleType',
-  'driverName',
-  'driverPhone',
-  'driverIdCard',
-  'pickupNotes',
-  'deliveryNotes',
-]
-
-const BLANK_PREVIEW_FIELD_VALUES = Object.fromEntries(
-  PREVIEW_FIELDS.map((field) => [field, '']),
-) as PreviewFieldValues
-
-function tableColumnClassName(block: string, column: DataTableColumn): string {
-  return `${block}__col ${block}__col--${column.kind}`
-}
-
-function tableCellClassName(column: DataTableColumn, extraClassName = ''): string | undefined {
-  const classNames = [
-    extraClassName,
-    column.nowrap ? 'data-table__cell--nowrap' : '',
-    column.kind === 'actions' ? 'data-table__cell--actions' : '',
-  ].filter(Boolean)
-
-  return classNames.length ? classNames.join(' ') : undefined
-}
 
 function defaultWarehouseCustomerFilter(bootstrap: BootstrapPayload): string {
   if (isAdminUser(bootstrap.currentUser)) {
@@ -129,12 +43,6 @@ function defaultWarehouseCustomerFilter(bootstrap: BootstrapPayload): string {
   const visibleCustomerIds = new Set(bootstrap.masterData.customers.map((customer) => customer.id))
 
   return (bootstrap.currentUser.customerIds ?? []).find((customerId) => visibleCustomerIds.has(customerId)) ?? ''
-}
-
-function contractTypeLabel(type: ContractRecord['contractType']): string {
-  if (type === 'upstream') return '上游采购'
-  if (type === 'downstream') return '下游销售'
-  return '通用'
 }
 
 function isAdminUser(user: UserRecord): boolean {
@@ -158,257 +66,6 @@ function signingPresetDefaultScopeMatches(
   }
 
   return current.kind !== 'signature' || (current.userId ?? '') === (saved.userId ?? '')
-}
-
-function signingPresetOwnerLabel(preset: SigningPresetRecord, users: UserRecord[], currentUser: UserRecord): string {
-  if (preset.kind !== 'signature') {
-    return ''
-  }
-
-  const owner = users.find((user) => user.id === preset.userId)
-
-  if (owner) {
-    return owner.name || owner.username
-  }
-
-  if (preset.userId === currentUser.id) {
-    return currentUser.name || currentUser.username
-  }
-
-  return preset.userId ? '未知用户' : '未关联用户'
-}
-
-function createEmptySigningPresetForm(
-  kind: SigningPresetKind = 'signature',
-  currentUser?: UserRecord,
-): SigningPresetInput {
-  return {
-    kind,
-    name: '',
-    imageData: '',
-    userId: kind === 'signature' ? currentUser?.id ?? '' : '',
-    serviceCompanyId: '',
-    isDefault: false,
-    documentSides: ['pickup', 'delivery'],
-    defaultLayers: getSigningPresetDefaultLayers({ kind }),
-  }
-}
-
-function signingPresetToForm(preset: SigningPresetRecord): SigningPresetInput {
-  return {
-    kind: preset.kind,
-    name: preset.name,
-    imageData: preset.imageData,
-    userId: preset.userId ?? '',
-    serviceCompanyId: preset.serviceCompanyId ?? '',
-    isDefault: preset.isDefault,
-    documentSides: preset.documentSides ?? ['pickup', 'delivery'],
-    defaultLayers: getSigningPresetDefaultLayers(preset),
-  }
-}
-
-function updateSigningDefaultLayer(
-  defaultLayers: SigningPresetDefaultLayers | undefined,
-  kind: SigningPresetKind,
-  side: DocumentSide,
-  field: keyof SigningLayerGeometry,
-  value: string,
-): SigningPresetDefaultLayers {
-  const numericValue = Number.parseInt(value, 10)
-  const nextValue = Number.isFinite(numericValue) ? numericValue : 0
-  const current = defaultLayers ?? getSigningPresetDefaultLayers({ kind })
-
-  return {
-    ...current,
-    [side]: {
-      ...current[side],
-      [field]: nextValue,
-    },
-  }
-}
-
-function createBlankPreviewLineItem(): ResolvedDocumentLineItem {
-  return {
-    productId: BLANK_PREVIEW_VALUE,
-    productName: BLANK_PREVIEW_VALUE,
-    productSpecification: BLANK_PREVIEW_VALUE,
-    productUnit: BLANK_PREVIEW_VALUE,
-    vehicleNumber: BLANK_PREVIEW_VALUE,
-    vehicleType: BLANK_PREVIEW_VALUE,
-    driverName: BLANK_PREVIEW_VALUE,
-    driverPhone: BLANK_PREVIEW_VALUE,
-    driverIdCard: BLANK_PREVIEW_VALUE,
-    pickupTonnage: BLANK_PREVIEW_VALUE,
-    deliveryTonnage: BLANK_PREVIEW_VALUE,
-    pickupQuantity: BLANK_PREVIEW_VALUE,
-    deliveryQuantity: BLANK_PREVIEW_VALUE,
-    shipmentQuantity: BLANK_PREVIEW_VALUE,
-    batch: BLANK_PREVIEW_VALUE,
-    pickupNotes: BLANK_PREVIEW_VALUE,
-    deliveryNotes: BLANK_PREVIEW_VALUE,
-  }
-}
-
-function createSigningPresetPreviewLayers(form: SigningPresetInput): SignatureLayerState {
-  if (!form.imageData) {
-    return createEmptySignatureLayers()
-  }
-
-  const defaultLayers = form.defaultLayers ?? getSigningPresetDefaultLayers(form)
-  const name = form.name.trim() || signingKindLabel(form.kind)
-  const createLayer = (side: DocumentSide): SignatureLayer => ({
-    id: `signing-default-preview-${side}`,
-    kind: form.kind,
-    name,
-    imageUrl: form.imageData,
-    ...defaultLayers[side],
-  })
-
-  return {
-    pickup: form.kind === 'stamp' && !(form.documentSides ?? ['pickup', 'delivery']).includes('pickup') ? [] : [createLayer('pickup')],
-    delivery: form.kind === 'stamp' && !(form.documentSides ?? ['pickup', 'delivery']).includes('delivery') ? [] : [createLayer('delivery')],
-  }
-}
-
-function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): ResolvedDocumentDraft {
-  const lineItems = Array.from({ length: DOCUMENT_DETAIL_LINE_COUNT }, createBlankPreviewLineItem)
-  const deliveryDocument: ResolvedDocumentDraft['deliveryDocument'] = {
-    title: '送货单',
-    serviceCompanyName: BLANK_PREVIEW_VALUE,
-    customerName: BLANK_PREVIEW_VALUE,
-    downstreamContractNumber: BLANK_PREVIEW_VALUE,
-    shippingDate: BLANK_PREVIEW_VALUE,
-    arrivalDate: BLANK_PREVIEW_VALUE,
-    originName: BLANK_PREVIEW_VALUE,
-    destinationName: BLANK_PREVIEW_VALUE,
-    receiverWarehouseName: BLANK_PREVIEW_VALUE,
-    receiverName: BLANK_PREVIEW_VALUE,
-    receiverPhone: BLANK_PREVIEW_VALUE,
-    receiverAddress: BLANK_PREVIEW_VALUE,
-    customerReceivingTime: BLANK_PREVIEW_VALUE,
-    productName: BLANK_PREVIEW_VALUE,
-    productSpecification: BLANK_PREVIEW_VALUE,
-    productUnit: BLANK_PREVIEW_VALUE,
-    deliveryTonnage: BLANK_PREVIEW_VALUE,
-    deliveryQuantity: BLANK_PREVIEW_VALUE,
-    shipmentQuantity: BLANK_PREVIEW_VALUE,
-    vehicleNumber: BLANK_PREVIEW_VALUE,
-    vehicleType: BLANK_PREVIEW_VALUE,
-    driverName: BLANK_PREVIEW_VALUE,
-    driverPhone: BLANK_PREVIEW_VALUE,
-    driverIdCard: BLANK_PREVIEW_VALUE,
-    batch: BLANK_PREVIEW_VALUE,
-    notes: BLANK_PREVIEW_VALUE,
-    lineItems,
-    totalShipmentQuantity: BLANK_PREVIEW_VALUE,
-    signatureLayers,
-  }
-
-  return {
-    pickupDocument: {
-      title: '提货委托书（汽车自提）',
-      upstreamCompanyName: BLANK_PREVIEW_VALUE,
-      serviceCompanyName: BLANK_PREVIEW_VALUE,
-      vehicleNumber: BLANK_PREVIEW_VALUE,
-      productName: BLANK_PREVIEW_VALUE,
-      productSpecification: BLANK_PREVIEW_VALUE,
-      productUnit: BLANK_PREVIEW_VALUE,
-      pickupTonnage: BLANK_PREVIEW_VALUE,
-      pickupQuantity: BLANK_PREVIEW_VALUE,
-      shipmentQuantity: BLANK_PREVIEW_VALUE,
-      driverName: BLANK_PREVIEW_VALUE,
-      driverPhone: BLANK_PREVIEW_VALUE,
-      driverIdCard: BLANK_PREVIEW_VALUE,
-      pickupDate: BLANK_PREVIEW_VALUE,
-      pickupWarehouseName: BLANK_PREVIEW_VALUE,
-      pickupNotes: BLANK_PREVIEW_VALUE,
-      contractNumber: BLANK_PREVIEW_VALUE,
-      contractRequired: true,
-      fillDate: BLANK_PREVIEW_VALUE,
-      operatorName: BLANK_PREVIEW_VALUE,
-      operatorPhone: BLANK_PREVIEW_VALUE,
-      lineItems,
-      signatureLayers,
-    },
-    deliveryDocument,
-    deliveryDocuments: [deliveryDocument],
-  }
-}
-
-const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> = {
-  customers: [
-    { label: '编号', kind: 'code', nowrap: true },
-    { label: '集团名称', kind: 'name' },
-    { label: '集团类型', kind: 'type', nowrap: true },
-    { label: '简称', kind: 'short-name' },
-    { label: '往来角色', kind: 'roles' },
-    { label: '资料状态', kind: 'status', nowrap: true },
-    { label: '默认提货抬头', kind: 'company' },
-    { label: '默认送货抬头', kind: 'company' },
-    { label: '负责用户', kind: 'assignees' },
-    { label: '操作', kind: 'actions', nowrap: true },
-  ],
-  serviceCompanies: [
-    { label: '编号', kind: 'code', nowrap: true },
-    { label: '全名', kind: 'name' },
-    { label: '简称', kind: 'short-name' },
-    { label: '主体用途', kind: 'roles' },
-    { label: '所属集团', kind: 'group' },
-    { label: '税号', kind: 'tax' },
-    { label: '登记地址', kind: 'address' },
-    { label: '资料状态', kind: 'status', nowrap: true },
-    { label: '可见用户', kind: 'assignees' },
-    { label: '操作', kind: 'actions', nowrap: true },
-  ],
-  upstreamCompanies: [
-    { label: '编号', kind: 'code', nowrap: true },
-    { label: '全名', kind: 'name' },
-    { label: '简称', kind: 'short-name' },
-    { label: '主体用途', kind: 'roles' },
-    { label: '所属集团', kind: 'group' },
-    { label: '税号', kind: 'tax' },
-    { label: '登记地址', kind: 'address' },
-    { label: '资料状态', kind: 'status', nowrap: true },
-    { label: '操作', kind: 'actions', nowrap: true },
-  ],
-  products: [
-    { label: '编号', kind: 'code', nowrap: true },
-    { label: '产品名称', kind: 'name' },
-    { label: '品牌', kind: 'alias' },
-    { label: '规格名称', kind: 'spec' },
-    { label: '资料状态', kind: 'status', nowrap: true },
-    { label: '我的常用', kind: 'assignees', nowrap: true },
-    { label: '操作', kind: 'actions', nowrap: true },
-  ],
-  contracts: [
-    { label: '绑定客户', kind: 'customer' },
-    { label: '合同编号', kind: 'contract-number', nowrap: true },
-    { label: '合同类型', kind: 'contract-type', nowrap: true },
-    { label: '添加日期', kind: 'date', nowrap: true },
-    { label: '说明', kind: 'description' },
-    { label: '操作', kind: 'actions', nowrap: true },
-  ],
-  warehouses: [
-    { label: '编号', kind: 'code', nowrap: true },
-    { label: '仓库名称', kind: 'name' },
-    { label: '所属集团', kind: 'group' },
-    { label: '所在地区', kind: 'region' },
-    { label: '详细地址', kind: 'address' },
-    { label: '联系人', kind: 'receiver' },
-    { label: '联系电话', kind: 'phone', nowrap: true },
-    { label: '资料状态', kind: 'status', nowrap: true },
-    { label: '服务客户', kind: 'customer' },
-    { label: '操作', kind: 'actions', nowrap: true },
-  ],
-}
-
-const settingsTableEmptyCopy: Record<MasterDataSettingsPanel, { title: string; message: string }> = {
-  customers: { title: '暂无客户', message: '新增客户后会显示在这里。' },
-  serviceCompanies: { title: '暂无主体', message: '新增主体后会显示在这里。' },
-  upstreamCompanies: { title: '暂无上游公司', message: '新增上游公司后会显示在这里。' },
-  products: { title: '暂无产品', message: '新增产品后会显示在这里。' },
-  contracts: { title: '暂无合同', message: '新增合同后会显示在这里。' },
-  warehouses: { title: '暂无仓库', message: '新增仓库后会显示在这里。' },
 }
 
 const masterDataWritePermissionKeys: Record<MasterDataSettingsPanel, string> = {
@@ -809,15 +466,6 @@ export function SettingsWorkspace({
         <TextField disabled={disabled} label="说明" value={contractForm.description} onChange={(value) => setContractForm((current) => ({ ...current, description: value }))} />
       </FilterGrid></div>
     )
-  }
-
-  function recordActionLabel(resource: MasterDataSettingsPanel): string {
-    if (resource === 'customers') return '客户'
-    if (resource === 'serviceCompanies') return '主体'
-    if (resource === 'upstreamCompanies') return '上游公司'
-    if (resource === 'products') return '产品'
-    if (resource === 'warehouses') return '仓库'
-    return '合同'
   }
 
   function customerAssignmentLabel(customerId: string): string {

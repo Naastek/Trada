@@ -1,0 +1,340 @@
+
+@media (max-width: 1023px) {
+  :root {
+    --control-height: 42px;
+  }
+
+  body {
+    min-width: 0;
+  }
+
+  .line-item input,
+  .line-item textarea,
+  .raw-input,
+  .paper-field-input,
+  .paper-field-select {
+    font-size: 16px;
+  }
+
+  .login-shell {
+    padding: 16px;
+  }
+
+  .login-panel {
+    width: min(100%, 360px);
+    padding: 22px;
+  }
+
+  .mobile-header__brand--link {
+    border-radius: 8px;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .mobile-header__brand--link:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--color-brand-strong) 46%, transparent);
+    outline-offset: 3px;
+  }
+
+  .draft-layout,
+  .draft-top,
+  .draft-top__right,
+  .settings-layout,
+  .settings-layout--records,
+  .draft-preview,
+  .preview-column {
+    min-width: 0;
+  }
+
+  .draft-top,
+  .settings-layout,
+  .settings-layout--records,
+  .signing-composer,
+  .signing-add-group,
+  .signing-workspace,
+  .signature-adjustments {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .panel-heading__actions,
+  .form-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .panel-heading__actions .secondary-button,
+  .form-actions .primary-button,
+  .form-actions .secondary-button,
+  .field-action,
+  .tab,
+  .signing-add-group .secondary-button {
+    min-height: 44px;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .recognition-cargo-input__copy.secondary-button {
+    min-height: 32px;
+    width: auto;
+    padding: 0 8px;
+  }
+
+  .arrival-date-fields {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: none;
+  }
+
+  .settings-table-toolbar,
+  .settings-table-toolbar__filters,
+  .settings-table-toolbar__actions {
+    align-items: stretch;
+  }
+
+  .settings-table-toolbar__filters,
+  .settings-table-toolbar__actions {
+    width: 100%;
+  }
+
+  .settings-table-toolbar__filters .trada-search-field {
+    width: 100%;
+  }
+
+  .settings-table-toolbar__actions > .form-actions,
+  .settings-table-toolbar__actions .form-actions {
+    display: contents;
+    width: auto;
+  }
+
+  .settings-table-toolbar__actions {
+    justify-content: flex-start;
+    align-items: center;
+  }
+
+  .settings-table-toolbar__actions .form-actions .primary-button,
+  .settings-table-toolbar__actions .form-actions .secondary-button {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .raw-input {
+    min-height: 140px;
+  }
+
+  .multi-recognition-card__input {
+    min-height: 132px;
+  }
+
+  .line-items {
+    gap: 8px;
+  }
+
+  .line-item {
+    border-radius: 8px;
+  }
+
+  .line-item__summary {
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) 32px;
+    gap: 6px;
+  }
+
+  .line-item__summary strong,
+  .line-item__summary-main {
+    grid-column: 1;
+  }
+
+  .line-item__summary span:not(.line-item__summary-main) {
+    display: none;
+  }
+
+  .line-item__toggle {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .line-item__section,
+  .line-item__section--transport,
+  .line-item__section--pickup,
+  .line-item__section--delivery,
+  .line-item__section--transport .line-item__product,
+  .line-item__transport-wide,
+  .line-item__batch-input {
+    grid-column: 1 / -1;
+  }
+
+  .line-item__section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .signing-composer {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .signing-adjustment-panel {
+    padding-left: 0;
+    padding-top: 10px;
+    border-left: 0;
+    border-top: 1px solid var(--color-divider);
+  }
+
+  .signing-layer-row {
+    grid-template-columns: minmax(0, 1fr) 38px;
+  }
+
+  .signing-layer-select {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .settings-form-panel--signing {
+    grid-template-rows: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .settings-form-panel--signing .signing-preset-form {
+    overflow: visible;
+    padding: 0;
+  }
+
+  .signing-defaults-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .signing-preset-item {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .signing-preset-item__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .signing-preset-item__actions .table-action {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .draft-preview__heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .document-frame__viewport {
+    overflow: visible;
+    padding-bottom: 0;
+  }
+
+  .dual-sheet-stage {
+    gap: 14px;
+  }
+
+  .document-frame__stage {
+    margin: 0;
+  }
+
+  .paper-sheet {
+    box-shadow: 0 8px 20px rgba(27, 38, 33, 0.12);
+  }
+
+  .table-action {
+    min-height: 40px;
+  }
+
+  .table-action + .table-action {
+    margin-left: 0;
+  }
+
+  .account-signature-preview {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .settings-tabs {
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  }
+
+  .export-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .document-preview-modal {
+    place-items: stretch;
+    padding: 0;
+  }
+
+  .document-preview-modal__dialog {
+    width: 100vw;
+    max-height: 100vh;
+    gap: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--color-app-bg);
+  }
+
+  .document-preview-modal__header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex-wrap: wrap;
+    border-radius: 0;
+    box-shadow: 0 8px 20px rgba(8, 18, 15, 0.12);
+  }
+
+  .document-preview-modal__body {
+    overflow: auto;
+    padding: 12px;
+  }
+
+  .document-preview-modal__sheet-shell {
+    margin: 0;
+  }
+
+}
+
+.master-data-preferences-list {
+  display: grid;
+  gap: 8px;
+  max-height: 55vh;
+  overflow: auto;
+  margin-top: 12px;
+}
+
+.folio-record-modal {
+  width: min(880px, calc(100vw - 32px));
+  max-height: min(820px, calc(100vh - 32px));
+  overflow: auto;
+}
+
+.folio-record-modal__code {
+  max-width: 220px;
+  margin-bottom: 16px;
+}
+
+.folio-record-modal__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.folio-record-modal__field { min-width: 0; }
+.folio-record-modal__field--wide { grid-column: 1 / -1; }
+.folio-record-modal__attachments {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 600px) {
+  .folio-record-modal__fields { grid-template-columns: minmax(0, 1fr); }
+}

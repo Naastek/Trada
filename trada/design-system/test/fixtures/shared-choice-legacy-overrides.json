@@ -92,7 +92,7 @@
     "exitCondition": "Owner-approved shared variant or verified equivalent replacement across normal, focus, disabled and narrow-screen states."
   },
   {
-    "file": "frontend/apps/seal/src/App.css",
+    "file": "frontend/apps/seal/src/App.assets.css",
     "selector": ".asset-edit-form input, .asset-edit-form .choice-select-trigger",
     "atRules": [],
     "declarations": [
@@ -161,7 +161,7 @@
     "exitCondition": "Migrate after a focused owner-approved refactor can remove shared declarations without duplicating business styles or growing the historical stylesheet; verify all control states."
   },
   {
-    "file": "frontend/apps/stoka/src/styles/trada-redesign.css",
+    "file": "frontend/apps/stoka/src/styles/trada-redesign-overview.css",
     "selector": "#full-matrix-filters-panel .choice-select-trigger",
     "atRules": [],
     "declarations": [
@@ -172,7 +172,7 @@
     "exitCondition": "Migrate after a focused owner-approved refactor can remove shared declarations without duplicating business styles or growing the historical stylesheet; verify all control states."
   },
   {
-    "file": "frontend/apps/stoka/src/styles/trada-redesign.css",
+    "file": "frontend/apps/stoka/src/styles/trada-redesign-overview.css",
     "selector": "#full-matrix-filters-panel .field input, #full-matrix-filters-panel .choice-select-trigger, #full-matrix-filters-panel .segmented-control",
     "atRules": [],
     "declarations": [
@@ -187,7 +187,7 @@
     "exitCondition": "Migrate after a focused owner-approved refactor can remove shared declarations without duplicating business styles or growing the historical stylesheet; verify all control states."
   },
   {
-    "file": "frontend/apps/stoka/src/styles/trada-redesign.css",
+    "file": "frontend/apps/stoka/src/styles/trada-redesign-overview.css",
     "selector": "#full-matrix-filters-panel .field input, #full-matrix-filters-panel .choice-select-trigger",
     "atRules": [],
     "declarations": [

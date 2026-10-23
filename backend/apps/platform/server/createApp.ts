@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto'
 import { SharedIdentityError, type IdentityConnection, type IdentityModule, type VerifiedIdentityProof } from '@trada/feishu-identity'
-import type { FeishuIdentityStore } from '@trada/feishu-identity/store'
 import express from 'express'
 import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 import type { PlatformModuleAccessResponseDto } from '@trada/contracts/passauth'
@@ -26,7 +25,6 @@ import {
 import {
   ModuleAdminHttpError,
   type ModuleAdminClient,
-  type ModuleConnectionDiagnosticsProvider,
   type FormDeskRole,
   type RicherLocalStatus,
   type RicherRole,
@@ -37,7 +35,6 @@ import {
 import { hashPasswordAsync } from './auth/password.js'
 import {
   createRepositoryLoginRateLimiter,
-  type LoginRateLimiter,
 } from './auth/loginRateLimiter.js'
 import {
   PlatformAdminOperationLockReleaseError,
@@ -45,29 +42,10 @@ import {
   PlatformAdminOperationLockUnavailableError,
 } from './db/adminOperationLock.js'
 import { createModuleAccessStatusResolver, type ModuleAccessStatus } from './moduleAccessStatus.js'
+import type { AuthenticatedRequest, CreateAppOptions } from './createAppTypes.js'
+export type { CreateAppOptions } from './createAppTypes.js'
 
 type AccountType = 'standard' | 'platform_admin'
-type TrustProxyConfig = boolean | number | string | string[]
-
-interface AuthenticatedRequest extends express.Request {
-  currentAccount?: ReturnType<PlatformRepository['getAccountBySessionToken']>
-  sessionToken?: string
-}
-
-export interface CreateAppOptions {
-  feishuIdentity?: FeishuIdentityStore
-  internalToken?: string
-  sessionCookieName?: string
-  sessionCookiePath?: string
-  secureSessionCookie?: boolean
-  moduleAdminClient?: ModuleAdminClient | null
-  moduleConnectionDiagnostics?: ModuleConnectionDiagnosticsProvider
-  loginRateLimiter?: LoginRateLimiter
-  loginIpRateLimiter?: LoginRateLimiter
-  loginAccountRateLimiter?: LoginRateLimiter
-  trustProxy?: TrustProxyConfig
-  allowedMutationOrigins?: string[]
-}
 
 class HttpError extends Error {
   constructor(

@@ -310,6 +310,33 @@ describe('组5：鉴权错误与只读预览', () => {
     expect(screen.queryByText(/保存成功|导出成功/)).not.toBeInTheDocument()
   })
 
+  it('只读内联与放大纸张展示静态值，不保留可点击的快速编辑入口', async () => {
+    await renderDraft({ readOnly: true })
+    const preview = screen.getByRole('region', { name: '单据预览' })
+    expect(preview.querySelectorAll('button[data-preview-editable]')).toHaveLength(0)
+    expect(within(preview).getAllByText('0012.00 箱', { exact: true }).length).toBeGreaterThan(0)
+    const pickup = await openPreview()
+    expect(pickup.querySelectorAll('button[data-preview-editable]')).toHaveLength(0)
+    expect(within(pickup).getByText('0012.00 箱', { exact: true })).toBeInTheDocument()
+    await closePreview()
+    await userEvent.click(screen.getByRole('button', { name: '放大送货单预览' }))
+    const delivery = screen.getByRole('dialog', { name: '送货单放大审阅' })
+    expect(delivery.querySelectorAll('button[data-preview-editable]')).toHaveLength(0)
+    expect(within(delivery).getByText('0012.00', { exact: true })).toBeInTheDocument()
+  })
+
+  it('编辑中的纸内字段切换为只读时立即退出编辑并保留原格式', async () => {
+    const view = await renderDraft()
+    const preview = screen.getByRole('region', { name: '单据预览' })
+    await userEvent.click(within(preview).getByRole('button', { name: '提货单第1行提货件数：0012.00 箱' }))
+    expect(screen.getByRole('textbox', { name: '快速填写-提货单第1行提货件数' })).toBeInTheDocument()
+    view.rerender(<DraftFlow readOnly />)
+    await act(async () => undefined)
+    expect(screen.queryByRole('textbox', { name: '快速填写-提货单第1行提货件数' })).not.toBeInTheDocument()
+    expect(preview.querySelectorAll('button[data-preview-editable]')).toHaveLength(0)
+    expect(within(preview).getAllByText('0012.00 箱', { exact: true }).length).toBeGreaterThan(0)
+  })
+
   it('只读输入和导出门禁在原实现已生效（基线不变量）', async () => {
     await renderDraft({ readOnly: true })
     expect(originalInput()).toHaveAttribute('readonly')

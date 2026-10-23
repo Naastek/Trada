@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { render, screen, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { DataTable } from './TableSystem'
+import { readStokaRedesignCss } from '../../tests/fixtures/stokaCssSources'
 
 it('keeps controlled headers sticky after the application table styles load', () => {
   const style = document.createElement('style')
@@ -12,7 +13,7 @@ it('keeps controlled headers sticky after the application table styles load', ()
     resolve(__dirname, 'tableEnhancements.css'),
     resolve(__dirname, '../styles/tables.css'),
     resolve(__dirname, '../styles/trada-redesign.css'),
-  ].map((file) => readFileSync(file, 'utf8')).join('\n')
+  ].map((file) => file.endsWith('/trada-redesign.css') ? readStokaRedesignCss() : readFileSync(file, 'utf8')).join('\n')
   document.head.append(style)
   try {
     render(<DataTable ariaLabel="固定表头样式回归" controlMode virtualRows={{ height: 640 }} rows={Array.from({ length: 100 }, (_, i) => ({ id: String(i) }))}
@@ -40,7 +41,7 @@ it('keeps supply-demand filters beside titles and resize handles at the cell bou
     resolve(__dirname, '../pages/workbench/SupplyDemandTablePage.css'),
     resolve(__dirname, '../styles/tables.css'),
     resolve(__dirname, '../styles/trada-redesign.css'),
-  ].map((file) => readFileSync(file, 'utf8')).join('\n')
+  ].map((file) => file.endsWith('/trada-redesign.css') ? readStokaRedesignCss() : readFileSync(file, 'utf8')).join('\n')
   document.head.append(style)
   try {
     render(<section className="supply-demand-workspace"><DataTable ariaLabel="供需表头布局回归" controlMode virtualRows={{ height: 640 }} rows={[{ id: 'row' }]} onColumnResize={() => {}} columns={[
@@ -69,7 +70,7 @@ it.each(['', 'plan-analysis-workspace', 'supply-demand-workspace'])(
       resolve(__dirname, '../pages/analytics/PlanAnalysisPage.css'),
       resolve(__dirname, '../styles/tables.css'),
       resolve(__dirname, '../styles/trada-redesign.css'),
-    ].map((file) => readFileSync(file, 'utf8')).join('\n')
+    ].map((file) => file.endsWith('/trada-redesign.css') ? readStokaRedesignCss() : readFileSync(file, 'utf8')).join('\n')
     document.head.append(style)
     try {
       render(<section className={className}><DataTable ariaLabel="多维表头布局回归" controlMode onColumnResize={() => {}} rows={[{ id: 'row' }]} columns={[
@@ -103,7 +104,7 @@ it('lays out resize handles for plain pivot headers and separates pinned cells w
     resolve(__dirname, 'tableEnhancements.css'),
     resolve(__dirname, '../styles/tables.css'),
     resolve(__dirname, '../styles/trada-redesign.css'),
-  ].map((file) => readFileSync(file, 'utf8')).join('\n')
+  ].map((file) => file.endsWith('/trada-redesign.css') ? readStokaRedesignCss() : readFileSync(file, 'utf8')).join('\n')
     // jsdom does not resolve custom properties inside border shorthands.
     .replaceAll('var(--color-border-medium)', '#ccc')
   document.head.append(style)

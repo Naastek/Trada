@@ -2,6 +2,23 @@
 
 本账本记录当前实施状态，不替代[目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)或[现行 UI 规范](../../trada/docs/ui/trada-ui-design-system.md)。第一批历史基线为 `03fa65adcb68870c4deb1fe32089548763fc5d9f`，交付提交为 `aa430ac2`。当前 A→B 批次在获授权的新工作树 `design-system-a-b-20261022`、分支 `codex/design-system-a-b-20261022` 上独立执行；不得读取或修改并行债务工作树。允许本地修复、验证和提交；main 快进须成功后单独确认，未授权推送、部署或创建 PR。
 
+
+## 2026-10-23 合并验收检查点
+
+当前终态：**SUCCESS-PENDING-FF**。用户授权等待目标任务完成15分钟后，在自己的分支合入已完成main；05:59 UTC已恢复，重复监控已暂停。合入main `49981a7056b8c52e8e81de428e9136c98dbe1005`；原8个A+B提交保留，本次合并/适配/证据构成第9个本任务提交。main尚未快进，未push、未部署、未建PR。
+
+测试输入为父HEAD `c07c9410dad070937c942b8a7479225a812373ef`加待提交合并，候选树`0fb4f5c8414ca693e562d6b031d1b54554bf9af1`，输入指纹`74fcee81d24e1dab9727f7c6697b74b3b7df0b4342a51b332b5a6b03d0acf209`。本次从C第1项重新验证，10条命令全通过，前后输入一致；末次只补文档/收据并检查链接及文档门禁，运行代码保持不变。不能将旧父HEAD或旧C通过结论当作本次合并证明。
+
+- A：仍为10 App / 70入口 / 0 verified / 70 unverified。语义核对main的拆分测试后更新50处旧SHA、补33处引用；当前267项证据、95个实际文件，URL proof、unknowns和负向门禁没有放宽。
+- B：保留main拆分；App本地只读字段修复由2红转绿，最终22项回归、118项受影响测试、16/16浏览器场景通过，原格式、滚动、焦点及双A4保持。签署/导出/后端/共享UI未改；main既有只读签章按钮问题列为范围外风险。
+- C：UI214、FormDesk前端413/后端337/领域24；实际全量10前端2445、10后端2914通过。31 PG及3 Node运维条件跳过继承基线；另5项Python PG fixture未启用，不能算真实PG证明。
+- 例外仍3条，路径更新到main拆出的CSS/model文件；体量34个既有例外，仅收紧DocumentPreview 1610→1591、DraftWorkbench 2264→2263。
+- 本轮两组本地服务和浏览器均关闭，5174/8791释放；合成SQLite与原始失败/通过日志私有保留。独立worktree和分支保留供审阅。
+
+[本次执行报告](design-system-a-b-execution-report.md)给出矩阵、命令、首败、风险、回滚和下一步；[合并门禁收据](design-system-evidence/a-b-integration-gates-receipt.json)SHA `18a11366e466fd2ede6f407fe6d2ea99baac430d77b8894dfa4bf1fbacf67bd4`；[合并浏览器收据](design-system-evidence/a-b-integration-browser-receipt.json)SHA `b9bdb6ceb50ff4d9f862cb316fd9a46dc83121fe35cadcb328ce07d86956f810`。当前下一步仅为提供精确文件清单与Git历史后，等待用户单独确认main快进。
+
+**以下A、B、C/D章节保留2026-10-22历史检查点与原收据，不代表当前main、文件体量或本次验证结果。当前状态以上节及最新执行报告为准。**
+
 ## M1 机器基线（A→B 批次）
 
 A 提交检查点（已完成）：A 的目录与门禁通过规定验证和独立评审，三个本地提交及干净工作树已核实后才开始B。当前整体进度见下方B检查点。阶段顺序固定为 A 验证并提交、确认工作树干净后再开始 B。任务起点核实为 `aa430ac2`；受控证据目录实际已有 **8** 个 JSON（用户输入为6，以当前文件为准）。此轮不重跑上一批68场景。

@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFormDeskAppStyles } from '../tests/fixtures/readAppStyles'
 import { describe, expect, it } from 'vitest'
 
-const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
+const appStyles = readFormDeskAppStyles()
 
 describe('document preview modal layout', () => {
   it('shrink-wraps the desktop dialog around the paper without unused side space', () => {

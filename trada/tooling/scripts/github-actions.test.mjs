@@ -15,7 +15,7 @@ test('PR and main push verification use read-only pinned actions without deploym
   assert.doesNotMatch(workflow, /workflow_dispatch|schedule:|pull_request_target/)
   assert.match(workflow, /^permissions:\n  contents: read\n/m)
   assert.match(workflow, /^concurrency:\n  group: verify-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}\n  cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n/m)
-  assert.match(workflow, /^  verification:\n    runs-on: ubuntu-latest\n    timeout-minutes: 60\n    env:\n      TRADA_FILE_SIZE_BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.before \}\}\n    steps:\n/m)
+  assert.match(workflow, /^  verification:\n    runs-on: ubuntu-latest\n    timeout-minutes: 120\n    env:\n      TRADA_FILE_SIZE_BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.before \}\}\n    steps:\n/m)
 
   const checkoutSteps = workflow.split('      - uses: actions/checkout@').slice(1)
   assert.equal(checkoutSteps.length, 2)

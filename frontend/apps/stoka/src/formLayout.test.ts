@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { readStokaRedesignCss } from '../tests/fixtures/stokaCssSources'
 
 function resolveCssImport(fromFile: string, importPath: string): string {
   if (importPath.startsWith('@trada/ui/')) {
@@ -19,7 +20,7 @@ function readCssWithImports(filePath: string, visited = new Set<string>()): stri
 }
 
 const appStyles = readCssWithImports(resolve(__dirname, 'App.css'))
-const redesignStyles = readFileSync(resolve(__dirname, 'styles/trada-redesign.css'), 'utf8')
+const redesignStyles = readStokaRedesignCss()
 const formGridFieldRule = appStyles.match(/\.form-grid > \.field \{[^}]+\}/)?.[0] ?? ''
 const modalBackdropRule = appStyles.match(/\.modal-backdrop \{[^}]+\}/)?.[0] ?? ''
 const sessionExpiredActionsRule = appStyles.match(/\.session-expired-modal \.form-actions \{[^}]+\}/)?.[0] ?? ''

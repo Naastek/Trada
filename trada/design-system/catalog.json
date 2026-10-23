@@ -925,12 +925,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/App.test.tsx",
-              "sha256": "e649776f6276b96a60f93487ddba5b4b8284a3bec8c908fdda2fed145d94827c"
+              "sha256": "aa9a4be447a35d43f18ce5656b80cf15df23d4ab264d324557ea73c94cf535fc"
             },
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/routes/loginNextPath.test.tsx",
               "sha256": "f9da050e0adc1467da4e82dd57b2ebcfeebf30ef73985434fceb9196cff8da72"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.identity.test.tsx",
+              "sha256": "77e776246f0d3eccb91f39c149f88d95d2f8337576781f920cd6515db2454c0a"
             }
           ],
           "unknowns": [
@@ -994,7 +999,12 @@
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/App.test.tsx",
-              "sha256": "e649776f6276b96a60f93487ddba5b4b8284a3bec8c908fdda2fed145d94827c"
+              "sha256": "aa9a4be447a35d43f18ce5656b80cf15df23d4ab264d324557ea73c94cf535fc"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.identity.test.tsx",
+              "sha256": "77e776246f0d3eccb91f39c149f88d95d2f8337576781f920cd6515db2454c0a"
             }
           ],
           "unknowns": [
@@ -1048,12 +1058,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/routes/IdManager.tsx",
-              "sha256": "5599038500d9de4c1f31e4be762a76409de58944490be176425c4f5645b2a2c1"
+              "sha256": "8d636e149714bc21b6f8fa6bb8fd138709962d51fad036182aff52bdadfd5fd6"
             },
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/App.test.tsx",
-              "sha256": "e649776f6276b96a60f93487ddba5b4b8284a3bec8c908fdda2fed145d94827c"
+              "sha256": "aa9a4be447a35d43f18ce5656b80cf15df23d4ab264d324557ea73c94cf535fc"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.businessPermissions.test.tsx",
+              "sha256": "62d70c0206421f6503d422c7739d4b4ee19d23e96b4029c661c257ba47a68ade"
             }
           ],
           "unknowns": [
@@ -1107,12 +1122,22 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/routes/IdManager.tsx",
-              "sha256": "5599038500d9de4c1f31e4be762a76409de58944490be176425c4f5645b2a2c1"
+              "sha256": "8d636e149714bc21b6f8fa6bb8fd138709962d51fad036182aff52bdadfd5fd6"
             },
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/App.test.tsx",
-              "sha256": "e649776f6276b96a60f93487ddba5b4b8284a3bec8c908fdda2fed145d94827c"
+              "sha256": "aa9a4be447a35d43f18ce5656b80cf15df23d4ab264d324557ea73c94cf535fc"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.accounts.test.tsx",
+              "sha256": "b756c4648942703739734516fd841682beb6c60ba7ad8077465d80d40d405169"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.businessPermissions.test.tsx",
+              "sha256": "62d70c0206421f6503d422c7739d4b4ee19d23e96b4029c661c257ba47a68ade"
             }
           ],
           "unknowns": [
@@ -1183,7 +1208,12 @@
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/App.test.tsx",
-              "sha256": "e649776f6276b96a60f93487ddba5b4b8284a3bec8c908fdda2fed145d94827c"
+              "sha256": "aa9a4be447a35d43f18ce5656b80cf15df23d4ab264d324557ea73c94cf535fc"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/platform/src/App.identity.test.tsx",
+              "sha256": "77e776246f0d3eccb91f39c149f88d95d2f8337576781f920cd6515db2454c0a"
             }
           ],
           "unknowns": [
@@ -1319,7 +1349,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/draft/DraftWorkbench.tsx",
-              "sha256": "178142ac05c12a529a999bc92fd6e54292058022fac14438d682ae8bfa94c4f5"
+              "sha256": "f9ca856a28acb02748e30d757f9a43f10889a9a5aed5778c0175dd1124c26284"
             },
             {
               "kind": "source",
@@ -1329,12 +1359,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "a9c67290c3e780ac980e148419b36ab957ea3ef3974c2e55560622cda66083d8"
+              "sha256": "96d6fcf0854b2ee7b31fafa275baa80f89ba133f9b0e27a6516f504355e87e3b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
               "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.workspacePreview.test.tsx",
+              "sha256": "573fb22282972e83f254f19aecff38d7e09eb418a22262a0d6a1235c057c0f9d"
             }
           ],
           "unknowns": [
@@ -1413,7 +1448,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+              "sha256": "c936b52de94385dca5879e8c9929fe752607c32245850bade202709abd352e9b"
             },
             {
               "kind": "source",
@@ -1423,12 +1458,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "a9c67290c3e780ac980e148419b36ab957ea3ef3974c2e55560622cda66083d8"
+              "sha256": "96d6fcf0854b2ee7b31fafa275baa80f89ba133f9b0e27a6516f504355e87e3b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
               "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
+              "sha256": "77c428eccd5204351e40ccc015e8fc801d8e6444462d6e571827b23c6f08c608"
             }
           ],
           "unknowns": [
@@ -1504,7 +1544,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+              "sha256": "c936b52de94385dca5879e8c9929fe752607c32245850bade202709abd352e9b"
             },
             {
               "kind": "source",
@@ -1514,12 +1554,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "a9c67290c3e780ac980e148419b36ab957ea3ef3974c2e55560622cda66083d8"
+              "sha256": "96d6fcf0854b2ee7b31fafa275baa80f89ba133f9b0e27a6516f504355e87e3b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
               "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
+              "sha256": "77c428eccd5204351e40ccc015e8fc801d8e6444462d6e571827b23c6f08c608"
             }
           ],
           "unknowns": [
@@ -1595,7 +1640,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+              "sha256": "c936b52de94385dca5879e8c9929fe752607c32245850bade202709abd352e9b"
             },
             {
               "kind": "source",
@@ -1605,12 +1650,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "a9c67290c3e780ac980e148419b36ab957ea3ef3974c2e55560622cda66083d8"
+              "sha256": "96d6fcf0854b2ee7b31fafa275baa80f89ba133f9b0e27a6516f504355e87e3b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
               "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.recognition.test.tsx",
+              "sha256": "1997127aadfdbd0478a186ade572f9c38b34bfa8e2e7dd0ae3b0bd310d70e2fd"
             }
           ],
           "unknowns": [
@@ -1689,7 +1739,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+              "sha256": "c936b52de94385dca5879e8c9929fe752607c32245850bade202709abd352e9b"
             },
             {
               "kind": "source",
@@ -1699,12 +1749,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "a9c67290c3e780ac980e148419b36ab957ea3ef3974c2e55560622cda66083d8"
+              "sha256": "96d6fcf0854b2ee7b31fafa275baa80f89ba133f9b0e27a6516f504355e87e3b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
               "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
+              "sha256": "77c428eccd5204351e40ccc015e8fc801d8e6444462d6e571827b23c6f08c608"
             }
           ],
           "unknowns": [
@@ -1780,7 +1835,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+              "sha256": "c936b52de94385dca5879e8c9929fe752607c32245850bade202709abd352e9b"
             },
             {
               "kind": "source",
@@ -1790,12 +1845,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "a9c67290c3e780ac980e148419b36ab957ea3ef3974c2e55560622cda66083d8"
+              "sha256": "96d6fcf0854b2ee7b31fafa275baa80f89ba133f9b0e27a6516f504355e87e3b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
               "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.recognition.test.tsx",
+              "sha256": "1997127aadfdbd0478a186ade572f9c38b34bfa8e2e7dd0ae3b0bd310d70e2fd"
             }
           ],
           "unknowns": [
@@ -1874,7 +1934,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+              "sha256": "c936b52de94385dca5879e8c9929fe752607c32245850bade202709abd352e9b"
             },
             {
               "kind": "source",
@@ -1884,12 +1944,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "a9c67290c3e780ac980e148419b36ab957ea3ef3974c2e55560622cda66083d8"
+              "sha256": "96d6fcf0854b2ee7b31fafa275baa80f89ba133f9b0e27a6516f504355e87e3b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
               "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.recognition.test.tsx",
+              "sha256": "1997127aadfdbd0478a186ade572f9c38b34bfa8e2e7dd0ae3b0bd310d70e2fd"
             }
           ],
           "unknowns": [
@@ -1966,7 +2031,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "9efec4308e26708944ab5e0424ec587d1a019e5c6b4e663ea61ee83a48265326"
+              "sha256": "c936b52de94385dca5879e8c9929fe752607c32245850bade202709abd352e9b"
             },
             {
               "kind": "source",
@@ -1976,12 +2041,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "a9c67290c3e780ac980e148419b36ab957ea3ef3974c2e55560622cda66083d8"
+              "sha256": "96d6fcf0854b2ee7b31fafa275baa80f89ba133f9b0e27a6516f504355e87e3b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/api/userPreview.test.ts",
               "sha256": "6c2449d3ee01262f3f83086b0d8bda03b91124d6c3c20d5984d4f50409578de0"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
+              "sha256": "77c428eccd5204351e40ccc015e8fc801d8e6444462d6e571827b23c6f08c608"
             }
           ],
           "unknowns": [
@@ -2067,7 +2137,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "a9c67290c3e780ac980e148419b36ab957ea3ef3974c2e55560622cda66083d8"
+              "sha256": "96d6fcf0854b2ee7b31fafa275baa80f89ba133f9b0e27a6516f504355e87e3b"
             },
             {
               "kind": "test",
@@ -2078,6 +2148,11 @@
               "kind": "test",
               "path": "frontend/apps/formdesk/src/components/ReadOnlyUserPreview.test.tsx",
               "sha256": "32ecd441543bf80dfb7d86d4da454b9cc4517bb5a5ff2db908a23bcb1484c3da"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
+              "sha256": "77c428eccd5204351e40ccc015e8fc801d8e6444462d6e571827b23c6f08c608"
             }
           ],
           "unknowns": [
@@ -2166,7 +2241,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "a9c67290c3e780ac980e148419b36ab957ea3ef3974c2e55560622cda66083d8"
+              "sha256": "96d6fcf0854b2ee7b31fafa275baa80f89ba133f9b0e27a6516f504355e87e3b"
             },
             {
               "kind": "test",
@@ -2177,6 +2252,11 @@
               "kind": "test",
               "path": "frontend/apps/formdesk/src/components/ReadOnlyUserPreview.test.tsx",
               "sha256": "32ecd441543bf80dfb7d86d4da454b9cc4517bb5a5ff2db908a23bcb1484c3da"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/formdesk/src/App.exportAccount.test.tsx",
+              "sha256": "d7dc7c8c0c1a65463fa045ec3bc2f0a76b1b3efcee80055c4f40c06c1ce1d2f1"
             }
           ],
           "unknowns": [
@@ -2410,7 +2490,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
-              "sha256": "9856fb022bb238ffd4e908699cb433027f6c74dd6e6d5c421865682870ef9bc2"
+              "sha256": "9115ea29d960b5250f9f0bf0dcc6dfc6934afa05c5cfa8ba808fac8f99c1f05a"
             },
             {
               "kind": "source",
@@ -2420,7 +2500,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.test.tsx",
-              "sha256": "b80adbcfc444078b537ff56edd1b0b2038b664cab437e19740b0e660c2125cf9"
+              "sha256": "5fd1e9c6032a6fd8fce2a7116d2fe4bcb713471c9c16d46253237c10f4aaa784"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.interaction.test.tsx",
+              "sha256": "53542ed5e13d1b23a49cebc424f9cfa59410e536e24cd073352cec1ae07f8a10"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.presentation.test.tsx",
+              "sha256": "9c4d7d85ed6204d1ba759f632f05e09a8aa32072920c8f14c6b509c8b581ea14"
             }
           ],
           "urlProof": [
@@ -3204,12 +3294,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+              "sha256": "b70aa26f89aef4a716cd182b3f79b08b38b328317386dc62fe7e1aea4716b9a0"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+              "sha256": "40406570d6956868156bdf265204fa396d691f12990f18093fe285706d275961"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.previewAuth.test.tsx",
+              "sha256": "3f96aa5fa2f0dc4ac4162df6ce884a0594d2ba98be425d501f10e4084dbb3254"
             }
           ],
           "urlProof": [
@@ -3264,12 +3359,22 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+              "sha256": "b70aa26f89aef4a716cd182b3f79b08b38b328317386dc62fe7e1aea4716b9a0"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+              "sha256": "40406570d6956868156bdf265204fa396d691f12990f18093fe285706d275961"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.draftLifecycle.test.tsx",
+              "sha256": "ef299fef2facd74d3989b79bbd3369fea6193fde00e620c382b991207aeb490f"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.drafts.test.tsx",
+              "sha256": "645d9a5c2abdec55b44b4c364d15fbe03d67b468830bea0d85109e0cade5211d"
             }
           ],
           "urlProof": [
@@ -3312,12 +3417,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+              "sha256": "b70aa26f89aef4a716cd182b3f79b08b38b328317386dc62fe7e1aea4716b9a0"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+              "sha256": "40406570d6956868156bdf265204fa396d691f12990f18093fe285706d275961"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.draftLifecycle.test.tsx",
+              "sha256": "ef299fef2facd74d3989b79bbd3369fea6193fde00e620c382b991207aeb490f"
             }
           ],
           "urlProof": [
@@ -3361,12 +3471,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+              "sha256": "b70aa26f89aef4a716cd182b3f79b08b38b328317386dc62fe7e1aea4716b9a0"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+              "sha256": "40406570d6956868156bdf265204fa396d691f12990f18093fe285706d275961"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.assetsAudit.test.tsx",
+              "sha256": "ef7ced5eefb4b294f5ecc9286d514fbbdcc269bf789d6f996ee4954c7e5c3cea"
             }
           ],
           "urlProof": [
@@ -3409,12 +3524,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+              "sha256": "b70aa26f89aef4a716cd182b3f79b08b38b328317386dc62fe7e1aea4716b9a0"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+              "sha256": "40406570d6956868156bdf265204fa396d691f12990f18093fe285706d275961"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/seal/src/App.feishuSettings.test.tsx",
+              "sha256": "3941d4b1e42996cb068d690b0d16a6d50fca2e66ab1d3587ce41d0619937405a"
             }
           ],
           "urlProof": [
@@ -3457,12 +3577,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+              "sha256": "b70aa26f89aef4a716cd182b3f79b08b38b328317386dc62fe7e1aea4716b9a0"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+              "sha256": "40406570d6956868156bdf265204fa396d691f12990f18093fe285706d275961"
             }
           ],
           "urlProof": [
@@ -3504,12 +3624,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "790e6ba103630003a91c7ad78ae76cc70c1cb0ec919e20d521b6e079fded342e"
+              "sha256": "b70aa26f89aef4a716cd182b3f79b08b38b328317386dc62fe7e1aea4716b9a0"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "daaccb3e6f1a7ebd3f29e25b28bfed710fc0d8f2b8db36f762d6f5ce16ed4da6"
+              "sha256": "40406570d6956868156bdf265204fa396d691f12990f18093fe285706d275961"
             }
           ],
           "urlProof": [
@@ -4043,7 +4163,12 @@
             {
               "kind": "test",
               "path": "frontend/apps/richer/src/App.test.tsx",
-              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+              "sha256": "5c731fe3a5f6023e2a90a09042590d8fb648847f050367cd95c14f32741a893b"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.navigationAnalysis.test.tsx",
+              "sha256": "037447e4dab748532d5c08ef1f609fdfd36c23a506488bf63911f5e62c22c80b"
             }
           ],
           "urlProof": [
@@ -4096,7 +4221,12 @@
             {
               "kind": "test",
               "path": "frontend/apps/richer/src/App.test.tsx",
-              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+              "sha256": "5c731fe3a5f6023e2a90a09042590d8fb648847f050367cd95c14f32741a893b"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.navigationAnalysis.test.tsx",
+              "sha256": "037447e4dab748532d5c08ef1f609fdfd36c23a506488bf63911f5e62c22c80b"
             }
           ],
           "urlProof": [
@@ -4149,7 +4279,12 @@
             {
               "kind": "test",
               "path": "frontend/apps/richer/src/App.test.tsx",
-              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+              "sha256": "5c731fe3a5f6023e2a90a09042590d8fb648847f050367cd95c14f32741a893b"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.navigationAnalysis.test.tsx",
+              "sha256": "037447e4dab748532d5c08ef1f609fdfd36c23a506488bf63911f5e62c22c80b"
             }
           ],
           "urlProof": [
@@ -4207,7 +4342,12 @@
             {
               "kind": "test",
               "path": "frontend/apps/richer/src/App.test.tsx",
-              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+              "sha256": "5c731fe3a5f6023e2a90a09042590d8fb648847f050367cd95c14f32741a893b"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.navigationAnalysis.test.tsx",
+              "sha256": "037447e4dab748532d5c08ef1f609fdfd36c23a506488bf63911f5e62c22c80b"
             }
           ],
           "urlProof": [
@@ -4341,7 +4481,12 @@
             {
               "kind": "test",
               "path": "frontend/apps/richer/src/App.test.tsx",
-              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+              "sha256": "5c731fe3a5f6023e2a90a09042590d8fb648847f050367cd95c14f32741a893b"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.navigationAnalysis.test.tsx",
+              "sha256": "037447e4dab748532d5c08ef1f609fdfd36c23a506488bf63911f5e62c22c80b"
             }
           ],
           "urlProof": [
@@ -4470,7 +4615,17 @@
             {
               "kind": "test",
               "path": "frontend/apps/richer/src/App.test.tsx",
-              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+              "sha256": "5c731fe3a5f6023e2a90a09042590d8fb648847f050367cd95c14f32741a893b"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.contractSettlement.test.tsx",
+              "sha256": "b84aa2d7811d66f1401ea1e391ad250ddedbb0a1a81172df4f22fbb206b0a454"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.navigationAnalysis.test.tsx",
+              "sha256": "037447e4dab748532d5c08ef1f609fdfd36c23a506488bf63911f5e62c22c80b"
             }
           ],
           "urlProof": [
@@ -4548,7 +4703,12 @@
             {
               "kind": "test",
               "path": "frontend/apps/richer/src/App.test.tsx",
-              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+              "sha256": "5c731fe3a5f6023e2a90a09042590d8fb648847f050367cd95c14f32741a893b"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.navigationAnalysis.test.tsx",
+              "sha256": "037447e4dab748532d5c08ef1f609fdfd36c23a506488bf63911f5e62c22c80b"
             }
           ],
           "urlProof": [
@@ -4613,7 +4773,12 @@
             {
               "kind": "test",
               "path": "frontend/apps/richer/src/App.test.tsx",
-              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+              "sha256": "5c731fe3a5f6023e2a90a09042590d8fb648847f050367cd95c14f32741a893b"
+            },
+            {
+              "kind": "test",
+              "path": "frontend/apps/richer/src/App.contractSettlement.test.tsx",
+              "sha256": "b84aa2d7811d66f1401ea1e391ad250ddedbb0a1a81172df4f22fbb206b0a454"
             }
           ],
           "urlProof": [
@@ -5063,7 +5228,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/richer/src/App.test.tsx",
-              "sha256": "7d145eb99cbe1705d4ecfa2b7c6fcbe4e4962de55017f5213053f21e1ec9a1fd"
+              "sha256": "5c731fe3a5f6023e2a90a09042590d8fb648847f050367cd95c14f32741a893b"
             }
           ],
           "urlProof": [

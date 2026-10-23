@@ -1,0 +1,244 @@
+/* Stoka-only visual redesign layer. Keep this last in App.css. */
+
+:root {
+  --color-brand: #1c4a3f;
+  --color-brand-strong: #15241f;
+  --color-brand-soft: #e6efe9;
+  --color-brand-contrast: #f7f7ef;
+  --color-accent: var(--color-brand);
+
+  --color-app-bg: #e8e4db;
+  --color-surface: #fbf9f4;
+  --color-surface-subtle: #f5f0e7;
+  --color-surface-alt: #f3eee3;
+  --color-surface-control: #fffefa;
+  --color-surface-muted: #ece8df;
+  --color-surface-raised: rgba(251, 249, 244, 0.94);
+  --color-surface-active: #f1ece1;
+  --color-panel: #fbf9f4;
+
+  --color-sidebar-bg: #15241f;
+  --color-sidebar-text: #f1f5ec;
+  --color-sidebar-muted: rgba(225, 235, 222, 0.58);
+  --color-sidebar-hover: rgba(205, 231, 196, 0.16);
+  --color-sidebar-active-bg: rgba(205, 231, 196, 0.18);
+  --color-sidebar-active-border: #cde7c4;
+
+  --color-text: #1c2a25;
+  --color-text-primary: #1c2a25;
+  --color-heading: #1c2a25;
+  --color-text-secondary: #565f59;
+  --color-text-muted: #7a8079;
+  --color-text-faint: #a89f92;
+
+  --color-border: rgba(28, 42, 37, 0.1);
+  --color-border-subtle: rgba(28, 42, 37, 0.08);
+  --color-border-panel: rgba(28, 42, 37, 0.1);
+  --color-border-medium: rgba(28, 42, 37, 0.16);
+  --color-divider: rgba(28, 42, 37, 0.1);
+
+  --color-ok: #1f7d5a;
+  --color-ok-soft: #eaf3ec;
+  --color-warning: #b06f1c;
+  --color-warning-soft: #fdf6ea;
+  --color-warning-surface: #fff9ef;
+  --color-danger: #a5402f;
+  --color-danger-soft: #f8ebe6;
+
+  --coverage-covered-bg: #eaf3ec;
+  --coverage-covered-fg: #1f7d5a;
+  --coverage-covered-soft-bg: #f2f8f2;
+  --coverage-warning-bg: #fdf6ea;
+  --coverage-warning-fg: #9a6a1c;
+  --coverage-warning-soft-bg: #fff9ef;
+  --coverage-risk-bg: #f5dfbf;
+  --coverage-risk-fg: #8a4f10;
+  --coverage-risk-soft-bg: #fbf0df;
+  --coverage-critical-bg: #f8d7cf;
+  --coverage-critical-fg: #a5402f;
+  --coverage-critical-soft-bg: #f8ebe6;
+  --coverage-missing-bg: #a5402f;
+  --coverage-missing-fg: #fff6f1;
+  --coverage-missing-soft-bg: #f8ebe6;
+
+  --trend-series-order: var(--color-danger);
+  --trend-series-plan: var(--color-brand);
+  --trend-series-buffer: var(--color-warning);
+  --trend-series-balance: var(--color-ok);
+  --trend-series-inbound: var(--color-ok);
+
+  --shadow-panel: 0 24px 60px rgba(20, 31, 26, 0.14);
+  --shadow-floating: 0 30px 80px rgba(20, 31, 26, 0.22);
+  --shadow-soft: 0 8px 20px rgba(20, 31, 26, 0.08);
+  --shadow-hairline: 0 1px 0 rgba(20, 31, 26, 0.03);
+  --trada-z-tooltip: var(--trada-z-popover);
+  --stoka-panel-bg: rgba(251, 249, 244, 0.92);
+  --stoka-panel-bg-solid: #fbf9f4;
+  --stoka-panel-hover: rgba(255, 250, 240, 0.58);
+  --stoka-matrix-line: rgba(28, 42, 37, 0.13);
+  --stoka-matrix-line-strong: rgba(28, 42, 37, 0.18);
+  --stoka-row-hover: #f6f2e9;
+  --radius: 8px;
+  --radius-sm: 6px;
+
+
+  color: var(--color-text);
+  background: var(--color-app-bg);
+  font-family: var(--font-body);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.data-sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface) 82%, transparent);
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: var(--shadow-hairline);
+}
+
+.data-sync-status__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ok) 12%, transparent);
+}
+
+.data-sync-status--loading .data-sync-status__dot {
+  background: var(--color-warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-warning) 13%, transparent);
+}
+
+.data-sync-status--error {
+  border-color: color-mix(in srgb, var(--color-danger) 28%, var(--color-border-panel));
+  color: var(--color-danger);
+}
+
+.data-sync-status--error .data-sync-status__dot {
+  background: var(--color-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 12%, transparent);
+}
+
+.data-sync-status__retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -5px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.data-sync-status__retry:hover,
+.data-sync-status__retry:focus-visible {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .data-sync-status--loading .data-sync-status__dot {
+    animation: data-sync-status-pulse 900ms var(--trada-motion-ease-standard) infinite alternate;
+  }
+}
+
+@keyframes data-sync-status-pulse {
+  from {
+    opacity: 0.55;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+body,
+button,
+input,
+textarea {
+  font-family: var(--font-body);
+}
+
+.eyebrow {
+  margin: 0 0 10px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.login-panel h1 {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.12;
+}
+
+.login-panel,
+.drill-drawer__panel,
+.coverage-table-wrap,
+.matrix-scroll,
+.full-matrix-scroll,
+.trend-chart,
+.trend-detail-card,
+.table-control-bar,
+.customer-context-bar,
+.summary-drill-note,
+.line-items {
+  border-color: var(--color-border-panel);
+  border-radius: var(--radius);
+  background: var(--stoka-panel-bg);
+}
+
+.drill-drawer__panel {
+  box-shadow: var(--shadow-hairline);
+}
+
+.collapse-title,
+.supply-status__copy h2,
+.supply-decision__meta strong,
+.trend-detail-card__header strong,
+.coverage-cell__top strong,
+.status-cell strong {
+  font-family: var(--font-body);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.collapse-title {
+  min-height: 28px;
+}
+
+.collapse-title span {
+  color: var(--color-heading);
+  font-size: 16px;
+  line-height: 1.16;
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}

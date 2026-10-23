@@ -20,15 +20,12 @@ import { Button } from '@trada/ui/controls'
 import type { SealAssetVersion, SealLayer } from '../../shared/types'
 import { assetImageUrl } from '../api/client'
 import { pageLayerScaleLimits, resizeLayerWithinPage, groupLayerScaleLimits, resizeLayerAtCorner, resizeLayerDimensions, resizeLayerFromCorner, type LayerResizeCorner, type PageSizeMillimeters } from '../layerGeometry'
+import { DEFAULT_PREVIEW_ZOOM_PERCENT, MIN_PREVIEW_ZOOM_PERCENT, MAX_PREVIEW_ZOOM_PERCENT, clampRatio, clampLayerTopLeftRatio, clampPreviewZoomPercent, pageSizesSignature, previewScaleForZoom, type RenderedPage, type PreviewStageSize } from './pdfWorkspaceMath'
 
 const PDF_WORKER_CACHE_VERSION = 'seal-pdf-worker-20260618-reset'
 pdfjsLib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?v=${PDF_WORKER_CACHE_VERSION}`
 
-const DEFAULT_PREVIEW_ZOOM_PERCENT = 100
-const MIN_PREVIEW_ZOOM_PERCENT = 50
-const MAX_PREVIEW_ZOOM_PERCENT = 200
 const PREVIEW_ZOOM_STEP_PERCENT = 10
-const PDF_CSS_PIXEL_SCALE = 96 / 72
 const CONSECUTIVE_PREVIEW_EDGE_HEIGHT = 158
 const CONSECUTIVE_PREVIEW_MIN_SEGMENT_WIDTH = 10
 const CONSECUTIVE_PREVIEW_MAX_SEGMENT_WIDTH = 28
@@ -36,15 +33,6 @@ const CONSECUTIVE_PREVIEW_FULL_WIDTH = 116
 const MIN_THUMBNAIL_STRIP_WIDTH = 44
 const MAX_THUMBNAIL_STRIP_WIDTH = 96
 const DEFAULT_THUMBNAIL_STRIP_WIDTH = 62
-const PDF_PREVIEW_HORIZONTAL_MARGIN_PX = 16
-
-interface RenderedPage {
-  height: number
-  pageIndex: number
-  thumbnailUrl: string
-  width: number
-  sizeMm: PageSizeMillimeters
-}
 
 interface PdfViewportLike {
   height: number
@@ -78,11 +66,6 @@ interface PdfPreviewGestureEvent extends Event {
   scale: number
 }
 
-interface PreviewStageSize {
-  height: number
-  width: number
-}
-
 export type PdfWorkspaceDropTool = 'normal-stamp' | 'signature' | 'date'
 
 export interface PdfWorkspaceDropInput {
@@ -112,18 +95,6 @@ const DROP_TOOLS = new Set<PdfWorkspaceDropTool>(['normal-stamp', 'signature', '
 const MAX_PDF_CANVAS_PIXELS = 4_000_000
 const MAX_THUMBNAIL_WIDTH_PX = 240
 
-function clampRatio(value: number, min = 0, max = 0.98) {
-  return Math.max(min, Math.min(max, value))
-}
-
-function clampLayerTopLeftRatio(value: number, sizeRatio: number) {
-  return clampRatio(value, 0, Math.max(0, 1 - sizeRatio))
-}
-
-function clampPreviewZoomPercent(value: number) {
-  return Math.max(MIN_PREVIEW_ZOOM_PERCENT, Math.min(MAX_PREVIEW_ZOOM_PERCENT, value))
-}
-
 function measurePreviewStage(content: HTMLElement): PreviewStageSize {
   return {
     height: Math.max(content.offsetHeight, content.scrollHeight),
@@ -148,20 +119,6 @@ function resetPreviewStageScale(stage: HTMLElement | null, content: HTMLElement 
   stage?.style.removeProperty('width')
   content?.style.removeProperty('transform')
   content?.style.removeProperty('will-change')
-}
-
-function pageSizesSignature(pageSizes: PageSizeMillimeters[]) {
-  return pageSizes.map((size) => `${size.widthMm.toFixed(3)}x${size.heightMm.toFixed(3)}`).join('|')
-}
-
-function previewScaleForZoom(zoomPercent: number, basePageWidth = 0, availableWidth = 0) {
-  const zoomRatio = zoomPercent / DEFAULT_PREVIEW_ZOOM_PERCENT
-  if (!basePageWidth || !availableWidth) return PDF_CSS_PIXEL_SCALE * zoomRatio
-
-  const maxPageWidth = Math.max(320, availableWidth - PDF_PREVIEW_HORIZONTAL_MARGIN_PX * 2)
-  const fittedScale = maxPageWidth / basePageWidth
-  const baselineScale = Math.min(PDF_CSS_PIXEL_SCALE, fittedScale)
-  return baselineScale * zoomRatio
 }
 
 function canvasOutputScale(viewport: PdfViewportLike) {

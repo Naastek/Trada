@@ -8,7 +8,7 @@ import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { ToastProvider } from '@trada/ui/toast'
 import '@trada/ui/motion.css'
 import '@trada/ui/toast.css'
-import './styles.css'
+import './styles.entry.css'
 
 async function renderPlatformApp() {
   if (import.meta.env.DEV && import.meta.env.VITE_DESIGN_MODE === 'true') {

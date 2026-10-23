@@ -344,6 +344,7 @@ async function runCase(browser, base, fixture, viewport, reducedMotion, mode) {
       assert(Math.abs(measuredGap - expectedGap) <= 2, 'Real page geometry must have the correct non-overlapping scaled page gap')
       if (mode === 'readonly') {
         result.stage = 'readonly-review'
+        assert.equal(await page.locator('.document-frame button[data-preview-editable]').count(), 0, 'Read-only inline paper must expose static values without quick-edit buttons')
         assert(await raw.evaluate(element => element.readOnly), 'Read-only entry must keep raw input read-only')
         assert.equal(await page.getByRole('button', { name: '识别填入', exact: true }).count(), 0, 'Read-only entry must not allow recognition writes')
         const exporting = page.getByRole('button', { name: '制单导出', exact: true })
@@ -353,8 +354,7 @@ async function runCase(browser, base, fixture, viewport, reducedMotion, mode) {
         result.readonlyPreview = { settled: await settle(page), pages: await sheetGeometry(page, '.document-preview-modal .paper-sheet') }
         assert.equal(result.readonlyPreview.pages.length, 1, 'Read-only expanded review must render exactly one page')
         result.readonlyPreview.pages.forEach(assertA4)
-        const quickEdit = page.locator('.document-preview-modal [data-preview-editable]').first()
-        if (await quickEdit.count() && await quickEdit.isEnabled()) await quickEdit.click()
+        assert.equal(await page.locator('.document-preview-modal button[data-preview-editable]').count(), 0, 'Read-only enlarged paper must expose static values without quick-edit buttons')
         assert.equal(await page.locator('.document-preview-modal input:not([readonly]):not([disabled]), .document-preview-modal textarea:not([readonly]):not([disabled])').count(), 0,
           'Read-only enlarged preview must not expose editable inputs')
         await page.getByRole('button', { name: '关闭放大预览', exact: true }).click()
