@@ -192,17 +192,17 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 
 ### 色彩 Token
 
-新软件至少提供以下 token，并保持语义一致：
+新软件直接消费 `@trada/ui/styles/tokens.css` 中的角色，不在 App 重新声明。以下为当前解析后的关键值；原始色值只由共享 Token 文件维护：
 
 ```css
 :root {
   --color-brand: #1c4a3f;
   --color-brand-strong: #15241f;
   --color-brand-soft: #e6efe9;
-  --color-brand-contrast: #f1f5ec;
+  --color-brand-contrast: #f7f7ef;
   --color-app-bg: #e8e4db;
   --color-surface: #fbf9f4;
-  --color-surface-subtle: #f5f1e8;
+  --color-surface-subtle: #f5f0e7;
   --color-surface-alt: #f3eee3;
   --color-surface-muted: #ece8df;
   --color-sidebar-bg: #15241f;
@@ -433,10 +433,17 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - `@trada/ui/toast`：`ToastProvider` / `createToastDispatcher`（manifest 中全部 `runtimeEnabled` 应用唯一的瞬时通知队列、视口、层级、动效和生命周期实现；调用边界见下「瞬时通知与持久状态」）。
   - `@trada/ui/authScreens`：`PassAuthRedirectScreen` / `AccessDeniedScreen`。
   - `@trada/ui/choiceSelect`、`@trada/ui/motion`、`@trada/ui/appSwitch`：既有共享实现。
-  - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 松石绿设计 token/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
+  - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 兼容聚合入口：typography → tokens → base → authentication → inputs、`styles/components.css` 面板/表单/弹窗/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
 - **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
 
 页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件。全库 `ui-unification-guards.test.mjs` 按 manifest 动态扫描全部运行应用及共享 UI，并锁定不使用原生 `select`、native select 兼容组件或 native checkbox；Stoka 的 `ControlSystemUsage`、`ChoiceSelectUsage` 继续覆盖应用内采用。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；其余应用直接从 `@trada/ui/*` 取用。
+
+### 共享模块与产品动作边界
+
+- 公开入口、导出成员、内部模块层级和真实消费者登记于 [`catalog.json`](../../../trada/design-system/catalog.json)。新增/调整模块时同步目录；AST 门禁校验实际依赖，目录文字不代替运行证据。
+- 飞书身份设置由 `frontend/integrations/feishuIdentity` 在 App 根部装配，通过 `SidebarUserMenu.productActions` 和 `AppShell.mobile.productActions` 注入。共享 UI 不调用业务 API，不持有连接能力、绑定状态机或业务权限；预览屏蔽和异步请求生命周期由产品集成负责。
+- 清单搜索需要显式清除操作时启用 `SearchField clearable`。清除只发出空查询并将焦点归还输入，筛选语义、分区状态与 URL 由 App 持有；不能用该操作提交表单或清除其他分区的查询。
+- 历史选择器重绘的未迁移范围由 `test/fixtures/shared-choice-legacy-overrides.json` 精确冻结到文件、选择器、媒体条件、属性和值，并注明 owner 和退出条件。它是待消除债务，不构成新的样式许可；新增、扩大或失效登记均由所有权门禁拒绝。
 
 ### 日期与月份选择
 
@@ -547,13 +554,13 @@ try {
 
 - 需要自动隐藏、拖动滑块或双向位置提示的主要交互滚动面统一使用 `@trada/ui/scrollArea` 的 `ScrollArea`。内容继续使用浏览器可靠的滚动机制，但可见轨道、滑块、角落、拖动与键盘交互全部由 Trada 控件绘制；业务应用不得自行复制滚动条 JSX、监听器或计时器。Seal PDF 页面画布是首个强制接入面。
 - `ScrollArea` 在滚动、指针移动、键盘聚焦或拖动时显示控件；停止交互 800ms 后自动淡出。拖动滑块、点击轨道、方向键、Page Up/Down、Home/End 均须可用；`prefers-reduced-motion` 下取消可感知的淡入淡出。
-- 控件内部隐藏原生滚动条的规则只允许位于 `@trada/ui/styles/foundation.css`，可见控件样式只允许位于共享 `components.css`。滚动条尺寸、轨道、滑块、悬停态和角落颜色继续只由 `--trada-scrollbar-*` token 维护。五个业务应用不得声明 `scrollbar-width`、`scrollbar-color` 或 `::-webkit-scrollbar`，不得局部隐藏、变细、换色或另造滚动条。
+- 控件内部隐藏原生滚动条的规则只允许位于共享 `styles/base.css`（由 `foundation.css` 兼容加载），可见控件样式只允许位于共享 `components.css`。滚动条尺寸、轨道、滑块、悬停态和角落颜色继续只由 `--trada-scrollbar-*` token 维护。manifest 中全部运行 App 不得声明 `scrollbar-width`、`scrollbar-color` 或 `::-webkit-scrollbar`，不得局部隐藏、变细、换色或另造滚动条。
 - 尚未迁移到 `ScrollArea` 的普通滚动容器继续消费 foundation 提供的项目主题原生滚动条作为兼容回退；不得为了自动隐藏而使用透明滑块、零宽滚动条或页面本地 JavaScript。迁移必须逐个验证布局、粘性表头、滚动定位、缩放和 Modal 层级，不能只替换 CSS。
 - 业务组件继续按自身布局需要声明 `overflow-x`、`overflow-y`、`overflow: auto/scroll`、最大高度、overscroll 和 `scrollbar-gutter`；这些只决定滚动行为，不取得滚动条视觉所有权。任何新增或迁移滚动面都必须通过 `scrollbar-theme.test.mjs` 与 `scroll-area.test.mjs`。
 
 ### z-index 叠放阶梯（硬规则）
 
-叠放层级 token 唯一定义在 `@trada/ui/styles/foundation.css`，任何应用不得另立硬编码：
+叠放层级 token 唯一定义在 `@trada/ui/styles/tokens.css`，任何应用不得另立硬编码：
 
 ```css
 :root {

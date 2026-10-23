@@ -1,0 +1,69 @@
+import { useRef } from 'react'
+import { Search, X } from 'lucide-react'
+import { IconButton } from './controls'
+
+/**
+ * A compact, controlled native search input for operational filtering.
+ *
+ * The component owns only the accessible input anatomy and shared interaction
+ * states. Apps retain their filtering/query semantics and may add a layout
+ * class when a toolbar needs a different width.
+ */
+export function SearchField({
+  ariaLabel,
+  value,
+  onValueChange,
+  disabled = false,
+  clearable = false,
+  placeholder,
+  className,
+  size = 'default',
+}: {
+  ariaLabel: string
+  value: string
+  onValueChange: (value: string) => void
+  disabled?: boolean
+  clearable?: boolean
+  placeholder?: string
+  className?: string
+  size?: 'default' | 'compact'
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  // A clear button is a separate labelable control; keep it outside a label.
+  // Legacy consumers retain their existing label wrapper and cascade.
+  const Container = clearable ? 'div' : 'label'
+  return (
+    <Container className={[
+      'trada-search-field',
+      clearable ? 'trada-search-field--clearable' : '',
+      size === 'compact' ? 'trada-search-field--compact' : '',
+      disabled ? 'trada-search-field--disabled' : '',
+      className,
+    ].filter(Boolean).join(' ')}>
+      <Search aria-hidden="true" size={size === 'compact' ? 14 : 16} />
+      <span className="sr-only">{ariaLabel}</span>
+      <input
+        aria-label={ariaLabel}
+        className="trada-search-field__input"
+        disabled={disabled}
+        placeholder={placeholder}
+        ref={inputRef}
+        type="search"
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
+      />
+      {clearable && value.length > 0 ? (
+        <IconButton
+          className="trada-search-field__clear"
+          disabled={disabled}
+          icon={<X aria-hidden="true" size={14} />}
+          label={`清除${ariaLabel}`}
+          onClick={() => {
+            onValueChange('')
+            inputRef.current?.focus({ preventScroll: true })
+          }}
+        />
+      ) : null}
+    </Container>
+  )
+}

@@ -1,0 +1,98 @@
+/* Global reset and native scrolling; requires tokens + typography. */
+:root {
+  color: var(--color-text);
+  background: var(--color-app-bg);
+  font-family: var(--font-body);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Scrollbar chrome is a project-wide invariant. Keep native scrolling behavior
+   and accessibility, but never expose an unstyled browser scrollbar. */
+html,
+*,
+*::before,
+*::after {
+  scrollbar-width: thin;
+  scrollbar-color: var(--trada-scrollbar-thumb) var(--trada-scrollbar-track);
+}
+
+*::-webkit-scrollbar {
+  width: var(--trada-scrollbar-size);
+  height: var(--trada-scrollbar-size);
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--trada-scrollbar-track);
+}
+
+*::-webkit-scrollbar-thumb {
+  min-width: 28px;
+  min-height: 28px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--trada-scrollbar-thumb);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--trada-scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+*::-webkit-scrollbar-corner {
+  background: var(--trada-scrollbar-track);
+}
+
+/* ScrollArea keeps native scrolling mechanics but replaces all visible native
+   scrollbar chrome with project-owned tracks and thumbs. */
+.trada-scroll-area__viewport {
+  scrollbar-width: none;
+  scrollbar-color: transparent transparent;
+}
+
+.trada-scroll-area__viewport::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+body {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+  background: var(--color-app-bg);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}

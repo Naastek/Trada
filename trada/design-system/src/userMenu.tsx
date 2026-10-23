@@ -1,23 +1,14 @@
-import { useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { ChevronDown, Eye, Link2, UserRound } from 'lucide-react'
+import { useContext, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { ChevronDown, Eye, UserRound } from 'lucide-react'
 import { FloatingPopover } from './floating'
-import { FeishuSettingsDialog } from './feishuSettings'
 import { PreviewChromeContext } from './previewContext'
 
 /** Applications own identity and actions; the shared menu owns disclosure and focus. */
-export function SidebarUserMenu({ identity, children }: { identity: ReactNode; children: ReactNode }) {
-  const [feishuOpen, setFeishuOpen] = useState(false)
+export function SidebarUserMenu({ identity, children, productActions }: { identity: ReactNode; children: ReactNode; productActions?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
   const preview = useContext(PreviewChromeContext)
-  useEffect(()=>{
-    const url=new URL(window.location.href)
-    if (url.searchParams.get('feishuSettings')!=='1' || preview?.banner) return
-    setFeishuOpen(true)
-    url.searchParams.delete('feishuSettings')
-    window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash)
-  },[preview?.banner])
   return <>
     <button type="button" className="sidebar-user-menu__trigger" ref={triggerRef}
       aria-label="用户菜单" aria-describedby={`${menuId}-identity`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
@@ -38,10 +29,9 @@ export function SidebarUserMenu({ identity, children }: { identity: ReactNode; c
       }}>
         {preview?.onOpenPreview ? <SidebarUserMenuAction disabled={preview.previewBusy} icon={<Eye aria-hidden="true" size={16} />} label="只读模拟用户" onClick={preview.onOpenPreview} /> : null}
         {children}
-        {!preview?.banner ? <SidebarUserMenuAction label="飞书设置" icon={<Link2 aria-hidden="true" size={16} />} onClick={() => setFeishuOpen(true)} /> : null}
+        {productActions}
       </div>
     </FloatingPopover>
-    {feishuOpen ? <FeishuSettingsDialog open onClose={() => setFeishuOpen(false)} /> : null}
   </>
 }
 

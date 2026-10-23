@@ -175,6 +175,7 @@ describe('deterministic release metadata engine', () => {
     const expected = RUNTIME_ENABLED_APPS.map((app) => app.key)
     for (const path of [
       'trada/design-system/src/shell.tsx',
+      'frontend/integrations/feishuIdentity/index.tsx',
       'trada/foundation/shared/src/browserTransport.ts',
       'package-lock.json',
     ]) {

@@ -1,3 +1,4 @@
+import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -34,7 +35,7 @@ test('shared Page owns the compact default title and description behavior', asyn
 
 test('shared Page enforces one vertical rhythm for all page children', async () => {
   const [foundation, components] = await Promise.all([
-    readRepoFile('trada/design-system/src/styles/foundation.css'),
+    readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)),
     readRepoFile('trada/design-system/src/styles/components.css'),
   ])
 

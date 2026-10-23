@@ -18,3 +18,7 @@ function expandCss(filePath: string, stack: string[]): string {
 export function readFormDeskAppStyles(): string {
   return expandCss(entryPath, [])
 }
+
+export function readFormDeskSharedInputStyles(): string {
+  return expandCss(resolve(__dirname, '../../../../../trada/design-system/src/styles/inputs.css'), [])
+}

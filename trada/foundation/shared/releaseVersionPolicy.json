@@ -6,6 +6,7 @@
   "appBumpMode": "independent",
   "legacyHistoryPolicyCommit": "7fa84c1cea40a6bbbc84cd1004991b88d886d150",
   "allAppsPaths": [
+    "frontend/integrations/feishuIdentity/",
     "trada/design-system/",
     "trada/foundation/shared/",
     "trada/foundation/contracts/",

@@ -91,3 +91,19 @@ test('shared shell owns the default desktop brand row and collapsed alignment', 
     /\.app-shell--sidebar-collapsed \.brand-block,\s*\.app-shell--sidebar-collapsed \.sidebar-user-menu__identity,\s*\.app-shell--sidebar-collapsed \.sidebar-user-menu__chevron,\s*\.app-shell--sidebar-collapsed \.sidebar-switch-cluster\s*\{[^}]*display:\s*none;/s,
   )
 })
+
+
+test('every runtime App explicitly supplies product actions while shared chrome stays independent', async () => {
+  const manifest = JSON.parse(await readFile(appManifestUrl, 'utf8'))
+  for (const app of manifest.apps.filter((entry) => entry.runtimeEnabled)) {
+    const source = await readFile(new URL(`${app.frontend.workspace}/src/App.tsx`, repoRoot), 'utf8')
+    assert.equal((source.match(/<FeishuSettingsProvider[ >]/g) ?? []).length, 1, `${app.key} needs one authenticated-workspace product host`)
+    assert.match(source, /productActions=\{<FeishuSettingsSidebarAction \/>\}/, `${app.key} must explicitly supply the desktop action`)
+    if (app.key === 'passauth') assert.match(source, /<FeishuSettingsMobileAction \/>/)
+    else assert.match(source, /productActions: <FeishuSettingsMobileAction \/>/, `${app.key} must explicitly supply the mobile action`)
+  }
+  for (const url of [shellUrl, new URL('../src/userMenu.tsx', import.meta.url)]) {
+    const source = await readFile(url, 'utf8')
+    assert.doesNotMatch(source, /FeishuSettings|feishuSettings|feishu-identities|identity-connections|\bfetch\(/)
+  }
+})

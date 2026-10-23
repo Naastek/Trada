@@ -1,0 +1,196 @@
+# Design System 实施账本
+
+本账本记录当前实施状态，不替代[目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)或[现行 UI 规范](../../trada/docs/ui/trada-ui-design-system.md)。版本基线为 `03fa65adcb68870c4deb1fe32089548763fc5d9f`；日期为 2026-10-22。工作区为获授权的 `design-system-contract/Trada`，并发主工作区其他任务的未提交文件不在此次修改范围。本轮已授权分批本地提交、修复、验证与整合；未授权推送、部署或创建 PR。
+
+## P0 收口进度
+
+- P0-1 已完成：分支 `codex/design-system-m1-batch1`，冻结提交 `df889042`、`23e9664c`、`a7d6ac18`、`93bfe850`、`02c54bf5`。全部20个新增文件已纳入版本控制；冻结后工作树干净。五份 `git format-patch` 与 SHA-256 清单保存在 worktree 外的任务备份目录。提交前仅清除了3个文件末尾多余空行。
+- P0-2 已完成：主工作区与实施分支使用同一有效契约；旧 UI 文档已按原字节备份后同步。README、授权状态、飞书产品集成归属和样式入口均与实现一致。
+- P0-3 已完成：受控历史 JSON/哈希及六文件便携重放入口已加入仓库；Node22最终重放68/68通过，7项负向检查通过，独立评审无遗留。原始日志、截图、录屏、SQLite继续私有保留。
+- P0-4 已在实施分支整合另一任务提交 `1b7112a1`，合并提交 `ecf87d7d` 的树与 merge-tree 预演一致；同文件边界回归保留双方内容。体量门禁首先按预期拒绝旧3216行基线，再仅将 FormDesk App.css 收紧到3189行，对 `1b7112a1` 的基线检查退出0。主工作区两份旧 UI 文档已备份；main 已快进到通过全量验证的 `2f6979ff`，代码树与实施分支完全一致，另一任务 worktree 保持不动。
+- P0-5 已完成：整合代码 `2f6979ff60fa0a1980578b62bdb8c996c53fb035` 上的 10 条必跑命令全部退出0；最终验证表及受控收据见末节。此结论限 macOS/Node22，本轮没有推送、部署或创建 PR。
+
+## 当前阶段与证据边界
+
+| 阶段 | 当前产物/目标 | 当前结论与退出条件 |
+|---|---|---|
+| M0 目标契约 | 五层职责、Token、M0–M5 路线；Folio→独立清单→表单/工作区 | 用户已授权实施；具体任务的运行证据继续按契约登记 |
+| M1 基线与目录 | [机器目录](../../trada/design-system/catalog.json)登记全部 public export/member、owner、层级、两个真实消费者及 10 App 的源码起点/URL/未知项 | 34个公开入口、53个内部模块及10个App的源码盘点已建立；两个清单任务已有实测。全部业务页面/状态和其余体验基线仍待补齐，**不宣称M1全范围退出** |
+| M2 基础层兼容迁移 | token-only 公开入口；foundation 兼容聚合；base/authentication/inputs 职责分开 | 引用图、启动页依赖闭包已验证；10 App真实CSS×桌面/窄屏共20组交互通过，11个选择器×11项computed style与拆分前完全相同。保留原主题与密度 |
+| M3 完整清单样板 | Folio 只读清单→Richer 产品普通清单的独立 adapter | 两条实际前端任务已在1366×900/390×900、正常/减少动效下通过筛选清除、详情返回、URL刷新、503重试、403和只读入口检查；鉴权/数据夹具边界见下，不推广所有清单为stable |
+| M4/M5 收敛与退出 | 由样板固化接口，再迁表单/专用工作区/其余 App | 产品集成批次已迁出飞书控制器并适配10 App；其余表单、专用工作区、主题差异及旧兼容层退出尚未完成 |
+
+目录中的 `existing-unverified` 表示已有实现及源码消费者，`compatibility` 表示仍服务旧调用的聚合 facade。没有将现有能力批量晋升为 stable。相同 facade 可以承载不同层级的 member；例如 surfaces 的 Page/Modal 为 pattern，HelpTip 为 component，motion 的时长常量为 foundation。CSS 聚合层只是兼容组织方式，不是新增业务职责层。
+
+## 可执行门禁
+
+[architecture-catalog.test.mjs](../../trada/design-system/test/architecture-catalog.test.mjs)已接入现有 `node --test test/*.test.mjs` 发现范围。单独运行：
+
+```sh
+node --test trada/design-system/test/architecture-catalog.test.mjs
+```
+
+本次聚焦运行 **10/10 通过**；它只证明下面列出的源码约束及失败探针，不证明 UI 操作、像素呈现、性能或线上状态。本轮 `verify:affected --dry-run` 选择全量范围；测试、lint、构建结果见末节。
+
+| 门禁 | 如何核实 | 失败证明 |
+|---|---|---|
+| Export/member 完整性与路径真实性 | 对照实际 package exports 与 TypeScript AST，含具名重导出和 export-star；核对真实源码/证据路径 | 新增未登记 export、错误 target、虚构 member、export-star 扩大 API 都被拒绝 |
+| 真实长期消费者 | App 必须来自 runtime manifest；源码确有指定 import；经实际共享导入图可达 entry；适用能力至少两个独立 App | 虚构 import/consumer 被拒绝；不把同 App 两个 demo 算两个 adapter |
+| 依赖方向与系统契约 | AST 扫描静态/dynamic/require/re-export；component 可用 component，pattern 可用 pattern/component；integration 只能导入其逐文件登记的 shared 系统契约 | component→shell、业务源码反向依赖、未登记 shared 契约、篡改层级策略被拒绝；合理传递依赖保留 |
+| UI 与业务隔离 | 全部共享 TS/CSS 模块必须归层；共享 UI 禁网络原语和业务 API 路径；App/integration 使用公开入口 | fetch 别名、window/globalThis 访问、业务 API 字符串、私有源码入口与未知外部业务包被拒绝 |
+| 成熟度与覆盖真实性 | stable 需行为和浏览器制品的版本、文件及内容哈希；目录覆盖当前 manifest 全部 runtime App | 只写 pass/stable 字段或删 App 行不能通过；注释中的示例不被误当真实导入/API |
+
+门禁不对文字或 catalog 的人工 pass 声明给予运行证明。AST 规则是边界探针，不能替代安全审计或运行取证；业务规则、金额、权限与最终写入仍归 App。目录中的 evidence/defaultPendingEvidence 是索引，不是通过结论。
+
+## 本批次已取得的实现与体验证据
+
+- 基础层：纯变量入口 `styles/tokens.css`；原 `foundation.css` 按 typography、tokens、base、authentication、inputs 保持载入顺序。独立启动页递归复制相对 CSS 依赖与字体，并验证路径边界和真实 Vite 构建。
+- 所有权：FormDesk、Expenses、Stoka status-config 删除34条等价声明；15条既有规则、49条视觉声明按路径/选择器/媒体条件/属性值冻结为未迁移债务。Seal和Stoka矩阵的混合规则保留，避免为删少量重复而复制更多非共享声明。
+- 搜索：`SearchField clearable` 保持调用方受控语义，清除一次回调、不提交表单、归还焦点；默认关闭以兼容旧调用。Folio/Richer分别消费，不增加业务表格运行时。
+- Folio：新增回归先复现禁用行click/Enter/Space仍打开、子按钮Enter冒泡提前打开；修复后7/7通过。Richer新增3/3覆盖分区URL、清除后保留其他参数/hash和无写权限入口。共享搜索DOM3/3通过。
+- 共享CSS：真实Chromium加载10个App样式×1366/390两种宽度，共20组控件操作通过；对照拆分前，11个选择器×11项computed style及overflow完全相同。页面没有横向溢出；这不等于全部业务页面已验收。
+- 清单样板：两个实际App前端×两种宽度×normal/reduced-motion，共8条任务通过。检查清除焦点、原始空数据/无结果/慢读取、Folio状态与排序及前进后退、URL刷新、Folio详情关闭后原滚动/焦点、Richer→Folio新标签详情→返回原查询、503重试、403不显示清单、无写入入口与页面overflow。Folio桌面/窄屏均从scrollTop=1052打开详情并回到1052。
+- 动效：实测Folio普通对话框为220ms，减少动效时为0ms/none；两种模式均能完成同一任务。保存正常/减少动效录屏与动效结束后的截图，没有据静态图宣称流畅度或量化效率提升。
+- 产品入口：真实10 App入口×桌面/移动×正常/只读预览，共40场景通过；正常场景覆盖唯一弹窗打开/关闭、合成401关闭设置并触发App真实会话门禁，预览场景验证入口隐藏且无身份请求。所有移动弹窗截图已逐个查看。
+- 独立评审：飞书迁移与其余基础层/目录/搜索/静态产物分别由新评审者检查，当前无已确认P0–P3遗留。最终整体验证仍独立登记。
+
+本地证据保存在本worktree的 `.codex-local/design-system-implementation/`：`before`、`after-final`为20组兼容测量，`pilot-acceptance`为两条实际前端任务的结果/截图/录屏。样板运行使用Node22.23.3与任务专属headless Chromium151.0.7922.34，输入均为合成数据。Folio接真实本地HTTP与临时SQLite/read-model fixture，PassAuth状态显式模拟；Richer响应和跨App来源映射显式模拟，Folio详情仍由实际页面渲染。这些结果证明前端任务和状态处理，**不证明真实OAuth、生产权限、Richer Postgres或线上行为**。
+
+身份入口的独立证据在 `identity-browser-summary.json`。Seal默认合成数据中的首次绑定选择弹窗会阻挡导航，保留原始阻挡结果后，仅以已完成选择的合成状态补验；没有提交业务写入。其余非身份查询的合成404、Calculator计算503及Buttercheck过期清除405均在报告中明确记录，不能将入口通过泛化为业务工作台通过。
+
+## 受控浏览器证据与重放
+
+受控目录 [design-system-evidence](design-system-evidence/evidence-manifest.json) 只包含 JSON，原始截图、录屏、SQLite 和日志仍保存在本机私有目录且未提交。以下四份结果及其来源字节哈希、大小、导入方式由 `evidence-manifest.json` 登记。前后两份测量原样复制且字节相同；pilot 的原始结构只有4条条件记录，每条合并两个App任务，不能称为8次独立运行。
+
+| 受控文件 | 记录覆盖 | SHA-256 |
+|---|---|---|
+| [before-measurements.json](design-system-evidence/before-measurements.json) | 拆分前20组兼容测量 | `4c18d484c054477dcf9d2e8b4298ac31847ef45d25379ef3392ef5706eff91fa` |
+| [after-measurements.json](design-system-evidence/after-measurements.json) | 拆分后20组兼容测量 | `4c18d484c054477dcf9d2e8b4298ac31847ef45d25379ef3392ef5706eff91fa` |
+| [pilot-results.json](design-system-evidence/pilot-results.json) | 4个环境条件 × Folio/Richer 2条任务 | `3f022104a734653b98230d3c7d5fc87d3efc4b8b06a0cf3c17da3927cf1b25d7` |
+| [identity-summary.json](design-system-evidence/identity-summary.json) | 36项原始通过 + Seal 4项补验，另保留原4项阻挡 | `292d1bf9d81bc2746cf6c6771d0b2b237ab8e7475cebb382ba57178e14db5c8f` |
+
+以上结果均标为 `historical-import`、`currentReplay: false`。原始结果没有绑定不可变的 tested commit、dirty tree、runner、lockfile 哈希、精确调用命令或开始时间，缺失值保留为 `null`；当前源码哈希不能补作历史证明。原身份脚本在初轮运行后修改过，受控摘要保留最初 Seal 4项被首次绑定选择弹窗阻挡的失败，再单列“完成选择”合成状态下的4项补验。非身份请求中的合成404、Calculator计算503、Buttercheck清除405也保留。
+
+视口均为1366×900、390×900；兼容及身份入口使用减少动效，清单使用正常/减少动效。数据均为合成：兼容目录不访问API；Folio使用loopback HTTP、临时SQLite与QA actor；Richer和PassAuth明确模拟。身份入口使用App内design-mode fixture及隔离响应，不证明真实OAuth、业务后端RBAC或生产登录。
+
+便携入口为 [acceptance/run.mjs](../../trada/design-system/test/browser/acceptance/run.mjs)，只依赖仓库源码/fixture、现有项目依赖及本机已安装的 Playwright/Chromium，不读取私有证据目录，不自动安装依赖。从仓库根目录运行；Node使用项目要求的22.x，`PLAYWRIGHT_MODULE` 指向当前环境已安装的 Playwright 模块（例如其 `index.mjs` 的绝对路径）：
+
+```sh
+node --import tsx trada/design-system/test/browser/acceptance/run.mjs --verify-evidence
+node --import tsx trada/design-system/test/browser/acceptance/run.mjs --suite all --output "$PWD/output/design-system-replay-$(date +%Y%m%d-%H%M%S)" --playwright-module "$PLAYWRIGHT_MODULE"
+```
+
+`--suite compatibility` 生成当前20组测量并与受控before文件比较；`--suite pilots` 重放4个环境下两条清单任务；`--suite identity` 重放10App×桌面/移动×正常/只读预览。`--baseline` 可显式指定另一份JSON；`--apps` 只允许与 `compatibility` 或 `identity` 一起聚焦App，`pilots` 与 `all` 拒绝该参数。局部结果不得充作全量覆盖。输出目录必须不存在，避免覆盖原收据；默认不生成媒体，可用 `--screenshots` 另存本机截图。runner自分配loopback端口、使用空环境目录和合成响应；退出时关闭自身浏览器/服务，保留创建的SQLite。实际源码、运行器、依赖锁、浏览器及清理证据随新运行结果保存。
+
+P0-3 冻结前重放于2026-10-22，以 Node22.23.3、Playwright1.62.1、headless Chromium151.0.7922.34 执行上述 `--suite all` 命令，**退出0，68/68通过**（20兼容+8清单+40身份）。当时源码输入来自 `c5ebb3d9ca542291c9559b5bd93b8e204bec6889` 加待提交重放脚本/README；不是伪称该提交已包含新脚本。前后 runnable 输入SHA均为 `f2dcda74ed68fa4b509a84ff1115b59f689395dd1614609f317aadfd036110bb`，六个runner、fixture、lock的哈希均在 [replay-receipt.json](design-system-evidence/replay-receipt.json) 中可查。受控收据SHA-256为 `efe376d9fb81340a1ffd5bd370c666557bd039aa1e55862573b07f6d3521c3bb`；原始结果SHA-256为 `e61a5e44a74017d4618848f29c2fc2c687001bd61a12b22a494c9c34c846ee7b`。该收据是P0-3重放的脱敏投影，与 `evidence-manifest.json` 中四份历史结果分开；`--verify-evidence` 验证历史四份，当前投影可用 `shasum -a 256 docs/ui/design-system-evidence/replay-receipt.json` 对照此哈希。
+
+首次便携重放使用本机默认Node26.12.0并通过68项，原收据保留；P0-3结论以上述明确Node22运行及其源码哈希为准；整合后的最终重放另见下方收据。7项负向检查在Node22下均按预期退出1：拒绝production环境、拒绝pilots/all搭配App筛选、拒绝复用输出目录、拒绝重算哈希后仍声明失败的历史身份结果、拒绝缺失Richer返回检查的历史pilot、拒绝错误兼容基线并完成实际失败清理。检查摘要及原始哈希见P0-3收据。
+
+最终68个browser context、浏览器和14项自有服务资源均已关闭，14个端口释放，运行PID退出；未生成截图/视频。合成SQLite关闭后保留并校验文件SHA。原始首轮、最终轮、负向收据与已关闭SQLite另存本worktree私有 `p0-replay/`，OS临时原件保留；没有删除失败证据或其他任务资源。
+
+
+整合后在干净提交 `2f6979ff60fa0a1980578b62bdb8c996c53fb035` 上重新执行相同的 `--suite all` 命令，**退出0，68/68通过**。源码输入前后均无未提交项，runnable SHA-256均为 `1d1138efbb92509486ade7ffb5a06ba48f5b819519a5f1a40a6c1392ca209135`。新的 [integrated-replay-receipt.json](design-system-evidence/integrated-replay-receipt.json) SHA-256为 `d6cf11236615db8a926799ea34f5f69f22c94ba7e483ce959a2d21904e8f78b8`；原始结果SHA-256为 `93659418580c607927d4748cee07350092e0ff9de2081b46e8ef51824618f739`。收据记录全部68项结果、运行器/fixture/lock哈希及14项资源关闭状态；独立事后检查确认14端口释放、运行PID退出、68个context与浏览器关闭。P0-3收据原样保留，没有用后续结果覆盖原始记录。
+
+## 10 App 任务基线与迁移边界
+
+详细入口/两个消费者由机器目录维护，此处只留任务与未验项目，避免复制完整导入列表。技术 owner 为对应 `frontend/apps/<app>`（PassAuth 为 platform）；人员负责人由主交互会话分配。
+
+| App | 任务/URL 基线 | 需要保留与待验项目 |
+|---|---|---|
+| PassAuth | 登录/next；`view=account/permissions/permission-debug`；强制改密/不可用 | 账户/模块授权与会话门禁；专有壳层例外保留；登录、普通用户、改密、失败退出、窄屏待验 |
+| FormDesk | `#draft` 与资料/签章/设置/账号各 hash | 原文、空白、模板、金额、双 A4 和签章；制单→预览→导出及离页恢复待验 |
+| Stoka | `view=full_matrix` 与 subview；计划分析、库存/在途、计划/订单、客户/产品/仓库/设置/日志 | 库存/单位/风险与业务排序、矩阵、DataTable/ImportFlow 专用；筛选→SKU/缺口→编辑及子状态待验 |
+| Seal | `view=workbench/drafts/archive/assets/feishu`；case | PDF画布/印章位置/审批/权限；上传→盖章→归档/导出、飞书收件流程待验 |
+| Expenses | workbench/batch；飞书审批进展；规则/测试/审计/PDF设置/身份绑定 | 发票金额、OA状态、附件和异步写入；分类核对→提交/失败重试待验 |
+| Richer | analysis/business/globalLedger/masterData/access/settings；subview/layout/树节点/tab；masterSearch.* | 历史条款/冻结成本/服务端范围/读取时序；首批只选产品普通清单，复杂财务流程另批验收 |
+| Calculator | 单测算工作页；record 命名记录 | 单位/币种/税率/舍入/个人隔离；录入→计算→保存→恢复及失败待验 |
+| Folio | 五类主档+contacts/history/tasks；view/record/q/status/sort/order；来源定位/embed | read-model主档只读与联系人可写区别；来源/投影/CAS留 App；首清单的已验范围见样板证据；联系人/历史/事项完整任务另批 |
+| Buttercheck | 即时核对；batch/task | 会话内存生命周期；附件→识别→核对→重置待验，不新增持久化 |
+| Label | view=editor；sample=1..50；输出/打印浮层 | 主体/联系人来源、模板隔离、标签尺寸/分页；编辑→A4预览→打印待验 |
+
+上表保留全部App的任务盘点；只有本账本明确列出的Folio/Richer样板及产品入口具有本轮浏览器证据，其他完整业务任务仍未验。现有 App.test、共享 DOM 测试和 browser HTML 只是可复用测试资产；历史四 App 审计不能证明当前十 App 的视觉或行为。`test/browser/design-system.html` 是当前实施新增独立样例，需与真实 App 验收分别记证据。
+
+## M3 两条样板任务的先决条件
+
+| 项目 | Folio 首样板 | Richer 第二 adapter |
+|---|---|---|
+| 固定任务 | groups 清单→搜索/状态/排序→查看详情→关闭/后退→前进/刷新 | masterData/products→搜索→查看 Folio 来源详情→返回原合法上下文 |
+| URL | `/trada/folio/?view=groups`；q/status/sort/order/record | `/trada/richer/?view=masterData&subview=products`；masterSearch.products |
+| 当前实现 | FolioCatalogTable + App 的受控筛选、aria-sort、行 Enter/Space、只读 Modal 和 popstate；无分页/批量写入 | MasterDataView 的 per-section URL搜索和 ProductsTable；详情目前是 FolioSourceLink 的跨 App 来源入口，**没有同 App 产品只读 record详情** |
+| 安全 fixture | `backend/apps/folio/scripts/previewReadModel.ts` + `scripts/fixtures/readModel.ts`：loopback、临时 SQLite、fake Feishu、QA authOverride；不是真实认证证明 | `frontend/apps/richer/src/App.test.tsx` 的 synthetic products/categories/mockApi；真实本地 HTTP验收仍需隔离 Postgres+PassAuth，模拟接口浏览器结果单列 |
+| 成立条件 | 使用 read-model 模式或普通只读 actor；主档不可写不妨碍联系人原有编辑 | 确认现有来源链接的标签页行为、合法可见数据、返回路径与搜索/分区/滚动恢复；不能借样板新增写权限或把编辑 Modal 当只读详情 |
+| 不适用 | 现有任务没有分页/批量写入，不为形式对称新增 | 同左；首批不改合同/利润/财务口径、归档删除或复杂业务地图 |
+
+若跨 App 来源详情不能满足完整“查找→详情→返回”，第二 adapter 只能证明工具条/结果/空态等共同不变量；在退出条件成立前不得宣称完整清单模式 stable。备选 DealsView ledger 的搜索仅本地 state，且同页含财务摘要与归档菜单，不作为低风险默认替代。
+
+### 三个体验维度的目标与测量条件
+
+- **控件交互：保持已有行为，补齐实证。** 鼠标、仅键盘、窄屏触控均完成任务；主动作不依赖 hover；长中文不遮动作；Modal 初始焦点/Tab/最上层 Escape/关闭后归还正确。读屏名称、角色、状态单独记录。
+- **动效：先保持等价。** 沿用 motion.css/ts 的现有参数；快速开关、重开、切筛选、切页签与卸载无残留遮罩/旧计时抢焦点。prefers-reduced-motion 下同任务成立；网络等待与视觉过渡分别测量，不用截图推断流畅度。
+- **完整任务：保持可恢复。** 正常、原始空、无结果、慢读取、503失败重试、401、403/权限撤销、失效记录各自可达合法结束；URL刷新/前进后退、筛选/排序/当前对象、滚动和焦点按实际任务核对。取消视觉/读取不得取消业务写入。
+
+前后对比需固定实际 SHA+dirty内容、角色、synthetic数据、浏览器/设备、网络/缓存、输入方式；本轮固定视口为1366×900和390×900；1024窄桌面、真实触屏和读屏仍待补充。记录任务完成、误操作/恢复动作、首次反馈/网络等待/视觉过渡；不预设无基线支持的效率百分比。已取得的基线、操作和录屏范围见上节；真实触屏/读屏、用户理解与效率反馈仍待获取，不把目标反写为已经观察到的收益。
+
+## 已知债务、owner 与退出条件
+
+| 项目 | owner/精确范围 | 状态与退出条件 |
+|---|---|---|
+| 飞书身份控制器曾位于共享 UI | frontend/integrations/feishuIdentity；原 `trada/design-system/src/feishuSettings.tsx` | 当前源码已迁出，10 App根部装配；能力/URL/预览/401/绑定解除自动化回归和独立评审已通过，实际10 App入口40/40通过（identity-browser-summary.json）；真实OAuth和后端RBAC不在本地夹具证明范围 |
+| 控件内部重绘 | FormDesk App.css 的 choice-select-menu* 和 deletion notice 内部按钮；Expenses App.css 的 trigger视觉；Seal App.css asset-edit-form trigger；Stoka styles/status-config.css setting-row trigger | 34条重复声明已删除，15条规则49条视觉声明仍被冻结为精确债务；用共享语义variant/token表达并实际验收后继续删除，不能给整App宽泛豁免 |
+| 资料变更/摘要/同步 | @trada/ui 对应 pattern，Folio/Stoka/Richer 等 adapter | 两个真实消费者已登记，但行为/独立样例/真实App证据未齐；不把 App schema、恢复权限、CAS或财务口径上移 |
+| 合法专用呈现 | 现行 UI 规范登记的 PassAuth壳层/全屏页头、Seal PDF、FormDesk文档 | 保留现行精确例外；Label打印/Stoka矩阵仅保留业务专用版式，不自动新增通用控件豁免；满足至少两个独立 adapter与回归证据后才评估抽取 |
+
+门禁中的 `debts` 只用于有精确源码哈希、owner、规则与退出条件的导入/API临时债务；当前为空，不代表上述迁移/体验债务已关闭。共享目录层级不等于所有全 App 风格漂移已处理。
+
+
+## 验收、授权与资源
+
+最终本地验证绑定代码提交 `2f6979ff60fa0a1980578b62bdb8c996c53fb035`、树 `6d0536e2ebb2f80c1915b33dc7824703e09f445b`，开始/结束时工作树均干净。环境为 macOS arm64、Node22.23.3；`TRADA_FILE_SIZE_BASE=1b7112a1b4e07a5230e5cf751dd0f407fbac62be`，变更范围基线 `BASE=03fa65adcb68870c4deb1fe32089548763fc5d9f`。最终收据提交只更新本节、文档状态和 JSON 证据，没有在全量通过后修改运行代码。
+
+[整合门禁收据](design-system-evidence/integrated-gates-receipt.json) 的 SHA-256为 `2d5483dd5d0ac1d7fd3448ee6a61b4f7e558a70d020646fc1871a7950cef07a0`。其中逐条保留命令、相对工作目录、开始/结束时间、退出码、原始日志SHA、20个App套件统计、构建范围和skip溯源。私有原始 `p0-final-validation/results.json` SHA-256为 `1a1a2f4e41bbb083c70c4d5ef3be5f6ea52aacf7e58c75a66e9c15db8b179756`；原始日志、数据库和媒体均未提交。独立评审逐一复核10条命令的日志哈希，未发现收据与原件不一致。
+
+| 验证命令 | 退出码 | 结果及边界 |
+|---|---:|---|
+| `npm run verify:affected -- --base "$BASE" --dry-run` | 0 | full + user-guide；按两条任务整合后的实际差异确定范围 |
+| `node --import tsx trada/design-system/test/browser/acceptance/run.mjs --suite all --output "$FRESH_REPLAY_OUTPUT" --playwright-module "$PLAYWRIGHT_MODULE"` | 0 | 20兼容 + 8清单 + 40身份，68/68；全部合成数据与鉴权边界仍适用 |
+| `cd trada/design-system && node --test test/*.test.mjs` | 0 | 201/201，0 skip；在包目录实际运行 |
+| `npm run verify:architecture` | 0 | 架构与版本/入口门禁通过 |
+| `npm run check:boundaries` | 0 | 共享 UI 与产品集成边界通过 |
+| `npm run lint` | 0 | 全仓通过 |
+| `npm run build` | 0 | 共享包及全部10 App前端/后端构建通过 |
+| `node --test docs/ops/nginx-trada-dual-app.test.mjs docs/ops/richer-compose-topology.test.mjs` | 0 | 41/41，0 skip |
+| `node --test trada/tooling/scripts/ops/delete-auth-user.test.mjs` | 0 | 121/121，0 skip；两项SSH旧断言修复随 `1b7112a1` 整合 |
+| `npm run verify:affected -- --base "$BASE"` | 0 | 完整入口耗时2432.575秒；含全量test/lint、10前端/10后端构建和user-guide检查 |
+
+完整入口中的10前端Vitest共204个文件、2315项测试通过，0 skip；10后端Vitest共277个文件、2867项通过，另5个文件31项既有skip（Stoka6、Richer25）。表中数字不混入其他Node测试，不把skip计为通过。首次根构建与完整入口内的前后端构建均成功；现有大chunk提示仍保留，不作为性能改善证明。
+
+### 条件跳过的统计更正
+
+此前账本写“2项运维skip”不完整：只统计了 `verify-final-remainder.log` 的Richer/Linux两项，漏计更早 `ops-recheck.log` 中的Stoka Docker挂载验收。当前完整入口实际有**3项既有运维条件skip**，没有新增或放宽任何skip。以下三份测试文件在 `03fa65ad`、`1b7112a1` 与 `2f6979ff` 的Git blob完全相同，三版本完整blob值已存入整合门禁收据。
+
+| 未执行的验收 | 原有条件 | 历史记录 |
+|---|---|---|
+| [Stoka真实Docker静态挂载切换/回滚](../ops/stoka-static-bindmount.test.mjs) | `TRADA_RUN_DOCKER_STOKA_STATIC_TEST=1` | 私有 `ops-recheck.log:320-332` |
+| [Richer真实容器与完整回滚](../../trada/tooling/scripts/ops/full-release-containers.test.mjs) | `TRADA_RUN_FULL_CONTAINER_TEST=1`，指定SHA-256镜像 | 私有 `verify-final-remainder.log:2048-2050` |
+| [Linux非所有者提权读取](../../trada/tooling/scripts/ops/folio-runtime-fence.test.mjs) | Linux且 `TRADA_PROTOCOL_PRIVILEGE_FIXTURE=1` | 私有 `verify-final-remainder.log:2893-2894` |
+
+### 冻结前历史与当前限制
+
+冻结前全量入口曾被两项SSH旧断言阻挡，后续以分段结果补齐；当时不能宣称全量通过。当前已整合另一任务的正式修复，原始121项及完整入口均退出0。首轮失败、旧路径修正、Richer夹具修复、旧分段结果和P0-3重放收据继续保留，没有覆盖旧失败记录。
+
+主工作区已从 `1b7112a1` 快进至已验证的代码提交；两份旧UI文档先按字节备份并核验SHA后同步。FormDesk App.css的体量基线已从3216收紧到3189，对 `1b7112a1` 的体量检查退出0、门禁回归11/11通过。另一任务的18文件由其提交整合；除保留双方边界测试内容和本任务所需的FormDesk体量收紧外，没有改写其成果。另一条技术债任务现在使用独立 `Trada-debt-sweep` worktree，其未完成改动未纳入本次交付。
+
+本地通过不等于GitHub或线上通过：本轮最终审计时，另一任务报告 `1b7112a1` 的 [GitHub x64 CI](https://github.com/Naastek/Trada/actions/runs/39760170560) 在Stoka `ResizeObserver` 测试夹具失败，正由其独立工作树处理。当前交付没有触发或完成自己的远端CI；真实OAuth、后端RBAC、Richer PostgreSQL、真实触屏/读屏和其余App完整业务任务仍未验证。M1全范围及M4/M5继续按上表保留未完成边界。
+
+原始浏览器验收的服务与最后一轮14项资源已关闭并核验PID退出、端口释放；68个context和浏览器关闭，清理错误为0。合成SQLite、首轮失败、截图、录屏和日志继续保存在本worktree私有证据目录；便携重放默认没有生成媒体。验收时地址已失效，安全重启入口见[浏览器说明](../../trada/design-system/test/browser/README.md)。实施分支和worktree保留用于下一增量及证据回溯；本轮未push、未部署、未创建PR、未删除分支。
+
+五个初始冻结提交已各存一份外部format-patch。最终全部提交另以带基线前提的Git bundle和SHA清单补充备份；恢复前提为仓库已有 `03fa65ad`，外部目录为本任务的 `design-system-freeze` 目录，具体文件和校验结果随最终交付报告给出。
+
+## 下一增量候选（未开始）
+
+| 候选 | 范围 | 验收条件 | 风险与前提 |
+|---|---|---|---|
+| A：M1最小机器基线 | 补齐10 App页面/状态/入口/owner的最小清单；优先细化PassAuth与FormDesk的未验状态 | URL与源码入口可校验，每项标明已验/未验/不适用及证据；不将静态盘点或合成夹具提升为真实业务验收 | 需保留真实登录、文档导出和设备测试的证据缺口；不批量晋升stable |
+| B：M4单一表单任务 | 仅选FormDesk“编辑草稿→预览→返回继续编辑”，冻结3–5条文档版式/状态例外后再迁移外围共享控件 | 保留原文、空白、金额、双A4、返回位置与焦点；覆盖正常、空/错误和窄屏任务 | 与并行技术债拆分的DraftWorkbench/DocumentPreview存在文件交集，须先确定归属；不迁移金额、权限或文档业务规则 |
+
+两项均不新增依赖、不手改构建产物、不批量上移业务规则；等待用户选定一个增量后再实施。

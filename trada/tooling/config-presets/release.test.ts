@@ -19,7 +19,22 @@ test('copied selector resolves every typography import and font without another 
     const foundation = await readFile(join(output, 'foundation.css'), 'utf8')
     assert.equal(foundation, await readFile(join(repoRoot, 'trada/design-system/src/styles/foundation.css'), 'utf8'))
     assert.match(foundation, /@import "\.\/typography.css"/)
-    assert.match(foundation, /--color-brand: #1c4a3f/)
+    // The compatibility entry must ship its complete local dependency graph.
+    const visited = new Set<string>()
+    async function verifyImports(file: string): Promise<void> {
+      if (visited.has(file)) return
+      visited.add(file)
+      const content = await readFile(join(output, file), 'utf8')
+      assert.equal(content, await readFile(join(repoRoot, 'trada/design-system/src/styles', file), 'utf8'))
+      for (const [, dependency] of content.matchAll(/@import\s+["']([^"']+)["'];/g)) {
+        await verifyImports(join(file, '..', dependency))
+      }
+    }
+    await verifyImports('foundation.css')
+    for (const file of ['tokens.css', 'base.css', 'authentication.css', 'inputs.css']) assert.ok(visited.has(file))
+    const tokens = await readFile(join(output, 'tokens.css'), 'utf8')
+    assert.match(tokens, /--trada-ref-green-700: #1c4a3f/)
+    assert.match(tokens, /--color-brand: var\(--trada-ref-green-700\)/)
     assert.doesNotMatch(css, /@trada|packages\/ui|https?:/)
     const typography = await readFile(join(output, 'typography.css'), 'utf8')
     const imports = [...typography.matchAll(/@import "(.+)";/g)]

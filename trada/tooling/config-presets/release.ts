@@ -1,5 +1,5 @@
 import { cp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import { preparePublicStatic } from '../scripts/ops/public-static-files.mjs'
@@ -43,8 +43,22 @@ export async function copyLauncherTypography(repoRoot: string, output: string): 
   if ([...css.matchAll(importPattern)].length !== 1) throw new Error('Launcher must import shared foundation exactly once')
   const source = resolve(repoRoot, 'trada/design-system/src/styles')
   await cp(resolve(source, 'fonts'), resolve(output, 'fonts'), { recursive: true })
-  await cp(resolve(source, 'typography.css'), resolve(output, 'typography.css'))
-  await cp(resolve(source, 'foundation.css'), resolve(output, 'foundation.css'))
+  const copied = new Set<string>()
+  async function copyStyle(file: string): Promise<void> {
+    const sourceFile = resolve(source, file)
+    const local = relative(source, sourceFile)
+    if (local === '..' || local.startsWith(`..${sep}`)) throw new Error('Launcher stylesheet escaped shared styles')
+    if (copied.has(local)) return
+    copied.add(local)
+    const content = await readFile(sourceFile, 'utf8')
+    await mkdir(dirname(resolve(output, local)), { recursive: true })
+    await cp(sourceFile, resolve(output, local))
+    for (const [, dependency] of content.matchAll(/@import\s+["']([^"']+)["'];/g)) {
+      if (!dependency.startsWith('.')) throw new Error('Launcher stylesheet must be self-contained')
+      await copyStyle(relative(source, resolve(dirname(sourceFile), dependency)))
+    }
+  }
+  await copyStyle('foundation.css')
   await writeFile(stylesheet, css.replace(importPattern, '@import "./foundation.css";'))
 }
 

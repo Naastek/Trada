@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Search, Upload } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Upload } from 'lucide-react'
 import { ChoiceSelectField, type ChoiceSelectCreateAction, type ChoiceSelectOption } from './choiceSelect'
 import { FloatingPopover } from './floating'
 
 export { CheckboxField } from './checkbox'
+export { SearchField } from './searchField'
 
 export type FieldHighlight = false | 'required' | 'optional'
 
@@ -83,51 +84,6 @@ export function DisplayField({
   )
 }
 
-/**
- * A compact, controlled native search input for operational filtering.
- *
- * The component owns only the accessible input anatomy and shared interaction
- * states. Apps retain their filtering/query semantics and may add a layout
- * class when a toolbar needs a different width.
- */
-export function SearchField({
-  ariaLabel,
-  value,
-  onValueChange,
-  disabled = false,
-  placeholder,
-  className,
-  size = 'default',
-}: {
-  ariaLabel: string
-  value: string
-  onValueChange: (value: string) => void
-  disabled?: boolean
-  placeholder?: string
-  className?: string
-  size?: 'default' | 'compact'
-}) {
-  return (
-    <label className={[
-      'trada-search-field',
-      size === 'compact' ? 'trada-search-field--compact' : '',
-      disabled ? 'trada-search-field--disabled' : '',
-      className,
-    ].filter(Boolean).join(' ')}>
-      <Search aria-hidden="true" size={size === 'compact' ? 14 : 16} />
-      <span className="sr-only">{ariaLabel}</span>
-      <input
-        aria-label={ariaLabel}
-        className="trada-search-field__input"
-        disabled={disabled}
-        placeholder={placeholder}
-        type="search"
-        value={value}
-        onChange={(event) => onValueChange(event.target.value)}
-      />
-    </label>
-  )
-}
 
 function dateInputValue(value: string) {
   const normalized = value.trim()

@@ -1,15 +1,12 @@
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Link2, LogOut, Menu, X } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
 import { formatAppReleaseVersionLabel, RELEASE_METADATA, getReleaseHistory } from '@trada/shared/releaseVersions'
 import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
 import { Modal } from './surfaces'
-import { FeishuSettingsDialog } from './feishuSettings'
 import { PreviewChromeContext } from './previewContext'
-
-export { MobileFeishuSettingsAction }
 
 export { SidebarUserMenu, SidebarUserMenuAction } from './userMenu'
 
@@ -185,14 +182,14 @@ export function MobileMenuLogoutAction({
   )
 }
 
-function MobileFeishuSettingsAction() {
-  const [open, setOpen] = useState(false)
-  const preview = useContext(PreviewChromeContext)
-  if (preview?.banner) return null
-  return <>
-    <button className="mobile-menu__item" type="button" onClick={() => setOpen(true)}><Link2 aria-hidden="true" size={16} /><span>飞书设置</span></button>
-    {open ? <FeishuSettingsDialog open onClose={() => setOpen(false)} /> : null}
-  </>
+/** Product roots supply the action; shared chrome owns its mobile presentation. */
+export function MobileMenuAction({ label, icon, disabled = false, onClick }: {
+  label: string
+  icon: ReactNode
+  disabled?: boolean
+  onClick: () => void
+}) {
+  return <button className="mobile-menu__item" disabled={disabled} type="button" onClick={onClick}>{icon}<span>{label}</span></button>
 }
 
 export interface AppShellBrand {
@@ -204,6 +201,8 @@ export interface AppShellMobileConfig {
   menuOpen: boolean
   onToggleMenu: () => void
   menu: ReactNode
+  /** Product-owned actions, displayed after navigation and before preview actions. */
+  productActions?: ReactNode
   /** Mobile brand subtitle (e.g. the active view label). Falls back to brand.subtitle. */
   subtitle?: ReactNode
   /** Mobile brand title. Falls back to brand.title. */
@@ -363,7 +362,7 @@ export function AppShell({
         {mobile.menuOpen ? (
           <nav aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" ref={mobileMenuRef}>
             {mobile.menu}
-            <MobileFeishuSettingsAction />
+            {mobile.productActions}
             {previewChrome?.action}
           </nav>
         ) : null}

@@ -1,3 +1,4 @@
+import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
@@ -146,9 +147,9 @@ export default function App() {
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="样品标签" module="label" />
   if (!actor) return <FullscreenState><ErrorState message={error || 'Label 加载失败'} action={<Button onClick={() => window.location.reload()}>重新加载</Button>} /></FullscreenState>
   const nav = <button type="button" className="nav-item nav-item--active" aria-label="样品标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} /><span className={collapsed && !menuOpen ? 'sr-only' : undefined}>样品标签</span></button>
-  return <AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={nav} footer={<SidebarUserMenu identity={<><strong>{actor}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'}</span></>}>
+  return <FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={nav} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<><strong>{actor}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'}</span></>}>
 <SidebarUserMenuAction label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} />
-</SidebarUserMenu>} mobile={{ menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{nav}<MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} />}>
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{nav}<MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} />}>
     <Page title="Label 画布编辑台" className="label-page" showTitle action={<PageActions><span>{dirty ? '未保存' : ''}</span><Button icon={<Save size={15} />} disabled={busy || saveDateError || !plan.valid} onClick={() => void save()}>保存</Button><Button icon={<Printer size={15} />} variant="primary" disabled={sessionExpired || printing} onClick={() => setOutputOpen(true)}>打印 / PDF</Button></PageActions>}>
       {error && <ErrorState message={error} />}
       <section className="label-layout-toolbar" aria-label="A4 版式">
@@ -218,5 +219,5 @@ export default function App() {
       <Modal title="删除当前样品" open={removeOpen} onClose={() => setRemoveOpen(false)}><p>将移除样品 {activeIndex + 1} 的内容，其余样品保留。</p><ModalActions><Button onClick={() => setRemoveOpen(false)}>取消</Button><Button variant="danger" onClick={removeSample}>删除样品</Button></ModalActions></Modal>
     </Page>
     {printAuthorized && !sessionExpired ? createPortal(<div className="label-print-root" data-print-authorized="true"><style>{`@page { size: A4 ${template.layout.landscape ? 'landscape' : 'portrait'}; margin: 0; }`}</style><LabelPreview template={template} print /></div>, document.body) : null}
-  </AppShell>
+  </AppShell></FeishuSettingsProvider>
 }

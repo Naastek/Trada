@@ -48,3 +48,48 @@ viewport containment. The text button must have a dotted underline and no icon;
 the existing icon button must remain 24 by 24 CSS pixels. This fixture checks
 shared control compatibility, not app authentication or business flows. It uses
 no API, account, database or persisted data; stop Vite to clean up.
+
+## Full App stylesheet compatibility catalog
+
+Using the same Vite command, open `http://127.0.0.1:5199/design-system.html?app=folio`.
+The manifest supplies all ten valid runtime App keys. This independent fixture
+loads each App's real stylesheet and renders shared fields, choices, buttons,
+HelpTip, states and a Modal. Check default/disabled/invalid controls, keyboard
+selection, Escape and focus return, and the explicit error/retry transition at
+desktop and narrow widths. Append `&clearable=1` to exercise the opt-in search
+clear action and verify focus returns to the input. Use both normal and reduced motion. The fixture has
+no API, business account or persisted data; it proves shared control compatibility,
+not authentication or complete App workflows. Results and remaining task checks
+are recorded in the implementation ledger. Stop only the Vite process you started.
+
+
+## Reproduce the first implementation batch
+
+From the repository root with the existing Node 22 dependencies and an already
+installed Playwright browser, use the portable runner. Set `PLAYWRIGHT_MODULE`
+to the installed Playwright module's path or resolvable package specifier.
+No package or browser download is performed by the runner.
+
+```sh
+node --import tsx trada/design-system/test/browser/acceptance/run.mjs --verify-evidence
+node --import tsx trada/design-system/test/browser/acceptance/run.mjs --suite all --output "$PWD/output/design-system-replay-$(date +%Y%m%d-%H%M%S)" --playwright-module "$PLAYWRIGHT_MODULE"
+```
+
+The output directory must be new. `--suite compatibility`, `pilots`, or `identity`
+runs one suite; `--apps` is supported only with `compatibility` or `identity`.
+The `pilots` and `all` suites reject `--apps` so a partial selection cannot be
+reported as full acceptance. The compatibility suite
+compares current measurements with the checked-in historical before JSON, or
+an explicit `--baseline` file. A subset is not full-batch acceptance. Results
+record their actual environment and source provenance. Screenshots are opt-in
+with `--screenshots`; videos, databases, logs and browser output are never
+committed. The runner uses synthetic data, new loopback ports and empty env
+files; it closes owned browsers/services and retains its synthetic SQLite.
+
+The controlled historical JSON and source hashes live in
+[`docs/ui/design-system-evidence`](../../../../docs/ui/design-system-evidence/evidence-manifest.json).
+These imports lack original commit/runner/lock provenance and are not current
+replay claims. See the [implementation ledger](../../../../docs/ui/DESIGN_SYSTEM_IMPLEMENTATION_LEDGER.md)
+for viewports, fixture limitations, historical Seal blocked cases, actual
+commands and results. A successful replay proves the specified frontend tasks,
+not real OAuth, backend RBAC, production behavior or every App workflow.

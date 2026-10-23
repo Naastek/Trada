@@ -1,0 +1,680 @@
+/* Shared field, selection and button visuals. App CSS may position, not redraw. */
+.field {
+  display: grid;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.field span {
+  font-weight: 650;
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  min-height: var(--trada-control-height, 32px);
+  border: 1px solid var(--color-border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-control);
+  color: var(--color-text);
+  padding: 0 11px;
+  outline: none;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+.display-field__value {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--trada-control-height, 32px);
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+  padding: 5px 11px;
+  font: inherit;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.date-input__field {
+  min-width: 0;
+}
+
+.date-input-popover {
+  display: grid;
+  gap: 8px;
+}
+
+.date-input-popover__header {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-input-popover__header strong {
+  color: var(--color-heading);
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.date-input-popover__header button,
+.date-input-day {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.date-input-popover__header button {
+  min-height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.date-input-popover__header button:hover,
+.date-input-popover__header button:focus-visible,
+.date-input-day:hover,
+.date-input-day:focus-visible {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.date-input-weekdays,
+.date-input-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.month-input-calendar {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.month-input-calendar .date-input-day {
+  min-height: var(--trada-control-height);
+}
+
+.date-input-weekdays span {
+  min-height: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.date-input-day {
+  min-height: 30px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.date-input-day--outside {
+  color: var(--color-text-faint);
+}
+
+.date-input-day--today {
+  border-color: var(--color-border-medium);
+}
+
+.date-input-day--selected,
+.date-input-day--selected:hover,
+.date-input-day--selected:focus-visible {
+  border-color: var(--color-brand);
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+}
+
+.file-input-field {
+  align-content: start;
+}
+
+.file-input-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.file-input-control {
+  min-height: 72px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-border-medium);
+  border-radius: var(--radius);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+  cursor: pointer;
+  outline: none;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+
+.file-input-control:focus-visible,
+.file-input-control:hover,
+.file-input-control--dragging {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+.file-input-control--disabled {
+  cursor: not-allowed;
+  opacity: 0.68;
+}
+
+.file-input-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-heading);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.file-input-button svg {
+  color: var(--color-text-muted);
+}
+
+.file-input-description {
+  min-width: 0;
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.file-input-formats {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.file-input-formats > small {
+  color: var(--color-text-muted);
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.file-input-formats > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.file-input-format {
+  padding: 3px 6px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.file-input-name,
+.file-input-placeholder {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.file-input-placeholder {
+  color: var(--color-text-muted);
+  font-weight: 650;
+}
+
+.file-input-hint {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.choice-select-field {
+  min-width: 0;
+}
+
+.choice-select {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.choice-select-required-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.choice-select-trigger {
+  width: 100%;
+  min-height: var(--trada-control-height, 32px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-control);
+  color: var(--color-text);
+  padding: 0 11px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.choice-select-trigger:hover,
+.choice-select-trigger:focus-visible,
+.choice-select-trigger[aria-expanded="true"] {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+.choice-select-trigger span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choice-select-trigger svg {
+  color: var(--color-text-muted);
+}
+
+.choice-select-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.68;
+}
+
+.choice-select-popover {
+  padding: 8px;
+}
+
+.choice-select-menu {
+  min-width: 150px;
+  display: grid;
+  gap: 6px;
+}
+
+.choice-select-menu__top-row {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.choice-select-menu__mode-button {
+  min-height: 30px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 6px;
+  background: var(--color-surface-alt);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.choice-select-menu__mode-button:hover,
+.choice-select-menu__mode-button:focus-visible,
+.choice-select-menu__mode-button--active {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.choice-select-menu__options {
+  display: grid;
+  gap: 2px;
+  max-height: 190px;
+  overflow: auto;
+}
+
+.choice-select-option {
+  min-height: 30px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  padding: 0 8px;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.choice-select-option:hover,
+.choice-select-option:focus-visible {
+  background: var(--color-surface-subtle);
+  color: var(--color-brand-strong);
+}
+
+.choice-select-option--selected {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.choice-select-menu__create-button {
+  min-height: 32px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+  background: transparent;
+  color: var(--color-brand-strong);
+  cursor: pointer;
+  padding: 7px 8px 0;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.choice-select-menu__create-button:hover,
+.choice-select-menu__create-button:focus-visible {
+  color: var(--color-brand);
+}
+
+.choice-select-menu__create-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.choice-select--wrap-labels .choice-select-trigger {
+  min-height: var(--trada-control-height, 32px);
+  height: auto;
+  padding-block: 5px;
+}
+
+.choice-select--wrap-labels .choice-select-trigger span,
+.choice-select-menu--wrap-labels .choice-select-option {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.choice-select-menu--wrap-labels .choice-select-option {
+  min-height: var(--trada-control-height, 32px);
+  padding-block: 7px;
+}
+
+.choice-select-check-option.trada-checkbox--with-content {
+  width: 100%;
+  min-height: 30px;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  border-radius: 6px;
+  color: var(--color-text);
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.choice-select-check-option:hover,
+.choice-select-check-option:focus-visible {
+  background: var(--color-surface-subtle);
+  color: var(--color-brand-strong);
+}
+
+.choice-select-check-option > .trada-checkbox__content {
+  min-width: 0;
+}
+
+.choice-select-check-option > .trada-checkbox__content > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choice-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.choice-grid--products {
+  margin-bottom: 10px;
+}
+
+.choice-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 6px;
+  background: var(--color-surface);
+  font-size: 13px;
+}
+
+.choice-row input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.choice-row--stacked {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.choice-inline {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+}
+
+.choice-inline small {
+  grid-column: 2;
+}
+
+.choice-subcontrols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+  padding-left: 26px;
+}
+
+.choice-subcontrols .field {
+  gap: 4px;
+  font-size: 12px;
+}
+
+.choice-subcontrols .field input[type="number"] {
+  min-height: 28px;
+  padding: 4px 6px;
+}
+
+.choice-row span,
+.choice-row small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.choice-row small {
+  grid-column: 2;
+  color: var(--color-text-muted);
+}
+
+.inline-error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 13px;
+}
+
+.inline-success {
+  margin: 0;
+  color: var(--color-brand);
+  font-size: 13px;
+}
+
+.primary-button,
+.secondary-button,
+.danger-button,
+.black-button,
+.icon-button,
+.nav-item {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.primary-button,
+.secondary-button,
+.danger-button,
+.black-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.primary-button {
+  min-height: var(--trada-control-height, 32px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 14px;
+  background: var(--color-brand-strong);
+  color: var(--color-brand-contrast);
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  text-decoration: none;
+}
+
+.secondary-button,
+.danger-button {
+  min-height: var(--trada-control-height, 32px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-color: var(--color-border-medium);
+  background: var(--color-surface);
+  color: var(--color-heading);
+  font-weight: 650;
+  line-height: 1;
+  text-align: center;
+  text-decoration: none;
+}
+
+.danger-button {
+  border-color: color-mix(in srgb, var(--color-danger) 28%, var(--color-border-panel));
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.black-button {
+  min-height: var(--trada-control-height, 32px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  background: var(--color-brand-strong);
+  color: var(--color-brand-contrast);
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  text-decoration: none;
+}
+
+.primary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.secondary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.danger-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.black-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* One desktop density; small screens retain comfortable touch targets.
+   Keep the root font size unchanged so rem-based columns and document geometry
+   do not shrink with the UI text. */
+@media (max-width: 1023px), (pointer: coarse) {
+  .choice-select-menu .choice-select-menu__mode-button,
+  .choice-select-menu .choice-select-option,
+  .choice-select-menu__create-button,
+  .choice-select-check-option.trada-checkbox--with-content {
+    min-height: 42px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .field input,
+  .field textarea,
+  .trada-search-field__input,
+  .date-input__field {
+    font-size: 16px;
+  }
+}

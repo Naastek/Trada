@@ -1,14 +1,18 @@
+import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
+import { tsImport } from 'tsx/esm/api'
+import ts from 'typescript'
 
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const source = readFileSync(new URL('../src/form.tsx', import.meta.url), 'utf8')
 const checkboxSource = readFileSync(new URL('../src/checkbox.tsx', import.meta.url), 'utf8')
 const surfacesSource = readFileSync(new URL('../src/surfaces.tsx', import.meta.url), 'utf8')
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
-const foundationCss = readFileSync(new URL('../src/styles/foundation.css', import.meta.url), 'utf8')
-const componentCss = readFileSync(new URL('../src/styles/components.css', import.meta.url), 'utf8')
+const foundationCss = readCssBundle(new URL('../src/styles/foundation.css', import.meta.url))
+const componentCss = readCssBundle(new URL('../src/styles/components.css', import.meta.url))
+const formExports = await tsImport('../src/form.tsx', import.meta.url)
 
 function cssRule(css, selector) {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -79,7 +83,7 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
     'FormActions',
     'FormSummary',
   ]) {
-    assert.match(source, new RegExp(`export function ${symbol}\\b`), `missing export: ${symbol}`)
+    assert.equal(typeof formExports[symbol], 'function', `missing public export: ${symbol}`)
   }
   assert.match(source, /export \{ CheckboxField \} from '\.\/checkbox'/)
   assert.match(source, /export type FieldHighlight = false \| 'required' \| 'optional'/)
@@ -218,7 +222,10 @@ test('FieldFrame owns the .field wrapper + missing/optional state classes', () =
 })
 
 test('DisplayField expresses derived or preselected values without impersonating an input', () => {
-  const block = source.slice(source.indexOf('export function DisplayField'), source.indexOf('/**\n * A compact, controlled native search input'))
+  const ast = ts.createSourceFile('form.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const declaration = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'DisplayField')
+  assert.ok(declaration, 'DisplayField must remain an exported function')
+  const block = declaration.getText(ast)
   assert.match(block, /label: ReactNode/)
   assert.match(block, /value\?: ReactNode/)
   assert.match(block, /emptyText = '—'/)

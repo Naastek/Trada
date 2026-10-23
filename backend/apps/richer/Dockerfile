@@ -24,6 +24,7 @@ COPY trada/tooling/scripts/ops/public-static-files.mjs trada/tooling/scripts/ops
 COPY .trada-release.json ./.trada-release.json
 COPY trada/design-system ./trada/design-system
 COPY frontend/apps/richer ./frontend/apps/richer
+COPY frontend/integrations/feishuIdentity ./frontend/integrations/feishuIdentity
 COPY backend/apps/richer ./backend/apps/richer
 RUN npm --workspace ./trada/foundation/contracts run build
 RUN npm --workspace ./trada/foundation/shared run build

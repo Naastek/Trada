@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ExternalLink } from 'lucide-react'
-import { Button, ButtonLink } from './controls'
-import { Modal, Section, useConfirmDialog } from './surfaces'
-import { EmptyState, ErrorState, LoadingState } from './states'
-import { notifySessionRevoked } from './sessionGuard'
+import { Button, ButtonLink } from '@trada/ui/controls'
+import { Modal, Section, useConfirmDialog } from '@trada/ui/surfaces'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 
 type Connection = {module:'seal'|'expenses';connectionId:string;tenantKey:string;name:string;enabled:boolean}
 type Capability = {module:Connection['module'];connectionId:string;selfBindAllowed:boolean;reason?:'admin_managed'|'missing_permissions'|'unavailable'}
@@ -29,7 +29,20 @@ function parseCapabilities(value:unknown,module:Connection['module']):Capability
 const capabilityKey=(module:Connection['module'],connectionId:string)=>`${module}:${connectionId}`
 
 /** Personal identity lives in the identity service; module settings remain module-owned. */
-export function FeishuSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function FeishuSettingsDialog({ open, onClose, navigate = (href) => window.location.assign(href), canContinue = () => true }: {
+  open: boolean
+  onClose: () => void
+  navigate?: (href: string) => void
+  canContinue?: () => boolean
+}) {
+  const visible = useRef(open)
+  const mounted = useRef(false)
+  const inFlight = useRef(false)
+  const continuation = useRef(canContinue)
+  useLayoutEffect(() => { visible.current = open; continuation.current = canContinue })
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const isCurrent = useCallback(() => mounted.current && visible.current && continuation.current(), [])
+
   const [links,setLinks]=useState<string[]>([])
   const [status,setStatus]=useState<IdentityStatus>(disabledStatus)
   const [capabilities,setCapabilities]=useState<Capability[]>([])
@@ -45,8 +58,11 @@ export function FeishuSettingsDialog({ open, onClose }: { open: boolean; onClose
     const timeout=window.setTimeout(()=>controller.abort(),15000)
     const get=async(path:string)=>{
       const response=await fetch(path,{credentials:'include',signal:controller.signal,cache:'no-store'})
+      if (controller.signal.aborted || !isCurrent()) throw new Error('settings read cancelled')
       assertResponseOk(response)
-      return response.json()
+      const result: unknown = await response.json()
+      if (controller.signal.aborted || !isCurrent()) throw new Error('settings read cancelled')
+      return result
     }
     async function load(){
       setLoading(true);setError(false);setLinks([]);setStatus(disabledStatus);setCapabilities([])
@@ -70,37 +86,49 @@ export function FeishuSettingsDialog({ open, onClose }: { open: boolean; onClose
     }
     void load()
     return()=>{active=false;window.clearTimeout(timeout);controller.abort()}
-  },[open,attempt])
+  },[open,attempt,isCurrent])
   async function mutate(path:string,body:unknown){
     const response=await fetch(path,{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(15000)})
+    if(!isCurrent())throw new Error('settings mutation no longer current')
     assertResponseOk(response)
-    return response.json() as Promise<{authorizeHref?:string}>
+    const result = await response.json() as {authorizeHref?:string}
+    if(!isCurrent())throw new Error('settings mutation no longer current')
+    return result
   }
   async function bind(connection:Connection,identity?:Identity){
+    if (inFlight.current || !isCurrent()) return
+    inFlight.current = true
     setBusy(true);setMutationError('')
     try{
       // Module ownership and permissions may have changed while the dialog was open.
       const response=await fetch(`/trada/${connection.module}/api/identity-connections`,{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(15000)})
+      if (!isCurrent()) return
       assertResponseOk(response)
       const current=parseCapabilities(await response.json(),connection.module)
+      if (!isCurrent()) return
       setCapabilities(previous=>[...previous.filter(item=>item.module!==connection.module),...current])
       if(!current.some(item=>item.connectionId===connection.connectionId&&item.selfBindAllowed)){
         setMutationError('当前连接已不能自行绑定，请刷新设置或联系管理员。')
         return
       }
       const result=await mutate('/trada/passauth/api/passauth/feishu-identities/bind',{module:connection.module,connectionId:connection.connectionId,version:identity?.version??0})
-      const prefix=connection.module==='seal'?'/trada/seal/api/identity-connections/':'/trada/expenses/api/feishu/oauth/authorize?connectionId='
-      if(!result.authorizeHref?.startsWith(prefix))throw new Error('invalid authorization destination')
-      window.location.assign(result.authorizeHref)
-    }catch{setMutationError('暂时无法开始绑定，请刷新后重试。')}
-    finally{setBusy(false)}
+      if (!isCurrent()) return
+      const id=encodeURIComponent(connection.connectionId)
+      const expected=connection.module==='seal'?`/trada/seal/api/identity-connections/${id}/authorize`:`/trada/expenses/api/feishu/oauth/authorize?connectionId=${id}`
+      if(result.authorizeHref!==expected)throw new Error('invalid authorization destination')
+      navigate(result.authorizeHref)
+    }catch{if(isCurrent())setMutationError('暂时无法开始绑定，请刷新后重试。')}
+    finally{inFlight.current=false;if(isCurrent())setBusy(false)}
   }
   async function revoke(identity:Identity){
-    if(!await confirm({title:'解除共享飞书绑定？',message:'Seal 和 Expenses 将停止使用这个组织的共享身份。',impact:['已提交审批和用印记录保持原归属。'],confirmLabel:'解除绑定'}))return
+    if (inFlight.current || !isCurrent()) return
+    inFlight.current = true
+    if(!await confirm({title:'解除共享飞书绑定？',message:'Seal 和 Expenses 将停止使用这个组织的共享身份。',impact:['已提交审批和用印记录保持原归属。'],confirmLabel:'解除绑定'})){inFlight.current=false;return}
+    if(!isCurrent()){inFlight.current=false;return}
     setBusy(true);setMutationError('')
-    try{await mutate(`/trada/passauth/api/passauth/feishu-identities/${encodeURIComponent(identity.tenantKey)}/revoke`,{version:identity.version});setAttempt(value=>value+1)}
-    catch{setMutationError('绑定状态已变化或暂时无法解除，请刷新后重试。')}
-    finally{setBusy(false)}
+    try{await mutate(`/trada/passauth/api/passauth/feishu-identities/${encodeURIComponent(identity.tenantKey)}/revoke`,{version:identity.version});if(isCurrent())setAttempt(value=>value+1)}
+    catch{if(isCurrent())setMutationError('绑定状态已变化或暂时无法解除，请刷新后重试。')}
+    finally{inFlight.current=false;if(isCurrent())setBusy(false)}
   }
   const tenants=[...new Set([...status.connections.map(c=>c.tenantKey),...status.identities.map(i=>i.tenantKey)])]
   const capabilityByConnection=new Map(capabilities.map(item=>[capabilityKey(item.module,item.connectionId),item]))

@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 import { canAccessFormDeskView } from './workspaceModel'
 import { type BootstrapPayload } from '../shared/types'
 import { selectChoice } from './testChoice'
-import { render, createBootstrap, installAppTestMocks, appStyles, appSource, workspaceSources, workspaceSource, documentPreviewSource, sharedShellStyles, sharedComponentStyles, sharedFoundationStyles, sharedFloatingStyles } from '../tests/fixtures/appTestFixtures'
+import { render, createBootstrap, installAppTestMocks, appStyles, appSource, workspaceSources, workspaceSource, documentPreviewSource, sharedShellStyles, sharedComponentStyles, sharedInputStyles, sharedFloatingStyles } from '../tests/fixtures/appTestFixtures'
 
 describe('App', () => {
   let bootstrap: BootstrapPayload
@@ -200,7 +200,7 @@ describe('App', () => {
   })
 
   it('uses shared motion for dropdowns and the shared modal shell', () => {
-    expect(sharedFoundationStyles).toContain('.choice-select-popover {')
+    expect(sharedInputStyles).toContain('.choice-select-popover {')
     expect(sharedFloatingStyles).toContain(".trada-floating-layer[data-state='open'] > .trada-floating-surface")
     expect(sharedFloatingStyles).toContain('animation: trada-floating-enter var(--trada-motion-duration-fast)')
     expect(appStyles).not.toMatch(/\.choice-select-popover\s*\{[^}]*animation:/s)

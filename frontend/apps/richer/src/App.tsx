@@ -1,3 +1,4 @@
+import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
@@ -483,13 +484,13 @@ export default function App() {
   return (
     <SummaryPreferencesProvider appId="richer" userId={isReadOnlyPreviewActive() ? null : boot.actor.authUserId}>
     <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={() => refresh({ quiet: true, customerTitles: true })}>
-    <AppShell
+    <FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell
       appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
       brand={{ title: "Richer", subtitle: "管理会计" }}
       collapsed={collapsed}
       version={getAppReleaseVersion("richer")}
       footer={
-        <SidebarUserMenu identity={<>
+        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<>
             <strong>{boot.actor.displayName}</strong>
             <span>{roleLabel}</span>
           </>}>
@@ -502,7 +503,7 @@ export default function App() {
           />
 </SidebarUserMenu>
       }
-      mobile={{
+      mobile={{ productActions: <FeishuSettingsMobileAction />,
         menuOpen,
         onToggleMenu: () => setMenuOpen((open) => !open),
         menu: (
@@ -583,7 +584,7 @@ export default function App() {
           void load();
         }}
       /> : null}
-    </AppShell>
+    </AppShell></FeishuSettingsProvider>
     </DeleteResolutionProvider>
     </SummaryPreferencesProvider>
   );

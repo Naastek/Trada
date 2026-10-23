@@ -68,7 +68,7 @@ export function FolioCatalogTable({
     return key
   }
   function activateRow(event: KeyboardEvent<HTMLTableRowElement>, record: FolioRecord) {
-    if (event.key !== 'Enter' && event.key !== ' ') return
+    if (disabled || event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
     event.preventDefault()
     onOpen(record)
   }
@@ -85,7 +85,7 @@ export function FolioCatalogTable({
           options={[...FOLIO_STATUS_FILTER_OPTIONS]}
           onSelectedValuesChange={(values) => onStatusScopeChange(parseStatusScope(values))}
         />
-        <SearchField ariaLabel={`搜索${catalog.label}`} placeholder="搜索名称、简称或编号" size="compact" value={query} onValueChange={onQueryChange} />
+        <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder="搜索名称、简称或编号" size="compact" value={query} onValueChange={onQueryChange} />
       </div>
       <div className="table-viewport folio-table-wrap">
         <table className="folio-table">
@@ -110,7 +110,7 @@ export function FolioCatalogTable({
                 message={emptyKind === 'filtered' ? '请调整搜索或筛选后重试。' : `还没有${catalog.label}。`}
               />
             ) : rows.map((record) => (
-              <tr className="folio-table__row" key={record.id} tabIndex={0} onClick={() => onOpen(record)} onKeyDown={(event) => activateRow(event, record)}>
+              <tr className="folio-table__row" key={record.id} tabIndex={disabled ? -1 : 0} aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onOpen(record) }} onKeyDown={(event) => activateRow(event, record)}>
                 {dataColumns.map((column) => (
                   <td key={column.key}>{renderCell(record, column.key)}</td>
                 ))}

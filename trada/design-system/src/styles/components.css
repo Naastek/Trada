@@ -1,5 +1,6 @@
 @import './floating.css';
 @import './dynamicSummary.css';
+@import './searchField.css';
 
 /* Shared component styling backing @trada/ui React primitives.
    Used by both FormDesk and Stoka. Business-specific layout stays in each app. */
@@ -339,59 +340,6 @@
   background: var(--color-panel);
 }
 
-/* Shared search anatomy. Apps own filtering semantics, not this input chrome.
-   Uses the same --trada-control-height as Button/ChoiceSelectControl so a
-   SearchField sitting next to either in a toolbar row lines up without any
-   app-level height override. */
-.trada-search-field {
-  /* Keep the absolute screen-reader label inside this scroll surface. */
-  position: relative;
-  min-width: min(260px, 100%);
-  min-height: var(--trada-control-height, 32px);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: var(--radius-sm, 6px);
-  padding: 0 10px;
-  background: var(--color-surface-control);
-  color: var(--color-text-muted);
-}
-
-.trada-search-field--compact {
-  min-height: var(--trada-control-height, 32px);
-  width: 230px;
-  min-width: min(230px, 100%);
-  border-radius: 8px;
-}
-
-.trada-search-field:focus-within {
-  border-color: var(--color-brand);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent);
-}
-
-.trada-search-field--disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.trada-search-field__input {
-  min-width: 0;
-  width: 100%;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-}
-
-.trada-search-field__input::placeholder {
-  color: var(--color-text-muted);
-}
-
-.trada-search-field__input:disabled {
-  cursor: not-allowed;
-}
 
 .trada-checkbox,
 .trada-switch {

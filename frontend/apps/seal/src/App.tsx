@@ -1,4 +1,4 @@
-import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -11,7 +11,7 @@ import { displayRemark } from '@trada/ui/displayRemark'
 import { FileInput, SearchField, SelectField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
-import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
+import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { TableEmptyState } from '@trada/ui/table'
@@ -2033,7 +2033,7 @@ export default function App() {
             : '飞书集成'
 
   return (
-    <AppShell
+    <FeishuSettingsProvider key={bootstrap.currentUser.username} disabled={sessionExpired}><AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       brand={{ title: 'Seal', subtitle: '用印归档' }}
@@ -2061,7 +2061,7 @@ export default function App() {
         </nav>
       }
       footer={
-        <SidebarUserMenu identity={<>
+        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<>
             <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
             <span>{(() => {
               const user = bootstrap.currentUser
@@ -2076,7 +2076,7 @@ export default function App() {
           <SidebarUserMenuAction disabled={loggingOut} label="退出到登录页" icon={<LogOut size={15} />} onClick={logoutToLogin} />
 </SidebarUserMenu>
       }
-      mobile={{
+      mobile={{ productActions: <FeishuSettingsMobileAction />,
         menuOpen: mobileMenuOpen,
         onToggleMenu: () => setMobileMenuOpen((value) => !value),
         subtitle: activeViewAccessible ? navigationLabel(activeView, viewLabel(activeView)) : '权限受限',
@@ -3194,6 +3194,6 @@ export default function App() {
           </ModalActions>
         </Modal>
         </Page>
-    </AppShell>
+    </AppShell></FeishuSettingsProvider>
   )
 }

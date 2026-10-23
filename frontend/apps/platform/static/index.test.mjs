@@ -9,6 +9,7 @@ import { readCssSource } from '../tests/fixtures/readCssSource.mjs'
 
 import {
   collectCssRules,
+  readCssBundle,
   selectorTargetsClass,
   splitSelectorList,
 } from '../../../../trada/design-system/test/css-test-utils.mjs'
@@ -34,7 +35,7 @@ const uiAppSwitch = await readFile(new URL('../../../../trada/design-system/src/
 const uiPackage = await readFile(new URL('../../../../trada/design-system/package.json', import.meta.url), 'utf8')
 const uiAuthScreens = await readFile(new URL('../../../../trada/design-system/src/authScreens.tsx', import.meta.url), 'utf8')
 const uiShell = await readFile(new URL('../../../../trada/design-system/src/shell.tsx', import.meta.url), 'utf8')
-const uiFoundationStyles = await readFile(new URL('../../../../trada/design-system/src/styles/foundation.css', import.meta.url), 'utf8')
+const uiFoundationStyles = await readCssBundle(new URL('../../../../trada/design-system/src/styles/foundation.css', import.meta.url))
 const uiShellStyles = await readFile(new URL('../../../../trada/design-system/src/styles/shell.css', import.meta.url), 'utf8')
 const designSystem = await readFile(new URL('../../../../trada/docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
 const {

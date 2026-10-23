@@ -1,0 +1,480 @@
+{
+  "schemaVersion": 1,
+  "evidenceStatus": "integrated-local-gates-passed",
+  "status": "passed",
+  "testedHead": "2f6979ff60fa0a1980578b62bdb8c996c53fb035",
+  "testedTree": "6d0536e2ebb2f80c1915b33dc7824703e09f445b",
+  "verificationBase": "03fa65adcb68870c4deb1fe32089548763fc5d9f",
+  "fileSizeComparisonBase": "1b7112a1b4e07a5230e5cf751dd0f407fbac62be",
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v22.23.3"
+  },
+  "startedAt": "2026-10-22T09:20:02.829918+00:00",
+  "finishedAt": "2026-10-22T10:17:08.654786+00:00",
+  "sourceReceipt": {
+    "sha256": "1a1a2f4e41bbb083c70c4d5ef3be5f6ea52aacf7e58c75a66e9c15db8b179756",
+    "bytes": 6785,
+    "privateHint": ".codex-local/design-system-implementation/p0-final-validation/results.json"
+  },
+  "commands": [
+    {
+      "name": "affected-plan",
+      "cwd": ".",
+      "startedAt": "2026-10-22T09:20:02.845204+00:00",
+      "exitCode": 0,
+      "durationSeconds": 1.615,
+      "finishedAt": "2026-10-22T09:20:04.460897+00:00",
+      "logSha256": "cf2c7d4598c9f34fcbb86812a7251420f4ad21b14215b7512ce22dc165414b9b",
+      "argv": [
+        "npm",
+        "run",
+        "verify:affected",
+        "--",
+        "--base",
+        "03fa65adcb68870c4deb1fe32089548763fc5d9f",
+        "--dry-run"
+      ],
+      "privateLogHint": ".codex-local/design-system-implementation/p0-final-validation/affected-plan.log"
+    },
+    {
+      "name": "browser-integrated",
+      "cwd": ".",
+      "startedAt": "2026-10-22T09:20:04.475023+00:00",
+      "exitCode": 0,
+      "durationSeconds": 318.451,
+      "finishedAt": "2026-10-22T09:25:22.928310+00:00",
+      "logSha256": "53d65720a11b72759ff6691ece5e7429eb18d472f5ff249c3dcc0516b7a5005e",
+      "argv": [
+        "node",
+        "--import",
+        "tsx",
+        "trada/design-system/test/browser/acceptance/run.mjs",
+        "--suite",
+        "all",
+        "--playwright-module",
+        "$PLAYWRIGHT_MODULE",
+        "--output",
+        "$FRESH_REPLAY_OUTPUT"
+      ],
+      "privateLogHint": ".codex-local/design-system-implementation/p0-final-validation/browser-integrated.log"
+    },
+    {
+      "name": "ui-package",
+      "cwd": "trada/design-system",
+      "startedAt": "2026-10-22T09:25:22.942219+00:00",
+      "exitCode": 0,
+      "durationSeconds": 3.979,
+      "finishedAt": "2026-10-22T09:25:26.923382+00:00",
+      "logSha256": "1fe24c0e8d77b0772f7e6258e4db934376a2ebcd32b55ff0fa07cb4317899a25",
+      "argv": [
+        "node",
+        "--test",
+        "test/app-entrypoints.test.mjs",
+        "test/architecture-catalog.test.mjs",
+        "test/button-policy.test.mjs",
+        "test/data-table.test.mjs",
+        "test/design-system-docs.test.mjs",
+        "test/design-tokens.test.mjs",
+        "test/display-remark.test.mjs",
+        "test/dynamic-summary-model.test.mjs",
+        "test/dynamic-summary.test.mjs",
+        "test/floating-governance.test.mjs",
+        "test/floating.test.mjs",
+        "test/form-primitives.test.mjs",
+        "test/grouped-css-reachability.test.mjs",
+        "test/month-input.test.mjs",
+        "test/package-metadata.test.mjs",
+        "test/page-header-consistency.test.mjs",
+        "test/pending-count.test.mjs",
+        "test/progressive-help.test.mjs",
+        "test/radio.test.mjs",
+        "test/scroll-area.test.mjs",
+        "test/scrollbar-theme.test.mjs",
+        "test/search-field.test.mjs",
+        "test/sessionGuard.test.mjs",
+        "test/shared-control-ownership.test.mjs",
+        "test/shell.test.mjs",
+        "test/states.test.mjs",
+        "test/sync-status-governance.test.mjs",
+        "test/table-empty-state.test.mjs",
+        "test/table-viewport.test.mjs",
+        "test/toast.test.mjs",
+        "test/token-contract.test.mjs",
+        "test/typography.test.mjs",
+        "test/ui-unification-guards.test.mjs"
+      ],
+      "privateLogHint": ".codex-local/design-system-implementation/p0-final-validation/ui-package.log"
+    },
+    {
+      "name": "architecture",
+      "cwd": ".",
+      "startedAt": "2026-10-22T09:25:26.939423+00:00",
+      "exitCode": 0,
+      "durationSeconds": 165.474,
+      "finishedAt": "2026-10-22T09:28:12.417821+00:00",
+      "logSha256": "3522b0d6745b15e7e242e8aca02d5c06399e6d9def69f4a8414555f96fb414e4",
+      "argv": [
+        "npm",
+        "run",
+        "verify:architecture"
+      ],
+      "privateLogHint": ".codex-local/design-system-implementation/p0-final-validation/architecture.log"
+    },
+    {
+      "name": "boundaries",
+      "cwd": ".",
+      "startedAt": "2026-10-22T09:28:12.434402+00:00",
+      "exitCode": 0,
+      "durationSeconds": 0.609,
+      "finishedAt": "2026-10-22T09:28:13.044021+00:00",
+      "logSha256": "c7ee8c338efbed8214c8e755c44fcefa3e1975a1905a57fd38ad53c9259ada1b",
+      "argv": [
+        "npm",
+        "run",
+        "check:boundaries"
+      ],
+      "privateLogHint": ".codex-local/design-system-implementation/p0-final-validation/boundaries.log"
+    },
+    {
+      "name": "lint",
+      "cwd": ".",
+      "startedAt": "2026-10-22T09:28:13.058375+00:00",
+      "exitCode": 0,
+      "durationSeconds": 58.074,
+      "finishedAt": "2026-10-22T09:29:11.132955+00:00",
+      "logSha256": "2f91316615452627bc047caf2300a6f4f0191e7a8acc1953df608a3315afbff1",
+      "argv": [
+        "npm",
+        "run",
+        "lint"
+      ],
+      "privateLogHint": ".codex-local/design-system-implementation/p0-final-validation/lint.log"
+    },
+    {
+      "name": "build",
+      "cwd": ".",
+      "startedAt": "2026-10-22T09:29:11.149278+00:00",
+      "exitCode": 0,
+      "durationSeconds": 386.349,
+      "finishedAt": "2026-10-22T09:35:37.501284+00:00",
+      "logSha256": "fa244b0ebd2ecb5a572735fef67633058f82338c47d34dbcaf8e937b41bb29bd",
+      "argv": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "privateLogHint": ".codex-local/design-system-implementation/p0-final-validation/build.log"
+    },
+    {
+      "name": "nginx-richer-topology",
+      "cwd": ".",
+      "startedAt": "2026-10-22T09:35:37.516146+00:00",
+      "exitCode": 0,
+      "durationSeconds": 0.171,
+      "finishedAt": "2026-10-22T09:35:37.687345+00:00",
+      "logSha256": "a17dc755ea74464dbbef1686804e1e764632e7b15316e3d02f2b983b2e345148",
+      "argv": [
+        "node",
+        "--test",
+        "docs/ops/nginx-trada-dual-app.test.mjs",
+        "docs/ops/richer-compose-topology.test.mjs"
+      ],
+      "privateLogHint": ".codex-local/design-system-implementation/p0-final-validation/nginx-richer-topology.log"
+    },
+    {
+      "name": "delete-auth-raw",
+      "cwd": ".",
+      "startedAt": "2026-10-22T09:35:37.700446+00:00",
+      "exitCode": 0,
+      "durationSeconds": 58.304,
+      "finishedAt": "2026-10-22T09:36:36.004938+00:00",
+      "logSha256": "53afa51d26f60051de4cabe86ba15444844aa3e12cdc596aa130812e238177f3",
+      "argv": [
+        "node",
+        "--test",
+        "trada/tooling/scripts/ops/delete-auth-user.test.mjs"
+      ],
+      "privateLogHint": ".codex-local/design-system-implementation/p0-final-validation/delete-auth-raw.log"
+    },
+    {
+      "name": "affected-full",
+      "cwd": ".",
+      "startedAt": "2026-10-22T09:36:36.018764+00:00",
+      "exitCode": 0,
+      "durationSeconds": 2432.575,
+      "finishedAt": "2026-10-22T10:17:08.613438+00:00",
+      "logSha256": "9cc1627fac3d23121b005246d08233ed00b086969404a6b250a730cfb277665f",
+      "argv": [
+        "npm",
+        "run",
+        "verify:affected",
+        "--",
+        "--base",
+        "03fa65adcb68870c4deb1fe32089548763fc5d9f"
+      ],
+      "privateLogHint": ".codex-local/design-system-implementation/p0-final-validation/affected-full.log"
+    }
+  ],
+  "finalHead": "2f6979ff60fa0a1980578b62bdb8c996c53fb035",
+  "finalStatus": "",
+  "appVitest": {
+    "results": [
+      {
+        "layer": "frontend",
+        "app": "platform",
+        "passed": 189,
+        "skipped": 0,
+        "total": 189
+      },
+      {
+        "layer": "frontend",
+        "app": "formdesk",
+        "passed": 347,
+        "skipped": 0,
+        "total": 347
+      },
+      {
+        "layer": "frontend",
+        "app": "stoka",
+        "passed": 851,
+        "skipped": 0,
+        "total": 851
+      },
+      {
+        "layer": "frontend",
+        "app": "seal",
+        "passed": 246,
+        "skipped": 0,
+        "total": 246
+      },
+      {
+        "layer": "frontend",
+        "app": "expenses",
+        "passed": 265,
+        "skipped": 0,
+        "total": 265
+      },
+      {
+        "layer": "frontend",
+        "app": "richer",
+        "passed": 221,
+        "skipped": 0,
+        "total": 221
+      },
+      {
+        "layer": "frontend",
+        "app": "calculator",
+        "passed": 13,
+        "skipped": 0,
+        "total": 13
+      },
+      {
+        "layer": "frontend",
+        "app": "folio",
+        "passed": 105,
+        "skipped": 0,
+        "total": 105
+      },
+      {
+        "layer": "frontend",
+        "app": "buttercheck",
+        "passed": 32,
+        "skipped": 0,
+        "total": 32
+      },
+      {
+        "layer": "frontend",
+        "app": "label",
+        "passed": 46,
+        "skipped": 0,
+        "total": 46
+      },
+      {
+        "layer": "backend",
+        "app": "platform",
+        "passed": 222,
+        "skipped": 0,
+        "total": 222
+      },
+      {
+        "layer": "backend",
+        "app": "formdesk",
+        "passed": 329,
+        "skipped": 0,
+        "total": 329
+      },
+      {
+        "layer": "backend",
+        "app": "stoka",
+        "passed": 973,
+        "skipped": 6,
+        "total": 979
+      },
+      {
+        "layer": "backend",
+        "app": "seal",
+        "passed": 285,
+        "skipped": 0,
+        "total": 285
+      },
+      {
+        "layer": "backend",
+        "app": "expenses",
+        "passed": 339,
+        "skipped": 0,
+        "total": 339
+      },
+      {
+        "layer": "backend",
+        "app": "richer",
+        "passed": 227,
+        "skipped": 25,
+        "total": 252
+      },
+      {
+        "layer": "backend",
+        "app": "calculator",
+        "passed": 10,
+        "skipped": 0,
+        "total": 10
+      },
+      {
+        "layer": "backend",
+        "app": "folio",
+        "passed": 378,
+        "skipped": 0,
+        "total": 378
+      },
+      {
+        "layer": "backend",
+        "app": "buttercheck",
+        "passed": 81,
+        "skipped": 0,
+        "total": 81
+      },
+      {
+        "layer": "backend",
+        "app": "label",
+        "passed": 23,
+        "skipped": 0,
+        "total": 23
+      }
+    ],
+    "frontendPassed": 2315,
+    "backendPassed": 2867,
+    "backendSkipped": 31,
+    "countingPolicy": "Vitest totals only; separate Node tests are not merged into these totals."
+  },
+  "buildApps": {
+    "web": [
+      "buttercheck",
+      "calculator",
+      "expenses",
+      "folio",
+      "formdesk",
+      "label",
+      "platform",
+      "richer",
+      "seal",
+      "stoka"
+    ],
+    "api": [
+      "buttercheck",
+      "calculator",
+      "expenses",
+      "folio",
+      "formdesk",
+      "label",
+      "platform",
+      "richer",
+      "seal",
+      "stoka"
+    ]
+  },
+  "standaloneTests": {
+    "ui": {
+      "passed": 201,
+      "skipped": 0
+    },
+    "deleteAuth": {
+      "passed": 121,
+      "skipped": 0
+    },
+    "nginxRicherTopology": {
+      "passed": 41,
+      "skipped": 0
+    }
+  },
+  "browserReplay": {
+    "path": "docs/ui/design-system-evidence/integrated-replay-receipt.json",
+    "sha256": "d6cf11236615db8a926799ea34f5f69f22c94ba7e483ce959a2d21904e8f78b8",
+    "passed": 68,
+    "compatibility": 20,
+    "pilots": 8,
+    "identity": 40,
+    "closedResources": 14
+  },
+  "conditionalOpsSkips": {
+    "count": 3,
+    "previousReportedCount": 2,
+    "addedByThisTask": 0,
+    "correction": "The prior report counted only two remainder-log skips and omitted the existing Stoka Docker skip in ops-recheck.log. All three test blobs are unchanged at base, integrated tooling commit and tested HEAD.",
+    "entries": [
+      {
+        "path": "docs/ops/stoka-static-bindmount.test.mjs",
+        "condition": "Requires TRADA_RUN_DOCKER_STOKA_STATIC_TEST=1 for Docker bind-mount acceptance.",
+        "gitBlobs": {
+          "03fa65adcb68870c4deb1fe32089548763fc5d9f": "9663bb6ef39904dce53a92015aa47713009e8853",
+          "1b7112a1b4e07a5230e5cf751dd0f407fbac62be": "9663bb6ef39904dce53a92015aa47713009e8853",
+          "2f6979ff60fa0a1980578b62bdb8c996c53fb035": "9663bb6ef39904dce53a92015aa47713009e8853"
+        },
+        "unchangedSinceBase": true,
+        "historicalPrivateEvidence": "ops-recheck.log:320-332"
+      },
+      {
+        "path": "trada/tooling/scripts/ops/full-release-containers.test.mjs",
+        "condition": "Requires TRADA_RUN_FULL_CONTAINER_TEST=1 and TRADA_RICHER_TEST_IMAGE pinned by sha256.",
+        "gitBlobs": {
+          "03fa65adcb68870c4deb1fe32089548763fc5d9f": "7f9be0d4756d51a72f90bbb46fef43b37b4fc792",
+          "1b7112a1b4e07a5230e5cf751dd0f407fbac62be": "7f9be0d4756d51a72f90bbb46fef43b37b4fc792",
+          "2f6979ff60fa0a1980578b62bdb8c996c53fb035": "7f9be0d4756d51a72f90bbb46fef43b37b4fc792"
+        },
+        "unchangedSinceBase": true,
+        "historicalPrivateEvidence": "verify-final-remainder.log:2048-2050"
+      },
+      {
+        "path": "trada/tooling/scripts/ops/folio-runtime-fence.test.mjs",
+        "condition": "Requires Linux and TRADA_PROTOCOL_PRIVILEGE_FIXTURE=1.",
+        "gitBlobs": {
+          "03fa65adcb68870c4deb1fe32089548763fc5d9f": "0f1a644580b689c3d828ba78d71849cfc2acfa5d",
+          "1b7112a1b4e07a5230e5cf751dd0f407fbac62be": "0f1a644580b689c3d828ba78d71849cfc2acfa5d",
+          "2f6979ff60fa0a1980578b62bdb8c996c53fb035": "0f1a644580b689c3d828ba78d71849cfc2acfa5d"
+        },
+        "unchangedSinceBase": true,
+        "historicalPrivateEvidence": "verify-final-remainder.log:2893-2894"
+      }
+    ]
+  },
+  "mainIntegration": {
+    "from": "1b7112a1b4e07a5230e5cf751dd0f407fbac62be",
+    "to": "2f6979ff60fa0a1980578b62bdb8c996c53fb035",
+    "tree": "6d0536e2ebb2f80c1915b33dc7824703e09f445b",
+    "mainCleanAtSync": true,
+    "oldUiDocumentsBackedUp": true
+  },
+  "limits": [
+    "Local macOS/Node22 validation does not prove Linux x64 CI or production.",
+    "Existing backend PostgreSQL tests skipped: Stoka 6, Richer 25.",
+    "Three existing Docker/Linux acceptance conditions were not enabled.",
+    "Browser data and identity are synthetic; real OAuth, production RBAC, Richer PostgreSQL, touch devices and screen readers remain unverified.",
+    "At final audit, the other task reported GitHub x64 CI failure on tooling commit 1b7112a1 due to Stoka ResizeObserver test fixture; its separate worktree repair is outside this receipt."
+  ],
+  "deliveryPolicy": {
+    "postTestChanges": "Only final documents and controlled JSON receipts; no runtime source changes.",
+    "thisTaskPushed": false,
+    "thisTaskDeployed": false,
+    "thisTaskCreatedPR": false
+  }
+}

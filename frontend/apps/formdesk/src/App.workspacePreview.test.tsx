@@ -9,7 +9,7 @@ import { resolveDocument } from '../shared/documentResolver'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers'
 import { type BootstrapPayload, type SignatureLayerState } from '../shared/types'
 import { selectChoice } from './testChoice'
-import { render, createBootstrap, installAppTestMocks, appStyles, appSource, workspaceSource, appEntrySource, toastEventsSource, sharedShellStyles, sharedFoundationStyles } from '../tests/fixtures/appTestFixtures'
+import { render, createBootstrap, installAppTestMocks, appStyles, appSource, workspaceSource, appEntrySource, toastEventsSource, sharedShellStyles, sharedInputStyles } from '../tests/fixtures/appTestFixtures'
 
 describe('App', () => {
   let bootstrap: BootstrapPayload
@@ -398,7 +398,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
   })
 
   it('keeps mobile form controls at iOS-safe text size to prevent focus zoom', () => {
-    expect(sharedFoundationStyles).toMatch(/@media \(max-width: 1023px\) \{[\s\S]*\.field input,[\s\S]*\.field textarea,[\s\S]*\.trada-search-field__input,[\s\S]*\.date-input__field\s*\{[\s\S]*font-size: 16px;/)
+    expect(sharedInputStyles).toMatch(/@media \(max-width: 1023px\) \{[\s\S]*\.field input,[\s\S]*\.field textarea,[\s\S]*\.trada-search-field__input,[\s\S]*\.date-input__field\s*\{[\s\S]*font-size: 16px;/)
     expect(appStyles).toMatch(/\.line-item input,[\s\S]*\.line-item textarea,[\s\S]*\.raw-input,[\s\S]*\.paper-field-input,[\s\S]*\.paper-field-select\s*\{[\s\S]*font-size: 16px;/)
     expect(appStyles).not.toMatch(/\.field input,[\s\S]*\.choice-select-trigger\s*\{[\s\S]*font-size: 16px;/)
   })

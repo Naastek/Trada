@@ -1,3 +1,4 @@
+import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
@@ -29,7 +30,7 @@ function count(value, pattern) {
 test('shared table viewport preserves intrinsic table geometry and scrolls both axes', async () => {
   const [css, foundation] = await Promise.all([
     source('trada/design-system/src/styles/components.css'),
-    source('trada/design-system/src/styles/foundation.css'),
+    readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)),
   ])
 
   assert.match(css, /\.table-viewport\s*\{[^}]*max-width:\s*100%/s)
