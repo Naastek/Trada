@@ -195,7 +195,7 @@ it('retains independently entered samples when changing modes and repeats the fi
   fireEvent.click(screen.getByRole('button', { name: '新增样品' }))
   changeSampleName('样品 B')
   fireEvent.click(screen.getByRole('button', { name: '相同内容密铺' }))
-  expect(screen.getByText('所有标签使用以下内容')).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: '密铺一页' })).toBeInTheDocument()
   expect(Array.from(document.querySelectorAll('.label-card-title')).map((card) => card.textContent)).toEqual(Array(8).fill('样品 A'))
 
   fireEvent.click(screen.getByRole('button', { name: '每张不同' }))
@@ -557,14 +557,15 @@ it('shows crop guides in the editor but excludes them and selection outlines fro
 })
 
 
-it('switches samples from the canvas strip and restores the saved URL selection', async () => {
+it('switches samples from the canvas and selector and restores the saved URL selection', async () => {
   const template = makeTemplate()
   template.additionalLabels = [{ id: 'second', fields: template.fields.map(f => ({...f, value: f.kind === 'title' ? '第二份样品' : f.value})), expiry: {...template.expiry} }]
   window.history.replaceState(null, '', '/trada/label/?view=editor&sample=2&filter=mine#latest')
   await renderEditor(template)
   expect(screen.getByLabelText('样品名称')).toHaveValue('第二份样品')
-  expect(screen.getByRole('button', {name:'切换到样品 2'})).toHaveAttribute('aria-pressed','true')
-  fireEvent.click(screen.getByRole('button', {name:'切换到样品 1'}))
+  expect(screen.getByRole('button', {name:'编辑样品 2'})).toHaveAttribute('aria-pressed','true')
+  expect(screen.queryByRole('navigation', { name: '切换样品' })).not.toBeInTheDocument()
+  selectSample('1. 样品')
   expect(screen.getByLabelText('样品名称')).toHaveValue('样品')
   expect(window.location.search).toBe('?view=editor&filter=mine')
   fireEvent.click(screen.getByRole('button', {name:'编辑样品 2'}))

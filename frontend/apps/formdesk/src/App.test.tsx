@@ -7,6 +7,7 @@ import { resolve } from 'node:path'
 import { canAccessFormDeskView } from './workspaceModel'
 import { type BootstrapPayload } from '../shared/types'
 import { selectChoice } from './testChoice'
+import { PreviewChromeContext } from '../../../../trada/design-system/src/previewContext'
 import { render, createBootstrap, installAppTestMocks, appStyles, appSource, workspaceSources, workspaceSource, documentPreviewSource, sharedShellStyles, sharedComponentStyles, sharedInputStyles, sharedFloatingStyles } from '../tests/fixtures/appTestFixtures'
 
 describe('App', () => {
@@ -20,6 +21,45 @@ describe('App', () => {
   beforeEach(() => {
     bootstrap = createBootstrap()
     installAppTestMocks(bootstrap)
+  })
+
+  it('does not duplicate the shared read-only simulation entry in the workspace', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    expect(screen.queryByRole('button', { name: '切换用户视角' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('用户界面预览')).not.toBeInTheDocument()
+  })
+
+  it('keeps a single local read-only entry for FormDesk administrators without platform simulation', async () => {
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => String(input).endsWith('/api/master-data-preferences/users')
+      ? new Response(JSON.stringify({ users: [{ id: 'preview-user', name: '示例用户', username: 'preview-user' }] })) : base(input, init))
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    expect(screen.getAllByRole('menuitem', { name: '只读模拟用户' })).toHaveLength(1)
+    await userEvent.click(screen.getByRole('menuitem', { name: '只读模拟用户' }))
+    expect(await screen.findByRole('dialog', { name: '只读模拟用户' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '预览用户' })).toBeEnabled())
+  })
+
+  it('uses only the shared simulation action when it is available', async () => {
+    const open = vi.fn()
+    render(<PreviewChromeContext.Provider value={{ action: null, banner: null, onOpenPreview: open }}><App /></PreviewChromeContext.Provider>)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    expect(screen.getAllByRole('menuitem', { name: '只读模拟用户' })).toHaveLength(1)
+    await userEvent.click(screen.getByRole('menuitem', { name: '只读模拟用户' }))
+    expect(open).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('dialog', { name: '只读模拟用户' })).not.toBeInTheDocument()
+  })
+
+  it('does not grant local simulation to ordinary users', async () => {
+    bootstrap.currentUser.role = 'user'
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    expect(screen.queryByRole('menuitem', { name: '只读模拟用户' })).not.toBeInTheDocument()
   })
 
   it('opens the module named by the URL hash after bootstrap', async () => {

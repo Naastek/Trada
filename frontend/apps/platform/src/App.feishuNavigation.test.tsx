@@ -1,0 +1,44 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { act, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FEISHU_EMBED_LEAVE_EVENT } from '../../../integrations/feishuIdentity/navigation'
+import { App } from './App'
+import { render } from './App.testHelpers'
+import { createPassAuthFixture } from './App.testFixture'
+
+const { mockFetchForAdmin } = createPassAuthFixture()
+
+beforeEach(() => {
+  vi.restoreAllMocks()
+  window.history.replaceState(null, '', '/trada/passauth/?view=account&integration=seal')
+  mockFetchForAdmin()
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('Feishu cross-view browser history guard', () => {
+  it.each(['back', 'forward'] as const)('restores the exact Feishu entry when %s navigation is declined', async direction => {
+    const user = userEvent.setup()
+    if (direction === 'forward') window.history.replaceState(null, '', '/trada/passauth/?view=feishu&integration=seal')
+    render(<App />)
+    if (direction === 'back') {
+      await screen.findByRole('heading', { name: '我的账号' })
+      await user.click(screen.getByRole('button', { name: '飞书集成' }))
+    } else {
+      await screen.findByRole('heading', { name: '飞书集成' })
+      await user.click(screen.getByRole('button', { name: '我的账号' }))
+      await screen.findByRole('heading', { name: '我的账号' })
+      await act(async () => window.history.back())
+    }
+    const original = await screen.findByTitle('用印归档飞书集成') as HTMLIFrameElement
+    const accepted = window.location.href
+    const guard = vi.fn((event: Event) => (event as CustomEvent).detail.respond(Promise.resolve(false)))
+    original.contentWindow!.addEventListener(FEISHU_EMBED_LEAVE_EVENT, guard)
+    await act(async () => window.history[direction]())
+    await waitFor(() => expect(guard).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(window.location.href).toBe(accepted))
+    expect(screen.getByTitle('用印归档飞书集成')).toBe(original)
+    expect(screen.getByRole('heading', { name: '飞书集成' })).toBeInTheDocument()
+  })
+})

@@ -45,6 +45,7 @@ export function SettlementsView({
         title="对账单周期"
         titleHint="应收、应付分别建期；每期可附多份资料。"
       >
+        <p className="richer-guidance">实际收付款以凭证为准。</p>
         <div className="richer-filters"><SearchField ariaLabel="搜索对账" placeholder="搜索业务路径或期间" value={query} onValueChange={setQuery} /><ChoiceSelectControl label="业务组" allLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} selectedValues={businessPortfolioId ? [businessPortfolioId] : []} onSelectedValuesChange={(values) => setBusinessPortfolioId(values[0] ?? "")} sortOptions={false} /></div>
         <Table label="结算周期">
           <thead>

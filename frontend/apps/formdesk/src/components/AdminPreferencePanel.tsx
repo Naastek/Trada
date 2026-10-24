@@ -6,9 +6,9 @@ import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { requestErrorMessage, requestJson } from '../api/client'
 import { isPreferenceVisible, parseHiddenKeys, type HiddenKeys, type PreferenceResource } from './masterDataPreferences'
 import type { PreferenceOption } from './preferenceOptions'
-import type { PreferenceUser } from './UserPreviewControl'
 import './AdminPreferencePanel.css'
 
+type PreferenceUser = { id: string; name: string; username: string }
 type UserPreferences = { user: PreferenceUser; hiddenKeys: HiddenKeys; options: Record<PreferenceResource, PreferenceOption[]> }
 
 export function AdminPreferencePanel({ resource, onSaved }: { resource: PreferenceResource; onSaved: () => void }) {

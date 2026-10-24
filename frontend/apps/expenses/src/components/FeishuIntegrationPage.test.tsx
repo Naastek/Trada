@@ -16,8 +16,12 @@ const fields = { reason: 'reason', details: 'details', detailType: 'type', detai
 const primaryConnection: FeishuConnection = { id: 'primary', name: '总部飞书', approvalName: '费用报销', appId: 'cli_test', hasAppSecret: true, hasVerificationToken: true, approvalCode: 'approval-code', approvalDefinitionId: '7418928911667068932', oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } }
 const primaryIdentity: FeishuIdentity = { connectionId: 'primary', authUserId: 'u1', feishuUserId: 'f1', feishuUserName: '张三', accountOptionId: 'bank-option', updatedAt: 'now' }
 function feishuStatus(connection: FeishuConnection = primaryConnection, identity: FeishuIdentity | null = primaryIdentity, connectionDrafts: unknown[] = []) { return { connections: [connection], connectionDrafts, identities: identity ? [identity] : [], defaultConnectionId: connection.id, eventSync: { pending: 2, failed: 1 } } }
+function openAdminSection() {
+  if (!screen.queryByRole('heading', { name: '飞书主体配置' })) fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+}
+
 async function openAdminEditor() {
-  fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+  openAdminSection()
   fireEvent.click(await screen.findByRole('button', { name: '编辑配置' }))
 }
 
@@ -96,7 +100,8 @@ describe('FeishuIntegrationPage', () => {
   it('keeps administrator configuration locked until the explicit edit action', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await screen.findByText('对应飞书账号：张三')
-    fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    expect(screen.getByRole('heading', { name: '飞书主体配置' })).toBeVisible()
+    openAdminSection()
 
     expect(await screen.findByRole('button', { name: '编辑配置' })).toBeInTheDocument()
     expect(screen.getByText('配置默认锁定，避免误改凭据和审批映射。')).toBeInTheDocument()
@@ -347,7 +352,7 @@ describe('FeishuIntegrationPage', () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin onOpenIdentityMappings={openMappings} />)
 
     await findSubjectCard('总部飞书')
-    fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    openAdminSection()
     const row = await screen.findByRole('row', { name: /华东主体 费用报销 cli_east/ })
     expect(row).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: '账号绑定管理' })[1]!)
@@ -372,7 +377,7 @@ describe('FeishuIntegrationPage', () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
 
     await findSubjectCard('总部飞书')
-    fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    openAdminSection()
     const row = await screen.findByRole('row', { name: /尚未完成的华南主体/ })
     expect(row).toHaveTextContent('已保存草稿，未正式启用')
     expect(row).toHaveTextContent('草稿')
@@ -387,7 +392,7 @@ describe('FeishuIntegrationPage', () => {
   it('does not create a server draft until a new subject contains meaningful input', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await findSubjectCard('总部飞书')
-    fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    openAdminSection()
     fireEvent.click(screen.getByRole('button', { name: '新增飞书主体' }))
     await screen.findByLabelText('飞书主体名称')
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -407,7 +412,7 @@ describe('FeishuIntegrationPage', () => {
     }]))
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await findSubjectCard('总部飞书')
-    fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    openAdminSection()
     const row = screen.getByRole('row', { name: /幽灵草稿/ })
     fireEvent.click(within(row).getByRole('button', { name: '查看配置' }))
     fireEvent.click(within(row).getByRole('button', { name: '删除草稿' }))
@@ -436,7 +441,7 @@ describe('FeishuIntegrationPage', () => {
     }))
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await findSubjectCard('总部飞书')
-    fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    openAdminSection()
     const row = screen.getByRole('row', { name: /待删除草稿/ })
     fireEvent.click(within(row).getByRole('button', { name: '查看配置' }))
     fireEvent.click(await screen.findByRole('button', { name: '编辑配置' }))

@@ -50,8 +50,9 @@ describe('Richer management accounting workspace', () => {
     window.history.replaceState({}, '', '/trada/richer/?view=settlements&source=old-ledger#reconciliation')
     mockApi()
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '全局台账', level: 2 })).toBeInTheDocument()
-    expect(screen.getByRole('toolbar', { name: '全局台账分类切换' })).toBeInTheDocument()
+    expect(await screen.findByRole('toolbar', { name: '全局台账分类切换' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '全局台账', level: 2 })).not.toBeInTheDocument()
+    expect(screen.getByText('实际收付款以凭证为准。')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '对账' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('view=globalLedger')
     expect(window.location.search).toContain('subview=reconciliation')
@@ -268,7 +269,7 @@ describe('Richer management accounting workspace', () => {
     expect(brand).toHaveTextContent('Richer')
     expect(brand).toHaveTextContent('管理会计')
     for (const path of Object.keys(responses).filter((path) => path !== `${API}/settings/api` && path !== `${API}/customer-titles`)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
-    expect(screen.getByRole('heading', { name: '全局台账', level: 2 })).toBeInTheDocument()
+    expect(screen.getByRole('toolbar', { name: '全局台账分类切换' })).toBeInTheDocument()
   })
   it('uses a business-facing label for an audited execution without a reference', async () => {
     const anonymousExecutionId = '12345678-1234-4234-8234-123456789abc'

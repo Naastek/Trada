@@ -1,3 +1,4 @@
+import { FEISHU_EMBED_LEAVE_EVENT } from '../../../integrations/feishuIdentity/navigation'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -95,7 +96,7 @@ describe('Seal workspace', () => {
   beforeEach(() => {
     bootstrap = createBootstrap()
     toastEventCleanups = createToastEventCleanupBucket()
-    window.history.replaceState(null, '', '/trada/seal/')
+    window.history.replaceState(null, '', '/trada/seal/?view=feishu&integrationEmbed=1')
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(bootstrap)))
   })
 
@@ -186,8 +187,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
-    expect(await screen.findByRole('heading', { name: '飞书集成' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '用印归档飞书集成' })).toBeInTheDocument()
     expect(await screen.findByLabelText('已配置 2 个飞书连接')).toBeInTheDocument()
     fireEvent.focus(screen.getByRole('button', { name: '飞书连接说明' }))
     expect(await screen.findByRole('tooltip')).toHaveTextContent('一个 Seal 可以连接多个飞书租户；每个连接分别维护审批字段、公司印章和用户匹配。')
@@ -236,10 +236,11 @@ describe('Seal workspace', () => {
 
     fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'cli-unsaved' } })
     expect(screen.getByLabelText('App ID')).toHaveValue('cli-unsaved')
-    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+    let leaveResult: Promise<boolean> | undefined
+    window.dispatchEvent(new CustomEvent(FEISHU_EMBED_LEAVE_EVENT, { detail: { respond: (result: Promise<boolean>) => { leaveResult = result } } }))
     const discardDialog = await screen.findByRole('dialog', { name: '放弃未保存的飞书配置' })
-    fireEvent.click(within(discardDialog).getByRole('button', { name: '放弃修改并离开' }))
-    expect(await screen.findByRole('heading', { name: '印章库' })).toBeInTheDocument()
+    await act(async () => { fireEvent.click(within(discardDialog).getByRole('button', { name: '放弃修改并离开' })); await expect(leaveResult).resolves.toBe(true) })
+    await waitFor(() => expect(screen.getByLabelText('App ID')).toHaveValue('cli-a'))
   })
 
   it('lets Seal admins explicitly add and validate a Feishu connection', async () => {
@@ -286,8 +287,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
-    await screen.findByRole('heading', { name: '飞书集成' })
+    await screen.findByRole('heading', { name: '用印归档飞书集成' })
     expect(await screen.findByLabelText('已配置 0 个飞书连接')).toBeInTheDocument()
     expect(screen.getByText('尚未配置飞书连接')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
@@ -361,8 +361,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     const firstRender = render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
-    await screen.findByRole('heading', { name: '飞书集成' })
+    await screen.findByRole('heading', { name: '用印归档飞书集成' })
     vi.useFakeTimers()
     fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
     fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-draft' } })
@@ -384,8 +383,7 @@ describe('Seal workspace', () => {
 
     firstRender.unmount()
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
-    await screen.findByRole('heading', { name: '飞书集成' })
+    await screen.findByRole('heading', { name: '用印归档飞书集成' })
     fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
     expect(await screen.findByText(/已恢复上次草稿/)).toBeInTheDocument()
     expect(screen.getByLabelText('连接 ID')).toHaveValue('tenant-draft')
@@ -393,7 +391,7 @@ describe('Seal workspace', () => {
     expect(screen.getByLabelText('App Secret')).toHaveAttribute('placeholder', '已安全保存；留空保持不变')
   })
 
-  it('saves edits made during an in-flight Feishu draft save before logging out', async () => {
+  it('saves edits made during an in-flight Feishu draft save before allowing the central settings host to leave', async () => {
     const firstDraft = {
       id: 'tenant-first-save', name: '', appId: '', appSecretConfigured: false,
       verificationTokenConfigured: false, tenantKey: '', approvalCode: '', oauthRedirectUrl: '', enabled: true,
@@ -434,8 +432,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
-    await screen.findByRole('heading', { name: '飞书集成' })
+    await screen.findByRole('heading', { name: '用印归档飞书集成' })
     vi.useFakeTimers()
     fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
     fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-first-save' } })
@@ -445,8 +442,8 @@ describe('Seal workspace', () => {
     vi.useRealTimers()
     expect(draftSaveCount).toBe(1)
     fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-before-logout' } })
-    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
+    let leaveResult: Promise<boolean> | undefined
+    window.dispatchEvent(new CustomEvent(FEISHU_EMBED_LEAVE_EVENT, { detail: { respond: (result: Promise<boolean>) => { leaveResult = result } } }))
     expect(fetchMock).not.toHaveBeenCalledWith(
       '/trada/passauth/api/auth/logout',
       expect.anything(),
@@ -461,13 +458,8 @@ describe('Seal workspace', () => {
       expect.objectContaining({ method: 'PUT', body: expect.stringContaining('tenant-before-logout') }),
     ))
     expect(draftSaveCount).toBe(2)
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-      '/trada/passauth/api/auth/logout',
-      expect.objectContaining({ method: 'POST' }),
-    ))
-    const paths = fetchMock.mock.calls.map(([input]) => String(input))
-    expect(paths.indexOf('/trada/seal/api/feishu/admin/connection-draft'))
-      .toBeLessThan(paths.indexOf('/trada/passauth/api/auth/logout'))
+    await expect(leaveResult).resolves.toBe(true)
+    expect(fetchMock).not.toHaveBeenCalledWith('/trada/passauth/api/auth/logout', expect.anything())
   })
 
 })

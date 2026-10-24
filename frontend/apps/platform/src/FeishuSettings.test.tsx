@@ -95,7 +95,7 @@ describe('shared Feishu settings navigation', () => {
     const fetch = vi.fn(async (input: RequestInfo | URL) => jsonResponse(String(input).endsWith('/auth/me') ? { account: { status: 'active', grants: [{ moduleKey: 'expenses', enabled: true }, { moduleKey: 'seal', enabled: false }] } } : String(input).endsWith('/identity-connections') ? { enabled: false, connections: [] } : { enabled: false, connections: [], identities: [] }))
     vi.stubGlobal('fetch', fetch)
     render(<FeishuSettingsDialog open onClose={() => undefined} />)
-    expect(await screen.findByRole('link', { name: 'Expenses 飞书账号与报销设置' })).toHaveAttribute('href', '/trada/expenses/?view=feishu')
+    expect(await screen.findByRole('link', { name: 'Expenses 飞书账号与报销设置' })).toHaveAttribute('href', '/trada/passauth/?view=feishu&integration=expenses')
     expect(screen.queryByRole('link', { name: 'Seal 飞书账号' })).not.toBeInTheDocument()
     expect(screen.getByText(/按应用分别绑定/)).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledTimes(3)
@@ -104,7 +104,7 @@ describe('shared Feishu settings navigation', () => {
   it('shows both existing module destinations for an active platform administrator', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => jsonResponse(String(input).endsWith('/auth/me') ? { account: { status: 'active', isPlatformAdmin: true } } : String(input).endsWith('/identity-connections') ? { enabled: false, connections: [] } : { enabled: false, connections: [], identities: [] })))
     render(<FeishuSettingsDialog open onClose={() => undefined} />)
-    expect(await screen.findByRole('link', { name: 'Seal 飞书账号' })).toHaveAttribute('href', '/trada/seal/?feishuAccount=1')
+    expect(await screen.findByRole('link', { name: 'Seal 飞书账号' })).toHaveAttribute('href', '/trada/passauth/?view=feishu&integration=seal')
     expect(screen.getByRole('link', { name: 'Expenses 飞书账号与报销设置' })).toBeInTheDocument()
   })
   it('fails closed on a rejected session and retries without touching bindings', async () => {

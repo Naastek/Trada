@@ -1,8 +1,8 @@
-.workbench-feishu-target { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: 8px; min-width: 0; }
-.workbench-feishu-target__selection { display: grid; gap: 6px; min-width: 0; flex: 1; }
-.workbench-feishu-target__selection .field { max-width: 640px; }
+.workbench-feishu-target { display: flex; flex-wrap: wrap; align-content: start; align-items: flex-end; gap: 6px 12px; min-width: 0; }
+.workbench-feishu-target__selection { display: grid; gap: 6px; min-width: 0; width: 100%; }
+.workbench-feishu-target__selection .field { width: 100%; }
 .workbench-feishu-target small { color: var(--color-text-secondary); }
 .workbench-feishu-target__status { flex-basis: 100%; }
 .workbench-feishu-target [role='alert'] { color: var(--color-danger); }
-@media (max-width: 700px) { .workbench-feishu-target { grid-row: auto; align-items: stretch; flex-direction: column; } }
+@media (max-width: 700px) { .workbench-feishu-target { align-items: stretch; flex-direction: column; } }
 .workbench-feishu-target__identity { color: var(--color-text-secondary); font-size: 12px; max-width: 320px; }

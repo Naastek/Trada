@@ -1,15 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ExternalLink, ShieldCheck } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
-import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { SelectField } from '@trada/ui/form'
-import { HelpTip, Page } from '@trada/ui/surfaces'
-import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
+import { Page } from '@trada/ui/surfaces'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 
 import {
-  createPermissionDebugLaunch,
   getBusinessPermissions,
   getModuleAccessStatus,
   listAccounts,
@@ -94,9 +91,6 @@ function moduleAccessStatusDescription(status: ModuleAccessStatus | undefined) {
   return '入口条件未满足'
 }
 
-function moduleLabel(moduleKey: ModuleKey) {
-  return MODULE_OPTIONS.find((module) => module.key === moduleKey)?.label ?? moduleKey
-}
 
 function rolePermissionDetails(
   permissions: StokaBusinessPermissions | null | undefined,
@@ -178,9 +172,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
   const [moduleAccessStatus, setModuleAccessStatus] = useState<ModuleAccessStatusResponse | null>(null)
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(true)
   const [isLoadingPermissions, setIsLoadingPermissions] = useState(false)
-  const [launchingModule, setLaunchingModule] = useState<ModuleKey | null>(null)
   const [errorMessage, setErrorMessage] = useState('')
-  const [statusMessage, setStatusMessage] = useState('')
 
   useEffect(() => {
     let isCurrent = true
@@ -188,7 +180,6 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
     async function loadAccounts() {
       setIsLoadingAccounts(true)
       setErrorMessage('')
-      setStatusMessage('')
 
       try {
         const response = await listAccounts()
@@ -237,7 +228,6 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
     async function loadPermissionSnapshot() {
       setIsLoadingPermissions(true)
       setErrorMessage('')
-      setStatusMessage('')
       setPermissions(null)
       setModuleAccessStatus(null)
 
@@ -252,7 +242,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
         setPermissions(permissionsResponse)
       } catch (error) {
         if (!isCurrent) return
-        setErrorMessage(error instanceof Error ? error.message : '无法加载权限调试视角')
+        setErrorMessage(error instanceof Error ? error.message : '无法加载权限检查视角')
       } finally {
         if (isCurrent) {
           setIsLoadingPermissions(false)
@@ -278,54 +268,17 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
   const stokaDefaultManagedCustomerIds = new Set(stokaProfile?.defaultManagedCustomerIds ?? [])
   const stokaPermissionDetails = rolePermissionDetails(stokaPermissions, stokaProfile?.role)
 
-  async function launchModuleDebug(moduleKey: ModuleKey) {
-    if (!selectedAccount) return
-
-    setLaunchingModule(moduleKey)
-    setErrorMessage('')
-    setStatusMessage('')
-
-    try {
-      const response = await createPermissionDebugLaunch(selectedAccount.id, moduleKey)
-      setStatusMessage(`${moduleLabel(moduleKey)} 调试入口已生成，正在打开目标账号界面...`)
-      window.open(response.debug.launchUrl, '_self', 'noopener')
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '无法启动权限调试')
-    } finally {
-      setLaunchingModule(null)
-    }
-  }
-
   return (
     <Page
       className="manager-screen permission-debug-screen"
-      title="权限调试"
-      action={(
-        <span className="admin-badge">
-          <ShieldCheck aria-hidden="true" size={16} />
-          临时模拟
-        </span>
-      )}
+      title="权限检查"
     >
 
-      <section className="panel permission-debug-boundary" aria-labelledby="permission-debug-boundary-title">
-        <div className="panel-heading">
-          <div className="panel-title-row">
-            <h2 id="permission-debug-boundary-title">调试边界</h2>
-            <HelpTip
-              content="仅为当前管理员生成临时调试入口；实际界面由目标账号在 FormDesk、Stoka 或 Seal 的本地权限决定，不会把业务权限写入 PassAuth。"
-              label="调试边界说明"
-            />
-          </div>
-        </div>
-        <p>不修改模块权限；进入应用后，实际操作按目标账号权限校验。</p>
-      </section>
-
-      <section className="filters-bar permission-debug-picker" aria-label="权限调试筛选">
+      <section className="filters-bar permission-debug-picker" aria-label="权限检查筛选">
         <SelectField
-          ariaLabel="选择调试账号"
+          ariaLabel="选择检查账号"
           disabled={isLoadingAccounts || accounts.length === 0}
-          label="选择调试账号"
+          label="选择检查账号"
           options={accounts.map((account) => ({ value: account.id, label: `${accountDisplayName(account)}（${account.username}）` }))}
           sortOptions={false}
           value={selectedAccountId}
@@ -334,7 +287,6 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
       </section>
 
       {errorMessage ? <ErrorState message={errorMessage} /> : null}
-      {statusMessage ? <SuccessState message={statusMessage} /> : null}
       {isLoadingAccounts ? <LoadingState message="正在加载账号..." /> : null}
 
       {selectedAccount ? (
@@ -375,7 +327,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
           </section>
 
           <div className="permission-debug-result">
-            {isLoadingPermissions ? <LoadingState message="正在加载调试视角..." /> : null}
+            {isLoadingPermissions ? <LoadingState message="正在加载权限结果..." /> : null}
 
             <section className="module-entry-status" aria-labelledby="permission-debug-entry-title">
               <h2 id="permission-debug-entry-title">模块可进入状态</h2>
@@ -395,14 +347,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                           <span className={`status-pill ${status?.canOpen ? 'status-active' : 'status-disabled'}`}>
                             {status?.canOpen ? '可进入' : '不可进入'}
                           </span>
-                          <Button
-                            className="permission-debug-open-button"
-                            disabled={!status?.canOpen || launchingModule !== null}
-                            icon={<ExternalLink aria-hidden="true" size={14} />}
-                            onClick={() => void launchModuleDebug(module.key)}
-                          >
-                            以 {accountDisplayName(selectedAccount)} 身份打开 {module.label}
-                          </Button>
+
                         </div>
                       </div>
                     )

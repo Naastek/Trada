@@ -63,6 +63,7 @@ function renderSettings({
   if (section) window.history.replaceState(null, '', `?view=settings&section=${section}`)
   return render(
     <SystemSettingsPage
+      integrationEmbed={section === 'feishu' || new URLSearchParams(window.location.search).get('integrationEmbed') === '1'}
       data={data}
       reload={reload}
       user={currentUser}
@@ -101,7 +102,7 @@ describe('SystemSettingsPage', () => {
     renderSettings()
     const nav = screen.getByRole('tablist', { name: '设置分类' })
     expect(within(nav).getAllByRole('tab').map((button) => button.textContent)).toEqual([
-      '个人偏好', '业务规则', '飞书接入', '备份与恢复', '使用帮助',
+      '个人偏好', '业务规则', '备份与恢复', '使用帮助',
     ])
     expect(screen.getByRole('heading', { name: '我的客户工作区' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '界面偏好' })).not.toBeInTheDocument()
@@ -121,7 +122,7 @@ describe('SystemSettingsPage', () => {
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
   })
 
-  it.each(['parameters', 'backups', 'feishu', 'guide'])('restores the %s category after remount', (section) => {
+  it.each(['parameters', 'backups', 'guide'])('restores the %s category after remount', (section) => {
     const view = renderSettings({ section })
     const labels: Record<string, string> = { parameters: '业务规则', backups: '备份与恢复', feishu: '飞书接入', guide: '使用帮助' }
     view.unmount()
@@ -168,20 +169,16 @@ describe('SystemSettingsPage', () => {
     expect(window.location.search).toContain('section=parameters')
   })
 
-  it('closes a Feishu editor on browser category navigation and returns without a stale dialog', async () => {
+  it('provides a shell-free Feishu settings entry without duplicating settings tabs', async () => {
     const actor = userEvent.setup()
-    renderSettings({ section: 'feishu' })
+    const view = renderSettings({ section: 'feishu' })
+    expect(screen.queryByRole('tab', { name: '飞书接入' })).not.toBeInTheDocument()
     await actor.click(await screen.findByRole('button', { name: '配置应用凭证' }))
     expect(await screen.findByRole('dialog', { name: '配置飞书应用凭证' })).toBeVisible()
-    await act(async () => {
-      window.history.replaceState(null, '', '?view=settings&section=preferences')
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    })
+    view.unmount()
+    renderSettings({ section: 'feishu' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    await actor.click(screen.getByRole('tab', { name: '飞书接入' }))
     expect(await screen.findByRole('button', { name: '配置应用凭证' })).toBeVisible()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(window.location.search).not.toContain('panel=')
   })
 
   it('cancels an unsubmitted restore confirmation when browser navigation leaves backups', async () => {
@@ -252,11 +249,11 @@ describe('SystemSettingsPage', () => {
 
   it('opens Feishu directly from section=feishu and keeps its editor location', async () => {
     const user = userEvent.setup()
-    window.history.replaceState(null, '', '?view=settings&section=feishu')
+    window.history.replaceState(null, '', '?view=settings&section=feishu&integrationEmbed=1')
 
     renderSettings()
 
-    expect(document.getElementById('stoka-settings-feishu')).not.toBeNull()
+    expect(screen.queryByRole('tablist', { name: '设置分类' })).not.toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '配置应用凭证' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '配置多维表格' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '配置计划列映射' })).toBeInTheDocument()

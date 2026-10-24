@@ -366,7 +366,7 @@ describe('Seal workspace', () => {
         expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
       ),
     )
-    expect(within(screen.getByLabelText('合同章 A 素材卡片')).getByText(/启用/)).toBeInTheDocument()
+    expect(within(screen.getByLabelText('合同章 A 素材卡片')).getByRole('img', { name: '合同章 A' })).toHaveAttribute('src', expect.stringContaining('asset-version-stamp'))
   })
 
   it('lets admins crop a stamp image and set its default rotation', async () => {
@@ -519,7 +519,7 @@ describe('Seal workspace', () => {
     const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
     expect(within(navigation).getByRole('button', { name: '操作日志' })).toBeEnabled()
     expect(within(navigation).getByRole('button', { name: '印章库' })).toBeDisabled()
-    expect(within(navigation).getByRole('button', { name: '飞书集成' })).toBeDisabled()
+    expect(within(navigation).queryByRole('button', { name: '飞书集成' })).not.toBeInTheDocument()
     fireEvent.click(within(navigation).getByRole('button', { name: '印章库' }))
     expect(screen.getByRole('heading', { name: '工作台' })).toBeInTheDocument()
   })
@@ -571,7 +571,7 @@ describe('Seal workspace', () => {
     expect(screen.queryByText('暂无可进入的页面')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '操作日志' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '印章库' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '飞书集成' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '飞书集成' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建用印' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()

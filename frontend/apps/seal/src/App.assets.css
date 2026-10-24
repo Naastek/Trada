@@ -5,21 +5,25 @@
 
 .asset-list {
   display: grid;
-  gap: 8px;
-  padding: 12px;
+  gap: 0;
 }
 
 .asset-card {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) auto;
+  grid-template-columns: 56px minmax(160px, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 10px;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--color-surface) 94%, white);
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-bottom-color: var(--color-divider);
+  border-radius: 0;
+  background: var(--color-surface);
   cursor: pointer;
-  transition: background 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.asset-card:last-child {
+  border-bottom-color: transparent;
 }
 
 .asset-card--disabled {
@@ -27,8 +31,7 @@
 }
 
 .asset-card--selected {
-  border-color: color-mix(in srgb, var(--color-brand) 42%, var(--color-border-medium));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 12%, transparent);
+  background: color-mix(in srgb, var(--color-brand-soft) 44%, var(--color-surface));
 }
 
 .asset-card--editing {
@@ -49,16 +52,9 @@
 }
 
 .asset-card__body strong {
-  overflow: hidden;
   color: var(--color-heading);
   font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.asset-card span {
-  color: var(--color-text-muted);
-  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .asset-card__meta {
@@ -71,25 +67,19 @@
 
 .asset-card__meta span {
   min-width: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
 }
 
 .asset-card__folder {
-  max-width: 220px;
-  overflow: hidden;
-  padding: 2px 7px;
-  border: 1px solid color-mix(in srgb, var(--color-brand) 18%, var(--color-border-medium));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-brand-soft) 66%, var(--color-surface));
-  color: var(--color-text-secondary) !important;
-  font-weight: 750;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .asset-card img,
 .asset-card__image-empty {
   width: 100%;
-  height: 70px;
+  height: 52px;
   border: 1px solid var(--color-divider);
   border-radius: 6px;
   background: color-mix(in srgb, var(--color-surface-subtle) 82%, transparent);
@@ -109,48 +99,12 @@
   text-align: center;
 }
 
-.asset-card__hint {
-  color: color-mix(in srgb, var(--color-brand) 74%, var(--color-text-muted)) !important;
-}
-
 .asset-card__actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
   flex-wrap: wrap;
-}
-
-.asset-action-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: #fffefa;
-  color: var(--color-text);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 180ms ease, border-color 180ms ease;
-}
-
-.asset-action-button:disabled,
-.asset-action-button--disabled {
-  cursor: not-allowed;
-  opacity: 0.52;
-}
-
-.asset-action-button:not(:disabled):not(.asset-action-button--disabled):hover {
-  border-color: color-mix(in srgb, var(--color-brand) 42%, var(--color-border-medium));
-  background: var(--color-brand-soft);
-}
-
-.asset-action-button--danger {
-  color: #9b1c16;
 }
 
 .asset-card__locked {
@@ -199,12 +153,29 @@
 }
 
 .asset-replacement-file-input {
-  width: min(190px, 100%);
+  position: relative;
+  width: auto;
+  gap: 0;
+}
+
+.asset-replacement-file-input > span:first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .asset-replacement-file-input .file-input-control {
-  min-height: 58px;
-  padding: 8px;
+  min-height: var(--trada-control-height);
+  justify-content: center;
+  padding: 0 10px;
+  border-style: solid;
+  border-radius: 6px;
+}
+
+.asset-replacement-file-input .file-input-button {
+  font-weight: 700;
 }
 
 .asset-modal {
@@ -481,7 +452,7 @@
   }
 
   .asset-card {
-    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-columns: 56px minmax(0, 1fr);
   }
 
   .asset-card__actions {

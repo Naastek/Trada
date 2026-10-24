@@ -1,10 +1,10 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BookUser, Building2, Database, FileText, LogOut, Package, ScrollText, Settings, Signature, UserRound, Warehouse } from "lucide-react"
+import { BookUser, Building2, Database, Eye, FileText, LogOut, Package, ScrollText, Settings, Signature, UserRound, Warehouse } from "lucide-react"
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
@@ -28,7 +28,8 @@ import { AppSettingsWorkspace } from "./features/settings/AppSettingsWorkspace"
 import type { BootstrapPayload, DraftFormValues, SignatureLayerState, UserRecord } from "../shared/types"
 import { type ViewKey, type FormDeskPagePermissionKey, settingsPanelLabels, type SettingsPanel, canAccessFormDeskPermission, canAccessFormDeskView } from "./workspaceModel"
 import { MasterDataPreferencesProvider } from "./components/MasterDataPreferencesProvider"
-import { UserPreviewControl } from "./components/UserPreviewControl"
+import { LegacyUserPreviewNotice } from "./components/LegacyUserPreviewNotice"
+import { LocalUserPreviewDialog } from "./components/LocalUserPreviewDialog"
 import { previewUserId, setPreviewUserId } from "./api/userPreview"
 import { DraftWorkbench } from "./features/draft/DraftWorkbench"
 import { SettingsWorkspace } from "./features/settings/SettingsWorkspace"
@@ -316,6 +317,8 @@ function useSessionGuard(enabled: boolean) {
 }
 
 export default function App() {
+  const previewChrome = usePreviewChrome()
+  const [localPreviewOpen, setLocalPreviewOpen] = useState(false)
   const [initialAppState] = useState(createInitialAppState)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(initialAppState.bootstrap)
   const [draft, setDraft] = useState<DraftFormValues | null>(initialAppState.draft)
@@ -627,9 +630,12 @@ export default function App() {
     return <PassAuthRedirectScreen />
   }
 
-  const userPreviewControl = !bootstrap.permissionDebug && canManageUserPreferences(bootstrap.authenticatedUser ?? bootstrap.currentUser)
-    ? <UserPreviewControl currentId={previewUserId()} currentName={bootstrap.currentUser.name || bootstrap.currentUser.username} onChange={changeUserPreview} />
+  const userPreviewControl = previewUserId()
+    ? <LegacyUserPreviewNotice currentName={bootstrap.currentUser.name || bootstrap.currentUser.username} onExit={() => changeUserPreview('')} />
     : null
+  const previewActor = bootstrap.authenticatedUser ?? bootstrap.currentUser
+  const localPreviewAvailable = !previewChrome?.onOpenPreview && !bootstrap.permissionDebug && !previewUserId()
+    && !isReadOnlyPreviewActive() && previewActor.modulePermissions?.locked !== true && canManageUserPreferences(previewActor)
   const workspaceTools = <>{userPreviewControl}{!previewUserId() && !isReadOnlyPreviewActive() ? <DeletionNoticeCenter identityKey={bootstrap.currentUser.id} adapter={deletionNoticeAdapter} /> : null}</>
 
   return (
@@ -654,6 +660,7 @@ export default function App() {
 
                 return { displayName: currentUser.name, role: effectiveRole, note: roleRemark }
               })()}>
+          {localPreviewAvailable ? <SidebarUserMenuAction label="只读模拟用户" icon={<Eye aria-hidden="true" size={16} />} onClick={() => setLocalPreviewOpen(true)} /> : null}
 <SidebarUserMenuAction
             disabled={loggingOut}
             icon={<LogOut aria-hidden="true" size={16} />}
@@ -668,13 +675,13 @@ export default function App() {
         onToggleMenu: () => setMobileMenuOpen((current) => !current),
         subtitle: viewLabel(activeView),
         menu: (
-          <FormDeskMobileMenu
+          <>{localPreviewAvailable ? <MobileMenuAction label="只读模拟用户" icon={<Eye aria-hidden="true" size={16} />} onClick={() => { setMobileMenuOpen(false); setLocalPreviewOpen(true) }} /> : null}<FormDeskMobileMenu
             activeView={activeView}
             logoutDisabled={loggingOut}
             user={bootstrap.currentUser}
             onLogout={() => void handleLogout()}
             onNavigate={handleMobileNavigate}
-          />
+          /></>
         ),
       }}
       overlay={
@@ -687,6 +694,7 @@ export default function App() {
             />
           ) : null}
           {confirmDialog}
+          <LocalUserPreviewDialog open={localPreviewAvailable && localPreviewOpen} onClose={() => setLocalPreviewOpen(false)} onChange={changeUserPreview} />
           <SessionExpiredDialog
             open={sessionExpired}
             loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.formdesk}`}

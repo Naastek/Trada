@@ -1,0 +1,201 @@
+{
+  "kind": "source-refresh",
+  "date": "2026-10-24",
+  "author": "Codex",
+  "baseHead": "1977eb282087e27ff97645d30e02709594040d5b",
+  "inputBinding": "working-tree-content-sha256",
+  "scope": "Authorized compact UI and consolidated Feishu configuration entry changes",
+  "runtimeEvidence": "unverified",
+  "humanAcceptanceClaimed": false,
+  "browserCasesImported": false,
+  "apps": 10,
+  "pages": 71,
+  "sourceBindingChanges": {
+    "movedExistingColumnBindings": 62,
+    "meaning": "Source lines and table/array AST positions updated against the same existing columns; column labels and business semantics were preserved.",
+    "newPage": "passauth.feishu-integration",
+    "changedManagedRoutes": [
+      "seal-feishu",
+      "expenses-feishu",
+      "expenses-feishu-identities"
+    ],
+    "internalRouteParameter": "integrationEmbed=1",
+    "legacyRoutes": "Configuration links without the internal embed parameter redirect to the central page."
+  },
+  "changedEvidenceFiles": [
+    {
+      "path": "frontend/apps/buttercheck/src/App.tsx",
+      "sha256": "fea4340e741df8d4251b0713dfc2f54ba24866a4f98ff9c7bf8383006f9618df"
+    },
+    {
+      "path": "frontend/apps/calculator/src/App.test.tsx",
+      "sha256": "c686d4c1a7e7b0351b3ecbac67bf6862a8e011303b1ed4ec36e2c2d7b3ba3120"
+    },
+    {
+      "path": "frontend/apps/calculator/src/App.tsx",
+      "sha256": "de75cea434aa44d307cf7e9b9dfc45d144a31994cbdb3b44428de771b41dc043"
+    },
+    {
+      "path": "frontend/apps/expenses/src/App.test.tsx",
+      "sha256": "0ca51e782a1cc93b0005a03147744e9f999211f12a41996666c186e75e9ec5c8"
+    },
+    {
+      "path": "frontend/apps/expenses/src/App.tsx",
+      "sha256": "9ea6f785a541ea713024f1155b7ba1be7d95d5397677f659d1995f5a2e1385e1"
+    },
+    {
+      "path": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
+      "sha256": "e0a4e2dbff13fd28e7ee145e0606987eed82c2884b92e287ee7cd36850588fba"
+    },
+    {
+      "path": "frontend/apps/expenses/src/components/Workbench.tsx",
+      "sha256": "04d4343cda5eff04a9f3a678787c40491109191388ddf841dc8c60b0065d8dae"
+    },
+    {
+      "path": "frontend/apps/formdesk/src/App.test.tsx",
+      "sha256": "7d2ce939bf48c346e4459f8549b28575e3b40e3c75645f27065fc7c106936e52"
+    },
+    {
+      "path": "frontend/apps/formdesk/src/App.tsx",
+      "sha256": "36cf388f0b08b2808745ce3605509365c415c874d4a6baed2d4f2d2b76168b00"
+    },
+    {
+      "path": "frontend/apps/label/src/App.test.tsx",
+      "sha256": "f5665afef730fd1c2c8db8fab22fc6907e65dcd8551aea61564a907d58be1321"
+    },
+    {
+      "path": "frontend/apps/label/src/App.tsx",
+      "sha256": "e1532b302987a5b3a1d1055e4778d387453031fa4d63bb1b4bb7d11cf83576ab"
+    },
+    {
+      "path": "frontend/apps/platform/src/App.identity.test.tsx",
+      "sha256": "1d7e9c72a23f6ea82e0636bd1b0c779f267fc8435d4226f71988369d9446c813"
+    },
+    {
+      "path": "frontend/apps/platform/src/App.test.tsx",
+      "sha256": "6be2ce22fb80fad0d97a7b1befe64233f04eb9fbf4c322e3d9a515aaae4c863c"
+    },
+    {
+      "path": "frontend/apps/platform/src/App.tsx",
+      "sha256": "83579e982c743c4dacb53bcfd7f9948bb2193b17494db5a8ad4e24bed595c8db"
+    },
+    {
+      "path": "frontend/apps/platform/src/FeishuSettings.test.tsx",
+      "sha256": "f16ebfd53467d2726d41d03cadd2ffca1d5f1d857c5cddc47222f18a7d51cffc"
+    },
+    {
+      "path": "frontend/apps/platform/src/routes/FeishuIntegration.test.tsx",
+      "sha256": "e02f65e91b8a1fb605ea45f091c591df924fbba3e21517be7f4af458263d661f"
+    },
+    {
+      "path": "frontend/apps/platform/src/routes/FeishuIntegration.tsx",
+      "sha256": "f4ba153588fef87d0b2e8d9dab2b8184ee431fef3bff00b8d57b80ef360d3112"
+    },
+    {
+      "path": "frontend/apps/platform/src/routes/PermissionDebug.tsx",
+      "sha256": "711c1de5c52229d04c1e4e45808fa172ab54ae9ec0a7865b87bdd8679a947607"
+    },
+    {
+      "path": "frontend/apps/richer/src/App.navigationAnalysis.test.tsx",
+      "sha256": "52dcc4f7748e337fbf7f092e39d72e245d245754eb4d02f56ce7f95027da7e77"
+    },
+    {
+      "path": "frontend/apps/richer/src/views/GlobalLedgerView.tsx",
+      "sha256": "b9a3a93a16a10e61a13fe18750e5533e52dd8a4162ab9dde5cd78c37d2c792e3"
+    },
+    {
+      "path": "frontend/apps/seal/src/App.assetsAudit.test.tsx",
+      "sha256": "19b9cb921f47172a46d2ad3ea11e3208c85d182d4113e84a131f8c03eaa3f6a7"
+    },
+    {
+      "path": "frontend/apps/seal/src/App.feishuSettings.test.tsx",
+      "sha256": "0a1f92cdc0ff2d38b3d04748eedb8d09e40b058ca3a005f80d95b8fd3a201a78"
+    },
+    {
+      "path": "frontend/apps/seal/src/App.test.tsx",
+      "sha256": "50725cd23936de0242f956c4067c77ad443b9af6f99003ffbe82949a6adc6a46"
+    },
+    {
+      "path": "frontend/apps/seal/src/App.tsx",
+      "sha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29"
+    },
+    {
+      "path": "frontend/apps/seal/src/components/StampAssetList.tsx",
+      "sha256": "15fcf8a1efd04a3ca7ad53de988cb37b29d6d446e7d8260cae8dabb4f15d3b19"
+    },
+    {
+      "path": "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
+      "sha256": "e360b4c7350095618a915c1f66271533f24d3abf77dd180c753a1318b7cf4940"
+    },
+    {
+      "path": "frontend/apps/stoka/src/pages/system/SystemSettingsPage.test.tsx",
+      "sha256": "c026b09f459f1f50c919a38ae483856f77d02b2deab3f5756246097e1e17fa0a"
+    },
+    {
+      "path": "frontend/apps/stoka/src/pages/system/SystemSettingsPage.tsx",
+      "sha256": "1c4102f5369b151c847aac140dc0df6a78e4f53e3cbb6b16aea998a15a90c0ce"
+    },
+    {
+      "path": "frontend/integrations/feishuIdentity/useFeishuIntegrationEmbed.ts",
+      "sha256": "fcae6ab42af1d0f95b15bbb2992c7f421a9baf912e09cf3432b86e9b3e697ba0"
+    }
+  ],
+  "checks": [
+    {
+      "command": "node --test trada/design-system/test/shell.test.mjs",
+      "result": "passed",
+      "tests": 8,
+      "skipped": 0
+    },
+    {
+      "command": "node --test --test-name-pattern='App page baselines preserve|failure fixtures reject optional-proof|extra object properties' trada/design-system/test/app-baseline-catalog.test.mjs",
+      "result": "passed",
+      "tests": 3,
+      "skipped": 0
+    },
+    {
+      "command": "npm --workspace ./trada/design-system test",
+      "result": "passed",
+      "tests": 241,
+      "skipped": 0,
+      "failed": 0,
+      "durationMs": 27981.577917
+    }
+  ],
+  "limits": [
+    "This receipt records static source adaptation only and is not a browser receipt.",
+    "All original core states and unknowns remain pending; no runtime verification status was promoted.",
+    "Original audited inventory remains checked; the new central page and three embed URL contracts are explicitly registered."
+  ],
+  "followupTestAdaptation": {
+    "file": "frontend/apps/seal/src/App.test.tsx",
+    "sha256": "50725cd23936de0242f956c4067c77ad443b9af6f99003ffbe82949a6adc6a46",
+    "scope": "Shared Feishu settings entry fixture and moved StampAssetList shared-state source assertions; product source unchanged.",
+    "catalogEvidenceReferencesUpdated": 7,
+    "runtimeEvidence": "unverified",
+    "checks": [
+      {
+        "command": "npm --workspace ./frontend/apps/seal run test:run",
+        "result": "passed",
+        "files": 23,
+        "tests": 268,
+        "failed": 0,
+        "skipped": 0,
+        "durationSeconds": 24.02
+      },
+      {
+        "command": "npm --workspace ./frontend/apps/seal run lint",
+        "result": "passed",
+        "errors": 0
+      },
+      {
+        "command": "npm --workspace ./trada/design-system test",
+        "result": "passed",
+        "tests": 241,
+        "failed": 0,
+        "skipped": 0,
+        "durationMs": 27981.577917
+      }
+    ]
+  }
+}

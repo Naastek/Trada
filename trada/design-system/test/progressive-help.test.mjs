@@ -8,7 +8,6 @@ const root = new URL('../../../', import.meta.url)
 // A removed exception must be removed here too; new copy needs an explicit review.
 const persistentConstraints = new Map([
   ['frontend/apps/stoka/src/pages/inventory/DynamicInventoryPanel.tsx:单位：吨；负数表示预测缺口。', 'Required quantity unit and meaning of negative values'],
-  ['frontend/apps/seal/src/App.tsx:替换图片会生成新版本；删除会彻底移除该印章。', 'Irreversible stamp deletion and replacement outcome'],
   ['frontend/apps/richer/src/views/Reports.tsx:多币种不合并', 'Amounts in different currencies cannot be added'],
   ['frontend/apps/richer/src/workflows/WorkflowModal.tsx:按执行数量分摊；不可跨负责人', 'Allocation basis and responsible-person boundary'],
 ])

@@ -1,4 +1,5 @@
 import { ScrollArea } from "@trada/ui/scrollArea"
+import { HelpTip } from "@trada/ui/surfaces"
 import { type ReactNode } from "react"
 import { type BusinessCashOccupation,type ContractClosureStatus } from "../api"
 import { formatAmount, formatBusinessDate } from "../workspaceModel"
@@ -71,8 +72,7 @@ export function ContractClosureSummary({ status, compact = false }: { status?: C
     <div className={compact ? "richer-closure-summary richer-closure-summary--compact" : "richer-closure-summary"} aria-label="合同闭环状态">
       <span><Status tone={status.directions.purchase.status === "currently_usable" ? "positive" : "warning"}>{contractDirectionClosureLabel("采购", status.directions.purchase.status)}</Status> 当前可用 {status.directions.purchase.currentlyUsableCount}/{status.directions.purchase.contractCount}</span>
       <span><Status tone={status.directions.sale.status === "currently_usable" ? "positive" : "warning"}>{contractDirectionClosureLabel("销售", status.directions.sale.status)}</Status> 当前可用 {status.directions.sale.currentlyUsableCount}/{status.directions.sale.contractCount}</span>
-      <span>背靠背 <Status tone={relationshipTone}>{CLOSURE_RELATIONSHIP_LABELS[status.relationship]}</Status> 已确认 {status.confirmedLinkCount}，可执行配对 {status.executableLinkCount}</span>
-      {!compact ? <small>已确认关系不代表已覆盖全部数量或期间；仍须按执行依据、价格和履行范围核对。</small> : null}
+      <span>背靠背 <Status tone={relationshipTone}>{CLOSURE_RELATIONSHIP_LABELS[status.relationship]}</Status> 已确认 {status.confirmedLinkCount}，可执行配对 {status.executableLinkCount}{!compact ? <HelpTip label="合同闭环状态说明" content="已确认关系不代表已覆盖全部数量或期间；仍须按执行依据、价格和履行范围核对。" /> : null}</span>
     </div>
   );
 }

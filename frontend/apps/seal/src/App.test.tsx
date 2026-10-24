@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
@@ -247,13 +249,24 @@ describe('Seal workspace', () => {
         { connectionId: 'tenant-b', connectionName: '主体 B 飞书', status: 'pending', feishuUserName: '', updatedAt: '' },
       ],
     }
+    const authorize = vi.fn()
+    const popup = { closed: false, close: vi.fn(), location: { assign: authorize } } as unknown as Window
+    vi.spyOn(window, 'open').mockReturnValue(popup)
+    const connected = vi.fn()
+    window.addEventListener('trada:feishu-identity-changed', connected)
+    toastEventCleanups.push(() => window.removeEventListener('trada:feishu-identity-changed', connected))
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input)
+      if (path === '/trada/passauth/api/auth/me') return jsonResponse({ account: { id: 'auth-user-1', status: 'active', grants: [{ moduleKey: 'seal', enabled: true }] } })
+      if (path === '/trada/passauth/api/passauth/feishu-identities') return jsonResponse({ enabled: false, connections: [], identities: [] })
+      if (path === '/trada/seal/api/identity-connections') return jsonResponse({ enabled: false, connections: bindingBootstrap.feishuConnections!.map(connection => ({ connectionId: connection.id, name: connection.name, tenantKey: '', enabled: true, selfBindAllowed: true })) })
       if (path.includes('/api/feishu/connections/tenant-a/skip-binding')) {
-        return jsonResponse({ binding: { ...bindingBootstrap.feishuBindings![0], status: 'skipped', updatedAt: '2026-08-04T01:00:00.000Z' } })
+        bindingBootstrap.feishuBindings![0] = { ...bindingBootstrap.feishuBindings![0], status: 'skipped', updatedAt: '2026-08-04T01:00:00.000Z' }
+        return jsonResponse({ binding: bindingBootstrap.feishuBindings![0] })
       }
       if (path.includes('/api/feishu/connections/tenant-b/skip-binding')) {
-        return jsonResponse({ binding: { ...bindingBootstrap.feishuBindings![1], status: 'skipped', updatedAt: '2026-08-04T01:01:00.000Z' } })
+        bindingBootstrap.feishuBindings![1] = { ...bindingBootstrap.feishuBindings![1], status: 'skipped', updatedAt: '2026-08-04T01:01:00.000Z' }
+        return jsonResponse({ binding: bindingBootstrap.feishuBindings![1] })
       }
       return jsonResponse(bindingBootstrap)
     })
@@ -275,10 +288,26 @@ describe('Seal workspace', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '飞书账号' }))
-    const laterDialog = await screen.findByRole('dialog', { name: '飞书账号' })
-    expect(within(laterDialog).getAllByRole('button', { name: '继续绑定' })).toHaveLength(2)
-    expect(within(laterDialog).getByRole('button', { name: '关闭' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: '飞书设置' }))
+    const laterDialog = await screen.findByRole('dialog', { name: '飞书设置' })
+    const continueBinding = await within(laterDialog).findAllByRole('button', { name: '连接飞书账号' })
+    expect(continueBinding).toHaveLength(2)
+    expect(within(laterDialog).getByRole('button', { name: '关闭弹窗' })).toBeInTheDocument()
+    expect(within(laterDialog).getByText('主体 A 飞书')).toBeInTheDocument()
+    expect(within(laterDialog).getByText('主体 B 飞书')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/feishu/connections/tenant-a/skip-binding', expect.objectContaining({ method: 'POST' }))
+    expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/feishu/connections/tenant-b/skip-binding', expect.objectContaining({ method: 'POST' }))
+
+    fireEvent.click(continueBinding[0])
+    await waitFor(() => expect(authorize).toHaveBeenCalledWith(new URL('/trada/seal/api/identity-connections/tenant-a/authorize?popup=1', window.location.origin).href))
+    bindingBootstrap.feishuBindings![0] = { ...bindingBootstrap.feishuBindings![0], status: 'bound', feishuUserName: '主体 A 经办人' }
+    const callback = new MessageEvent('message', { origin: window.location.origin, data: { type: 'trada:feishu-oauth-popup', module: 'seal', connectionId: 'tenant-a', status: 'connected' } })
+    Object.defineProperty(callback, 'source', { value: popup })
+    act(() => window.dispatchEvent(callback))
+    await waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
+    expect(connected.mock.calls[0][0].detail).toEqual({ tenantKey: '', module: 'seal' })
+    expect(await screen.findByRole('navigation', { name: 'Seal 导航' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '绑定飞书账号' })).not.toBeInTheDocument()
   })
 
   it.each([
@@ -385,7 +414,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '收件箱' })).toBeInTheDocument()
     const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '收件箱', '印章库', '飞书集成', '操作日志',
+      '收件箱', '印章库', '操作日志',
     ])
     expect(within(navigation).queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.getAllByText('收件箱').length).toBeGreaterThan(2)
@@ -693,7 +722,9 @@ describe('Seal workspace', () => {
       expect(appSource).toMatch(new RegExp(`import\\s*\\{[^}]*\\b${component}\\b[^}]*\\}\\s*from\\s*['"]@trada/ui/states['"]`))
     }
     expect(appSource).toContain('<LoadingState message="Seal 正在加载..." />')
-    expect(appSource).toContain('<EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />')
+    const stampAssetListSource = readFileSync(resolve(__dirname, 'components/StampAssetList.tsx'), 'utf8')
+    expect(stampAssetListSource).toContain("import { EmptyState } from '@trada/ui/states'")
+    expect(stampAssetListSource).toContain('<EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />')
     expect(pdfWorkspaceSource).toContain("import { EmptyState, ErrorState } from '@trada/ui/states'")
     expect(pdfWorkspaceSource).toContain('className="pdf-empty-state"')
   })

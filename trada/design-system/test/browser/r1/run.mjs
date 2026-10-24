@@ -415,7 +415,7 @@ async function runMatrix(run, apps, backend) {
         if (entry.key === 'passauth') {
           await page.getByRole('heading', { name: /我的账号/ }).waitFor()
           assert.equal(await page.getByRole('navigation', { name: 'PassAuth 导航' })
-            .getByRole('button', { name: /用户与权限|权限调试/ }).count(), 0)
+            .getByRole('button', { name: /用户与权限|权限调试|权限检查/ }).count(), 0)
           const denied = await fetch(`${backend.origin}/api/passauth/accounts`, {
             headers: { cookie: `${session.name}=${session.value}` } })
           assert.equal(denied.status, 403, 'Real PassAuth ordinary account must be denied management API')

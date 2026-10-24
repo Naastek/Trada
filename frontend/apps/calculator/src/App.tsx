@@ -82,7 +82,7 @@ export default function App() {
 </SidebarUserMenu>}
     mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav}{APP_SWITCH_OPTIONS.map((option) => <a className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"} href={option.href} key={option.key} aria-current={option.current ? 'page' : undefined} onClick={option.current ? event => event.preventDefault() : undefined}>{option.label}<strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`} />{confirmDialog}</>}>
-    <Page title="盈利测算" action={<Button disabled={saving || !name.trim() || !result} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{selectedId ? '更新记录' : '保存记录'}</Button>}>
+    <Page title="盈利测算" action={<PageActions>{selectedId ? <Button disabled={saving} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeRecord()}>删除记录</Button> : null}<Button disabled={saving || !name.trim() || !result} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{selectedId ? '更新记录' : '保存记录'}</Button></PageActions>}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{success ? <SuccessState message={success} /> : null}
       <Panel title="计算设置" titleHint="资金成本 = 占用金额 × 年利率 × 天数 ÷ 365">
         <FormGrid onSubmit={(event) => event.preventDefault()}>
@@ -146,7 +146,6 @@ export default function App() {
           <div className="result-cost-total"><span>全部成本合计</span><strong>{amount(Number(result.totalCostAmount), input.currency)}</strong></div>
         </div>) : calculationError ? null : <LoadingState message="正在计算盈利结果" />}
       </Panel>
-      {selectedId ? <Panel title="记录管理"><footer className="calculator-record-management"><div><strong>删除当前记录</strong><p>删除后无法恢复该份盈利测算记录。</p></div><PageActions><Button disabled={saving} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeRecord()}>删除记录</Button></PageActions></footer></Panel> : null}
     </Page>
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }

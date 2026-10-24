@@ -45,15 +45,10 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /权限调试/i }))
+    await user.click(screen.getByRole('button', { name: /权限检查/i }))
 
-    expect(await screen.findByRole('heading', { name: /权限调试/i })).toBeInTheDocument()
-    const debugBoundaryHelp = '仅为当前管理员生成临时调试入口；实际界面由目标账号在 FormDesk、Stoka 或 Seal 的本地权限决定，不会把业务权限写入 PassAuth。'
-    expect(screen.queryByText(debugBoundaryHelp)).not.toBeInTheDocument()
-    expect(screen.getByText('不修改模块权限；进入应用后，实际操作按目标账号权限校验。')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '调试边界说明' }))
-    expect(screen.getByRole('tooltip')).toHaveTextContent(debugBoundaryHelp)
-    expect(screen.getByLabelText('选择调试账号')).toHaveValue('auth-user-operator')
+    expect(await screen.findByRole('heading', { name: /权限检查/i })).toBeInTheDocument()
+    expect(screen.getByLabelText('选择检查账号')).toHaveValue('auth-user-operator')
     expect(await screen.findByText(/正在查看：运营账号（operator）/i)).toBeInTheDocument()
     expect(screen.getByText('Stoka 共享访问开关未打开')).toBeInTheDocument()
     expect(screen.getByText('Customer A')).toBeInTheDocument()
@@ -86,31 +81,15 @@ describe('PassAuth UI', () => {
     expect(mutatingOperatorRequests).toHaveLength(0)
   })
 
-  it('admin can launch an enabled module from permission debug while blocked modules stay disabled', async () => {
+  it('keeps permission diagnostics read-only and leaves simulation in the shared user menu', async () => {
     const fetchMock = mockFetchForAdmin()
-    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
     const user = userEvent.setup()
-
     render(<App />)
-
-    await screen.findByRole('heading', { name: /我的账号/i })
-    await user.click(screen.getByRole('button', { name: /权限调试/i }))
+    await user.click(await screen.findByRole('button', { name: '权限检查' }))
     await screen.findByText(/正在查看：运营账号（operator）/i)
-
-    const openFormDesk = screen.getByRole('button', { name: /以 运营账号 身份打开 FormDesk/i })
-    expect(openFormDesk).toBeEnabled()
-    expect(screen.getByRole('button', { name: /以 运营账号 身份打开 Stoka/i })).toBeDisabled()
-
-    await user.click(openFormDesk)
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/permission-debug/formdesk',
-      expect.objectContaining({
-        credentials: 'same-origin',
-        method: 'POST',
-      }),
-    )
-    expect(openSpy).toHaveBeenCalledWith('/trada/formdesk/?passauthDebug=operator', '_self', 'noopener')
+    expect(screen.queryByRole('button', { name: /身份打开/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('临时模拟')).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET')).toHaveLength(0)
   })
 
   it('normal user sees their own account and platform switch without PassAuth admin controls', async () => {
@@ -157,7 +136,7 @@ describe('PassAuth UI', () => {
     expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: /修改密码/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /用户与权限/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /权限调试/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /权限检查/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })

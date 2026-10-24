@@ -39,7 +39,7 @@ function hasMeaningfulDraft(value: ReturnType<typeof emptyDraft>) {
   return [value.name, value.approvalName, value.appId, value.appSecret, value.verificationToken, value.tenantKey, value.approvalCode, value.approvalDefinitionId, ...Object.values(value.fields), ...Object.values(value.categoryOptions)].some((entry) => entry.trim())
 }
 
-export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdentityMappings }: { categories: string[]; isPlatformAdmin: boolean; onOpenIdentityMappings?: (connectionId: string) => void }) {
+export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdentityMappings, onRegisterLeaveGuard, onConnectionChange, preferredConnectionId = '' }: { categories: string[]; isPlatformAdmin: boolean; preferredConnectionId?: string; onConnectionChange?: (connectionId: string) => void; onOpenIdentityMappings?: (connectionId: string) => void; onRegisterLeaveGuard?: (guard: (() => Promise<boolean>) | null) => void }) {
   const feishuSettings = useFeishuSettings()
   const [status, setStatus] = useState<FeishuStatus | null>(null)
   const [loading, setLoading] = useState(true)
@@ -49,7 +49,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
   const [notice, setNotice] = useState('')
   const [reimbursementTypeOptions, setReimbursementTypeOptions] = useState<Array<{ value: string; label: string }>>([])
   const [draft, setDraft] = useState(emptyDraft)
-  const [selectedConnectionId, setSelectedConnectionId] = useState('')
+  const [selectedConnectionId, setSelectedConnectionId] = useState(preferredConnectionId)
   const [isEditingConnection, setIsEditingConnection] = useState(false)
   const [appSecretEditing, setAppSecretEditing] = useState(false)
   const [verificationTokenEditing, setVerificationTokenEditing] = useState(false)
@@ -98,6 +98,15 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
     draftSaveInFlightRef.current = request
     return request
   }, [isPlatformAdmin])
+
+  useEffect(() => { onRegisterLeaveGuard?.(persistDraft); return () => onRegisterLeaveGuard?.(null) }, [onRegisterLeaveGuard, persistDraft])
+
+  useEffect(() => {
+    if (!isPlatformAdmin || !isEditingConnection || draftSignature(draft) === lastSavedDraftSignatureRef.current) return
+    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [draft, isEditingConnection, isPlatformAdmin])
 
   const load = useCallback(async () => {
     const sequence = ++loadSequenceRef.current
@@ -171,6 +180,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
     setAppSecretEditing(false)
     setVerificationTokenEditing(false)
     setSelectedConnectionId(connectionId)
+    onConnectionChange?.(connectionId)
     setIsEditingConnection(false)
   }
   async function createConnection() {
@@ -313,7 +323,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
         </article>
       })}</div>}
     </Panel>
-    {isPlatformAdmin ? <CollapsiblePanel title="飞书集成" titleHint="管理员配置，默认折叠。多个飞书主体的凭据、审批流程与字段映射彼此独立；普通使用只需在上方“我的飞书”查看各主体并匹配对应账号。">
+    {isPlatformAdmin ? <CollapsiblePanel title="飞书集成" defaultOpen>
       <section className="feishu-connections" aria-labelledby="feishu-connections-heading">
         <div className="feishu-connections__heading">
           <div><h3 id="feishu-connections-heading">飞书主体配置</h3></div>
@@ -355,7 +365,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
                 <Field id="feishu-app-id" label="App ID" value={draft.appId} onChange={(value) => setDraft((current) => ({ ...current, appId: value }))} />
                 <Field id="feishu-approval" label="Approval Code" value={draft.approvalCode} onChange={(value) => setDraft((current) => ({ ...current, approvalCode: value }))} />
                 <SelectField ariaLabel="连接状态" label="连接状态" options={[{ value: 'enabled', label: '启用' }, { value: 'disabled', label: '停用' }]} sortOptions={false} value={draft.enabled ? 'enabled' : 'disabled'} onChange={(value) => setDraft((current) => ({ ...current, enabled: value === 'enabled' }))} />
-                <SelectField ariaLabel="提交模式" label="提交模式" options={[{ value: 'review', label: '提交前确认' }, { value: 'automatic', label: '自动提交（无关联审批时不再确认）' }]} sortOptions={false} value={draft.submitMode} onChange={(value) => setDraft((current) => ({ ...current, submitMode: value as 'review' | 'automatic' }))} />
+                <SelectField ariaLabel="提交模式" label="提交模式" options={[{ value: 'review', label: '提交前确认' }, { value: 'automatic', label: '自动提交' }]} sortOptions={false} value={draft.submitMode} onChange={(value) => setDraft((current) => ({ ...current, submitMode: value as 'review' | 'automatic' }))} />
               </FormGrid>
               <div className="feishu-secret-grid">
                 <div className="feishu-credential-field">{appSecretConfigured && !appSecretEditing ? <>

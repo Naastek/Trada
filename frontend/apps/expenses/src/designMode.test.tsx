@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -129,9 +129,12 @@ describe('Expenses Design Mode', () => {
 
     expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.getByText('设计模式报销管理员')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '我的飞书' }))
-    await userEvent.click(screen.getByRole('button', { name: '飞书集成' }))
-    await userEvent.click(screen.getByRole('button', { name: '编辑配置' }))
+    expect(screen.queryByRole('button', { name: '我的飞书' })).not.toBeInTheDocument()
+    cleanup()
+    window.history.replaceState(null, '', '/trada/expenses/?view=feishu&integrationEmbed=1')
+    render(<App />)
+    await screen.findByRole('heading', { name: '费用报销飞书集成' })
+    await userEvent.click(await screen.findByRole('button', { name: '编辑配置' }))
     expect(await screen.findByLabelText('飞书主体名称')).toHaveValue('总部飞书')
   })
 })

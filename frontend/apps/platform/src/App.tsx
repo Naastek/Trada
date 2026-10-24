@@ -4,6 +4,7 @@ import { displayRemark } from '@trada/ui/displayRemark'
 import { useEffect, useRef, useState } from 'react'
 import {
   Home,
+  Link2,
   LogOut,
   Menu,
   Search,
@@ -34,10 +35,11 @@ import { IdManager, PASSAUTH_DETAIL_NAVIGATION_EVENT } from './routes/IdManager'
 import { pushPassAuthViewHistory } from './routes/passAuthHistory'
 import { Login } from './routes/Login'
 import { PermissionDebug } from './routes/PermissionDebug'
+import { FeishuIntegration } from './routes/FeishuIntegration'
 import { isPassAuthNextPath, isTradaRootNextPath, loginDestinationIsAvailable, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
 
-type PassAuthView = 'account' | 'permissions' | 'permission-debug'
-const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug']
+type PassAuthView = 'account' | 'permissions' | 'permission-debug' | 'feishu'
+const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug', 'feishu']
 
 function initialPassAuthView(): PassAuthView {
   return readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'
@@ -125,10 +127,11 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
               onClick={() => onViewChange('permission-debug')}
             >
               <Search aria-hidden="true" size={16} />
-              <span className="passauth-nav-label">权限调试</span>
+              <span className="passauth-nav-label">权限检查</span>
             </button>
           </>
         ) : null}
+        <button className={`nav-item passauth-nav-item ${view === 'feishu' ? 'nav-item--active' : ''}`} type="button" onClick={() => onViewChange('feishu')}><Link2 aria-hidden="true" size={16} /><span className="passauth-nav-label">飞书集成</span></button>
       </nav>
 
       {collapsed ? null : (
@@ -274,6 +277,7 @@ function PassAuthWorkspace({
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
   const detailLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
+  const feishuLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const previewChrome = usePreviewChrome()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -281,10 +285,10 @@ function PassAuthWorkspace({
     open: mobileMenuOpen,
     onClose: () => setMobileMenuOpen(false),
   })
-  const activeViewLabel = view === 'permissions' ? '用户与权限' : view === 'permission-debug' ? '权限调试' : '我的账号'
+  const activeViewLabel = view === 'permissions' ? '用户与权限' : view === 'permission-debug' ? '权限检查' : view === 'feishu' ? '飞书集成' : '我的账号'
 
   useEffect(() => {
-    if (!account.isPlatformAdmin && view !== 'account') {
+    if (!account.isPlatformAdmin && view !== 'account' && view !== 'feishu') {
       setView('account')
       return
     }
@@ -298,10 +302,13 @@ function PassAuthWorkspace({
   useEffect(() => {
     const syncView = () => {
       const requested = readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'
-      setView(account.isPlatformAdmin ? requested : 'account')
+      setView(account.isPlatformAdmin || requested === 'feishu' ? requested : 'account')
     }
     const onHistory = () => {
-      if (view !== 'permissions') syncView()
+      if (view === 'feishu' && new URLSearchParams(window.location.search).get('view') === 'feishu') return
+      if (view === 'feishu' && feishuLeaveGuardRef.current) {
+        void feishuLeaveGuardRef.current().then(allowed => { if (allowed) syncView() })
+      } else if (view !== 'permissions') syncView()
     }
     window.addEventListener('popstate', onHistory)
     window.addEventListener(PASSAUTH_DETAIL_NAVIGATION_EVENT, syncView)
@@ -313,6 +320,7 @@ function PassAuthWorkspace({
 
   async function changeView(nextView: PassAuthView) {
     if (nextView === view) return
+    if (view === 'feishu' && feishuLeaveGuardRef.current && !await feishuLeaveGuardRef.current()) return
     if (view === 'permissions' && detailLeaveGuardRef.current && !await detailLeaveGuardRef.current()) return
     const url = new URL(window.location.href)
     url.searchParams.set('view', nextView)
@@ -322,6 +330,11 @@ function PassAuthWorkspace({
     }
     pushPassAuthViewHistory(url)
     setView(nextView)
+  }
+
+  async function requestLogout() {
+    if (view === 'feishu' && feishuLeaveGuardRef.current && !await feishuLeaveGuardRef.current()) return
+    onLogout()
   }
 
   return (
@@ -368,10 +381,11 @@ function PassAuthWorkspace({
                   type="button"
                 >
                   <Search aria-hidden="true" size={16} />
-                  <span>权限调试</span>
+                  <span>权限检查</span>
                 </button>
               </>
             ) : null}
+            <button className={view === 'feishu' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} onClick={() => changeView('feishu')} type="button"><Link2 aria-hidden="true" size={16} /><span>飞书集成</span></button>
             {PLATFORM_SWITCH_OPTIONS.map((option) => (
               <a
                 aria-current={option.current ? 'page' : undefined}
@@ -384,7 +398,7 @@ function PassAuthWorkspace({
                 <strong>{option.description}</strong>
               </a>
             ))}
-            <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={onLogout} />
+            <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void requestLogout()} />
             <FeishuSettingsMobileAction />
             <ThemeSelector onSelect={() => setMobileMenuOpen(false)} />
             {previewChrome?.action}
@@ -396,7 +410,7 @@ function PassAuthWorkspace({
         collapsed={sidebarCollapsed}
         loggingOut={loggingOut}
         view={view}
-        onLogout={onLogout}
+        onLogout={() => void requestLogout()}
         onToggle={() => setSidebarCollapsed((current) => !current)}
         onViewChange={changeView}
       />
@@ -406,6 +420,8 @@ function PassAuthWorkspace({
             <IdManager currentAccount={account} onCurrentAccountChange={onAccountChange} onRegisterLeaveGuard={(guard) => { detailLeaveGuardRef.current = guard }} />
           ) : view === 'permission-debug' && account.isPlatformAdmin ? (
             <PermissionDebug currentAccount={account} />
+          ) : view === 'feishu' ? (
+            <FeishuIntegration account={account} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} />
           ) : (
             <MyAccountDashboard
               account={account}

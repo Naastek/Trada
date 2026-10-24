@@ -1,5 +1,6 @@
+import { feishuIntegrationHref } from '../../../../../integrations/feishuIdentity/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BookOpen, DatabaseBackup, Link2, RotateCcw, Save, SlidersHorizontal, Upload, UserRound } from 'lucide-react'
+import { BookOpen, DatabaseBackup, RotateCcw, Save, SlidersHorizontal, Upload, UserRound } from 'lucide-react'
 import { AppData, BackupRow, User } from '../../types'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { fetchBackups, patchJson, requestErrorMessage, requestJson } from '../../api/client'
@@ -10,7 +11,7 @@ import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
 import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
 import { FeishuInventorySettings } from './FeishuInventorySettings'
-import { FEISHU_SETTINGS_ELEMENT_ID, readSettingsSection, replaceSettingsSection, type StokaSettingsSection } from '../../settingsQuery'
+import { readSettingsSection, replaceSettingsSection, type StokaSettingsSection } from '../../settingsQuery'
 import { hasStokaPermission } from '../../navigation'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { CustomerWorkspacePreferences, type CustomerWorkspacePreferenceResponse } from './CustomerWorkspacePreferences'
@@ -84,7 +85,9 @@ export function SystemSettingsPage({
   canManageBackups,
   canManageParameters,
   onRestoreCompleted,
+  integrationEmbed = false,
 }: {
+  integrationEmbed?: boolean
   data: AppData
   reload: () => Promise<void>
   user: User
@@ -100,7 +103,6 @@ export function SystemSettingsPage({
   const sections = [
     { id: 'preferences', label: '个人偏好', icon: UserRound, allowed: true },
     { id: 'parameters', label: '业务规则', icon: SlidersHorizontal, allowed: canManageParameters },
-    { id: 'feishu', label: '飞书接入', icon: Link2, allowed: true },
     { id: 'backups', label: '备份与恢复', icon: DatabaseBackup, allowed: canManageBackups },
     { id: 'guide', label: '使用帮助', icon: BookOpen, allowed: true },
   ] as const
@@ -127,14 +129,22 @@ export function SystemSettingsPage({
   }, [selectSection])
 
   useEffect(() => {
-    replaceSettingsSection(active.id)
-  }, [active.id])
+    if (!integrationEmbed) replaceSettingsSection(active.id)
+  }, [active.id, integrationEmbed])
 
   // Keep visited forms mounted so switching categories cannot discard edits or
   // interrupt the completion of an in-flight backup/restore request.
   function shouldRender(section: StokaSettingsSection) {
     return active.id === section || navigation.visited.includes(section)
   }
+
+  useEffect(() => {
+    if (!integrationEmbed && navigation.requested === 'feishu') window.location.replace(feishuIntegrationHref('stoka'))
+  }, [integrationEmbed, navigation.requested])
+  if (integrationEmbed) return <Stack>
+    <FeishuBitablePanel variant="settings" canManage={canManageParameters} canSync={canManageParameters} draftOwnerId={user.id} />
+    <FeishuInventorySettings key={user.id} ownerId={user.id} data={data} canManage={canManageFeishuInventory} />
+  </Stack>
 
   return (
     <WorkspaceTabsPage
@@ -168,18 +178,6 @@ export function SystemSettingsPage({
               </div>
             ) : null}
           </PermissionGate>
-          {active.id === 'feishu' ? (
-            <div id="stoka-settings-content-feishu" hidden={active.id !== 'feishu'} data-settings-section="feishu">
-              <div id={FEISHU_SETTINGS_ELEMENT_ID} className="settings-section settings-section--feishu">
-                <FeishuBitablePanel variant="settings" canManage={canManageParameters} canSync={canManageParameters} draftOwnerId={user.id} />
-              </div>
-            </div>
-          ) : null}
-          {shouldRender('feishu') ? (
-            <div id="stoka-settings-content-feishu-inventory" hidden={active.id !== 'feishu'} data-settings-section="feishu">
-              <div className="settings-section settings-section--feishu"><FeishuInventorySettings key={user.id} ownerId={user.id} data={data} canManage={canManageFeishuInventory} /></div>
-            </div>
-          ) : null}
           {active.id === 'guide' ? (
             <div id="stoka-settings-content-guide" hidden={active.id !== 'guide'} data-settings-section="guide">
               <StokaOperationGuideEntry />

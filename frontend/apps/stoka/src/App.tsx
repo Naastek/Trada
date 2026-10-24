@@ -1,3 +1,4 @@
+import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
@@ -17,6 +18,7 @@ import { readSupplyDemandNavigationContext, writeSupplyDemandNavigationContext }
 import { type CustomerPlanRow, User } from './types'
 import { navGroups, defaultActiveViewForUser, defaultWorkbenchSubviewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, canAccessWorkbenchSubview, hasStokaPermission, readStoredActiveView, readWorkbenchSubview, writeStoredActiveView, type WorkbenchSubview } from './navigation'
 import {
+  SESSION_EXPIRED_EVENT,
   requestErrorStatus,
   requestErrorMessage,
   requestJson,
@@ -37,7 +39,6 @@ import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button } from './components/Primitives'
 import { StokaFeishuPullStatus } from './components/StokaFeishuPullStatus'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
-
 import { HelpTip } from '@trada/ui/surfaces'
 import { FloatingToolbar } from '@trada/ui/floating'
 import { SyncStatusBar } from '@trada/ui/syncStatus'
@@ -52,7 +53,6 @@ import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
 import { useRiskBadges, type MatrixAlertKind } from './hooks/useRiskBadges'
 import { usePlanToolbarStack } from './hooks/usePlanToolbarStack'
 import { stokaRoleLabel, permissionDebugAccountLabel } from './appIdentityLabels'
-
 const CoverageBoardPage = lazy(() =>
   import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage })),
 )
@@ -98,52 +98,40 @@ const SystemSettingsPage = lazy(() =>
 const LogsPage = lazy(() =>
   import('./pages/system/LogsPage').then((module) => ({ default: module.LogsPage })),
 )
-
 const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'outbound_registration', 'inventory'])
 const INTERNAL_DRILLDOWN_VIEWS = new Set(['sku_trend'])
 const INVENTORY_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_china'])
 const SHIPMENT_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_singapore'])
-
 const WORKBENCH_SUBVIEWS: Array<{ id: WorkbenchSubview; label: string }> = [
   { id: 'overview', label: '总览' },
   { id: 'matrix', label: '矩阵' },
   { id: 'supply_demand_table', label: '供需明细表' },
 ]
-
 function canRenderActiveView(viewId: string, user: User) {
   if (canAccessView(viewId, user)) return true
   if (!INTERNAL_DRILLDOWN_VIEWS.has(viewId)) return false
-
   return hasStokaPermission(user, 'workbench.sku_timeline.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'])
 }
-
 function canWriteInventory(user: User) {
   return hasStokaPermission(user, 'entry.inventory.write', [...INVENTORY_WRITE_ROLES])
 }
-
 function canReadInventory(user: User) {
   return hasStokaPermission(user, 'entry.inventory.read', ['admin', 'sales_assistant', 'upstream_china', 'key_account'])
 }
-
 function canReadTransit(user: User) {
   return hasStokaPermission(user, 'entry.shipments.read', ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'])
 }
-
 function canWriteTransit(user: User) {
   return hasStokaPermission(user, 'entry.shipments.write', [...SHIPMENT_WRITE_ROLES])
 }
-
 function canUploadInventoryTransit(user: User) {
   return canWriteInventory(user) && canWriteTransit(user)
 }
-
 function removePassAuthDebugQuery() {
   const url = new URL(window.location.href)
-
   if (!url.searchParams.has('passauthDebug')) {
     return
   }
-
   url.searchParams.delete('passauthDebug')
   window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
 }
@@ -315,6 +303,8 @@ function StokaWorkspace({
   const logoutInFlightRef = useRef(false)
   const restoreHardGateStartedRef = useRef(Boolean(initialRestoreReloginMarker))
   const sessionExpired = useSessionGuard(!loggingOut && !restoreReloginRequired)
+  const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
+  useFeishuIntegrationEmbed({ enabled: integrationEmbed, sessionExpired, sessionExpiredEvent: SESSION_EXPIRED_EVENT })
   const eventsReady = useStokaDataEvents(user.id, !loggingOut && !restoreReloginRequired && !sessionExpired)
   const { data, loading, loadError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: eventsReady })
   const [personalPlanActive, setPersonalPlanActive] = useState(false)
@@ -764,6 +754,7 @@ function StokaWorkspace({
     }
   }
 
+
   if (restoreReloginRequired) {
     return (
       <main className="login-shell restore-relogin-gate">
@@ -784,6 +775,9 @@ function StokaWorkspace({
       </main>
     )
   }
+  if (integrationEmbed) return <main className="stoka-integration-embed"><Suspense fallback={<PageLoadingFallback />}>
+    {canAccessView('settings', user) ? <SystemSettingsPage integrationEmbed data={data} reload={reload} user={user} onUserPreferencesChange={onUserPreferencesChange} canManageBackups={false} canManageParameters={hasStokaPermission(user, 'system.parameters.manage')} onRestoreCompleted={requireReloginAfterRestore} /> : <ErrorState message="当前账号无系统设置权限。" />}
+  </Suspense><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`} /></main>
 
   const showMatrixBadges = canReadMatrix && !riskBadges.loading && !riskBadges.error
   const badgeKinds: MatrixAlertKind[] = ['missing', 'plan_risk', 'critical', 'risk']
@@ -941,7 +935,10 @@ function StokaWorkspace({
 }
 
 export function App() {
+  const [needsIntegrationLogin, setNeedsIntegrationLogin] = useState(false)
+  const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
   const [user, setUser] = useState<User | null>(null)
+  useFeishuIntegrationEmbed({ enabled: integrationEmbed && !user, sessionExpired: needsIntegrationLogin, sessionExpiredEvent: SESSION_EXPIRED_EVENT })
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
   const [ready, setReady] = useState(false)
 
@@ -950,10 +947,12 @@ export function App() {
     await requestJson<{ user: User | null }>('/api/me')
       .then((data) => {
         setUser(data.user)
+        setNeedsIntegrationLogin(!data.user)
         setAccessDeniedMessage('')
       })
       .catch((error) => {
         const status = requestErrorStatus(error)
+        setNeedsIntegrationLogin(status === 401)
         setUser(null)
         setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, '无权访问库存调度'))
       })
@@ -993,6 +992,7 @@ export function App() {
   }
 
   if (!user) {
+    if (integrationEmbed) return <SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`} />
     return <PassAuthRedirectPage />
   }
 

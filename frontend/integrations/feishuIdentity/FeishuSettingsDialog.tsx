@@ -1,3 +1,4 @@
+import { feishuIntegrationHref } from './navigation'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ExternalLink } from 'lucide-react'
@@ -225,10 +226,10 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
           {!capabilities.length?<EmptyState message="暂无可绑定的飞书连接，请联系管理员核实应用设置。"/>:null}
         </Section>}
         {mutationError?<ErrorState message={mutationError}/>:null}
-        {links.length?<Section title="应用内设置">
+        {links.length?<Section title="集成设置">
           <div className="trada-section__actions">
-          {links.includes('seal')?<ButtonLink href={status.enabled?'/trada/seal/?view=feishu':'/trada/seal/?feishuAccount=1'} icon={<ExternalLink aria-hidden="true" size={14}/>}>{status.enabled?'Seal 应用设置':'Seal 飞书账号'}</ButtonLink>:null}
-          {links.includes('expenses')?<ButtonLink href="/trada/expenses/?view=feishu" icon={<ExternalLink aria-hidden="true" size={14}/>}>{status.enabled?'Expenses 报销设置':'Expenses 飞书账号与报销设置'}</ButtonLink>:null}
+          {links.includes('seal')?<ButtonLink href={feishuIntegrationHref('seal')} icon={<ExternalLink aria-hidden="true" size={14}/>}>{status.enabled?'Seal 应用设置':'Seal 飞书账号'}</ButtonLink>:null}
+          {links.includes('expenses')?<ButtonLink href={feishuIntegrationHref('expenses')} icon={<ExternalLink aria-hidden="true" size={14}/>}>{status.enabled?'Expenses 报销设置':'Expenses 飞书账号与报销设置'}</ButtonLink>:null}
           </div>
         </Section>:<EmptyState message="当前账号没有可用的飞书模块设置。"/>}
         </div>

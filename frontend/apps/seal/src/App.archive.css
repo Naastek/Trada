@@ -564,9 +564,9 @@
 .asset-folder-list {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   overflow-x: auto;
-  padding: 12px;
+  padding: 0;
 }
 
 .asset-folder-control {
@@ -585,9 +585,8 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  min-width: 118px;
-  min-height: 34px;
-  padding: 7px 9px;
+  min-height: var(--trada-control-height);
+  padding: 0 9px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
@@ -600,8 +599,6 @@
 }
 
 .asset-folder-item span {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -627,7 +624,7 @@
   align-items: center;
   justify-content: center;
   width: 32px;
-  min-height: 34px;
+  min-height: var(--trada-control-height);
   border: 1px solid transparent;
   border-left: 0;
   border-radius: 0 6px 6px 0;

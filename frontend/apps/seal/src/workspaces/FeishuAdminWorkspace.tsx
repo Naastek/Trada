@@ -1,3 +1,4 @@
+import { notifyFeishuIntegrationNavigation } from '../../../../integrations/feishuIdentity/navigation'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { CheckboxField, DisplayField, Field, SelectField } from '@trada/ui/form'
@@ -91,7 +92,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
   const [ignoredStampOptionIds, setIgnoredStampOptionIds] = useState<string[]>([])
   const [feishuApprovalControls, setFeishuApprovalControls] = useState<FeishuApprovalOptionControl[]>([])
   const [feishuApprovalOptionsLoading, setFeishuApprovalOptionsLoading] = useState(false)
-  const [selectedFeishuConnectionId, setSelectedFeishuConnectionId] = useState('')
+  const [selectedFeishuConnectionId, setSelectedFeishuConnectionId] = useState(() => new URLSearchParams(window.location.search).get('connection') ?? '')
   const [feishuIdentityForm, setFeishuIdentityForm] = useState({ connectionId: '', feishuUserId: '', feishuUserName: '', authUserId: '' })
   const [feishuConnectionForm, setFeishuConnectionForm] = useState<FeishuConnectionForm>(EMPTY_FEISHU_CONNECTION_FORM)
   const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
@@ -362,6 +363,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
       if (!confirmed) return false
     }
     setSelectedFeishuConnectionId(connectionId)
+    notifyFeishuIntegrationNavigation('seal', connectionId)
     setFeishuIdentityForm((current) => ({ ...current, connectionId }))
     return true
   }
@@ -434,6 +436,13 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
     }
   }
 
+
+  useEffect(() => {
+    if (!feishuConnectionDirty && !feishuMappingDirty) return
+    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [feishuConnectionDirty, feishuMappingDirty])
 
   async function prepareLeave() {
     if (creatingFeishuConnection) return saveCurrentFeishuConnectionDraftIfNeeded()

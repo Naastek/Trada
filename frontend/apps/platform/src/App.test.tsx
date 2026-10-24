@@ -163,7 +163,7 @@ describe('PassAuth UI', () => {
     expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByLabelText('Expenses 已开通')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /用户与权限/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /权限调试/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /权限检查/i })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /切换平台/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
@@ -265,16 +265,12 @@ describe('PassAuth UI', () => {
     expect(screen.queryByText(/管理账号状态、模块访问和业务权限入口。/i)).not.toBeInTheDocument()
     expect(within(managerHeader).getByRole('button', { name: /新增账号/i })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /权限调试/i }))
-    const debugHeader = await waitFor(() => {
-      const header = container.querySelector('.permission-debug-screen > .workspace-header')
-      expect(header).toBeInTheDocument()
-      return header as HTMLElement
-    })
-    expect(debugHeader).toHaveClass('workspace-header--actionbar')
-    expect(within(debugHeader).getByRole('heading', { name: '权限调试' })).toHaveClass('sr-only')
+    await user.click(screen.getByRole('button', { name: /权限检查/i }))
+    expect(await screen.findByRole('heading', { name: '权限检查' })).toHaveClass('sr-only')
+    expect(container.querySelector('.permission-debug-screen > .workspace-header')).not.toBeInTheDocument()
     expect(screen.queryByText(/查看目标账号的模块入口和业务权限结果。/i)).not.toBeInTheDocument()
-    expect(within(debugHeader).getByText('临时模拟')).toBeInTheDocument()
+    expect(screen.queryByText('临时模拟')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /身份打开/ })).not.toBeInTheDocument()
   })
 
   it('keeps module-access background rules behind the panel help control', async () => {

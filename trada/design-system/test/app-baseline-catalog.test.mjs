@@ -23,7 +23,7 @@ const appFields = ['app', 'owner', 'entry', 'urlState', 'task', 'disposition', '
 const proofFields = ['location', 'key', 'value', 'kind', 'source', 'anchors', 'limits']
 // These locations/symbols are independently audited source contracts, not catalog-provided selectors.
 const enumerations = [
-  { app: 'passauth', source: 'frontend/apps/platform/src/App.tsx', symbol: 'PASSAUTH_VIEWS', location: 'query', key: 'view', count: 3 },
+  { app: 'passauth', source: 'frontend/apps/platform/src/App.tsx', symbol: 'PASSAUTH_VIEWS', location: 'query', key: 'view', count: 4 },
   { app: 'formdesk', source: 'frontend/apps/formdesk/src/App.tsx', symbol: 'viewKeys', location: 'hash', key: 'hash', count: 10 },
 ]
 // Audited inventory: id, URL, evidence/proof/state/unknown minima. These are fixed independently of
@@ -38,6 +38,7 @@ const requiredPages = {
     ['passauth.account-detail', 'view=permissions&account=:accountId&section=:detailSection', 5, 3, 11, 4],
     ['passauth.permission-debug', 'view=permission-debug', 3, 1, 9, 4],
     ['passauth.feishu-settings', 'feishuSettings=1', 3, 1, 10, 4],
+    ['passauth.feishu-integration', 'view=feishu&integration=:integrationSection&connection=:connectionId&integrationPage=:integrationPage', 4, 4, 12, 5],
   ],
   formdesk: [
     ['formdesk.draft', '#draft', 6, 2, 12, 7],
@@ -72,19 +73,19 @@ const requiredPages = {
     ['seal-drafts', 'view=drafts', 2, 1, 7, 3],
     ['seal-archive', 'view=archive', 2, 1, 7, 4],
     ['seal-assets', 'view=assets', 2, 1, 7, 3],
-    ['seal-feishu', 'view=feishu', 2, 1, 7, 3],
+    ['seal-feishu', 'view=feishu&integrationEmbed=1', 2, 2, 7, 3],
     ['seal-personal-feishu', 'feishuAccount=1', 2, 1, 7, 3],
     ['seal-feishu-bound-callback', 'feishuBound=:connectionId', 2, 1, 7, 3],
   ],
   expenses: [
     ['expenses-workbench', 'view=workbench&batch=:batchId', 3, 2, 7, 3],
-    ['expenses-feishu', 'view=feishu', 3, 1, 7, 3],
+    ['expenses-feishu', 'view=feishu&integrationEmbed=1', 3, 2, 7, 3],
     ['expenses-feishu-inbox', 'view=feishu-inbox', 3, 1, 7, 3],
     ['expenses-rules', 'view=rules', 3, 1, 7, 3],
     ['expenses-test', 'view=test', 2, 1, 7, 3],
     ['expenses-audit', 'view=audit', 2, 1, 7, 3],
     ['expenses-pdf-export-settings', 'view=pdf-export-settings', 3, 1, 7, 3],
-    ['expenses-feishu-identities', 'view=feishu-identities&connection=:connectionId', 3, 2, 7, 3],
+    ['expenses-feishu-identities', 'view=feishu-identities&connection=:connectionId&integrationEmbed=1', 3, 3, 7, 3],
   ],
   richer: [
     ['richer-analysis', 'view=analysis', 3, 1, 7, 3],
@@ -125,6 +126,7 @@ const auditedIdentities = {
   "passauth.account-detail": "c23e9b571af7ff42a97227d6f9cb5787832bdf1662acf1f4c2428e7d2b249c4b:ee4311c53b177dfcdfcfa3d44d1f2a55c0bffe1ac63695794204a5372581ee69",
   "passauth.permission-debug": "3368fabceef7950de3bb8a24169ac7469a77d721358a8effdeb2f30a4725fac3:e6e64547d71ec119dd35e1efd3dd43cb9743359b51684b5887714cc1da04e810",
   "passauth.feishu-settings": "131a7adf70527ed25f79c0cff3b5772576c6181b5f112b0f138c8257cf940043:509dbbe5d78c8111b9b74b74a257a8f87f71ac970e8e016ce7128d8901dceb66",
+  "passauth.feishu-integration": "19bab93b76e6591798e9093a5f0ba7f005e40d383b88ed7f872587a6fda51cc0:257c3759094f61980bc41595ef02d0654bdf240dbb39b01d17a7dc1be0f2c3f4",
   "formdesk.draft": "9aad9c841e993b15e1643a49504b84226bdd488bf8d3b4c17ce4f48e27fc383a:37beca7f671cbd9d91ad7a7851f65c1101417d62cfe7145db924ddbe659f86f1",
   "formdesk.customers": "c7b87af9569cfee3cadf42def621c78d376f9c0d1aacc33b97bc945ed6a1adff:703ef4212ec89bf0a52fdcf4e278eb16afdf4b3cb04eeadc6740489864e3209a",
   "formdesk.service-companies": "c7b87af9569cfee3cadf42def621c78d376f9c0d1aacc33b97bc945ed6a1adff:07f40f32362318ff780ff50e03f72aad4c987e61d52955cbe00f3ce882c75c59",
@@ -152,18 +154,18 @@ const auditedIdentities = {
   "seal-workbench": "aabe4dcc617c450d4fb7ae384a6c02573417f0c0d53818a41dc9b1f86ab0632e:05d386fcc08f3aa3e686e478a4651045ac24301c34d5ba17687347e83f5779ab",
   "seal-drafts": "ed3163917bf2979ff091919ee4bd72dc92df209bda843f72f25cfd952ef787a8:701bab21f60f108eef8e417ed84ac2dbfb79ddfc39a42e0fea97dc1514c39d50",
   "seal-archive": "3ce4f8948b72af8212f5e5370a148e8fadc7fb1ca4c743978bb141bf1a2b58f7:b398b93b4d09c50f3903a7c35cfa74ae5c6e6e713d3b1f5fe17c49962d06c70d",
-  "seal-assets": "41ba3de09ba3fd1ce4890814e3933dcf1c3965e6646ecfbeee369c7cbf884f90:270648dfeea38d126604e24fdcce3ae1474fc16440d0a07b750f1a2487e1da41",
-  "seal-feishu": "b77970f719cc1c7c13aa712f9f9b79dfb274096963d1639ee03076108f0b6e84:32f3575a9fb2e9d5fe598cce37ea12d222c550b3584478231f67a31fd0192b0c",
+  "seal-assets": "5be7f57ad6361b2a5f761cade60ed86c7d69cc7b381b4fb1b0f1285134a80e4d:270648dfeea38d126604e24fdcce3ae1474fc16440d0a07b750f1a2487e1da41",
+  "seal-feishu": "b77970f719cc1c7c13aa712f9f9b79dfb274096963d1639ee03076108f0b6e84:50a913abea696ba3f1cd0b33b266d2f1900450b407356a966910dabb31e4a421",
   "seal-personal-feishu": "efc9321ae86261138a42d19703919a44d6f769153124bb60532c66bae89c1741:5178ebd4ff2f3209ffc29cc01f51fdaa39326b9cc74ca7ec1cf2c1a98fff6faf",
   "seal-feishu-bound-callback": "efc9321ae86261138a42d19703919a44d6f769153124bb60532c66bae89c1741:8d8f0ce78c925badc9d5ae4675c3b8641c53bbca87e3d509041ca69efbbc7109",
   "expenses-workbench": "93e89242244c4a4cb31729df9fcde16ea8057428faa5303afb9721d6a20349b7:f30f142ad22b30028ef69a377c09f55993bd38bf49c71d08b6bdd8c010fec6eb",
-  "expenses-feishu": "ecd47e9ce4568606cfa0fe11906611b1bf061d79d14ba0953ffa4c361bf04acc:5970394c7889ce328290ed51cae51aa70408baf31e55c9e0b7969ccc00daafe9",
+  "expenses-feishu": "ecd47e9ce4568606cfa0fe11906611b1bf061d79d14ba0953ffa4c361bf04acc:ee9f5da334ecc471c2897ee3991b065eba50dc2b695a451182e128163fd2cd1c",
   "expenses-feishu-inbox": "23333782f4b21eeb29e753def51d4e27003805e3cc1ce203ad31749392ffb6ec:cd9e52feab0504478e2a23ffff205aac5320a5aa288e1c511a9c32ee2c9fe231",
   "expenses-rules": "0c37a8288a96194ba1f0496623e71ec47b660989f11595be5a6f4f7872797681:53019d4810ea01589dbaf43bc78b8a572c47c90d88dcfcf29744dd6b16565243",
   "expenses-test": "985b5d949fc29aa2847f9f988e83a3493e08024dbc48f2935eddf03447480cbf:434cfae2f240e23b331efc351b2041c0a1ee8ed55cc3933164a679a6ae469396",
   "expenses-audit": "985b5d949fc29aa2847f9f988e83a3493e08024dbc48f2935eddf03447480cbf:f83d27a588065509b9eae8f4acafcca982bba85e60c5b18fec5082dc68babbf9",
   "expenses-pdf-export-settings": "158686949415457ab40846ec07e23744b57cdb53848e5f27c72486bf6ba3fef5:748b98ea4ea9e0ddf59df3d64f91f4c344c5748cce4ecfe3ffecab85a7b51be1",
-  "expenses-feishu-identities": "001caeaac852e6d82158ac215bc74e8c4247e5d6f6d490ee739e87e5d3ed47a0:acb9723b18e381d31586adca544893f5e87f027b33fcb86ec6f3275e4cbad536",
+  "expenses-feishu-identities": "001caeaac852e6d82158ac215bc74e8c4247e5d6f6d490ee739e87e5d3ed47a0:ace863ec0cc1320121b8c841692dd867bb8970f578be2c9d3ef9cef9851fb2b2",
   "richer-analysis": "cec58e10a2f211d5b6e9fc28a62349219ef22e2366bc1892ed48d1aa41eaaa08:54d2046c318869019838a8bce336a8688504303fa67b57fb59c876d42098641e",
   "richer-access": "6d92ad9ee22b400df1d17e99048db03160cd23c78e49092a3718062d86a1d24c:57a50bc45936421c5cf48537976914c4b8409412f4b6cd15d2bc302084ac3fc6",
   "richer-settings": "9fa27025278e63f6447e308d47856b81acb2fb023fe8b39d335e2667c89ec04e:692a40f00a7401488325398a312eead378d177d072ed72d4f873692266b784e1",
@@ -446,7 +448,7 @@ const pageById = (input, id) => input.catalog.appBaselines.flatMap(app => app.pa
 
 test('R1 page catalog v2 declares every audited page archetype and column contract', () => {
   assert.equal(current.catalog.schemaVersion, 2)
-  assert.equal(current.catalog.appBaselines.reduce((count, app) => count + app.pages.length, 0), 70)
+  assert.equal(current.catalog.appBaselines.reduce((count, app) => count + app.pages.length, 0), 71)
   for (const app of current.catalog.appBaselines) {
     assert.ok(app.listApplicability, `${app.app}: listApplicability is required`)
     for (const page of app.pages) {
@@ -627,7 +629,7 @@ test('failure fixtures reject optional-proof substitution and fabricated pages m
   assert.ok(fabricatedErrors.every(error => error.startsWith('page.coverage:') || error.startsWith('catalog.page-audit:') || error.startsWith('catalog.page-count:')), fabricatedErrors.join('\n'))
   has(changed(input => {
     const page = input.catalog.appBaselines.find(item => item.app === 'passauth').pages.find(item => item.id === 'passauth.account')
-    page.urlProof[0].anchors = ["const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug']", "'view'"]
+    page.urlProof[0].anchors = ["const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug', 'feishu']", "'view'"]
   }), 'proof.binding')
 })
 test('failure fixtures reject comment-only anchors and mismatched URL/proof pairs', () => {

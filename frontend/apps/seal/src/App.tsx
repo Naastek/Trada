@@ -1,3 +1,6 @@
+import { feishuIntegrationHref } from '../../../integrations/feishuIdentity/navigation'
+import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
+import { StampAssetList } from './components/StampAssetList'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction, useFeishuSettings } from '../../../integrations/feishuIdentity'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
@@ -18,13 +21,13 @@ import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@tr
 import { TableEmptyState } from '@trada/ui/table'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { ToastMessage } from '@trada/ui/toast'
-import { Archive, CheckCircle2, CircleAlert, CircleX, Crop, FileSignature, FileText, FolderPlus, Inbox, Link2, LogOut, PanelLeft, Pencil, PenLine, Plus, Save, Stamp, Trash2, Upload, } from 'lucide-react'
+import { Archive, CheckCircle2, CircleAlert, CircleX, FileSignature, FileText, FolderPlus, Inbox, Link2, LogOut, PanelLeft, Pencil, PenLine, Plus, Save, Stamp, Trash2, } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, } from 'react'
 import { FeishuAdminWorkspace, type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
 import { FeishuSettingsBridge } from './FeishuSettingsBridge'
 
 import type { FeishuBatchFinalizeFile, FeishuBatchWorkbench, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
-import { acknowledgeFeishuImportFailure, assetImageUrl, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, dismissCompletedInboxCase, fetchBootstrap, fetchFeishuBatch, fetchFeishuImportFailures, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, retryFeishuImportFailure, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, verifyCaseStampRequirements, type BootstrapPayload } from './api/client'
+import { acknowledgeFeishuImportFailure, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, dismissCompletedInboxCase, fetchBootstrap, fetchFeishuBatch, fetchFeishuImportFailures, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, retryFeishuImportFailure, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, verifyCaseStampRequirements, type BootstrapPayload } from './api/client'
 import { FeishuBatchAttachmentSelector } from './components/FeishuBatchAttachmentSelector'
 import { TaskAttachmentNames } from './components/TaskAttachmentNames'
 import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
@@ -33,7 +36,7 @@ import { createConsecutiveSealLayers, createDateLayer, createNormalStampLayer, s
 import { AssetImageSettingsDialog } from './workspaces/AssetImageSettingsDialog'
 import { prepareCaseWorkspace } from './api/client'
 import { caseFormText, caseInfoInputFromReason, PENDING_CASE_INPUT, statusLabel } from './casePresentation'
-import { DEFAULT_PAGE_SIZE, assetFolderLabel, caseAssetUsage, caseDisplayReason, caseDisplayTitle, caseInfoMatchesRecord, clampLayerPosition, formatSealDateTime, layerDisplayWidthMillimeters, selectedPageSize, selectPreferredAsset } from './appPresentation'
+import { DEFAULT_PAGE_SIZE, caseAssetUsage, caseDisplayReason, caseDisplayTitle, caseInfoMatchesRecord, clampLayerPosition, formatSealDateTime, layerDisplayWidthMillimeters, selectedPageSize, selectPreferredAsset } from './appPresentation'
 
 const WORKING_PAPER_VERSION = 'Trada Seal A4 working paper v1'
 const CLOSE_TASK_REASON_OPTIONS = [
@@ -252,6 +255,7 @@ function writeCaseIdToUrl(caseId: string) {
 }
 
 export default function App() {
+  const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
   const feishuSettingsRef = useRef<ReturnType<typeof useFeishuSettings>>(null)
   const bindingPromptedUserRef = useRef('')
   const feishuWorkspaceRef = useRef<FeishuAdminWorkspaceHandle>(null)
@@ -515,7 +519,7 @@ export default function App() {
   const filteredArchivedCases = archivedCases.filter(recordMatchesQuery)
   const visibleNavItems = useMemo(() => {
     const visible = bootstrap
-      ? SEAL_NAV_ITEMS.filter((item) => ADMIN_ONLY_VIEWS.has(item.view) || hasSealPermission(bootstrap.currentUser, item.permissionKey))
+      ? SEAL_NAV_ITEMS.filter((item) => item.view !== 'feishu').filter((item) => ADMIN_ONLY_VIEWS.has(item.view) || hasSealPermission(bootstrap.currentUser, item.permissionKey))
       : SEAL_NAV_ITEMS
     if (manualCaseCreationEnabled) return visible
     const inboxWorkflowOrder: ViewKey[] = ['drafts', 'assets', 'feishu', 'archive']
@@ -600,10 +604,10 @@ export default function App() {
   }, [currentAuthUserId, canReadNotices, showHiddenImportFailures])
 
   useEffect(() => {
-    if (!bootstrap || bindingPromptedUserRef.current === currentAuthUserId) return
+    if (integrationEmbed || !bootstrap || bindingPromptedUserRef.current === currentAuthUserId) return
     bindingPromptedUserRef.current = currentAuthUserId
     if (pendingFeishuBindings.length > 0) setFeishuBindingModalOpen(true)
-  }, [bootstrap, currentAuthUserId, pendingFeishuBindings])
+  }, [bootstrap, currentAuthUserId, integrationEmbed, pendingFeishuBindings])
 
   useEffect(() => {
     if (!bootstrap) return
@@ -637,6 +641,7 @@ export default function App() {
 
   useEffect(() => {
     if (!bootstrap) return
+    if (activeView === 'feishu') return
     if (!manualCaseCreationEnabled && activeView === 'workbench' && activeCase) return
     if (!manualCaseCreationEnabled && activeView === 'workbench' && bootstrap.cases.some((record) => record.id === readCaseIdFromUrl() && record.source === 'feishu' && record.status !== 'archived' && record.status !== 'closed')) return
     if (visibleNavItems.some((item) => item.view === activeView && canOpenView(item.view))) return
@@ -2000,17 +2005,34 @@ export default function App() {
     return layerDisplayWidthMillimeters(selectedLayer, selectedPageSize(pageSizes, selectedLayer))
   }, [pageSizes, selectedLayer])
 
+  useEffect(() => {
+    if (activeView === 'feishu' && !integrationEmbed) window.location.replace(feishuIntegrationHref('seal'))
+  }, [activeView, integrationEmbed])
+  useFeishuIntegrationEmbed({ enabled: integrationEmbed, sessionExpired: sessionExpired || needsLogin, sessionExpiredEvent: SESSION_EXPIRED_EVENT, prepareLeave: () => feishuWorkspaceRef.current?.prepareLeave() ?? Promise.resolve(true) })
+
   if (isLoading) {
     return <FullscreenState loading><LoadingState message="Seal 正在加载..." /></FullscreenState>
   }
 
   if (needsLogin) {
+    if (integrationEmbed) return <SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('seal'))}`} />
     return <PassAuthRedirectPage />
   }
 
   if (!bootstrap) {
     return <AccessDeniedPage message={error || '请确认 Seal 模块访问已开通。'} />
   }
+
+  if (activeView === 'feishu' && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成" /></FullscreenState>
+  const integrationContent = activeView === 'feishu' ? (
+      <main className="seal-integration-embed">
+        {canOpenView('feishu') && !bootstrap.restrictedContent ? <Page title="用印归档飞书集成" action={<Button disabled={isSaving} icon={<Plus size={15} />} variant="primary" onClick={() => void feishuWorkspaceRef.current?.startNewConnection()}>新建连接</Button>}>
+          <FeishuAdminWorkspace ref={feishuWorkspaceRef} active assetFolders={assetFolders} stampLibraryAssets={stampLibraryAssets} isSaving={isSaving} setIsSaving={setIsSaving} setError={setError} loadBootstrap={loadBootstrap} confirm={confirm} />
+        </Page> : <EmptyState message={bootstrap.restrictedContent ? '飞书配置不可在模拟中查看' : '仅 Seal 管理员可以管理飞书集成。'} />}
+        <ToastMessage dispatch={dispatchToast} message={error} tone="error" />{confirmDialog}
+        <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('seal'))}`} />
+      </main>
+  ) : null
 
   const canManageStampAssets = hasSealPermission(bootstrap.currentUser, 'asset.stamp.manage')
   const canManageAssetFolders = hasSealPermission(bootstrap.currentUser, 'asset.folder.manage')
@@ -2031,10 +2053,10 @@ export default function App() {
           ? '操作日志'
           : activeView === 'assets'
             ? '印章库'
-            : '飞书集成'
+            : '印章库'
 
   return (
-    <AccountThemeProvider toastEventName="seal:toast" authUserId={bootstrap.currentUser.authUserId}><FeishuSettingsProvider key={bootstrap.currentUser.username} disabled={sessionExpired}><FeishuSettingsBridge actionRef={feishuSettingsRef} /><AppShell
+    <AccountThemeProvider toastEventName="seal:toast" authUserId={bootstrap.currentUser.authUserId}><FeishuSettingsProvider key={bootstrap.currentUser.username} disabled={sessionExpired}><FeishuSettingsBridge actionRef={feishuSettingsRef} />{integrationContent ?? <AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       brand={{ title: 'Seal', subtitle: '用印归档' }}
@@ -2068,10 +2090,7 @@ export default function App() {
               const remark = displayRemark(user.roleLabel, [user.isPlatformAdmin ? 'admin' : user.role ?? '', label, `Seal ${label}`, ...(user.isPlatformAdmin ? ['平台管理员'] : [])])
               return { displayName: user.displayName || user.username, role: label, note: remark }
             })()}>
-{feishuBindings.length > 0 ? (
-            <SidebarUserMenuAction disabled={loggingOut} label="飞书账号" icon={<Link2 size={15} />} onClick={() => setFeishuBindingModalOpen(true)} />
-          ) : null}
-          <SidebarUserMenuAction disabled={loggingOut} label="退出到登录页" icon={<LogOut size={15} />} onClick={logoutToLogin} />
+<SidebarUserMenuAction disabled={loggingOut} label="退出到登录页" icon={<LogOut size={15} />} onClick={logoutToLogin} />
 </SidebarUserMenu>
       }
       mobile={{ productActions: <FeishuSettingsMobileAction />,
@@ -2112,19 +2131,6 @@ export default function App() {
                 <strong>{option.description}</strong>
               </a>
             ))}
-            {feishuBindings.length > 0 ? (
-              <button
-                className="mobile-menu__item"
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false)
-                  setFeishuBindingModalOpen(true)
-                }}
-              >
-                <Link2 aria-hidden="true" size={16} />
-                <span>飞书账号</span>
-              </button>
-            ) : null}
             <MobileMenuLogoutAction
               disabled={loggingOut}
               onLogout={logoutToLogin}
@@ -2152,9 +2158,7 @@ export default function App() {
     >
         <Page
           title={activeViewTitle}
-          action={!activeViewAccessible ? null : activeView === 'feishu' ? (
-            <Button disabled={isSaving} icon={<Plus size={15} />} variant="primary" onClick={() => void feishuWorkspaceRef.current?.startNewConnection()}>新建连接</Button>
-          ) : activeView === 'assets' ? (
+          action={!activeViewAccessible ? null : activeView === 'assets' ? (
             <>
               <Button disabled={!canManageStampAssets || isSaving} icon={<Stamp size={15} />} onClick={openNewStampDialog}>
                 新增印章
@@ -2181,7 +2185,6 @@ export default function App() {
             </>
           ) : undefined}
         >
-          {activeView === 'feishu' && bootstrap?.restrictedContent ? <p role="status">飞书配置不可在模拟中查看</p> : null}
           {bootstrap?.restrictedContent?.length ? <p role="status">{bootstrap.restrictedContent.join('、')}不可在模拟中查看</p> : null}
           {!activeViewAccessible ? (
             <EmptyState title="暂无可进入的页面" message="飞书集成和印章库仅 Seal 管理员可以进入。" />
@@ -2755,17 +2758,7 @@ export default function App() {
           </section>
         ) : null}
 
-        <FeishuAdminWorkspace
-          ref={feishuWorkspaceRef}
-          active={activeView === 'feishu' && activeViewAccessible && !bootstrap?.restrictedContent}
-          assetFolders={assetFolders}
-          stampLibraryAssets={stampLibraryAssets}
-          isSaving={isSaving}
-          setIsSaving={setIsSaving}
-          setError={setError}
-          loadBootstrap={loadBootstrap}
-          confirm={confirm}
-        />
+
 
         {activeView === 'assets' && activeViewAccessible ? (
           <section className="assets-view">
@@ -2819,43 +2812,8 @@ export default function App() {
               </Panel>
             </section>
             <section className="asset-list-panel" aria-label="印章清单">
-              <Panel title="印章清单" hint="替换图片会生成新版本；删除会彻底移除该印章。">
-                <div className="asset-list">
-                {visibleStampLibraryAssets.length === 0 ? (
-                  <EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />
-                ) : null}
-                {visibleStampLibraryAssets.map((asset) => {
-                  const canManageCurrentAsset = canManageAsset(asset, bootstrap.currentUser)
-                  const isSelectedAsset = selectedLibraryAssetId === asset.id
-
-                  return (
-                  <article
-                    aria-label={`${asset.name} 素材卡片`}
-                    className={[
-                      asset.enabled ? 'asset-card' : 'asset-card asset-card--disabled',
-                      isSelectedAsset ? 'asset-card--selected' : '',
-                      editingAssetId === asset.id ? 'asset-card--editing' : '',
-                    ].filter(Boolean).join(' ')}
-                    key={asset.id}
-                    tabIndex={0}
-                    onClick={() => setSelectedLibraryAssetId(asset.id)}
-                    onFocus={() => setSelectedLibraryAssetId(asset.id)}
-                    onPaste={(event) => {
-                      if (event.defaultPrevented) return
-                      if (!pasteAssetImageFromLibrary(asset, event.clipboardData)) return
-                      event.preventDefault()
-                    }}
-                  >
-                    {asset.enabled ? (
-                      <img alt={asset.name} src={assetImageUrl(asset.id)} />
-                    ) : (
-                      <div aria-label={`${asset.name} 图片已删除`} className="asset-card__image-empty">
-                        <Upload size={16} />
-                        <span>粘贴新图片</span>
-                      </div>
-                    )}
-                    <div className="asset-card__body">
-                      {editingAssetId === asset.id ? (
+              <Panel title="印章清单">
+                <StampAssetList assets={visibleStampLibraryAssets} folders={assetFolders} showFolders={selectedStampFolderId === ALL_STAMP_FOLDER_ID} selectedAssetId={selectedLibraryAssetId} editingAssetId={editingAssetId} saving={isSaving} canManage={(asset) => canManageAsset(asset, bootstrap.currentUser)} renderEditor={(asset) => (
                         <form
                           className="asset-edit-form"
                           onSubmit={(event) => {
@@ -2886,75 +2844,7 @@ export default function App() {
                             取消
                           </Button>
                         </form>
-                      ) : (
-                        <>
-                          <strong>{asset.name}</strong>
-                          <div className="asset-card__meta">
-                            <span className="asset-card__folder">文件夹：{assetFolderLabel(asset, assetFolders)}</span>
-                            <span>默认角度 {asset.defaultRotation}°</span>
-                            <span>{asset.enabled ? '已启用' : '图片已删除'}</span>
-                            <span>版本 {asset.id.slice(-6)}</span>
-                          </div>
-                          <span className="asset-card__hint">
-                            {isSelectedAsset ? '已选中，可直接粘贴新图片' : '点击选中后可粘贴新图片'}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    <div className="asset-card__actions">
-                      {canManageCurrentAsset && editingAssetId !== asset.id ? (
-                        <>
-                          <button
-                            aria-label={`编辑 ${asset.name}`}
-                            className="asset-action-button"
-                            disabled={isSaving}
-                            type="button"
-                            onClick={() => startEditingAsset(asset)}
-                          >
-                            <Pencil size={13} />
-                            <span>编辑</span>
-                          </button>
-                          <button
-                            aria-label={`裁剪并设置 ${asset.name} 默认角度`}
-                            className="asset-action-button"
-                            disabled={isSaving || !asset.enabled}
-                            type="button"
-                            onClick={() => openAssetImageSettings(asset)}
-                          >
-                            <Crop size={13} />
-                            <span>裁剪与角度</span>
-                          </button>
-                          <FileInput
-                            accept="image/png,image/jpeg"
-                            className="asset-replacement-file-input"
-                            disabled={isSaving}
-                            instruction={asset.enabled ? '选择、拖拽或粘贴新图片' : '选择、拖拽或粘贴图片'}
-                            label={asset.enabled ? `替换 ${asset.name} 图片` : `上传 ${asset.name} 图片`}
-                            placeholder={asset.enabled ? '替换会生成新版本' : '上传图片以重新启用'}
-                            onFileSelect={(file) => void replaceAssetImageFromLibrary(asset, file ?? undefined)}
-                            onReject={setError}
-                          />
-                          {asset.enabled ? (
-                            <button
-                              aria-label={`删除 ${asset.name}`}
-                              className="asset-action-button asset-action-button--danger"
-                              disabled={isSaving}
-                              type="button"
-                              onClick={() => void deleteAssetFromLibrary(asset)}
-                            >
-                              <Trash2 size={13} />
-                              <span>删除</span>
-                            </button>
-                          ) : null}
-                        </>
-                      ) : !canManageCurrentAsset ? (
-                        <span className="asset-card__locked">仅管理员可管理</span>
-                      ) : null}
-                    </div>
-                  </article>
-                  )
-                })}
-                </div>
+                )} onSelect={setSelectedLibraryAssetId} onPaste={pasteAssetImageFromLibrary} onEdit={startEditingAsset} onImageSettings={openAssetImageSettings} onReplace={(asset, file) => void replaceAssetImageFromLibrary(asset, file)} onDelete={(asset) => void deleteAssetFromLibrary(asset)} onReject={setError} />
               </Panel>
             </section>
             <Modal className="asset-modal"
@@ -3192,6 +3082,6 @@ export default function App() {
           </ModalActions>
         </Modal>
         </Page>
-    </AppShell></FeishuSettingsProvider></AccountThemeProvider>
+    </AppShell>}</FeishuSettingsProvider></AccountThemeProvider>
   )
 }

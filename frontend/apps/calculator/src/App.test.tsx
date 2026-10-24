@@ -127,13 +127,12 @@ describe('Calculator', () => {
     render(<App />)
     expect(await screen.findByRole('button', { name: '八月业务测算' })).toHaveAttribute('aria-current', 'page')
 
-    const recordManagement = screen.getByText('记录管理').closest('.panel')
-    expect(recordManagement).toBeInTheDocument()
-    if (!(recordManagement instanceof HTMLElement)) throw new Error('未找到记录管理区')
-    const removeButton = within(recordManagement).getByRole('button', { name: '删除记录' })
+    const removeButton = screen.getByRole('button', { name: '删除记录' })
+    expect(screen.queryByText('记录管理')).not.toBeInTheDocument()
     expect(removeButton).toHaveClass('danger-button')
     fireEvent.click(removeButton)
     const confirmation = await screen.findByRole('dialog', { name: '删除盈利测算记录' })
+    expect(within(confirmation).getByText('删除后无法恢复该份盈利测算记录。')).toBeInTheDocument()
     expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/trada/calculator/api/calculations/calc-august', expect.objectContaining({ method: 'DELETE' }))
     fireEvent.click(within(confirmation).getByRole('button', { name: '删除记录' }))
 
