@@ -104,19 +104,29 @@ test('Richer Docker build receives the same archived version metadata as the hos
 })
 
 
-test('container frontend builds include the product-owned Feishu identity source before compiling', async () => {
-  const integration = await readFile(new URL('../../frontend/integrations/feishuIdentity/index.tsx', import.meta.url), 'utf8')
-  assert.match(integration, /export function FeishuSettingsProvider/)
+test('container frontend builds include their imported product integrations before compiling', async () => {
+  const appSource = await readFile(new URL('../../frontend/apps/richer/src/App.tsx', import.meta.url), 'utf8')
+  const integrations = [...new Set([...appSource.matchAll(/from ['"]\.\.\/\.\.\/\.\.\/integrations\/([^/'"]+)['"]/g)].map(match => match[1]))]
+  assert.ok(integrations.length > 0, 'Richer product integration imports must be inspected')
+  for (const integration of integrations) {
+    assert.ok((await readFile(new URL(`../../frontend/integrations/${integration}/index.tsx`, import.meta.url), 'utf8')).length > 0)
+  }
   const verify = (source) => {
     const buildStage = source.split(/^FROM .+ AS runtime$/m)[0]
-    const frontendBuild = buildStage.search(/^RUN npm --workspace \.\/frontend\/apps\/[^ ]+ run build$/m)
+    const frontendBuild = buildStage.search(/^RUN npm --workspace \.\/frontend\/apps\/richer run build$/m)
     if (frontendBuild === -1) return false
-    const copy = buildStage.indexOf('COPY frontend/integrations/feishuIdentity ./frontend/integrations/feishuIdentity\n')
-    assert.ok(copy !== -1 && copy < frontendBuild, 'frontend compiler must receive the product integration source')
+    for (const integration of integrations) {
+      const copy = buildStage.indexOf(`COPY frontend/integrations/${integration} ./frontend/integrations/${integration}\n`)
+      assert.ok(copy !== -1 && copy < frontendBuild, `frontend compiler must receive the product integration source: ${integration}`)
+    }
     return true
   }
   assert.equal(verify(dockerfile), true)
   assert.equal(verify(stokaDockerfile), false, 'Stoka container compiles only its backend')
-  assert.throws(() => verify(dockerfile.replace('COPY frontend/integrations/feishuIdentity ./frontend/integrations/feishuIdentity\n', '')), /product integration source/)
+  for (const integration of integrations) {
+    const copy = `COPY frontend/integrations/${integration} ./frontend/integrations/${integration}\n`
+    assert.throws(() => verify(dockerfile.replace(copy, '')), /product integration source/)
+    assert.throws(() => verify(dockerfile.replace(copy, '') + copy), /product integration source/)
+  }
   assert.doesNotMatch(dockerfile.split('FROM node:24-slim AS runtime')[1], /frontend\/integrations/)
 })
