@@ -395,7 +395,7 @@ it('sets margins, grid and visible border styles before preview and prints that 
   })
   const dialog = await openOutput()
   expect(within(dialog).queryByRole('spinbutton')).not.toBeInTheDocument()
-  expect(within(dialog).getByText('A4 纵向 · 2 列 × 3 行 · 1 张 · 1 页')).toBeInTheDocument()
+  expect(within(dialog).getByText('A4 纵向，2 列 × 3 行，1 张，1 页')).toBeInTheDocument()
   fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   print.mockRestore()

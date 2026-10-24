@@ -3,6 +3,7 @@ import { folioReferenceLabel } from './folioReferenceLabel';
 import { Plus } from "lucide-react";
 import { Button, TextAction } from "@trada/ui/controls";
 import { ScrollArea } from "@trada/ui/scrollArea";
+import { HelpTip } from "@trada/ui/surfaces";
 import type {
   Bootstrap,
   BusinessDocument,
@@ -196,14 +197,14 @@ function priceText(contract: LegalContract) {
   const price = contract.pricingMode === "total_amount"
     ? `总价 ${amount(contract.totalAmount, contract.currency)}`
     : `单价 ${amount(contract.unitPrice, contract.currency)}${contract.quantityUnit ? ` / ${contract.quantityUnit}` : ""}`;
-  return `${quantity(contract.quantity)} ${contract.quantityUnit ?? "未定单位"} · ${price}`;
+  return `${quantity(contract.quantity)} ${contract.quantityUnit ?? "未定单位"}，${price}`;
 }
 
 function intervalText(interval: LegalContract["executionBases"][number]["priceIntervals"][number], unit: string | null) {
   const price = interval.pricingMode === "total_amount"
     ? `总价 ${amount(interval.totalAmount, interval.currency)}`
     : `单价 ${amount(interval.unitPrice, interval.currency)}${unit ? ` / ${unit}` : ""}`;
-  return `${date(interval.startDate)} 至 ${date(interval.endDate)} · ${price}`;
+  return `${date(interval.startDate)} 至 ${date(interval.endDate)}，${price}`;
 }
 
 function ContractFacts({ boot, contract, pairLinkCount }: { boot: Bootstrap; contract: LegalContract; pairLinkCount: number }) {
@@ -217,22 +218,22 @@ function ContractFacts({ boot, contract, pairLinkCount }: { boot: Bootstrap; con
     <p className="richer-contract-pairs__scope-note">{scopeNotice}</p>
     <div className="richer-contract-pairs__records">
       <RecordList label="资料" count={documents.length}>
-        {documents.map((document) => <li key={document.id}>{documentKindLabels[document.documentKind]} · <button className="richer-link-button" onClick={() => void downloadDocument(document)} type="button">{document.fileName}{document.isCurrent ? "（当前）" : ""}</button> · v{document.version}</li>)}
+        {documents.map((document) => <li key={document.id}>{documentKindLabels[document.documentKind]}，<button className="richer-link-button" onClick={() => void downloadDocument(document)} type="button">{document.fileName}{document.isCurrent ? "（当前）" : ""}</button>，v{document.version}</li>)}
       </RecordList>
       <RecordList label="执行依据" count={bases.length}>
-        {bases.map((basis) => <li key={basis.id}>{basis.basisNumber} · {basisSourceLabels[basis.sourceType]} · {basis.entryStatus === "draft" ? "草稿" : basis.entryStatus === "applied" ? "已形成价格变更" : `剩余 ${quantity(basis.remainingQuantity)} ${basis.quantityUnit ?? ""}`}</li>)}
+        {bases.map((basis) => <li key={basis.id}>{basis.basisNumber}，{basisSourceLabels[basis.sourceType]}，{basis.entryStatus === "draft" ? "草稿" : basis.entryStatus === "applied" ? "已形成价格变更" : `剩余 ${quantity(basis.remainingQuantity)} ${basis.quantityUnit ?? ""}`}</li>)}
       </RecordList>
       <RecordList label="价格区间" count={intervals.length}>
         {intervals.map(({ basis, interval }) => {
           const source = boot.documents.find((document) => document.id === interval.sourceDocumentId);
-          return <li key={interval.id}>{basis.basisNumber} · {intervalText(interval, basis.quantityUnit)} · {interval.entryStatus === "completed" ? "已完成" : "草稿"} · {source ? <button className="richer-link-button" onClick={() => void downloadDocument(source)} type="button">来源：{source.fileName}</button> : "来源资料当前不可见"}</li>;
+          return <li key={interval.id}>{basis.basisNumber}，{intervalText(interval, basis.quantityUnit)}，{interval.entryStatus === "completed" ? "已完成" : "草稿"}，{source ? <button className="richer-link-button" onClick={() => void downloadDocument(source)} type="button">来源：{source.fileName}</button> : "来源资料当前不可见"}</li>;
         })}
       </RecordList>
       <RecordList label="合同金额事项" count={(contract.amountItems ?? []).length}>
-        {(contract.amountItems ?? []).map((item) => <li key={item.id}>{date(item.occurredOn)} · {{ increase_receivable: "增加应收", decrease_receivable: "减少应收", increase_payable: "增加应付", decrease_payable: "减少应付" }[item.financialEffect]} {amount(item.amount, item.currency)} · {item.status === "expected" ? "预估" : item.status === "confirmed" ? "已确认" : "已收付"} · {item.reason} {(() => { const evidence = boot.documents.find(document => document.id === item.evidenceDocumentId); return evidence ? <TextAction onClick={() => void downloadDocument(evidence)}>凭证：{evidence.fileName}</TextAction> : null; })()}</li>)}
+        {(contract.amountItems ?? []).map((item) => <li key={item.id}>{date(item.occurredOn)}，{{ increase_receivable: "增加应收", decrease_receivable: "减少应收", increase_payable: "增加应付", decrease_payable: "减少应付" }[item.financialEffect]} {amount(item.amount, item.currency)}，{item.status === "expected" ? "预估" : item.status === "confirmed" ? "已确认" : "已收付"}，{item.reason} {(() => { const evidence = boot.documents.find(document => document.id === item.evidenceDocumentId); return evidence ? <TextAction onClick={() => void downloadDocument(evidence)}>凭证：{evidence.fileName}</TextAction> : null; })()}</li>)}
       </RecordList>
       <RecordList label="对账期" count={settlements.length}>
-        {settlements.map((period) => <li key={period.id}>{date(period.periodStart)} 至 {date(period.periodEnd)} · {period.direction === "receivable" ? "应收" : "应付"} · {settlementStatusLabels[period.status]}</li>)}
+        {settlements.map((period) => <li key={period.id}>{date(period.periodStart)} 至 {date(period.periodEnd)}，{period.direction === "receivable" ? "应收" : "应付"}，{settlementStatusLabels[period.status]}</li>)}
       </RecordList>
     </div>
   </details>;
@@ -291,7 +292,7 @@ function ContractCell({
       <div><dt>我方主体</dt><dd>{ownEntityName(boot, contract)}</dd></div>
       <div><dt>产品</dt><dd>{productNames(boot, contract)}</dd></div>
       <div><dt>数量与价格</dt><dd>{priceText(contract)}</dd></div>
-      <div><dt>币种与税口径</dt><dd>{contract.currency ?? "未定币种"} · {contract.taxBasis === "tax_inclusive" ? "含税" : contract.taxBasis === "tax_exclusive" ? "未税" : "待补税口径"}{contract.taxRate ? ` · 税率 ${contract.taxRate}%` : ""}</dd></div>
+      <div><dt>币种与税口径</dt><dd>{contract.currency ?? "未定币种"}，{contract.taxBasis === "tax_inclusive" ? "含税" : contract.taxBasis === "tax_exclusive" ? "未税" : "待补税口径"}{contract.taxRate ? `，税率 ${contract.taxRate}%` : ""}</dd></div>
       <div><dt>履行区间</dt><dd>{date(contract.executionStartDate)} 至 {date(contract.executionEndDate)}</dd></div>
       <div><dt>{contract.direction === "purchase" ? "付款条件" : "收款条件"}</dt><dd>{contract.paymentDays === null ? "待补账期" : `${contract.paymentDays} 天`}</dd></div>
       <div><dt>交付与价格口径</dt><dd>{contract.priceBasis === "delivered" ? "到货价" : contract.priceBasis === "ex_works" ? "出厂价" : "待补"}</dd></div>
@@ -330,7 +331,7 @@ function PairCosts({ boot, link, onOpen }: { boot: Bootstrap; link: ContractLink
     <header><div><h4>其他成本</h4><p>费用按本背靠背关系归集，预估、实际和冲抵独立于双方合同条款。</p></div>{canManageCosts ? <Button icon={<Plus size={15} />} variant="secondary" onClick={() => onOpen({ kind: "otherCost", contractLink: link })}>追加其他成本</Button> : null}</header>
     {readOnly ? <p className="richer-contract-pairs__scope-note">当前业务已关闭，成本记录仅供查阅。</p> : null}
     {costs.length ? <ScrollArea className="richer-contract-pairs__inner-scroll" viewportClassName="table-viewport" viewportProps={{ "aria-label": "背靠背其他成本", tabIndex: 0 }}>
-      <table><thead><tr><th>费用项目</th><th>周期</th><th>预估</th><th>实际</th><th>当前口径</th><th>状态 / 操作</th></tr></thead><tbody>{costs.map((cost) => <tr key={cost.id}><td><strong>{cost.label}</strong><br /><span className="richer-cell-muted">{otherCostLabels[cost.costType]} · {cost.currency}</span><details><summary>费用流水 · {cost.entries.length} 条</summary><ul>{cost.entries.map(entry => { const evidence = boot.documents.find(document => document.id === entry.evidenceDocumentId); return <li key={entry.id}>{date(entry.occurredOn)} · {{ estimate: "预估", actual: "实际", offset: "冲抵" }[entry.entryType]} {amount(entry.amount, cost.currency)} {evidence ? <TextAction onClick={() => void downloadDocument(evidence)}>凭证：{evidence.fileName}</TextAction> : null}</li>; })}</ul></details></td><td>{date(cost.periodStart)} 至 {date(cost.periodEnd)}</td><td>{amount(cost.estimatedAmount, cost.currency)}</td><td>{cost.status === "estimated" ? "—" : amount(cost.actualAmount, cost.currency)}</td><td>{amount(cost.effectiveAmount, cost.currency)}</td><td><Status tone={cost.status === "reconciled" ? "positive" : "warning"}>{cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵"}</Status>{cost.status === "estimated" && canManageCosts ? <><br /><TextAction onClick={() => onOpen({ kind: "otherCostReconcile", otherCost: cost, contractLink: link })}>登记实际并冲抵</TextAction></> : null}</td></tr>)}</tbody></table>
+      <table><thead><tr><th>费用项目</th><th>周期</th><th>预估</th><th>实际</th><th>当前口径</th><th>状态 / 操作</th></tr></thead><tbody>{costs.map((cost) => <tr key={cost.id}><td><strong>{cost.label}</strong><br /><span className="richer-cell-muted">{otherCostLabels[cost.costType]}，{cost.currency}</span><details><summary>费用流水，{cost.entries.length} 条</summary><ul>{cost.entries.map(entry => { const evidence = boot.documents.find(document => document.id === entry.evidenceDocumentId); return <li key={entry.id}>{date(entry.occurredOn)}，{{ estimate: "预估", actual: "实际", offset: "冲抵" }[entry.entryType]} {amount(entry.amount, cost.currency)} {evidence ? <TextAction onClick={() => void downloadDocument(evidence)}>凭证：{evidence.fileName}</TextAction> : null}</li>; })}</ul></details></td><td>{date(cost.periodStart)} 至 {date(cost.periodEnd)}</td><td>{amount(cost.estimatedAmount, cost.currency)}</td><td>{cost.status === "estimated" ? "—" : amount(cost.actualAmount, cost.currency)}</td><td>{amount(cost.effectiveAmount, cost.currency)}</td><td><Status tone={cost.status === "reconciled" ? "positive" : "warning"}>{cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵"}</Status>{cost.status === "estimated" && canManageCosts ? <><br /><TextAction onClick={() => onOpen({ kind: "otherCostReconcile", otherCost: cost, contractLink: link })}>登记实际并冲抵</TextAction></> : null}</td></tr>)}</tbody></table>
     </ScrollArea> : <p className="richer-contract-pairs__empty">暂无其他成本记录。</p>}
   </section>;
 }
@@ -356,13 +357,13 @@ export function BusinessContractPairs({
   return <div className="richer-contract-pairs">
     {groups.map((group) => {
       if (group.kind === "unlinked") return <section className="richer-contract-pairs__group" key={group.key} aria-labelledby="richer-unlinked-contracts-heading">
-        <header className="richer-contract-pairs__group-heading"><div><span className="richer-eyebrow">待建立关系</span><h3 id="richer-unlinked-contracts-heading">尚未关联的合同</h3><p>{group.invalidLinkCount ? `发现 ${group.invalidLinkCount} 条方向、业务范围或端点不一致的关联记录；系统未将其用于展示或计算，请在合同操作中修正。` : "建立明确的采购与销售关系后，才会展示本组执行、成本与利润。"}</p></div><span>{group.contracts.length} 份</span></header>
+        <header className="richer-contract-pairs__group-heading"><div><h3 id="richer-unlinked-contracts-heading">尚未关联的合同</h3><p>{group.invalidLinkCount ? `发现 ${group.invalidLinkCount} 条方向、业务范围或端点不一致的关联记录；系统未将其用于展示或计算，请在合同操作中修正。` : "建立明确的采购与销售关系后，才会展示本组执行、成本与利润。"}</p></div><span>{group.contracts.length} 份</span></header>
         <ContractTable label="尚未关联的合同" groups={group.contracts.map((contract) => ({ purchase: contract.direction === "purchase" ? contract : undefined, sale: contract.direction === "sale" ? contract : undefined, key: contract.id, purchaseLinkCount: 0, saleLinkCount: 0 }))} boot={boot} visibleIds={visibleIds} canOpenActions={canOpenActions} activeContractId={activeContractId} onOpenActions={onOpenActions} missingLabel="尚未关联" />
       </section>;
       const pairLinkCount = (contractId: string | undefined) => contractId ? boot.contractLinks.filter((link) => link.purchaseContractId === contractId || link.saleContractId === contractId).length : 0;
       const headingId = `richer-contract-pair-${group.link.id}`;
       return <section className="richer-contract-pairs__group" key={group.key} aria-labelledby={headingId}>
-        <header className="richer-contract-pairs__group-heading"><div><span className="richer-eyebrow">背靠背关系</span><h3 id={headingId}>{group.purchase?.contractNumber ?? "采购合同不可见"} <span aria-hidden="true">↔</span> {group.sale?.contractNumber ?? "销售合同不可见"}</h3><p>双方条款并排对照；订单、成本与利润仅按本条明确关系归集。</p></div><span>关系已建立</span></header>
+        <header className="richer-contract-pairs__group-heading"><div><h3 id={headingId}>{group.purchase?.contractNumber ?? "采购合同不可见"} <span aria-hidden="true">↔</span> {group.sale?.contractNumber ?? "销售合同不可见"} <HelpTip label="背靠背关系归集说明" content="双方条款并排对照；订单、成本与利润仅按本条明确关系归集。" /></h3></div><span>关系已建立</span></header>
         <ContractTable label={`${group.purchase?.contractNumber ?? "采购"}与${group.sale?.contractNumber ?? "销售"}背靠背关系`} groups={[{ key: group.link.id, purchase: group.purchase, sale: group.sale, purchaseLinkCount: pairLinkCount(group.purchase?.id), saleLinkCount: pairLinkCount(group.sale?.id) }]} boot={boot} visibleIds={visibleIds} canOpenActions={canOpenActions} activeContractId={activeContractId} onOpenActions={onOpenActions} />
         <PairExecutions boot={boot} link={group.link} />
         <ContractPairProfit boot={boot} link={group.link} />
@@ -392,6 +393,6 @@ function ContractTable({
   missingLabel?: string;
 }) {
   return <ScrollArea className="richer-contract-pairs__scroll" viewportClassName="table-viewport" viewportProps={{ "aria-label": label, tabIndex: 0 }}>
-    <table className="richer-contract-pairs__table"><caption className="sr-only">{label}</caption><thead><tr><th scope="col">采购合同 · 上游</th><th scope="col">销售合同 · 下游</th></tr></thead><tbody>{groups.map((group) => <tr key={group.key}><td><ContractCell boot={boot} contract={group.purchase} visible={isVisibleContract(group.purchase, visibleIds)} pairLinkCount={group.purchaseLinkCount} canOpenActions={canOpenActions} activeContractId={activeContractId} onOpenActions={onOpenActions} missingLabel={missingLabel} /></td><td><ContractCell boot={boot} contract={group.sale} visible={isVisibleContract(group.sale, visibleIds)} pairLinkCount={group.saleLinkCount} canOpenActions={canOpenActions} activeContractId={activeContractId} onOpenActions={onOpenActions} missingLabel={missingLabel} /></td></tr>)}</tbody></table>
+    <table className="richer-contract-pairs__table"><caption className="sr-only">{label}</caption><thead><tr><th scope="col">采购合同，上游</th><th scope="col">销售合同，下游</th></tr></thead><tbody>{groups.map((group) => <tr key={group.key}><td><ContractCell boot={boot} contract={group.purchase} visible={isVisibleContract(group.purchase, visibleIds)} pairLinkCount={group.purchaseLinkCount} canOpenActions={canOpenActions} activeContractId={activeContractId} onOpenActions={onOpenActions} missingLabel={missingLabel} /></td><td><ContractCell boot={boot} contract={group.sale} visible={isVisibleContract(group.sale, visibleIds)} pairLinkCount={group.saleLinkCount} canOpenActions={canOpenActions} activeContractId={activeContractId} onOpenActions={onOpenActions} missingLabel={missingLabel} /></td></tr>)}</tbody></table>
   </ScrollArea>;
 }

@@ -344,7 +344,7 @@ export function PlanOrderComparisonPanel({
     ? customers.find((customer) => customer.id === scopeCustomerId)?.customer_name ?? scopeCustomerId
     : '全部客户'
   const panelHint = comparison
-    ? `客户：${scopeCustomerLabel} · ${displayDateRange(comparison.from, comparison.to)} · 口径：${comparison.planModelLabel} · ${GRAIN_LABELS[comparison.grain]}`
+    ? `客户：${scopeCustomerLabel}，${displayDateRange(comparison.from, comparison.to)}，口径：${comparison.planModelLabel}，${GRAIN_LABELS[comparison.grain]}`
     : `口径：${PLAN_MODEL_LABELS[planModel]}`
 
   const clearDetailCloseTimer = () => {
@@ -384,7 +384,7 @@ export function PlanOrderComparisonPanel({
           <div>
             <strong>订单明细</strong>
             <span>
-              {activeDetailRow.periodLabel} · {activeDetailRow.productName} · {activeDetailRow.warehouseName}
+              {activeDetailRow.periodLabel}，{activeDetailRow.productName}，{activeDetailRow.warehouseName}
             </span>
           </div>
           <span>{activeDetailRow.cell.orders.length} 笔</span>

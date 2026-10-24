@@ -101,7 +101,7 @@ describe('FullMatrixPage', () => {
     })
 
     const drawer = await screen.findByRole('dialog', { name: /单元格明细/ })
-    expect(within(drawer).getByText('单元格明细 · W23 · 26/06/01-26/06/07')).toBeInTheDocument()
+    expect(within(drawer).getByText('W23，26/06/01-26/06/07')).toBeInTheDocument()
     expect(within(drawer).getByRole('heading', { name: '起酥油' })).toBeInTheDocument()
     expect(within(drawer).getByText('南沙仓')).toBeInTheDocument()
     expect(within(drawer).getByText('本期增减来源')).toBeInTheDocument()
@@ -132,7 +132,7 @@ describe('FullMatrixPage', () => {
     }
     expect(within(drawer).getByText('− 80')).toBeInTheDocument()
     expect(within(drawer).getByText('− 220')).toBeInTheDocument()
-    expect(within(drawer).getByText('本周期无到货 · 可安排船期补充')).toBeInTheDocument()
+    expect(within(drawer).getByText('本周期无到货，可安排船期补充')).toBeInTheDocument()
     expect(within(drawer).queryByRole('heading', { name: '库存明细' })).not.toBeInTheDocument()
 
     expect(within(drawer).getByRole('heading', { name: '订单' })).toBeInTheDocument()
@@ -150,7 +150,7 @@ describe('FullMatrixPage', () => {
     expect(screen.getByText('PLAN-FULL-MATRIX-DETAIL')).toBeInTheDocument()
     expect(screen.getByText('2026/06/03 至 2026/06/07')).toBeInTheDocument()
 expect(screen.getByText('200 吨')).toBeInTheDocument()
-    expect(screen.getByText('库存有效日期 2026/06/01 · 来源 manual')).toBeInTheDocument()
+    expect(screen.getByText('库存有效日期 2026/06/01，来源 manual')).toBeInTheDocument()
     expect(within(drawer).queryByText('冻结')).not.toBeInTheDocument()
     expect(within(drawer).getByRole('heading', { name: '入仓' })).toBeInTheDocument()
     expect(screen.getByText('SHIP-DETAIL-001')).toBeInTheDocument()

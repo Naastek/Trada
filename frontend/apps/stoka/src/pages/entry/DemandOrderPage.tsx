@@ -236,7 +236,7 @@ export function DemandOrderPage({
           options={[{ value: ALL_CUSTOMERS_VALUE, label: '全部客户' },
             ...(savedDefaultIds.length > 1 ? [{ value: DEFAULT_CUSTOMERS_VALUE, label: '我的默认客户' }] : []),
             ...customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))]
-            .map((option) => ({ ...option, label: option.value === savedDefaultCustomerId ? `${option.label} · 默认` : option.label }))}
+            .map((option) => ({ ...option, label: option.value === savedDefaultCustomerId ? `${option.label}（默认）` : option.label }))}
           facts={customerFacts}
           onChange={selectCustomer}
           actions={(

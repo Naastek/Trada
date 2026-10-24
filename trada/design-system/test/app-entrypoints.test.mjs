@@ -65,7 +65,7 @@ test('runtime-enabled app icons use the inspectable shared browser-identity asse
     assert.ok(option, `${app.key} must have shared App switch presentation metadata`)
     assert.match(
       source,
-      new RegExp(`<title>${escapeRegExp(option.label)} · ${escapeRegExp(option.description)}<\\/title>`),
+      new RegExp(`<title>${escapeRegExp(option.label)}｜${escapeRegExp(option.description)}<\\/title>`),
     )
 
     const iconSource = readFileSync(iconUrl, 'utf8')

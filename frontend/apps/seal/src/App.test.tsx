@@ -115,6 +115,26 @@ describe('Seal workspace', () => {
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method && init.method !== 'GET')).toBe(false)
   })
 
+  it('opens the shared identity dialog from a pending Seal binding without leaving the current workspace', async () => {
+    const current={...bootstrap,feishuConnections:[{id:'tenant-a',name:'主体 A 飞书'}],feishuBindings:[{connectionId:'tenant-a',connectionName:'主体 A 飞书',status:'pending' as const,feishuUserName:'',updatedAt:''}]}
+    const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
+      const path=String(input)
+      if(path.endsWith('/auth/me'))return jsonResponse({account:{status:'active',grants:[{moduleKey:'seal',enabled:true}]}})
+      if(path.endsWith('/passauth/feishu-identities'))return jsonResponse({enabled:true,connections:[{module:'seal',connectionId:'tenant-a',tenantKey:'org-a',name:'主体 A 飞书',enabled:true}],identities:[]})
+      if(path.endsWith('/identity-connections'))return jsonResponse({enabled:true,connections:[{connectionId:'tenant-a',selfBindAllowed:true}]})
+      return jsonResponse(current)
+    })
+    vi.stubGlobal('fetch',fetchMock)
+    window.history.replaceState(null,'','/trada/seal/?view=workbench&draft=synthetic')
+    render(<App />)
+    const old=await screen.findByRole('dialog',{name:'绑定飞书账号'})
+    fireEvent.click(within(old).getByRole('button',{name:'绑定飞书'}))
+    expect(await screen.findByRole('dialog',{name:'飞书设置'})).toBeInTheDocument()
+    expect(screen.queryByRole('dialog',{name:'绑定飞书账号'})).not.toBeInTheDocument()
+    expect(window.location.pathname+window.location.search).toBe('/trada/seal/?view=workbench&draft=synthetic')
+    expect(fetchMock.mock.calls.some(([input])=>String(input).includes('/api/feishu/connections/tenant-a/bind'))).toBe(false)
+  })
+
   it('waits for A4 preparation before rendering legacy layers and saves the returned revision', async () => {
     const legacy = { ...bootstrap.cases[0], sourceFileName: 'scanner.pdf', source: 'feishu', status: 'ready',
       allowedStampAssetIds: ['asset-stamp'], companyFolderId: 'folder-wanhui', feishuBatchId: '',
@@ -151,7 +171,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, manualCaseCreationEnabled: false, cases: [record] })))
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '报告两页预览' }))
-    await waitFor(() => expect(screen.getByLabelText('当前纸张尺寸')).toHaveTextContent('A4 · 210 × 297mm'))
+    await waitFor(() => expect(screen.getByLabelText('当前纸张尺寸')).toHaveTextContent('A4，210 × 297mm'))
     expect(screen.getByRole('heading', { name: '工作台' })).toBeInTheDocument()
     expect(window.location.search).toContain('view=workbench')
     expect(window.location.search).toContain(`case=${record.id}`)

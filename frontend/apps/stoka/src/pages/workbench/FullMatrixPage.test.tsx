@@ -25,7 +25,7 @@ describe('FullMatrixPage', () => {
     render(<FullMatrixPage data={data} />)
     const bars = await screen.findAllByRole('progressbar', { name: /订单落实/ })
     expect(bars[0]).toHaveAttribute('aria-valuenow', '100')
-    expect(bars[0]).toHaveAttribute('aria-valuetext', '125%，超出 1,000 吨 · 25%')
+    expect(bars[0]).toHaveAttribute('aria-valuetext', '125%，超出 1,000 吨，25%')
     expect(bars[0].closest('td')).toHaveTextContent('超出 1,000 吨')
     expect(bars[0].closest('button')).toBeNull()
     expect(bars[0].closest('.full-matrix-period-group')?.querySelector('.full-matrix-cell')).not.toBeNull()
@@ -52,7 +52,7 @@ describe('FullMatrixPage', () => {
     expect(screen.getByRole('button', { name: '计划风险说明' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '计划风险说明' }))
     expect(screen.getByRole('tooltip')).toHaveTextContent('不表示计划已被判定不准确')
-    expect(screen.getByText('未下单 60 吨 · 60%')).toBeInTheDocument()
+    expect(screen.getByText('未下单 60 吨，60%')).toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('alertKind=plan_risk'))).toBe(true)
   })
 
@@ -80,8 +80,8 @@ describe('FullMatrixPage', () => {
 
   it.each([
     ['covered', '702.968', 32, false, '可撑 32 天'],
-    ['warning', '702.968', 28, false, '风险 · 可撑 28 天'],
-    ['critical', '50.123', 3, false, '高风险 · 可撑 3 天'],
+    ['warning', '702.968', 28, false, '风险，可撑 28 天'],
+    ['critical', '50.123', 3, false, '高风险，可撑 3 天'],
     ['missing', '-26.2', 0, false, '断供'],
     ['none', null, null, false, '待确认'],
     ['none', '50', null, true, '预测待确认'],
@@ -294,7 +294,7 @@ describe('FullMatrixPage', () => {
     }))
     render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     const metric = await screen.findByRole('button', { name: /今日预计缺口/ })
-    expect(metric).toHaveTextContent('断货产品 · 断货仓')
+    expect(metric).toHaveTextContent('断货产品，断货仓')
     expect(metric).not.toHaveTextContent('积压仓')
     await user.click(metric)
     const drawer = await screen.findByRole('dialog', { name: '今日预计缺口' })

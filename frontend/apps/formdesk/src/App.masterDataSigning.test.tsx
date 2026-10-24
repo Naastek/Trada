@@ -77,11 +77,12 @@ function SigningPreviewHarness() {
   )
 }
 
-  it('shows Folio actions for common records and keeps contracts local', async () => {
+  it('routes shared-data maintenance to Folio and keeps contracts local', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '产品' }))
-    expect(screen.getByRole('button', { name: '新建产品' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看产品资料' })).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=products'))
+    expect(screen.queryByRole('button', { name: '新建产品' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '选用 Folio 产品' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '在 Folio 新建产品' })).not.toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '产品名称' })).toBeInTheDocument()
@@ -89,9 +90,6 @@ function SigningPreviewHarness() {
     expect(screen.queryByRole('columnheader', { name: '可见用户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /删除产品/ })).not.toBeInTheDocument()
     expect(container.querySelector('.settings-form-panel')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '新建产品' }))
-    expect(await screen.findByRole('dialog', { name: '新建产品' })).toBeInTheDocument()
-    expect(screen.getByLabelText('产品名称')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
     expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
     expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]).includes('/trada/richer'))).toBe(false)
@@ -325,7 +323,7 @@ function SigningPreviewHarness() {
     await userEvent.click(screen.getByRole('button', { name: '产品' }))
     await userEvent.click(screen.getByRole('button', { name: '放弃并继续' }))
     await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
-    expect(within(screen.getByRole('dialog', { name: '显示偏好' })).getByRole('checkbox', { name: '共同资料起酥油 · 8kg/箱' })).not.toBeChecked()
+    expect(within(screen.getByRole('dialog', { name: '显示偏好' })).getByRole('checkbox', { name: '共同资料起酥油，8kg/箱' })).not.toBeChecked()
   })
 
   it('keeps a later tonnage edit when an in-flight Folio product binding completes', async () => {
@@ -425,11 +423,11 @@ function SigningPreviewHarness() {
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
     expect(screen.queryByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '新建客户' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看客户资料' })).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=groups'))
     expect(screen.queryByRole('button', { name: '选用 Folio 客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '在 Folio 新建客户' })).not.toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '集团名称' })).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: '在 FormDesk 中打开 Folio 资料' }).length).toBeGreaterThan(0)
+    expect((await screen.findAllByRole('link', { name: '在 Folio 查看共同资料' })).length).toBeGreaterThan(0)
   })
   it('uses the shared confirmation Modal and preserves signing assets when deletion fails', async () => {
     const fetchMock = vi.mocked(fetch)
@@ -513,7 +511,7 @@ function SigningPreviewHarness() {
     expect(appStyles).toContain('.account-profile-list')
   })
 
-  it('opens app settings from the sidebar to export visible saved data without theme controls', async () => {
+  it('exports only FormDesk contracts, business settings and signing data from app settings', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -522,21 +520,26 @@ function SigningPreviewHarness() {
     expect(screen.getByRole('heading', { name: '设置' })).toBeInTheDocument()
     expect(screen.queryByText('应用设置')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '数据导出' })).toBeInTheDocument()
-    expect(screen.getByText('客户 2')).toBeInTheDocument()
+    expect(screen.getByText('客户配置 2')).toBeInTheDocument()
     expect(screen.getByText('签章 3')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '导出基础资料与签章' }))
+    await userEvent.click(screen.getByRole('button', { name: '导出合同、业务配置与签章' }))
 
     expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
-    await expect((URL.createObjectURL as ReturnType<typeof vi.fn>).mock.calls[0][0].text()).resolves.toContain(
-      '"customers"',
-    )
-    await expect((URL.createObjectURL as ReturnType<typeof vi.fn>).mock.calls[0][0].text()).resolves.toContain(
-      '"signingPresets"',
-    )
-    await expect((URL.createObjectURL as ReturnType<typeof vi.fn>).mock.calls[0][0].text()).resolves.toContain(
-      '"signatureImage"',
-    )
+    const exported = JSON.parse(await (URL.createObjectURL as ReturnType<typeof vi.fn>).mock.calls[0][0].text())
+    expect(exported).toMatchObject({
+      formdeskData: {
+        contracts: expect.any(Array),
+        customerSettings: expect.any(Array),
+        productSettings: expect.any(Array),
+        warehouseSettings: expect.any(Array),
+      },
+      signingPresets: expect.any(Array),
+      exportedBy: { signatureImage: expect.any(String) },
+    })
+    expect(exported).not.toHaveProperty('masterData')
+    expect(JSON.stringify(exported)).not.toContain('serviceCompanies')
+    expect(JSON.stringify(exported)).not.toContain('upstreamCompanies')
     expect(screen.getByText('数据已导出。')).toBeInTheDocument()
 
     expect(screen.queryByRole('group', { name: '主题' })).not.toBeInTheDocument()
@@ -554,13 +557,13 @@ function SigningPreviewHarness() {
 
     await userEvent.click(screen.getByRole('button', { name: '加入图章' }))
 
-    expect(screen.getAllByText('吉维尼业务章 · 提货单')).toHaveLength(2)
+    expect(screen.getAllByText('吉维尼业务章，提货单')).toHaveLength(2)
     expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(3)
 
     selectChoice(screen.getByLabelText('目标单据'), 'delivery')
     await userEvent.click(screen.getByRole('button', { name: '加入签名' }))
 
-    expect(screen.getByText('默认签名 · 送货单')).toBeInTheDocument()
+    expect(screen.getByText('默认签名，送货单')).toBeInTheDocument()
     expect(screen.getAllByRole('img', { name: '默认签名' }).length).toBeGreaterThan(0)
   })
 
@@ -574,8 +577,10 @@ function SigningPreviewHarness() {
     expect(screen.getByRole('heading', { name: '签章' })).toBeInTheDocument()
     expect(screen.getByLabelText('素材名称')).toHaveValue('默认图章')
     expect(screen.getByText('提货委托书（汽车自提）')).toBeInTheDocument()
-    expect(screen.getByText('送货单')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '调整提货单签章图层 默认图章' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '调整送货单签章图层 默认图章' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('combobox', { name: '选择预览单据' }))
+    await userEvent.click(screen.getByRole('option', { name: /^送货单$/ }))
     expect(screen.getByRole('button', { name: '调整送货单签章图层 默认图章' })).toBeInTheDocument()
     expect(screen.getByLabelText('提货单宽度')).toHaveValue(252)
     expect(screen.getByLabelText('提货单角度')).toHaveValue(-6)
@@ -608,6 +613,12 @@ function SigningPreviewHarness() {
     await userEvent.click(screen.getByRole('button', { name: '签章' }))
 
     expect(screen.getByRole('list', { name: '签章素材列表' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('素材名称')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '新增签章' }))
+    expect(screen.getByLabelText('素材名称')).toHaveValue('')
+    expect(screen.getByRole('heading', { name: '新增签章' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '取消新增' }))
+    expect(screen.queryByLabelText('素材名称')).not.toBeInTheDocument()
     expect(container.querySelector('.settings-data-table')).not.toBeInTheDocument()
     expect(await screen.findByText(/归属：陈经理/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '编辑签章素材 默认签名' }))
@@ -675,8 +686,8 @@ function SigningPreviewHarness() {
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
-    expect(screen.getByText('吉维尼业务章 · 提货单')).toBeInTheDocument()
-    expect(screen.getByText('吉维尼业务章 · 送货单')).toBeInTheDocument()
+    expect(screen.getByText('吉维尼业务章，提货单')).toBeInTheDocument()
+    expect(screen.getByText('吉维尼业务章，送货单')).toBeInTheDocument()
     expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(2)
     const stampTrigger = screen.getByLabelText('图章素材')
     await waitFor(() => expect(stampTrigger).toHaveTextContent('吉维尼业务章'))
@@ -690,7 +701,8 @@ function SigningPreviewHarness() {
     await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
     expect(screen.getByRole('checkbox', { name: '提货单使用主体用章' })).toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: '主体' }))
-    expect(screen.getByRole('button', { name: '新建主体' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看主体资料' })).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=entities'))
+    expect(screen.queryByRole('button', { name: '新建主体' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '选用 Folio 主体' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '在 Folio 新建主体' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /编辑主体/ })).not.toBeInTheDocument()
@@ -746,7 +758,7 @@ function SigningPreviewHarness() {
       await screen.findByRole('heading', { name: '制单台' })
       await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
-      await userEvent.click(screen.getByText('吉维尼业务章 · 提货单'))
+      await userEvent.click(screen.getByText('吉维尼业务章，提货单'))
 
       expect(screen.getByLabelText('角度')).toHaveValue(-6)
       expect(screen.getByRole('button', { name: '旋转提货单签章图层 吉维尼业务章' })).toBeInTheDocument()
@@ -950,7 +962,7 @@ function SigningPreviewHarness() {
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
-    expect(screen.getByText('Jessie签名 · 提货单')).toBeInTheDocument()
+    expect(screen.getByText('Jessie签名，提货单')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Jessie签名' })).toBeInTheDocument()
   })
 

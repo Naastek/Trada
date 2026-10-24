@@ -1,4 +1,5 @@
 import type { DraftFormValues, FolioDocumentSnapshotReference, ResolvedDocumentDraft, SignatureLayerState, CreateRecordInputMap, CreateUserInput, AssignableUserAccount, CustomerAssignmentsPayload, CustomerRecord, CustomerSettingsInput, FolioAvailability, FolioManagedMasterDataResource, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProductSettingsInput, ProvisionPlatformUserProfileInput, SigningPresetInput, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UserRole, UserRecord, WarehouseRecord, WarehouseSettingsInput } from '../shared/types.js'
+import type { FolioBindingMetadata } from './folioSourceBindingStorage.js'
 
 export interface CustomerPermissionAuditActor {
   actorAuthUserId: string
@@ -134,9 +135,16 @@ export interface Repository {
     fieldRecords: Record<string, string>,
     user?: UserRecord,
   ): { record: MasterDataSet[K][number]; created: boolean }
+  provisionExistingFolioCustomer(
+    sourceId: string,
+    folioRecordId: string,
+    payload: CreateRecordInputMap['customers'],
+    fieldRecords: Record<string, string>,
+    user?: UserRecord,
+  ): { record: MasterDataSet['customers'][number]; created: false }
   findFolioBindingSource(resource: FolioManagedMasterDataResource, folioRecordId: string): string | undefined
   getFolioBindings(resource: FolioManagedMasterDataResource, sourceId: string): Record<string, string> | undefined
-  getFolioBindingMetadata(resource: FolioManagedMasterDataResource, sourceId: string): { status: 'pending' | 'active'; folioRecordId: string; fieldRecords: Record<string, string> } | undefined
+  getFolioBindingMetadata(resource: FolioManagedMasterDataResource, sourceId: string): FolioBindingMetadata | undefined
   getFolioSourceRecord<K extends FolioManagedMasterDataResource>(resource: K, sourceId: string): MasterDataSet[K][number] | null
   activateFolioRecord(resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord): void
   setFolioAvailability(resource: FolioManagedMasterDataResource, sourceId: string, availability: FolioAvailability, fieldRecords: Record<string, string>): void

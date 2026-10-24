@@ -185,7 +185,7 @@ describe('Stoka Design Mode', () => {
     expect(await screen.findByRole('heading', { name: '仓库缺口与待确认' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '仓库产品池风险' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '查询条件' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '本周 · 下周 · 本月 · 下月' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '本周、下周、本月、下月' })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.click(within(await screen.findByRole('table', { name: '客户缺口' })).getAllByRole('row')[1])
     expect(await screen.findByRole('table', { name: '补货优先级' })).toBeInTheDocument()
 

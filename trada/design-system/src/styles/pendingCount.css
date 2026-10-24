@@ -15,7 +15,7 @@
   border-radius: 999px;
   background: var(--color-danger);
   color: var(--color-surface);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -40,12 +40,12 @@
 .app-shell--sidebar-collapsed .nav-item > .trada-pending-count > .trada-pending-count__visual {
   position: static;
   width: auto;
-  min-width: 16px;
-  height: 16px;
+  min-width: 18px;
+  height: 18px;
   padding: 0 4px;
   overflow: visible;
   clip: auto;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1;
   white-space: nowrap;
 }

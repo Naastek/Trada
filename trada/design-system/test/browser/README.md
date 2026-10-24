@@ -37,6 +37,18 @@ last-item reachability, and footer stability while scrolling.
 it must fail desktop bottom alignment, proving the original regression is caught.
 The data is synthetic and in memory; no account or cleanup script is needed.
 
+## Dynamic summary regression
+
+Using the same Vite command, open `http://127.0.0.1:5199/dynamic-summary.html?app=expenses&container=540&count=5`.
+The `app` parameter accepts every runtime App key and loads its real stylesheet.
+Check desktop and 390px viewports, including a 540px container inside the desktop:
+metrics must wrap within their container without horizontal page overflow; five
+items have no expand action, while `count=6` expands from five to six and collapses
+back. In summary settings, both switch tracks must align on the right and remain
+stationary when toggled. A details-only item must still be accessible by expanding.
+The fixture uses synthetic metrics and session-only preferences, without API or
+business writes. Stop only the Vite process started for this check.
+
 ## HelpTip compatibility
 
 Using the same Vite command, open `http://127.0.0.1:5199/help-tip.html?app=stoka`.

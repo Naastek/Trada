@@ -1,5 +1,5 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
-import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
+import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction, useFeishuSettings } from '../../../integrations/feishuIdentity'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -21,9 +21,10 @@ import { ToastMessage } from '@trada/ui/toast'
 import { Archive, CheckCircle2, CircleAlert, CircleX, Crop, FileSignature, FileText, FolderPlus, Inbox, Link2, LogOut, PanelLeft, Pencil, PenLine, Plus, Save, Stamp, Trash2, Upload, } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, } from 'react'
 import { FeishuAdminWorkspace, type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
+import { FeishuSettingsBridge } from './FeishuSettingsBridge'
 
 import type { FeishuBatchFinalizeFile, FeishuBatchWorkbench, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
-import { acknowledgeFeishuImportFailure, assetImageUrl, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, dismissCompletedInboxCase, fetchBootstrap, fetchFeishuBatch, fetchFeishuBindUrl, fetchFeishuImportFailures, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, retryFeishuImportFailure, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, verifyCaseStampRequirements, type BootstrapPayload } from './api/client'
+import { acknowledgeFeishuImportFailure, assetImageUrl, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, dismissCompletedInboxCase, fetchBootstrap, fetchFeishuBatch, fetchFeishuImportFailures, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, retryFeishuImportFailure, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, verifyCaseStampRequirements, type BootstrapPayload } from './api/client'
 import { FeishuBatchAttachmentSelector } from './components/FeishuBatchAttachmentSelector'
 import { TaskAttachmentNames } from './components/TaskAttachmentNames'
 import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
@@ -251,6 +252,8 @@ function writeCaseIdToUrl(caseId: string) {
 }
 
 export default function App() {
+  const feishuSettingsRef = useRef<ReturnType<typeof useFeishuSettings>>(null)
+  const bindingPromptedUserRef = useRef('')
   const feishuWorkspaceRef = useRef<FeishuAdminWorkspaceHandle>(null)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
   const [feishuBindingModalOpen, setFeishuBindingModalOpen] = useState(false)
@@ -568,7 +571,8 @@ export default function App() {
   useEffect(() => {
     void loadBootstrap()
   }, [loadBootstrap])
-
+  // Shared identity updates can change this module's local binding projection.
+  useEffect(() => { const refresh = () => { void loadBootstrap() }; window.addEventListener('trada:feishu-identity-changed', refresh); return () => window.removeEventListener('trada:feishu-identity-changed', refresh) }, [loadBootstrap])
   const canReadNotices = Boolean(bootstrap && hasSealPermission(bootstrap.currentUser, 'page.drafts'))
   useEffect(() => {
     if (!currentAuthUserId || !canReadNotices || isReadOnlyPreviewActive()) return
@@ -596,8 +600,10 @@ export default function App() {
   }, [currentAuthUserId, canReadNotices, showHiddenImportFailures])
 
   useEffect(() => {
+    if (!bootstrap || bindingPromptedUserRef.current === currentAuthUserId) return
+    bindingPromptedUserRef.current = currentAuthUserId
     if (pendingFeishuBindings.length > 0) setFeishuBindingModalOpen(true)
-  }, [pendingFeishuBindings])
+  }, [bootstrap, currentAuthUserId, pendingFeishuBindings])
 
   useEffect(() => {
     if (!bootstrap) return
@@ -1570,16 +1576,10 @@ export default function App() {
     }
   }
 
-  async function bindFeishuConnection(connectionId: string) {
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await fetchFeishuBindUrl(connectionId)
-      window.location.assign(response.authorizeUrl)
-    } catch (bindError) {
-      setError(requestErrorMessage(bindError, '飞书账号绑定失败'))
-      setIsSaving(false)
-    }
+  function bindFeishuConnection(connectionId: string) {
+    if (!feishuSettingsRef.current) { setError('飞书设置暂不可用，请稍后重试。'); return }
+    setFeishuBindingModalOpen(false)
+    feishuSettingsRef.current.open({ module: 'seal', connectionId })
   }
 
   async function skipCurrentFeishuBinding(connectionId: string) {
@@ -2034,7 +2034,7 @@ export default function App() {
             : '飞书集成'
 
   return (
-    <AccountThemeProvider toastEventName="seal:toast" authUserId={bootstrap.currentUser.authUserId}><FeishuSettingsProvider key={bootstrap.currentUser.username} disabled={sessionExpired}><AppShell
+    <AccountThemeProvider toastEventName="seal:toast" authUserId={bootstrap.currentUser.authUserId}><FeishuSettingsProvider key={bootstrap.currentUser.username} disabled={sessionExpired}><FeishuSettingsBridge actionRef={feishuSettingsRef} /><AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       brand={{ title: 'Seal', subtitle: '用印归档' }}
@@ -2207,7 +2207,7 @@ export default function App() {
                   <h2>PDF 预览用印</h2>
                 </div>
                 {paperGeometryReady && pageSizes[activePreviewPageIndex] ? (
-                  <span aria-label="当前纸张尺寸" className="muted">A4 · {Math.round(pageSizes[activePreviewPageIndex].widthMm)} × {Math.round(pageSizes[activePreviewPageIndex].heightMm)}mm</span>
+                  <span aria-label="当前纸张尺寸" className="muted">A4，{Math.round(pageSizes[activePreviewPageIndex].widthMm)} × {Math.round(pageSizes[activePreviewPageIndex].heightMm)}mm</span>
                 ) : null}
               </div>
               {activeCase?.source === 'feishu' ? (
@@ -2598,7 +2598,7 @@ export default function App() {
                             <div className="inbox-task-card__content">
                               <strong className="inbox-task-reason">{caseDisplayReason(record) || caseDisplayTitle(record)}</strong>
                               <TaskAttachmentNames attachments={taskAttachments(record)} />
-                              <span>{inboxTaskStatus(record)} · {formatSealDateTime(record.updatedAt)}</span>
+                              <span>{inboxTaskStatus(record)}，{formatSealDateTime(record.updatedAt)}</span>
                             </div>
                             <div className="inbox-task-card__actions">
                               {record.operatorAuthUserId === currentAuthUserId ? (
@@ -2700,7 +2700,7 @@ export default function App() {
                             {record.status === 'closed' ? (
                               <div className="archive-record-summary">
                                 <strong>{caseDisplayReason(record) || caseDisplayTitle(record)}</strong>
-                                <small>{record.companyName || '未记录公司主体'} · 审批编号 {record.feishuInstanceCode || '-'}</small>
+                                <small>{record.companyName || '未记录公司主体'}，审批编号 {record.feishuInstanceCode || '-'}</small>
                                 {typeof record.summaryJson?.closeReason === 'string' ? <small>关闭原因：{record.summaryJson.closeReason}</small> : null}
                               </div>
                             ) : caseDisplayReason(record)}

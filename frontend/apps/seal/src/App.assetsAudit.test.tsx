@@ -393,7 +393,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
     fireEvent.click(await screen.findByRole('button', { name: '裁剪并设置 合同专用章 默认角度' }))
 
-    const dialog = await screen.findByRole('dialog', { name: '管理图片 · 合同专用章' })
+    const dialog = await screen.findByRole('dialog', { name: '管理图片，合同专用章' })
     expect(within(dialog).queryAllByRole('slider')).toHaveLength(0)
     expect(within(dialog).getByRole('button', { name: '恢复上次裁剪' })).toBeDisabled()
     expect(within(dialog).getByText('尚无已保存的裁剪可恢复')).toBeInTheDocument()
@@ -449,7 +449,7 @@ describe('Seal workspace', () => {
       }),
     ))
     expect(await screen.findByText('默认角度 90°')).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: '管理图片 · 合同专用章' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '管理图片，合同专用章' })).not.toBeInTheDocument()
 
     await openDraft()
     expect(await screen.findByLabelText('图层旋转角度')).toHaveTextContent('0')
@@ -488,14 +488,14 @@ describe('Seal workspace', () => {
     await screen.findByRole('heading', { name: '工作台' })
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
     fireEvent.click(await screen.findByRole('button', { name: '裁剪并设置 合同专用章 默认角度' }))
-    const dialog = await screen.findByRole('dialog', { name: '管理图片 · 合同专用章' })
+    const dialog = await screen.findByRole('dialog', { name: '管理图片，合同专用章' })
     fireEvent.click(within(dialog).getByRole('button', { name: '恢复上次裁剪' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/trada/seal/api/assets/asset-version-stamp-cropped/image-settings/restore-crop',
       expect.objectContaining({ method: 'POST' }),
     ))
-    expect(screen.queryByRole('dialog', { name: '管理图片 · 合同专用章' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '管理图片，合同专用章' })).not.toBeInTheDocument()
   })
 
   it('lets operators open their operation log while keeping admin pages disabled', async () => {

@@ -53,9 +53,9 @@ describe('document preview presentation model', () => {
   it('labels multi-delivery previews by input index and first usable destination without sorting', () => {
     const draft = createBlankSigningPreviewDraft({ pickup: [], delivery: [] }).deliveryDocument
     const withDestination = { ...draft, receiverWarehouseName: ' 仓库\r\n一区 ', destinationName: '备用城市' }
-    expect(deliveryPreviewContext(withDestination, 2, 3)).toBe('第3份 · 仓库\r\n一区')
+    expect(deliveryPreviewContext(withDestination, 2, 3)).toBe('第3份，仓库\r\n一区')
     expect(deliveryPreviewContext(withDestination, 2, 1)).toBe('')
-    expect(deliveryPreviewContext({ ...draft, receiverWarehouseName: ' / ', destinationName: ' 城市 ' }, 0, 2)).toBe('第1份 · 城市')
+    expect(deliveryPreviewContext({ ...draft, receiverWarehouseName: ' / ', destinationName: ' 城市 ' }, 0, 2)).toBe('第1份，城市')
     expect(deliveryPreviewContext({ ...draft, receiverWarehouseName: '', destinationName: '/' }, 1, 2)).toBe('第2份')
     expect(withDestination.receiverWarehouseName).toBe(' 仓库\r\n一区 ')
   })

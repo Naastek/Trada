@@ -72,11 +72,15 @@ export function useFloatingLayerPosition(
     let visible = point || !hideWhenAnchorOutOfView || (rect.width === 0 && rect.height === 0)
       || (rect.right > 0 && rect.left < viewportWidth && rect.bottom > 0 && rect.top < viewportHeight)
     if (visible && !point && hideWhenAnchorOutOfView && anchor && rect.width > 0) {
+      const modalScope = anchor.closest('[role="dialog"][aria-modal="true"]')
       for (let parent = anchor.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
         const css = window.getComputedStyle(parent)
-        if (!/(auto|scroll|hidden|clip)/.test(`${css.overflow}${css.overflowX}${css.overflowY}`)) continue
-        const boundary = parent.getBoundingClientRect()
-        if (rect.right <= boundary.left || rect.left >= boundary.right || rect.bottom <= boundary.top || rect.top >= boundary.bottom) visible = false
+        if (/(auto|scroll|hidden|clip)/.test(`${css.overflow}${css.overflowX}${css.overflowY}`)) {
+          const boundary = parent.getBoundingClientRect()
+          if (rect.right <= boundary.left || rect.left >= boundary.right || rect.bottom <= boundary.top || rect.top >= boundary.bottom) visible = false
+        }
+        // Fixed modals escape background scrolling containers, but their own clipping still applies.
+        if (parent === modalScope) break
       }
     }
     const next = { placement: (align === 'center' ? side : `${side}-${align}`) as FloatingPlacement,

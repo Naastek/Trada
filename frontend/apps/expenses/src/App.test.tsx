@@ -25,6 +25,7 @@ describe('Expenses app', () => {
     const url = String(input)
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
     if (url.endsWith('/feishu/setup-status')) return response(setupStatus)
+    if (url.endsWith('/feishu/targets')) return response({ targets: [], defaultConnectionId: '', defaultConnectionResolution: 'selection_required' })
     if (url.endsWith('/feishu/status')) return response({ connections: [{ id: 'primary', name: '流程公司飞书', enabled: true, submitMode: 'review' }, { id: 'secondary', name: '备用公司飞书', enabled: true, submitMode: 'review' }], identities: [], defaultConnectionId: 'primary' })
     if (url.includes('/passauth/accounts')) return response({ accounts: [] })
     if (url.includes('/feishu/identity-links')) return response({ identityLinks: [] })
@@ -45,18 +46,14 @@ describe('Expenses app', () => {
   })) })
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('blocks the workbench until Feishu identity setup is complete', async () => {
+  it('allows invoice work before authorization while Feishu submission stays blocked', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     setupStatus = { ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '' }
-
     render(<App />)
-
-    const dialog = await screen.findByRole('dialog', { name: '完成报销设置' })
-    expect(within(dialog).getByText('匹配飞书账号')).toBeInTheDocument()
-    expect(within(dialog).queryByLabelText('飞书主体')).not.toBeInTheDocument()
-    expect(await within(dialog).findByRole('button', { name: '前往我的飞书匹配账号' })).toBeEnabled()
-    expect(within(dialog).queryByLabelText('报销款收款账户')).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '上传发票与其他附件' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '完成报销设置' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '发票上传区' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
   })
 
   it('renders navigation and loads effective rules', async () => {
@@ -81,7 +78,7 @@ describe('Expenses app', () => {
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
   })
 
-  it('shows a non-blocking notice when an unusable default flow is repaired', async () => {
+  it('does not claim a stale default has silently changed the batch target', async () => {
     setupStatus = {
       ready: true,
       connectionConfigured: true,
@@ -96,8 +93,9 @@ describe('Expenses app', () => {
 
     render(<App />)
 
-    expect(await screen.findByText('原飞书主体不可用，已自动切换到“备用飞书”。')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
+    expect(screen.queryByText(/已自动切换到/)).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择报销流程' })).toBeInTheDocument()
   })
 
   it('keeps account binding out of navigation while allowing the contextual administrator route', async () => {
@@ -152,7 +150,7 @@ describe('Expenses app', () => {
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining('/api/batches'), expect.objectContaining({ method: 'DELETE' }))
     expect(screen.getByText('这是已提交审批的文件快照，只能查看。')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '返回审批进展' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '提交飞书费用报销' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '核对并提交飞书报销' })).not.toBeInTheDocument()
   })
 
   it('creates a returned approval revision and keeps its batch selection in the URL', async () => {
@@ -439,6 +437,7 @@ describe('Expenses app', () => {
       if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
       if (url.endsWith(`/batches/${persistedBatch.id}`)) return response(persistedBatchDetail)
       if (url.endsWith('/feishu/setup-status')) return response(setupStatus)
+    if (url.endsWith('/feishu/targets')) return response({ targets: [], defaultConnectionId: '', defaultConnectionResolution: 'selection_required' })
       if (url.includes('/rules/state')) return response(state)
       return response({})
     })
@@ -666,6 +665,6 @@ describe('Expenses app', () => {
 
     expect(await screen.findByText('需要人工核对')).toBeInTheDocument()
     expect(screen.getByRole('status').closest('article')).toHaveClass('rule-test-result--attention')
-    expect(screen.getByText('3/4 页 · 8 字（仅处理前 3 页）')).toBeInTheDocument()
+    expect(screen.getByText('3/4 页，8 字（仅处理前 3 页）')).toBeInTheDocument()
   })
 })

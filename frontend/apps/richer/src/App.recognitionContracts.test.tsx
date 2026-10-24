@@ -79,7 +79,7 @@ describe('Richer management accounting workspace', () => {
     const documentGroup = screen.getByRole('group', { name: '文件与智能识别' })
     const recognitionSection = within(documentGroup).getByRole('heading', { name: 'AI 识别' }).closest('.richer-contract-subsection')
     expect(documentGroup).toHaveClass('richer-form-section', 'richer-contract-document-section')
-    expect(screen.getByText(/附件资料 · 支持拖拽、粘贴和多选/)).toBeInTheDocument()
+    expect(screen.getByText(/附件资料，支持拖拽、粘贴和多选/)).toBeInTheDocument()
     expect(recognitionSection).toHaveClass('richer-ai-recognition')
     expect(screen.getByLabelText('qwen3.8-max 可用')).toHaveTextContent('qwen3.8-max')
     expect(screen.getByLabelText('视觉输入 可用')).toBeInTheDocument()
@@ -90,7 +90,7 @@ describe('Richer management accounting workspace', () => {
     expect((await screen.findAllByText('recognition-source.pdf')).length).toBeGreaterThan(0)
 
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/contract-recognitions`, expect.objectContaining({ method: 'POST' })))
-    expect(await screen.findByText('正式合同识别结果 · 16 个字段')).toBeInTheDocument()
+    expect(await screen.findByText('正式合同识别结果，16 个字段')).toBeInTheDocument()
     const recognitionResult = screen.getByLabelText('AI 识别结果')
     expect(recognitionResult.parentElement).toHaveClass('richer-contract-intake')
     expect(recognitionResult.previousElementSibling).toBe(recognitionSection)
@@ -140,7 +140,7 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByLabelText('qwen3.8-max 可用')).toHaveTextContent('qwen3.8-max')
     uploadContractForRecognition('采购合同.pdf')
 
-    expect(await screen.findByText('正式合同识别结果 · 8 个字段')).toBeInTheDocument()
+    expect(await screen.findByText('正式合同识别结果，8 个字段')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '全部填入' }))
     expect(screen.getByLabelText('合同编号')).toHaveValue('PO-001')
     expect(screen.getByLabelText('合同数量')).toHaveValue('156907')
@@ -170,7 +170,7 @@ describe('Richer management accounting workspace', () => {
     const orderFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], '客户订单.pdf', { type: 'application/pdf' })
     fireEvent.change(screen.getByLabelText('上传附件'), { target: { files: [orderFile] } })
 
-    expect(await screen.findByText('订单识别结果 · 3 个可填字段')).toBeInTheDocument()
+    expect(await screen.findByText('订单识别结果，3 个可填字段')).toBeInTheDocument()
     const referenceResult = screen.getByLabelText('识别结果：订单参考号')
     expect(referenceResult.tagName).toBe('OUTPUT')
     expect(screen.queryByRole('textbox', { name: '识别结果：订单参考号' })).not.toBeInTheDocument()
@@ -179,8 +179,8 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '全部填入' }))
     expect(screen.getByLabelText('执行日期')).toHaveValue('2026-08-20')
     expect(screen.getByLabelText('执行数量')).toHaveValue('1000')
-    fireEvent.click(screen.getByRole('combobox', { name: '选择采购执行依据' })); fireEvent.click(screen.getByRole('option', { name: /PO-001 · PO-Q-001/ }))
-    fireEvent.click(screen.getByRole('combobox', { name: '选择销售执行依据' })); fireEvent.click(screen.getByRole('option', { name: /SO-001 · SO-Q-001/ }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择采购执行依据' })); fireEvent.click(screen.getByRole('option', { name: /PO-001，PO-Q-001/ }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择销售执行依据' })); fireEvent.click(screen.getByRole('option', { name: /SO-001，SO-Q-001/ }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/input-drafts/draft-1/attachments`, expect.objectContaining({ method: 'POST' })))
     fireEvent.click(screen.getByRole('button', { name: '完成录入' }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/input-drafts/draft-1/submit`, expect.objectContaining({ method: 'POST' })))
@@ -271,7 +271,7 @@ describe('Richer management accounting workspace', () => {
   it('clears stale recognition evidence when a replacement file exceeds 10 MB', async () => {
     mockApi({ [`POST ${API}/contract-recognitions`]: { recognition: minimalRecognition('PO-OLD-FILE') } }); render(<App />)
     await screen.findByText('预估经营毛利'); openContractEntry(); uploadContractForRecognition()
-    await screen.findByText(/附件资料 · 1 份已保存/)
+    await screen.findByText(/附件资料，1 份已保存/)
     expect(await screen.findByLabelText('识别结果：合同编号')).toHaveValue('PO-OLD-FILE')
     const oversizedSource = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'oversized-replacement.pdf', { type: 'application/pdf' })
     fireEvent.change(screen.getByLabelText('上传附件'), { target: { files: [oversizedSource] } })
@@ -444,9 +444,9 @@ describe('Richer management accounting workspace', () => {
   it('keeps the associated business shared when switching the purchase and sales contract modules', async () => {
     mockApi(); render(<App />); await screen.findByText('预估经营毛利')
     openContractEntry()
-    expect(screen.getByLabelText('关联业务')).toHaveTextContent('广州客户集团 · 铜精矿 · 标准铜精矿')
+    expect(screen.getByLabelText('关联业务')).toHaveTextContent('广州客户集团，铜精矿，标准铜精矿')
     fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
-    expect(screen.getByLabelText('关联业务')).toHaveTextContent('广州客户集团 · 铜精矿 · 标准铜精矿')
+    expect(screen.getByLabelText('关联业务')).toHaveTextContent('广州客户集团，铜精矿，标准铜精矿')
     expect(screen.getAllByText('广州客户集团').length).toBeGreaterThan(0)
   })
   it('offers a controlled customer selector when an administrator edits an unbound historical business', async () => {

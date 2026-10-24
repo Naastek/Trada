@@ -6,9 +6,11 @@ import type { FeishuConnection, FeishuIdentity } from '../api/client'
 import { selectChoice } from '../testChoice'
 
 const api = vi.hoisted(() => ({
-  deleteFeishuConnectionDraft: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuOptions: vi.fn(), readFeishuDefinition: vi.fn(), saveDefaultFeishuConnection: vi.fn(), saveFeishuConnection: vi.fn(), saveFeishuConnectionDraft: vi.fn(), subscribeFeishuApprovalEvents: vi.fn(), verifyFeishuConnection: vi.fn(), feishuAuthorizeUrl: vi.fn(() => '/oauth'),
+  deleteFeishuConnectionDraft: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuOptions: vi.fn(), readFeishuDefinition: vi.fn(), saveDefaultFeishuConnection: vi.fn(), saveFeishuConnection: vi.fn(), saveFeishuConnectionDraft: vi.fn(), subscribeFeishuApprovalEvents: vi.fn(), verifyFeishuConnection: vi.fn(),
 }))
 vi.mock('../api/client', () => api)
+const feishuSettings = vi.hoisted(() => ({open:vi.fn()}))
+vi.mock('../../../../integrations/feishuIdentity', () => ({useFeishuSettings:()=>feishuSettings}))
 
 const fields = { reason: 'reason', details: 'details', detailType: 'type', detailContent: 'content', detailDate: 'date', detailAmount: 'amount', account: 'account', attachments: 'attachments' }
 const primaryConnection: FeishuConnection = { id: 'primary', name: '总部飞书', approvalName: '费用报销', appId: 'cli_test', hasAppSecret: true, hasVerificationToken: true, approvalCode: 'approval-code', approvalDefinitionId: '7418928911667068932', oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } }
@@ -36,6 +38,20 @@ describe('FeishuIntegrationPage', () => {
     api.subscribeFeishuApprovalEvents.mockResolvedValue({ ok: true, approvalCode: 'approval-code' })
     api.verifyFeishuConnection.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', checkedFields: 8 })
     api.readFeishuDefinition.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [{ value: 'bank-option', label: '工资卡' }], accountWidgetType: 'radioV2' })
+  })
+
+  it('opens shared identity settings for the selected connection and refreshes only after verified connection', async () => {
+    api.fetchFeishuStatus.mockResolvedValue(feishuStatus({...primaryConnection,tenantKey:'tenant-a'},null))
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin={false} />)
+    fireEvent.click(await screen.findByRole('button',{name:'匹配飞书账号'}))
+    expect(feishuSettings.open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({module:'expenses',connectionId:'primary',tenantKey:'tenant-a',onConnected:expect.any(Function)}))
+    const readsBeforeConnection=api.fetchFeishuStatus.mock.calls.length
+    const request=feishuSettings.open.mock.calls[0]?.[0]
+    await act(async()=>request.onConnected())
+    expect(api.fetchFeishuStatus.mock.calls.length).toBeGreaterThan(readsBeforeConnection)
+    const readsAfterConnection=api.fetchFeishuStatus.mock.calls.length
+    await act(async()=>window.dispatchEvent(new CustomEvent('trada:feishu-identity-changed',{detail:{tenantKey:'tenant-a'}})))
+    expect(api.fetchFeishuStatus.mock.calls.length).toBeGreaterThan(readsAfterConnection)
   })
 
   it('marks an initial Feishu status read failure without presenting zero subjects as configuration data', async () => {
@@ -275,10 +291,10 @@ describe('FeishuIntegrationPage', () => {
     expect(screen.queryByLabelText('飞书主体')).not.toBeInTheDocument()
     const rebindButton = screen.getAllByRole('button', { name: '重新匹配账号' })[0]!
     expect(rebindButton.closest('.feishu-subject-card__actions')).not.toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '设为默认提交主体' }))
+    fireEvent.click(screen.getByRole('button', { name: '设为默认报销流程' }))
 
     await waitFor(() => expect(api.saveDefaultFeishuConnection).toHaveBeenCalledWith('east'))
-    expect(await screen.findByText('已将“华东飞书”设为默认提交主体。')).toBeInTheDocument()
+    expect(await screen.findByText('已将“华东飞书”设为默认报销流程。')).toBeInTheDocument()
   })
 
   it('loads a disabled connection so an administrator can enable it again', async () => {

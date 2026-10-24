@@ -48,6 +48,20 @@ function isDocumentation(file) {
   return documentationFiles.has(file) || file.endsWith('.md')
 }
 
+// Formal verification currently has two scopes. Ownership and dependency
+// analysis remain available for diagnostics, but cannot narrow the gate until
+// the runtime dependency closure has been reviewed.
+export function classifyRequiredVerification(inputFiles) {
+  const files = [...new Set(inputFiles.map(normalizeFile).filter(Boolean))].sort()
+  const scope = files.every(isDocumentation) ? 'docs' : 'full'
+  return {
+    scope,
+    files,
+    apps: [],
+    reasons: files.length ? [scope === 'docs' ? 'documentation-only' : 'full-runtime-coverage'] : [],
+  }
+}
+
 function isRootConfiguration(file) {
   return fullVerificationFiles.has(file) || /^(?:tsconfig|eslint\.config|vite\.config)/.test(file)
 }
@@ -325,6 +339,14 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
   return appendAdditionalChecks()
 }
 
+// The CI matrix owns verify:full and its prerequisite whitespace check. Keep
+// every additional command from the formal plan in the supplemental job.
+export function createSupplementalPlan(plan) {
+  return plan.filter(([command, args]) =>
+    !(command === 'git' && args[0] === 'diff' && args[1] === '--check')
+    && !(command === 'npm' && args[0] === 'run' && args[1] === 'verify:full'))
+}
+
 function selectedPrototypes(classification, availablePrototypes) {
   return [...new Set([
     ...(classification.prototypes ?? []),
@@ -352,21 +374,21 @@ export function loadDependencyContext(base = 'HEAD', root = repoRoot) {
   }
 }
 
-function gitLines(args, root = repoRoot) {
+function gitPaths(args, root = repoRoot) {
   const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' })
   if (result.status !== 0) throw new Error(result.stderr.trim() || `git ${args.join(' ')} failed`)
-  return result.stdout.split('\n').map((line) => line.trim()).filter(Boolean)
+  return result.stdout.split('\0').filter(Boolean)
 }
 
 export function collectChangedFiles(base = 'HEAD', root = repoRoot) {
   return [...new Set([
-    ...gitLines(['diff', '--no-renames', '--name-only', '--diff-filter=ACDMR', base], root),
-    ...gitLines(['ls-files', '--others', '--exclude-standard'], root),
+    ...gitPaths(['diff', '--no-renames', '--name-only', '-z', '--diff-filter=ACDMRTUXB', base], root),
+    ...gitPaths(['ls-files', '--others', '--exclude-standard', '-z'], root),
   ])]
 }
 
 function parseArguments(argv, manifest) {
-  const options = { app: null, base: 'HEAD', dryRun: false, json: false }
+  const options = { app: null, base: 'HEAD', dryRun: false, json: false, explain: false, supplemental: false, supplementalJson: false }
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === '--dry-run') {
@@ -374,6 +396,13 @@ function parseArguments(argv, manifest) {
     } else if (argument === '--json') {
       options.json = true
       options.dryRun = true
+    } else if (argument === '--supplemental-json') {
+      options.supplementalJson = true
+      options.dryRun = true
+    } else if (argument === '--supplemental') {
+      options.supplemental = true
+    } else if (argument === '--explain') {
+      options.explain = true
     } else if (argument === '--base') {
       options.base = argv[++index]
       if (!options.base) throw new Error('--base requires a Git revision')
@@ -389,6 +418,13 @@ function parseArguments(argv, manifest) {
   if (options.app === 'platform') options.app = 'passauth'
   if (options.app && !manifest.apps.some((app) => app.key === options.app)) {
     throw new Error(`Unknown app: ${options.app}. Expected one of: ${manifest.apps.map((app) => app.key).join(', ')}`)
+  }
+  if ((options.supplemental || options.supplementalJson)
+    && (options.json || options.app || options.explain || (options.supplemental && options.supplementalJson))) {
+    throw new Error('Supplemental mode cannot be combined with --json, --app, --explain, or another supplemental mode')
+  }
+  if (options.app && options.explain) {
+    throw new Error('--explain applies only to affected verification')
   }
   return options
 }
@@ -444,25 +480,49 @@ function main() {
   const options = parseArguments(process.argv.slice(2), manifest)
   const baseResult = spawnSync('git', ['rev-parse', '--verify', `${options.base}^{commit}`], { cwd: repoRoot, encoding: 'utf8' })
   if (baseResult.status !== 0) throw new Error(`Invalid verification base: ${options.base}`)
-  // Resolve once: dependency reads and whitespace checks use the same base
-  // even when another session advances HEAD.
+  // Resolve once: the diff, whitespace check, and optional diagnostics use
+  // the same base even when another session advances HEAD.
   options.base = baseResult.stdout.trim()
   const classification = options.app
     ? createExplicitAppClassification(options.app)
-    : resolveVerificationScope(classifyChangedFiles(collectChangedFiles(options.base), manifest, {
+    : classifyRequiredVerification(collectChangedFiles(options.base))
+  const diagnostic = options.explain && !options.app
+    ? resolveVerificationScope(classifyChangedFiles(classification.files, manifest, {
       dependencyContext: loadDependencyContext(options.base),
     }), manifest)
+    : null
   const availablePrototypes = Object.entries(prototypes)
     .filter(([, project]) => existsSync(path.join(repoRoot, project.config)))
     .map(([name]) => name)
   const plan = createVerificationPlan(classification, manifest, { base: options.base, availablePrototypes })
+  const supplementalPlan = classification.files.length ? createSupplementalPlan(plan) : []
+  if (options.supplementalJson) {
+    console.log(JSON.stringify({
+      base: options.base,
+      scope: classification.scope,
+      files: classification.files,
+      commands: supplementalPlan,
+    }, null, 2))
+    return
+  }
   if (options.json) {
-    console.log(JSON.stringify({ base: options.base, ...classification, commands: plan }, null, 2))
+    console.log(JSON.stringify({
+      base: options.base,
+      ...classification,
+      ...(diagnostic ? {
+        candidateScope: diagnostic.candidateScope,
+        candidateReasons: diagnostic.candidateReasons,
+        impact: diagnostic.impact,
+        diagnosticGroups: diagnostic.groups,
+        diagnosticApps: diagnostic.apps,
+      } : {}),
+      commands: plan,
+    }, null, 2))
     return
   }
 
   console.log(`Verification scope: ${classification.scope}`)
-  if (classification.candidateScope) console.log(`Candidate ownership scope: ${classification.candidateScope}; runtime closure: ${classification.impact.dependencyClosure}`)
+  if (diagnostic) console.log(`Candidate ownership scope: ${diagnostic.candidateScope}; runtime closure: ${diagnostic.impact.dependencyClosure}`)
   if (options.app) console.log('Explicit App checkpoint only; this does not establish affected or release coverage.')
   console.log(`Base: ${options.base}`)
   if (classification.apps.length > 0) console.log(`Apps: ${classification.apps.join(', ')}`)
@@ -470,18 +530,25 @@ function main() {
   const prototypeNames = selectedPrototypes(classification, availablePrototypes)
   if (prototypeNames.length) console.log(`Prototypes: ${prototypeNames.join(', ')}`)
   if (classification.reasons.length > 0) console.log(`Reasons: ${classification.reasons.join(', ')}`)
+  if (diagnostic?.reasons.length) console.log(`Diagnostic reasons: ${diagnostic.reasons.join(', ')}`)
 
   if (!options.app && classification.files.length === 0) {
     console.log('No changed files found; nothing to verify.')
     return
   }
 
-  if (options.dryRun) {
-    console.log('\nPlanned commands:')
-    for (const command of plan) console.log(`- ${displayCommand(command)}`)
+  const selectedPlan = options.supplemental ? supplementalPlan : plan
+  if (options.supplemental && selectedPlan.length === 0) {
+    console.log('No supplemental checks for this change.')
     return
   }
-  const report = executePlan(plan)
+
+  if (options.dryRun) {
+    console.log('\nPlanned commands:')
+    for (const command of selectedPlan) console.log(`- ${displayCommand(command)}`)
+    return
+  }
+  const report = executePlan(selectedPlan)
   if (!report.ok) process.exitCode = report.failedCommand.status ?? 1
 }
 

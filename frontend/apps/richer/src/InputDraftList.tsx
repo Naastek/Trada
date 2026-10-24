@@ -16,7 +16,7 @@ const formKindLabel: Record<InputDraftFormKind, string> = {
 function labelForDraft(draft: InputDraft, boot?: Pick<Bootstrap, 'deals'>) {
   if (!draft.dealId) return '未关联具体业务'
   const deal = boot?.deals.find((item) => item.id === draft.dealId)
-  return deal ? [deal.customerGroupName, deal.businessPortfolioName, deal.code, deal.productName].filter(Boolean).join(' · ') : `业务 ${draft.dealId}`
+  return deal ? [deal.customerGroupName, deal.businessPortfolioName, deal.code, deal.productName].filter(Boolean).join('，') : `业务 ${draft.dealId}`
 }
 
 function formatEditedAt(value: string) {

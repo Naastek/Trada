@@ -21,6 +21,8 @@ export type FolioCatalogPayload = {
   records: FolioCatalogRecord[]
   boundRecordIds: string[]
   bindings?: FolioCatalogBinding[]
+  pendingBindings?: FolioCatalogBinding[]
+  unmappedSourceIds?: string[]
 }
 
 export const folioCreateKind: Record<FolioViewResource, 'groups' | 'entities' | 'products' | 'locations'> = {
@@ -70,7 +72,8 @@ export function folioDisplay(value: unknown, fallback = ''): string {
   return folioValueText(value) || fallback || '/'
 }
 
-export function folioCodeLabel(record: FolioCatalogRecord | undefined): string {
+export function folioCodeLabel(record: FolioCatalogRecord | undefined, unmapped = false): string {
+  if (unmapped) return '待关联'
   if (!record) return '/'
   return record.code?.trim() || '待编号'
 }
@@ -105,7 +108,7 @@ export function folioRecordForLocalId(
 }
 
 export function emptyFolioCatalog(): FolioCatalogPayload {
-  return { records: [], boundRecordIds: [], bindings: [] }
+  return { records: [], boundRecordIds: [], bindings: [], pendingBindings: [], unmappedSourceIds: [] }
 }
 
 export function parseFolioCatalog(value: unknown): FolioCatalogPayload {
@@ -115,5 +118,7 @@ export function parseFolioCatalog(value: unknown): FolioCatalogPayload {
     records: Array.isArray(payload.records) ? payload.records : [],
     boundRecordIds: Array.isArray(payload.boundRecordIds) ? payload.boundRecordIds : [],
     bindings: Array.isArray(payload.bindings) ? payload.bindings : [],
+    pendingBindings: Array.isArray(payload.pendingBindings) ? payload.pendingBindings : [],
+    unmappedSourceIds: Array.isArray(payload.unmappedSourceIds) ? payload.unmappedSourceIds : [],
   }
 }

@@ -585,10 +585,10 @@ describe('App account management', () => {
       }),
     }))
     await userEvent.click(screen.getByRole('button', { name: '计划与订单' }))
-    expect(await screen.findByRole('button', { name: '我的默认客户 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('button', { name: '我的默认客户（默认）' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
     expect(within(screen.getByRole('group', { name: '客户' })).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '全部客户', '我的默认客户 · 默认', '正新鸡排', '塔斯汀',
+      '全部客户', '我的默认客户（默认）', '正新鸡排', '塔斯汀',
     ])
   })
 

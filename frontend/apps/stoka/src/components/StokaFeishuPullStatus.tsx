@@ -43,11 +43,11 @@ export function StokaFeishuPullStatus({ user }: { user: User }) {
   const label = !allowed ? '飞书拉取 无查看权限'
     : error ? '飞书状态读取失败'
       : !status ? '飞书状态读取中'
-        : status.lastSyncAt ? `飞书拉取 ${dataFreshnessTime(new Date(status.lastSyncAt))} · ${result}`
+        : status.lastSyncAt ? `飞书拉取 ${dataFreshnessTime(new Date(status.lastSyncAt))}，${result}`
           : '飞书尚未拉取'
   const failed = error || outcome === 'failed' || outcome === 'partial'
   const value = !allowed ? '无权限' : error ? '读取失败' : !status ? '读取中' : status.lastSyncAt
-    ? `${dataFreshnessTime(new Date(status.lastSyncAt))}${outcome === 'success' ? '' : ` · ${outcome === 'partial' ? '异常' : result}`}` : '—'
+    ? `${dataFreshnessTime(new Date(status.lastSyncAt))}${outcome === 'success' ? '' : `，${outcome === 'partial' ? '异常' : result}`}` : '—'
   const mock = allowed && status?.mode === 'mock' ? '（模拟）' : ''
   return (
     <span className="stoka-feishu-pull-status" role="status" aria-label="飞书拉取状态">

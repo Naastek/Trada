@@ -699,7 +699,7 @@ button {
 .recognition-cargo-input__header > span,
 .recognition-cargo-input > span {
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 750;
 }
 

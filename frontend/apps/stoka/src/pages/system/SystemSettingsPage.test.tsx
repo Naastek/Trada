@@ -288,7 +288,7 @@ describe('SystemSettingsPage', () => {
     expect(screen.queryByText('可能延迟到港天数')).not.toBeInTheDocument()
     expect(screen.getByText('消耗速率回看天数')).toBeInTheDocument()
     expect(screen.queryByText(/优先使用实际出库量/)).not.toBeInTheDocument()
-    expect(screen.getByText('天 · 1–365')).toBeInTheDocument()
+    expect(screen.getByText('天（1–365）')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '消耗速率回看天数说明' }))
     expect(screen.getByRole('tooltip')).toHaveTextContent('优先使用实际出库量')
   })

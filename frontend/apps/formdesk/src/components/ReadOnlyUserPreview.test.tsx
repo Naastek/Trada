@@ -24,6 +24,6 @@ describe('read-only user workspace', () => {
   })
   it('keeps the user export entry visible but disables exporting while previewing', () => {
     render(<MasterDataPreferencesContext.Provider value={state}><AppSettingsWorkspace bootstrap={payload} onToast={vi.fn()} /></MasterDataPreferencesContext.Provider>)
-    expect(screen.getByRole('button', { name: '导出基础资料与签章' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '导出合同、业务配置与签章' })).toBeDisabled()
   })
 })

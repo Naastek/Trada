@@ -107,16 +107,32 @@ export function folioCatalogForUser(
   data: FolioConsumerCatalog,
   options: { boundOnly?: boolean } = {},
 ) {
-  let mappings = data.mappings.filter((item) => item.sourceSystem === 'formdesk' && item.sourceTable === sourceTable(type))
-  const mappedRecordIds = new Set(mappings.map((item) => item.recordId))
+  const visibleSources = repository.listRecords(type, user)
+  const visibleSourceIds = new Set(visibleSources.map((item) => item.id))
+  let pendingBindings = visibleSources.flatMap((item) => {
+    const metadata = repository.getFolioBindingMetadata(type, item.id)
+    return metadata?.status === 'pending'
+      ? [{ folioRecordId: metadata.folioRecordId, sourceRecordId: item.id }]
+      : []
+  })
+  const pendingSourceIds = new Set(pendingBindings.map((item) => item.sourceRecordId))
+  const allMappings = data.mappings.filter((item) => item.sourceSystem === 'formdesk' && item.sourceTable === sourceTable(type))
+  let mappings = allMappings.filter((item) => !pendingSourceIds.has(item.sourceRecordId))
+  const retainedRecordIds = new Set([
+    ...allMappings.map((item) => item.recordId),
+    ...pendingBindings.map((item) => item.folioRecordId),
+  ])
   // Existing bindings remain readable even after the source is retired or no
   // longer eligible for new selection. This preserves identity and labels
   // without allowing a new binding to that record.
-  let records = data.records.filter((item) => includeInCatalog(type, item) || mappedRecordIds.has(item.id))
+  let records = data.records.filter((item) => includeInCatalog(type, item) || retainedRecordIds.has(item.id))
   if (options.boundOnly) {
-    const visibleSourceIds = new Set(repository.listRecords(type, user).map((item) => item.id))
     mappings = mappings.filter((item) => visibleSourceIds.has(item.sourceRecordId))
-    const visibleFolioRecordIds = new Set(mappings.map((item) => item.recordId))
+    pendingBindings = pendingBindings.filter((item) => visibleSourceIds.has(item.sourceRecordId))
+    const visibleFolioRecordIds = new Set([
+      ...mappings.map((item) => item.recordId),
+      ...pendingBindings.map((item) => item.folioRecordId),
+    ])
     if (type === 'products') {
       const supportingProductIds = new Set<string>()
       records.forEach((record) => {
@@ -133,15 +149,22 @@ export function folioCatalogForUser(
       records = records.filter((record) => visibleFolioRecordIds.has(record.id))
     }
   } else if (user.role !== 'admin' && (type === 'customers' || type === 'serviceCompanies')) {
-    const visibleSourceIds = new Set(repository.listRecords(type, user).map((item) => item.id))
     mappings = mappings.filter((item) => visibleSourceIds.has(item.sourceRecordId))
-    const visibleFolioRecordIds = new Set(mappings.map((item) => item.recordId))
+    pendingBindings = pendingBindings.filter((item) => visibleSourceIds.has(item.sourceRecordId))
+    const visibleFolioRecordIds = new Set([
+      ...mappings.map((item) => item.recordId),
+      ...pendingBindings.map((item) => item.folioRecordId),
+    ])
     records = records.filter((item) => visibleFolioRecordIds.has(item.id))
   }
   return {
     records,
     boundRecordIds: [...new Set(mappings.map((item) => item.recordId))],
     bindings: mappings.map((item) => ({ folioRecordId: item.recordId, sourceRecordId: item.sourceRecordId })),
+    pendingBindings,
+    unmappedSourceIds: visibleSources
+      .map((item) => item.id)
+      .filter((sourceId) => !mappings.some((mapping) => mapping.sourceRecordId === sourceId)),
   }
 }
 
@@ -219,8 +242,15 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
         throw new HttpError(403, '制单主体需由管理员接入，避免扩大主体使用权限')
       }
       const body = plain(request.body)
-      if (Object.keys(body).some((key) => !['folioRecordId', 'skuId', 'recordVersion', 'skuVersion', 'settings'].includes(key))) {
+      if (Object.keys(body).some((key) => !['folioRecordId', 'skuId', 'recordVersion', 'skuVersion', 'settings', 'sourceRecordId'].includes(key))) {
         throw new HttpError(400, '资料配置包含未知字段')
+      }
+      const sourceRecordId = body.sourceRecordId === undefined ? '' : optionalText(body.sourceRecordId)
+      if (sourceRecordId && type !== 'customers') {
+        throw new HttpError(400, '当前仅支持关联已有 FormDesk 客户')
+      }
+      if (sourceRecordId && body.settings !== undefined && Object.keys(plain(body.settings)).length > 0) {
+        throw new HttpError(400, '关联已有客户时不能同时修改 FormDesk 业务配置')
       }
       const data = await fetchFolioConsumerCatalog(options)
       const selected = data.records.find((item) => item.id === body.folioRecordId && (
@@ -230,7 +260,16 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
         throw new HttpError(409, '请选择用途匹配的可用 Folio 资料')
       }
       if (body.recordVersion !== selected.version) throw new HttpError(409, '共同资料已变化，请刷新后重试')
-      const settings = body.settings === undefined ? {} : plain(body.settings)
+      const existingCustomer = sourceRecordId
+        ? repository.getFolioSourceRecord('customers', sourceRecordId)
+        : null
+      if (sourceRecordId && !existingCustomer) throw new HttpError(404, 'FormDesk 客户不存在')
+      const settings = existingCustomer
+        ? {
+            pickupServiceCompanyId: existingCustomer.pickupServiceCompanyId,
+            deliveryServiceCompanyId: existingCustomer.deliveryServiceCompanyId,
+          }
+        : body.settings === undefined ? {} : plain(body.settings)
       const settingsAllowed = type === 'products'
         ? ['aliasName', 'unit', 'requiresContract']
         : type === 'customers'
@@ -294,8 +333,18 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
         : selected.id
       const mappings = data.mappings.filter((mapping) => mapping.sourceSystem === 'formdesk' && mapping.sourceTable === sourceTable(type) && mapping.recordId === identity)
       const localIdentity = repository.findFolioBindingSource(type, identity)
-      if (mappings.some((mapping) => mapping.sourceRecordId !== localIdentity)) throw new HttpError(409, '该 Folio 资料已接入，请刷新后核对')
-      const provision = repository.provisionFolioRecord(type, identity, payload as unknown as CreateRecordInputMap[typeof type], Object.fromEntries(Object.entries(fieldBindings).map(([name, binding]) => [name, binding.recordId])), user)
+      const intendedSourceId = sourceRecordId || localIdentity
+      if (mappings.some((mapping) => mapping.sourceRecordId !== intendedSourceId)) throw new HttpError(409, '该 Folio 资料已接入，请刷新后核对')
+      if (sourceRecordId && data.mappings.some((mapping) => (
+        mapping.sourceSystem === 'formdesk' &&
+        mapping.sourceTable === sourceTable(type) &&
+        mapping.sourceRecordId === sourceRecordId &&
+        mapping.recordId !== identity
+      ))) throw new HttpError(409, '该 FormDesk 客户已关联其他 Folio 资料')
+      const normalizedFieldRecords = Object.fromEntries(Object.entries(fieldBindings).map(([name, binding]) => [name, binding.recordId]))
+      const provision = sourceRecordId
+        ? repository.provisionExistingFolioCustomer(sourceRecordId, identity, payload as CreateRecordInputMap['customers'], normalizedFieldRecords, user)
+        : repository.provisionFolioRecord(type, identity, payload as unknown as CreateRecordInputMap[typeof type], normalizedFieldRecords, user)
       const receipt = plain(await callFolioConsumer(options, 'bindings', { sourceTable: sourceTable(type), sourceRecordId: provision.record.id, fields, fieldBindings, recordVersions }))
       if (receipt.registered !== true || receipt.sourceSystem !== 'formdesk' || receipt.sourceTable !== sourceTable(type) || receipt.sourceRecordId !== provision.record.id) {
         throw new HttpError(503, 'Folio 资料登记结果待核对，请重试')

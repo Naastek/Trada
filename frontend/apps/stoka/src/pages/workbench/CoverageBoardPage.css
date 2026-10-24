@@ -13,19 +13,19 @@
 .coverage-period[data-state='risk'] { border-color: var(--coverage-critical-fg); }
 .coverage-period > header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
 .coverage-period h3 { margin: 0; font-size: 14px; }
-.coverage-period > header > span { color: var(--color-text-muted); font-size: 11px; }
+.coverage-period > header > span { color: var(--color-text-muted); font-size: 12px; }
 .coverage-period__status { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin: 6px 0; font-size: 12px; }
 .coverage-period__status > span { color: var(--color-text-muted); }
 .coverage-period__metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; margin: 0; }
 .coverage-period__metrics > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
-.coverage-period__metrics dt { color: var(--color-text-muted); font-size: 11px; }
+.coverage-period__metrics dt { color: var(--color-text-muted); font-size: 12px; }
 .coverage-period__metrics dd { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .coverage-period__metrics button { padding: 0; border: 0; background: none; color: var(--color-text); font: inherit; font-weight: 600; cursor: pointer; }
 .coverage-period__metrics button:hover { text-decoration: underline; }
 .coverage-period__metrics button:focus-visible { outline: 2px solid var(--color-brand-strong); outline-offset: 3px; }
 .coverage-unknown-note { color: var(--color-text-secondary); font-size: 12px; margin: 0 0 8px; }
 .overview-period-heading { display: grid; gap: 3px; }
-.overview-period-heading small { font-size: 11px; font-weight: 400; }
+.overview-period-heading small { font-size: 12px; font-weight: 400; }
 .overview-risk-cell { display: grid; gap: 3px; min-width: 0; font-size: 12px; }
 .overview-risk-cell strong { font-size: 14px; font-variant-numeric: tabular-nums; }
 .overview-risk-cell[data-state='critical'] { color: var(--coverage-critical-fg); }

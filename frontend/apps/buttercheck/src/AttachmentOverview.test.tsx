@@ -11,11 +11,11 @@ function fixture(): Task {
 describe('attachment relationship table', () => {
  it('shows content values and stable attachment references despite identical filenames', () => {
   const task = fixture(); const rows = attachmentFields(task, task.materials[0])
-  expect(rows[0]).toMatchObject({ relationships: ['A02 · coa'], status: '一致', batches: ['00012345'] })
+  expect(rows[0]).toMatchObject({ relationships: ['A02，coa'], status: '一致', batches: ['00012345'] })
   render(<AttachmentOverview task={task} busy={false} onOpen={vi.fn()} onRetry={vi.fn()} />)
   const table = screen.getByRole('table', { name: '附件与关联' })
-  expect(within(table).getByText('A01 · 送货单')).toBeInTheDocument()
-  expect(within(table).getByText('A02 · COA')).toBeInTheDocument()
+  expect(within(table).getByText('A01，送货单')).toBeInTheDocument()
+  expect(within(table).getByText('A02，COA')).toBeInTheDocument()
   expect(within(table).getAllByText('00012345')).toHaveLength(2)
  })
  it('does not infer a relationship from a same batch or repeated evidence id in another file', () => {
@@ -45,7 +45,7 @@ describe('attachment relationship table', () => {
   task.materials[0].driverObservations = [driverEvidence]
   task.materials.push(driverText)
   task.driverChecks = [{ id: 'driver-name', field: 'driverName', label: '司机姓名', status: 'conflict', message: '姓名不一致', sources: [{ fileId: 'f0', label: '送货单', raw: '李四', value: '李四', evidence: driverEvidence.evidence }, { fileId: 'driver-text', label: '文字资料', raw: '张三', value: '张三' }] }]
-  expect(attachmentFields(task, driverText).find((row) => row.fieldLabel === '司机姓名')).toMatchObject({ relationships: ['A01 · 送货单'], status: '不一致', value: '张三' })
-  expect(attachmentFields(task, task.materials[0]).find((row) => row.fieldLabel === '司机姓名')).toMatchObject({ relationships: ['A03 · 文字资料'], status: '不一致' })
+  expect(attachmentFields(task, driverText).find((row) => row.fieldLabel === '司机姓名')).toMatchObject({ relationships: ['A01，送货单'], status: '不一致', value: '张三' })
+  expect(attachmentFields(task, task.materials[0]).find((row) => row.fieldLabel === '司机姓名')).toMatchObject({ relationships: ['A03，文字资料'], status: '不一致' })
  })
 })

@@ -13,36 +13,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verification:
+  preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 20
+    outputs:
+      scope: ${{ steps.pr-scope.outputs.scope || steps.main-scope.outputs.scope }}
     env:
       TRADA_FILE_SIZE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       # actions/checkout@v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
           persist-credentials: false
-          # GitHub's merge checkout has no Release-Note-Zh; frontend builds read HEAD.
-          ref: ${{ github.event.pull_request.head.sha }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: github.event_name == 'push'
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          # The PR's actual head carries its Release-Note-Zh commit metadata.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       # actions/setup-node@v7.0.0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: 22.16.0
           cache: npm
       - run: npm ci --dry-run --ignore-scripts
-      - run: npm ci
-      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
       - run: npm run check:file-size
-      - name: Verify pull request changes
+      - name: Plan pull request scope
+        id: pr-scope
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -51,7 +45,140 @@ jobs:
           test -n "$BASE_SHA"
           [[ ! "$BASE_SHA" =~ ^0+$ ]]
           git cat-file -e "$BASE_SHA^{commit}"
+          git diff --check "$BASE_SHA"
+          # A PR cannot narrow this independent classifier by editing the verifier.
+          node - "$BASE_SHA" "$GITHUB_OUTPUT" <<'NODE'
+          const { spawnSync } = require('node:child_process')
+          const { appendFileSync } = require('node:fs')
+          const result = spawnSync('git', ['diff', '--no-renames', '--name-only', '-z', '--diff-filter=ACDMRTUXB', process.argv[2]], { encoding: 'utf8' })
+          if (result.status !== 0) throw new Error(result.stderr || 'Cannot list changed files')
+          const files = result.stdout.split('\0').filter(Boolean)
+          const scope = files.every(file => file.endsWith('.md')) ? 'docs' : 'full'
+          appendFileSync(process.argv[3], `scope=${scope}\n`)
+          NODE
+      - name: Verify documentation-only pull request
+        if: github.event_name == 'pull_request' && steps.pr-scope.outputs.scope == 'docs'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          npm ci
           npm run verify:affected -- --base "$BASE_SHA"
-      - name: Verify main push
+      - name: Plan main push
+        id: main-scope
         if: github.event_name == 'push'
-        run: npm run verify:full
+        run: echo 'scope=full' >> "$GITHUB_OUTPUT"
+
+  shared:
+    needs: preflight
+    if: needs.preflight.result == 'success' && needs.preflight.outputs.scope == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
+      - run: npm run verify:ci:shared
+
+  web:
+    needs: preflight
+    if: needs.preflight.result == 'success' && needs.preflight.outputs.scope == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
+      - run: npm run verify:ci:web
+
+  api:
+    needs: preflight
+    if: needs.preflight.result == 'success' && needs.preflight.outputs.scope == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
+      - run: npm run verify:ci:api
+
+  ops:
+    needs: preflight
+    if: needs.preflight.result == 'success' && needs.preflight.outputs.scope == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
+      - run: npm run verify:ci:ops
+      - name: Verify pull request supplements
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: npm run verify:ci:extras -- --base "$BASE_SHA"
+
+  verification:
+    needs: [preflight, shared, web, api, ops]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every planned check
+        env:
+          EVENT: ${{ github.event_name }}
+          SCOPE: ${{ needs.preflight.outputs.scope }}
+          PREFLIGHT: ${{ needs.preflight.result }}
+          SHARED: ${{ needs.shared.result }}
+          WEB: ${{ needs.web.result }}
+          API: ${{ needs.api.result }}
+          OPS: ${{ needs.ops.result }}
+        run: |
+          set -euo pipefail
+          [[ "$PREFLIGHT" == success ]] || { echo "Preflight: $PREFLIGHT" >&2; exit 1; }
+          case "$SCOPE" in
+            full)
+              for result in "$SHARED" "$WEB" "$API" "$OPS"; do
+                [[ "$result" == success ]] || { echo "Full verification lane: $result" >&2; exit 1; }
+              done
+              ;;
+            docs)
+              [[ "$EVENT" == pull_request ]] || { echo 'Documentation scope is valid only for PRs' >&2; exit 1; }
+              for result in "$SHARED" "$WEB" "$API" "$OPS"; do
+                [[ "$result" == skipped ]] || { echo "Unexpected documentation lane: $result" >&2; exit 1; }
+              done
+              ;;
+            *) echo "Unexpected verification scope: $SCOPE" >&2; exit 1 ;;
+          esac

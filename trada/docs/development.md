@@ -46,20 +46,21 @@
 npm run verify:app -- richer        # 明确验证单个 App 的前后端
 npm run verify:affected             # 根据当前 Git diff 自动选择最小安全范围
 npm run verify:affected -- --dry-run # 只查看判定结果和计划命令
-node trada/tooling/scripts/verify-affected.mjs --json # 输出含基线、归属和命令的 JSON，不执行验证
+node trada/tooling/scripts/verify-affected.mjs --json # 输出实际范围、基线和命令，不执行验证
+node trada/tooling/scripts/verify-affected.mjs --json --explain # 额外计算候选归属和依赖诊断
 npm run verify:full                 # 显式运行完整 test + lint + build
 npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" # 仅明确授权的生产发布
 ```
 
-**当前自动验证门槛**：下述 App/工具/原型判断仅生成 `candidateScope`。非文档变化缺少经审查的运行时闭包，实际 `scope` 一律上提 full；未知影响继续 full。显式 `verify:app` 仅作开发检查点，不替代 affected 或发布验证。
+**当前自动验证门槛**：默认入口只区分纯文档与 full；所有非文档变化仍执行 full，并保留已登记原型及发生变化的 opt-in 容器测试补充项。只有显式 `--explain` 才计算下述候选归属、依赖和风险诊断；诊断不缩小实际范围。显式 `verify:app` 仅作开发检查点，不替代 affected 或发布验证。
 
-`verify:affected` 的候选归属（不是当前实际执行范围）以 App manifest 的 workspace 归属为依据：纯业务前端改动只验证前端；业务后端改动继续验证该 App 的前后端，因为局部响应、权限和错误码也可能影响前端消费者，而不经过共享 contracts。`@trada/ui` 扩大到全部前端，同时仍追加本轮有改动的业务后端，不能因共享 UI 覆盖而漏验后端。FormDesk domain 同时验证 FormDesk 两端及 domain 包。共享 package、Platform/PassAuth、全局工具链及无法归属的路径保守扩大到全仓。已登记的发布工具与验证工具分别追加 ops 和 tooling 检查组，与实际业务 App 范围取并集；运维配置和未登记脚本仍保守全仓。根 `package.json` 区分测试命令与运行配置，npm v3 锁文件比较前后依赖解析及所有消费者；仅业务 App 私有依赖变化时保留该 App 范围，根工具链、共享消费者、无法解析或无法归属的依赖仍扩大。`docs/ops/*.md` 等普通运维文档不单独触发全仓，已登记原型执行独立临时构建。具体规则、失败回退和维护方式见 [范围验证](development/verification-scope.md)。显式 `verify:app` 保持指定 App 的前后端完整验证，不能覆盖同一工作区内其它未提交改动的交付结论。
+`verify:affected --explain` 的候选归属（不是当前实际执行范围）以 App manifest 的 workspace 归属为依据：纯业务前端改动只验证前端；业务后端改动继续验证该 App 的前后端，因为局部响应、权限和错误码也可能影响前端消费者，而不经过共享 contracts。`@trada/ui` 扩大到全部前端，同时仍追加本轮有改动的业务后端，不能因共享 UI 覆盖而漏验后端。FormDesk domain 同时验证 FormDesk 两端及 domain 包。共享 package、Platform/PassAuth、全局工具链及无法归属的路径保守扩大到全仓。已登记的发布工具与验证工具分别追加 ops 和 tooling 检查组，与实际业务 App 范围取并集；运维配置和未登记脚本仍保守全仓。根 `package.json` 区分测试命令与运行配置，npm v3 锁文件比较前后依赖解析及所有消费者；仅业务 App 私有依赖变化时保留该 App 范围，根工具链、共享消费者、无法解析或无法归属的依赖仍扩大。`docs/ops/*.md` 等普通运维文档不单独触发全仓，已登记原型执行独立临时构建。具体规则、失败回退和维护方式见 [范围验证](development/verification-scope.md)。显式 `verify:app` 保持指定 App 的前后端完整验证，不能覆盖同一工作区内其它未提交改动的交付结论。
 
 验证入口必须能在只有 `npm ci` 结果的干净检出中独立运行，不能依赖工作区残留的 `dist`。因此非文档型 `verify:affected` 计划会在 App 或前端测试前执行 `build:packages`，全量验证中的 `test:packages` 也会先构建共享 package，再进入任何会加载其 package exports 的测试；`test:delete-auth` 会先构建 Platform 后端，再运行依赖其迁移产物的运维回归；`test:ops:core` 会先统一构建共享包，再分别以 `build:workspace` 编译 Seal 与 Platform，公开的 `test:delete-auth` 仍独立准备依赖；不依赖残留 dist 或跨运行缓存。生产资源重压缩检查仍只加载已编译 JavaScript。Expenses API 集成测试统一通过自己的 test server registry 显式监听 `127.0.0.1`，并在 fixture 清理前等待关闭，不能依赖 Supertest `listen(0)` 的默认地址族；否则并发进程可能在 IPv4/IPv6 上复用同一端口，使请求命中错误服务。
 
 App 的 `build` 是可独立调用的完整接口，会先构建自身依赖的共享 package；根级 `build:web`、`build:api` 和 `build:workspaces` 会统一准备共享 package，再通过各 App 的 `build:workspace` 只编译当前 workspace，避免在一次聚合构建中重复编译相同依赖。`build:workspace` 有“共享依赖已经构建”的前置条件，只供根级聚合任务和受控构建工具调用，日常单 App 构建仍使用 `npm run build`。
 
-`verify:affected` 同样先准备共享依赖，再调用 App 的 `build:workspace`。共享 UI 验证通过 `verify:architecture:prepared` 复用已准备的依赖；`test:packages:prepared` 和 `verify:architecture:prepared` 是编排内部入口，检查清单仍由根 `package.json` 统一定义。完整 `build` 通过架构验证准备依赖一次，`verify:full` 复用前面的测试准备结果再编译各 workspace。它们都保留独立运行能力；单 App 自己的 test/lint wrapper 所需的依赖准备仍保留。
+`verify:affected` 同样先准备共享依赖，再调用 App 的 `build:workspace`。共享 UI 验证通过 `verify:architecture:prepared` 复用已准备的依赖；`test:packages:prepared` 和 `verify:architecture:prepared` 是编排内部入口，检查清单仍由根 `package.json` 统一定义。完整 `build` 通过架构验证准备依赖一次。`verify:full` 先检查文件体量、准备共享包并执行 lint，再执行架构/包测试、全部前后端测试、运维回归和全部构建；lint 不再等长测试结束后才反馈。全量入口直接复用既有 prepared 架构命令，独立 `test` 和 `test:ops:core` 的准备过程保持不变。它们都保留独立运行能力；单 App 自己的 test/lint wrapper 所需的依赖准备仍保留。
 
 每次范围验证输出各命令及总耗时，失败时报告失败命令与已完成比例。先依据实际耗时定位瓶颈；当前没有跨会话任务结果缓存，也不会根据一次历史成功自动跳过测试。已在同轮完成且输入未变的验证，不因进入 commit 或部署阶段而人工重复。提交之后使用 `--base` 指向本次实际变更基线；默认 `HEAD` 比较的是未提交改动，干净工作区的空 diff 不能证明新提交已验证。
 
@@ -74,6 +75,8 @@ npm --workspace ./backend/apps/stoka run test:run -- tests/fixtures/testDb.test.
 备份测试除数据库隔离外，还必须显式注入任务专属的系统临时目录。关闭测试 HTTP 服务后再清理该目录；不得让内存数据库测试落到 App 默认 `backups/`。Stoka 当前 helper 与回归入口见 [后端 README](../../backend/apps/stoka/README.md)。既有历史测试备份的删除需要单独核实所有权，不由新 fixture 顺带清理。
 
 脚手架恢复回归仅对拥有不同临时仓库的两组故障矩阵启用有限并行：可用 CPU 和内存满足条件时最多两个，否则串行。每个故障点仍执行原有恢复与真实构建检查；首个失败停止新增任务并等待已启动任务清理，测试取消会终止整个子进程组。测试 worker 收到 SIGTERM/SIGINT 时等待所有已登记子进程组停止后才以原信号退出；回归通过真实 Node 测试 CLI 检查两个进程组及忽略 TERM 的后代。SIGKILL 无法由进程自行处理。部署与备份操作不使用这一测试调度方式。
+
+App baseline 目录回归仍逐一删除每个页面、证据、URL 证明和状态并检查原有命名规则。这个删除矩阵只调用其实际断言的 baseline 校验；真实目录正例和其余负例继续执行完整 v2 + baseline 校验，避免为同一矩阵反复执行无关的 v2 源码扫描。
 
 完整 `test:ops:core` 把原有六文件发布回归组和完整脚手架组放入同一次 Node 测试调用，文件级并发上限为 2，其余阶段顺序不变。每个文件仍在独立测试进程中执行，全部文件结束且通过后才继续；不按改动范围选择、缓存或省略场景。脚手架内部已有最多两个恢复任务，资源预算须计入它们。fixture 只链接已安装依赖与 `.bin`，`.vite`、`.vite-temp` 等可写缓存留在各自临时目录；生产控制器的等待、监护、备份和回滚没有改动。
 
@@ -124,7 +127,7 @@ node trada/tooling/scripts/release/build-container-release.mjs --app stoka
 
 授权、前置阶段及继续条件统一见 [AGENTS](../../AGENTS.md#git--提交约定)。发布前先跑 `npm run deploy:status` 和 `npm run deploy:plan`；操作卡、常见错误和模式决策见 [发布 Quickstart](../../docs/ops/release-quickstart.md)，实际发布入口、工具前置、空间、版本证明和故障恢复见 [按范围发布](ops/scoped-release.md)。本地检查可按前述输入一致性条件复用，CI 成功不能替代生产备份、迁移门禁、线上版本与业务验收。
 
-`.github/workflows/verify.yml` 定义 PR 和 main push 验证：它以最小权限，针对精确 PR base 执行 `verify:affected`，在 main push 后执行 `verify:full`，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
+`.github/workflows/verify.yml` 定义 PR 和 main push 验证：它以最小权限，针对精确 PR base 判定纯文档或 full，main push 无条件 full。full 由 shared、web、api、ops 四个固定 job 完成同一全量清单，最终 `verification` job 汇总结果，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
 
 ### 为什么先引入 GitHub Actions
 
@@ -146,13 +149,14 @@ GitHub Actions 提供 PR 上可追溯、可复现的范围验证。当前约定�
 - 顶层权限只有 `contents: read`，`actions/checkout` 与 `actions/setup-node` 固定到完整 commit SHA，checkout 设置 `persist-credentials: false`；PR 检出 `github.event.pull_request.head.sha`，main push 检出 `github.sha`，从实际提交生成版本记录；
 - 使用 Node.js `22.16.0`，依次执行 `npm ci --dry-run --ignore-scripts` 和真实 `npm ci`；PR 完整拉取历史后校验并使用 `github.event.pull_request.base.sha`，缺失、全零或不存在的 base 均失败；
 - job 级 `TRADA_FILE_SIZE_BASE` 在 PR 使用 base SHA、在 main push 使用 `event.before`；文件体量门禁读取此前基线，拒绝同一变更提高额度或新增巨文件豁免，无法解析基线时失败；
-- job 运行在 GitHub 托管的 `ubuntu-latest` runner；验证不连接生产服务器，也不要求生产服务器主动连接 GitHub；
+- job 运行在 GitHub 托管的 `ubuntu-latest` runner；四个验证 job 各自检出、安装和构建依赖，不共享可写目录；验证不连接生产服务器，也不要求生产服务器主动连接 GitHub；
 - 明确安装 `poppler-utils` 与 `fonts-liberation`，供 Seal PDF/SVG 像素对照使用；不依赖 runner 预装字体，也不放宽日期文字渲染阈值；
 - `setup-node` 的 `cache: npm` 只复用 npm 依赖下载缓存，`npm ci` 和验证仍会执行；它不是 Turbo 式任务输出缓存，不会跳过 build、lint 或 test；
-- 先运行文件体量检查；PR 执行 `npm run verify:affected -- --base "$BASE_SHA"`，main push 无条件执行 `npm run verify:full`；工作流不引用 `secrets.*`，不执行远端 SSH、rsync、scp、curl、wget 或生产部署命令；
+- preflight 先执行文件体量、精确基线和差异检查；纯文档 PR 执行原有文档检查，full 才启动四个固定 job。shared/web/api 各自先 lint；ops 保留完整故障矩阵，PR 追加 `verify:ci:extras -- --base "$BASE_SHA"` 中原有的原型和变更相关 opt-in 检查；main push 保持原全量清单；
+- 最终 `verification` 只有 preflight 成功且所需四个 job 全部成功才通过；文档分支仅允许四个 job 全部跳过。失败、取消、意外跳过或未知范围均失败。工作流不引用 `secrets.*`，不执行远端 SSH、rsync、scp、curl、wget 或生产部署命令；
 - 同一 PR 的新运行会取消旧运行，避免过期结果继续占用资源或被误当成最新证据。
 
-工作流必须先推送到 GitHub 才会运行；只有在 GitHub 将 `verification` 配置为目标分支的 required check 后，它才是不可绕过的合并门禁。`verify:affected` 只证明其风险判定范围内的检查通过；本地 `verify:full`、端到端验收和生产发布验证仍按实际风险单独执行。
+工作流必须先推送到 GitHub 才会运行；只有在 GitHub 将 `verification` 配置为目标分支的 required check 后，它才是不可绕过的合并门禁。`verify:affected` 只证明实际计划内的检查通过；本地 `verify:full`、端到端验收和生产发布验证仍按实际风险单独执行。
 
 ### 为什么暂缓 Turbo
 

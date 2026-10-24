@@ -387,8 +387,8 @@ describe('App', () => {
       expect(secondDelivery.getByRole('button', { name: '发货日期：2026/06/20' })).toBeInTheDocument()
     })
 
-    await userEvent.click(screen.getByRole('button', { name: '放大送货单预览：第2份 · 渭南' }))
-    const expandedSecondDelivery = within(screen.getByRole('dialog', { name: '送货单放大审阅：第2份 · 渭南' }))
+    await userEvent.click(screen.getByRole('button', { name: '放大送货单预览：第2份，渭南' }))
+    const expandedSecondDelivery = within(screen.getByRole('dialog', { name: '送货单放大审阅：第2份，渭南' }))
     expect(expandedSecondDelivery.getByRole('button', { name: '发货日期：2026/06/20' })).toBeInTheDocument()
     await userEvent.click(expandedSecondDelivery.getByRole('button', { name: '关闭放大预览' }))
 

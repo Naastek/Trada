@@ -567,14 +567,14 @@ describe('CoverageBoardPage', () => {
     })
     window.history.replaceState(null, '', '/?overviewPeriod=next_month')
     const first = render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
-    expect(screen.getByRole('button', { name: '本周 · 下周 · 本月 · 下月' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '本周、下周、本月、下月' })).toHaveAttribute('aria-pressed', 'true')
     first.unmount()
     const second = render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
-    expect(screen.getByRole('button', { name: '本周 · 下周 · 本月 · 下月' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '本周、下周、本月、下月' })).toHaveAttribute('aria-pressed', 'true')
     second.unmount()
     window.history.replaceState(null, '', '/?overviewPeriod=invalid')
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
-    expect(screen.getByRole('button', { name: '本周 · 下周 · 本月 · 下月' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '本周、下周、本月、下月' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('aborts a closed period detail and ignores its late failure after another detail is opened', async () => {

@@ -118,7 +118,7 @@ export function labelOfOwnEntity(entities: OwnEntity[], id: string | null) {
 
 export function labelOfDeal(deals: TradeDeal[], id: string) {
   const row = deals.find((deal) => deal.id === id);
-  return row ? `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"} · ${row.category} · ${row.productName ?? "历史品名"}` : "—";
+  return row ? `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"}，${row.category}，${row.productName ?? "历史品名"}` : "—";
 }
 
 function controlledRecordNumber(id: string, peerIds: string[]) {
@@ -137,7 +137,7 @@ function executionPrimaryLabel(row: Execution, deals: TradeDeal[]) {
   const businessCode = deals.find((deal) => deal.id === row.dealId)?.code;
   return ["未填写订单参考号", formatBusinessDate(row.executionDate), formatQuantity(row.quantity), businessCode ? `业务 ${businessCode}` : null]
     .filter((value): value is string => Boolean(value))
-    .join(" · ");
+    .join("，");
 }
 
 export function labelOfExecution(executions: Execution[], id: string, deals: TradeDeal[] = []) {
@@ -145,7 +145,7 @@ export function labelOfExecution(executions: Execution[], id: string, deals: Tra
   if (!row) return "订单已不可见";
   const primary = executionPrimaryLabel(row, deals);
   const peers = executions.filter((execution) => executionPrimaryLabel(execution, deals) === primary);
-  return peers.length > 1 ? `${primary} · 记录号 ${controlledRecordNumber(row.id, peers.map((execution) => execution.id))}` : primary;
+  return peers.length > 1 ? `${primary}，记录号 ${controlledRecordNumber(row.id, peers.map((execution) => execution.id))}` : primary;
 }
 
 export function labelOfSettlementPeriod(periods: SettlementPeriod[], id: string) {
@@ -154,7 +154,7 @@ export function labelOfSettlementPeriod(periods: SettlementPeriod[], id: string)
 }
 
 export function dealDisplayName(row: TradeDeal) {
-  return `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"} · ${row.category} · ${row.productName ?? "历史业务未关联品名"}`;
+  return `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"}，${row.category}，${row.productName ?? "历史业务未关联品名"}`;
 }
 
 export function dealBusinessPath(boot: Bootstrap, deal: TradeDeal) {

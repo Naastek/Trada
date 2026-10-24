@@ -28,7 +28,7 @@ describe('PlanScenarioControl', () => {
     await user.hover(trigger())
     const tooltip = screen.getByRole('dialog', { name: '计划放大概览' })
     expect(tooltip).toHaveTextContent('示例甲')
-    expect(tooltip).toHaveTextContent('9月份 · 冻鸡翅中 · 16 kg/箱')
+    expect(tooltip).toHaveTextContent('9月份，冻鸡翅中，16 kg/箱')
     expect(tooltip).toHaveTextContent('仓库：上海港仓')
     expect(tooltip).toHaveTextContent('100%')
     expect(tooltip).toHaveTextContent('尚未推送的计划使用原始量')

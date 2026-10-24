@@ -8,7 +8,7 @@ import type { BatchItem, Exception } from '../api/client'
 import { selectChoice } from '../testChoice'
 import { createWorkbenchTestFixture } from './workbenchTestFixture'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const { batch, autoItem, exceptionItem, exception, renderLoaded, uploadInput, uploadFile, openDetail, registerMainHooks } = createWorkbenchTestFixture(api, Workbench, ToastProvider)
@@ -52,7 +52,7 @@ describe('Workbench', () => {
     renderLoaded()
     await uploadFile()
 
-    expect(screen.getByRole('complementary', { name: '发票详情' })).toHaveTextContent('选择一张发票查看和修改详情。')
+    expect(screen.getByRole('complementary', { name: '发票详情' })).toHaveTextContent('选择发票后显示预览')
     fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }))
 
     expect(screen.getByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
@@ -86,7 +86,7 @@ describe('Workbench', () => {
     expect(amountCard).toHaveAttribute('data-summary-state', 'unknown')
     expect(within(amountCard).getByText('金额待补齐')).toBeInTheDocument()
     expect(within(amountCard).queryByText('¥48.00')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '提交飞书费用报销' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '1 张缺少金额，点击定位' }))
 
     expect(await screen.findByText('未识别到铁路电子客票票价，请手动填写金额。')).toBeInTheDocument()

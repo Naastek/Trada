@@ -357,7 +357,7 @@ export function FolioRecordModal({
     )
   }
 
-  const title = catalog && record ? `Folio · ${catalog.label}` : 'Folio 资料'
+  const title = catalog && record ? `Folio，${catalog.label}` : 'Folio 资料'
   return (
     <>
     <Modal className="folio-record-modal" open={open} title={title} onClose={() => void requestClose()}>

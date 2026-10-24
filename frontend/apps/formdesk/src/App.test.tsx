@@ -60,7 +60,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: '显示全部资料' }))
     expect(within(screen.getByRole('table')).getAllByText(label, { exact: true }).length).toBeGreaterThan(0)
     await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
-    expect(within(screen.getByRole('dialog')).getByRole('checkbox', { name: resource === 'products' ? '起酥油（维艺起酥油） · 16kg/箱' : label })).not.toBeChecked()
+    expect(within(screen.getByRole('dialog')).getByRole('checkbox', { name: resource === 'products' ? '起酥油（维艺起酥油），16kg/箱' : label })).not.toBeChecked()
   })
 
   it('persists personal visibility and keeps the currently selected customer in draft choices', async () => {
@@ -212,18 +212,20 @@ describe('App', () => {
     expect(appStyles).not.toContain('.unrecognized-info-backdrop')
   })
 
-  it('creates Folio master data in FormDesk and keeps the change-notice panel on shared tokens', () => {
+  it('opens Folio for shared master data and keeps the change-notice panel on shared tokens', () => {
     const folioActions = readFileSync(resolve(__dirname, 'components/FolioMasterDataActions.tsx'), 'utf8')
     const folioLink = readFileSync(resolve(__dirname, 'components/FolioSourceLink.tsx'), 'utf8')
     const folioSurface = `${folioActions}\n${folioLink}\n${workspaceSource}`
-    expect(folioActions).toContain('createFolioRecord')
-    expect(folioActions).toContain('<Modal')
+    expect(folioActions).toContain('folioWorkspaceHref')
+    expect(folioActions).not.toContain('createFolioRecord')
+    expect(folioActions).not.toContain('<Modal')
     expect(folioSurface).not.toContain('选用 Folio')
     expect(folioSurface).not.toContain('在 Folio 新建')
     expect(folioSurface).not.toContain('制单设置')
     expect(folioSurface).not.toMatch(/\/trada\/richer/)
     expect(folioActions).not.toContain('/sync/run')
-    expect(folioLink).toContain('在 FormDesk 中打开 Folio 资料')
+    expect(folioLink).toContain('在 Folio 查看共同资料')
+    expect(folioLink).toContain("search.set('sourceApp', 'formdesk')")
     expect(folioLink).toContain('<FolioMark')
     expect(appStyles).toContain('.trada-deletion-notice {')
     expect(appStyles).toContain('border-radius: var(--radius)')
@@ -320,7 +322,7 @@ describe('App', () => {
     expect(screen.queryByLabelText('素材类型')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '设置' }))
-    expect(screen.queryByRole('button', { name: '导出基础资料与签章' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '导出合同、业务配置与签章' })).not.toBeInTheDocument()
   })
 
   it('keeps software switching available inside the mobile menu', async () => {

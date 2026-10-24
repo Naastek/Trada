@@ -17,8 +17,8 @@ export function PeriodPlanProgress({ progress, label, details = false }: { progr
   const pendingPct = available ? Math.round(Math.max(0, difference) / plan * 1000) / 10 : 0
   const status = pct !== null ? `${pct}%` : progress?.status === 'no_plan' ? '无计划' : progress?.status === 'zero_plan' ? '计划为零' : '不可用'
   const detail = available
-    ? difference > 0 ? `未下单 ${ton(difference)} 吨 · ${pendingPct}%`
-      : difference < 0 ? `超出 ${ton(-difference)} 吨 · ${Math.round(-difference / plan * 1000) / 10}%` : '已全部落实'
+    ? difference > 0 ? `未下单 ${ton(difference)} 吨，${pendingPct}%`
+      : difference < 0 ? `超出 ${ton(-difference)} 吨，${Math.round(-difference / plan * 1000) / 10}%` : '已全部落实'
     : orders != null ? `已下单 ${ton(orders)} 吨` : '进度数据不可用'
   return <div className="full-matrix-plan-progress" data-plan-state={difference < 0 ? 'exceeded' : progress?.status ?? 'unavailable'}>
     <div className="full-matrix-plan-progress__heading"><span>订单落实</span><strong>{status}</strong></div>
@@ -26,6 +26,6 @@ export function PeriodPlanProgress({ progress, label, details = false }: { progr
       <span style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
     </div> : <div className="full-matrix-progress-track full-matrix-progress-track--unavailable" aria-hidden="true" />}
     <span className="full-matrix-plan-progress__detail">{detail}</span>
-    {details && available ? <span className="full-matrix-plan-progress__detail">本期完整计划 {ton(plan)} 吨 · 已登记订单 {ton(orders)} 吨</span> : null}
+    {details && available ? <span className="full-matrix-plan-progress__detail">本期完整计划 {ton(plan)} 吨，已登记订单 {ton(orders)} 吨</span> : null}
   </div>
 }

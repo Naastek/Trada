@@ -985,15 +985,15 @@ export function BusinessPermissionPanel({
   const currentStokaRoleLabel = stokaPagePermissions?.roleLabel ?? stokaRoleLabel(stokaRole)
   const currentSealRoleLabel = sealPagePermissions?.roleLabel ?? sealRoleLabel(sealRole)
   const currentRicherRoleLabel = richerPagePermissions?.roleLabel ?? richerRoleLabel(richerRole)
-  const stokaSummary = stokaProfile ? `${currentStokaRoleLabel} · ${stokaLocalStatusLabel(stokaStatus)}` : '未初始化'
+  const stokaSummary = stokaProfile ? `${currentStokaRoleLabel}（${stokaLocalStatusLabel(stokaStatus)}）` : '未初始化'
   const stokaCustomerScopeSummary = stokaCustomerScope
     ? (selectedStokaCustomerScopeIds.length > 0 ? `${selectedStokaCustomerScopeIds.length}/${stokaCustomerTotal}` : '全部客户')
     : '未初始化'
   const stokaDefaultCustomerSummary = stokaProfile
     ? `${selectedStokaDefaultManagedCustomerIds.length}/${stokaCustomerTotal}`
     : '未初始化'
-  const sealSummary = sealProfile ? `${currentSealRoleLabel} · ${sealStatus === 'inactive' ? '本地停用' : '启用'}` : '未初始化'
-  const richerSummary = richerProfile ? `${currentRicherRoleLabel} · ${richerLocalStatusLabel(richerStatus)}` : '未初始化'
+  const sealSummary = sealProfile ? `${currentSealRoleLabel}（${sealStatus === 'inactive' ? '本地停用' : '启用'}）` : '未初始化'
+  const richerSummary = richerProfile ? `${currentRicherRoleLabel}（${richerLocalStatusLabel(richerStatus)}）` : '未初始化'
 
   useEffect(() => {
     onDirtyChange(formDeskDirty || stokaDirty || sealDirty || richerDirty)

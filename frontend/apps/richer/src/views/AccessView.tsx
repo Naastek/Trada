@@ -29,7 +29,7 @@ function labelOfAuditTarget(boot: Bootstrap, targetType: string, targetId: strin
   }
   if (targetType === "price_interval") {
     const row = boot.legalContracts.flatMap((contract) => contract.executionBases).flatMap((basis) => basis.priceIntervals.map((interval) => ({ basis, interval }))).find(({ interval }) => interval.id === targetId);
-    return row ? `${row.basis.basisNumber} · ${formatBusinessDate(row.interval.startDate ?? undefined)} 至 ${formatBusinessDate(row.interval.endDate ?? undefined)}` : "报价区间已不可见";
+    return row ? `${row.basis.basisNumber}，${formatBusinessDate(row.interval.startDate ?? undefined)} 至 ${formatBusinessDate(row.interval.endDate ?? undefined)}` : "报价区间已不可见";
   }
   if (targetType === "other_cost") return boot.otherCosts.find((row) => row.id === targetId)?.label.trim() || "其他成本记录已不可见";
   if (targetType === "contract_amount_item") return boot.legalContracts.flatMap((contract) => contract.amountItems ?? []).find((item) => item.id === targetId)?.reason || "合同附加金额记录已不可见";

@@ -1,6 +1,6 @@
 .workbench-toolbar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
@@ -599,7 +599,7 @@
 }
 
 .status-cell span {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .status-cell--covered { background: var(--coverage-covered-bg); color: var(--coverage-covered-fg); }

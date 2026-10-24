@@ -106,6 +106,7 @@ function DynamicSummarySession({
 
   const normalized = items.map(normalizeItem)
   const ordered = orderSummaryItems(normalized, preferences)
+  const canExpand = summaryVisibleItems(ordered, preferences, false).length < ordered.length
   const proposed = summaryVisibleItems(ordered, preferences, expanded)
   const byId = new Map(ordered.map((item) => [item.id, item]))
   // Freeze identifiers only. Values, evidence and permission-driven removals stay current.
@@ -159,11 +160,11 @@ function DynamicSummarySession({
           {scopeLabel ? <span className="trada-dynamic-summary__scope">{scopeLabel}</span> : null}
         </div>
         <div className="trada-dynamic-summary__actions">
-          <TextAction aria-controls={`${id}-items`} aria-expanded={expanded}
+          {canExpand ? <TextAction aria-controls={`${id}-items`} aria-expanded={expanded}
             icon={expanded ? <ChevronUp aria-hidden="true" size={14} /> : <ChevronDown aria-hidden="true" size={14} />}
             onClick={() => { setExpanded((value) => !value); setHeldIds(null) }}>
             {expanded ? '收起摘要' : `全部展开（${ordered.length}）`}
-          </TextAction>
+          </TextAction> : null}
           <TextAction icon={<SlidersHorizontal aria-hidden="true" size={14} />} onClick={openSettings}>摘要设置</TextAction>
         </div>
       </div>
@@ -182,8 +183,10 @@ function DynamicSummarySession({
           </div>
           <SelectField label="默认展示" value={String(draft.visibleCount)} options={[4, 5, 6].map((count) => ({ value: String(count), label: `${count} 项` }))}
             onChange={(value) => setDraft({ ...draft, visibleCount: Number(value) })} />
-          <SwitchField label="紧急事项自动靠前" checked={draft.urgentFirst} onCheckedChange={(checked) => setDraft({ ...draft, urgentFirst: checked })} />
-          <SwitchField label="无告警、无事项的信息后置" checked={draft.inactiveLast} onCheckedChange={(checked) => setDraft({ ...draft, inactiveLast: checked })} />
+          <div className="trada-summary-settings__toggles">
+            <SwitchField label="紧急事项自动靠前" checked={draft.urgentFirst} onCheckedChange={(checked) => setDraft({ ...draft, urgentFirst: checked })} />
+            <SwitchField label="无告警、无事项的信息后置" checked={draft.inactiveLast} onCheckedChange={(checked) => setDraft({ ...draft, inactiveLast: checked })} />
+          </div>
           <div className="trada-summary-settings__section-title"><h3>我的优先顺序</h3>
             <HelpTip label="摘要排序说明" content="开启自动排序后，先按紧急程度和发生时间排列，同级再使用你的优先顺序。紧急事项与待确认信息会优先于常规置顶，并可从展开区域查看。拖动或使用上下移动按钮调整顺序。" />
           </div>

@@ -263,7 +263,7 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                       <div className="stoka-parameter-label">
                         <span>{parameterLabel(row)}</span>
                         {row.key === 'demand_consumption_lookback_days' ? (
-                          <><small>天 · 1–365</small><HelpTip label="消耗速率回看天数说明" content="包含基准日在内的最近 N 个自然日。优先使用实际出库量；无正数出库时使用基准模型分配量估算。影响日均消耗与可支撑天数，不直接放大计划或扣减库存。" /></>
+                          <><small>天（1–365）</small><HelpTip label="消耗速率回看天数说明" content="包含基准日在内的最近 N 个自然日。优先使用实际出库量；无正数出库时使用基准模型分配量估算。影响日均消耗与可支撑天数，不直接放大计划或扣减库存。" /></>
                         ) : null}
                       </div>
                     ) },

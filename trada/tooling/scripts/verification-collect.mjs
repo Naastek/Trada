@@ -8,12 +8,6 @@ import { spawn, spawnSync } from 'node:child_process'
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const digest = value => createHash('sha256').update(value).digest('hex')
-const expanded = ['check:file-size', 'verify:architecture', 'test:web', 'test:api', 'test:ops:core', 'lint:packages', 'lint:web', 'lint:api', 'build:web:apps', 'build:api:apps']
-const aggregates = {
-  'verify:full': 'npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps',
-  test: 'npm run check:file-size && npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core',
-  lint: 'npm run lint:packages && npm run lint:web && npm run lint:api',
-}
 function git(root, args) {
   const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' })
   if (result.status !== 0) throw new Error(`Git input unavailable: ${args[0]}`)
@@ -39,9 +33,9 @@ export function sourceIdentity(root) {
   return { schema: 'trada-source-content/v1', baseHead: head, committedSha: dirty ? null : head, dirty, sourceId: digest(JSON.stringify(entries)), entries,
     limitations: ['Ignored dependencies/build outputs and external services are not part of this source digest', 'Before/after hashes detect changes, not concurrent changes later reverted'] }
 }
-export function fullStages(scripts) {
-  const equivalent = Object.entries(aggregates).every(([name, command]) => scripts[name] === command && !scripts[`pre${name}`] && !scripts[`post${name}`])
-  return { mode: equivalent ? 'expanded-equivalent-full' : 'opaque-original-full', commands: (equivalent ? expanded : ['verify:full']).map(name => ({ name, command: 'npm', args: ['run', name] })) }
+export function fullStages() {
+  // package.json owns ordering and npm lifecycle hooks; collect the real entrypoint.
+  return { mode: 'opaque-original-full', commands: [{ name: 'verify:full', command: 'npm', args: ['run', 'verify:full'] }] }
 }
 const shellQuote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 
@@ -62,8 +56,7 @@ export async function collectVerification({ root = repository, output, execute =
     const npmVersion = spawnSync('npm', ['--version'], { cwd: root, encoding: 'utf8' })
     if (npmVersion.status !== 0) throw new Error('npm version could not be read')
     report.environment = { kind: 'local', node: process.version, nodeExecutable: process.execPath, npm: npmVersion.stdout.trim(), platform: process.platform, arch: process.arch, osRelease: os.release(), hostname: os.hostname() }
-    const scripts = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).scripts
-    const plan = fullStages(scripts)
+    const plan = fullStages()
     report.plan = plan; report.stages = plan.commands.map(stage => ({ ...stage, status: 'not-run' }))
     if (!execute) { report.status = 'planned'; save('collection.json', report); return report }
     const bin = path.join(output, 'bin'), invocations = path.join(output, 'invocations')

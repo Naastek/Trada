@@ -121,7 +121,7 @@ test('source verification enforces the gate without adding Git to the archive bu
   const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
   assert.doesNotMatch(architecture, /checkFileSizes|check:file-size|check-file-size/)
   assert.match(pkg.scripts.test, /^npm run check:file-size && npm run verify:architecture && /)
-  assert.match(pkg.scripts['verify:full'], /^npm run test && /)
+  assert.match(pkg.scripts['verify:full'], /^npm run check:file-size && /)
   assert.equal(pkg.scripts.build, 'npm run verify:architecture && npm run build:web:apps && npm run build:api:apps')
   assert.match(pkg.scripts['test:tooling'], /trada\/tooling\/scripts\/check-file-size\.test\.mjs/)
   assert.equal(pkg.scripts['check:file-size'], 'node trada/tooling/scripts/check-file-size.mjs')

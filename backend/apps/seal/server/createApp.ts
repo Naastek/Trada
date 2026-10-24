@@ -31,6 +31,7 @@ import type {
   SealLayer,
 } from '../shared/types.js'
 import { FeishuApprovalImporter } from './feishuIntegration.js'
+import { sendFeishuPopupResult, serveFeishuPopupScript } from './feishuPopupResponse.js'
 
 export interface CreateAppOptions extends AuthOptions {
   internalPlatformToken?: string
@@ -360,19 +361,18 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     })
   })
 
+  app.get('/api/identity-popup.js', serveFeishuPopupScript)
   app.get('/api/integrations/feishu/:connectionId/oauth/callback', async (request, response, next) => {
+    // Inspect signed popup intent only after authentication; ordinary navigation keeps the legacy redirect.
+    const connectionId = stringParam(request, 'connectionId'), state = typeof request.query.state === 'string' ? request.query.state : ''; let popup = false
     try {
       if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
-      const code = typeof request.query.code === 'string' ? request.query.code : ''
-      const state = typeof request.query.state === 'string' ? request.query.state : ''
-      if (!code || !state) throw new HttpError(400, '飞书授权回调缺少 code 或 state')
-      await attachActor(request as AuthenticatedRequest, repository, options)
-      const actor = requireActor(request as AuthenticatedRequest)
-      await options.feishuImporter.completeBinding(stringParam(request, 'connectionId'), code, state, actor, request.headers.cookie??'')
-      response.redirect(options.feishuImporter.sharedIdentityEnabled()?'/trada/passauth/?view=account&feishuSettings=1':`/trada/seal/?feishuBound=${encodeURIComponent(stringParam(request, 'connectionId'))}`)
-    } catch (error) {
-      next(error)
-    }
+      await attachActor(request as AuthenticatedRequest, repository, options); const actor = requireActor(request as AuthenticatedRequest)
+      popup = options.feishuImporter.isPopupBindingState(connectionId, state)
+      const code = typeof request.query.code === 'string' ? request.query.code : ''; if (!code || !state) throw new HttpError(400, '飞书授权回调缺少 code 或 state')
+      await options.feishuImporter.completeBinding(connectionId, code, state, actor, request.headers.cookie??'')
+      if (popup) sendFeishuPopupResult(response, connectionId, 'connected'); else response.redirect(options.feishuImporter.sharedIdentityEnabled()?'/trada/passauth/?view=account&feishuSettings=1':`/trada/seal/?feishuBound=${encodeURIComponent(connectionId)}`)
+    } catch (error) { if (popup) sendFeishuPopupResult(response, connectionId, 'error'); else next(error) }
   })
 
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => {
@@ -470,7 +470,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const required=['page.workbench','page.drafts','case.read','case.layers.manage','case.finalize','case.download_pdf','asset.read','asset.stamp.use'] as const
     const effective=new Set(repository.getPermissionState(actor.authUserId).effectivePermissions)
     const eligible=profile?.status==='active'&&required.every(permission=>effective.has(permission))
-    response.set('Cache-Control','no-store').json({enabled:options.feishuImporter?.sharedIdentityEnabled()??false,connections:(options.feishuImporter?.sharedIdentityConnections()??[]).map(connection=>({
+    const sharedEnabled=options.feishuImporter?.sharedIdentityEnabled()??false;response.set('Cache-Control','no-store').json({enabled:sharedEnabled,connections:((sharedEnabled?options.feishuImporter?.sharedIdentityConnections():options.feishuImporter?.personalIdentityConnections())??[]).map(connection=>({
       ...connection,
       selfBindAllowed:connection.enabled&&eligible,
       ...(!connection.enabled?{reason:'unavailable'}:!eligible?{reason:'missing_permissions'}:{}),
@@ -480,7 +480,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const actor=requireActor(request as AuthenticatedRequest)
     if ((request as AuthenticatedRequest).readonlyPreview) throw new HttpError(403,'只读模拟中不能绑定飞书身份')
     if (!options.feishuImporter) throw new HttpError(503,'飞书连接未配置')
-    response.redirect(options.feishuImporter.authorizeUrl(stringParam(request,'connectionId'),actor))
+    response.redirect(options.feishuImporter.authorizeUrl(stringParam(request,'connectionId'),actor,request.query.popup==='1'))
   })
 
   app.get('/api/bootstrap', async (request, response) => {

@@ -9,6 +9,29 @@ describe('Expenses rule repository', () => {
   let directory = ''; let repository: Repository | undefined
   afterEach(async () => { repository?.close(); repository = undefined; if (directory) await rm(directory, { force: true, recursive: true }); directory = '' })
 
+  it('persists a selected workflow, rejects IDOR and locked writes, and keeps it on migration rerun', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    repository = createRepository({ sqlitePath })
+    const owner = { authUserId: 'owner', displayName: 'Owner' }
+    const other = { authUserId: 'other', displayName: 'Other' }
+    const batch = repository.createBatch('多组织报销', owner)
+    const target = { connectionId: 'north', approvalCode: 'approval-north' }
+    expect(() => repository!.setBatchFeishuTarget(batch.id, target, batch.updated_at, other)).toThrow('未找到该批次')
+    const selected = repository.setBatchFeishuTarget(batch.id, target, batch.updated_at, owner)
+    expect(selected).toMatchObject({ feishu_target_connection_id: 'north', feishu_target_approval_code: 'approval-north' })
+    expect(selected.updated_at).not.toBe(batch.updated_at)
+    expect(() => repository!.setBatchFeishuTarget(batch.id, { connectionId: 'primary', approvalCode: 'approval-1' }, batch.updated_at, owner)).toThrow('报销批次已变化')
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare("update expenses_batches set status='submit_unknown' where id=?").run(batch.id)
+    db.close()
+    expect(() => repository!.setBatchFeishuTarget(batch.id, target, selected.updated_at, owner)).toThrow('核对回执')
+    repository.close(); repository = createRepository({ sqlitePath })
+    expect(repository.getBatch(batch.id, owner.authUserId)).toMatchObject({ feishu_target_connection_id: 'north', feishu_target_approval_code: 'approval-north', updated_at: selected.updated_at })
+    repository.close(); repository = createRepository({ sqlitePath })
+    expect(repository.getBatch(batch.id, owner.authUserId)).toMatchObject({ feishu_target_connection_id: 'north', feishu_target_approval_code: 'approval-north', updated_at: selected.updated_at })
+  })
+
   it.each(['processing', 'unknown', 'submitted'])('preserves exporting reservations for durable %s submissions before integration startup', async (status) => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     const sqlitePath = join(directory, 'rules.sqlite')
@@ -88,6 +111,7 @@ describe('Expenses rule repository', () => {
     db.close()
 
     repository = createRepository({ sqlitePath })
+    expect(repository.getBatch('batch-1', 'user-1')).toMatchObject({ feishu_target_connection_id: '', feishu_target_approval_code: '', title: '历史批次' })
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).toMatchObject({ id: 'item-1', amount_cents: null, note: '', upload_sequence: 1 })
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).not.toHaveProperty('reimbursement_person')
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).not.toHaveProperty('extracted_text')
@@ -392,7 +416,7 @@ describe('Expenses rule repository', () => {
     repository.recordBatchFeishuSubmission(source.id, actor.authUserId, 'instance-returned', actor)
 
     const prepared = repository.prepareBatchRevision(source.id, 'revision-batch', '/tmp/revision-batch', {
-      sourceSubmissionId: 'source-submission', connectionId: 'primary', serialNumber: '202609020007', returnReason: '请修正费用信息',
+      sourceSubmissionId: 'source-submission', connectionId: 'primary', approvalCode: 'approval-1', serialNumber: '202609020007', returnReason: '请修正费用信息',
     }, actor)
     expect(prepared.copies).toHaveLength(2)
     expect(prepared.copies.every((copy) => copy.destinationPath.startsWith('/tmp/revision-batch/'))).toBe(true)

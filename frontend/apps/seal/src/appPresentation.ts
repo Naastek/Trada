@@ -117,7 +117,7 @@ export function caseAssetUsage(record: SealCaseRecord) {
     return {
       id: asset.id,
       label: asset.label,
-      summary: `${asset.type}：${asset.label}${details.length > 0 ? ` · ${details.join(' · ')}` : ''}`,
+      summary: `${asset.type}：${asset.label}${details.length > 0 ? `，${details.join('，')}` : ''}`,
     }
   })
 }

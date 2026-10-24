@@ -49,6 +49,14 @@ describe('authenticated global Feishu identity boundary',()=>{
     await agent.post('/internal/passauth/feishu-identities/expenses/record').set('x-trada-internal-token',token).send({proof}).expect(200)
     expect(identity.get(userId,'tenant-a')).toMatchObject({status:'active',version:3})
   })
+  it('offers only fixed popup authorization routes for a granted connection',async()=>{
+    const {agent}=await session()
+    identity.resolve(userId,[expense,seal] as never)
+    const expenses=await agent.post('/api/passauth/feishu-identities/bind').send({module:'expenses',connectionId:'expense-a',version:0,popup:true,returnUrl:'https://outside.invalid'}).expect(200)
+    expect(expenses.body.authorizeHref).toBe('/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1')
+    const sealResult=await agent.post('/api/passauth/feishu-identities/bind').send({module:'seal',connectionId:'seal-a',version:0,popup:true}).expect(200)
+    expect(sealResult.body.authorizeHref).toBe('/trada/seal/api/identity-connections/seal-a/authorize?popup=1')
+  })
   it('rechecks account access before resolving an incoming Seal applicant without a browser session',async()=>{
     const {app}=await session();identity.record(userId,proof as never)
     const route='/internal/passauth/feishu-identities/seal/event'

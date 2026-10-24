@@ -485,7 +485,7 @@
   margin-left: 4px;
   color: var(--color-text-faint);
   font-style: normal;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .full-matrix-cell__footer {
@@ -503,7 +503,7 @@
   min-height: 22px;
   border-radius: 6px;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -521,7 +521,7 @@
   color: var(--color-danger);
   padding: 4px 8px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .full-matrix-cell--ok {
@@ -671,7 +671,7 @@
 .full-matrix-overview__label {
   gap: 8px;
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -692,7 +692,7 @@
 
 .full-matrix-overview__metric em {
   color: var(--color-text-faint);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
 }
 
@@ -703,7 +703,7 @@
 
 .full-matrix-overview__range span {
   color: var(--color-text-faint);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -722,7 +722,7 @@
 
 .full-matrix-overview__range small {
   color: var(--color-text-faint);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
 }
 
@@ -757,7 +757,7 @@
 #full-matrix-filters-panel .field > span,
 #full-matrix-filters-panel .full-matrix-control > span {
   color: var(--color-text-faint);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.05em;
   white-space: nowrap;

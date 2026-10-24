@@ -1,7 +1,7 @@
 import { ErrorState } from '@trada/ui/states'
 import { observeFolioCatalog } from '../../components/observeFolioCatalog'
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
-import { Pencil, Trash2 } from "lucide-react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Pencil, Plus, Trash2 } from "lucide-react"
 import { Button } from "@trada/ui/controls"
 import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { Checkbox, CheckboxField } from "@trada/ui/checkbox"
@@ -12,7 +12,8 @@ import type { ToastTone } from "@trada/ui/toast"
 import { todayInputValue } from "../../../shared/draftModel"
 import { getProductInternalName } from "../../../shared/productDisplay"
 import { getSigningPresetDefaultLayers } from "../../../shared/signingLayers"
-import { DocumentPreview } from "../../components/DocumentPreview"
+import { SigningPresetDocumentPreview } from './SigningPresetDocumentPreview'
+import { SigningPresetDefaultsEditor } from './SigningPresetDefaultsEditor'
 import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from "../../signingImage"
 import { requestErrorMessage, requestErrorStatus, requestJson } from "../../api/client"
 import { MasterDataPreferenceControls } from "../../components/MasterDataPreferenceControls"
@@ -20,8 +21,9 @@ import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences } fr
 import { preferenceOptions } from "../../components/preferenceOptions"
 import { FolioSourceLink } from "../../components/FolioSourceLink"
 import { FolioMasterDataActions } from "../../components/FolioMasterDataActions"
+import { FolioExistingCustomerBinding } from "../../components/FolioExistingCustomerBinding"
 import { type DataTableColumn, contractTypeLabel, recordActionLabel, settingsTableColumns, settingsTableEmptyCopy, tableCellClassName, tableColumnClassName } from './settingsTablePresentation'
-import { BLANK_PREVIEW_FIELD_VALUES, createBlankSigningPreviewDraft, createEmptySigningPresetForm, createSigningPresetPreviewLayers, signingPresetOwnerLabel, signingPresetToForm, updateSigningDefaultLayer } from './signingPresetPreviewModel'
+import { createBlankSigningPreviewDraft, createEmptySigningPresetForm, createSigningPresetPreviewLayers, signingPresetOwnerLabel, signingPresetToForm } from './signingPresetPreviewModel'
 import { filterAndSortSettingsRecords, type SettingsTableSort } from "./settingsTableControls"
 import {
   folioCodeLabel,
@@ -29,6 +31,7 @@ import {
   folioDisplay,
   folioGroupName,
   folioRecordForLocalId,
+  parseFolioCatalog,
   type FolioCatalogPayload,
   type FolioViewResource,
 } from "../../components/folioCatalog"
@@ -135,6 +138,8 @@ export function SettingsWorkspace({
   const [editingRecord, setEditingRecord] = useState<{ resource: SettingsPanel; id: string } | null>(null)
   const [warehouseCustomerFilter, setWarehouseCustomerFilter] = useState(() => defaultWarehouseCustomerFilter(bootstrap))
   const [signingFile, setSigningFile] = useState<File | null>(null)
+  const [signingEditorOpen, setSigningEditorOpen] = useState(false)
+  const signingEditorRef = useRef<HTMLElement>(null)
   const [signingPreviewSelection, setSigningPreviewSelection] =
     useState<{ side: DocumentSide; id: string } | null>({ side: 'pickup', id: 'signing-default-preview-pickup' })
   const [customerForm, setCustomerForm] = useState({ pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
@@ -232,6 +237,10 @@ export function SettingsWorkspace({
     return folioRecordForLocalId(folioCatalog, localId, folioCreateKind[resource])
   }
 
+  function isFolioSourceUnmapped(localId: string) {
+    return folioCatalog?.unmappedSourceIds?.includes(localId) === true
+  }
+
   const resetForms = useCallback(() => {
     setCustomerForm({ pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
     setProductForm({ aliasName: '', unit: '', requiresContract: true })
@@ -245,6 +254,7 @@ export function SettingsWorkspace({
     setWarehouseForm({ customerId: bootstrap.masterData.customers[0]?.id ?? '' })
     setSigningPresetForm(createEmptySigningPresetForm('signature', bootstrap.currentUser))
     setSigningFile(null)
+    setSigningEditorOpen(false)
     setSigningPreviewSelection({ side: 'pickup', id: 'signing-default-preview-pickup' })
     setEditingRecord(null)
   }, [bootstrap.currentUser, bootstrap.masterData.customers])
@@ -256,6 +266,10 @@ export function SettingsWorkspace({
       setWarehouseCustomerFilter(defaultWarehouseCustomerFilter(bootstrap))
     }
   }, [activePanel, bootstrap, resetForms])
+
+  useEffect(() => {
+    if (signingEditorOpen) signingEditorRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  }, [signingEditorOpen])
 
   useEffect(() => {
     if (activePanel !== 'signingPresets') {
@@ -630,7 +644,7 @@ export function SettingsWorkspace({
       const pickup = bootstrap.masterData.serviceCompanies.find((company) => company.id === customer.pickupServiceCompanyId)
       const delivery = bootstrap.masterData.serviceCompanies.find((company) => company.id === customer.deliveryServiceCompanyId)
       const values: Record<string, string> = {
-        '编号': folioCodeLabel(folio),
+        '编号': folioCodeLabel(folio, isFolioSourceUnmapped(customer.id)),
         '集团名称': folioDisplay(folio?.fields['集团名称'], customer.name),
         '集团类型': folioDisplay(folio?.fields['集团类型']),
         '简称': folioDisplay(folio?.fields['简称'], customer.shortName),
@@ -647,7 +661,7 @@ export function SettingsWorkspace({
       const company = record as ServiceCompanyRecord | UpstreamCompanyRecord
       const folio = folioOverlay(resource, company.id)
       const values: Record<string, string> = {
-        '编号': folioCodeLabel(folio),
+        '编号': folioCodeLabel(folio, isFolioSourceUnmapped(company.id)),
         '全名': folioDisplay(folio?.fields['全名'], company.name),
         '简称': folioDisplay(folio?.fields['简称'], company.shortName),
         '主体用途': folioDisplay(folio?.fields['主体用途']),
@@ -674,7 +688,7 @@ export function SettingsWorkspace({
       const product = sku ? folioCatalog?.records.find((item) => item.id === parentId) : folio
       const favoriteProductIds = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
       const values: Record<string, string> = {
-        '编号': folioCodeLabel(sku ?? product),
+        '编号': folioCodeLabel(sku ?? product, isFolioSourceUnmapped(productRecord.id)),
         '产品名称': folioDisplay(product?.fields['产品名称'], productRecord.officialName),
         '品牌': folioDisplay(product?.fields['品牌']),
         '规格名称': folioDisplay((sku ?? product)?.fields['规格名称'], productRecord.specification),
@@ -689,7 +703,7 @@ export function SettingsWorkspace({
       const customer = bootstrap.masterData.customers.find((item) => item.id === warehouse.customerId)
       const folio = folioOverlay('warehouses', warehouse.id)
       const values: Record<string, string> = {
-        '编号': folioCodeLabel(folio),
+        '编号': folioCodeLabel(folio, isFolioSourceUnmapped(warehouse.id)),
         '仓库名称': folioDisplay(folio?.fields['仓库名称'], warehouse.warehouseName || warehouse.destinationName),
         '所属集团': folioDisplay(folioGroupName(folioCatalog?.records ?? [], folio?.fields['所属集团'])),
         '所在地区': folioDisplay(folio?.fields['所在地区']),
@@ -771,7 +785,23 @@ export function SettingsWorkspace({
       return (
         <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
           <div className="data-table__actions">
-            <FolioSourceLink onSaved={async () => { onBootstrapChange(await requestJson<BootstrapPayload>('/api/bootstrap')) }} table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} />
+            <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} />
+            {resource === 'customers' && isAdminUser(bootstrap.currentUser) && canWriteMasterDataPanel(bootstrap.currentUser, resource) && isFolioSourceUnmapped(record.id) && folioCatalog ? (
+              <FolioExistingCustomerBinding
+                catalog={folioCatalog}
+                customer={record as CustomerRecord}
+                disabled={previewReadOnly}
+                onBound={async () => {
+                  const [nextBootstrap, nextCatalog] = await Promise.all([
+                    requestJson<BootstrapPayload>('/api/bootstrap'),
+                    requestJson<unknown>('/api/folio-catalog?resource=customers', { cache: 'no-store' }),
+                  ])
+                  onBootstrapChange(nextBootstrap)
+                  setFolioCatalog(parseFolioCatalog(nextCatalog))
+                }}
+                onToast={onToast}
+              />
+            ) : null}
             {canEditSettings ? (
               <button
                 aria-label={`编辑${actionLabel}自定义 ${label}`}
@@ -796,7 +826,7 @@ export function SettingsWorkspace({
     return (
       <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
         <div className="data-table__actions">
-          {resource !== 'contracts' ? <FolioSourceLink onSaved={async () => { onBootstrapChange(await requestJson<BootstrapPayload>('/api/bootstrap')) }} table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} /> : null}
+          {resource !== 'contracts' ? <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} /> : null}
           <button
             aria-label={`编辑${actionLabel} ${label}`}
             className="table-action"
@@ -897,6 +927,7 @@ export function SettingsWorkspace({
     }
 
     setEditingRecord({ resource: 'signingPresets', id: record.id })
+    setSigningEditorOpen(true)
     setSigningPresetForm(signingPresetToForm(record))
     setSigningFile(null)
     setSigningPreviewSelection({ side: 'pickup', id: 'signing-default-preview-pickup' })
@@ -1121,7 +1152,7 @@ export function SettingsWorkspace({
         return (
           <Fragment key={record.id}>
             <tr>
-              <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio)}</td>
+              <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio, isFolioSourceUnmapped(record.id))}</td>
               <td className={tableCellClassName(columns[1])} data-label="集团名称">{folioDisplay(folio?.fields['集团名称'], record.name)}</td>
               <td className={tableCellClassName(columns[2])} data-label="集团类型">{folioDisplay(folio?.fields['集团类型'])}</td>
               <td className={tableCellClassName(columns[3])} data-label="简称">{folioDisplay(folio?.fields['简称'], record.shortName)}</td>
@@ -1146,7 +1177,7 @@ export function SettingsWorkspace({
         return (
         <Fragment key={record.id}>
           <tr>
-            <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio)}</td>
+            <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio, isFolioSourceUnmapped(record.id))}</td>
             <td className={tableCellClassName(columns[1])} data-label="全名">{folioDisplay(folio?.fields['全名'], record.name)}</td>
             <td className={tableCellClassName(columns[2])} data-label="简称">{folioDisplay(folio?.fields['简称'], record.shortName)}</td>
             <td className={tableCellClassName(columns[3])} data-label="主体用途">{folioDisplay(folio?.fields['主体用途'])}</td>
@@ -1171,7 +1202,7 @@ export function SettingsWorkspace({
         return (
         <Fragment key={record.id}>
           <tr>
-            <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio)}</td>
+            <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio, isFolioSourceUnmapped(record.id))}</td>
             <td className={tableCellClassName(columns[1])} data-label="全名">{folioDisplay(folio?.fields['全名'], record.name)}</td>
             <td className={tableCellClassName(columns[2])} data-label="简称">{folioDisplay(folio?.fields['简称'], record.shortName)}</td>
             <td className={tableCellClassName(columns[3])} data-label="主体用途">{folioDisplay(folio?.fields['主体用途'])}</td>
@@ -1207,7 +1238,7 @@ export function SettingsWorkspace({
         return (
           <Fragment key={record.id}>
             <tr>
-              <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(sku ?? product)}</td>
+              <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(sku ?? product, isFolioSourceUnmapped(record.id))}</td>
               <td className={tableCellClassName(columns[1])} data-label="产品名称">{productName}</td>
               <td className={tableCellClassName(columns[2])} data-label="品牌">{brand}</td>
               <td className={tableCellClassName(columns[3])} data-label="规格名称">{specification}</td>
@@ -1232,7 +1263,7 @@ export function SettingsWorkspace({
         return (
           <Fragment key={record.id}>
             <tr>
-              <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio)}</td>
+              <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio, isFolioSourceUnmapped(record.id))}</td>
               <td className={tableCellClassName(columns[1])} data-label="仓库名称">{warehouseName}</td>
               <td className={tableCellClassName(columns[2])} data-label="所属集团">{folioDisplay(folioGroupName(folioCatalog?.records ?? [], folio?.fields['所属集团']))}</td>
               <td className={tableCellClassName(columns[3])} data-label="所在地区">{folioDisplay(folio?.fields['所在地区'])}</td>
@@ -1306,6 +1337,7 @@ export function SettingsWorkspace({
                   {signingSort?.direction === 'descending' ? '降序' : '升序'}
                 </Button>
               </div>
+              {canWriteSigningPresets ? <Button disabled={previewReadOnly || signingEditorOpen} icon={<Plus size={16} />} variant="primary" onClick={() => { resetForms(); setSigningEditorOpen(true) }}>新增签章</Button> : null}
             </div>
           ) : (
             <div className="settings-table-toolbar">
@@ -1323,8 +1355,8 @@ export function SettingsWorkspace({
                 ) : null}
               </div>
               <div className="settings-table-toolbar__actions">
-                {activePanel !== 'contracts' && canWriteActivePanel ? (
-                  <FolioMasterDataActions disabled={previewReadOnly} resource={activePanel} bootstrap={bootstrap} onBootstrapChange={onBootstrapChange} onToast={onToast} />
+                {activePanel !== 'contracts' ? (
+                  <FolioMasterDataActions disabled={previewReadOnly} resource={activePanel} />
                 ) : null}
                 <MasterDataPreferenceControls resource={activePanel} options={preferenceOptions(activePanel, bootstrap.masterData, folioCatalog)} />
               </div>
@@ -1374,10 +1406,10 @@ export function SettingsWorkspace({
             </div>
           )}
         </section>
-        {activePanel === 'signingPresets' && canWriteSigningPresets ? (
-        <section className="panel settings-form-panel settings-form-panel--signing">
+        {activePanel === 'signingPresets' && canWriteSigningPresets && signingEditorOpen ? (
+        <section ref={signingEditorRef} className="panel settings-form-panel settings-form-panel--signing">
           <div className="panel-heading">
-            <h2>{isEditingCurrentPanel ? '编辑' : '新增'}</h2>
+            <h2>{isEditingCurrentPanel ? '编辑签章' : '新增签章'}</h2>
           </div>
           <fieldset className="settings-readonly-fieldset" disabled={previewReadOnly}>
           <div className="signing-preset-form"><FilterGrid>
@@ -1443,82 +1475,14 @@ export function SettingsWorkspace({
                   <img alt="签章预览" src={signingPresetForm.imageData} />
                 </div>
               ) : null}
-              <div className="signing-defaults-preview" aria-label="签章默认值预览">
-                <DocumentPreview
+                <SigningPresetDocumentPreview
                   draft={signingPresetPreviewDraft}
-                  editableField={null}
-                  fieldOptions={{}}
-                  fieldValues={BLANK_PREVIEW_FIELD_VALUES}
                   selectedSignatureLayer={signingPreviewSelection}
-                  zoom="fit"
-                  onActivateField={() => undefined}
-                  onChangeField={() => undefined}
                   onChangeSignatureLayer={updateSigningPresetDefaultFromPreview}
                   onSelectSignatureLayer={setSigningPreviewSelection}
                 />
-              </div>
-              <div className="signing-defaults-editor">
-                {(['pickup', 'delivery'] as DocumentSide[]).map((side) => (
-                  <fieldset className="signing-defaults-editor__side" key={side}>
-                    <legend>{sideLabel(side)}默认参数</legend>
-                    <TextField
-                      label={`${sideLabel(side)}横向位置`}
-                      type="number"
-                      value={String(signingPresetDefaultLayers[side].x)}
-                      onChange={(value) =>
-                        setSigningPresetForm((current) => ({
-                          ...current,
-                          defaultLayers: updateSigningDefaultLayer(current.defaultLayers, current.kind, side, 'x', value),
-                        }))
-                      }
-                    />
-                    <TextField
-                      label={`${sideLabel(side)}纵向位置`}
-                      type="number"
-                      value={String(signingPresetDefaultLayers[side].y)}
-                      onChange={(value) =>
-                        setSigningPresetForm((current) => ({
-                          ...current,
-                          defaultLayers: updateSigningDefaultLayer(current.defaultLayers, current.kind, side, 'y', value),
-                        }))
-                      }
-                    />
-                    <TextField
-                      label={`${sideLabel(side)}宽度`}
-                      type="number"
-                      value={String(signingPresetDefaultLayers[side].width)}
-                      onChange={(value) =>
-                        setSigningPresetForm((current) => ({
-                          ...current,
-                          defaultLayers: updateSigningDefaultLayer(current.defaultLayers, current.kind, side, 'width', value),
-                        }))
-                      }
-                    />
-                    <TextField
-                      label={`${sideLabel(side)}高度`}
-                      type="number"
-                      value={String(signingPresetDefaultLayers[side].height)}
-                      onChange={(value) =>
-                        setSigningPresetForm((current) => ({
-                          ...current,
-                          defaultLayers: updateSigningDefaultLayer(current.defaultLayers, current.kind, side, 'height', value),
-                        }))
-                      }
-                    />
-                    <TextField
-                      label={`${sideLabel(side)}角度`}
-                      type="number"
-                      value={String(signingPresetDefaultLayers[side].rotation)}
-                      onChange={(value) =>
-                        setSigningPresetForm((current) => ({
-                          ...current,
-                          defaultLayers: updateSigningDefaultLayer(current.defaultLayers, current.kind, side, 'rotation', value),
-                        }))
-                      }
-                    />
-                  </fieldset>
-                ))}
-              </div>
+              <SigningPresetDefaultsEditor kind={signingPresetForm.kind} value={signingPresetDefaultLayers}
+                onChange={(defaultLayers) => setSigningPresetForm((current) => ({ ...current, defaultLayers }))} />
               {signingFile ? <p className="muted">已选择：{signingFile.name}</p> : null}
           </FilterGrid></div>
           </fieldset>
@@ -1530,11 +1494,9 @@ export function SettingsWorkspace({
             >
               保存签章
             </Button>
-            {isEditingCurrentPanel ? (
               <Button onClick={resetForms}>
-                取消编辑
+                {isEditingCurrentPanel ? '取消编辑' : '取消新增'}
               </Button>
-            ) : null}
           </div>
         </section>
         ) : null}

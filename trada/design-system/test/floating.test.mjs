@@ -88,6 +88,57 @@ test('first visible placement flips at the bottom edge and uses untransformed di
   assert.equal(layer.style.transform, '')
 })
 
+test('a modal popover ignores background overflow but respects clipping inside the modal', async () => {
+  const background = document.createElement('div')
+  background.style.overflow = 'auto'
+  background.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 100, width: 800, height: 100 })
+  document.body.append(background)
+  background.append(document.getElementById('root'))
+  await act(async () => root.render(h(Modal, {
+    open: true, title: 'Customer association', onClose: () => {},
+    children: h('div', { id: 'modal-scroll', style: { overflow: 'auto' } },
+      h('button', { id: 'modal-anchor' }, 'Choose customer')),
+  })))
+  const dialog = document.querySelector('[aria-modal="true"]')
+  const scroller = document.getElementById('modal-scroll')
+  dialog.style.overflow = 'auto'
+  dialog.getBoundingClientRect = () => ({ left: 100, right: 790, top: 200, bottom: 590, width: 690, height: 390 })
+  scroller.getBoundingClientRect = () => ({ left: 110, right: 790, top: 210, bottom: 580, width: 680, height: 370 })
+  const modalAnchor = document.getElementById('modal-anchor')
+  modalAnchor.getBoundingClientRect = anchor.current.getBoundingClientRect
+  anchor.current.remove()
+  anchor.current = modalAnchor
+  const popoverRoot = createRoot(document.createElement('div'))
+  const draw = async (open) => act(async () => popoverRoot.render(h(FloatingPopover, {
+    open, anchorRef: anchor, label: 'Customers', onClose: () => {}, children: 'Available customer',
+  })))
+  try {
+    await draw(true)
+    assert.notEqual(document.querySelector('.trada-floating-layer').style.visibility, 'hidden')
+    await draw(false)
+    scroller.getBoundingClientRect = () => ({ left: 110, right: 790, top: 210, bottom: 500, width: 680, height: 290 })
+    await draw(true)
+    assert.equal(document.querySelector('.trada-floating-layer').style.visibility, 'hidden')
+    await draw(false)
+    scroller.style.overflow = 'visible'
+    dialog.getBoundingClientRect = () => ({ left: 100, right: 790, top: 200, bottom: 500, width: 690, height: 300 })
+    await draw(true)
+    assert.equal(document.querySelector('.trada-floating-layer').style.visibility, 'hidden')
+  } finally {
+    await act(async () => popoverRoot.unmount())
+  }
+})
+
+test('a non-modal popover still hides when its trigger leaves a scroll container', async () => {
+  const scroller = document.createElement('div')
+  scroller.style.overflow = 'auto'
+  scroller.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 500, width: 800, height: 500 })
+  document.body.append(scroller)
+  scroller.append(anchor.current)
+  await render()
+  assert.equal(document.querySelector('.trada-floating-layer').style.visibility, 'hidden')
+})
+
 test('pointer position stays inside a narrow viewport and closing hides stale actions immediately', async () => {
   await render({ anchorPoint: { x: 795, y: 595 } })
   const layer = document.querySelector('.trada-floating-layer')

@@ -64,20 +64,20 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 6,
-      "bindingDigest": "575253dc22edb6923b2974effdefe57f7f8b34d5246bff375def3d084be8ae80",
+      "bindingDigest": "8339cdf25e77c0606320276133beba729540eb5ccb214007963774940f9b5abf",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "df55757471fb60c0c69f0d188203ba37b5f7514a6aef7ddb41669f083e775aaa",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/platform/src/routes/IdManager.tsx",
           "kind": "th-position",
-          "group": "table@33785",
+          "group": "table@33710",
           "anchor": "<table className=\"account-table login-records-table\" aria-label=\"登录记录\">"
         },
         {
           "source": "frontend/apps/platform/src/routes/IdManager.tsx",
           "kind": "th-position",
-          "group": "table@38771",
+          "group": "table@38643",
           "anchor": "<table className=\"account-table module-role-label-table\" aria-label=\"所有用户显示备注\">"
         }
       ]
@@ -107,20 +107,20 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 20,
-      "bindingDigest": "1518a6889d6ebeaf961b111ffd6cba3daa63f8078e0b241cc6e804220a2fc804",
+      "bindingDigest": "9690f15cd3430e6004833171725233a238bfaf8e5a64f4bcf8a9e8ff50cb3d18",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
           "kind": "th-position",
-          "group": "table@17256",
+          "group": "table@17322",
           "anchor": "<table className=\"paper-table pickup-sheet__table\">"
         },
         {
           "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
           "kind": "th-position",
-          "group": "table@45203",
+          "group": "table@45269",
           "anchor": "<table className=\"paper-table delivery-sheet__detail\">"
         }
       ]
@@ -257,7 +257,7 @@
       "listGroup": "asset-directory",
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "22cd5f539292186c14ebbb300d8128f072528343052a938587921924cd9d7542",
+      "exceptionDigest": "400cf7f7c3f17bbc5b1d74f317309c26fbec5f17cfd7438eb359cad09804cc1c",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
@@ -339,7 +339,7 @@
         {
           "source": "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.tsx",
           "kind": "keyTitle",
-          "group": "array@20792",
+          "group": "array@20786",
           "anchor": "[ { key: 'identity', title: '客户 / SKU', width: 'wide-content', render: (row) => <strong>{String(row.customerName)} / {St"
         },
         {
@@ -381,12 +381,12 @@
       "bindingCount": 6,
       "bindingDigest": "3c7a339171796b9a9250473f8f8c36e027361b3e6be4bd05d9d6d7f3f2abd46f",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "bc6d962ac4879e7dbab4079292dc1b3f2bf223e320a1a551b0e02317100b43b3",
+      "dynamicDigest": "4326e3b902ff510852618b67fb1d6f4893f85d627bbafd2e0be304b14a20e0a4",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
           "kind": "keyTitle",
-          "group": "array@60227",
+          "group": "array@60184",
           "anchor": "[ { key: 'product', title: 'SKU', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).productNa"
         }
       ]
@@ -398,7 +398,7 @@
       "bindingCount": 67,
       "bindingDigest": "9c51f886cafbfc10e09d575edcb5feb9aea54315ca02dc4427c150f6ab2652ca",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "edbc57b2fabbf26a5561743c0892318abaea7b37fdda3ac26862a5afafaa0221",
+      "dynamicDigest": "4fad8aca2808a857b6f65730d36b7f046f693551495f307be9841d645778f70d",
       "renderPath": {
         "source": "frontend/apps/stoka/src/pages/workbench/SupplyDemandTablePage.tsx",
         "element": "DataTable"
@@ -433,19 +433,19 @@
         {
           "source": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
           "kind": "keyTitle",
-          "group": "array@32522",
+          "group": "array@32520",
           "anchor": "[ { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.source_warehouse"
         },
         {
           "source": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
           "kind": "keyTitle",
-          "group": "array@33231",
+          "group": "array@33229",
           "anchor": "[ { key: 'type', title: '类型', width: 'status', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },"
         },
         {
           "source": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
           "kind": "keyTitle",
-          "group": "array@33823",
+          "group": "array@33821",
           "anchor": "[ { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? "
         }
       ]
@@ -457,7 +457,7 @@
       "bindingCount": 44,
       "bindingDigest": "20fcf4cd28fb68cda3d41b0a6572a895ac182caa3f71df75d988442bf23796ac",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "ce413a9e7b9764af0523c762bc3e7766e3e3edb1d8328aaae18c70862bec668f",
+      "dynamicDigest": "f9db380385e36bcbdfc1d2277b88d57bf627028cb615305681e14e5603c55c97",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx",
@@ -468,13 +468,13 @@
         {
           "source": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx",
           "kind": "keyTitle",
-          "group": "array@16331",
+          "group": "array@16329",
           "anchor": "[ ...pivot.fields.map((field, index): DataTableColumn<PivotDisplayRow> => ({ key: field, title: dimensionLabels[field], "
         },
         {
           "source": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx",
           "kind": "keyTitle",
-          "group": "array@33648",
+          "group": "array@33636",
           "anchor": "[{ key: 'kind', title: '来源', width: 'status', render: (row) => String(row.kind) }, ...dimensions.map((field): DataTableC"
         }
       ]
@@ -509,7 +509,7 @@
         {
           "source": "frontend/apps/stoka/src/pages/inventory/DynamicInventoryPanel.tsx",
           "kind": "keyTitle",
-          "group": "array@13460",
+          "group": "array@13440",
           "anchor": "[ { key: 'type', title: '变动类型', width: 'status', render: (row) => eventNames[row.type as InventoryEvent['type']] }, { ke"
         }
       ]
@@ -526,19 +526,19 @@
         {
           "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
           "kind": "keyTitle",
-          "group": "array@62622",
+          "group": "array@62594",
           "anchor": "[ { key: 'recordId', title: '飞书记录', width: 'identity', render: (row) => String(row.recordId) }, { key: 'date', title: '日"
         },
         {
           "source": "frontend/apps/stoka/src/components/PlanOrderComparisonPanel.tsx",
           "kind": "keyTitle",
-          "group": "array@12812",
+          "group": "array@12802",
           "anchor": "[ { key: 'outboundDate', title: '提货日期', width: 'date', render: (row) => displayDate(String((row as unknown as PlanOrderC"
         },
         {
           "source": "frontend/apps/stoka/src/components/PlanOrderComparisonPanel.tsx",
           "kind": "keyTitle",
-          "group": "array@15489",
+          "group": "array@15479",
           "anchor": "[ { key: 'period', title: '周期', width: 'date', render: (row) => { const current = row as unknown as ComparisonTableRow r"
         },
         {
@@ -550,7 +550,7 @@
         {
           "source": "frontend/apps/stoka/src/pages/entry/PlanEntrySection.tsx",
           "kind": "keyTitle",
-          "group": "array@8166",
+          "group": "array@8164",
           "anchor": "[ { key: 'customer', title: '客户', width: 'identity', sortField: 'customer', footer: <span>合计 <HelpTip label=\"计划合计说明\" con"
         }
       ]
@@ -591,7 +591,7 @@
         {
           "source": "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
           "kind": "keyTitle",
-          "group": "array@8347",
+          "group": "array@8345",
           "anchor": "[ { key: 'code', title: '仓库编号', width: 'identity', render: (row) => String(row.warehouse_code || row.id) }, { key: 'name"
         }
       ]
@@ -608,7 +608,7 @@
         {
           "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
           "kind": "keyTitle",
-          "group": "array@62622",
+          "group": "array@62594",
           "anchor": "[ { key: 'recordId', title: '飞书记录', width: 'identity', render: (row) => String(row.recordId) }, { key: 'date', title: '日"
         },
         {
@@ -620,7 +620,7 @@
         {
           "source": "frontend/apps/stoka/src/pages/system/FeishuInventorySettings.tsx",
           "kind": "keyTitle",
-          "group": "array@14701",
+          "group": "array@14699",
           "anchor": "[ { key: 'source', title: '来源仓库', width: 'content', render: (raw) => (raw as unknown as { source: string }).source }, { "
         },
         {
@@ -632,7 +632,7 @@
         {
           "source": "frontend/apps/stoka/src/pages/system/SystemSettingsPage.tsx",
           "kind": "keyTitle",
-          "group": "array@18269",
+          "group": "array@18268",
           "anchor": "[ { key: 'file', title: '文件', width: 'wide-content', render: (row) => String(row.file_name) }, { key: 'type', title: '类型"
         }
       ]
@@ -659,7 +659,7 @@
         {
           "source": "frontend/apps/stoka/src/pages/system/LogsPage.tsx",
           "kind": "keyTitle",
-          "group": "array@8640",
+          "group": "array@8636",
           "anchor": "[ { key: 'label', title: '字段', width: 'identity', render: (row) => String(row.label) }, { key: 'before', title: '变更前', w"
         }
       ]
@@ -697,7 +697,7 @@
       "listGroup": "document-work",
       "bindingCount": 8,
       "bindingDigest": "2f3e397bb5850ede02b83e6c1931bd8ed7cc97c3584eff661d6c6f111c985c19",
-      "exceptionDigest": "f30772f8cb888e236abbd881f4875f5b96fc54091729b92c74571eba58fc1a7c",
+      "exceptionDigest": "792d128648407b3c5979a8f14cd905a5868b2a768db3c9080808c3b2a44be3e0",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/seal/src/App.tsx",
@@ -707,7 +707,7 @@
         {
           "source": "frontend/apps/seal/src/App.tsx",
           "kind": "th-position",
-          "group": "table@115094",
+          "group": "table@115709",
           "anchor": "<table className=\"archive-table\">"
         }
       ]
@@ -728,7 +728,7 @@
         {
           "source": "frontend/apps/seal/src/App.tsx",
           "kind": "th-position",
-          "group": "table@118545",
+          "group": "table@119160",
           "anchor": "<table className=\"archive-table\">"
         }
       ]
@@ -739,7 +739,7 @@
       "listGroup": "asset-directory",
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "50a59f692b112d3e7ac73a0b81a281ba621a63d891b5ff0adaec5ab6d4426ef4",
+      "exceptionDigest": "a82e4e37a5f8a5487c99e61754ab3372e6214b6470ea6f26fe97cf3572279f21",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/seal/src/App.tsx",
@@ -761,19 +761,19 @@
         {
           "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
           "kind": "th-position",
-          "group": "table@28978",
+          "group": "table@28972",
           "anchor": "<table className=\"archive-table feishu-mapping-table\">"
         },
         {
           "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
           "kind": "th-position",
-          "group": "table@32646",
+          "group": "table@32640",
           "anchor": "<table className=\"archive-table feishu-mapping-table\">"
         },
         {
           "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
           "kind": "th-position",
-          "group": "table@37548",
+          "group": "table@37542",
           "anchor": "<table className=\"archive-table feishu-mapping-table\">"
         }
       ]
@@ -813,14 +813,14 @@
       "surface": "table",
       "listGroup": null,
       "bindingCount": 6,
-      "bindingDigest": "83f231db81786cacbeb181b1c4dca6d038a3ae3650053c5d67b0e07226de5d6b",
+      "bindingDigest": "22aa1fd2feb745bb6f2c058e8bb15594d4197b2aeef3d41f5c7d432f1d16ba98",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
           "kind": "th-position",
-          "group": "table@22267",
+          "group": "table@22692",
           "anchor": "<table>"
         }
       ]
@@ -851,20 +851,20 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 6,
-      "bindingDigest": "4977d2d733f34850cb58d01b12d45476b8033cf49cda509e012432e7bda7bc63",
+      "bindingDigest": "597b521681459216d3f72bd86b3dabf3e188cfdf89f5b92230d578534006ce1a",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/expenses/src/App.tsx",
           "kind": "th-position",
-          "group": "table@29541",
+          "group": "table@27990",
           "anchor": "<table>"
         },
         {
           "source": "frontend/apps/expenses/src/App.tsx",
           "kind": "th-position",
-          "group": "table@29910",
+          "group": "table@28359",
           "anchor": "<table>"
         }
       ]
@@ -943,49 +943,49 @@
         {
           "source": "frontend/apps/richer/src/ContributionComparison.tsx",
           "kind": "th-position",
-          "group": "table@5433",
+          "group": "table@5429",
           "anchor": "<table className=\"richer-contribution-table\">"
         },
         {
           "source": "frontend/apps/richer/src/views/Reports.tsx",
           "kind": "th-position",
-          "group": "table@7531",
+          "group": "table@7529",
           "anchor": "<Table label=\"业务经营明细表\">"
         },
         {
           "source": "frontend/apps/richer/src/views/Reports.tsx",
           "kind": "th-position",
-          "group": "table@15989",
+          "group": "table@15981",
           "anchor": "<Table label=\"需关注业务\">"
         },
         {
           "source": "frontend/apps/richer/src/views/Reports.tsx",
           "kind": "th-position",
-          "group": "table@18347",
+          "group": "table@18339",
           "anchor": "<Table label=\"合同额外金额经营影响明细\">"
         },
         {
           "source": "frontend/apps/richer/src/views/Reports.tsx",
           "kind": "th-position",
-          "group": "table@20217",
+          "group": "table@20209",
           "anchor": "<Table label=\"单位经营毛利趋势明细\">"
         },
         {
           "source": "frontend/apps/richer/src/views/Reports.tsx",
           "kind": "th-position",
-          "group": "table@21687",
+          "group": "table@21679",
           "anchor": "<Table label=\"现金占用时间线明细\">"
         },
         {
           "source": "frontend/apps/richer/src/views/Reports.tsx",
           "kind": "th-position",
-          "group": "table@22514",
+          "group": "table@22506",
           "anchor": "<Table label=\"最大现金占用构成\">"
         },
         {
           "source": "frontend/apps/richer/src/views/Reports.tsx",
           "kind": "th-position",
-          "group": "table@23589",
+          "group": "table@23581",
           "anchor": "<Table label=\"现金占用排除项目\">"
         }
       ]
@@ -1002,7 +1002,7 @@
         {
           "source": "frontend/apps/richer/src/views/AccessView.tsx",
           "kind": "th-position",
-          "group": "table@7449",
+          "group": "table@7447",
           "anchor": "<Table label=\"审计记录\">"
         }
       ]
@@ -1023,49 +1023,49 @@
       "listGroup": null,
       "bindingCount": 39,
       "bindingDigest": "2b969765f538f223c568f25f2ebdf88983248926c3988f7bff196bf642afa446",
-      "exceptionDigest": "66816a86c89097ec65799e408b79573108bf0838ab420b4fd16b3e963585bd00",
+      "exceptionDigest": "907ebd04bee7a24f5ae8697f45421e9fbca1af08716bf19d84f9bec72e6eb644",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@7144",
+          "group": "table@7140",
           "anchor": "<DealTable label=\"当前业务订单\">"
         },
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@8456",
+          "group": "table@8450",
           "anchor": "<DealTable label=\"当前业务费用\">"
         },
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@12663",
+          "group": "table@12651",
           "anchor": "<DealTable label=\"当前业务对账期\">"
         },
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@18586",
+          "group": "table@18564",
           "anchor": "<DealTable label=\"当前业务关联资料\">"
         },
         {
           "source": "frontend/apps/richer/src/views/BusinessMapView.tsx",
           "kind": "th-position",
-          "group": "table@18448",
+          "group": "table@18211",
           "anchor": "<Table label=\"范围内具体业务\" className=\"richer-scope-table\">"
         },
         {
           "source": "frontend/apps/richer/src/views/DealsView.tsx",
           "kind": "th-position",
-          "group": "table@14215",
+          "group": "table@14209",
           "anchor": "<Table className=\"richer-analysis-table\" label=\"业务当前进度\">"
         },
         {
           "source": "frontend/apps/richer/src/views/ContractsView.tsx",
           "kind": "th-position",
-          "group": "table@11587",
+          "group": "table@11540",
           "anchor": "<Table label=\"背靠背关系其他成本\">"
         }
       ]
@@ -1076,49 +1076,49 @@
       "listGroup": null,
       "bindingCount": 38,
       "bindingDigest": "dd9d39c45c0f8db09ed30d7e7a2b2dd9bce637e1f896341f63618cac6744eaaa",
-      "exceptionDigest": "66816a86c89097ec65799e408b79573108bf0838ab420b4fd16b3e963585bd00",
+      "exceptionDigest": "907ebd04bee7a24f5ae8697f45421e9fbca1af08716bf19d84f9bec72e6eb644",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@7144",
+          "group": "table@7140",
           "anchor": "<DealTable label=\"当前业务订单\">"
         },
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@8456",
+          "group": "table@8450",
           "anchor": "<DealTable label=\"当前业务费用\">"
         },
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@12663",
+          "group": "table@12651",
           "anchor": "<DealTable label=\"当前业务对账期\">"
         },
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@18586",
+          "group": "table@18564",
           "anchor": "<DealTable label=\"当前业务关联资料\">"
         },
         {
           "source": "frontend/apps/richer/src/views/BusinessMapView.tsx",
           "kind": "th-position",
-          "group": "table@18448",
+          "group": "table@18211",
           "anchor": "<Table label=\"范围内具体业务\" className=\"richer-scope-table\">"
         },
         {
           "source": "frontend/apps/richer/src/views/DealsView.tsx",
           "kind": "th-position",
-          "group": "table@18304",
+          "group": "table@18296",
           "anchor": "<Table className=\"richer-analysis-table\" label=\"业务全周期预计\">"
         },
         {
           "source": "frontend/apps/richer/src/views/ContractsView.tsx",
           "kind": "th-position",
-          "group": "table@11587",
+          "group": "table@11540",
           "anchor": "<Table label=\"背靠背关系其他成本\">"
         }
       ]
@@ -1128,7 +1128,7 @@
       "surface": "table",
       "listGroup": "contract-ledger",
       "bindingCount": 26,
-      "bindingDigest": "3f1cbcba05002f035c332e3587aebd260a5d341a25dbdb34da23e0456b9bcf36",
+      "bindingDigest": "cc835c0f7d1ab45ec876e55c2fdf9d4a0c9c849d6171e32d0e65c7e64ad0208f",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -1139,31 +1139,31 @@
         {
           "source": "frontend/apps/richer/src/BusinessContractPairs.tsx",
           "kind": "th-position",
-          "group": "table@15612",
+          "group": "table@15626",
           "anchor": "<table>"
         },
         {
           "source": "frontend/apps/richer/src/BusinessContractPairs.tsx",
           "kind": "th-position",
-          "group": "table@17853",
+          "group": "table@17867",
           "anchor": "<table>"
         },
         {
           "source": "frontend/apps/richer/src/BusinessContractPairs.tsx",
           "kind": "th-position",
-          "group": "table@22881",
+          "group": "table@22833",
           "anchor": "<table className=\"richer-contract-pairs__table\">"
         },
         {
           "source": "frontend/apps/richer/src/ContractPairProfitPanel.tsx",
           "kind": "th-position",
-          "group": "table@2330",
+          "group": "table@2322",
           "anchor": "<table className=\"richer-table\">"
         },
         {
           "source": "frontend/apps/richer/src/views/ContractsView.tsx",
           "kind": "th-position",
-          "group": "table@37924",
+          "group": "table@37753",
           "anchor": "<Table className=\"richer-contract-table\" label={deal ? \"当前业务合同\" : \"合同台账\"}>"
         }
       ]
@@ -1190,7 +1190,7 @@
         {
           "source": "frontend/apps/richer/src/views/OperationsView.tsx",
           "kind": "th-position",
-          "group": "table@5068",
+          "group": "table@5066",
           "anchor": "<Table label=\"订单记录\">"
         }
       ]
@@ -1367,7 +1367,7 @@
       "listGroup": null,
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "46713784a16f6fa761e38451098d2178d082cb9cc92b0adde90c225c13971b59",
+      "exceptionDigest": "e62740c20aa5f23965713b9dd0a25ca8c8cd3d0e0bd6cec8fe3e0548d4acca47",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": []
     },
@@ -1410,7 +1410,7 @@
         {
           "source": "frontend/apps/folio/src/FolioChangeList.tsx",
           "kind": "th-position",
-          "group": "table@5191",
+          "group": "table@5183",
           "anchor": "<table className=\"folio-history__table\" aria-label=\"字段修改对照\">"
         }
       ]
@@ -1421,7 +1421,7 @@
       "listGroup": "task-inbox",
       "bindingCount": 5,
       "bindingDigest": "6051439544185555538c9cdee994f3282685286e9b050c2077920838d44b16d3",
-      "exceptionDigest": "9e236666b29d46f0cfe4adb281fead2fa59b3965d312dfa16407006298b43dd2",
+      "exceptionDigest": "4d66eff174d728c131f42347276102049000fde86f6ed2da6bf51ee130165bda",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/folio/src/FolioTasksPage.tsx",
@@ -1433,7 +1433,7 @@
         {
           "source": "frontend/apps/folio/src/FolioTasksPage.tsx",
           "kind": "th-position",
-          "group": "table@14350",
+          "group": "table@14348",
           "anchor": "<table className=\"folio-history__table\" aria-label=\"冲突值对照\">"
         }
       ]

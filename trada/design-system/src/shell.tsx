@@ -240,15 +240,15 @@ export function SidebarReleaseVersion({
         aria-describedby={source.dirty ? developmentStatusId : undefined}
         aria-haspopup="dialog"
         className="sidebar-version"
-        title={`${label}${source.dirty ? ' · 本地开发，尚未发布' : ''} · ${source.shortCommit} · 点击查看版本记录`}
+        title={`${label}${source.dirty ? '，本地开发，尚未发布' : ''}，${source.shortCommit}，点击查看版本记录`}
         onClick={() => setHistoryOpen(true)}
       >
-        {label}{source.dirty ? ' · 开发' : ''}
+        {label}{source.dirty ? <span className="sidebar-version__status">开发</span> : null}
       </button>
       {source.dirty ? <span id={developmentStatusId} className="sr-only">本地开发，尚未发布</span> : null}
       {typeof document === 'undefined' ? null : createPortal(<Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title="版本记录" className="release-history-dialog">
         <p className="release-history-summary">
-          当前 {label} · {source.dirty ? '本地开发，包含未提交修改' : '已提交代码构建'}
+          当前 {label}，{source.dirty ? '本地开发，包含未提交修改' : '已提交代码构建'}
           <br />
           代码提交 <code>{source.commit}</code>
         </p>
@@ -258,7 +258,7 @@ export function SidebarReleaseVersion({
           {history.map((entry) => (
             <li key={entry.commit ?? 'development'}>
               <div className="release-history-meta">
-                <strong>{entry.kind === 'unnumbered' ? '历史未编号' : `${formatAppReleaseVersionLabel((appKey ? entry.appVersions[appKey] : entry.tradaVersion) ?? version)}${entry.kind === 'development' ? ' · 开发' : ''}`}</strong>
+                <strong>{entry.kind === 'unnumbered' ? '历史未编号' : `${formatAppReleaseVersionLabel((appKey ? entry.appVersions[appKey] : entry.tradaVersion) ?? version)}${entry.kind === 'development' ? '（开发）' : ''}`}</strong>
                 {entry.committedAt ? <time dateTime={entry.committedAt}>{entry.committedAt.slice(0, 10)}</time> : <span>尚未提交</span>}
                 {entry.shortCommit ? <code title={entry.commit ?? undefined}>{entry.shortCommit}</code> : null}
               </div>

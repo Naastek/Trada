@@ -11,6 +11,25 @@ const { directories, testServers, actor, admin, config, nativeAccountDefinition,
 afterEach(async () => { await testServers.closeAll(); await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true }))) })
 
 describe('Expenses Feishu integration', () => {
+  it('lists an unbound workflow without exposing secrets and requires binding before preview', async () => {
+    const { integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    integration.saveConnection({ ...config(), id: 'north', name: '北区', appId: 'cli_north', appSecret: 'north-secret', approvalCode: 'approval-north' }, admin)
+    const targets = integration.listTargets(actor)
+    expect(targets.targets).toEqual(expect.arrayContaining([
+      expect.objectContaining({ connectionId: 'primary', approvalCode: 'approval-1', tenantKey: 'tenant-1', bound: false, selfBindAllowed: true }),
+      expect.objectContaining({ connectionId: 'north', approvalCode: 'approval-north', bound: false, selfBindAllowed: true }),
+    ]))
+    expect(JSON.stringify(targets)).not.toContain('app-secret')
+    expect(JSON.stringify(targets)).not.toContain('north-secret')
+    expect(integration.defaultBatchTarget(actor)).toBeUndefined()
+    await expect(integration.preview('batch-1', actor)).rejects.toThrow('请先绑定飞书账号')
+    const state = new URL(integration.authorizeUrl(actor, 'north', true)).searchParams.get('state')
+    expect(integration.oauthStateContext(state, actor)).toEqual({ connectionId: 'north', popup: true })
+    expect(() => integration.oauthStateContext(`${state}invalid`, actor)).toThrow('状态校验失败')
+    integration.close()
+  })
+
   it.each(['network', 'local-receipt-write'])('preserves initial submission locks across a real repository restart after %s failure', async (failure) => {
     const mock = await fixture()
     mock.integration.close()
@@ -26,6 +45,7 @@ describe('Expenses Feishu integration', () => {
     let integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', mock.api, { pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf') })
     integration.saveConnection(config(), admin)
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    integration.selectBatchTarget(batch.id, 'primary', repository.getBatch(batch.id, actor.authUserId)!.updated_at, actor)
     const preview = await integration.preview(batch.id, actor)
     const db = (integration as unknown as { db: DatabaseSync }).db
     if (failure === 'network') mock.api.createInstance.mockRejectedValueOnce(new Error('network disconnected'))
@@ -183,7 +203,7 @@ describe('Expenses Feishu integration', () => {
   })
 
   it.each(['primary', 'guanghui'])('allows a new transition submission through explicitly selected %s while both connections stay enabled', async (selectedConnectionId) => {
-    const { api, integration } = await fixture()
+    const { api, integration, repository } = await fixture()
     integration.saveConnection({ ...config(), name: '上海实创' }, admin)
     integration.saveConnection({ ...config(), id: 'guanghui', name: '广荟食品', appId: 'cli_guanghui', approvalCode: 'guanghui-approval' }, admin)
     for (const id of ['primary', 'guanghui']) {
@@ -195,8 +215,10 @@ describe('Expenses Feishu integration', () => {
       expect.objectContaining({ id: 'guanghui', name: '广荟食品' }),
     ])
     const otherConnectionId = selectedConnectionId === 'primary' ? 'guanghui' : 'primary'
+    integration.selectBatchTarget('batch-1', otherConnectionId, repository.getBatch('batch-1', actor.authUserId)!.updated_at, actor)
     const previousPreview = await integration.preview('batch-1', actor, otherConnectionId)
-    await expect(integration.submit('batch-1', actor, { ...previousPreview, connectionId: selectedConnectionId })).rejects.toThrow('飞书审批身份或收款账户已变化')
+    integration.selectBatchTarget('batch-1', selectedConnectionId, repository.getBatch('batch-1', actor.authUserId)!.updated_at, actor)
+    await expect(integration.submit('batch-1', actor, { ...previousPreview, connectionId: selectedConnectionId })).rejects.toThrow('报销批次已变化')
     const selectedPreview = await integration.preview('batch-1', actor, selectedConnectionId)
     expect(selectedPreview).toMatchObject({ connectionId: selectedConnectionId, connectionName: selectedConnectionId === 'primary' ? '上海实创' : '广荟食品', feishuUserId: `${selectedConnectionId}-applicant` })
     await expect(integration.submit('batch-1', actor, selectedPreview)).resolves.toMatchObject({ status: 'submitted' })
@@ -214,9 +236,9 @@ describe('Expenses Feishu integration', () => {
     seedDraftRevision(integration, repository)
     integration.setDefaultConnection('guanghui', actor)
     api.getApprovalInstance.mockResolvedValue(returnedApproval())
-    await expect(integration.preview('batch-1', actor, 'guanghui')).rejects.toThrow('退回修订必须使用原飞书连接和审批流程')
+    await expect(integration.preview('batch-1', actor, 'guanghui')).rejects.toThrow('批次所选流程不一致')
     const originalPreview = await integration.preview('batch-1', actor, 'primary')
-    await expect(integration.submit('batch-1', actor, { ...originalPreview, connectionId: 'guanghui' })).rejects.toThrow('退回修订必须使用原飞书连接和审批流程')
+    await expect(integration.submit('batch-1', actor, { ...originalPreview, connectionId: 'guanghui' })).rejects.toThrow('批次所选流程不一致')
     expect(api.createInstance).not.toHaveBeenCalled()
     expect(api.resubmitTask).not.toHaveBeenCalled()
     await expect(integration.submit('batch-1', actor, originalPreview)).resolves.toMatchObject({ status: 'submitted', instanceCode: 'instance-returned' })
@@ -257,7 +279,7 @@ describe('Expenses Feishu integration', () => {
   })
 
   it('keeps the company field mapping isolated to the Feishu connection that read it', async () => {
-    const { api, integration } = await fixture()
+    const { api, integration, repository } = await fixture()
     const shanghaiDefinition = nativeAccountDefinition()
     const shanghaiAccount = shanghaiDefinition.form.find((widget) => widget.id === config().fields.account)!
     shanghaiAccount.type = 'radioV2'
@@ -271,6 +293,7 @@ describe('Expenses Feishu integration', () => {
     await integration.upsertIdentityLink({ connectionId: 'north', authUserId: actor.authUserId, feishuUserId: 'north-user', feishuUserName: '北区用户', accountOptionId: 'bank-option-1' }, admin)
 
     await expect(integration.preview('batch-1', actor, 'primary')).resolves.toMatchObject({ connectionName: '上海实创', companyField: { widgetId: 'company' } })
+    integration.selectBatchTarget('batch-1', 'north', repository.getBatch('batch-1', actor.authUserId)!.updated_at, actor)
     await expect(integration.preview('batch-1', actor, 'north')).resolves.toMatchObject({ connectionName: '北区飞书', companyField: undefined })
     integration.close()
   })
@@ -313,7 +336,7 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('repairs an unusable saved default when exactly one eligible connection remains', async () => {
+  it('keeps an unusable saved default unresolved even when exactly one eligible connection remains', async () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)
     integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
@@ -323,19 +346,19 @@ describe('Expenses Feishu integration', () => {
 
     integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret', enabled: false }, admin)
     expect(integration.getStatus(actor)).toMatchObject({
-      defaultConnectionId: 'primary',
-      defaultConnectionResolution: 'auto_repaired',
+      defaultConnectionId: '',
+      defaultConnectionResolution: 'selection_required',
       eligibleConnections: [{ id: 'primary', name: '总部飞书', submitMode: 'review' }],
     })
     expect(integration.setupStatus(actor)).toMatchObject({
-      defaultConnectionId: 'primary',
-      defaultConnectionResolution: 'saved',
-      connectionConfigured: true,
-      identityConfigured: true,
+      defaultConnectionId: '',
+      defaultConnectionResolution: 'selection_required',
+      connectionConfigured: false,
+      identityConfigured: false,
       eligibleConnections: [{ id: 'primary', name: '总部飞书', submitMode: 'review' }],
     })
     const db = (integration as unknown as { db: DatabaseSync }).db
-    expect(db.prepare('select connection_id from expenses_feishu_user_defaults where auth_user_id=?').get(actor.authUserId)).toEqual({ connection_id: 'primary' })
+    expect(db.prepare('select connection_id from expenses_feishu_user_defaults where auth_user_id=?').get(actor.authUserId)).toEqual({ connection_id: 'north' })
     integration.close()
   })
 
@@ -393,11 +416,12 @@ describe('Expenses Feishu integration', () => {
   })
 
   it('pins a failed batch submission to its first connection before another remote call', async () => {
-    const { api, integration } = await fixture()
+    const { api, integration, repository } = await fixture()
     integration.saveConnection(config(), admin)
     integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
     await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: actor.authUserId, feishuUserId: 'primary-user', feishuUserName: '主飞书', accountOptionId: 'bank-option-1' }, admin)
     await integration.upsertIdentityLink({ connectionId: 'north', authUserId: actor.authUserId, feishuUserId: 'north-user', feishuUserName: '北区飞书', accountOptionId: 'bank-option-1' }, admin)
+    integration.selectBatchTarget('batch-1', 'north', repository.getBatch('batch-1', actor.authUserId)!.updated_at, actor)
     const preview = await integration.preview('batch-1', actor, 'north')
     api.uploadFile.mockRejectedValueOnce(new Error('upload failed'))
     await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('upload failed')

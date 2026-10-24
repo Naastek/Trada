@@ -18,7 +18,7 @@ export function attachmentFields(task: Task, material: Material): AttachmentFiel
   const codes = new Map(task.materials.map((file, index) => [file.id, `A${String(index + 1).padStart(2, '0')}`]))
   const replaced = task.materials.some((file) => file.supersedes === material.id)
   const state = material.ignoredReason ? '不参与核对' : replaced ? '已被替换' : material.status === 'processing' ? '识别中' : material.status === 'failed' ? '处理失败' : undefined
-  const sourceRelations = (checks: Array<{ sources: Array<{ fileId: string; label: string }> }>) => [...new Set(checks.flatMap((check) => check.sources.filter((source) => source.fileId !== material.id).map((source) => `${codes.get(source.fileId) ?? '未知附件'} · ${source.label}`)))]
+  const sourceRelations = (checks: Array<{ sources: Array<{ fileId: string; label: string }> }>) => [...new Set(checks.flatMap((check) => check.sources.filter((source) => source.fileId !== material.id).map((source) => `${codes.get(source.fileId) ?? '未知附件'}，${source.label}`)))]
   const supplemental = (field?: CheckField) => field ? (task.driverChecks ?? []).filter((check) => check.field === field && check.sources.some((source) => source.fileId === material.id)) : []
   if (material.kind === 'driver') return [...(material.supplementalFields?.length ? material.supplementalFields : material.textContent ? [] : [{ label: '司机信息', value: '未提供' }]), ...(material.textContent ? [{ label: '文字原文', value: material.textContent }] : [])].map((field) => {
     const checks = state ? [] : supplemental(field.field)

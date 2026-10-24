@@ -43,7 +43,7 @@ test('root test and architecture verification execute the tooling preset regress
   assert.match(packageJson.scripts['verify:architecture'], /npm run test:packages/)
 })
 
-test('aggregate verification builds and tests shared packages only once', async () => {
+test('aggregate verification preserves dependency preparation and full gate coverage', async () => {
   const packageJson = JSON.parse(await readFile(resolve(repositoryRoot, 'package.json'), 'utf8'))
   const scripts = packageJson.scripts as Record<string, string>
   const manifest = JSON.parse(await readFile(resolve(repositoryRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8')) as {
@@ -70,7 +70,11 @@ test('aggregate verification builds and tests shared packages only once', async 
   assert.equal(scripts.test, 'npm run check:file-size && npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core')
   assert.equal(scripts['test:ops'], 'npm run test:ops:core && npm run test:packages')
   assert.doesNotMatch(scripts['test:ops:core'], /test:packages/)
-  assert.equal(scripts['verify:full'], 'npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps')
+  assert.deepEqual(scripts['verify:full'].split(' && '), [
+    'npm run check:file-size', 'npm run build:packages', 'npm run lint',
+    'npm run verify:architecture:prepared', 'npm run test:web', 'npm run test:api',
+    'npm run test:ops:core', 'npm run build:web:apps', 'npm run build:api:apps',
+  ])
 })
 
 test('App build wrappers preserve standalone dependency preparation while aggregates compile each workspace only', async () => {

@@ -54,7 +54,7 @@ it('assigns with expectedVersion, preserves its flow history, and resolves the F
   expect(screen.getByText('原简称')).toBeInTheDocument()
   expect(screen.getByText('Folio 简称')).toBeInTheDocument()
   expect(screen.getByText('飞书简称')).toBeInTheDocument()
-  expect(screen.getByText(/系统 ·/)).toBeInTheDocument()
+  expect(screen.getByText(/系统，/)).toBeInTheDocument()
   expect(screen.queryByText('system:folio')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '分配处理人' }))
   await screen.findByRole('dialog', { name: '分配处理人' })

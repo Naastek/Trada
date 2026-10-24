@@ -634,7 +634,7 @@ export function FullMatrixPage({
             {
               id: 'today-stockout', label: '今日预计缺口', value: todayRiskRows.length, unit: '组',
               description: summaryReadState ? undefined : todayRiskRows.length > 0
-                ? `${todayRiskRows[0].productName} · ${todayRiskRows[0].warehouseName}${hasCompleteTodayProjection ? '' : '；其他组合待确认'}`
+                ? `${todayRiskRows[0].productName}，${todayRiskRows[0].warehouseName}${hasCompleteTodayProjection ? '' : '；其他组合待确认'}`
                 : hasCompleteTodayProjection ? '今日已知预测范围内没有缺口' : '周粒度或预测资料不足，不能判断今日',
               icon: <AlertTriangle aria-hidden="true" size={16} />, severity: todayRiskRows.length > 0 ? 'critical' : 'normal', active: !summaryReadState && todayRiskRows.length > 0,
               state: summaryReadState ?? (todayRiskRows.length > 0 || hasCompleteTodayProjection ? 'ready' : 'unknown'), statusLabel: summaryReadStatusLabel,
@@ -647,7 +647,7 @@ export function FullMatrixPage({
               value: window.rows.length, unit: '组',
               description: summaryReadState ? undefined : window.rows.length > 0
                 ? window.complete && !window.attributionIncomplete && !hasUnknownProjection && !window.riskDateIncomplete
-                  ? `最早 ${displayDate(riskDateInWindow(window.rows[0], window) ?? window.from)}，${window.rows[0].productName} · ${window.rows[0].warehouseName}`
+                  ? `最早 ${displayDate(riskDateInWindow(window.rows[0], window) ?? window.from)}，${window.rows[0].productName}，${window.rows[0].warehouseName}`
                   : `已发现 ${window.rows.length} 个组合；${window.attributionIncomplete ? '跨窗口周期的风险日期待确认' : window.riskDateIncomplete ? '发生日期待确认' : !window.complete ? '观察范围未完整覆盖' : hasUnknownProjection ? '部分预测资料待确认' : '待确认'}`
                 : !window.complete ? '观察范围未完整覆盖，待确认'
                   : window.attributionIncomplete ? '跨窗口周期的风险日期待确认'
@@ -681,7 +681,7 @@ export function FullMatrixPage({
             },
             {
               id: 'lowest-projected-balance', label: '最低期末余量', value: `${ton(summary.lowestProjectedBalanceQtyTon)} 吨`,
-              description: summaryReadState ? undefined : lowestRow ? `${lowestRow.productName} · ${lowestRow.warehouseName}` : '当前筛选范围暂无组合',
+              description: summaryReadState ? undefined : lowestRow ? `${lowestRow.productName}，${lowestRow.warehouseName}` : '当前筛选范围暂无组合',
               icon: <TrendingDown aria-hidden="true" size={16} />, severity: summary.lowestProjectedBalanceQtyTon !== null && n(summary.lowestProjectedBalanceQtyTon) < 0 ? 'warning' : 'info',
               state: summaryReadState ?? (hasUnknownProjection || summary.lowestProjectedBalanceQtyTon === null ? 'unknown' : 'ready'), statusLabel: summaryReadStatusLabel, active: !summaryReadState && summary.lowestProjectedBalanceQtyTon !== null,
               onClick: summaryReadState ? undefined : () => openSummaryDrawer('最低期末余量', '期末余量最低的组合，用于判断最容易断供的位置。', [...rows].sort(compareLowestBalance)),
@@ -796,7 +796,7 @@ export function FullMatrixPage({
               </colgroup>
               <thead>
                 <tr>
-                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={2} scope="col" aria-label="大仓 · 产品">
+                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={2} scope="col" aria-label="大仓，产品">
                     {!compactMatrix ? (<div className="full-matrix-dimension-filters full-matrix-desktop-filters" aria-label="大仓和产品筛选">
                       <ChoiceSelectControl
                         label="大仓"
@@ -901,7 +901,7 @@ export function FullMatrixPage({
                               `可撑 ${runwayText(cell.runwayDays, cell.runwayCensored)}`,
                               ...(cell.planRisk === true && visibleStatus !== 'pending' ? ['计划风险：仅订单可覆盖，加入剩余计划后有缺口'] : []),
                               ...(cell.intraPeriodStockoutDate ? [stockoutLabel] : []),
-                            ].join(' · ')}
+                            ].join('，')}
                             onClick={() => setSelected({ row, cell })}
                           >
                             {compactMatrix ? <span className="full-matrix-cell__compact" aria-hidden="true">
@@ -910,7 +910,7 @@ export function FullMatrixPage({
                               {cell.planRisk === true && visibleStatus !== 'pending' ? <small className="full-matrix-cell__plan-risk-label">计划风险</small> : null}
                               <span>{visibleStatus === 'pending' || visibleStatus === 'missing'
                                 ? (visibleStatus === 'pending' && isRecordedInventoryBalance ? '预测待确认' : statusLabel(visibleStatus))
-                                : <>{visibleStatus === 'ok' ? '' : `${statusLabel(visibleStatus)} · `}<span className="full-matrix-cell__compact-runway">可撑 {runwayText(cell.runwayDays, cell.runwayCensored)}</span></>}</span>
+                                : <>{visibleStatus === 'ok' ? '' : `${statusLabel(visibleStatus)}，`}<span className="full-matrix-cell__compact-runway">可撑 {runwayText(cell.runwayDays, cell.runwayCensored)}</span></>}</span>
                             </span> : null}
                             <span className="full-matrix-cell__headline">
                               <strong className="full-matrix-cell__value">
@@ -975,21 +975,21 @@ export function FullMatrixPage({
 
       <DrillDrawer
         open={Boolean(selected)}
-        title={selected ? `单元格明细 · ${periodWeekLabel({
+        title={selected ? `单元格明细，${periodWeekLabel({
           key: selected.cell.periodKey,
           label: selected.cell.periodLabel,
           start: selected.cell.periodStart,
           end: selected.cell.periodEnd,
-        })} · ${compactDateRange(selected.cell.periodStart, selected.cell.periodEnd)}` : '单元格明细'}
+        })}，${compactDateRange(selected.cell.periodStart, selected.cell.periodEnd)}` : '单元格明细'}
         header={selected ? (
           <div className="full-matrix-drawer-heading">
-            <span className="full-matrix-drawer-heading__eyebrow">
-              单元格明细 · {periodWeekLabel({
+            <span className="full-matrix-drawer-heading__period">
+              {periodWeekLabel({
                 key: selected.cell.periodKey,
                 label: selected.cell.periodLabel,
                 start: selected.cell.periodStart,
                 end: selected.cell.periodEnd,
-              })} · {compactDateRange(selected.cell.periodStart, selected.cell.periodEnd)}
+              })}，{compactDateRange(selected.cell.periodStart, selected.cell.periodEnd)}
             </span>
             <h2>{selected.row.productName}</h2>
             <span className="full-matrix-drawer-heading__meta">
@@ -1027,7 +1027,7 @@ export function FullMatrixPage({
             {selected.cell.planRisk === true && matrix.transitSnapshotAvailable !== false && selected.row.projectionAvailable !== false ? <div className="full-matrix-plan-risk-detail" role="status">
               <strong>计划风险</strong>
               <span>仅订单可覆盖，加入剩余计划后有缺口。请核实后续需求是否落实，再安排补货。</span>
-              <span>仅订单期末 {forecastBalanceLabel(selected.cell.orderOnlyProjectedBalanceQtyTon)} 吨 · 含计划期末 {forecastBalanceLabel(selected.cell.projectedBalanceQtyTon)} 吨</span>
+              <span>仅订单期末 {forecastBalanceLabel(selected.cell.orderOnlyProjectedBalanceQtyTon)} 吨，含计划期末 {forecastBalanceLabel(selected.cell.projectedBalanceQtyTon)} 吨</span>
             </div> : null}
             <PeriodPlanProgress progress={selected.cell.planProgress} label="本期" details />
             {detailLoading ? <LoadingState message="单元格明细加载中" /> : null}
@@ -1041,7 +1041,7 @@ export function FullMatrixPage({
                         <article className="full-matrix-order-list__item" key={order.id} role="listitem">
                           <span className="full-matrix-order-list__main">
                             <strong>{order.customerName}</strong>
-                            <small>{order.id} · {statusText(order.source)} · {remarkText(order.remark)}</small>
+                            <small>{order.id}，{statusText(order.source)}，{remarkText(order.remark)}</small>
                           </span>
                           <span>
                             <small>订单日期</small>
@@ -1070,7 +1070,7 @@ export function FullMatrixPage({
                       <span>
                         <strong>{plan.customerName ?? plan.customerId}</strong>
                         <small>{plan.planId}</small>
-                        <small>{PLAN_MODEL_LABELS[plan.planModel ?? planModel]}分摊 · {periodWeekLabel({
+                        <small>{PLAN_MODEL_LABELS[plan.planModel ?? planModel]}分摊，{periodWeekLabel({
                           key: selected.cell.periodKey,
                           label: selected.cell.periodLabel,
                           start: selected.cell.periodStart,
@@ -1087,14 +1087,14 @@ export function FullMatrixPage({
                     <p className="full-matrix-source-empty">预计到货待确认</p>
                   ) : n(selected.cell.inboundQtyTon) === 0 ? (
                     <p className="full-matrix-source-empty">
-                      本周期无到货 · 可安排船期补充
+                      本周期无到货，可安排船期补充
                     </p>
                   ) : null}
                   {detail.shipments.length ? detail.shipments.map((shipment) => (
                     <div className="full-matrix-source-row" key={shipment.id}>
                       <span>
                         <strong>{shipment.shipmentCode}</strong>
-                        <small>{displayDate(shipment.inboundDate)} 入仓 · ETA {displayDate(shipment.eta)} · {statusText(shipment.status)}</small>
+                        <small>{displayDate(shipment.inboundDate)} 入仓，ETA {displayDate(shipment.eta)}，{statusText(shipment.status)}</small>
                         <small>{remarkText(shipment.remark)}</small>
                       </span>
                       <strong>{signedInbound(shipment.quantityTon)}</strong>
@@ -1105,7 +1105,7 @@ export function FullMatrixPage({
                   <div className="full-matrix-inventory-strip" aria-label="库存快照">
                     <span>库存快照</span>
                     <strong>{ton(detail.inventories[0].onHandQtyTon)} 吨</strong>
-                    <small>库存有效日期 {displayDate(detail.inventories[0].balanceDate)} · 来源 {detail.inventories[0].updateSource}</small>
+                    <small>库存有效日期 {displayDate(detail.inventories[0].balanceDate)}，来源 {detail.inventories[0].updateSource}</small>
                   </div>
                 ) : null}
               </Section>

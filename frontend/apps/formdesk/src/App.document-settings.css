@@ -190,7 +190,7 @@
 
 .line-item__field-label {
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
 }
@@ -248,7 +248,7 @@
   left: 10px;
   padding: 0;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
 }
@@ -424,27 +424,46 @@
   object-fit: contain;
 }
 
+.signing-preset-form,
+.signing-preset-form > .form-grid {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+
 .signing-preset-form > .form-grid {
   align-items: start;
 }
 
 .signing-defaults-preview {
+  flex: 1 0 100%;
   min-width: 0;
-  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 100%;
   padding: 12px 0 0;
   border-top: 1px solid var(--color-divider);
   background: transparent;
 }
 
 .signing-defaults-preview .document-frame {
+  width: 100%;
+  max-width: 100%;
   background: transparent;
 }
 
 .signing-defaults-preview .document-frame__viewport {
-  max-height: min(62vh, 720px);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: clamp(240px, 58vh, 620px);
+  max-height: none;
   overflow: auto;
   padding: 0;
 }
+
+.signing-defaults-preview__toolbar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.signing-defaults-preview__toolbar > .field { width: 160px; }
+.settings-form-panel--signing { scroll-margin-top: 16px; }
 
 .signing-defaults-preview .paper-field-button,
 .signing-defaults-preview .paper-expand-button {
@@ -452,10 +471,12 @@
 }
 
 .signing-defaults-editor {
+  flex: 1 0 100%;
+  min-width: 0;
+  max-width: 100%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  grid-column: 1 / -1;
 }
 
 .signing-defaults-editor__side {
@@ -562,7 +583,7 @@
   border: 1px solid var(--color-border-medium);
   padding: 6px;
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .paper th,
@@ -589,7 +610,7 @@
 }
 
 .settings-layout--signing {
-  grid-template-columns: minmax(420px, 0.36fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .settings-layout--records {

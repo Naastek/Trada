@@ -83,15 +83,15 @@
 
 .settings-form-panel--signing {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  max-height: calc(100vh - 150px);
-  overflow: hidden;
+  grid-template-rows: auto;
+  max-height: none;
+  overflow: visible;
 }
 
 .settings-form-panel--signing .signing-preset-form {
   min-height: 0;
-  overflow: auto;
-  padding: 0 4px 12px 0;
+  overflow: visible;
+  padding: 0;
 }
 
 .settings-tabs {

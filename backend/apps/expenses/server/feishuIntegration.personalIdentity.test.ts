@@ -12,6 +12,16 @@ afterEach(async () => { await testServers.closeAll(); await Promise.all(director
 describe('shared personal Feishu identity compatibility',()=>{
   const identity={tenantKey:'tenant-1',authUserId:actor.authUserId,userId:'shared-user',displayName:'共享用户',status:'active' as const,version:1}
   function bridge(value:typeof identity|null=identity){return{resolve:vi.fn(async()=>[{connectionId:'primary',identity:value}]),record:vi.fn(async()=>identity)}}
+  it('lists a legacy connection without a tenant key for direct OAuth while sharing is disabled',async()=>{
+    const {integration,repository,directory}=await fixture()
+    try{
+      integration.saveConnection({...config(),tenantKey:''},admin)
+      const http=request(await testServers.listen(createApp(repository,{authOverride:actor,feishuIntegration:integration,storageDir:join(directory,'uploads')})))
+      const available=await http.get('/api/identity-connections').expect(200)
+      expect(available.body).toMatchObject({enabled:false,connections:[{connectionId:'primary',tenantKey:'',selfBindAllowed:true}]})
+      await http.get('/api/feishu/oauth/authorize').query({connectionId:'primary',popup:'1'}).expect(302)
+    }finally{integration.close()}
+  })
   it('uses an already verified identity without another OAuth or approval call',async()=>{
     const {integration,api}=await fixture()
     try{integration.saveConnection(config(),admin);await integration.synchronizeSharedIdentity(actor,'synthetic-cookie',bridge())

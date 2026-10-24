@@ -82,7 +82,24 @@ export function createFolioProjectionRoutes(repository: Repository, token: strin
     if (!record) throw new HttpError(404, 'Folio 来源记录不存在')
     const values = record as unknown as Record<string, unknown>
     const metadata = repository.getFolioBindingMetadata(resource, sourceId)
-    response.json({ app: 'formdesk', collection, sourceId, fields: Object.fromEntries(allowedFields[collection].map((name) => [name, values[name]])), ...(metadata ? { registeredBinding: { ...metadata, fieldNames: Object.fromEntries(Object.keys(metadata.fieldRecords).map((field) => [field, folioFieldName(resource, field)])), recordLinks: [] } } : {}) })
+    const projectedValues = metadata?.status === 'pending' && metadata.bindingOrigin === 'existing'
+      ? { ...values, ...metadata.pendingValues }
+      : values
+    response.json({
+      app: 'formdesk',
+      collection,
+      sourceId,
+      fields: Object.fromEntries(allowedFields[collection].map((name) => [name, projectedValues[name]])),
+      ...(metadata ? {
+        registeredBinding: {
+          status: metadata.status,
+          folioRecordId: metadata.folioRecordId,
+          fieldRecords: metadata.fieldRecords,
+          fieldNames: Object.fromEntries(Object.keys(metadata.fieldRecords).map((field) => [field, folioFieldName(resource, field)])),
+          recordLinks: [],
+        },
+      } : {}),
+    })
   })
   router.put('/projections/:collection/:sourceId', (request, response) => {
     if (!validToken(request.get('x-folio-service-token'), token)) throw new HttpError(401, 'Folio 服务认证失败')

@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { extname, join } from 'node:path'
 
 import { HttpError } from './httpError.js'
+import { createTargetedBatch, migrateBatchFeishuTargets, setBatchFeishuTarget } from './batchFeishuTarget.js'
 import { extractInvoiceDate } from './invoiceDate.js'
 import { recognizeInvoiceTax, type InvoiceType } from './invoiceTax.js'
 import { INITIAL_EXPENSES_ITEM_TYPE_OVERRIDES } from './data/initialRuleSnapshot.js'
@@ -21,7 +22,7 @@ export const DEFAULT_PDF_EXPORT_SETTINGS: PdfExportSettings = {
 interface CustomCategoryRow { name: string; original_name: string | null; form: string; keywords_json: string; required_attachments_json: string; note: string; updated_at: string }
 interface CustomItemTypeRow { key: string; original_key: string | null; default_category: string; keywords_json: string; context_sensitive: number; context_categories_json: string; note: string; updated_at: string }
 interface AuditRow { id: string; actor_auth_user_id: string; actor_display_name: string; action: string; category_name: string | null; summary: string; created_at: string }
-interface BatchRow { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config_json: string; last_upload_sequence: number; revision_source_submission_id: string; revision_connection_id: string; revision_serial_number: string; revision_return_reason: string; created_at: string; updated_at: string }
+interface BatchRow { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config_json: string; last_upload_sequence: number; revision_source_submission_id: string; revision_connection_id: string; revision_serial_number: string; revision_return_reason: string; feishu_target_connection_id: string; feishu_target_approval_code: string; created_at: string; updated_at: string }
 interface BatchSummaryRow extends BatchRow { item_count: number; attachment_count: number }
 interface BatchItemRow extends Omit<BatchItemForExport, 'duplicate_warning' | 'matched_item_type_keys' | 'invoice_type'> { invoice_type: InvoiceType | null; extracted_text: string; matched_item_type_keys_json: string; content_sha256: string; invoice_identity: string | null }
 type BatchAttachmentRow = BatchAttachmentForExport
@@ -119,6 +120,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     ensureColumn(db, 'expenses_batches', 'revision_connection_id', "revision_connection_id text not null default ''")
     ensureColumn(db, 'expenses_batches', 'revision_serial_number', "revision_serial_number text not null default ''")
     ensureColumn(db, 'expenses_batches', 'revision_return_reason', "revision_return_reason text not null default ''")
+    migrateBatchFeishuTargets(db, ensureColumn)
     if (uploadSequenceAdded) {
       db.exec(`
         update expenses_batch_items as item
@@ -226,6 +228,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       owner_auth_user_id: row.owner_auth_user_id,
       title: row.title,
       status: row.status,
+      feishu_target_connection_id: row.feishu_target_connection_id,
+      feishu_target_approval_code: row.feishu_target_approval_code,
       created_at: row.created_at,
       updated_at: row.updated_at,
       pdf_corner_config: readPdfCornerConfig(row.pdf_corner_config_json),
@@ -233,6 +237,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         feishuRevision: {
           sourceSubmissionId: row.revision_source_submission_id,
           connectionId: row.revision_connection_id,
+          approvalCode: row.feishu_target_approval_code,
           serialNumber: row.revision_serial_number,
           returnReason: row.revision_return_reason,
         },
@@ -706,19 +711,11 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       } catch (error) { db.exec('rollback'); throw error }
       return config
     },
-    createBatch(title, actor) {
-      const cleanTitle = validateBatchTitle(title)
-      const createdAt = now()
-      const batch: Batch = { id: randomUUID(), owner_auth_user_id: actor.authUserId, title: cleanTitle, status: 'draft', pdf_corner_config: { ...DEFAULT_PDF_CORNER_CONFIG }, created_at: createdAt, updated_at: createdAt }
-      db.exec('begin immediate')
-      try {
-        const existingBatchCount = (db.prepare("select count(*) as count from expenses_batches where owner_auth_user_id = ? and status <> 'submitted'").get(actor.authUserId) as { count: number }).count
-        if (existingBatchCount >= MAX_USER_BATCH_COUNT) throw new HttpError(409, `每个账号最多保留 ${MAX_USER_BATCH_COUNT} 个报销批次。请在报销工作台左侧的“切换报销批次”中删除旧批次后再试。`)
-        db.prepare('insert into expenses_batches (id, owner_auth_user_id, title, status, created_at, updated_at) values (?, ?, ?, ?, ?, ?)').run(batch.id, batch.owner_auth_user_id, batch.title, batch.status, batch.created_at, batch.updated_at)
-        writeAudit(actor, 'batch_created', null, `创建报销批次：${batch.id}`)
-        db.exec('commit')
-      } catch (error) { db.exec('rollback'); throw error }
-      return batch
+    createBatch(title, actor, target) {
+      return createTargetedBatch(db, validateBatchTitle(title), actor, target, MAX_USER_BATCH_COUNT, DEFAULT_PDF_CORNER_CONFIG, { writeAudit })
+    },
+    setBatchFeishuTarget(batchId, target, expectedUpdatedAt, actor) {
+      return setBatchFeishuTarget(db, batchId, target, expectedUpdatedAt, actor, { requireMutableBatch, touchBatch, writeAudit, readBatch: () => rowToBatch(requireOwnedBatch(batchId, actor.authUserId)) })
     },
     prepareBatchRevision(sourceBatchId, revisionBatchId, destinationDirectory, revision, actor) {
       const copies: BatchRevisionCopy[] = []
@@ -739,8 +736,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const createdAt = now()
         db.prepare(`insert into expenses_batches(
           id,owner_auth_user_id,title,status,pdf_corner_config_json,last_upload_sequence,
-          revision_source_submission_id,revision_connection_id,revision_serial_number,revision_return_reason,created_at,updated_at
-        ) values(?,?,?,'copying',?,?,?,?,?,?,?,?)`).run(
+          revision_source_submission_id,revision_connection_id,revision_serial_number,revision_return_reason,
+          feishu_target_connection_id,feishu_target_approval_code,created_at,updated_at
+        ) values(?,?,?,'copying',?,?,?,?,?,?,?,?,?,?)`).run(
           revisionBatchId,
           actor.authUserId,
           source.title,
@@ -750,6 +748,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           revision.connectionId,
           revision.serialNumber,
           revision.returnReason,
+          revision.connectionId,
+          revision.approvalCode,
           createdAt,
           createdAt,
         )

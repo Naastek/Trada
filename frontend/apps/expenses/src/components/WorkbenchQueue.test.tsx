@@ -6,13 +6,30 @@ import type { Batch, BatchItem } from '../api/client'
 import { EXPENSES_TOAST_EVENT } from './toastEvents'
 import { createWorkbenchTestFixture } from './workbenchTestFixture'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const { batch, autoItem, exceptionItem, exception, renderLoaded, uploadInput, uploadFrame, uploadFile, openDetail, registerMainHooks } = createWorkbenchTestFixture(api, Workbench, ToastProvider)
 
 describe('Workbench', () => {
   registerMainHooks()
+
+  it('keeps empty categories and blank disabled invoice fields visible before upload', () => {
+    renderLoaded()
+    const categoryTabs = screen.getByRole('group', { name: '报销类别' })
+    expect(categoryTabs).toHaveTextContent('交通费')
+    expect(categoryTabs).toHaveTextContent('办公费')
+    const detail = screen.getByRole('complementary', { name: '发票详情' })
+    expect(within(detail).getByLabelText('金额（元）*')).toHaveValue('')
+    expect(within(detail).getByLabelText('金额（元）*')).toBeDisabled()
+    expect(within(detail).getByLabelText('报销类目 *')).toBeDisabled()
+    expect(within(detail).getByLabelText('发票类型 *')).toBeDisabled()
+    expect(within(detail).getByLabelText('备注')).toHaveValue('')
+    expect(screen.queryByText('未提交批次')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: '批次摘要' })).queryByRole('button', { name: /全部展开|收起摘要/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '批次摘要' }).querySelectorAll('[data-summary-id]')).toHaveLength(5)
+    expect(within(screen.getByRole('complementary', { name: '上传队列' })).getByRole('heading', { name: '本批次文件' })).toBeInTheDocument()
+  })
 
   it('shows the recognized invoice item name instead of a generic completion status', async () => {
     const identifiedItem = { ...autoItem, matched_item_type_keys: ['出租车'] } as BatchItem & { matched_item_type_keys: string[] }
@@ -118,15 +135,15 @@ describe('Workbench', () => {
     expect(screen.getByRole('heading', { name: '发票' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '其他附件' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '发票上传区' })).toHaveTextContent('选择、拖拽或粘贴发票支持格式PDFJPGPNG')
-    expect(screen.getByRole('button', { name: '其他附件上传区' })).toHaveTextContent('选择、拖拽或粘贴附件选择后自动上传 · 行程单、支付记录等支持格式PDFJPGPNG')
-    expect(screen.getByText('选择后自动上传 · 行程单、支付记录等')).toHaveClass('file-input-description')
+    expect(screen.getByRole('button', { name: '其他附件上传区' })).toHaveTextContent('选择、拖拽或粘贴附件选择后自动上传，行程单、支付记录等支持格式PDFJPGPNG')
+    expect(screen.getByText('选择后自动上传，行程单、支付记录等')).toHaveClass('file-input-description')
     expect(screen.getAllByText('支持格式')).toHaveLength(2)
     expect(screen.getAllByText('PDF').every((item) => item.classList.contains('file-input-format'))).toBe(true)
     expect(screen.getByText('28')).toHaveClass('workbench-attachment-limit')
     expect(screen.getByText('28').closest('p')).toHaveTextContent('飞书上限 28 个附件，超出请在评论区上传。')
     expect(screen.queryByText('尚未添加报销文件。')).not.toBeInTheDocument()
-    expect(screen.getByText('上传后将在这里显示分类结果。')).toBeInTheDocument()
-    expect(screen.getByText('选择一张发票查看和修改详情。')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '报销类别' })).toBeInTheDocument()
+    expect(screen.getByText('选择发票后显示预览')).toBeInTheDocument()
     expect(screen.queryByText('完成后可继续添加下一批')).not.toBeInTheDocument()
   })
 
@@ -165,18 +182,18 @@ describe('Workbench', () => {
   it('keeps the invoice detail column mounted while its selection changes', async () => {
     renderLoaded()
     const detail = screen.getByRole('complementary', { name: '发票详情' })
-    expect(detail).toHaveTextContent('选择一张发票查看和修改详情。')
+    expect(detail).toHaveTextContent('选择发票后显示预览')
 
     await uploadFile()
     expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
-    expect(detail).toHaveTextContent('选择一张发票查看和修改详情。')
+    expect(detail).toHaveTextContent('选择发票后显示预览')
     openDetail(autoItem.original_filename)
     expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
     expect(detail).toHaveTextContent(autoItem.original_filename)
 
     fireEvent.click(screen.getByRole('button', { name: '取消选择当前发票' }))
     expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
-    expect(detail).toHaveTextContent('选择一张发票查看和修改详情。')
+    expect(detail).toHaveTextContent('选择发票后显示预览')
   })
 
   it('automatically saves invoice detail changes without a save button', async () => {
@@ -350,7 +367,7 @@ describe('Workbench', () => {
     api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, title: '出租车报销', item_count: 2, attachment_count: 1 }] })
     render(<Workbench categories={['交通费']} />)
 
-    expect(await screen.findByText(/打开：出租车报销（2 张发票 · 1 个其他附件；/)).toBeInTheDocument()
+    expect(await screen.findByText(/打开：出租车报销（2 张发票，1 个其他附件；/)).toBeInTheDocument()
     expect(screen.queryByText(/2 个文件/)).not.toBeInTheDocument()
   })
 

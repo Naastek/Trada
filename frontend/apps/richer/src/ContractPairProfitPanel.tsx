@@ -10,12 +10,12 @@ function amount(value: string | null, currency: string) {
 export function ContractPairProfit({ boot, link }: { boot: Bootstrap; link: ContractLink }) {
   const result = contractPairProfit(boot, link);
   return <div className="richer-pair-profit">
-    <strong>本组经营毛利 · 当前已执行预估</strong>
-    <p className="richer-cell-muted">{result.executions.length ? `${result.start} 至 ${result.end} · ${result.executions.length} 笔订单` : '尚无本组订单，暂无法计算已执行毛利。'} 按订单冻结快照归集，扣除本组已录入其他成本当前有效额；未登记费用与特殊损失未纳入，不代表结算确认利润。</p>
+    <strong>本组经营毛利，当前已执行预估</strong>
+    <p className="richer-cell-muted">{result.executions.length ? `${result.start} 至 ${result.end}，${result.executions.length} 笔订单` : '尚无本组订单，暂无法计算已执行毛利。'} 按订单冻结快照归集，扣除本组已录入其他成本当前有效额；未登记费用与特殊损失未纳入，不代表结算确认利润。</p>
     {result.rows.map(row => <div key={row.currency}>
-      <p><strong>{row.currency} · {row.margin === null ? '经营毛利待确认' : `预估经营毛利 ${amount(row.margin, row.currency)}`}</strong></p>
+      <p><strong>{row.currency}，{row.margin === null ? '经营毛利待确认' : `预估经营毛利 ${amount(row.margin, row.currency)}`}</strong></p>
       {row.warning ? <p className="richer-cell-muted">{row.warning}</p> : null}
-      <details><summary>查看利润构成 · {row.executionCount} 笔订单</summary>
+      <details><summary>查看利润构成，{row.executionCount} 笔订单</summary>
         <dl className="richer-pair-profit__breakdown">
           {([['预估销售收入', row.revenue], ['采购成本', row.purchase], ['本公司承担运费', row.freight], ['订单直接费用', row.direct], ['订单快照毛利', row.snapshotMargin], ['本组其他成本（预估＋实际－冲抵）', row.otherCosts]] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{amount(value, row.currency)}</dd></div>)}
         </dl>

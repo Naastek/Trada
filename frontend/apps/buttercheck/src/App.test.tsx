@@ -122,7 +122,7 @@ describe('为了黄油！单工作台', () => {
 
   it('shows a screenshot error when protected image decoding fails', async () => {
     render(<App />)
-    const image = await screen.findByRole('img', { name: '批次号 · 送货单，第 1 页原件截图' })
+    const image = await screen.findByRole('img', { name: '批次号，送货单，第 1 页原件截图' })
     fireEvent.error(image)
     await screen.findByText('截图不可用')
   })
@@ -132,7 +132,7 @@ describe('为了黄油！单工作台', () => {
     render(<App />)
     await screen.findByText('截图不可用')
     fireEvent.click(screen.getByRole('button', { name: '重试加载' }))
-    fireEvent.load(await screen.findByRole('img', { name: '批次号 · 送货单，第 1 页原件截图' }))
+    fireEvent.load(await screen.findByRole('img', { name: '批次号，送货单，第 1 页原件截图' }))
     expect(screen.queryByText('截图不可用')).not.toBeInTheDocument()
   })
 
@@ -149,7 +149,7 @@ describe('为了黄油！单工作台', () => {
 
   it('keeps a non-dismissible session gate after an upload returns 401 and clears the workspace', async () => {
     render(<App />)
-    await screen.findByRole('img', { name: '批次号 · 送货单，第 1 页原件截图' })
+    await screen.findByRole('img', { name: '批次号，送货单，第 1 页原件截图' })
     expect(screen.getByText('华东 2 月送货单.pdf')).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: '登录已过期' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '补充资料' }))

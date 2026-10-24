@@ -140,14 +140,12 @@ test('real CLI dry run and full gate failure receipt; never runs exploratory pla
 
 test('full successful lifecycle is observed without replacing scripts or npm hooks', () => fixture(root => {
   const scripts = Object.fromEntries(expectedStages.map(stage => [stage, 'node -e "process.exit(0)"']))
-  scripts['verify:full'] = 'npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps'
-  scripts.test = 'npm run check:file-size && npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core'
-  scripts['verify:architecture'] = 'npm run test:packages'
-  scripts['test:packages'] = 'npm run build:packages && npm run test:packages:prepared'
+  scripts['verify:full'] = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).scripts['verify:full']
+  scripts['verify:architecture:prepared'] = 'npm run test:packages:prepared'
   scripts['test:packages:prepared'] = 'npm run test:tooling'
   scripts.lint = 'npm run lint:packages && npm run lint:web && npm run lint:api'
-  scripts.pretest = 'node -e "require(\'fs\').writeFileSync(\'pretest-ran\', \'yes\')"'
-  scripts.posttest = 'node -e "require(\'fs\').writeFileSync(\'posttest-ran\', \'yes\')"'
+  scripts['preverify:full'] = 'node -e "require(\'fs\').writeFileSync(\'pretest-ran\', \'yes\')"'
+  scripts['postverify:full'] = 'node -e "require(\'fs\').writeFileSync(\'posttest-ran\', \'yes\')"'
   packageFile(root, scripts)
   const report = runFullGate({ cwd: root, spawnCommand: (command, args, options) => spawnSync(command, args, { ...options, stdio: 'pipe' }) })
   assert.equal(report.status, 'passed')

@@ -60,6 +60,9 @@ export interface DocumentPreviewProps {
   requiredMissingFields?: string[]
   selectedSignatureLayer?: SignatureLayerSelection | null
   zoom?: PreviewZoom
+  /** Limit the editor preview to one document side; normal/export previews keep both. */
+  visibleSide?: DocumentSide
+  fitWithinViewport?: boolean
   readOnly?: boolean
   onActivateField: (field: string | null) => void
   onChangeField: (
@@ -206,7 +209,7 @@ export function deliveryPreviewContext(
     .map((value) => value.trim())
     .find((value) => value && value !== '/')
 
-  return destination ? `第${index + 1}份 · ${destination}` : `第${index + 1}份`
+  return destination ? `第${index + 1}份，${destination}` : `第${index + 1}份`
 }
 
 export function cornerLabel(corner: ResizeCorner): string {

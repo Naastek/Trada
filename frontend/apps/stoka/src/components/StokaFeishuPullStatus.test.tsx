@@ -15,7 +15,7 @@ describe('StokaFeishuPullStatus', () => {
   it('uses server time and keeps the date of older pulls visible', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(response(status))
     render(<StokaFeishuPullStatus user={user} />)
-    expect(await screen.findByText('飞书拉取 2026-09-07 09:12 · 成功')).toBeInTheDocument()
+    expect(await screen.findByText('飞书拉取 2026-09-07 09:12，成功')).toBeInTheDocument()
   })
   it.each(['partial', 'failed'])('does not present %s as a successful pull', async (lastSyncStatus) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(response({ ...status, lastSyncStatus }))

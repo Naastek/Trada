@@ -56,7 +56,7 @@
     "verify:architecture": "npm run test:packages && node scripts/verify-architecture.mjs",
     "verify:app": "node scripts/verify-affected.mjs --app",
     "verify:affected": "node scripts/verify-affected.mjs",
-    "verify:full": "npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps",
+    "verify:full": "npm run check:file-size && npm run build:packages && npm run lint && npm run verify:architecture:prepared && npm run test:web && npm run test:api && npm run test:ops:core && npm run build:web:apps && npm run build:api:apps",
     "verify:seal-production-layout": "node scripts/ops/verify-seal-production-layout.mjs",
     "lint:packages": "npm --workspace ./trada/foundation/contracts run lint --if-present && npm --workspace ./trada/foundation/shared run lint --if-present && npm --workspace ./packages/formdesk-domain run lint --if-present && npm --workspace ./trada/foundation/backend-kit run lint --if-present && npm --workspace ./packages/document-text run lint --if-present && npm --workspace ./packages/feishu-identity run lint",
     "lint:web": "npm --workspace ./trada/design-system run lint --if-present && npm --workspace ./frontend/apps/platform run lint --if-present && npm --workspace ./frontend/apps/formdesk run lint --if-present && npm --workspace ./frontend/apps/stoka run lint --if-present && npm --workspace ./frontend/apps/seal run lint --if-present && npm --workspace ./frontend/apps/expenses run lint --if-present && npm --workspace ./frontend/apps/richer run lint --if-present && npm --workspace ./frontend/apps/calculator run lint --if-present && npm --workspace ./frontend/apps/folio run lint --if-present && npm --workspace ./frontend/apps/buttercheck run lint --if-present && npm --workspace ./frontend/apps/label run lint --if-present",
@@ -82,10 +82,15 @@
     "verify:shadow:compare": "node trada/tooling/scripts/verification-ci-evidence.mjs",
     "verify:collect": "node trada/tooling/scripts/verification-collect.mjs",
     "check:file-size": "node trada/tooling/scripts/check-file-size.mjs",
-    "test:theme-integration": "vitest run --config frontend/integrations/themePreference/vitest.config.ts"
+    "test:theme-integration": "vitest run --config frontend/integrations/themePreference/vitest.config.ts",
+    "verify:ci:shared": "npm run build:packages && npm run lint:packages && npm run verify:architecture:prepared",
+    "verify:ci:web": "npm run build:packages && npm run lint:web && npm run test:web && npm run build:web:apps",
+    "verify:ci:api": "npm run build:packages && npm run lint:api && npm run test:api && npm run build:api:apps",
+    "verify:ci:ops": "npm run test:ops:core",
+    "verify:ci:extras": "node scripts/verify-affected.mjs --supplemental"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "4.1.10",
+    "@vitest/coverage-v8": "4.1.12",
     "concurrently": "^10.0.4",
     "esbuild": "0.28.1",
     "tsx": "^4.23.0"

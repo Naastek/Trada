@@ -151,7 +151,7 @@
   display: grid;
   place-items: center;
   color: color-mix(in srgb, var(--color-text-muted) 88%, transparent);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
@@ -189,7 +189,7 @@
   display: grid;
   place-items: center;
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 750;
   text-align: center;
 }
@@ -218,7 +218,7 @@
 
 .pdf-workspace-toolbar__meta span {
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.15;
   white-space: nowrap;
 }
@@ -246,7 +246,7 @@
   justify-self: center;
   padding: 0;
   color: var(--color-text-secondary);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 850;
   line-height: 1.05;
   text-align: center;
@@ -315,7 +315,7 @@
 .consecutive-seal-preview__meta span,
 .consecutive-seal-preview__full span {
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
 }
 
@@ -353,7 +353,7 @@
   display: grid;
   place-items: center;
   color: color-mix(in srgb, var(--color-text-muted) 76%, transparent);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -413,7 +413,7 @@
 .consecutive-seal-preview__reference-height {
   position: absolute;
   color: color-mix(in srgb, var(--color-text-muted) 78%, transparent);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
@@ -483,7 +483,7 @@
 
 .pdf-page-thumbnails__controls span {
   color: color-mix(in srgb, var(--color-text-muted) 84%, transparent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
 }

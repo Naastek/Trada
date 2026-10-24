@@ -32,7 +32,7 @@ export default function RecognitionProgress({ task }: { task: Task }) {
   if (!progress) return null
   const percent = progress.total ? Math.round(progress.processed / progress.total * 100) : 100
   return <aside className={`butter-recognition-progress${progress.fading ? ' butter-recognition-progress--complete' : ''}`} aria-label="资料识别进度">
-    <div className="butter-recognition-progress__label"><strong>{progress.fading ? '处理结束' : '正在识别资料'}</strong><span>{progress.processed} / {progress.total} 份 · {percent}%</span></div>
+    <div className="butter-recognition-progress__label"><strong>{progress.fading ? '处理结束' : '正在识别资料'}</strong><span>{progress.processed} / {progress.total} 份，{percent}%</span></div>
     <div className="butter-recognition-progress__track" role="progressbar" aria-label="识别进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={`已处理 ${progress.processed} 份，共 ${progress.total} 份`}><span style={{ width: `${percent}%` }} /></div>
     {progress.failed ? <span className="butter-recognition-progress__failure">{progress.failed} 份处理失败</span> : null}
   </aside>

@@ -868,7 +868,7 @@ export function FileInput({
   const selectedText = selectedFiles.length > 1
     ? `已选择 ${selectedFiles.length} 个文件`
     : selectedFiles[0]?.name ?? ''
-  const visibleFormats = selectedText ? [] : (formats ?? []).filter(Boolean)
+  const visibleFormats = (formats ?? []).filter(Boolean)
   const actionText = buttonLabel ?? instruction
 
   function namePastedFile(candidate: File) {
@@ -985,11 +985,11 @@ export function FileInput({
       >
         <span className="file-input-button">
           <Upload size={14} aria-hidden="true" />
-          {actionText}
+          <span>{actionText}</span>
         </span>
+        {selectedText ? <span aria-live="polite" className="file-input-name" id={statusId}>{selectedText}</span> : null}
         {description ? <small className="file-input-description" id={descriptionId}>{description}</small> : null}
         {visibleFormats.length ? <span className="file-input-formats" id={formatsId}><small>支持格式</small><span>{visibleFormats.map((format) => <b className="file-input-format" key={format}>{format}</b>)}</span></span> : null}
-        {selectedText ? <span aria-live="polite" className="file-input-name" id={statusId}>{selectedText}</span> : null}
       </div>
       <input
         aria-label={typeof label === 'string' ? label : undefined}

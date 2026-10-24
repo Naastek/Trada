@@ -1,23 +1,27 @@
-import { useState } from 'react'
+import { IconButton } from '@trada/ui/controls'
 import { useFolioSource, type FolioSourceStatus } from './useFolioSource'
 import { FolioMark } from './FolioMark'
-import { FolioRecordModal } from './FolioRecordModal'
 import { useMasterDataPreferences } from './masterDataPreferences'
+import { folioWorkspaceHref } from './folioCatalog'
+
+function viewForSourceTable(table: string): string {
+  if (table === 'customers') return 'groups'
+  if (table === 'service_companies' || table === 'upstream_companies') return 'entities'
+  if (table === 'warehouses') return 'locations'
+  return 'products'
+}
 
 export function FolioSourceLink({
   table,
   sourceId,
   kind,
   status: suppliedStatus,
-  onSaved,
 }: {
   table: string
   sourceId: string
   kind?: string
   status?: FolioSourceStatus
-  onSaved?: () => void
 }) {
-  const [open, setOpen] = useState(false)
   const { readOnly } = useMasterDataPreferences()
   const resolvedStatus = useFolioSource(table, suppliedStatus === undefined && !readOnly ? sourceId : '', kind)
   const status = suppliedStatus ?? resolvedStatus.status
@@ -25,27 +29,29 @@ export function FolioSourceLink({
   if (status === 'error') return <span role="status">共同资料暂不可用，请稍后重试</span>
   if (status === 'idle' && !readOnly) return null
 
+  const label = '在 Folio 查看共同资料'
+  if (status === 'loading' || readOnly) {
+    return <IconButton className="folio-source-mark" disabled icon={<FolioMark />} label={status === 'loading' ? '正在加载 Folio 资料' : label} />
+  }
+
+  const search = new URLSearchParams({ view: viewForSourceTable(table) })
+  if (status === 'mapped') {
+    search.set('sourceApp', 'formdesk')
+    search.set('sourceTable', table)
+    search.set('sourceId', sourceId)
+    if (kind) search.set('sourceKind', kind)
+  }
+
   return (
-    <>
-      <button
-        aria-label={status === 'loading' ? '正在加载 Folio 资料' : '在 FormDesk 中打开 Folio 资料'}
-        className="icon-button icon-button--light folio-source-mark"
-        disabled={status === 'loading' || readOnly}
-        type="button"
-        onClick={() => setOpen(true)}
-      >
-        <FolioMark />
-        <span className="sr-only">在 FormDesk 中打开 Folio 资料</span>
-      </button>
-      <FolioRecordModal
-        kind={kind}
-        open={open}
-        sourceId={sourceId}
-        sourceMapped={status === 'mapped'}
-        table={table}
-        onClose={() => setOpen(false)}
-        onSaved={onSaved}
-      />
-    </>
+    <a
+      aria-label={label}
+      className="icon-button icon-button--light folio-source-mark"
+      href={folioWorkspaceHref(search)}
+      rel="noreferrer"
+      target="_blank"
+      title={label}
+    >
+      <FolioMark />
+    </a>
   )
 }

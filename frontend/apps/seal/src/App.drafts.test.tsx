@@ -193,7 +193,7 @@ describe('Seal draft workflow', () => {
     fireEvent.click(screen.getByRole('button', { name: '操作日志' }))
     const operationLog = await screen.findByRole('region', { name: '操作日志' })
     expect(within(operationLog).getByText('客户审批完成后用印')).toBeInTheDocument()
-    expect(within(operationLog).getByText('上海测试公司 · 审批编号 instance-close')).toBeInTheDocument()
+    expect(within(operationLog).getByText('上海测试公司，审批编号 instance-close')).toBeInTheDocument()
     expect(within(operationLog).getByText('已关闭')).toBeInTheDocument()
     expect(within(operationLog).getByText('关闭原因：实体印章已用印')).toBeInTheDocument()
     expect(within(operationLog).getByText('采购合同.pdf')).toBeInTheDocument()

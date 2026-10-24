@@ -21,7 +21,7 @@ describe('Seal archived case asset usage', () => {
       layer({ id: 'edge-3', placement: 'consecutive', groupId: 'second', pageIndex: 2 }),
       layer({ id: 'unsigned', assetVersionId: undefined }),
     ])
-    expect(result).toEqual([{ id: 'stamp:version:合同章', label: '合同章', summary: '印章：合同章 · 普通章 1处 · 骑缝章 2组（共3页）' }])
+    expect(result).toEqual([{ id: 'stamp:version:合同章', label: '合同章', summary: '印章：合同章，普通章 1处，骑缝章 2组（共3页）' }])
   })
 
   it('keeps signature counts separate from stamps and groups legacy consecutive placements', () => {
@@ -31,7 +31,7 @@ describe('Seal archived case asset usage', () => {
       layer({ id: 'legacy-1', assetVersionId: 'legacy', assetName: '', placement: 'consecutive', pageIndex: 0 }),
       layer({ id: 'legacy-2', assetVersionId: 'legacy', assetName: '', placement: 'consecutive', pageIndex: 1 }),
     ])
-    expect(result.map((item) => item.summary)).toEqual(['签名：签字 · 2处', '印章：未命名资产 · 骑缝章 1组（2页）'])
+    expect(result.map((item) => item.summary)).toEqual(['签名：签字，2处', '印章：未命名资产，骑缝章 1组（2页）'])
   })
 })
 

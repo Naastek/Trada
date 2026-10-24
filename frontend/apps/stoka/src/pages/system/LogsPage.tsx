@@ -160,7 +160,7 @@ export function LogsPage() {
         </div> : null}
       </Panel>
       {selectedLog ? <Modal open title="操作记录详情" onClose={() => setSelectedLog(null)}>
-        <p>{operationLogTime(selectedLog.created_at)}（北京时间） · {operationLogActorDisplay(selectedLog)} · {operationLogActionLabel(selectedLog.action_type)}</p>
+        <p>{operationLogTime(selectedLog.created_at)}（北京时间），{operationLogActorDisplay(selectedLog)}，{operationLogActionLabel(selectedLog.action_type)}</p>
         <p>对象编号：{selectedLog.object_id}</p>
         <p>{operationLogChangeSummary(selectedLog)}</p>
         <p>原因：{operationLogReason(selectedLog.reason)}</p>

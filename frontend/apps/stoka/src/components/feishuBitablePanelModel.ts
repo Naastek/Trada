@@ -48,7 +48,7 @@ export function stokaProductLabel(product: Product) {
   const specification = productSpecification(product)?.trim() || '未填规格说明'
   const packageUnit = productPackageUnit(product)
   const conversion = Number(product.box_weight_kg) > 0 ? `${kg(product.box_weight_kg)} kg/${packageUnit}` : '重量换算待配置'
-  return `${product.product_name}（${product.product_code} · ${specification} · ${conversion}）`
+  return `${product.product_name}（${product.product_code}，${specification}，${conversion}）`
 }
 
 export function isMappingDetection(value: unknown): value is MappingDetection {
@@ -112,7 +112,7 @@ export function displayFeishuTime(value: string | null, emptyLabel: string) {
   return new Intl.DateTimeFormat('zh-CN', {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hour12: false,
-  }).format(date) + ' · 北京时间'
+  }).format(date) + '，北京时间'
 }
 
 export function workspaceIssues(status: FeishuBitablePublicStatus) {

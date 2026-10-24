@@ -2155,7 +2155,7 @@ export function DraftWorkbench({
                           type="button"
                           onClick={() => setSelectedSignatureLayer({ side, id: layer.id })}
                         >
-                          <span>{layer.name} · {sideLabel(side)}</span>
+                          <span>{layer.name}，{sideLabel(side)}</span>
                           <small>{signingKindLabel(layer.kind)}</small>
                         </button>
                         <button

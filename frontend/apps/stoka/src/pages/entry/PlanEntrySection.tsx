@@ -66,7 +66,7 @@ function Achievement({ value, ended = false }: { value: PlanAchievement; ended?:
         <strong>{label}</strong>
       </div>
     )}
-    <small>{ended ? '全周期' : '截至目前'} · {fulfillment}</small>
+    <small>{ended ? '全周期' : '截至目前'}，{fulfillment}</small>
   </div>
 }
 

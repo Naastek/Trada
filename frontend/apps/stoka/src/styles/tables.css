@@ -255,7 +255,7 @@
   border-radius: 6px;
   background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -371,7 +371,7 @@
   border-radius: 999px;
   background: var(--color-brand);
   color: var(--color-brand-contrast);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
 }
@@ -421,7 +421,7 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--color-brand) 8%, transparent);
   color: var(--color-brand-strong);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
 }
@@ -507,7 +507,7 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--color-brand) 10%, transparent);
   color: var(--color-brand-strong);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -682,7 +682,7 @@
   border-radius: 6px;
   background: var(--color-surface);
   color: var(--color-heading);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 

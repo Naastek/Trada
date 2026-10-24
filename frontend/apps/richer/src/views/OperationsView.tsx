@@ -70,7 +70,7 @@ function FreightTable({ boot }: { boot: Bootstrap }) {
                       boot.executions.find(
                         (execution) => execution.id === allocation.executionId,
                       )?.dealId ?? "",
-                    )} · ${formatAmount(allocation.amount, currency)}`,
+                    )}，${formatAmount(allocation.amount, currency)}`,
                 )
                 .join("；")}
             </td>

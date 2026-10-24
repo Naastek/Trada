@@ -402,7 +402,7 @@
 .feishu-connection-card > div span,
 .feishu-connection-card dt {
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .feishu-connection-card dl {
@@ -611,7 +611,7 @@
   border-radius: 999px;
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 

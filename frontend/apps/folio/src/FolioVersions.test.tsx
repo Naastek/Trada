@@ -34,7 +34,7 @@ it('labels absent historical metadata and sync-status revisions instead of inven
   mount(); fireEvent.click(screen.getByRole('button', { name: '资料版本' }))
   await screen.findByText('历史集团')
   fireEvent.click(screen.getByRole('combobox', { name: '选择查看版本' }))
-  fireEvent.click(await screen.findByRole('option', { name: '版本 1 · 同步状态更新' }))
+  fireEvent.click(await screen.findByRole('option', { name: '版本 1，同步状态更新' }))
 
   const snapshot = screen.getByRole('table', { name: '版本资料快照' })
   expect(within(snapshot).getByRole('row', { name: '编号 当时编号未记录' })).toBeInTheDocument()

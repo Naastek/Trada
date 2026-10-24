@@ -139,7 +139,7 @@ export default function App() {
             </article>
             <article className="result-category">
               <h3>其他成本</h3>
-              {result.costBreakdown.length ? result.costBreakdown.map((cost) => <div className="result-line" key={cost.id}><span>{cost.name}</span><strong>{amount(Number(cost.amount), input.currency)}</strong></div>) : <EmptyState title="没有其他成本" message="当前没有运费、仓储费或其他附加成本。" />}
+              {result.costBreakdown.length ? result.costBreakdown.map((cost) => <div className="result-line" key={cost.id}><span>{cost.name}</span><strong>{amount(Number(cost.amount), input.currency)}</strong></div>) : <EmptyState title="没有其他成本" />}
               <div className="result-line result-line--total"><span>其他成本小计</span><strong>{amount(Number(result.additionalCostAmount), input.currency)}</strong></div>
             </article>
           </div>

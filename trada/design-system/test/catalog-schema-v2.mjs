@@ -233,7 +233,7 @@ function expectedFinite(page, source) {
   if (contract?.kind === 'period-keyed-matrix') {
     const path = contract.source, ast = readAst(path)
     const identity = findNode(ast, node => ts.isJsxOpeningElement(node) && node.tagName.getText(ast) === 'th' &&
-      node.attributes.properties.some(attr => ts.isJsxAttribute(attr) && attr.name.text === 'aria-label' && literal(attr.initializer) === '大仓 · 产品'))
+      node.attributes.properties.some(attr => ts.isJsxAttribute(attr) && attr.name.text === 'aria-label' && literal(attr.initializer) === '大仓，产品'))
     const period = findNode(ast, node => ts.isJsxOpeningElement(node) && node.tagName.getText(ast) === 'th' &&
       node.attributes.properties.some(attr => ts.isJsxAttribute(attr) && attr.name.text === 'key' &&
         ts.isJsxExpression(attr.initializer) && attr.initializer.expression?.getText(ast) === 'period.key'))

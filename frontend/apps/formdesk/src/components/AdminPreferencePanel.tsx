@@ -84,7 +84,7 @@ export function AdminPreferencePanel({ resource, onSaved }: { resource: Preferen
               onCheckedChange={checked => setSelectedKeys(current => checked ? [...current, option.keys[0]] : current.filter(key => key !== option.keys[0]))} /></td>
             {rows.map(row => {
               const ownOption = row.options[resource].find(candidate => candidate.keys[0] === option.keys[0])
-              return <td key={row.user.id}>{ownOption ? <Checkbox ariaLabel={`${row.user.name || row.user.username} · ${option.label}`}
+              return <td key={row.user.id}>{ownOption ? <Checkbox ariaLabel={`${row.user.name || row.user.username}，${option.label}`}
                 checked={isPreferenceVisible(row.hiddenKeys, resource, ownOption.keys)} disabled={saving || Boolean(error)}
                 onCheckedChange={checked => void save([row.user.id], ownOption.keys, checked)} /> : '无访问权限'}</td>
             })}

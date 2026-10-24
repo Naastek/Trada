@@ -45,22 +45,19 @@
 
 .trada-dynamic-summary__items {
   display: grid;
-  grid-template-columns: repeat(var(--summary-visible-count, 5), minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(160px, calc((100% + 8px) / var(--summary-visible-count, 5) - 8px))), 1fr));
   padding: 4px 6px 10px;
-  gap: 4px 0;
+  gap: 8px;
 }
 
 .trada-dynamic-summary__item {
   position: relative;
   min-width: 0;
-  border-inline-start: 1px solid var(--color-divider);
   --summary-accent: var(--color-text);
   --summary-fill: transparent;
   color: var(--summary-accent);
   background: var(--summary-fill);
 }
-
-.trada-dynamic-summary__item:first-child { border-inline-start-color: transparent; }
 
 .trada-dynamic-summary__item--critical {
   --summary-accent: var(--color-danger);
@@ -141,7 +138,7 @@ button.trada-dynamic-summary__metric:focus-visible {
 .trada-dynamic-summary__notice { margin: 0; padding: 8px 12px 12px; color: var(--color-text-secondary); }
 .trada-dynamic-summary__attention { margin: 0 12px 8px; color: var(--color-warning); }
 
-.trada-summary-settings { width: min(720px, calc(100vw - 28px)); }
+.modal-panel.trada-summary-settings { width: min(720px, calc(100vw - 28px)); }
 .trada-summary-settings__context {
   display: flex;
   align-items: center;
@@ -151,8 +148,9 @@ button.trada-dynamic-summary__metric:focus-visible {
   margin-block-end: 12px;
 }
 .trada-summary-settings__context span { color: var(--color-text-secondary); font-size: 12px; }
-.trada-summary-settings > .field,
-.trada-summary-settings > .switch-field { margin-block-end: 10px; }
+.trada-summary-settings > .field { margin-block-end: 10px; }
+.trada-summary-settings__toggles { display: grid; gap: 6px; margin-block: 10px; }
+.trada-summary-settings__toggles > .switch-field { width: 100%; justify-content: space-between; gap: 12px; }
 .trada-summary-settings__section-title { display: flex; gap: 6px; align-items: center; margin-block: 12px 8px; }
 .trada-summary-settings__section-title h3 { margin: 0; font-size: 14px; }
 .trada-summary-settings__order { list-style: none; margin: 0; padding: 0; }
@@ -171,11 +169,7 @@ button.trada-dynamic-summary__metric:focus-visible {
 .trada-summary-settings__move { display: flex; gap: 4px; }
 .trada-summary-settings__error { color: var(--color-danger); }
 
-@media (max-width: 1100px) {
-  .trada-dynamic-summary__items { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 700px) {
-  .trada-dynamic-summary__items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .trada-dynamic-summary__header { align-items: flex-start; }
   .trada-dynamic-summary__value { font-size: 20px; }
   .trada-summary-settings__row { grid-template-columns: 16px minmax(0, 1fr) auto; gap: 6px; }

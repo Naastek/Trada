@@ -46,8 +46,8 @@ describe('plan and order presentation', () => {
     expect(ended).toHaveAttribute('aria-valuenow', '100')
     expect(ended.parentElement).toHaveClass('plan-achievement--complete')
     expect(within(bodyRows()[0]).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '不足 60 吨，40%')
-    expect(bodyRows()[0]).toHaveTextContent('截至目前 · 不足 60 吨')
-    expect(bodyRows()[3]).toHaveTextContent('全周期 · 超出 20 吨')
+    expect(bodyRows()[0]).toHaveTextContent('截至目前，不足 60 吨')
+    expect(bodyRows()[3]).toHaveTextContent('全周期，超出 20 吨')
   })
 
   it('keeps expired rows last under descending month sorting and restores chronological sorting after clear', () => {
@@ -71,7 +71,7 @@ describe('plan and order presentation', () => {
   it('shows an exact plan as 正好 and labels the unfinished period as current registered orders', () => {
     show({ customerPlans: [plan('matched', '2026-09-01', '2026-09-30', '50')], actualPickups: [order('matched-order', '2026-09-20', '50')] })
     const row = bodyRows()[0]
-    expect(row).toHaveTextContent('截至目前 · 正好')
+    expect(row).toHaveTextContent('截至目前，正好')
     expect(within(row).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '正好，100%')
   })
 

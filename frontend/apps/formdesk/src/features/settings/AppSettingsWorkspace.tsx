@@ -25,7 +25,24 @@ function buildSavedDataExport(bootstrap: BootstrapPayload) {
       customerIds: bootstrap.currentUser.customerIds ?? [],
       signatureImage: bootstrap.currentUser.signatureImage ?? '',
     },
-    masterData: bootstrap.masterData,
+    formdeskData: {
+      contracts: bootstrap.masterData.contracts,
+      customerSettings: bootstrap.masterData.customers.map((customer) => ({
+        id: customer.id,
+        pickupServiceCompanyId: customer.pickupServiceCompanyId ?? '',
+        deliveryServiceCompanyId: customer.deliveryServiceCompanyId ?? '',
+      })),
+      productSettings: bootstrap.masterData.products.map((product) => ({
+        id: product.id,
+        aliasName: product.aliasName,
+        unit: product.unit,
+        requiresContract: product.requiresContract,
+      })),
+      warehouseSettings: bootstrap.masterData.warehouses.map((warehouse) => ({
+        id: warehouse.id,
+        customerId: warehouse.customerId,
+      })),
+    },
     signingPresets: bootstrap.signingPresets,
   }
 }
@@ -46,12 +63,10 @@ export function AppSettingsWorkspace({ bootstrap, onToast }: {
 }) {
   const { readOnly } = useMasterDataPreferences()
   const exportCounts = [
-    ['客户', bootstrap.masterData.customers.length],
-    ['主体', bootstrap.masterData.serviceCompanies.length],
-    ['上游', bootstrap.masterData.upstreamCompanies.length],
-    ['产品', bootstrap.masterData.products.length],
     ['合同', bootstrap.masterData.contracts.length],
-    ['仓库', bootstrap.masterData.warehouses.length],
+    ['客户配置', bootstrap.masterData.customers.length],
+    ['产品配置', bootstrap.masterData.products.length],
+    ['仓库配置', bootstrap.masterData.warehouses.length],
     ['签章', bootstrap.signingPresets.length],
   ] as const
   const canExportSavedData = canExportSavedDataForUser(bootstrap.currentUser)
@@ -59,7 +74,7 @@ export function AppSettingsWorkspace({ bootstrap, onToast }: {
   function handleExport() {
     if (!canExportSavedData || readOnly) return
     const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)
-    downloadJsonFile(`formdesk-saved-data-${bootstrap.currentUser.username}-${stamp}.json`, buildSavedDataExport(bootstrap))
+    downloadJsonFile(`formdesk-local-data-${bootstrap.currentUser.username}-${stamp}.json`, buildSavedDataExport(bootstrap))
     onToast('数据已导出。', 'success')
   }
 
@@ -71,10 +86,10 @@ export function AppSettingsWorkspace({ bootstrap, onToast }: {
             <div className="panel-heading">
               <div className="panel-title-row">
                 <h2>数据导出</h2>
-                <HelpTip content="导出当前账号可见的已保存基础资料和签章素材，不包含历史单据导出记录。" label="数据导出说明" />
+                <HelpTip content="导出 FormDesk 保存的合同、制单配置与签章素材。共同资料请在 Folio 导出。" label="数据导出说明" />
               </div>
               <Button disabled={readOnly} variant="primary" className="settings-export-button" icon={<Download aria-hidden="true" size={16} />} onClick={handleExport}>
-                导出基础资料与签章
+                导出合同、业务配置与签章
               </Button>
             </div>
             <div className="export-summary" aria-label="导出范围">

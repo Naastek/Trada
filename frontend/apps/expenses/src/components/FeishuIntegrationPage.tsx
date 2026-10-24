@@ -5,8 +5,9 @@ import { Field, FormGrid, SelectField } from '@trada/ui/form'
 import { CollapsiblePanel, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
+import { useFeishuSettings } from '../../../../integrations/feishuIdentity'
 
-import { deleteFeishuConnectionDraft, feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, readFeishuDefinition, saveDefaultFeishuConnection, saveFeishuConnection, saveFeishuConnectionDraft, subscribeFeishuApprovalEvents, verifyFeishuConnection, type FeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
+import { deleteFeishuConnectionDraft, fetchFeishuOptions, fetchFeishuStatus, readFeishuDefinition, saveDefaultFeishuConnection, saveFeishuConnection, saveFeishuConnectionDraft, subscribeFeishuApprovalEvents, verifyFeishuConnection, type FeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
 
 const emptyFields: FeishuFieldMapping = { company: '', reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
 function newConnectionId(): string { return `feishu-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}` }
@@ -39,6 +40,7 @@ function hasMeaningfulDraft(value: ReturnType<typeof emptyDraft>) {
 }
 
 export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdentityMappings }: { categories: string[]; isPlatformAdmin: boolean; onOpenIdentityMappings?: (connectionId: string) => void }) {
+  const feishuSettings = useFeishuSettings()
   const [status, setStatus] = useState<FeishuStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [statusReadFailed, setStatusReadFailed] = useState(false)
@@ -138,6 +140,11 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
   }, [isPlatformAdmin, selectedConnectionId])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
+    const refresh = () => { void load() }
+    window.addEventListener('trada:feishu-identity-changed',refresh)
+    return () => window.removeEventListener('trada:feishu-identity-changed',refresh)
+  },[load])
+  useEffect(() => {
     if (!isPlatformAdmin || !isEditingConnection || !initializedRef.current || draftSignature(draft) === lastSavedDraftSignatureRef.current) return
     const timer = window.setTimeout(() => { void persistDraft() }, 750)
     return () => window.clearTimeout(timer)
@@ -218,7 +225,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
     try {
       await saveDefaultFeishuConnection(connectionId)
       setStatus((current) => current ? { ...current, defaultConnectionId: connectionId, defaultConnectionResolution: 'saved' } : current)
-      setNotice(`已将“${statusConnections.find((entry) => entry.id === connectionId)?.name || '当前飞书'}”设为默认提交主体。`)
+      setNotice(`已将“${statusConnections.find((entry) => entry.id === connectionId)?.name || '当前飞书'}”设为默认报销流程。`)
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
   }
   async function deleteDraft(connectionId: string, name: string) {
@@ -283,7 +290,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
   const summaryItems: DynamicSummaryItem[] = [
     { id: 'enabled-subjects', label: '可用飞书主体', value: `${identityConnections.length} 个`, severity: identityConnections.length ? 'normal' : 'warning', state: summaryState, active: identityConnections.length === 0, priority: 1 },
     { id: 'matched-subjects', label: '已匹配账号主体', value: `${matchedEnabledCount} 个`, severity: identityConnections.length && matchedEnabledCount === 0 ? 'warning' : 'normal', state: summaryState, active: identityConnections.length > matchedEnabledCount, priority: 2 },
-    { id: 'default-subject', label: '默认提交主体', value: defaultConnection?.name || '未设置', severity: defaultConnection ? 'normal' : 'warning', state: summaryState, active: !defaultConnection, priority: 3 },
+    { id: 'default-subject', label: '默认报销流程', value: defaultConnection?.name || '未设置', severity: defaultConnection ? 'normal' : 'warning', state: summaryState, active: !defaultConnection, priority: 3 },
     { id: 'subject-configurations', label: '已保存主体', value: `${statusConnections.length} 个`, state: summaryState, active: statusConnections.length > 0, priority: 4 },
     { id: 'approval-sync', label: '审批同步待处理', value: `${eventSyncAttention} 项`, severity: eventSyncAttention ? 'attention' : 'normal', state: summaryState, active: eventSyncAttention > 0, priority: 5 },
   ]
@@ -299,10 +306,10 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
         const isDefault = status?.defaultConnectionId === subject.id
         return <article className={`feishu-subject-card${isDefault ? ' is-default' : ''}`} key={subject.id}>
           <div className="feishu-subject-card__body">
-            <div className="feishu-subject-card__header"><span className="feishu-subject-card__icon"><Building2 size={18} /></span><div><strong>{subject.name}</strong><span><Workflow size={13} />审批流程：{subject.approvalName || '尚未读取'}</span></div>{isDefault ? <span className="feishu-status-chip feishu-status-chip--success">默认提交</span> : null}</div>
+            <div className="feishu-subject-card__header"><span className="feishu-subject-card__icon"><Building2 size={18} /></span><div><strong>{subject.name}</strong><span><Workflow size={13} />审批流程：{subject.approvalName || '尚未读取'}</span></div>{isDefault ? <span className="feishu-status-chip feishu-status-chip--success">默认报销流程</span> : null}</div>
             <div className="feishu-subject-card__account"><span className={subjectIdentity ? 'feishu-status-chip feishu-status-chip--success' : 'feishu-status-chip'}>{subjectIdentity ? '已匹配' : '未匹配'}</span><div><strong>{subjectIdentity ? `对应飞书账号：${subjectIdentity.feishuUserName || '已匹配账号'}` : '尚未匹配飞书账号'}</strong><span>{subjectIdentity?.adminManaged ? '该账号匹配由管理员统一配置。' : `绑定当前 Trada 账号在“${subject.name}”中的飞书账号。`}</span></div></div>
           </div>
-          <div className="feishu-subject-card__actions">{subjectIdentity?.adminManaged ? <span>如需调整请联系管理员</span> : <Button icon={<Link2 size={15} />} onClick={() => window.location.assign(feishuAuthorizeUrl(subject.id))}>{subjectIdentity ? '重新匹配账号' : '匹配飞书账号'}</Button>}{subjectIdentity && !isDefault ? <Button disabled={saving} onClick={() => void makeDefaultConnection(subject.id)}>设为默认提交主体</Button> : null}</div>
+          <div className="feishu-subject-card__actions">{subjectIdentity?.adminManaged ? <span>如需调整请联系管理员</span> : <Button disabled={!feishuSettings} icon={<Link2 size={15} />} onClick={() => feishuSettings?.open({module:'expenses',connectionId:subject.id,tenantKey:subject.tenantKey,onConnected:()=>void load()})}>{subjectIdentity ? '重新匹配账号' : '匹配飞书账号'}</Button>}{subjectIdentity && !isDefault ? <Button disabled={saving} onClick={() => void makeDefaultConnection(subject.id)}>设为默认报销流程</Button> : null}</div>
         </article>
       })}</div>}
     </Panel>
@@ -326,7 +333,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
       </section>
       {selectedSummary ? <section className={`feishu-config-workspace${isEditingConnection ? ' is-editing' : ''}`} aria-labelledby="feishu-config-workspace-heading">
         <header className="feishu-config-workspace__header">
-          <div><span>当前配置</span><h3 id="feishu-config-workspace-heading">{draft.name || selectedSummary.name || '新飞书主体'}</h3><p>{isEditingConnection ? '编辑期间会自动保存管理员草稿；只有点击“保存加密配置”才会正式启用更改。' : '配置默认锁定，避免误改凭据和审批映射。'}</p></div>
+          <div><h3 id="feishu-config-workspace-heading">{draft.name || selectedSummary.name || '新飞书主体'}</h3><p>{isEditingConnection ? '编辑期间会自动保存管理员草稿；只有点击“保存加密配置”才会正式启用更改。' : '配置默认锁定，避免误改凭据和审批映射。'}</p></div>
           <div className="feishu-config-workspace__actions">
             {isEditingConnection ? <><span className="feishu-status-chip">编辑中</span><Button disabled={saving} icon={<X size={15} />} onClick={() => void stopEditing()}>退出编辑</Button></> : <Button icon={<Pencil size={15} />} variant="primary" onClick={() => setIsEditingConnection(true)}>编辑配置</Button>}
           </div>

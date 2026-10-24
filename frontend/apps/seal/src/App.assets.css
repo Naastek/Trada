@@ -170,7 +170,7 @@
   display: grid;
   gap: 4px;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 750;
 }
 
@@ -426,7 +426,7 @@
 
 .draft-leave-dialog__label {
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;

@@ -609,9 +609,9 @@ describe('PassAuth UI', () => {
 
     expect(summaryRegion).toHaveTextContent(`可进入模块2/${MODULE_KEYS.length}`)
     expect(summaryRegion).toHaveTextContent('FormDesk 客户1/2')
-    expect(summaryRegion).toHaveTextContent('Stoka计划员 · 启用')
-    expect(summaryRegion).toHaveTextContent('Seal用印员 · 启用')
-    expect(summaryRegion).toHaveTextContent('Richer业务员 · 启用')
+    expect(summaryRegion).toHaveTextContent('Stoka计划员（启用）')
+    expect(summaryRegion).toHaveTextContent('Seal用印员（启用）')
+    expect(summaryRegion).toHaveTextContent('Richer业务员（启用）')
     expect(summaryRegion.compareDocumentPosition(formDeskModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(formDeskModule.compareDocumentPosition(stokaModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(stokaModule.compareDocumentPosition(sealModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

@@ -444,8 +444,11 @@ export class FeishuApprovalImporter {
   }
 
   sharedIdentityEnabled() {return Boolean(this.identityBridge)}
+  personalIdentityConnections():IdentityConnection[] {
+    return this.connections.map(c=>({module:'seal',connectionId:c.id,tenantKey:c.tenantKey??'',appId:c.appId,name:c.name,enabled:c.enabled!==false}))
+  }
   sharedIdentityConnections():IdentityConnection[] {
-    return this.connections.filter(c=>Boolean(c.tenantKey)).map(c=>({module:'seal',connectionId:c.id,tenantKey:c.tenantKey!,appId:c.appId,name:c.name,enabled:c.enabled!==false}))
+    return this.personalIdentityConnections().filter(c=>Boolean(c.tenantKey))
   }
   async synchronizeSharedIdentity(actor:SealActor,cookie:string) {
     if (!this.identityBridge) return
@@ -924,12 +927,13 @@ export class FeishuApprovalImporter {
     return this.store.confirmStampRequirements(context, selection, actor)
   }
 
-  authorizeUrl(connectionId: string, actor: SealActor) {
+  authorizeUrl(connectionId: string, actor: SealActor, popup = false) {
     const connection = this.connection(connectionId)
     if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
     const statePayload = Buffer.from(JSON.stringify({
       authUserId: actor.authUserId,
       connectionId: connection.id,
+      ...(popup ? { popup: true } : {}),
       exp: Date.now() + 10 * 60_000,
     })).toString('base64url')
     const signature = createHmac('sha256', connection.appSecret).update(statePayload).digest('base64url')
@@ -940,16 +944,28 @@ export class FeishuApprovalImporter {
     return url.toString()
   }
 
-  async completeBinding(connectionId: string, code: string, state: string, currentActor: SealActor, cookie = '') {
-    const connection = this.connection(connectionId)
-    if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
+  isPopupBindingState(connectionId: string, state: string): boolean {
+    try { return this.parseBindingState(this.connection(connectionId), state).popup === true }
+    catch { return false }
+  }
+
+  private parseBindingState(connection: FeishuConnectionConfig, state: string) {
     const [payload, signature] = state.split('.')
     const expected = createHmac('sha256', connection.appSecret).update(payload ?? '').digest('base64url')
     if (!payload || !signature || !safeEqual(signature, expected)) throw new HttpError(401, '飞书绑定状态校验失败')
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { authUserId?: unknown; connectionId?: unknown; exp?: unknown }
-    const authUserId = textValue(parsed.authUserId)
-    if (!authUserId || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) throw new HttpError(401, '飞书绑定已过期')
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { authUserId?: unknown; connectionId?: unknown; exp?: unknown; popup?: unknown }
+    if (!parsed || typeof parsed !== 'object') throw new HttpError(401, '飞书绑定状态校验失败')
+    if (typeof parsed.exp !== 'number' || parsed.exp < Date.now()) throw new HttpError(401, '飞书绑定已过期')
     if (textValue(parsed.connectionId) !== connection.id) throw new HttpError(401, '飞书绑定状态与当前主体不匹配')
+    return parsed
+  }
+
+  async completeBinding(connectionId: string, code: string, state: string, currentActor: SealActor, cookie = '') {
+    const connection = this.connection(connectionId)
+    if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
+    const parsed = this.parseBindingState(connection, state)
+    const authUserId = textValue(parsed.authUserId)
+    if (!authUserId) throw new HttpError(401, '飞书绑定已过期')
     if (authUserId !== currentActor.authUserId) throw new HttpError(403, '飞书绑定状态与当前 Seal 登录用户不匹配')
     const profile = this.repository.getProfileByAuthUserId(authUserId)
     if (!profile || profile.status !== 'active') throw new HttpError(403, 'Seal 用户不存在或已停用')

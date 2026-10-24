@@ -1,5 +1,4 @@
 import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FolioSourceLink } from './FolioSourceLink'
 
@@ -8,15 +7,26 @@ describe('FolioSourceLink', () => {
     vi.unstubAllGlobals()
   })
 
-  it('opens an unmapped source inside FormDesk with the Folio mark', async () => {
+  it('opens the matching Folio catalog without guessing a mapping for an unmapped source', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: '来源映射未建立' }), { status: 404 })))
     render(<FolioSourceLink sourceId="customer-tastient" table="customers" />)
-    const trigger = await screen.findByRole('button', { name: '在 FormDesk 中打开 Folio 资料' })
+    const trigger = await screen.findByRole('link', { name: '在 Folio 查看共同资料' })
     expect(trigger.querySelector('svg')).not.toBeNull()
     expect(trigger).not.toHaveTextContent(/^R$/)
-    expect(trigger).not.toHaveAttribute('target')
+    expect(trigger).toHaveAttribute('target', '_blank')
+    expect(trigger).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=groups'))
+    expect(trigger).not.toHaveAttribute('href', expect.stringContaining('sourceId=customer-tastient'))
+  })
 
-    await userEvent.click(trigger)
-    expect(await screen.findByRole('dialog', { name: 'Folio 资料' })).toHaveTextContent('当前资料尚未映射到 Folio')
+  it('uses stable source identity to locate a mapped record in Folio', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      record: { id: 'group-1' },
+      managedFields: ['集团名称'],
+    }))))
+    render(<FolioSourceLink sourceId="customer-tastient" table="customers" />)
+    const trigger = await screen.findByRole('link', { name: '在 Folio 查看共同资料' })
+    expect(trigger).toHaveAttribute('href', expect.stringContaining('sourceApp=formdesk'))
+    expect(trigger).toHaveAttribute('href', expect.stringContaining('sourceTable=customers'))
+    expect(trigger).toHaveAttribute('href', expect.stringContaining('sourceId=customer-tastient'))
   })
 })

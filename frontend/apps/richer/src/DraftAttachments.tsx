@@ -128,20 +128,20 @@ export function DraftAttachments({
   return (
     <section className="richer-draft-attachments" aria-label="草稿附件">
       <div className="richer-draft-attachments__heading">
-        <div><h3>附件</h3><p>PDF、PNG 或 JPEG，单个文件不超过 10 MB。已保存文件刷新后可继续使用。</p></div>
+        <div><h3>附件</h3><p>单个文件不超过 10 MB。已保存附件可随草稿恢复。</p></div>
         <span>{activeAttachments.length} 个已保存</span>
       </div>
       <div className="richer-draft-attachments__choices">
         <ChoiceSelectControl ariaLabel="附件类型" label="附件类型" selectedValues={[role]} onSelectedValuesChange={(values) => setRole((values[0] as InputDraftAttachmentRole) ?? 'supporting')} options={roles} sortOptions={false} disabled={disabled} />
         {activeAttachments.length ? <ChoiceSelectControl ariaLabel="替换的附件" label="替换已有附件（可选）" selectedValues={replacesAttachmentId ? [replacesAttachmentId] : []} onSelectedValuesChange={(values) => setReplacesAttachmentId(values[0] ?? '')} options={activeAttachments.map((attachment) => ({ value: attachment.id, label: attachment.fileName }))} allLabel="新增附件" sortOptions={false} disabled={disabled} /> : null}
       </div>
-      <FileInput label="上传附件" files={localAttachments.filter((item) => item.state !== 'saved').map((item) => item.file)} multiple accept="application/pdf,image/png,image/jpeg" formats={['PDF', 'PNG', 'JPG']} placeholder="选择 PDF、PNG 或 JPEG 附件" instruction="选择、拖拽或粘贴附件" onFilesSelect={addFiles} disabled={disabled} />
+      <FileInput label="上传附件" files={localAttachments.filter((item) => item.state !== 'saved').map((item) => item.file)} multiple accept="application/pdf,image/png,image/jpeg" formats={['PDF', 'PNG', 'JPG']} placeholder="可一次选择多个附件" instruction="选择、拖拽或粘贴附件" onFilesSelect={addFiles} disabled={disabled} />
       {removeError ? <ErrorState message={removeError} /> : null}
       {fileActionError ? <ErrorState message={fileActionError} /> : null}
       <div className="richer-draft-attachments__list">
-        {!activeAttachments.length && !localAttachments.length ? <EmptyState title="尚未添加附件" message="附件会随已保存草稿恢复。" /> : null}
+        {!activeAttachments.length && !localAttachments.length ? <EmptyState title="尚未添加附件" /> : null}
         {activeAttachments.map((attachment) => <article className="richer-draft-attachment" key={attachment.id}>
-          <div className="richer-draft-attachment__meta"><strong>{attachment.fileName}</strong><span>{roles.find((option) => option.value === attachment.role)?.label ?? attachment.role} · {byteLabel(attachment.byteSize)} · 已保存</span></div>
+          <div className="richer-draft-attachment__meta"><strong>{attachment.fileName}</strong><span>{roles.find((option) => option.value === attachment.role)?.label ?? attachment.role}，{byteLabel(attachment.byteSize)}，已保存</span></div>
           <div className="richer-draft-attachment__actions">
             <TextAction disabled={!draftId} icon={<Eye size={16} />} onClick={() => openFile(attachment, 'preview')}>预览</TextAction>
             <TextAction disabled={!draftId} icon={<Download size={16} />} onClick={() => openFile(attachment, 'download')}>下载</TextAction>
@@ -149,7 +149,7 @@ export function DraftAttachments({
           </div>
         </article>)}
         {localAttachments.map((item) => <article className={`richer-draft-attachment richer-draft-attachment--${item.state}`} key={item.localId}>
-          <div className="richer-draft-attachment__meta"><strong>{item.file.name}</strong><span>{roles.find((option) => option.value === item.role)?.label} · {byteLabel(item.file.size)}</span></div>
+          <div className="richer-draft-attachment__meta"><strong>{item.file.name}</strong><span>{roles.find((option) => option.value === item.role)?.label}，{byteLabel(item.file.size)}</span></div>
           {item.state === 'uploading' ? <LoadingState message={<><LoaderCircle size={16} className="richer-draft-attachment__spinner" /> 正在上传</>} /> : null}
           {item.state === 'saved' ? <SuccessState message="已保存" /> : null}
           {item.state === 'failed' ? <div className="richer-draft-attachment__failure"><ErrorState message={item.message ?? '附件上传失败。'} /><TextAction icon={<RefreshCw size={16} />} disabled={disabled} onClick={() => start(item)}>重试上传</TextAction><TextAction danger icon={<FileWarning size={16} />} disabled={disabled} onClick={() => setLocalAttachments((current) => current.filter((candidate) => candidate.localId !== item.localId))}>移除</TextAction></div> : null}

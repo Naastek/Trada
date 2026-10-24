@@ -102,7 +102,7 @@ describe('App', () => {
     expect(within(editor).queryByRole('link', { name: '共同资料' })).not.toBeInTheDocument()
   })
 
-  it('overlays Folio warehouse catalog fields after bind, including 编号 and 所属集团', async () => {
+  it('overlays published Folio warehouse fields, including 编号 and 所属集团, without a FormDesk create flow', async () => {
     let failCatalog = false
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -154,8 +154,12 @@ describe('App', () => {
     expect(await screen.findByText('FL-000061')).toBeInTheDocument()
     expect(screen.getByText('塔斯汀集团')).toBeInTheDocument()
     expect(screen.getByText('江苏徐州')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '新建仓库' })).toBeInTheDocument()
+    const folioEntry = screen.getByRole('link', { name: '查看仓库资料' })
+    expect(folioEntry).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=locations'))
+    expect(folioEntry).toHaveAttribute('target', '_blank')
+    expect(screen.queryByRole('button', { name: '新建仓库' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '选用 Folio 仓库' })).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]).includes('/api/folio-bindings/warehouses'))).toBe(false)
     expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]).includes('/trada/richer'))).toBe(false)
     failCatalog = true
     window.dispatchEvent(new Event('focus'))

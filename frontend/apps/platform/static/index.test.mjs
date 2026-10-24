@@ -187,7 +187,7 @@ test('root switcher revalidates stale sessions before navigation and reacts to s
 
 test('root page exposes the same explicit browser identity contract as runtime Apps', () => {
   assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/trada-favicon\.svg" \/>/)
-  assert.match(html, /<title>Trada · 应用切换器<\/title>/)
+  assert.match(html, /<title>Trada｜应用切换器<\/title>/)
   assert.match(favicon, /viewBox="0 0 32 32"/)
   assert.match(favicon, /<rect\b[^>]*rx="7"[^>]*fill="#15241f"/)
   assert.match(favicon, /(?:fill|stroke)="#f1f5ec"/)

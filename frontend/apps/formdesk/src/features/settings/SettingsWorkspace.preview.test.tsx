@@ -43,7 +43,7 @@ describe('SettingsWorkspace preview mode', () => {
         }))
       }
       if (url.includes('/api/folio-catalog')) {
-        return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }))
+        return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [], unmappedSourceIds: ['customer-1'] }))
       }
       return new Response(JSON.stringify({ message: 'unexpected request' }), { status: 500 })
     }))
@@ -64,8 +64,9 @@ describe('SettingsWorkspace preview mode', () => {
       </MasterDataPreferencesContext.Provider>,
     )
 
-    expect(screen.getByRole('button', { name: '新建客户' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '查看客户资料' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '编辑客户自定义 示例客户' })).toBeDisabled()
+    expect(await screen.findByText('待关联')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('checkbox', { name: '普通用户' })).toBeDisabled())
   })
 })

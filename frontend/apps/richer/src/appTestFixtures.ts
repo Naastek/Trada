@@ -19,7 +19,7 @@ export function selectContractBusiness() {
   const selector = screen.queryByRole('combobox', { name: '选择关联业务' })
   if (!selector) return
   fireEvent.click(selector)
-  fireEvent.click(screen.getByRole('option', { name: /广州客户集团 · 铜精矿 · 标准铜精矿/ }))
+  fireEvent.click(screen.getByRole('option', { name: /广州客户集团，铜精矿，标准铜精矿/ }))
 }
 export function navButton(name: '业务地图' | '全局台账') {
   return within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name })
@@ -36,7 +36,7 @@ export function openContractEntry() {
   if (group.getAttribute('aria-expanded') !== 'true') fireEvent.click(group)
   const portfolio = screen.getByRole('button', { name: /华南现货 (展开|收起)/ })
   if (portfolio.getAttribute('aria-expanded') !== 'true') fireEvent.click(portfolio)
-  fireEvent.click(screen.getByRole('button', { name: /TD-001 · 标准铜精矿/ }))
+  fireEvent.click(screen.getByRole('button', { name: /TD-001，标准铜精矿/ }))
   const contractsTab = screen.queryByRole('tab', { name: '合同与价格' })
   if (contractsTab && contractsTab.getAttribute('aria-selected') !== 'true') fireEvent.click(contractsTab)
   fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
@@ -51,7 +51,7 @@ export function openOrderEntry() {
   if (group.getAttribute('aria-expanded') !== 'true') fireEvent.click(group)
   const portfolio = screen.getByRole('button', { name: /华南现货 (展开|收起)/ })
   if (portfolio.getAttribute('aria-expanded') !== 'true') fireEvent.click(portfolio)
-  fireEvent.click(screen.getByRole('button', { name: /TD-001 · 标准铜精矿/ }))
+  fireEvent.click(screen.getByRole('button', { name: /TD-001，标准铜精矿/ }))
   fireEvent.click(screen.getByRole('tab', { name: '订单与费用' }))
   fireEvent.click(screen.getByRole('button', { name: '登记订单' }))
 }

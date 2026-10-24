@@ -58,7 +58,7 @@ function activitySummary(settings: Settings) {
   else if (settings.lastReadAt) updates.push(`最近读取：${new Date(settings.lastReadAt).toLocaleString('zh-CN', { hour12: false })}`)
   if (settings.lastSyncStatus === 'failed') updates.push(`上次同步失败：${settings.lastSyncError || '请重新读取后核对'}`)
   else if (settings.lastSyncAt) updates.push(`最近同步：${new Date(settings.lastSyncAt).toLocaleString('zh-CN', { hour12: false })}`)
-  return updates.join(' · ') || (settings.sourceUrl ? '来源已保存，尚未读取' : '尚未保存来源链接')
+  return updates.join('，') || (settings.sourceUrl ? '来源已保存，尚未读取' : '尚未保存来源链接')
 }
 
 export function FeishuInventorySettings({ data, canManage, ownerId = '' }: { data: AppData; canManage: boolean; ownerId?: string }) {

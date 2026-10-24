@@ -75,11 +75,11 @@ test('shared shell owns the app sub-version above the desktop software switch', 
   )
   assert.doesNotMatch(source, /sidebar-end[\s\S]*SidebarReleaseVersion/)
   assert.match(css, /\.sidebar-switch-cluster\s*\{[^}]*display:\s*grid;/s)
-  assert.match(css, /\.sidebar-version\s*\{[^}]*font-size:\s*11px;/s)
+  assert.match(css, /\.sidebar-version\s*\{[^}]*font-size:\s*12px;/s)
   assert.match(css, /\.sidebar-switch-cluster\s*\{[^}]*position:\s*relative;/s)
   assert.match(css, /\.sidebar-switch-cluster\s*\{[^}]*margin-top:\s*12px;/s)
   assert.match(css, /\.sidebar-version\s*\{[^}]*position:\s*absolute;[^}]*bottom:\s*calc\(100% \+ 12px\);/s)
-  assert.match(css, /\.sidebar-version\s*\{[^}]*opacity:\s*0\.55;/s)
+  assert.doesNotMatch(css.match(/\.sidebar-version\s*\{[^}]*\}/s)?.[0] ?? '', /opacity:/)
   assert.doesNotMatch(css.match(/\.sidebar-switch-cluster\s*\{[^}]*\}/s)?.[0] ?? '', /gap:/)
 })
 

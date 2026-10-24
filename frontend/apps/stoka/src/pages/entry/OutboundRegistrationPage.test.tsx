@@ -206,7 +206,7 @@ describe('DemandOrderPage order workflow UI', () => {
     const customerContextBar = container.querySelector('.customer-context-bar')
     expect(customerContextBar).not.toBeNull()
     const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
-    expect(within(customerGroup).getByRole('button', { name: '正新鸡排 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(customerGroup).getByRole('button', { name: '正新鸡排（默认）' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'false')
   })
 

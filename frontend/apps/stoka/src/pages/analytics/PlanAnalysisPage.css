@@ -37,7 +37,7 @@
 .plan-analysis-workspace .data-table thead { position: sticky; top: 0; z-index: 5; }
 @media (max-width: 720px) {
   .plan-analysis-month-range { flex: 1 1 100%; order: 1; }
-  .plan-analysis-month-range input { width: 100%; min-width: 0; max-width: 100%; padding-inline: 8px; font-size: 12px; }
+  .plan-analysis-month-range input { width: 100%; min-width: 0; max-width: 100%; padding-inline: 8px; font-size: 16px; }
   .plan-analysis-month-range > .field { flex: 1 1 120px; min-width: 0; }
   .plan-analysis-tools .trada-search-field { flex: 1 1 160px; }
   .plan-analysis-basis { margin-right: auto; }

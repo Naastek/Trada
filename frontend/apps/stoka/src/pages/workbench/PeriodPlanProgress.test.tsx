@@ -4,10 +4,10 @@ import { PeriodPlanProgress } from './PeriodPlanProgress'
 
 describe('PeriodPlanProgress', () => {
   it.each([
-    [40, 40, '未下单 60 吨 · 60%'],
-    [0, 0, '未下单 100 吨 · 100%'],
+    [40, 40, '未下单 60 吨，60%'],
+    [0, 0, '未下单 100 吨，100%'],
     [100, 100, '已全部落实'],
-    [125, 125, '超出 25 吨 · 25%'],
+    [125, 125, '超出 25 吨，25%'],
   ])('shows factual attainment for %s tons without labeling accuracy', (orders, percentage, text) => {
     render(<PeriodPlanProgress label="W39 A仓" progress={{ planQtyTon: 100, orderQtyTon: orders, achievementPct: percentage, status: 'ready' }} />)
     expect(screen.getByText(text)).toBeInTheDocument()

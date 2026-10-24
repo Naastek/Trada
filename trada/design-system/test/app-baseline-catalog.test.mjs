@@ -296,9 +296,8 @@ function urlItems(urlState) {
   if (parts.some(part => !part.includes('=') || part.indexOf('=') === 0)) return null
   return [...new URLSearchParams(urlState)].map(([key, value]) => ({ location: 'query', key, value }))
 }
-function validate(input) {
+function validateBaseline(input) {
   const errors = [], add = (rule, detail) => errors.push(`${rule}: ${detail}`)
-  errors.push(...validateCatalogV2(input.catalog, input))
   const baselines = input.catalog?.appBaselines
   if (!Array.isArray(baselines)) return ['baseline.apps: appBaselines must be an array']
   const runtime = new Map((input.manifest?.apps ?? []).filter(app => app.runtimeEnabled).map(app => [app.key, app]))
@@ -425,13 +424,22 @@ function validate(input) {
   }
   return errors
 }
+function validate(input) {
+  const catalogErrors = validateCatalogV2(input.catalog, input)
+  const baselineErrors = validateBaseline(input)
+  // The original validator returned only this shape error before merging diagnostics.
+  if (!Array.isArray(input.catalog?.appBaselines)) return baselineErrors
+  return [...catalogErrors, ...baselineErrors]
+}
 
 const current = snapshot()
-const changed = mutator => {
+const mutated = mutator => {
   const fixture = { ...current, catalog: structuredClone(current.catalog), manifest: structuredClone(current.manifest) }
   mutator(fixture)
-  return validate(fixture)
+  return fixture
 }
+const changed = mutator => validate(mutated(mutator))
+const changedBaseline = mutator => validateBaseline(mutated(mutator))
 const has = (errors, rule) => assert.ok(errors.some(error => error.startsWith(`${rule}:`)), `Expected ${rule}; got:\n${errors.join('\n')}`)
 const firstPage = input => input.catalog.appBaselines[0].pages[0]
 const pageById = (input, id) => input.catalog.appBaselines.flatMap(app => app.pages).find(page => page.id === id)
@@ -578,10 +586,10 @@ test('failure fixtures reject removal of independently source-enumerated states'
 test('failure fixtures reject deletion of every audited page, evidence item and URL proof item', () => {
   for (const baseline of current.catalog.appBaselines) for (const page of baseline.pages) {
     const find = input => input.catalog.appBaselines.find(item => item.app === baseline.app).pages.find(item => item.id === page.id)
-    has(changed(input => { const app = input.catalog.appBaselines.find(item => item.app === baseline.app); app.pages = app.pages.filter(item => item.id !== page.id) }), 'page.coverage')
-    for (const index of page.evidence.keys()) has(changed(input => { find(input).evidence.splice(index, 1) }), 'page.evidence-identity')
-    for (const index of page.urlProof.keys()) has(changed(input => { find(input).urlProof.splice(index, 1) }), 'page.proof-identity')
-    for (const index of page.states.keys()) has(changed(input => { find(input).states.splice(index, 1) }), 'page.minimum-states')
+    has(changedBaseline(input => { const app = input.catalog.appBaselines.find(item => item.app === baseline.app); app.pages = app.pages.filter(item => item.id !== page.id) }), 'page.coverage')
+    for (const index of page.evidence.keys()) has(changedBaseline(input => { find(input).evidence.splice(index, 1) }), 'page.evidence-identity')
+    for (const index of page.urlProof.keys()) has(changedBaseline(input => { find(input).urlProof.splice(index, 1) }), 'page.proof-identity')
+    for (const index of page.states.keys()) has(changedBaseline(input => { find(input).states.splice(index, 1) }), 'page.minimum-states')
   }
 })
 test('failure fixtures reject wrong property types with named errors rather than TypeError', () => {

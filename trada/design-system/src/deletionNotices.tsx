@@ -273,8 +273,8 @@ export function DeletionNoticeCenter({
       {hasScopedFeed && notices.length === 0 ? <p role="status">暂无资料变更通知。</p> : null}
       {notices.map((notice) => <article className="trada-deletion-notice" data-unread={!notice.readAt || undefined} key={notice.id}>
         <div className="trada-deletion-notice__heading"><strong>{eventLabel(notice)}</strong><span>{statusLabel(notice)}</span></div>
-        <p className="trada-deletion-notice__record">{notice.code ? `${notice.code} · ` : ''}{notice.label || '资料名称待确认'}</p>
-        <p>{actorLabel(notice)} · {displayTime(notice.occurredAt)}</p>
+        <p className="trada-deletion-notice__record">{notice.code ? <><span>{notice.code}</span>{' '}</> : null}<span>{notice.label || '资料名称待确认'}</span></p>
+        <p className="trada-deletion-notice__metadata"><span>{actorLabel(notice)}</span>{' '}<time dateTime={notice.occurredAt ?? undefined}>{displayTime(notice.occurredAt)}</time></p>
         {notice.impact.length ? <p>关联影响：{notice.impact.join('；')}</p> : null}
         {notice.affectedApps.length ? <p>关联应用：{notice.affectedApps.length} 个</p> : null}
         {notice.status === 'restore_failed' && notice.error ? <p className="trada-deletion-notice-error" role="alert">恢复未完成：{notice.error}</p> : null}

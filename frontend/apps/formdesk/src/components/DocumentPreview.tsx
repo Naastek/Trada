@@ -1,4 +1,5 @@
-import { createContext, forwardRef, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, forwardRef, useContext, useEffect, useState } from 'react'
+import { useDocumentPreviewViewport } from './useDocumentPreviewViewport'
 import { Maximize2 } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { IconButton } from '@trada/ui/controls'
@@ -1429,6 +1430,8 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
       requiredMissingFields = [],
       selectedSignatureLayer = null,
       zoom = 'fit',
+      visibleSide,
+      fitWithinViewport = false,
       readOnly = false,
       onActivateField,
       onChangeField,
@@ -1438,42 +1441,10 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
     ref,
   ) {
     const previewReturn = usePreviewReturn()
-    const viewportRef = useRef<HTMLDivElement>(null)
-    const [viewportWidth, setViewportWidth] = useState(0)
+    const { ref: viewportRef, width: viewportWidth, height: viewportHeight } = useDocumentPreviewViewport(Boolean(draft))
     const [expandedSide, setExpandedSide] = useState<DocumentSide | null>(null)
     const [expandedDeliveryIndex, setExpandedDeliveryIndex] = useState(0)
 
-    useEffect(() => {
-      const element = viewportRef.current
-      let frameId = 0
-
-      if (!element) {
-        return undefined
-      }
-
-      const updateWidth = () => {
-        const nextWidth = Math.round(element.getBoundingClientRect().width)
-        setViewportWidth((current) => (current === nextWidth ? current : nextWidth))
-      }
-
-      updateWidth()
-
-      if (typeof ResizeObserver === 'undefined') {
-        return undefined
-      }
-
-      const observer = new ResizeObserver(() => {
-        cancelAnimationFrame(frameId)
-        frameId = requestAnimationFrame(updateWidth)
-      })
-
-      observer.observe(element)
-
-      return () => {
-        cancelAnimationFrame(frameId)
-        observer.disconnect()
-      }
-    }, [])
 
     if (!draft) {
       return (
@@ -1489,10 +1460,11 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
         : [draft.deliveryDocument]
     const gap = 24
     const baseWidth = FORMAL_SHEET_WIDTH_PX
-    const sheetCount = 1 + deliveryDocuments.length
+    const sheetCount = (visibleSide === 'delivery' ? 0 : 1) + (visibleSide === 'pickup' ? 0 : deliveryDocuments.length)
     const baseHeight = FORMAL_SHEET_HEIGHT_PX * sheetCount + gap * (sheetCount - 1)
     const fitScale = viewportWidth
-      ? Math.min(1, Math.max(0.1, (viewportWidth - 24) / baseWidth))
+      ? Math.min(1, Math.max(0.1, (viewportWidth - 24) / baseWidth),
+          fitWithinViewport && viewportHeight ? Math.max(0.1, (viewportHeight - 24) / baseHeight) : 1)
       : 1
     const scale = zoom === 'fit' ? fitScale : Number(zoom) / 100
 
@@ -1517,7 +1489,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                 }}
               >
                 <div className="dual-sheet-stage">
-                  <PickupSheet
+                  {visibleSide !== 'delivery' ? <PickupSheet
                     draft={draft.pickupDocument}
                     editableField={editableField}
                     fieldOptions={fieldOptions}
@@ -1531,8 +1503,8 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                     onOpenExpanded={() => { previewReturn.prepare(); setExpandedSide('pickup') }}
                     onSelectSignatureLayer={onSelectSignatureLayer}
                     selectedSignatureLayer={selectedSignatureLayer}
-                  />
-                  {deliveryDocuments.map((deliveryDocument, index) => (
+                  /> : null}
+                  {visibleSide !== 'pickup' ? deliveryDocuments.map((deliveryDocument, index) => (
                     <DeliverySheet
                       key={`delivery-${index}-${deliveryDocument.lineItems[0]?.sourceLineIndex ?? 'unindexed'}`}
                       draft={deliveryDocument}
@@ -1555,7 +1527,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                       selectedSignatureLayer={selectedSignatureLayer}
                       sourceLineIndex={deliveryDocument.lineItems[0]?.sourceLineIndex}
                     />
-                  ))}
+                  )) : null}
                 </div>
               </div>
             </div>

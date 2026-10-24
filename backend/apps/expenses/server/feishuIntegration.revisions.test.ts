@@ -253,7 +253,7 @@ describe('Expenses Feishu integration', () => {
     await mkdir(staleDirectory, { recursive: true })
     await writeFile(join(staleDirectory, 'unmanaged-marker.txt'), 'preserve until an explicit cleanup flow owns it')
     actualRepository.prepareBatchRevision(sourceBatch.id, staleBatchId, staleDirectory, {
-      sourceSubmissionId: 'source-submission-restart-copying', connectionId: 'primary', serialNumber: '202609020007', returnReason: '请修正费用信息',
+      sourceSubmissionId: 'source-submission-restart-copying', connectionId: 'primary', approvalCode: 'approval-1', serialNumber: '202609020007', returnReason: '请修正费用信息',
     }, actor)
     db.prepare(`insert into expenses_feishu_revisions(
       id,source_submission_id,source_batch_id,batch_id,owner_auth_user_id,connection_id,approval_code,instance_code,task_id,

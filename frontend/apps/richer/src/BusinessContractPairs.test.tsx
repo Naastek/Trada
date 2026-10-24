@@ -58,7 +58,7 @@ describe('business contract pair table', () => {
     purchase.amountItems = [{ id: 'a', occurredOn: '2026-09-06', financialEffect: 'decrease_payable', amount: '100', currency: 'CNY', status: 'confirmed', reason: '采购折让' }] as LegalContract['amountItems'];
     purchase.executionBases = [{ id: 'b', basisNumber: '报价001', sourceType: 'quotation', quantityUnit: '箱', entryStatus: 'completed', remainingQuantity: '10', priceIntervals: [{ id: 'price', startDate: '2026-09-01', endDate: '2026-09-30', pricingMode: 'unit_price', unitPrice: '12', currency: 'CNY', entryStatus: 'completed' }] }] as LegalContract['executionBases'];
     mount(boot, [boot.legalContracts[1]]);
-    expect(screen.getByText(/减少应付 ¥100 · 已确认 · 采购折让/)).toBeInTheDocument();
+    expect(screen.getByText(/减少应付 ¥100，已确认，采购折让/)).toBeInTheDocument();
     expect(screen.getByText(/单价 ¥12 \/ 箱/)).toBeInTheDocument();
     expect(screen.queryByText(/单价 ¥12 \/ 吨/)).not.toBeInTheDocument();
   });

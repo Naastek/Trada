@@ -53,13 +53,13 @@ export function FolioChangeList({ changes, catalogs, records, actor, showRecord 
       return <li key={change.id}>
         <div className="folio-history__summary">
           {showRecord ? <TextAction className="folio-history__record" onClick={() => onOpenRecord?.(change.record.id)}>{change.record.label}</TextAction> : null}
-          <strong>{title(change)} · {origin(change)}</strong>
-          <span>{change.version ? `版本 ${change.version} · ` : ''}{name} · {summaryTime(change)}</span>
+          <strong>{title(change)}，{origin(change)}</strong>
+          <span>{change.version ? `版本 ${change.version}，` : ''}{name}，{summaryTime(change)}</span>
           <TextAction aria-expanded={open} onClick={() => setExpanded(open ? null : change.id)}>{open ? '收起内容' : '查看内容'}</TextAction>
         </div>
         {open ? <div className="folio-history__details">
           <dl className="folio-history__meta">
-            <div><dt>资料</dt><dd>{change.record.code ? `${change.record.code} · ` : ''}{change.record.label}</dd></div>
+            <div><dt>资料</dt><dd>{change.record.code ? `${change.record.code}，` : ''}{change.record.label}</dd></div>
             {change.evidence.kind === 'snapshot' ? <><div><dt>快照记录时间</dt><dd>{time(change.detectedAt)}</dd></div>{change.origin.system === 'feishu' && change.occurredAt ? <div><dt>上游提供时间</dt><dd>{time(change.occurredAt)}</dd></div> : null}</> : <><div><dt>操作时间</dt><dd>{time(change.occurredAt)}</dd></div><div><dt>接收时间</dt><dd>{time(change.detectedAt)}</dd></div></>}
             {change.actor.displayNameSource === 'directory' || !change.actor.displayName && change.actor.authUserId === actor.authUserId ? <div><dt>操作者名称</dt><dd>当前账号名称；历史记录未保存当时名称。</dd></div> : null}
             {change.actor.externalUserId ? <div><dt>飞书用户标识</dt><dd>{change.actor.externalUserId.openId ?? change.actor.externalUserId.userId ?? change.actor.externalUserId.unionId}</dd></div> : change.actor.authUserId && !change.actor.authUserId.startsWith('system:') ? <div><dt>账号标识</dt><dd>{change.actor.authUserId}</dd></div> : null}

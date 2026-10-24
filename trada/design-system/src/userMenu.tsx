@@ -20,9 +20,9 @@ type SidebarUserMenuProps = { children: ReactNode; productActions?: ReactNode } 
 function UserIdentity({ displayName, role, username, note }: SidebarUserIdentity) {
   const remark = displayRemark(note, [role])
   return <><strong>{displayName}</strong><span className="sidebar-user-menu__metadata">
-    {username ? <><span className="sidebar-user-menu__username">{username}</span>{' · '}</> : null}
+    {username ? <><span className="sidebar-user-menu__username">{username}</span>{' '}</> : null}
     <span className="sidebar-user-menu__role">{role}</span>
-    {remark ? <span className="sidebar-user-menu__remark">{` · 备注：${remark}`}</span> : null}
+    {remark ? <>{' '}<span className="sidebar-user-menu__remark">备注：{remark}</span></> : null}
   </span></>
 }
 

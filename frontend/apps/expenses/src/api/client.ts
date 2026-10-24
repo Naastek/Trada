@@ -25,7 +25,7 @@ export type PdfCornerSeparator = '/' | '-'
 export interface PdfExportSettings { separator: PdfCornerSeparator; fields: PdfExportField[] }
 export interface PdfExportSettingsResponse { config: PdfExportSettings; can_manage: boolean }
 export interface BatchRevision { sourceSubmissionId: string; connectionId: string; serialNumber: string; returnReason: string }
-export interface Batch { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config: PdfCornerConfig; feishuRevision?: BatchRevision; created_at: string; updated_at: string }
+export interface Batch { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config: PdfCornerConfig; feishu_target_connection_id?: string; feishu_target_approval_code?: string; feishuRevision?: BatchRevision; created_at: string; updated_at: string }
 export interface BatchSummary extends Batch { item_count: number; attachment_count?: number }
 export interface BatchAttachment { id: string; batch_id: string; kind: 'itinerary'; original_filename: string; stored_size_bytes: number; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; status: 'active' | 'deleting'; created_at: string; updated_at: string }
 export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: 'pdf_text' | 'ocr' | 'none'; requires_manual_review: boolean; extracted_text_excerpt: string; matched_item_type_keys?: string[]; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents?: number | null; amount_verification_status: 'verified' | 'uppercase_verified' | 'missing' | 'mismatch' | 'manual'; invoice_type?: '普通发票' | '增值税专用发票'; invoice_date?: string | null; tax_amount_cents?: number | null; information_confirmed: boolean; note?: string; paired_item_id: string | null; sort_order: number; upload_sequence?: number; duplicate_warning?: { duplicate_of_item_id: string; reason: '文件内容完全相同' | '发票代码和号码相同' | '发票号码相同' } | null; created_at: string; updated_at: string }
@@ -38,6 +38,10 @@ export interface FeishuConnectionDraft { id?: string; name: string; approvalName
 export interface FeishuIdentity { connectionId: string; authUserId: string; feishuUserId: string; feishuUserName: string; accountOptionId: string; adminManaged?: boolean; updatedAt: string }
 export type FeishuDefaultConnectionResolution = 'saved' | 'auto_assigned' | 'auto_repaired' | 'selection_required' | 'unavailable'
 export interface FeishuStatus { connections: FeishuConnection[]; connectionDrafts?: FeishuConnectionDraft[]; identities: FeishuIdentity[]; defaultConnectionId: string; defaultConnectionResolution?: FeishuDefaultConnectionResolution; eventSync?: { pending: number; failed: number } }
+export interface FeishuTarget { connectionId: string; connectionName: string; tenantKey: string; approvalName: string; approvalCode: string; approvalDefinitionId: string; connectionRevision: number; enabled: boolean; bound: boolean; selfBindAllowed: boolean; feishuUserName?: string }
+export interface FeishuTargets { targets: FeishuTarget[]; defaultConnectionId: string; defaultConnectionResolution: FeishuDefaultConnectionResolution }
+export const fetchFeishuTargets = (signal?: AbortSignal) => requestJson<FeishuTargets>('/api/feishu/targets', { signal })
+export const updateBatchFeishuTarget = (batchId: string, connectionId: string, expectedUpdatedAt: string) => requestJson<{ batch: Batch }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/target`, { method: 'PATCH', body: JSON.stringify({ connectionId, expectedUpdatedAt }) })
 export interface ReceiptAccountSetting { value: string; configured: boolean; updatedAt: string }
 export interface ExpensesSetupStatus {
   ready: boolean

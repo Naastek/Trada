@@ -15,7 +15,7 @@ const snapshot: HistoryChange = {
 
 it('labels an account-directory resolution and a snapshot without inventing an operation time', () => {
   render(<FolioChangeList changes={[{ ...snapshot, occurredAt: snapshot.detectedAt }]} catalogs={[catalog]} records={[record]} actor={actor} />)
-  expect(screen.getByText('资料快照 · Folio')).toBeInTheDocument()
+  expect(screen.getByText('资料快照，Folio')).toBeInTheDocument()
   expect(screen.getByText(/原维护人（当前账号名称）/)).toBeInTheDocument()
   expect(screen.getByText(/快照记录时间：/)).toBeInTheDocument()
   expect(screen.queryByText(/时间未取得/)).not.toBeInTheDocument()
@@ -29,7 +29,7 @@ it('labels an account-directory resolution and a snapshot without inventing an o
 it('shows an event without an occurrence time as a received record, rather than as a missing record time', () => {
   const event: HistoryChange = { ...snapshot, id: 'event-1', origin: { system: 'feishu' }, actor: { externalUserId: { openId: 'ou-editor' }, displayName: null }, evidence: { kind: 'event', exactFieldEvidence: true } }
   render(<FolioChangeList changes={[event]} catalogs={[catalog]} records={[record]} actor={actor} />)
-  expect(screen.getByText('飞书变更记录 · 飞书')).toBeInTheDocument()
+  expect(screen.getByText('飞书变更记录，飞书')).toBeInTheDocument()
   expect(screen.getByText(/接收时间：.*操作时间未取得/)).toBeInTheDocument()
 })
 

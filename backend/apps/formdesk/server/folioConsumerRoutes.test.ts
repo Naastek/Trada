@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import request from 'supertest'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp } from './createApp.js'
@@ -10,6 +11,20 @@ import { createTestServerRegistry } from './testServer.js'
 
 const testServers = createTestServerRegistry()
 const cleanup: Array<() => void> = []
+function customerPermissions(sqlitePath: string, customerId: string) {
+  const db = new DatabaseSync(sqlitePath, { readOnly: true })
+  try {
+    return db.prepare(
+      'select user_id as userId, customer_id as customerId from user_customer_permissions where customer_id = ? order by user_id',
+    ).all(customerId) as Array<{ userId: string; customerId: string }>
+  } finally { db.close() }
+}
+function assignSyntheticCustomer(sqlitePath: string, userId: string, customerId: string) {
+  const db = new DatabaseSync(sqlitePath)
+  try {
+    db.prepare('insert into user_customer_permissions(user_id, customer_id) values(?, ?)').run(userId, customerId)
+  } finally { db.close() }
+}
 it('retains bound legacy identities and inactive codes without permitting new use or leaking unbound identities', async () => {
   const f = await fixture()
   const entity = { id: 'legacy-entity', kind: 'entities', code: 'ENT-42', version: 5, availability: 'available', fields: { 全名: '历史客户主体', 主体用途: ['往来主体'], 资料状态: '停用' } }
@@ -30,7 +45,8 @@ afterEach(async () => {
 async function fixture(granted = true, isPlatformAdmin = true, preview = false) {
   const directory = mkdtempSync(join(tmpdir(), 'formdesk-consumer-'))
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
-  const repository = createRepository({ sqlitePath: join(directory, 'formdesk.sqlite') })
+  const sqlitePath = join(directory, 'formdesk.sqlite')
+  const repository = createRepository({ sqlitePath })
   cleanup.push(() => repository.close())
   repository.provisionPlatformUserProfile('auth-test', { username: 'consumer-test', name: '合成操作人' })
   if (preview) repository.provisionPlatformUserProfile('auth-actor', { username: 'preview-actor', displayName: '模拟管理员' })
@@ -54,7 +70,7 @@ async function fixture(granted = true, isPlatformAdmin = true, preview = false) 
   }))
   const post = () => request(app).post('/api/folio-bindings/products').set('Cookie', 'passauth_session=test-only')
   const body = { folioRecordId: product.id, recordVersion: 1, settings: { unit: '桶', requiresContract: false } }
-  return { app, repository, fetcher, post, body, previewCalls, setFailure(value: boolean) { registrationFailed = value } }
+  return { app, repository, sqlitePath, fetcher, post, body, previewCalls, setFailure(value: boolean) { registrationFailed = value } }
 }
 
 it('requires a Folio grant even when the caller has FormDesk write permission', async () => {
@@ -124,6 +140,221 @@ it('does not expose unbound Folio customers or service companies to a normal use
 
   expect(customerCatalog.body).toMatchObject({ records: [], boundRecordIds: [], bindings: [] })
   expect(serviceCatalog.body).toMatchObject({ records: [], boundRecordIds: [], bindings: [] })
+})
+
+it('reports an existing FormDesk customer without a stable Folio mapping as unmapped', async () => {
+  const f = await fixture()
+  const legacy = f.repository.createRecord('customers', {
+    name: '合成历史客户',
+    shortName: '历史客户',
+    pickupServiceCompanyId: '',
+    deliveryServiceCompanyId: '',
+  })
+  f.fetcher.mockResolvedValue(new Response(JSON.stringify({ records: [], mappings: [] })))
+
+  const catalog = await request(f.app)
+    .get('/api/folio-catalog?resource=customers')
+    .set('Cookie', 'passauth_session=test-only')
+    .expect(200)
+
+  expect(catalog.body.unmappedSourceIds).toContain(legacy.id)
+  expect(catalog.body.bindings).toEqual([])
+})
+
+it('associates an explicitly selected Folio group with an existing customer and safely resumes registration', async () => {
+  const f = await fixture()
+  const legacy = f.repository.createRecord('customers', {
+    name: '合成历史客户',
+    shortName: '历史客户',
+    pickupServiceCompanyId: '',
+    deliveryServiceCompanyId: '',
+  })
+  const assigned = f.repository.provisionPlatformUserProfile('auth-existing-assignee', { username: 'existing-assignee', displayName: '原客户负责人' })
+  assignSyntheticCustomer(f.sqlitePath, assigned.id, legacy.id)
+  const originalPermissions = customerPermissions(f.sqlitePath, legacy.id)
+  expect(originalPermissions).toEqual([{ userId: assigned.id, customerId: legacy.id }])
+  let group = {
+    id: 'folio-existing-customer',
+    kind: 'groups',
+    version: 4,
+    availability: 'available',
+    code: 'GRP-004',
+    fields: { 集团名称: '人工确认后的客户', 简称: '确认客户', 往来角色: ['客户'], 资料状态: '使用中' },
+  }
+  let registrationFails = true
+  let externallyMapped = false
+  f.fetcher.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/catalog')) return new Response(JSON.stringify({
+      records: [group],
+      mappings: externallyMapped ? [{ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: legacy.id, recordId: group.id }] : [],
+    }))
+    if (registrationFails) {
+      externallyMapped = true
+      return new Response('{}', { status: 503 })
+    }
+    const body = JSON.parse(String(init?.body))
+    return new Response(JSON.stringify({ registered: true, sourceSystem: 'formdesk', sourceTable: body.sourceTable, sourceRecordId: body.sourceRecordId }))
+  })
+  const payload = { sourceRecordId: legacy.id, folioRecordId: group.id, recordVersion: group.version }
+
+  await request(f.app).post('/api/folio-bindings/customers').set('Cookie', 'passauth_session=test-only').send(payload).expect(503)
+  expect(f.repository.listRecords('customers').find((record) => record.id === legacy.id)).toMatchObject({
+    name: '合成历史客户',
+    shortName: '历史客户',
+    pickupServiceCompanyId: '',
+    deliveryServiceCompanyId: '',
+  })
+  expect(f.repository.getFolioBindingMetadata('customers', legacy.id)).toMatchObject({
+    status: 'pending',
+    folioRecordId: group.id,
+    bindingOrigin: 'existing',
+    pendingValues: { name: '人工确认后的客户', shortName: '确认客户' },
+  })
+  expect(customerPermissions(f.sqlitePath, legacy.id)).toEqual(originalPermissions)
+
+  const readback = await request(f.app)
+    .get(`/internal/folio/projections/customers/${legacy.id}`)
+    .set('x-folio-service-token', 'test-only-service')
+    .expect(200)
+  expect(readback.body.fields).toEqual({ name: '人工确认后的客户', shortName: '确认客户' })
+  expect(readback.body.registeredBinding).toEqual({
+    status: 'pending',
+    folioRecordId: group.id,
+    fieldRecords: { name: group.id, shortName: group.id },
+    fieldNames: { name: '集团名称', shortName: '简称' },
+    recordLinks: [],
+  })
+
+  group = {
+    ...group,
+    version: 5,
+    code: 'GRP-005',
+    fields: { ...group.fields, 集团名称: '升版后的客户名称', 简称: '升版简称' },
+  }
+  const pendingCatalog = await request(f.app).get('/api/folio-catalog?resource=customers').set('Cookie', 'passauth_session=test-only').expect(200)
+  expect(pendingCatalog.body.unmappedSourceIds).toContain(legacy.id)
+  expect(pendingCatalog.body.bindings).toEqual([])
+  expect(pendingCatalog.body.boundRecordIds).not.toContain(group.id)
+  expect(pendingCatalog.body.pendingBindings).toEqual([{ folioRecordId: group.id, sourceRecordId: legacy.id }])
+  expect(pendingCatalog.body.records).toContainEqual(expect.objectContaining({ id: group.id, version: 5, code: 'GRP-005' }))
+  expect(f.repository.getFolioSourceRecord('customers', legacy.id)).toMatchObject({ name: '合成历史客户', shortName: '历史客户' })
+  expect(customerPermissions(f.sqlitePath, legacy.id)).toEqual(originalPermissions)
+
+  registrationFails = false
+  const retry = await request(f.app).post('/api/folio-bindings/customers').set('Cookie', 'passauth_session=test-only').send({
+    ...payload,
+    recordVersion: group.version,
+  }).expect(200)
+  expect(retry.body.record.id).toBe(legacy.id)
+  expect(f.repository.findFolioBindingSource('customers', group.id)).toBe(legacy.id)
+  expect(f.repository.getFolioBindingMetadata('customers', legacy.id)?.status).toBe('active')
+  expect(f.repository.getFolioSourceRecord('customers', legacy.id)).toMatchObject({
+    name: '升版后的客户名称',
+    shortName: '升版简称',
+  })
+  expect(customerPermissions(f.sqlitePath, legacy.id)).toEqual(originalPermissions)
+  await request(f.app).post('/api/folio-bindings/customers').set('Cookie', 'passauth_session=test-only').send({
+    ...payload,
+    recordVersion: group.version,
+  }).expect(200)
+  expect(customerPermissions(f.sqlitePath, legacy.id)).toEqual(originalPermissions)
+  const inspected = new DatabaseSync(f.sqlitePath, { readOnly: true })
+  const stagedAudits = inspected.prepare(
+    `select pending_values_json as pendingValues
+     from folio_source_binding_audit_logs
+     where resource_type = 'customers' and source_id = ? and action_type = 'provisioned'
+     order by rowid`,
+  ).all(legacy.id) as Array<{ pendingValues: string }>
+  expect(stagedAudits.map((row) => JSON.parse(row.pendingValues))).toEqual([
+    { name: '人工确认后的客户', shortName: '确认客户' },
+    { name: '升版后的客户名称', shortName: '升版简称' },
+  ])
+  inspected.close()
+  const activeCatalog = await request(f.app).get('/api/folio-catalog?resource=customers').set('Cookie', 'passauth_session=test-only').expect(200)
+  expect(activeCatalog.body).toMatchObject({
+    boundRecordIds: [group.id],
+    bindings: [{ folioRecordId: group.id, sourceRecordId: legacy.id }],
+    pendingBindings: [],
+  })
+  expect(activeCatalog.body.records).toContainEqual(expect.objectContaining({ id: group.id, code: 'GRP-005' }))
+  const registration = JSON.parse(String(f.fetcher.mock.calls.find(([url]) => String(url).endsWith('/bindings') && !registrationFails)![1]?.body))
+  expect(registration).toMatchObject({ sourceTable: 'customers', sourceRecordId: legacy.id })
+})
+
+it('keeps an existing customer unchanged and pending when activation finds a later name conflict', async () => {
+  const f = await fixture()
+  const legacy = f.repository.createRecord('customers', {
+    name: '原客户名称', shortName: '原简称', pickupServiceCompanyId: '', deliveryServiceCompanyId: '',
+  })
+  const assigned = f.repository.provisionPlatformUserProfile('auth-conflict-assignee', { username: 'conflict-assignee', displayName: '冲突客户负责人' })
+  assignSyntheticCustomer(f.sqlitePath, assigned.id, legacy.id)
+  const originalPermissions = customerPermissions(f.sqlitePath, legacy.id)
+  f.repository.provisionExistingFolioCustomer(
+    legacy.id,
+    'folio-customer-late-conflict',
+    { name: '稍后冲突名称', shortName: '新简称', pickupServiceCompanyId: '', deliveryServiceCompanyId: '' },
+    { name: 'folio-customer-late-conflict', shortName: 'folio-customer-late-conflict' },
+  )
+  f.repository.createRecord('customers', {
+    name: '稍后冲突名称', shortName: '', pickupServiceCompanyId: '', deliveryServiceCompanyId: '',
+  })
+
+  expect(() => f.repository.activateFolioRecord('customers', legacy.id)).toThrow('客户已存在')
+  expect(f.repository.getFolioSourceRecord('customers', legacy.id)).toMatchObject({ name: '原客户名称', shortName: '原简称' })
+  expect(f.repository.getFolioBindingMetadata('customers', legacy.id)).toMatchObject({
+    status: 'pending',
+    pendingValues: { name: '稍后冲突名称', shortName: '新简称' },
+  })
+  expect(customerPermissions(f.sqlitePath, legacy.id)).toEqual(originalPermissions)
+})
+
+it('still grants the creator access when activating a newly created Folio customer', async () => {
+  const f = await fixture()
+  const group = {
+    id: 'folio-new-customer', kind: 'groups', version: 1, availability: 'available',
+    fields: { 集团名称: '合成新客户', 简称: '新客户', 往来角色: ['客户'], 资料状态: '使用中' },
+  }
+  f.fetcher.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/catalog')) return new Response(JSON.stringify({ records: [group], mappings: [] }))
+    const body = JSON.parse(String(init?.body))
+    return new Response(JSON.stringify({ registered: true, sourceSystem: 'formdesk', sourceTable: body.sourceTable, sourceRecordId: body.sourceRecordId }))
+  })
+  const creatorId = f.repository.getUserByAuthUserId('auth-test')!.id
+  const response = await request(f.app).post('/api/folio-bindings/customers').set('Cookie', 'passauth_session=test-only').send({
+    folioRecordId: group.id, recordVersion: group.version, settings: {},
+  }).expect(201)
+  const customerId = response.body.record.id as string
+  expect(f.repository.getFolioBindingMetadata('customers', customerId)).toMatchObject({ status: 'active', bindingOrigin: 'new' })
+  expect(customerPermissions(f.sqlitePath, customerId)).toEqual([{ userId: creatorId, customerId }])
+})
+
+it('rejects associating an existing customer when Folio already maps either identity elsewhere', async () => {
+  const f = await fixture()
+  const legacy = f.repository.createRecord('customers', {
+    name: '待核对历史客户',
+    shortName: '',
+    pickupServiceCompanyId: '',
+    deliveryServiceCompanyId: '',
+  })
+  const group = {
+    id: 'folio-customer-already-used',
+    kind: 'groups',
+    version: 2,
+    availability: 'available',
+    fields: { 集团名称: '已由别处使用', 往来角色: ['客户'], 资料状态: '使用中' },
+  }
+  f.fetcher.mockResolvedValue(new Response(JSON.stringify({
+    records: [group],
+    mappings: [{ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'other-source', recordId: group.id }],
+  })))
+
+  await request(f.app).post('/api/folio-bindings/customers').set('Cookie', 'passauth_session=test-only').send({
+    sourceRecordId: legacy.id,
+    folioRecordId: group.id,
+    recordVersion: group.version,
+  }).expect(409)
+  expect(f.repository.getFolioBindingMetadata('customers', legacy.id)).toBeUndefined()
+  expect(f.repository.getFolioSourceRecord('customers', legacy.id)?.name).toBe('待核对历史客户')
 })
 
 it('creates an exact Folio identity, keeps local settings, and retries without duplicate records', async () => {

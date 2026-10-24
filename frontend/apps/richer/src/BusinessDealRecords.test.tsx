@@ -58,7 +58,7 @@ describe("business deal records", () => {
 
     render(<BusinessDealOrders boot={current} deal={deal} onOpen={vi.fn()} onReload={vi.fn()} />);
 
-    expect(screen.getAllByText("未填写订单参考号 · 2026-09-01 · 10 · 业务 TD-001")).not.toHaveLength(0);
+    expect(screen.getAllByText("未填写订单参考号，2026-09-01，10，业务 TD-001")).not.toHaveLength(0);
     expect(screen.queryByText(/12345678/)).not.toBeInTheDocument();
   });
 
@@ -81,8 +81,8 @@ describe("business deal records", () => {
 
     render(<BusinessDealOrders boot={current} deal={deal} onOpen={vi.fn()} onReload={vi.fn()} />);
 
-    expect(screen.getByText("未填写订单参考号 · 2026-09-01 · 10 · 业务 TD-001 · 记录号 1234-CA")).toBeInTheDocument();
-    expect(screen.getByText("未填写订单参考号 · 2026-09-01 · 10 · 业务 TD-001 · 记录号 1234-CB")).toBeInTheDocument();
+    expect(screen.getByText("未填写订单参考号，2026-09-01，10，业务 TD-001，记录号 1234-CA")).toBeInTheDocument();
+    expect(screen.getByText("未填写订单参考号，2026-09-01，10，业务 TD-001，记录号 1234-CB")).toBeInTheDocument();
   });
 
   it("gates settlement writes, submits only this period, and shows a retryable service error", async () => {

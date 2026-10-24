@@ -35,20 +35,24 @@ test('source identity hashes all real source and never labels dirty contents as 
   } finally { item.cleanup() }
 })
 
-test('only exact aggregate semantics without lifecycle hooks allow expanded full stages', () => {
-  const scripts = { 'verify:full': 'npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps', test: 'npm run check:file-size && npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core', lint: 'npm run lint:packages && npm run lint:web && npm run lint:api' }
-  assert.deepEqual(fullStages(scripts).commands.map(stage => stage.name), ['check:file-size', 'verify:architecture', 'test:web', 'test:api', 'test:ops:core', 'lint:packages', 'lint:web', 'lint:api', 'build:web:apps', 'build:api:apps'])
-  assert.deepEqual(fullStages({ ...scripts, test: scripts.test.replace('npm run check:file-size && ', '') }).commands.map(stage => stage.name), ['verify:full'])
-  assert.deepEqual(fullStages({ ...scripts, pretest: 'echo required' }).commands.map(stage => stage.name), ['verify:full'])
-  assert.deepEqual(fullStages({ ...scripts, lint: 'custom' }).commands.map(stage => stage.name), ['verify:full'])
+test('collection always executes the canonical full entrypoint', () => {
+  assert.deepEqual(fullStages(), {
+    mode: 'opaque-original-full',
+    commands: [{ name: 'verify:full', command: 'npm', args: ['run', 'verify:full'] }],
+  })
 })
 
-test('the current repository aggregate includes the file-size gate in its expanded collection', () => {
-  const { scripts } = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'))
-  const plan = fullStages(scripts)
-  assert.equal(plan.mode, 'expanded-equivalent-full')
-  assert.equal(plan.commands.length, 10)
-  assert.equal(plan.commands[0].name, 'check:file-size')
+test('collection preserves full entrypoint lifecycle hooks and order', async () => {
+  const item = fixture()
+  try {
+    const append = value => `node -e "require('fs').appendFileSync('execution-count.txt', '${value}')"`
+    writeFileSync(path.join(item.root, 'package.json'), JSON.stringify({ scripts: {
+      'preverify:full': append('pre,'), 'verify:full': append('full,'), 'postverify:full': append('post'),
+    } }))
+    const report = await collectVerification({ root: item.root, output: path.join(item.owned, 'hooks'), execute: true })
+    assert.equal(report.status, 'full-commands-passed', JSON.stringify(report))
+    assert.equal(readFileSync(path.join(item.root, 'execution-count.txt'), 'utf8'), 'pre,full,post')
+  } finally { item.cleanup() }
 })
 
 test('real Node subprocess retains nested/skip results with explicitly non-independent discovery', async () => {

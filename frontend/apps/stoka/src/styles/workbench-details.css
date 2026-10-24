@@ -180,7 +180,7 @@
   padding: 5px 7px 6px;
   background: var(--color-surface);
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.2;
   text-align: center;
@@ -208,7 +208,7 @@
   display: block;
   margin-top: 0;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
@@ -333,7 +333,7 @@
 
 .full-matrix-cell__label {
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.1;
   white-space: nowrap;
@@ -341,7 +341,7 @@
 
 .full-matrix-cell__unit {
   margin-left: 1px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--color-text-secondary);
 }
@@ -383,7 +383,7 @@
   display: block;
   margin-top: 0;
   color: var(--coverage-critical-fg);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.05;
   white-space: nowrap;

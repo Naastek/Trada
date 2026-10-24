@@ -29,7 +29,7 @@ export function PlanPublicationNotice({ notice, onAcknowledged, onChanged }: {
     {notice ? <>
       <p>{notice.publisherName} 推送了全员计划放大设置，当前页面已采用这些比例。</p>
       {notice.items.length ? <ScrollArea viewportClassName="stoka-plan-publication__list"><ul>
-        {notice.items.map((plan) => <li key={plan.planId}><span>{plan.customerName} · {plan.productName} · {plan.start.slice(0, 10)}—{plan.end.slice(0, 10)}</span><strong>{Number(plan.amplificationPct).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%</strong></li>)}
+        {notice.items.map((plan) => <li key={plan.planId}><span>{plan.customerName}，{plan.productName}，{plan.start.slice(0, 10)}—{plan.end.slice(0, 10)}</span><strong>{Number(plan.amplificationPct).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%</strong></li>)}
       </ul></ScrollArea> : null}
       {error ? <ErrorState message={error} /> : null}
       <ModalActions align="end"><Button disabled={saving} variant="primary" onClick={() => void acknowledge()}>{saving ? '正在确认…' : '知道了'}</Button></ModalActions>

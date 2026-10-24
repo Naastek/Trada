@@ -206,9 +206,12 @@ describe('Richer management accounting workspace', () => {
     await screen.findByRole('heading', { name: '合同台账', level: 2 })
     fireEvent.click(within(screen.getByRole('table', { name: '合同台账' })).getAllByRole('button', { name: '进入业务' })[0]!)
     fireEvent.click(screen.getByRole('button', { name: '价格时间轴' }))
-    expect(screen.getByRole('heading', { name: '标准铜精矿 · PO-001 ↔ SO-001' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '标准铜精矿，PO-001 ↔ SO-001' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '合同执行价格时间轴' })).toBeInTheDocument()
-    expect(screen.getByText('横轴为日期，色块表示价格生效区间；这不是订单进度或排期。')).toBeInTheDocument()
+    expect(screen.queryByText('横轴为日期，色块表示价格生效区间，不表示订单进度或排期。')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '价格时间轴说明' }))
+    expect(screen.getByRole('tooltip', { name: '价格时间轴说明' })).toHaveTextContent('横轴为日期，色块表示价格生效区间，不表示订单进度或排期。')
+    fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.getByRole('complementary', { name: '所选价格区间详情' })).toHaveTextContent('PO-Q-001')
     expect(screen.queryByText(/999\.00/)).not.toBeInTheDocument()
     const costLedger = screen.getByRole('table', { name: '背靠背关系其他成本' })
@@ -253,7 +256,7 @@ describe('Richer management accounting workspace', () => {
 
     const source = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'replacement.pdf', { type: 'application/pdf' })
     fireEvent.change(screen.getByLabelText('上传附件'), { target: { files: [source] } })
-    expect(await screen.findByText('重新识别完成 · 1 个字段')).toBeInTheDocument()
+    expect(await screen.findByText('重新识别完成，1 个字段')).toBeInTheDocument()
     const recognizedContractNumber = screen.getByLabelText('识别结果：合同编号')
     fireEvent.change(recognizedContractNumber, { target: { value: 'PO-001-MANUALLY-CORRECTED' } })
     fireEvent.click(screen.getByRole('button', { name: '填入识别结果' }))
@@ -282,9 +285,9 @@ describe('Richer management accounting workspace', () => {
   it('shows which contract revision each quotation supports', async () => {
     const quotation = { id: 'doc-quote', fileName: 'quotation-v2.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'quote', storageKey: 'quote', linkedType: 'legal_contract', linkedId: legalContract.id, ownerAuthUserId: actor.authUserId, contractRevisionId: legalContract.revisions[0]!.id, rootDocumentId: 'doc-quote', version: 1, isCurrent: true, documentKind: 'quotation', changeReason: '报价调整', createdAt: '2026-08-01T00:00:00Z' }
     mockApi({ [`${API}/documents`]: { documents: [quotation] } }); render(<App />); await screen.findByText('预估经营毛利'); openGlobalLedger()
-    fireEvent.click(screen.getByText('资料链 · 合同 v1 · 1 份资料'))
-    expect(screen.getByText(/v1 · 初始/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '报价单 · 关联合同 v1 · quotation-v2.pdf（当前）' })).toBeInTheDocument()
+    fireEvent.click(screen.getByText('资料链，合同 v1，1 份资料'))
+    expect(screen.getByText(/v1，初始/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '报价单，关联合同 v1，quotation-v2.pdf（当前）' })).toBeInTheDocument()
   })
   it('keeps sale contract legal revisions separate from customer and pricing changes', async () => {
     mockApi({ [`${API}/legal-contracts`]: { legalContracts: [effectiveSaleContract] } }); render(<App />); await screen.findByText('预估经营毛利')
@@ -370,12 +373,12 @@ describe('Richer management accounting workspace', () => {
     const pendingRecognition = new Promise<Response>((resolve) => { resolveRecognition = resolve })
     mockApi({ [`POST ${API}/contract-recognitions`]: () => pendingRecognition }); render(<App />)
     await screen.findByText('预估经营毛利'); openContractEntry(); uploadContractForRecognition()
-    await screen.findByText(/附件资料 · 1 份已保存/)
+    await screen.findByText(/附件资料，1 份已保存/)
     fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
     resolveRecognition(new Response(JSON.stringify({ recognition }), { status: 200, headers: { 'content-type': 'application/json' } }))
     await waitFor(() => expect(screen.getByRole('tab', { name: /销售合同/ })).toHaveAttribute('aria-selected', 'true'))
     fireEvent.click(screen.getByRole('tab', { name: /采购合同/ }))
-    expect(screen.queryByText(/识别结果 ·/)).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '全部填入' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/识别结果，/)).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '全部填入' })).not.toBeInTheDocument()
   })
   it('ignores an in-flight recognition result after closing and reopening the contract workflow', async () => {
     const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
@@ -393,7 +396,7 @@ describe('Richer management accounting workspace', () => {
       resolveRecognition(new Response(JSON.stringify({ recognition }), { status: 200, headers: { 'content-type': 'application/json' } }))
       await pendingRecognition
     })
-    expect(screen.queryByText(/识别结果 ·/)).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '全部填入' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/识别结果，/)).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '全部填入' })).not.toBeInTheDocument()
   })
   it('renders a 401 as a PassAuth redirect and 403 as a durable access denial', async () => {
     vi.stubGlobal('fetch', vi.fn(() => json({ message: '请先登录 PassAuth' }, 401))); const first = render(<App />); expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument(); first.unmount()

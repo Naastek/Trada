@@ -34,7 +34,7 @@
 }
 
 .nav-group-title {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0;
   text-transform: none;
 }
@@ -125,7 +125,7 @@
 .data-table th {
   background: var(--color-surface-alt);
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -218,7 +218,7 @@
   background: transparent;
   padding: 0;
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   text-transform: uppercase;
@@ -244,7 +244,7 @@
   background: transparent;
   padding: 0;
   color: var(--color-text-faint);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -339,7 +339,7 @@
 .shipment-route-cell small,
 .shipment-voyage-cell small {
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .shipment-booking-number { color: var(--color-brand-strong) !important; }
@@ -359,7 +359,7 @@
   border: 1px solid var(--color-border-panel);
   border-radius: 999px;
   padding: 1px 7px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1.2;
   white-space: nowrap;
@@ -481,7 +481,7 @@
   min-height: 23px;
   border-radius: 6px;
   padding: 3px 9px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -585,7 +585,7 @@
 .coverage-overview-table thead th {
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: uppercase;
@@ -616,7 +616,7 @@
   background: var(--color-danger);
   color: var(--coverage-missing-fg);
   padding: 0 7px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -639,13 +639,13 @@
   background: transparent;
   color: var(--color-text-muted);
   padding: 0;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .shipment-schedule-cell__date {
   color: var(--color-heading);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .data-table tr.table-row--arrival-alert td {
@@ -799,7 +799,7 @@
 .operation-object-cell small {
   color: var(--color-text-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.2;
 }
 

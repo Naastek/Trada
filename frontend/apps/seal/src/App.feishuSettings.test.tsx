@@ -192,7 +192,7 @@ describe('Seal workspace', () => {
     fireEvent.focus(screen.getByRole('button', { name: '飞书连接说明' }))
     expect(await screen.findByRole('tooltip')).toHaveTextContent('一个 Seal 可以连接多个飞书租户；每个连接分别维护审批字段、公司印章和用户匹配。')
     fireEvent.click(screen.getAllByRole('button', { name: '配置' })[0])
-    expect(await screen.findByRole('dialog', { name: '配置飞书连接 · 主体 A 飞书' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '配置飞书连接，主体 A 飞书' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText('公司主体控件')).toHaveTextContent('公司主体'))
     expect(screen.getByLabelText('飞书公司主体')).toHaveTextContent('万汇公司')
     expect(screen.queryByLabelText('飞书公司选项 ID')).not.toBeInTheDocument()

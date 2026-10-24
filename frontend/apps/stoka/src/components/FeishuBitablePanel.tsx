@@ -192,8 +192,8 @@ function StatusSummary({
         </div>
         {summary ? (
           <div className="feishu-summary__counts muted">
-            <span>计划：读取 {summary.plansRead} · 写入 {summary.plansUpserted} · 移除 {summary.plansRemoved}</span>
-            <span>订单：读取 {summary.ordersRead} · 写入 {summary.ordersUpserted} · 移除 {summary.ordersRemoved}</span>
+            <span>计划：读取 {summary.plansRead}，写入 {summary.plansUpserted}，移除 {summary.plansRemoved}</span>
+            <span>订单：读取 {summary.ordersRead}，写入 {summary.ordersUpserted}，移除 {summary.ordersRemoved}</span>
           </div>
         ) : null}
         {status.lastSyncError ? <ErrorState className="feishu-summary__error" message={status.lastSyncError} /> : null}
@@ -202,7 +202,7 @@ function StatusSummary({
         <details className="feishu-summary__details">
           <summary>
             <strong>查看异常明细（{issues.length} 项）</strong>
-            <span className="muted">{(['plans', 'orders'] as const).map((table) => `${table === 'plans' ? '计划表' : '订单表'} ${issues.filter((issue) => issue.table === table).length} 项`).join(' · ')}</span>
+            <span className="muted">{(['plans', 'orders'] as const).map((table) => `${table === 'plans' ? '计划表' : '订单表'} ${issues.filter((issue) => issue.table === table).length} 项`).join('，')}</span>
           </summary>
           <div className="feishu-summary__issues" role="region" aria-label="同步异常明细" tabIndex={0}>
             {(['plans', 'orders'] as const).map((table) => {
@@ -210,7 +210,7 @@ function StatusSummary({
               if (!tableIssues.length) return null
               return (
                 <section key={table}>
-                  <h4>{table === 'plans' ? '计划表' : '订单表'} · {tableIssues.length} 项</h4>
+                  <h4>{table === 'plans' ? '计划表' : '订单表'}，{tableIssues.length} 项</h4>
                   <ol>
                     {tableIssues.map((issue, index) => (
                       <li key={`${issue.recordId ?? 'table'}-${index}`}>
@@ -284,13 +284,13 @@ function WorkspaceFeishuStrip({
           <span className="feishu-workspace__copy">
             <strong>飞书计划与订单</strong>
             <span className="feishu-workspace__status" role="status" aria-atomic="true">
-              {connectionLabel}{status.mode === 'mock' ? ' · 本地 Mock' : ''} · {syncLabel}
+              {connectionLabel}{status.mode === 'mock' ? '，本地 Mock' : ''}，{syncLabel}
             </span>
           </span>
           {issues.count ? (
             <span className="feishu-workspace__badge feishu-workspace__badge--alert" title="展开查看飞书连接或映射异常">
               <AlertTriangle size={14} aria-hidden="true" />
-              <span>{issues.label} · {issues.count} 项</span>
+              <span>{issues.label}，{issues.count} 项</span>
             </span>
           ) : null}
           <ChevronDown className="feishu-workspace__chevron" size={16} aria-hidden="true" />
@@ -978,13 +978,13 @@ export function FeishuBitablePanel({
     ? '先填应用凭证和表格链接，点「试连接」读取飞书表头，再用下拉匹配列。不要手工填写列名，也不要使用 Seal 或 Expenses 的凭据。'
     : '每次同步会先刷新飞书字段与选项；新增客户、产品和仓库需在系统设置中手动匹配。计划和订单从飞书多维表格同步；计划放大由全局计划放大控件统一管理。'
   const credentialsSummary = status?.appId
-    ? `App ID ${status.appIdMasked}${status.appSecretConfigured ? ' · Secret 已保存' : ' · 尚未保存 Secret'}`
+    ? `App ID ${status.appIdMasked}${status.appSecretConfigured ? '，Secret 已保存' : '，尚未保存 Secret'}`
     : '尚未填写 Stoka 专用 App ID / App Secret'
   const tablesSummary = [
     status?.bitableAppTokenMasked ? `表格 ${status.bitableAppTokenMasked}` : '未贴表格链接',
     `计划表 ${status?.tables.plans.tableName || status?.tables.plans.tableId || '未配置'}`,
     `订单表 ${status?.tables.orders.tableName || status?.tables.orders.tableId || '未配置'}`,
-  ].join(' · ')
+  ].join('，')
   const planMappingSummaryBase = planFieldNames.length
     ? mappingHasSelection(planMapping, PLAN_MAPPING_FIELDS)
       ? `从飞书列选择：${mappingSummary(planMapping, PLAN_MAPPING_FIELDS)}`
@@ -996,10 +996,10 @@ export function FeishuBitablePanel({
       : '已读取飞书列，请从下拉选择匹配'
     : '请先试连接，再从下拉选择飞书列'
   const planMappingSummary = pendingPlanProductMappings.length
-    ? `${planMappingSummaryBase} · ${pendingPlanProductMappings.length} 个产品待匹配`
+    ? `${planMappingSummaryBase}，${pendingPlanProductMappings.length} 个产品待匹配`
     : planMappingSummaryBase
   const orderMappingSummary = pendingOrderProductMappings.length
-    ? `${orderMappingSummaryBase} · ${pendingOrderProductMappings.length} 个产品待匹配`
+    ? `${orderMappingSummaryBase}，${pendingOrderProductMappings.length} 个产品待匹配`
     : orderMappingSummaryBase
   function mappingSaveIssues(
     mapping: Record<string, string>,

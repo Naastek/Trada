@@ -6,13 +6,11 @@
     "declarations": [
       "background: var(--color-surface)",
       "border: 1px solid var(--color-border-medium)",
-      "font-size: 11px",
-      "font: inherit",
       "min-height: 34px",
       "padding: 6px 8px"
     ],
     "owner": "expenses",
-    "reason": "Preserves existing 28/32/34px density, white form surfaces, focus-border behavior and 10/11px typography.",
+    "reason": "Preserves existing 28/32/34px density, white form surfaces and focus-border behavior; typography follows the shared choice control.",
     "exitCondition": "Owner-approved shared variant or verified equivalent replacement across normal, focus, disabled and narrow-screen states."
   },
   {
@@ -26,7 +24,7 @@
       "padding: 7px 8px"
     ],
     "owner": "expenses",
-    "reason": "Preserves existing 28/32/34px density, white form surfaces, focus-border behavior and 10/11px typography.",
+    "reason": "Preserves existing 28/32/34px density, white form surfaces and focus-border behavior; typography follows the shared choice control.",
     "exitCondition": "Owner-approved shared variant or verified equivalent replacement across normal, focus, disabled and narrow-screen states."
   },
   {
@@ -39,7 +37,7 @@
       "min-height: 32px"
     ],
     "owner": "expenses",
-    "reason": "Preserves existing 28/32/34px density, white form surfaces, focus-border behavior and 10/11px typography.",
+    "reason": "Preserves existing 28/32/34px density, white form surfaces and focus-border behavior; typography follows the shared choice control.",
     "exitCondition": "Owner-approved shared variant or verified equivalent replacement across normal, focus, disabled and narrow-screen states."
   },
   {
@@ -49,12 +47,11 @@
     "declarations": [
       "background: var(--color-surface)",
       "border: 1px solid var(--color-border-medium)",
-      "font-size: 10px",
       "min-height: 28px",
       "padding: 4px 5px"
     ],
     "owner": "expenses",
-    "reason": "Preserves existing 28/32/34px density, white form surfaces, focus-border behavior and 10/11px typography.",
+    "reason": "Preserves existing 28/32/34px density, white form surfaces and focus-border behavior; typography follows the shared choice control.",
     "exitCondition": "Owner-approved shared variant or verified equivalent replacement across normal, focus, disabled and narrow-screen states."
   },
   {

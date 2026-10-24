@@ -500,7 +500,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                   closeOnEscape={!isSaving}
                   hideCloseButton={isSaving}
                   open={feishuConfigModalOpen}
-                  title={creatingFeishuConnection ? '新建飞书连接' : `配置飞书连接 · ${selectedFeishuConnection?.name ?? ''}`}
+                  title={creatingFeishuConnection ? '新建飞书连接' : `配置飞书连接，${selectedFeishuConnection?.name ?? ''}`}
                   onClose={isSaving ? () => undefined : () => void closeFeishuConnectionConfig()}
                 >
                   <div className="feishu-config-modal__body">
@@ -529,8 +529,8 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                     <p aria-live="polite" className={`feishu-draft-status feishu-draft-status--${feishuDraftAutosave.status}`}>
                       {feishuDraftAutosave.status === 'saving' ? '正在自动保存草稿…' : null}
                       {feishuDraftAutosave.status === 'pending' ? '已修改，将在 10 秒内自动保存草稿。' : null}
-                      {feishuDraftAutosave.status === 'saved' ? `草稿已自动保存${formatDraftSavedTime(feishuDraftAutosave.savedAt) ? ` · ${formatDraftSavedTime(feishuDraftAutosave.savedAt)}` : ''}` : null}
-                      {feishuDraftAutosave.status === 'restored' ? `已恢复上次草稿${formatDraftSavedTime(feishuDraftAutosave.savedAt) ? ` · 保存于 ${formatDraftSavedTime(feishuDraftAutosave.savedAt)}` : ''}` : null}
+                      {feishuDraftAutosave.status === 'saved' ? `草稿已自动保存${formatDraftSavedTime(feishuDraftAutosave.savedAt) ? `，${formatDraftSavedTime(feishuDraftAutosave.savedAt)}` : ''}` : null}
+                      {feishuDraftAutosave.status === 'restored' ? `已恢复上次草稿${formatDraftSavedTime(feishuDraftAutosave.savedAt) ? `，保存于 ${formatDraftSavedTime(feishuDraftAutosave.savedAt)}` : ''}` : null}
                       {feishuDraftAutosave.status === 'error' ? '草稿保存失败，请检查提示后重试。' : null}
                       {feishuDraftAutosave.status === 'idle' ? '开始填写后，系统每 10 秒自动保存草稿。' : null}
                     </p>
@@ -701,7 +701,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                     <DisplayField label="当前飞书连接" value={selectedFeishuConnection?.name ?? selectedFeishuConnectionId} />
                     <Field label="飞书用户 ID" value={feishuIdentityForm.feishuUserId} onChange={(feishuUserId) => setFeishuIdentityForm((current) => ({ ...current, feishuUserId }))} />
                     <Field label="飞书用户名称" value={feishuIdentityForm.feishuUserName} onChange={(feishuUserName) => setFeishuIdentityForm((current) => ({ ...current, feishuUserName }))} />
-                    <SelectField ariaLabel="Trada 用户" emptyLabel="请选择" label="Trada 用户" options={feishuAdmin.profiles.map((profile) => ({ value: profile.authUserId, label: `${profile.displayName}（${profile.username}）${profile.status !== 'active' ? ' · 已停用' : !profile.feishuCaseEligible ? ' · 缺少用印权限' : ''}`, disabled: !profile.feishuCaseEligible }))} sortOptions={false} value={feishuIdentityForm.authUserId} onChange={(authUserId) => setFeishuIdentityForm((current) => ({ ...current, authUserId }))} />
+                    <SelectField ariaLabel="Trada 用户" emptyLabel="请选择" label="Trada 用户" options={feishuAdmin.profiles.map((profile) => ({ value: profile.authUserId, label: `${profile.displayName}（${profile.username}）${profile.status !== 'active' ? '，已停用' : !profile.feishuCaseEligible ? '，缺少用印权限' : ''}`, disabled: !profile.feishuCaseEligible }))} sortOptions={false} value={feishuIdentityForm.authUserId} onChange={(authUserId) => setFeishuIdentityForm((current) => ({ ...current, authUserId }))} />
                     <Button disabled={isSaving || !feishuIdentityForm.connectionId || !feishuIdentityForm.feishuUserId || !feishuAdmin.profiles.some((profile) => profile.authUserId === feishuIdentityForm.authUserId && profile.feishuCaseEligible)} icon={<Link2 size={14} />} variant="primary" onClick={() => void saveCurrentFeishuIdentity()}>保存用户匹配</Button>
                   </div>
                 </Panel>

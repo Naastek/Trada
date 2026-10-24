@@ -68,7 +68,7 @@ describe('动态库存', () => {
     await screen.findByRole('table', { name: '各仓动态库存表' })
     expect(screen.getByRole('button', { name: '按周表格' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2026-09-13')
-    expect(screen.getByRole('heading', { name: '青岛仓 · 库存走势与变动' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '青岛仓，库存走势与变动' })).toBeInTheDocument()
     expect(screen.getByText('库存资料待确认')).toBeInTheDocument()
     expect(screen.queryByRole('img', { name: /青岛仓预计库存/ })).not.toBeInTheDocument()
   })
@@ -156,7 +156,7 @@ describe('动态库存', () => {
     await screen.findByRole('table', { name: '各仓动态库存表' })
     expect(screen.getByRole('tab', { name: '库存预测' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('button', { name: '按周表格' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('heading', { name: '青岛仓 · 库存走势与变动' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '青岛仓，库存走势与变动' })).toBeInTheDocument()
     act(() => {
       window.history.replaceState({}, '', '/?view=inventory&invView=invalid&keep=yes#anchor')
       window.dispatchEvent(new PopStateEvent('popstate'))

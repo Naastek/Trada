@@ -597,7 +597,6 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
 
       <ToastMessage value={createMessage} />
       <DynamicSummary defaultVisibleCount={5} items={accountSummaryItems} preferenceKey="user-permissions" scopeLabel="全部账号" title="账号与访问摘要" />
-      <p className="summary-copy account-permission-guide">先管理账号与 App 开通，再按 App 配置业务角色、功能权限和数据范围。平台管理员管理全部 App；普通账号在各 App 的角色独立生效。</p>
 
       <section className="filters-bar" aria-label="账号筛选">
         <SearchField
@@ -619,6 +618,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
           <div className="panel-heading table-panel-heading">
             <div className="panel-title-row">
               <h2 id="account-table-title">账号列表</h2>
+              <HelpTip label="账号权限配置说明" content="先开通 App，再配置业务角色、功能权限和数据范围。平台管理员管理全部 App；普通账号在各 App 的角色独立生效。" />
             </div>
           </div>
           <AccountTable
@@ -693,7 +693,6 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
         title="新增账号"
         onClose={() => setCreateAccountOpen(false)}
       >
-        <p className="eyebrow">PassAuth</p>
         <div className="create-account-dialog-body">
           {createdCredential ? (
             <div className="temporary-password-result create-account-result">
@@ -707,7 +706,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
             </div>
           ) : (
             <>
-              <p className="summary-copy">系统将在创建时随机生成初始密码，并要求用户首次登录后修改。</p>
+              <p className="summary-copy">创建时随机生成初始密码，首次登录须修改。</p>
               <form id="create-account-form" className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
                 <label>
                   用户名
@@ -920,10 +919,9 @@ function RoleLabelManagerDialog({
 }: RoleLabelManagerDialogProps) {
   return (
     <Modal className="role-label-dialog" open title="批量编辑显示备注" onClose={onClose}>
-      <p className="eyebrow">批量编辑</p>
-      <p className="summary-copy">备注只补充身份说明，实际角色始终显示。修改备注不会开通 App 或改变业务权限。</p>
+      <p className="summary-copy">显示备注不改变 App 开通状态或业务权限。实际角色仍单独显示。</p>
       <div className="role-label-dialog-header-actions">
-        <span className="summary-copy">{changeCount > 0 ? `${changeCount} 项未保存` : '无未保存修改'}</span>
+        {changeCount > 0 ? <span className="summary-copy">{changeCount} 项未保存</span> : null}
         <Button disabled={changeCount === 0 || isSaving} variant="primary" onClick={onSave}>
           {isSaving ? '保存中' : '保存显示备注'}
         </Button>

@@ -16,6 +16,8 @@ import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
+import { registerFeishuOauthPopupScript, sendFeishuOauthPopup } from './feishuOauthPopup.js'
+import { explicitConnectionId, registerFeishuTargetRoutes } from './feishuTargetRoutes.js'
 import { sortInvoicesByIssueDate } from './invoiceDate.js'
 import { recognizeInvoiceTax } from './invoiceTax.js'
 import { extractInvoiceIdentity } from './invoiceIdentity.js'
@@ -63,10 +65,6 @@ function requireRuleAdministrator(request: AuthenticatedRequest) {
 }
 function stringParam(request: express.Request, key: string) { const value = request.params[key]; return Array.isArray(value) ? value[0] ?? '' : value ?? '' }
 function isPlainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
-function explicitConnectionId(value: unknown) {
-  if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, '请选择飞书连接')
-  return value.trim()
-}
 export async function validateFeishuMappingTarget(authUserId: string, input: { platformAuthBaseUrl?: string; cookieHeader?: string; fetchImpl?: typeof fetch }) {
   if (!input.platformAuthBaseUrl) throw new HttpError(503, 'PassAuth 目标账号校验未配置')
   let response: Response
@@ -385,6 +383,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const readablePreviewCache = new Map<string, Promise<Buffer>>()
   app.use(express.json({ limit: '1mb' }))
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
+  registerFeishuOauthPopupScript(app)
   const handleFeishuEvent = (connectionId: string): express.RequestHandler => (request, response, next) => {
     try {
       if (!options.feishuIntegration) throw new HttpError(404, '飞书集成未配置')
@@ -400,7 +399,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.post('/api/integrations/feishu/events/:connectionId', handleFeishuEvent(''))
   app.post('/api/integrations/feishu/events', handleFeishuEvent('primary'))
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
-
   app.use('/api', async (request,_response,next) => {
     if (!options.identityBridge || !options.feishuIntegration || !(request.path.startsWith('/feishu') || request.path.includes('/feishu/') || request.path==='/identity-connections')) {next();return}
     try {
@@ -409,10 +407,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       next()
     } catch(error) {next(error instanceof SharedIdentityError?new HttpError(error.status,error.message):error)}
   })
+  registerFeishuTargetRoutes(app, options.feishuIntegration)
   app.get('/api/identity-connections', (request,response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     if ((request as AuthenticatedRequest).readonlyPreview) throw new HttpError(403,'只读模拟中不能管理飞书身份')
-    response.set('Cache-Control','no-store').json({enabled:Boolean(options.identityBridge),connections:(options.feishuIntegration?.sharedIdentityConnections()??[]).map(connection=>({
+    response.set('Cache-Control','no-store').json({enabled:Boolean(options.identityBridge),connections:((options.identityBridge?options.feishuIntegration?.sharedIdentityConnections():options.feishuIntegration?.personalIdentityConnections())??[]).map(connection=>({
       ...connection,
       ...options.feishuIntegration!.selfBindingCapability(actor.authUserId,connection.connectionId),
     }))})
@@ -491,7 +490,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      response.redirect(options.feishuIntegration.authorizeUrl(actor, explicitConnectionId(request.query.connectionId)))
+      response.redirect(options.feishuIntegration.authorizeUrl(actor, explicitConnectionId(request.query.connectionId), request.query.popup === '1'))
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/oauth/callback', async (request, response, next) => {
@@ -500,8 +499,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      await options.feishuIntegration.completeBinding(request.query.code, request.query.state, actor, options.identityBridge?{bridge:options.identityBridge,cookie:request.headers.cookie??''}:undefined)
-      response.redirect(options.identityBridge?'/trada/passauth/?view=account&feishuSettings=1':'/trada/expenses/?feishu=bound')
+      const state = options.feishuIntegration.oauthStateContext(request.query.state, actor)
+      try {
+        await options.feishuIntegration.completeBinding(request.query.code, request.query.state, actor, options.identityBridge?{bridge:options.identityBridge,cookie:request.headers.cookie??''}:undefined)
+      } catch (error) {
+        if (!state.popup) throw error
+        sendFeishuOauthPopup(response, state.connectionId, false)
+        return
+      }
+      if (state.popup) sendFeishuOauthPopup(response, state.connectionId, true)
+      else response.redirect(options.identityBridge ? '/trada/passauth/?view=account&feishuSettings=1' : '/trada/expenses/?feishu=bound')
     } catch (error) { next(error) }
   })
   app.patch('/api/feishu/identity/account', (request, response, next) => {
@@ -732,18 +739,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以修改 PDF 导出设置')
     response.json({ config: repository.updatePdfExportSettings(request.body, actor), can_manage: true })
   })
-  app.use('/api/batches', (request, _response, next) => {
-    try {
-      const actor = requireActor(request as AuthenticatedRequest)
-      if (!options.feishuIntegration) { next(); return }
-      options.feishuIntegration.assertUserSetupReady(actor)
-      next()
-    } catch (error) { next(error) }
-  })
   app.post('/api/batches', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
-    const payload = isPlainObject(request.body) ? request.body : {}
-    response.status(201).json({ batch: repository.createBatch(payload.title, actor) })
+    const actor = requireActor(request as AuthenticatedRequest), payload = isPlainObject(request.body) ? request.body : {}
+    response.status(201).json({ batch: repository.createBatch(payload.title, actor, options.feishuIntegration?.defaultBatchTarget(actor)) })
   })
   app.patch('/api/batches/:id/pdf-corners', (request, response) => {
     requireActor(request as AuthenticatedRequest)

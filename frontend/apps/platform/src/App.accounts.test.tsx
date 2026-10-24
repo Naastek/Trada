@@ -341,7 +341,7 @@ describe('PassAuth UI', () => {
     expect(dialog.closest('.modal-backdrop')).not.toBeNull()
     expect(within(dialog).getByLabelText(/^用户名$/i)).toBeInTheDocument()
     expect(within(dialog).queryByLabelText(/初始密码/i)).not.toBeInTheDocument()
-    expect(within(dialog).getByText(/系统将在创建时随机生成初始密码/i)).toBeInTheDocument()
+    expect(within(dialog).getByText('创建时随机生成初始密码，首次登录须修改。')).toBeInTheDocument()
   })
 
   it('admin can create an account and copy its generated temporary password', async () => {

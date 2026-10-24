@@ -198,7 +198,7 @@ async function fixture(
   directories.push(directory)
   const source = await PDFDocument.create(); source.addPage([100, 100])
   const sourcePath = join(directory, 'invoice.pdf'); await writeFile(sourcePath, await source.save())
-  const batch = { id: 'batch-1', owner_auth_user_id: actor.authUserId, title: '报销', status: 'draft', pdf_corner_config: { top_left: 'sequence', top_right: 'filename', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-19T00:00:00.000Z', updated_at: '2026-07-19T01:00:00.000Z' }
+  const batch = { id: 'batch-1', owner_auth_user_id: actor.authUserId, title: '报销', status: 'draft', pdf_corner_config: { top_left: 'sequence', top_right: 'filename', bottom_left: 'category', bottom_right: 'amount' }, feishu_target_connection_id: 'primary', feishu_target_approval_code: 'approval-1', created_at: '2026-07-19T00:00:00.000Z', updated_at: '2026-07-19T01:00:00.000Z' }
   const items = [
     { id: 'i1', batch_id: batch.id, kind: 'invoice', original_filename: '差旅.pdf', stored_path: sourcePath, stored_size_bytes: 100, extracted_text_excerpt: '', matched_item_type_keys: [], classification_category: '差旅费', classification_status: 'confirmed', amount_cents: 12345, amount_verification_status: 'manual', information_confirmed: true, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false, reimbursement_person: '', note: '', paired_item_id: null, sort_order: 0, upload_sequence: 1, duplicate_warning: null, created_at: batch.created_at, updated_at: batch.updated_at },
     { id: 'i2', batch_id: batch.id, kind: 'invoice', original_filename: '交通.pdf', stored_path: sourcePath, stored_size_bytes: 100, extracted_text_excerpt: '', matched_item_type_keys: [], classification_category: '交通费', classification_status: 'confirmed', amount_cents: 500, amount_verification_status: 'manual', information_confirmed: true, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false, reimbursement_person: '', note: '', paired_item_id: null, sort_order: 1, upload_sequence: 1, duplicate_warning: null, created_at: batch.created_at, updated_at: batch.updated_at },
@@ -206,6 +206,13 @@ async function fixture(
   const detail = { batch, items, attachments: [], exceptions: [] }
   const repository = {
     getBatch: vi.fn(() => batch), getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(), markBatchSubmitted: vi.fn(), markBatchSubmissionUnknown: vi.fn(), releaseBatchSubmissionUnknown: vi.fn(),
+    setBatchFeishuTarget: vi.fn((_batchId, target: { connectionId: string; approvalCode: string }, expectedUpdatedAt: string) => {
+      if (expectedUpdatedAt !== batch.updated_at) throw new Error('报销批次已变化，请刷新后重试')
+      batch.feishu_target_connection_id = target.connectionId
+      batch.feishu_target_approval_code = target.approvalCode
+      batch.updated_at = new Date(new Date(batch.updated_at).getTime() + 1).toISOString()
+      return batch
+    }),
     effectiveRules: vi.fn(() => ({ categories: [{ name: '差旅费' }, { name: '交通费' }] })),
     getPdfExportSettings: vi.fn(() => ({ separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] })),
     recordBatchExport: vi.fn(), recordBatchFeishuSubmission: vi.fn(), recordBatchFeishuResubmission: vi.fn(), markBatchResubmissionUnknown: vi.fn(),

@@ -53,5 +53,6 @@ test('keeps the compact visual marker visible in a collapsed AppShell navigation
   assert.match(styles, /top:\s*4px/)
   assert.match(styles, /right:\s*4px/)
   assert.match(styles, /\.trada-pending-count__visual/)
-  assert.match(styles, /min-width:\s*16px/)
+  assert.match(styles, /min-width:\s*18px/)
+  assert.match(styles, /font-size:\s*12px/)
 })

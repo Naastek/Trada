@@ -561,9 +561,9 @@ describe('App account management', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^总览看板 · 备注：供应链协调$/)
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^总览看板 备注：供应链协调$/)
     expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^总览看板$/)
-    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^· 备注：供应链协调$/)
+    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：供应链协调$/)
   })
 
   it('gives the PassAuth platform administrator label precedence while keeping its remark', async () => {
@@ -586,9 +586,9 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^管理员 · 备注：供应链协调$/)
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^管理员 备注：供应链协调$/)
     expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^管理员$/)
-    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^· 备注：供应链协调$/)
+    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：供应链协调$/)
   })
 
   it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '  '])('suppresses redundant sidebar role remark %j', async (remark) => {
@@ -627,9 +627,9 @@ describe('App account management', () => {
     const { container } = render(<App />)
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     const footer = container.querySelector('.sidebar-footer')
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^角色待确认 · 备注：供应链协调$/)
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^角色待确认 备注：供应链协调$/)
     expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^角色待确认$/)
-    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^· 备注：供应链协调$/)
+    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：供应链协调$/)
   })
 
   it('uses theme surface tokens for the desktop software switch menu', async () => {

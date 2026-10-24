@@ -293,15 +293,15 @@ describe('DemandOrderPage workspace', () => {
       responsibleCustomerIds: ['CUST-003'],
     }} />)
     expect(readDemandOrderCustomerId()).toBe('__default_customers__')
-    expect(screen.getByRole('button', { name: '我的默认客户 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '我的默认客户（默认）' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
     expect(within(screen.getByRole('group', { name: '客户' })).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '全部客户', '我的默认客户 · 默认', '正新鸡排', '塔斯汀', '示例客户丙',
+      '全部客户', '我的默认客户（默认）', '正新鸡排', '塔斯汀', '示例客户丙',
     ])
     expect(screen.getAllByRole('row').some((row) => row.textContent?.includes('示例客户丙'))).toBe(false)
     await interaction.click(screen.getByRole('button', { name: '全部客户' }))
     expect(screen.getAllByRole('row').some((row) => row.textContent?.includes('示例客户丙'))).toBe(true)
-    await interaction.click(screen.getByRole('button', { name: '我的默认客户 · 默认' }))
+    await interaction.click(screen.getByRole('button', { name: '我的默认客户（默认）' }))
     expect(screen.getAllByRole('row').some((row) => row.textContent?.includes('示例客户丙'))).toBe(false)
   })
 
@@ -318,14 +318,14 @@ describe('DemandOrderPage workspace', () => {
     await waitFor(() => expect(putJson).toHaveBeenCalledWith('/api/user-preferences/default-customer', { customerId: null }))
     expect(onUserPreferencesChange).toHaveBeenCalledWith(preferences)
     expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '全部客户 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '全部客户（默认）' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('region', { name: '客户上下文' }).parentElement).toHaveClass('plan-customer-preference--default')
 
     view.unmount()
     window.history.replaceState(null, '', '/trada/stoka/?view=demands')
     render(<DemandOrderPage data={data} reload={async () => undefined} user={{ ...account, ...preferences }} />)
     expect(readDemandOrderCustomerId()).toBe('__all_customers__')
-    expect(screen.getByRole('button', { name: '全部客户 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '全部客户（默认）' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
 
     vi.mocked(putJson).mockResolvedValueOnce({ defaultCustomerId: 'CUST-002', defaultAllCustomers: false })
@@ -333,7 +333,7 @@ describe('DemandOrderPage workspace', () => {
     expect(screen.getByRole('region', { name: '客户上下文' }).parentElement).not.toHaveClass('plan-customer-preference--default')
     await interaction.click(screen.getByRole('button', { name: '设为默认客户' }))
     expect(putJson).toHaveBeenLastCalledWith('/api/user-preferences/default-customer', { customerId: 'CUST-002' })
-    expect(screen.getByRole('button', { name: '正新鸡排 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '正新鸡排（默认）' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
   })
 
@@ -349,7 +349,7 @@ describe('DemandOrderPage workspace', () => {
     await act(async () => rejectSave(new Error('示例保存失败')))
     expect(screen.getByText('示例保存失败')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '设为默认客户' })).toBeEnabled()
-    expect(screen.queryByRole('button', { name: '全部客户 · 默认' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '全部客户（默认）' })).not.toBeInTheDocument()
     expect(onUserPreferencesChange).not.toHaveBeenCalled()
   })
 })

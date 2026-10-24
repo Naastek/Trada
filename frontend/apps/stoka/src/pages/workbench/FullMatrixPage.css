@@ -8,7 +8,7 @@
   border-radius: 3px;
   background: var(--stoka-color-plan-risk);
   color: var(--stoka-color-plan-risk-ink);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.35;
 }
@@ -154,7 +154,7 @@
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__unit {
   margin: 0;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__row {
@@ -370,7 +370,7 @@
   .full-matrix-page .full-matrix-table .full-matrix-mobile-identity-label {
     display: block;
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .full-matrix-page .full-matrix-table .full-matrix-dimension__warehouse svg,
@@ -389,7 +389,7 @@
   }
 
   .full-matrix-page .full-matrix-table .full-matrix-dimension__product > span {
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -406,7 +406,7 @@
 
   .full-matrix-page .full-matrix-table .full-matrix-period-date-label,
   .full-matrix-page .full-matrix-table .full-matrix-period-status__pill {
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .full-matrix-page .full-matrix-table tbody tr {
@@ -458,7 +458,7 @@
   }
 
   .full-matrix-page .full-matrix-cell__compact :is(span, small) {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
   }
 }
@@ -567,7 +567,7 @@
   min-width: 0;
   padding: 2px 4px 8px;
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
@@ -613,7 +613,7 @@
   .full-matrix-page .full-matrix-table tbody :is(th, td) { grid-row: 1 / span 2; }
   .full-matrix-page .full-matrix-period-group { grid-row: 1 / span 2; padding: 4px; }
   .full-matrix-page .full-matrix-table .full-matrix-cell { grid-row: 2; }
-  .full-matrix-page .full-matrix-plan-progress { font-size: 11px; padding: 0 0 6px; gap: 4px; }
+  .full-matrix-page .full-matrix-plan-progress { font-size: 12px; padding: 0 0 6px; gap: 4px; }
   .full-matrix-page .full-matrix-plan-progress__heading { gap: 2px 4px; }
   .full-matrix-page .full-matrix-time-progress { padding: 6px 8px; gap: 6px; }
   .full-matrix-page .full-matrix-time-progress .full-matrix-progress-track { width: 72px; }

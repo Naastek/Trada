@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -7,8 +7,10 @@ import test from 'node:test'
 
 import {
   classifyChangedFiles,
+  classifyRequiredVerification,
   collectChangedFiles,
   createExplicitAppClassification,
+  createSupplementalPlan,
   createVerificationPlan,
   executePlan,
   formatDuration,
@@ -39,6 +41,30 @@ const manifest = {
 function commandText(plan) {
   return plan.map(([command, args]) => [command, ...args].join(' '))
 }
+
+test('formal scope uses only changed paths and keeps all executable changes full', () => {
+  assert.deepEqual(classifyRequiredVerification(['README.md', 'trada/foundation/shared/README.md']).scope, 'docs')
+  assert.deepEqual(classifyRequiredVerification(['README.md', 'frontend/apps/richer/src/App.tsx']).scope, 'full')
+  assert.deepEqual(classifyRequiredVerification(['package-lock.json']).scope, 'full')
+  assert.deepEqual(classifyRequiredVerification(['docs/prototypes/user-guide/model.ts']).scope, 'full')
+  assert.deepEqual(classifyRequiredVerification(['.\\README.md', 'README.md']).files, ['README.md'])
+})
+
+test('supplemental plan preserves extra checks without duplicating the full matrix', () => {
+  const formal = classifyRequiredVerification([
+    'docs/prototypes/user-guide/model.ts',
+    'trada/tooling/scripts/ops/app-release-containers.test.mjs',
+  ])
+  const plan = createVerificationPlan(formal, manifest, { availablePrototypes: ['user-guide'] })
+  assert.deepEqual(commandText(createSupplementalPlan(plan)), [
+    'node --test --test-concurrency=1 trada/tooling/scripts/ops/app-release-containers.test.mjs',
+    'node trada/tooling/scripts/verification-prototypes.mjs user-guide',
+  ])
+  const docs = createVerificationPlan(classifyRequiredVerification(['AGENTS.md']), manifest)
+  assert.deepEqual(commandText(createSupplementalPlan(docs)), [
+    'node --test trada/design-system/test/progressive-help.test.mjs',
+  ])
+})
 
 test('keeps an app-owned change inside that app', () => {
   const result = classifyChangedFiles([
@@ -331,6 +357,37 @@ test('collects deleted paths and both sides of a rename so moves cannot shrink s
   }
 })
 
+test('collects NUL-delimited paths and type changes without altering file names', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-verify-paths-'))
+  const changedName = 'docs/line one\nline two.md'
+  const untrackedName = 'docs/ leading and trailing .md '
+  try {
+    await mkdir(path.join(root, 'docs'), { recursive: true })
+    await writeFile(path.join(root, changedName), 'before\n')
+    await writeFile(path.join(root, 'docs/type-change.md'), 'before\n')
+    await writeFile(path.join(root, 'docs/renamed-old.md'), 'before\n')
+    const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+    assert.equal(git('init', '--quiet').status, 0)
+    assert.equal(git('add', '.').status, 0)
+    assert.equal(git('-c', 'user.name=Trada Test', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'fixture').status, 0)
+    await writeFile(path.join(root, changedName), 'after\n')
+    await rm(path.join(root, 'docs/type-change.md'))
+    await symlink('target.md', path.join(root, 'docs/type-change.md'))
+    await rename(path.join(root, 'docs/renamed-old.md'), path.join(root, 'docs/renamed-new.md'))
+    await writeFile(path.join(root, untrackedName), 'new\n')
+
+    assert.deepEqual(collectChangedFiles('HEAD', root).sort(), [
+      changedName,
+      'docs/renamed-new.md',
+      'docs/renamed-old.md',
+      'docs/type-change.md',
+      untrackedName,
+    ].sort())
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 
 function dependencyContext() {
   const rootPackage = { name: 'fixture', scripts: {}, workspaces: ['frontend/apps/*', 'backend/apps/*'] }
@@ -448,7 +505,7 @@ test('a dependency-only change reaches its owning App even when no App source ch
   assert.ok(!commands.some((command) => command.includes('backend/apps/richer')))
 })
 
-test('real CLI JSON is a dry run, resolves the base, and rejects missing history', async () => {
+test('real CLI JSON separates formal and diagnostic plans, resolves the base, and rejects missing history', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-verifier-cli-'))
   try {
     await mkdir(path.join(root, 'trada/tooling/scripts'), { recursive: true })
@@ -472,14 +529,85 @@ test('real CLI JSON is a dry run, resolves the base, and rejects missing history
     assert.equal(output.status, 0, output.stderr)
     const report = JSON.parse(output.stdout)
     assert.equal(report.base, sha)
-    assert.equal(report.candidateScope, 'checks')
     assert.equal(report.scope, 'full')
-    assert.deepEqual(report.groups, ['ops', 'tooling'])
+    assert.equal(report.candidateScope, undefined)
+    assert.deepEqual(report.files, ['package.json'])
     assert.ok(report.commands.some(([command, args]) => command === 'npm' && args.includes('verify:full')))
+    const explained = cli('--json', '--explain', '--base', sha)
+    assert.equal(explained.status, 0, explained.stderr)
+    const diagnostic = JSON.parse(explained.stdout)
+    assert.equal(diagnostic.candidateScope, 'checks')
+    assert.deepEqual(diagnostic.diagnosticGroups, ['ops', 'tooling'])
+
+    await mkdir(path.join(root, 'docs/prototypes/user-guide'), { recursive: true })
+    await mkdir(path.join(root, 'trada/tooling/scripts/ops'), { recursive: true })
+    await writeFile(path.join(root, 'docs/prototypes/user-guide/vite.config.mjs'), '')
+    await writeFile(path.join(root, 'trada/tooling/scripts/ops/app-release-containers.test.mjs'), '')
+    const supplemental = cli('--supplemental-json', '--base', sha)
+    assert.equal(supplemental.status, 0, supplemental.stderr)
+    assert.deepEqual(commandText(JSON.parse(supplemental.stdout).commands), [
+      'node --test --test-concurrency=1 trada/tooling/scripts/ops/app-release-containers.test.mjs',
+      'node trada/tooling/scripts/verification-prototypes.mjs user-guide',
+    ])
+    assert.notEqual(cli('--supplemental-json', '--app', 'richer').status, 0)
+    assert.notEqual(cli('--supplemental', '--json').status, 0)
+    assert.notEqual(cli('--supplemental', '--supplemental-json').status, 0)
+    assert.notEqual(cli('--supplemental', '--explain').status, 0)
+    await writeFile(path.join(root, 'trada/tooling/scripts/ops/app-release-containers.test.mjs'),
+      "import test from 'node:test'; test('synthetic container fixture', () => {});\n")
+    await writeFile(path.join(root, 'trada/tooling/scripts/verification-prototypes.mjs'),
+      "import {appendFileSync} from 'node:fs'; appendFileSync('extras.txt', process.argv[2]+'\\n');\n")
+    const extrasPassed = cli('--supplemental', '--base', sha)
+    assert.equal(extrasPassed.status, 0, extrasPassed.stderr)
+    assert.equal(await readFile(path.join(root, 'extras.txt'), 'utf8'), 'user-guide\n')
+    await writeFile(path.join(root, 'trada/tooling/scripts/verification-prototypes.mjs'), 'process.exit(23)\n')
+    const extrasFailed = cli('--supplemental', '--base', sha)
+    assert.equal(extrasFailed.status, 23, extrasFailed.stderr)
+    assert.match(extrasFailed.stdout, /Verification failed/)
     assert.equal(loadDependencyContext(sha, root).headPackage.scripts['test:ops:app'], 'node --test trada/tooling/scripts/ops/app-release-plan.test.mjs')
     assert.equal(loadDependencyContext('missing-base', root), null)
+    await writeFile(path.join(root, 'package-lock.json'), '{ invalid JSON')
+    const noDependencyAnalysis = cli('--json', '--base', sha)
+    assert.equal(noDependencyAnalysis.status, 0, noDependencyAnalysis.stderr)
+    assert.equal(JSON.parse(noDependencyAnalysis.stdout).scope, 'full')
     assert.notEqual(cli('--json', '--base', 'missing-base').status, 0)
     assert.notEqual(cli('--json', '--base', '--all').status, 0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('docs-only supplemental CLI runs the existing copy guard and otherwise has no extras', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-verifier-docs-'))
+  try {
+    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs', 'verification-runtime-impact.mjs', 'verification-risk.mjs']) {
+      const target = path.join(root, 'trada/tooling/scripts', file)
+      await mkdir(path.dirname(target), { recursive: true })
+      await writeFile(target, await readFile(new URL(file, import.meta.url)))
+    }
+    await mkdir(path.join(root, 'trada/foundation/shared/src'), { recursive: true })
+    await writeFile(path.join(root, 'trada/foundation/shared/src/app-manifest.json'), JSON.stringify(manifest))
+    await writeFile(path.join(root, 'AGENTS.md'), 'before\n')
+    await writeFile(path.join(root, 'README.md'), 'before\n')
+    const guard = path.join(root, 'trada/design-system/test/progressive-help.test.mjs')
+    await mkdir(path.dirname(guard), { recursive: true })
+    await writeFile(guard, "import test from 'node:test'; test('copy guard', () => {});\n")
+    const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+    assert.equal(git('init', '--quiet').status, 0)
+    assert.equal(git('add', '.').status, 0)
+    assert.equal(git('-c', 'user.name=Trada Test', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'fixture').status, 0)
+    const cli = (...args) => spawnSync(process.execPath, ['trada/tooling/scripts/verify-affected.mjs', ...args], { cwd: root, encoding: 'utf8' })
+
+    await writeFile(path.join(root, 'AGENTS.md'), 'after\n')
+    const copyGuard = cli('--supplemental')
+    assert.equal(copyGuard.status, 0, copyGuard.stderr)
+    assert.match(copyGuard.stdout, /progressive-help\.test\.mjs/)
+    await writeFile(path.join(root, 'AGENTS.md'), 'before\n')
+    await writeFile(path.join(root, 'README.md'), 'after\n')
+    const ordinaryDocs = cli('--supplemental')
+    assert.equal(ordinaryDocs.status, 0, ordinaryDocs.stderr)
+    assert.match(ordinaryDocs.stdout, /No supplemental checks/)
+    assert.deepEqual(JSON.parse(cli('--supplemental-json').stdout).commands, [])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

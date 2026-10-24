@@ -141,7 +141,7 @@ describe('PlanOrderComparisonPanel', () => {
 
     const detail = screen.getByRole('tooltip', { name: '订单量明细' })
     expect(detail).toBeInTheDocument()
-    expect(screen.getByText('W23 06-01~06-07 · 土维艺起酥油 · 上海仓')).toBeInTheDocument()
+    expect(screen.getByText('W23 06-01~06-07，土维艺起酥油，上海仓')).toBeInTheDocument()
     expect(within(detail).getByText('2026/06/05')).toBeInTheDocument()
     expect(within(detail).getByText('塔斯汀')).toBeInTheDocument()
     expect(within(detail).getByText('12 吨')).toBeInTheDocument()

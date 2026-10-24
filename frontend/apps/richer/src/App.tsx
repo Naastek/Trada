@@ -358,12 +358,12 @@ export default function App() {
     const status = apiStatus(failure);
     if (status === 401)
       return (
-        <PassAuthRedirectScreen eyebrow="Richer · 管理会计" module="richer" />
+        <PassAuthRedirectScreen eyebrow="管理会计" module="richer" />
       );
     if (status === 403)
       return (
         <AccessDeniedScreen
-          eyebrow="Richer · 管理会计"
+          eyebrow="管理会计"
           heading="暂无 Richer 访问权限"
           message={errorMessage(failure)}
         />

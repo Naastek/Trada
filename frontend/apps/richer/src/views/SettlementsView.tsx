@@ -85,9 +85,9 @@ export function SettlementsView({
                     ? row.revisions.map((revision) => (
                         <details key={revision.id}>
                           <summary>
-                            v{revision.revisionNumber} ·{" "}
-                            {formatAmount(revision.totalConfirmedAmount, currency)} ·{" "}
-                            {labelOfOwner(boot, revision.confirmedByAuthUserId)} ·{" "}
+                            v{revision.revisionNumber}，{" "}
+                            {formatAmount(revision.totalConfirmedAmount, currency)}，{" "}
+                            {labelOfOwner(boot, revision.confirmedByAuthUserId)}，{" "}
                             {formatBusinessDate(revision.confirmedAt)}
                           </summary>
                           <ul className="richer-evidence-list">

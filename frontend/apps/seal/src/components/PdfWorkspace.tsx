@@ -237,7 +237,7 @@ function ConsecutiveSealPreview({
       <header className="consecutive-seal-preview__header">
         <div>
           <strong>骑缝章预览</strong>
-          <span>右侧页边 · {pageCount} 页叠页</span>
+          <span>右侧页边，{pageCount} 页叠页</span>
         </div>
         <div className="consecutive-seal-preview__actions">
           <span>整章 {formatMillimeters(totalWidthMm)}mm</span>
@@ -1100,7 +1100,7 @@ export function PdfWorkspace({
   } as CSSProperties
   const selectedLayerName = selectedLayer ? layerLabel(selectedLayer) : ''
   const selectedLayerMeta = selectedLayer
-    ? `${selectedLayer.placement === 'consecutive' ? '骑缝章' : selectedLayer.type === 'date' ? '日期' : '普通章'} · ${formatMillimeters(selectedLayerWidth)}mm · ${Math.round(selectedLayer.rotation)}°`
+    ? `${selectedLayer.placement === 'consecutive' ? '骑缝章' : selectedLayer.type === 'date' ? '日期' : '普通章'}，${formatMillimeters(selectedLayerWidth)}mm，${Math.round(selectedLayer.rotation)}°`
     : ''
 
   return (

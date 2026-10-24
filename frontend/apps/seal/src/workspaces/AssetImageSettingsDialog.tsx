@@ -37,7 +37,7 @@ export function AssetImageSettingsDialog({ asset: editingImageAsset, onClose, on
               closeOnEscape={!isSaving}
               hideCloseButton={isSaving}
               open
-              title={editingImageAsset ? `管理图片 · ${editingImageAsset.name}` : '管理印章图片'}
+              title={editingImageAsset ? `管理图片，${editingImageAsset.name}` : '管理印章图片'}
               onClose={isSaving ? () => undefined : assetImageCrop.close}
             >
               {editingImageAsset ? (

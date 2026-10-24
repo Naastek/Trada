@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test, { beforeEach, afterEach } from 'node:test'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
+import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
 
 const { SidebarUserMenu, SidebarUserMenuAction } = await tsImport('../src/userMenu.tsx', import.meta.url)
 const h = React.createElement
@@ -26,7 +28,7 @@ for (const structured of [false, true]) {
       h(SidebarUserMenuAction, { label: '退出登录', icon: null }))))
     const trigger = document.querySelector('[aria-label="用户菜单"]')
     assert.match(trigger.textContent, /验收用户/)
-    if (structured) assert.match(trigger.textContent, /sample · 普通用户 · 备注：制单审核/)
+    if (structured) assert.match(trigger.textContent, /sample 普通用户 备注：制单审核/)
     await act(async () => trigger.click())
     const menu = document.querySelector('[role="menu"]')
     assert.ok(menu)
@@ -43,5 +45,25 @@ test('structured identity suppresses a duplicate role remark without hiding a me
     }, h(SidebarUserMenuAction, { label: '退出登录', icon: null }))))
     const trigger = document.querySelector('[aria-label="用户菜单"]')
     assert.equal(trigger.textContent, '验收用户管理员')
+  }
+})
+
+test('identity text has bounded shrinkable grid tracks and wraps each metadata item', () => {
+  const css = readFileSync(new URL('../src/styles/shell.css', import.meta.url), 'utf8')
+  const rules = collectCssRules(css)
+  const ruleFor = selector => rules.find(rule => splitSelectorList(rule.selector).includes(selector))?.body ?? ''
+  for (const selector of ['.sidebar-user-menu__identity', '.sidebar-user-menu__identity > .sidebar-user-menu__metadata']) {
+    const rule = ruleFor(selector)
+    assert.match(rule, /grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+    assert.match(rule, /min-width:\s*0/)
+    assert.match(rule, /max-width:\s*100%/)
+  }
+  for (const selector of ['.sidebar-user-menu__username', '.sidebar-user-menu__role', '.sidebar-user-menu__remark']) {
+    const rule = ruleFor(selector)
+    assert.match(rule, /min-width:\s*0/)
+    assert.match(rule, /max-width:\s*100%/)
+    assert.match(rule, /overflow-wrap:\s*anywhere/)
+    assert.match(rule, /white-space:\s*normal/)
+    assert.doesNotMatch(rule, /text-overflow:\s*ellipsis|overflow:\s*hidden/)
   }
 })

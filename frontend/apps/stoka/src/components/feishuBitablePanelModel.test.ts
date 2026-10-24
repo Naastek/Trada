@@ -92,7 +92,7 @@ describe('Feishu Bitable panel pure model', () => {
   it('formats only the supplied timestamp in Beijing time and keeps invalid time unlabeled', () => {
     expect(displayFeishuTime(null, '尚未同步')).toBe('尚未同步')
     expect(displayFeishuTime('invalid-date', '尚未同步')).toBe('时间未知')
-    expect(displayFeishuTime('2026-09-04T12:00:00Z', '尚未同步')).toBe('2026/09/04 20:00 · 北京时间')
+    expect(displayFeishuTime('2026-09-04T12:00:00Z', '尚未同步')).toBe('2026/09/04 20:00，北京时间')
   })
 
   it('counts only configured-table issues and includes each independent connection fault once', () => {
@@ -131,6 +131,6 @@ describe('Feishu Bitable panel pure model', () => {
 
   it('keeps Stoka product display semantics for configured package weight', () => {
     expect(stokaProductLabel(product('S-01', { product_name: '样品' })))
-      .toBe('样品（S-01 · 16 kg/箱 · 16 kg/箱）')
+      .toBe('样品（S-01，16 kg/箱，16 kg/箱）')
   })
 })

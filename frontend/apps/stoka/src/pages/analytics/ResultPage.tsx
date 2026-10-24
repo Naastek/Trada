@@ -768,7 +768,7 @@ export function ResultPage({
                 <div><span>应供量</span><strong>{ton(selected.requiredQtyTon)} 吨</strong></div>
                 <div><span>已覆盖</span><strong>{ton(selected.allocatedQtyTon)} 吨</strong></div>
               </div>
-              <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}；建议生产时间按当前页面提前期倒推，仅用于显示。{selected.reason} · {selected.suggestedAction}</p>
+              <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}；建议生产时间按当前页面提前期倒推，仅用于显示。{selected.reason}，{selected.suggestedAction}</p>
             </Panel>
             {drillLoading ? <LoadingState message="解释区加载中" /> : null}
             {drillError ? <ErrorState message={drillError} /> : null}
@@ -813,7 +813,7 @@ export function ResultPage({
           >
             <FormSummary tone="plain">
               <strong>{editingShortage.row.customerName} / {editingShortage.row.productName}</strong>
-              <p>{editingShortage.row.warehouseName} · {displayDate(editingShortage.row.demandDate)} 前入仓 · {ton(editingShortage.row.shortageQtyTon)} 吨</p>
+              <p>{editingShortage.row.warehouseName}，{displayDate(editingShortage.row.demandDate)} 前入仓，{ton(editingShortage.row.shortageQtyTon)} 吨</p>
             </FormSummary>
             <Field
               label="负责人"

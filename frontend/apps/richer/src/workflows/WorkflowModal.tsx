@@ -428,7 +428,7 @@ function WorkflowModalContent({
   const supplierOptionsWithFolio = prependFrozen([...supplierOptions, ...partyFolioOptions("supplier")], 'parties', form.contractPartyId);
   const carrierOptionsWithFolio = prependFrozen([...carrierOptions, ...partyFolioOptions("carrier")], 'parties', form.carrierPartyId);
   const ownEntityOptions = [
-    ...ownEntities.filter((row) => row.status === "active" || row.id === selection.contract?.ownEntityId).map((row) => ({ value: row.id, label: row.shortName ? `${row.shortName} · ${row.name}` : row.name })),
+    ...ownEntities.filter((row) => row.status === "active" || row.id === selection.contract?.ownEntityId).map((row) => ({ value: row.id, label: row.shortName ? `${row.shortName}，${row.name}` : row.name })),
     ...folioAvailableRecords(folioCatalogs.own_entities, "entities")
       .filter((row) => Array.isArray(row.fields["主体用途"]) && row.fields["主体用途"].includes("我方主体") && !folioRecordMapped(folioCatalogs.own_entities, "own_entities", row.id))
       .map((row) => ({ value: folioOptionValue({ folioRecordId: row.id }), label: `${folioRecordName(row, "全名")}（Folio）` })),
@@ -457,7 +457,7 @@ function WorkflowModalContent({
     ...activeProducts.map((product) => ({ value: product.id, label: product.name })),
     ...folioAvailableRecords(folioCatalogs.products, "products").flatMap((product) => folioAvailableRecords(folioCatalogs.products, "skus")
       .filter((sku) => (Array.isArray(sku.fields["所属产品"]) ? sku.fields["所属产品"].includes(product.id) : sku.fields["所属产品"] === product.id) && !folioRecordMapped(folioCatalogs.products, "products", sku.id))
-      .map((sku) => ({ value: folioOptionValue({ folioRecordId: product.id, folioSkuRecordId: sku.id }), label: `${folioRecordName(product, "产品名称")} · ${folioRecordName(sku, "规格名称")}（Folio）` }))),
+      .map((sku) => ({ value: folioOptionValue({ folioRecordId: product.id, folioSkuRecordId: sku.id }), label: `${folioRecordName(product, "产品名称")}，${folioRecordName(sku, "规格名称")}（Folio）` }))),
   ], 'products', form.productId);
   const taxRateOptions = (selected: string) => STANDARD_TAX_RATE_OPTIONS.some((option) => option.value === selected) || !selected
     ? STANDARD_TAX_RATE_OPTIONS
@@ -474,11 +474,11 @@ function WorkflowModalContent({
     execution: executionOptions,
     settlement_period: boot.settlementPeriods.map((row) => ({
       value: row.id,
-      label: `${labelOfDeal(boot.deals, row.dealId)} · ${row.periodStart}`,
+      label: `${labelOfDeal(boot.deals, row.dealId)}，${row.periodStart}`,
     })),
     legal_contract: boot.legalContracts.map((row) => ({
       value: row.id,
-      label: `${row.direction === "purchase" ? "采购" : "销售"} · ${
+      label: `${row.direction === "purchase" ? "采购" : "销售"}，${
         row.contractNumber
       }`,
     })),
@@ -530,7 +530,7 @@ function WorkflowModalContent({
         const options = prependFrozen([
           ...products
           .filter((product) => (product.status === "active" || product.id === productId) && !selectedElsewhere.has(product.id))
-          .map((product) => ({ value: product.id, label: product.specification ? `${product.name} · ${product.specification}` : product.name })),
+          .map((product) => ({ value: product.id, label: product.specification ? `${product.name}，${product.specification}` : product.name })),
           ...productOptions.filter((option) => folioOptionSelection(option.value) && !selectedElsewhere.has(option.value)),
         ], 'products', productId);
         return <div className="richer-contract-products__row" key={`${index}:${productId}`}>
@@ -544,7 +544,7 @@ function WorkflowModalContent({
   const customerPartyOptions = prependFrozen([
     ...parties
     .filter((row) => row.customerGroupId === selectedContractDeal?.customerGroupId && row.roles.includes("customer") && (row.status === "active" || row.id === selection.contract?.partyId))
-    .map((row) => ({ value: row.id, label: row.taxId ? `${row.name} · ${row.taxId}` : row.name })),
+    .map((row) => ({ value: row.id, label: row.taxId ? `${row.name}，${row.taxId}` : row.name })),
     ...(selectedContractDeal?.customerGroupId ? partyFolioOptions("customer", selectedContractDeal.customerGroupId) : []),
   ], 'parties', form.contractPartyId);
   const chooseOwnEntity = (value: string) => {
@@ -1183,7 +1183,7 @@ function WorkflowModalContent({
         {draftEnabled ? <div className="richer-input-workspace__summary"><p>可以先上传资料，也可以先填写。未完成的内容会自动保存到“我的草稿”。</p><InputDraftSaveStatus state={inputDraft.saveState} savedAt={inputDraft.draft?.updatedAt} error={inputDraft.error} pendingAttachmentCount={pendingAttachmentCount} /></div> : null}
         <fieldset className={`richer-input-workspace__fields${draftEnabled && ["legalContract", "contractRevision", "executionBasis", "document", "contractFile"].includes(selection.kind) ? " richer-input-workspace__fields--split" : ""}`} disabled={saving || inlineSaving || inputDraft.saveState === "loading"}>
         {draftEnabled ? <aside className="richer-input-workspace__files"><details className="richer-input-workspace__attachments" open={selection.kind !== "deal" && selection.kind !== "dealEdit"}>
-          <summary>附件资料 {currentDraftAttachments.length ? `· ${currentDraftAttachments.length} 份已保存` : "· 支持拖拽、粘贴和多选"}</summary>
+          <summary>附件资料{currentDraftAttachments.length ? `，${currentDraftAttachments.length} 份已保存` : "，支持拖拽、粘贴和多选"}</summary>
           <DraftAttachments draftId={inputDraft.draft?.id} attachments={inputDraft.attachments} disabled={saving || inlineSaving} uploadAttachment={inputDraft.uploadAttachment} removeAttachment={inputDraft.removeAttachment} defaultRole={(selection.kind === "legalContract" || selection.kind === "contractFile" ? "main_contract" : selection.kind === "execution" ? "order" : selection.kind === "executionBasis" ? "quotation" : selection.kind === "contractRevision" ? form.revisionDocumentKind : "supporting") as InputDraftAttachmentRole} onPendingCountChange={setPendingAttachmentCount} />
           {currentDraftAttachments.length > 1 ? <SelectField label="本次识别或金额核对的主凭证" value={form.primaryAttachmentId} options={currentDraftAttachments.map(row => ({ value: row.id, label: row.fileName }))} onChange={set("primaryAttachmentId")} /> : null}
         </details>{["legalContract", "contractRevision", "executionBasis", "document", "contractFile"].includes(selection.kind) ? <DraftAttachmentPreview draftId={inputDraft.draft?.id} attachment={selectedDraftAttachment} /> : null}</aside> : null}
@@ -1216,9 +1216,9 @@ function WorkflowModalContent({
             .map((link) => selection.contract!.direction === "purchase" ? link.saleContractId : link.purchaseContractId));
           const options = boot.legalContracts
             .filter((contract) => contract.dealId === selection.contract!.dealId && contract.direction !== selection.contract!.direction && !linkedCounterpartIds.has(contract.id) && (!selection.requireExecutableCounterpart || contract.executionStatus === "executable"))
-            .map((contract) => ({ value: contract.id, label: `${contract.contractNumber} · ${folioReferenceLabel(contract.revisions.find((item) => item.revisionNumber === contract.currentRevision)?.folioReferences, 'parties', contract.partyId) ?? labelOfParty(boot.parties, contract.partyId)}` }));
+            .map((contract) => ({ value: contract.id, label: `${contract.contractNumber}，${folioReferenceLabel(contract.revisions.find((item) => item.revisionNumber === contract.currentRevision)?.folioReferences, 'parties', contract.partyId) ?? labelOfParty(boot.parties, contract.partyId)}` }));
           return <Stack compact>
-            <DisplayField label="当前合同" value={`${selection.contract.direction === "purchase" ? "采购合同" : "销售合同"} · ${selection.contract.contractNumber}`} hint={labelOfDeal(boot.deals, selection.contract.dealId)} />
+            <DisplayField label="当前合同" value={`${selection.contract.direction === "purchase" ? "采购合同" : "销售合同"}，${selection.contract.contractNumber}`} hint={labelOfDeal(boot.deals, selection.contract.dealId)} />
             {options.length ? <SelectField label={selection.contract.direction === "purchase" ? "关联销售合同" : "关联采购合同"} required options={options} value={form.counterpartContractId} onChange={set("counterpartContractId")} /> : <EmptyState title="没有可关联的对向合同" message="同一业务暂无可关联的对向合同。" />}
             <p className="richer-guidance">{selection.requireExecutableCounterpart ? "这里只显示当前可执行的对向合同；已确认关系仍不代表覆盖全部数量或期间。" : "可关联多份对向合同。"}</p>
           </Stack>;
@@ -1260,7 +1260,7 @@ function WorkflowModalContent({
                     const contractFillableFieldCount = recognizedFields.filter(([name]) => Boolean(CONTRACT_RECOGNITION_FORM_FIELDS[name])).length;
                     const warnings = summarizeContractRecognitionWarnings(contractRecognition.warnings, contractRecognition.direction);
                     return <div className="richer-ai-recognition__result">
-                      <div className="richer-ai-recognition__summary" role="status" aria-live="polite"><div><strong>{RECOGNITION_DOCUMENT_TYPE_LABELS[contractRecognition.documentType ?? contractDocumentTypes[form.contractDirection as "purchase" | "sale"]]}识别结果 · {recognizedFields.length} 个字段{contractRecognition.fields.orderReference.value ? `（${contractFillableFieldCount} 个可填入合同）` : ""}</strong>{contractRecognition.input ? <small>{RECOGNITION_INPUT_LABELS[contractRecognition.input.method]}{contractRecognition.input.pagesTotal > 0 ? ` · ${contractRecognition.input.pagesProcessed}/${contractRecognition.input.pagesTotal} 页` : ""}</small> : null}</div><Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已填入全部字段" : "全部填入"}</Button></div>
+                      <div className="richer-ai-recognition__summary" role="status" aria-live="polite"><div><strong>{RECOGNITION_DOCUMENT_TYPE_LABELS[contractRecognition.documentType ?? contractDocumentTypes[form.contractDirection as "purchase" | "sale"]]}识别结果，{recognizedFields.length} 个字段{contractRecognition.fields.orderReference.value ? `（${contractFillableFieldCount} 个可填入合同）` : ""}</strong>{contractRecognition.input ? <small>{RECOGNITION_INPUT_LABELS[contractRecognition.input.method]}{contractRecognition.input.pagesTotal > 0 ? `，${contractRecognition.input.pagesProcessed}/${contractRecognition.input.pagesTotal} 页` : ""}</small> : null}</div><Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已填入全部字段" : "全部填入"}</Button></div>
                       {warnings.length > 0 ? <div className="richer-ai-recognition__warnings"><strong>需核对</strong><ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div> : null}
                       <div className="richer-ai-recognition__identities" aria-label="签约双方识别建议">
                         {recognizedIdentitySuggestions.map((suggestion) => {
@@ -1323,7 +1323,7 @@ function WorkflowModalContent({
           </Stack>
         ) : null}
         {selection.kind === "contractRevision" ? selection.document ? (
-          <Stack compact><DisplayField label="合同编号" value={selection.contract?.contractNumber ?? "—"} /><DisplayField label="当前正式合同文件" value={selection.document.fileName} hint={`当前版本 v${selection.document.version}`} /><TextAreaField label="变更原因" required highlight={missingContractField("changeReason")} value={form.changeReason} onChange={set("changeReason")} />{draftEnabled ? null : <FileInput label="选择新版正式合同文件" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴新版正式合同文件" placeholder="选择 PDF、PNG 或 JPEG 正式合同文件" onFileSelect={setFile} />}</Stack>
+          <Stack compact><DisplayField label="合同编号" value={selection.contract?.contractNumber ?? "—"} /><DisplayField label="当前正式合同文件" value={selection.document.fileName} hint={`当前版本 v${selection.document.version}`} /><TextAreaField label="变更原因" required highlight={missingContractField("changeReason")} value={form.changeReason} onChange={set("changeReason")} />{draftEnabled ? null : <FileInput label="选择新版正式合同文件" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴合同" placeholder="选择 PDF、PNG 或 JPEG 正式合同文件" onFileSelect={setFile} />}</Stack>
         ) : selection.contract?.status === "draft" ? (
           <Stack compact>
             <p className="richer-guidance">草稿可直接更正；完成录入后，合同内容变更将通过新增修订保留历史。</p>
@@ -1378,7 +1378,7 @@ function WorkflowModalContent({
                   setRecognitionError("");
                   setRecognitionApplied(false);
                 }} sortOptions={false} />
-                {draftEnabled ? null : <FileInput label="重新上传并识别文件（可选）" accept="application/pdf,image/png,image/jpeg" file={file} formats={["PDF", "PNG", "JPG"]} instruction="选择、拖拽或粘贴新版合同、报价单或补充协议" placeholder="" onFileSelect={(nextFile) => {
+                {draftEnabled ? null : <FileInput label="重新上传并识别文件（可选）" accept="application/pdf,image/png,image/jpeg" file={file} formats={["PDF", "PNG", "JPG"]} instruction="选择、拖拽或粘贴文件" placeholder="" onFileSelect={(nextFile) => {
                   recognitionRequestId.current += 1;
                   const direction = form.contractDirection as "purchase" | "sale";
                   setContractRecognition(null);
@@ -1401,7 +1401,7 @@ function WorkflowModalContent({
               <Button disabled={recognizing || !(selectedDraftAttachment || file) || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles || Boolean(contractRecognition && !recognitionError)} icon={<Sparkles aria-hidden="true" size={15} />} variant={recognitionError ? "primary" : "secondary"} onClick={() => void recognizeContract()}>{recognizing ? "正在重新识别…" : recognitionError ? "重新识别" : "AI 重新识别"}</Button>
               {recognitionError ? <ErrorState title="合同重新识别失败" message={recognitionError} /> : null}
               {contractRecognition ? <div className="richer-ai-recognition__result" aria-label="现有合同重新识别结果">
-                <div className="richer-ai-recognition__summary" role="status"><div><strong>重新识别完成 · {recognizedContractEntries(contractRecognition).length} 个字段</strong><small>请填入后逐项核对下方合同内容</small></div><Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已填入识别结果" : "填入识别结果"}</Button></div>
+                <div className="richer-ai-recognition__summary" role="status"><div><strong>重新识别完成，{recognizedContractEntries(contractRecognition).length} 个字段</strong><small>请填入后逐项核对下方合同内容</small></div><Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已填入识别结果" : "填入识别结果"}</Button></div>
                 {summarizeContractRecognitionWarnings(contractRecognition.warnings, contractRecognition.direction).length ? <div className="richer-ai-recognition__warnings"><strong>需核对</strong><ul>{summarizeContractRecognitionWarnings(contractRecognition.warnings, contractRecognition.direction).map((warning) => <li key={warning}>{warning}</li>)}</ul></div> : null}
                 <dl className="richer-ai-recognition__evidence">{recognizedContractEntries(contractRecognition).flatMap(([name, field]) => {
                   const formName = CONTRACT_RECOGNITION_FORM_FIELDS[name];
@@ -1438,7 +1438,7 @@ function WorkflowModalContent({
             <Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} />
             <Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} />
             <SelectField label="修订资料类型" options={[{ value: "main_contract", label: "新版正式合同" }, { value: "quotation", label: "报价单" }, { value: "addendum", label: "补充协议" }]} value={form.revisionDocumentKind} onChange={set("revisionDocumentKind")} sortOptions={false} />
-            {draftEnabled ? null : <FileInput label="修订资料（按需上传）" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴新版合同、报价单或补充协议" placeholder="选择 PDF、PNG 或 JPEG 资料" onFileSelect={setFile} />}
+            {draftEnabled ? null : <FileInput label="修订资料（按需上传）" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴文件" placeholder="选择 PDF、PNG 或 JPEG 资料" onFileSelect={setFile} />}
           </FormGrid>
           <p className="richer-guidance">此处只修订合同编号、日期和法律文本。价格、数量、税率、账期或交付方式请通过执行依据维护；终止或解约请登记法律事件。</p>
           <TextAreaField label="修订原因" required highlight={missingContractField("changeReason")} value={form.changeReason} onChange={set("changeReason")} />
@@ -1450,12 +1450,12 @@ function WorkflowModalContent({
         {selection.kind === "executionBasis" && selection.contract ? (
           <Stack compact>
             <p className="richer-guidance">执行依据承载实际可下单的数量、价格和有效期；报价单作为独立资料归档。</p>
-            <DisplayField label="所属合同" value={`${selection.contract.direction === "purchase" ? "采购" : "销售"} · ${selection.contract.contractNumber}`} />
+            <DisplayField label="所属合同" value={`${selection.contract.direction === "purchase" ? "采购" : "销售"}，${selection.contract.contractNumber}`} />
             <FormGrid>
               <Field label="执行依据编号" required value={form.basisNumber} onChange={set("basisNumber")} />
               <SelectField label="资料类型" required options={[{ value: "quotation", label: "报价单" }, { value: "addendum", label: "补充协议" }, { value: "confirmed_order", label: "已确认订单" }, { value: "contract", label: "合同正文" }]} value={form.basisSourceType} onChange={set("basisSourceType")} sortOptions={false} />
               <SelectField label="作用方式" required options={[{ value: "independent", label: "新建并行执行依据" }, { value: "price_change", label: "从指定日期调整现有价格" }]} value={form.basisPurpose} onChange={(value) => { set("basisPurpose")(value); if (value === "independent") set("targetBasisId")("" ); }} sortOptions={false} />
-              {form.basisPurpose === "price_change" ? <SelectField label="目标执行依据" required options={(selection.contract.executionBases ?? []).filter((basis) => basis.entryStatus === "completed").map((basis) => ({ value: basis.id, label: `${basis.basisNumber} · 剩余 ${formatQuantity(basis.remainingQuantity ?? undefined)} ${basis.quantityUnit ?? ""}` }))} value={form.targetBasisId} onChange={set("targetBasisId")} /> : null}
+              {form.basisPurpose === "price_change" ? <SelectField label="目标执行依据" required options={(selection.contract.executionBases ?? []).filter((basis) => basis.entryStatus === "completed").map((basis) => ({ value: basis.id, label: `${basis.basisNumber}，剩余 ${formatQuantity(basis.remainingQuantity ?? undefined)} ${basis.quantityUnit ?? ""}` }))} value={form.targetBasisId} onChange={set("targetBasisId")} /> : null}
               <SelectField label="保存状态" required options={[{ value: "completed", label: "完成，可供订单选择" }, { value: "draft", label: "保存变更草稿" }]} value={form.basisSaveMode} onChange={set("basisSaveMode")} sortOptions={false} />
               <Field label="可执行数量" required={form.basisSaveMode === "completed"} inputMode="decimal" value={form.quantity} onChange={set("quantity")} />
               <SelectField label="数量单位" required={form.basisSaveMode === "completed"} options={quantityUnitOptions} value={form.quantityUnit} onChange={set("quantityUnit")} />
@@ -1472,7 +1472,7 @@ function WorkflowModalContent({
               <Field label="账期（天）" required={form.basisSaveMode === "completed"} inputMode="numeric" value={form.paymentDays} onChange={set("paymentDays")} />
             </FormGrid>
             <TextAreaField label="变更原因" required={form.basisPurpose === "price_change"} value={form.changeReason} onChange={set("changeReason")} />
-            {draftEnabled ? null : <FileInput label="执行依据资料" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴报价单、补充协议、合同正文或确认订单" placeholder="选择 PDF、PNG 或 JPEG 资料" onFileSelect={setFile} />}
+            {draftEnabled ? null : <FileInput label="执行依据资料" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴文件" placeholder="选择 PDF、PNG 或 JPEG 资料" onFileSelect={setFile} />}
           </Stack>
         ) : null}
         {selection.kind === "legalEvent" && selection.contract ? <Stack compact>
@@ -1491,7 +1491,7 @@ function WorkflowModalContent({
             <Field label="发生日期" required type="date" value={form.occurredOn} onChange={set("occurredOn")} />
             <Field label="预计收付日期" type="date" value={form.expectedPaymentDate} onChange={set("expectedPaymentDate")} />
             <SelectField label="状态" required options={[{ value: "expected", label: "预计" }, { value: "confirmed", label: "已确认" }, ...(selection.contract.direction === "sale" ? [{ value: "received", label: "已收款" }] : [{ value: "paid", label: "已付款" }])]} value={form.amountStatus} onChange={set("amountStatus")} sortOptions={false} />
-            {(selection.contract.legalEvents ?? []).length ? <SelectField label="关联法律事件" options={[{ value: "", label: "不关联" }, ...(selection.contract.legalEvents ?? []).map((event) => ({ value: event.id, label: `${event.eventType === "termination" ? "终止" : "解约"} · ${event.lastExecutableDate}` }))]} value={form.legalEventId} onChange={set("legalEventId")} sortOptions={false} /> : null}
+            {(selection.contract.legalEvents ?? []).length ? <SelectField label="关联法律事件" options={[{ value: "", label: "不关联" }, ...(selection.contract.legalEvents ?? []).map((event) => ({ value: event.id, label: `${event.eventType === "termination" ? "终止" : "解约"}，${event.lastExecutableDate}` }))]} value={form.legalEventId} onChange={set("legalEventId")} sortOptions={false} /> : null}
           </FormGrid>
           <TextAreaField label="原因" required value={form.reason} onChange={set("reason")} /><TextAreaField label="备注" value={form.notes} onChange={set("notes")} />
           {draftEnabled ? null : <FileInput label="证据文件（可选）" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴金额证据" placeholder="选择 PDF、PNG 或 JPEG 证据" onFileSelect={setFile} />}
@@ -1510,14 +1510,14 @@ function WorkflowModalContent({
             <Field label="预计付款日期" type="date" value={form.expectedPaymentDate} onChange={set("expectedPaymentDate")} />
           </FormGrid>
           <TextAreaField label="备注" value={form.notes} onChange={set("notes")} />
-          {draftEnabled ? null : <FileInput label={form.costEntryType === "actual" ? "对账单或费用凭证（必传）" : "预估依据（可选）"} accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴对账单或费用凭证" placeholder="选择 PDF、PNG 或 JPEG 凭证" onFileSelect={setFile} />}
+          {draftEnabled ? null : <FileInput label={form.costEntryType === "actual" ? "对账单或费用凭证（必传）" : "预估依据（可选）"} accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴凭证" placeholder="选择 PDF、PNG 或 JPEG 凭证" onFileSelect={setFile} />}
         </Stack> : null}
         {selection.kind === "otherCostReconcile" && selection.otherCost ? <Stack compact>
           <div className="richer-cost-reconcile-summary"><DisplayField label="费用项目" value={selection.otherCost.label} /><DisplayField label="当前预估" value={formatAmount(selection.otherCost.estimatedAmount, selection.otherCost.currency)} /><DisplayField label="当前经营口径" value={formatAmount(selection.otherCost.effectiveAmount, selection.otherCost.currency)} /></div>
           <p className="richer-guidance">保存后追加实际金额，并以等额冲抵流水归零原预估；历史流水不会被覆盖。</p>
           <FormGrid><Field label="实际金额" required inputMode="decimal" value={form.amount} onChange={set("amount")} /><Field label="实际发生日期" required type="date" value={form.occurredOn} onChange={set("occurredOn")} /><Field label="预计付款日期" type="date" value={form.expectedPaymentDate} onChange={set("expectedPaymentDate")} /></FormGrid>
           <TextAreaField label="对账说明" value={form.notes} onChange={set("notes")} />
-          {draftEnabled ? null : <FileInput label="对账单或费用凭证（必传）" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴实际费用凭证" placeholder="选择 PDF、PNG 或 JPEG 凭证" onFileSelect={setFile} />}
+          {draftEnabled ? null : <FileInput label="对账单或费用凭证（必传）" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴凭证" placeholder="选择 PDF、PNG 或 JPEG 凭证" onFileSelect={setFile} />}
         </Stack> : null}
         {selection.kind === "execution" ? (
           <Stack compact>
@@ -1533,7 +1533,7 @@ function WorkflowModalContent({
               const recognizedOrderFields = (Object.keys(ORDER_RECOGNITION_FORM_FIELDS) as Array<keyof typeof ORDER_RECOGNITION_FORM_FIELDS>).filter((fieldName) => executionOrderRecognition.fields[fieldName].value);
               const allApplied = recognizedOrderFields.length > 0 && recognizedOrderFields.every((fieldName) => executionOrderAppliedFields.has(fieldName) && form[ORDER_RECOGNITION_FORM_FIELDS[fieldName]] === executionOrderRecognition.fields[fieldName].value);
               return <div className="richer-ai-recognition__result" aria-label="订单识别结果">
-                <div className="richer-ai-recognition__summary" role="status"><div><strong>订单识别结果 · {recognizedOrderFields.length} 个可填字段</strong></div><Button variant="primary" disabled={recognizedOrderFields.length === 0 || allApplied} onClick={applyExecutionOrderRecognition}>{allApplied ? "已填入全部字段" : "全部填入"}</Button></div>
+                <div className="richer-ai-recognition__summary" role="status"><div><strong>订单识别结果，{recognizedOrderFields.length} 个可填字段</strong></div><Button variant="primary" disabled={recognizedOrderFields.length === 0 || allApplied} onClick={applyExecutionOrderRecognition}>{allApplied ? "已填入全部字段" : "全部填入"}</Button></div>
                 <dl className="richer-ai-recognition__evidence">{recognizedOrderFields.map((fieldName) => {
                   const field = executionOrderRecognition.fields[fieldName];
                   const formName = ORDER_RECOGNITION_FORM_FIELDS[fieldName];
@@ -1551,8 +1551,8 @@ function WorkflowModalContent({
               value={form.dealId}
               onChange={(value) => { recognitionRequestId.current += 1; setExecutionOrderRecognition(null); setExecutionOrderAppliedFields(new Set()); setRecognitionError(""); setForm((current) => ({ ...current, dealId: value, purchaseExecutionBasisId: "", saleExecutionBasisId: "" })); }}
             />
-            <SelectField label="采购执行依据" required options={executionBasisOptions.filter(({ contract }) => contract.dealId === form.dealId && contract.direction === "purchase" && contract.executionStatus !== "stopped").map(({ contract, basis }) => ({ value: basis.id, label: `${contract.contractNumber} · ${basis.basisNumber} · 剩余 ${formatQuantity(basis.remainingQuantity ?? undefined)} ${basis.quantityUnit ?? ""}` }))} value={form.purchaseExecutionBasisId} onChange={(value) => setForm((current) => ({ ...current, purchaseExecutionBasisId: value, saleExecutionBasisId: "" }))} />
-            <SelectField label="销售执行依据" required options={executionBasisOptions.filter(({ contract }) => contract.dealId === form.dealId && contract.direction === "sale" && contract.executionStatus !== "stopped" && selectedPurchaseBasis && boot.contractLinks.some((link) => link.purchaseContractId === selectedPurchaseBasis.contract.id && link.saleContractId === contract.id)).map(({ contract, basis }) => ({ value: basis.id, label: `${contract.contractNumber} · ${basis.basisNumber} · 剩余 ${formatQuantity(basis.remainingQuantity ?? undefined)} ${basis.quantityUnit ?? ""}` }))} value={form.saleExecutionBasisId} onChange={set("saleExecutionBasisId")} />
+            <SelectField label="采购执行依据" required options={executionBasisOptions.filter(({ contract }) => contract.dealId === form.dealId && contract.direction === "purchase" && contract.executionStatus !== "stopped").map(({ contract, basis }) => ({ value: basis.id, label: `${contract.contractNumber}，${basis.basisNumber}，剩余 ${formatQuantity(basis.remainingQuantity ?? undefined)} ${basis.quantityUnit ?? ""}` }))} value={form.purchaseExecutionBasisId} onChange={(value) => setForm((current) => ({ ...current, purchaseExecutionBasisId: value, saleExecutionBasisId: "" }))} />
+            <SelectField label="销售执行依据" required options={executionBasisOptions.filter(({ contract }) => contract.dealId === form.dealId && contract.direction === "sale" && contract.executionStatus !== "stopped" && selectedPurchaseBasis && boot.contractLinks.some((link) => link.purchaseContractId === selectedPurchaseBasis.contract.id && link.saleContractId === contract.id)).map(({ contract, basis }) => ({ value: basis.id, label: `${contract.contractNumber}，${basis.basisNumber}，剩余 ${formatQuantity(basis.remainingQuantity ?? undefined)} ${basis.quantityUnit ?? ""}` }))} value={form.saleExecutionBasisId} onChange={set("saleExecutionBasisId")} />
             {form.purchaseExecutionBasisId && selectedPurchaseBasis && !boot.contractLinks.some((link) => link.purchaseContractId === selectedPurchaseBasis.contract.id) ? <p className="richer-guidance">先在合同台账关联销售合同。</p> : null}
             <Field
               label="执行日期"

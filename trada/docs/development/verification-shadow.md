@@ -1,8 +1,8 @@
 # 影子验证：第一阶段
 
-> 当前范围护栏已让 `verify:affected` 对未证明运行时闭包的非文档输入执行 full；下文“affected保持原样”仅说明第一阶段历史。影子执行器仍不缩减 gate，现有 CI 对 affected 的调用会随该护栏扩大执行范围。
+> 当前范围护栏已让 `verify:affected` 对未证明运行时闭包的非文档输入执行 full；下文“affected保持原样”仅说明第一阶段历史。影子执行器仍不缩减 gate；CI 现由四个固定组并行执行完整覆盖，影子诊断不参与放行。
 
-本阶段提供可解释风险报告、原有全量门禁的计时观察器和漏测挑战评估函数。`verify:shadow` 是显式本地入口，尚未接入 CI；现有 `verify:affected` 和工作流保持原样。没有减少测试、故障矩阵、超时或发布检查，没有引入结果缓存。
+本阶段提供可解释风险报告、原有全量门禁的计时观察器和漏测挑战评估函数。`verify:shadow` 是显式本地入口，尚未接入 CI；默认 `verify:affected` 已简化为纯文档/full 判定，候选解释需显式 `--explain`。没有减少测试、故障矩阵、超时或发布检查，没有引入结果缓存。
 
 ## 使用
 
@@ -56,7 +56,7 @@ npm run verify:shadow:compare -- --run /path/run.json --log /path/job.log --targ
 # --log-binding /path/log-source.json --inventory /path/inventory.json --selection /path/selection.json --artifacts /path/artifacts.json
 ```
 
-本阶段只支持单 job；多 job 缺少逐 job 日志绑定协议，统一判缺证，即使结果分片看似齐全也不例外。所有参数都是只读输入文件，输出为 JSON（直接使用 node 入口可避免 npm 的命令提示前缀）。退出码 2 为 `inconclusive`，1 为 `missed-failure`，0 为 `no-missed-failure-observed`。**0 也不是 CI/发布通过**：即使候选选中了全部失败测试，仍可能是“未观察到遗漏”而全量失败。始终 `eligibleForGate: false`。
+本比较器只支持历史单 job 运行；当前四组 CI 运行会返回 `inconclusive`，不能用于当前 CI 的全量覆盖证明。多 job 缺少逐 job 日志绑定协议，统一判缺证，即使结果分片看似齐全也不例外。所有参数都是只读输入文件，输出为 JSON（直接使用 node 入口可避免 npm 的命令提示前缀）。退出码 2 为 `inconclusive`，1 为 `missed-failure`，0 为 `no-missed-failure-observed`。**0 也不是 CI/发布通过**：即使候选选中了全部失败测试，仍可能是“未观察到遗漏”而全量失败。始终 `eligibleForGate: false`。
 
 输入契约：
 
@@ -82,7 +82,7 @@ npm run verify:collect -- --out /tmp/trada-final-plan-unique
 npm run verify:collect -- --out /tmp/trada-final-run-unique --run
 ```
 
-输出目录必须位于仓库外且尚不存在；不自动覆盖、续跑或复用旧 SHA。默认只记录计划。实际采集仍保留全部原有测试、lint、build：只有 `verify:full`、`test`、`lint` 三个聚合脚本精确匹配既有命令且没有额外 pre/post hooks 时，才按原顺序拆成 10 阶段，首段为 `check:file-size`；否则退回单个原样 `verify:full`。失败立即停止，后续保持 not-run；每个阶段完成即保存退出码和墙钟耗时，避免 CI 单 job 60 分钟限制丢失已完成阶段证据。这里不改变 CI。
+输出目录必须位于仓库外且尚不存在；不自动覆盖、续跑或复用旧 SHA。默认只记录计划。实际采集始终执行原样 `npm run verify:full`，保留全部测试、lint、build 和 npm pre/post hooks。命令顺序只由根 `package.json` 定义，采集器不再复制聚合脚本或维护第二套阶段展开清单。整体日志保留完整输出，`npm-timings.jsonl` 继续记录内部 npm 阶段的开始、结束和退出码；失败与未完成仍如实记录。这里不改变 CI。
 
 `source-before.json` / `source-after.json` 哈希 Git 跟踪文件及未忽略的未跟踪文件，包含路径、可执行位、大小、内容 SHA-256 和总 `sourceId`。`baseHead` 只是来源提交；dirty 时 `committedSha: null`，不能把未提交候选当成该 HEAD 已验证。前后内容或 HEAD 变化使本轮失败。忽略的依赖、构建产物和外部数据库不在源码哈希内，需另行记录依赖准备和真实运行门禁；前后哈希不能证明执行期间从未有改动后还原。
 

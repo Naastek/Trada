@@ -769,7 +769,6 @@ function StokaWorkspace({
       <main className="login-shell restore-relogin-gate">
         <section className="login-panel" aria-labelledby="restore-relogin-title">
           <div>
-            <p className="eyebrow">库存调度维护</p>
             <h1 id="restore-relogin-title">恢复已完成，请重新登录</h1>
           </div>
           <p className="summary-copy">业务数据已经恢复。为避免继续使用恢复前的会话状态，当前工作区已锁定。</p>
@@ -799,7 +798,7 @@ function StokaWorkspace({
                         {visibleBadgeKinds.length > 0 || riskBadges.data.incomplete ? <HelpTip label="风险角标说明" content="统计全部获准仓库与产品未来30天内的风险事件，不受页面筛选影响。同仓同SKU连续缺货跨周只计一次，库存恢复后再次缺货另计；同一事件在每类角标内只计一次，各类数字不能相加，点击可查看涉及的全部卡片。" /> : null}
                         {riskBadges.data.incomplete ? <span className="matrix-risk-read-state">预警未完整</span> : null}
                       </span> : null}
-                      {canReadMatrix && riskBadges.error ? <button className="matrix-risk-read-state" onClick={() => void riskBadges.reload()} type="button">预警读取失败 · 重试</button> : null}
+                      {canReadMatrix && riskBadges.error ? <button className="matrix-risk-read-state" onClick={() => void riskBadges.reload()} type="button">预警读取失败，重试</button> : null}
   </>
 
   return (

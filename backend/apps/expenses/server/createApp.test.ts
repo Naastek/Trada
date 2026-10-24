@@ -227,19 +227,20 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     expect(updateReceiptAccountSetting).toHaveBeenCalledWith(value, expect.objectContaining({ authUserId: 'a-1' }))
   })
 
-  it('reports setup readiness and blocks batch APIs until both user prerequisites are complete', async () => {
+  it('reports setup readiness while keeping draft batch APIs available before Feishu binding', async () => {
     const setupStatus = vi.fn().mockReturnValue({ ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '' })
     const assertUserSetupReady = vi.fn(() => { throw new HttpError(409, '请先绑定飞书账号后再使用报销工作台') })
     const setupApp = createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      feishuIntegration: { setupStatus, assertUserSetupReady } as never,
+      feishuIntegration: { setupStatus, assertUserSetupReady, defaultBatchTarget: () => undefined } as never,
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
     })
 
     await request(await testServers.listen(setupApp)).get('/api/feishu/setup-status').expect(200, { ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '' })
-    await request(await testServers.listen(setupApp)).get('/api/batches').expect(409, { message: '请先绑定飞书账号后再使用报销工作台' })
+    await request(await testServers.listen(setupApp)).get('/api/batches').expect(200, { batches: [] })
+    await request(await testServers.listen(setupApp)).post('/api/batches').send({ title: '待绑定草稿' }).expect(201)
     expect(setupStatus).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'a-1' }))
-    expect(assertUserSetupReady).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'a-1' }))
+    expect(assertUserSetupReady).not.toHaveBeenCalled()
   })
 
   it('validates an administrator-selected Feishu mapping target against PassAuth access', async () => {

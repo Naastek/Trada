@@ -7,12 +7,13 @@
 ```bash
 npm run verify:affected -- --dry-run
 node trada/tooling/scripts/verify-affected.mjs --base <基线提交> --json
+node trada/tooling/scripts/verify-affected.mjs --base <基线提交> --json --explain
 npm run verify:affected -- --base <基线提交>
 ```
 
-当前 JSON 同时返回 `candidateScope` 与实际执行的 `scope`。没有经审查的运行时闭包登记，非文档输入（含测试、工具、依赖和原型）一律 full；下表不能作为排除检查的证明。已知 HTTP/事件见证只解释义务，不是完整依赖图。纯文档沿用既有策略；显式 `verify:app` 是开发诊断检查点，输出 `releaseCoverageEstablished: false`。
+默认 JSON 只描述实际计划；显式 `--explain` 才额外返回 `candidateScope`、依赖见证和风险诊断。默认入口只判断纯文档或 full，不为全量执行预先构建候选依赖图。没有经审查的运行时闭包登记，非文档输入（含测试、工具、依赖和原型）一律 full；下表不能作为排除检查的证明。已知 HTTP/事件见证只解释义务，不是完整依赖图。纯文档沿用既有策略；显式 `verify:app` 是开发诊断检查点，输出 `releaseCoverageEstablished: false`。
 
-`--json` 隐含 dry-run，输出已解析的基线 SHA、原始变更文件、应用、检查组、判定原因及命令数组，不执行检查。默认基线为 `HEAD`，包含暂存、未暂存、删除及未跟踪文件；重命名按旧路径删除与新路径增加处理。提交后必须明确指定实际基线，干净工作区不代表新提交已经验证。多个任务共享工作区时，判定覆盖工作区全部变化，不按任务名或最近一个提交擅自缩小。
+`--json` 隐含 dry-run，输出已解析的基线 SHA、原始变更文件、实际范围及命令数组；应用归属、检查组和候选判定原因仅在 `--explain` 中提供，不执行检查。默认基线为 `HEAD`，包含暂存、未暂存、删除及未跟踪文件；重命名按旧路径删除与新路径增加处理。提交后必须明确指定实际基线，干净工作区不代表新提交已经验证。多个任务共享工作区时，判定覆盖工作区全部变化，不按任务名或最近一个提交擅自缩小。
 
 ## 候选归属矩阵（不是当前有效执行范围）
 
@@ -66,3 +67,7 @@ node trada/tooling/scripts/verification-prototypes.mjs user-guide
 这些做法通过现有脚本实现，未安装 Nx、Turborepo 或新增远端缓存服务。
 
 未来若要缩小范围，必须先证明具名路径的运行时生产者/消费者及独立测试入口，并覆盖新增、删除、重命名、动态 URL、内嵌 DDL 和漏选失败挑战；未证明或失效时仍 full。当前护栏不减用例、超时或 skip，也不将真实 PG/Docker 条件跳过算作通过。
+
+### 固定 CI 组的补充检查
+
+`npm run verify:ci:extras -- --base <基线提交>` 仅供已完成 full 固定组的 CI 编排使用：执行同一实际计划中除差异检查和 `verify:full` 之外的原型及变更相关 opt-in 检查，不构成独立全量证明。`--supplemental-json` 只输出该补充计划。普通开发和交付继续使用 `verify:affected` 或 `verify:full`；纯文档检查由 preflight 的普通入口执行。

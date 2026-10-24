@@ -100,7 +100,7 @@ function BusinessSituationSummary({ boot, deals, ledgerView }: { boot: Bootstrap
     <DynamicSummary
       preferenceKey={`business-ledger-${ledgerView}`}
       title="业务情况摘要"
-      scopeLabel={`${deals.length} 笔业务 · ${ledgerView === "current" ? "已登记订单预计" : "合同全周期预计"}`}
+      scopeLabel={`${deals.length} 笔业务，${ledgerView === "current" ? "已登记订单预计" : "合同全周期预计"}`}
       items={businessSituationSummaryItems(boot, deals, ledgerView)}
       defaultVisibleCount={5}
     />
@@ -236,7 +236,7 @@ function BusinessAnalysisPanel({
         ) : null}
       </div>
       <div className="richer-business-row-menu__contracts">
-        <strong>合同列表 · {actionMenuContracts.length} 份</strong>
+        <strong>合同列表，{actionMenuContracts.length} 份</strong>
         {actionMenuContracts.length ? (
           <div className="richer-business-row-menu__contract-list">
             {actionMenuContracts.map((contract) => (
@@ -249,7 +249,7 @@ function BusinessAnalysisPanel({
                 onClick={() => { closeActionMenu(false); onNavigate("globalLedger"); }}
               >
                 <span>
-                  <strong>{contract.direction === "purchase" ? "采购合同" : "销售合同"} · {contract.contractNumber}</strong>
+                  <strong>{contract.direction === "purchase" ? "采购合同" : "销售合同"}，{contract.contractNumber}</strong>
                   <small>{folioReferenceLabel(contract.revisions.find((item) => item.revisionNumber === contract.currentRevision)?.folioReferences, 'parties', contract.partyId) ?? labelOfParty(boot.parties, contract.partyId)}</small>
                 </span>
                 <Status tone={contract.status === "effective" ? "positive" : contract.status === "draft" ? "warning" : "neutral"}>
@@ -355,7 +355,7 @@ function BusinessAnalysisPanel({
                 </td>
                 <td>{analysis ? `${formatQuantity(analysis.quantity)} ${analysis.quantityUnit}` : "—"}</td>
                 <td>{analysis ? formatAmount(analysis.revenueAmount, analysis.currency) : "—"}</td>
-                <td>{analysis ? <><span>采购 {formatAmount(analysis.purchaseCostAmount, analysis.currency)}</span><br /><span className="richer-cell-muted">运费 {formatAmount(analysis.freightCostAmount, analysis.currency)} · 其他费用 {formatAmount(analysis.directCostAmount, analysis.currency)}</span></> : "—"}</td>
+                <td>{analysis ? <><span>采购 {formatAmount(analysis.purchaseCostAmount, analysis.currency)}</span><br /><span className="richer-cell-muted">运费 {formatAmount(analysis.freightCostAmount, analysis.currency)}，其他费用 {formatAmount(analysis.directCostAmount, analysis.currency)}</span></> : "—"}</td>
                 <td>{analysis ? `${formatAmount(analysis.unitMargin, analysis.currency)} / ${analysis.quantityUnit}` : "—"}</td>
                 <td>{analysis ? <strong>{formatAmount(analysis.contributionMarginAmount, analysis.currency)}</strong> : "—"}</td>
                 <td>{analysis ? <BusinessCashOccupationCell cash={analysis.cashOccupation} scopeLabel="整笔业务合并" /> : "—"}</td>

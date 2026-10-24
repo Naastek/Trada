@@ -512,7 +512,7 @@ test('FileInput copy and filename styles do not use truncation ellipses', () => 
   assert.doesNotMatch(block, /\.\.\.|…/)
   assert.doesNotMatch(styleBlock, /text-overflow\s*:\s*ellipsis/)
   assert.match(styleBlock, /overflow-wrap\s*:\s*anywhere/)
-  assert.match(styleBlock, /\.file-input-description\s*\{[\s\S]*?min-width:\s*0[\s\S]*?flex-basis:\s*100%[\s\S]*?font-size:\s*11px[\s\S]*?overflow-wrap:\s*anywhere[\s\S]*?text-align:\s*center/)
+  assert.match(styleBlock, /\.file-input-description\s*\{[\s\S]*?min-width:\s*0[\s\S]*?font-size:\s*12px[\s\S]*?overflow-wrap:\s*anywhere[\s\S]*?text-align:\s*left/)
   assert.match(styleBlock, /\.file-input-formats\s*\{[\s\S]*?border-top:\s*1px solid var\(--color-border-subtle\)/)
   assert.match(styleBlock, /\.file-input-format\s*\{[\s\S]*?background:\s*var\(--color-surface\)[\s\S]*?font-weight:\s*800/)
 })

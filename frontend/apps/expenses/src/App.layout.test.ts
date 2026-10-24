@@ -8,7 +8,7 @@ const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
 
 describe('Expenses workbench desktop layout', () => {
   it('uses Expenses reimbursement branding in the browser title', () => {
-    expect(html).toContain('<title>Expenses · 报销</title>')
+    expect(html).toContain('<title>Expenses｜报销</title>')
     expect(html).not.toContain('Expenses 发票')
   })
 
@@ -26,7 +26,7 @@ describe('Expenses workbench desktop layout', () => {
 
   it('keeps the desktop detail column in the base workbench grid', () => {
     expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: clamp\(240px, 21vw, 272px\) minmax\(320px, 1fr\) 320px;/)
-    expect(css).toMatch(/\.workbench-overview \{[^}]*grid-template-columns: minmax\(260px, 1fr\) auto auto;/)
+    expect(css).toMatch(/\.workbench-overview \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;/)
     expect(css).not.toContain('workbench-flow--detail-open')
   })
 
@@ -44,9 +44,9 @@ describe('Expenses workbench desktop layout', () => {
   })
 
   it('keeps the review toolbar and category tabs inside narrow workspaces', () => {
-    expect(css).toMatch(/\.workbench-category-tabs \{[^}]*display: grid;[^}]*grid-template-columns: repeat\(auto-fit, minmax\(118px, 1fr\)\);[^}]*overflow: visible;/)
+    expect(css).toMatch(/\.workbench-category-tabs \{[^}]*display: flex;[^}]*overflow-x: auto;/)
     expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-review > header \{[^}]*flex-direction: column;/)
-    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tabs \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(82px, 1fr\)\);[^}]*overflow: visible;/)
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tabs \{[^}]*overflow-x: auto;/)
     expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tab \{[^}]*min-width: 0;[^}]*max-width: none;/)
   })
 

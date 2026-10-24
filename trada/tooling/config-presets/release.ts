@@ -31,8 +31,8 @@ export function renderReleaseLauncher(template: string, metadata: ReleaseMetadat
   const marker = /<p class="launcher-version"[^>]*>[\s\S]*?<\/p>/g
   if ([...template.matchAll(marker)].length !== 1) throw new Error('Launcher must contain exactly one version element')
   const label = `Trada v${metadata.trada.version}`
-  const detail = `${metadata.source.commit} · ${metadata.source.committedAt}${metadata.source.dirty ? ' · 本地开发，尚未发布' : ''}`
-  return template.replace(marker, `<p class="launcher-version" aria-label="${escapeHtml(`Trada 版本 v${metadata.trada.version}`)}" title="${escapeHtml(detail)}">${escapeHtml(label)}${metadata.source.dirty ? ' · 开发' : ''}</p>`)
+  const detail = `${metadata.source.commit}，${metadata.source.committedAt}${metadata.source.dirty ? '；本地开发，尚未发布' : ''}`
+  return template.replace(marker, `<p class="launcher-version" aria-label="${escapeHtml(`Trada 版本 v${metadata.trada.version}`)}" title="${escapeHtml(detail)}">${escapeHtml(label)}${metadata.source.dirty ? '（开发）' : ''}</p>`)
 }
 
 /** The selector is copied, not bundled by Vite; ship shared tokens and fonts in its own root. */

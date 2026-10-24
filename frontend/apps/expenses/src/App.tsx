@@ -15,8 +15,8 @@ import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { EmptyState, ErrorState, FullscreenState, LoadingState, SuccessState } from '@trada/ui/states'
-import { clearWorkbench, createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchExpensesSetupStatus, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type ExpensesSetupStatus, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
+import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
+import { clearWorkbench, createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { AuditLog } from './components/AuditLog'
 import { PdfExportSettingsPage } from './components/PdfExportSettingsPage'
 import { RuleWorkspace, type RuleFocusRequest } from './components/RuleWorkspace'
@@ -24,7 +24,6 @@ import { Workbench } from './components/Workbench'
 import { FeishuIntegrationPage } from './components/FeishuIntegrationPage'
 import { FeishuIdentityMappingsPage } from './components/FeishuIdentityMappingsPage'
 import { FeishuInboxPage } from './components/FeishuInboxPage'
-import { ExpensesSetupModal } from './components/ExpensesSetupModal'
 
 type View = 'workbench' | 'feishu-inbox' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
@@ -71,9 +70,6 @@ export default function App() {
   const [currentUserName, setCurrentUserName] = useState('')
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
   const [state, setState] = useState<StatePayload | null>(null)
-  const [setupStatus, setSetupStatus] = useState<ExpensesSetupStatus | null>(null)
-  const [setupLoading, setSetupLoading] = useState(true)
-  const [setupError, setSetupError] = useState('')
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [auditLoading, setAuditLoading] = useState(false)
   const [auditError, setAuditError] = useState('')
@@ -113,27 +109,15 @@ export default function App() {
     catch (cause) { const message = errorMessage(cause, 'Expenses 加载失败'); setNeedsLogin(message.includes('登录 PassAuth')); setError(message.includes('登录 PassAuth') ? '' : message) }
     finally { setLoading(false) }
   }, [])
-  const loadSetupStatus = useCallback(async () => {
-    setSetupLoading(true)
-    setSetupError('')
-    try { setSetupStatus(await fetchExpensesSetupStatus()) }
-    catch (cause) {
-      setSetupStatus(null)
-      setSetupError(errorMessage(cause, '报销前置配置检查失败'))
-    } finally {
-      setSetupLoading(false)
-    }
-  }, [])
   const loadBootstrap = useCallback(async () => {
-    setLoading(true); setSetupLoading(true); setError(''); setSetupError('')
+    setLoading(true); setError('')
     try {
-      const [nextState, session, nextSetupStatus] = await Promise.all([fetchState(), fetchPassAuthAccount(), fetchExpensesSetupStatus()])
+      const [nextState, session] = await Promise.all([fetchState(), fetchPassAuthAccount()])
       if (!session.account) {
-        setState(null); setSetupStatus(null); setAuthUserId(null); setCurrentUserName(''); setIsPlatformAdmin(false); setActiveBatchId(null); setNeedsLogin(true)
+        setState(null); setAuthUserId(null); setCurrentUserName(''); setIsPlatformAdmin(false); setActiveBatchId(null); setNeedsLogin(true)
         return
       }
       setState(nextState)
-      setSetupStatus(nextSetupStatus)
       setNeedsLogin(false)
       setAuthUserId(session.account.id)
       setCurrentUserName(session.account.displayName?.trim() || session.account.username?.trim() || session.account.id)
@@ -144,7 +128,7 @@ export default function App() {
       const message = errorMessage(cause, 'Expenses 加载失败')
       setNeedsLogin(message.includes('登录 PassAuth'))
       setError(message.includes('登录 PassAuth') ? '' : message)
-    } finally { setLoading(false); setSetupLoading(false) }
+    } finally { setLoading(false) }
   }, [initialBatchId])
   const loadAudit = useCallback(async () => {
     setAuditLoading(true); setAuditError('')
@@ -359,10 +343,6 @@ export default function App() {
   if (needsLogin) return <PassAuthRedirectScreen eyebrow="费用报销" module="expenses" />
   if (loading) return <FullscreenState loading><LoadingState message="Expenses 正在加载" /></FullscreenState>
   if (!state) return <FullscreenState><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></FullscreenState>
-  const setupGateOpen = !setupStatus?.ready && view === 'workbench'
-  const repairedConnectionName = setupStatus?.defaultConnectionResolution === 'auto_repaired'
-    ? setupStatus.eligibleConnections?.find((connection) => connection.id === setupStatus.defaultConnectionId)?.name
-    : ''
   return <AccountThemeProvider toastEventName="expenses:toast" authUserId={authUserId}><SummaryPreferencesProvider appId="expenses" userId={authUserId}><FeishuSettingsProvider key={authUserId} disabled={sessionExpired}><AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={{ title: 'Expenses', subtitle: '费用报销' }} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('expenses')}
     nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="nav-group" key={group}><span className="nav-group__label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</div> : null })}</nav>}
@@ -374,24 +354,14 @@ export default function App() {
       {logoutError && !sessionExpired ? (
         <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} />
       ) : null}
-      <ExpensesSetupModal
-        error={setupError}
-        isPlatformAdmin={isPlatformAdmin}
-        loading={setupLoading}
-        open={setupGateOpen}
-        status={setupStatus}
-        onOpenFeishuSettings={() => setView('feishu')}
-        onRefresh={loadSetupStatus}
-      />
       {confirmDialog}
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.expenses}`} />
     </>}
   >
     {view === 'rules' && isPlatformAdmin ? <RuleWorkspace actions={<PageActions>{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></PageActions>} categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : <Page title={viewTitle(view, isPlatformAdmin)} action={view === 'feishu-identities' && isPlatformAdmin ? <Button icon={<ArrowLeft size={15} />} onClick={() => navigateTo('feishu')}>返回我的飞书</Button> : undefined}>
-      {setupStatus?.ready && repairedConnectionName ? <SuccessState message={`原飞书主体不可用，已自动切换到“${repairedConnectionName}”。`} /> : null}
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       <div className={`expenses-view expenses-view--${view}`}>
-      {view === 'workbench' && setupStatus?.ready ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
+      {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
       {view === 'feishu-inbox' ? <FeishuInboxPage isPlatformAdmin={isPlatformAdmin} openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} onReviseApproval={reviseApprovalInWorkbench} /> : null}
       {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { testRequestId.current += 1; setTestFile(file); setTestResponse(null); setTestError(''); if (file) void runTest(file); else setTestingRules(false) }} onRun={() => void runTest()} /> : null}
       {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" titleHint="最多显示最近 200 条。">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
@@ -404,7 +374,7 @@ export default function App() {
       <div className="rule-transfer-sections">
         <section>
           <div><strong>自动备份</strong><span>每次规则保存、移动或删除后都会生成服务器备份；导入前会先备份当前规则，可随时下载恢复。</span></div>
-          {ruleBackupsLoading ? <LoadingState message="正在加载自动备份" /> : ruleBackupsError ? <ErrorState message={ruleBackupsError} action={<Button onClick={() => void openRuleTransfer()}>重试</Button>} /> : ruleBackups.length ? <div className="rule-backup-list">{ruleBackups.map((backup) => <div key={backup.id}><span><strong>{backup.reason}</strong><small>{new Date(backup.createdAt).toLocaleString('zh-CN')} · {backup.actorDisplayName}</small></span><Button icon={<Download size={14} />} onClick={() => void exportRuleBackup(backup)}>下载</Button></div>)}</div> : <EmptyState message="首次修改规则后会在这里生成自动备份。" />}
+          {ruleBackupsLoading ? <LoadingState message="正在加载自动备份" /> : ruleBackupsError ? <ErrorState message={ruleBackupsError} action={<Button onClick={() => void openRuleTransfer()}>重试</Button>} /> : ruleBackups.length ? <div className="rule-backup-list">{ruleBackups.map((backup) => <div key={backup.id}><span><strong>{backup.reason}</strong><small>{new Date(backup.createdAt).toLocaleString('zh-CN')}，{backup.actorDisplayName}</small></span><Button icon={<Download size={14} />} onClick={() => void exportRuleBackup(backup)}>下载</Button></div>)}</div> : <EmptyState message="首次修改规则后会在这里生成自动备份。" />}
           <div className="rule-transfer-actions"><Button icon={<Download size={15} />} onClick={() => void exportCurrentRules()}>下载当前规则</Button></div>
         </section>
         <section>
@@ -428,7 +398,7 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
   const editableCategory = response ? state.categories.some((category) => category.name === response.result.category) : false
   return <div className="rule-test-workspace">
     <header className="rule-test-intro">
-      <div><span className="rule-test-eyebrow">规则校验</span><h2>用真实发票验证分类结果</h2><HelpTip content="上传一张 PDF，系统会读取票面内容，并按当前有效规则给出分类与判断依据。" label="规则测试说明" /></div>
+      <div><div className="rule-test-title"><h2>用真实发票验证分类结果</h2><HelpTip content="上传一张 PDF，系统会读取票面内容，并按当前有效规则给出分类与判断依据。" label="规则测试说明" /></div></div>
       <ol className="rule-test-steps" aria-label="规则测试流程"><li><span>1</span><strong>选择 PDF</strong></li><li><span>2</span><strong>识别票面</strong></li><li><span>3</span><strong>核对分类</strong></li></ol>
     </header>
 
@@ -448,7 +418,7 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
     {response ? <article className={needsReview ? 'rule-test-result rule-test-result--attention' : 'rule-test-result'}>
       <header aria-live="polite" role="status"><span className="rule-test-result-icon">{needsReview ? <TriangleAlert aria-hidden="true" size={20} /> : <CheckCircle2 aria-hidden="true" size={20} />}</span><div><span>{needsReview ? '需要人工核对' : '建议归类'}</span><h3>{response.result.category}</h3><p>{response.result.reason}</p></div><div className="rule-test-result-status"><strong>{response.result.status}</strong><span>{response.result.confidence}置信度</span></div></header>
       <div className="rule-test-result-body">
-        <section><h4>识别依据</h4><dl className="rule-test-facts"><div><dt>命中关键词</dt><dd>{response.result.matched_keywords.join('、') || '未命中'}</dd></div><div><dt>候选分类</dt><dd>{response.result.candidates.join('、') || '无'}</dd></div><div><dt>识别方式</dt><dd>{method}</dd></div><div><dt>识别范围</dt><dd>{response.extraction.pages_processed}/{response.extraction.pages_total} 页 · {response.extraction.text_chars} 字{response.extraction.truncated ? '（仅处理前 3 页）' : ''}</dd></div></dl></section>
+        <section><h4>识别依据</h4><dl className="rule-test-facts"><div><dt>命中关键词</dt><dd>{response.result.matched_keywords.join('、') || '未命中'}</dd></div><div><dt>候选分类</dt><dd>{response.result.candidates.join('、') || '无'}</dd></div><div><dt>识别方式</dt><dd>{method}</dd></div><div><dt>识别范围</dt><dd>{response.extraction.pages_processed}/{response.extraction.pages_total} 页，{response.extraction.text_chars} 字{response.extraction.truncated ? '（仅处理前 3 页）' : ''}</dd></div></dl></section>
         <section className="rule-test-source"><div><h4>票面文字预览</h4><span>{method}</span></div><pre>{response.extracted_text_preview || '未识别到票面文字'}</pre></section>
       </div>
       <footer className="rule-test-result-actions"><Button disabled={testing} onClick={onRun}>{testing ? '正在重新测试' : '使用当前文件重新测试'}</Button>{editableCategory ? <Button variant="primary" onClick={() => onEditRule(response.result.category)}>调整此分类规则</Button> : null}</footer>

@@ -21,8 +21,8 @@
     "@trada/document-text": "file:../../../packages/document-text",
     "@trada/shared": "file:../../../trada/foundation/shared",
     "express": "^5.2.1",
-    "multer": "^2.2.0",
-    "sharp": "0.35.3"
+    "multer": "^2.5.0",
+    "sharp": "0.35.5"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

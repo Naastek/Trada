@@ -6,7 +6,7 @@ import { EXPENSES_TOAST_EVENT } from './toastEvents'
 
 type WorkbenchMockApi = Record<
   'createBatch' | 'uploadBatchItems' | 'fetchBatch' | 'fetchBatches' |
-  'fetchFeishuStatus' | 'fetchReceiptAccountSetting' | 'saveReceiptAccountSetting',
+  'fetchFeishuStatus' | 'fetchFeishuTargets' | 'updateBatchFeishuTarget' | 'fetchReceiptAccountSetting' | 'saveReceiptAccountSetting',
   Mock
 >
 
@@ -15,7 +15,7 @@ export function createWorkbenchTestFixture(
   Workbench: typeof import('./Workbench').Workbench,
   ToastProvider: typeof import('@trada/ui/toast').ToastProvider,
 ) {
-  const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'draft', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
+  const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'draft', feishu_target_connection_id: 'primary', feishu_target_approval_code: 'approval-primary', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
   const autoItem: BatchItem = { id: 'item-auto', batch_id: batch.id, kind: 'invoice', original_filename: '交通发票.pdf', media_type: 'image/jpeg', recognition_method: 'ocr', requires_manual_review: true, extracted_text_excerpt: '出租车', classification_category: '交通费', classification_status: 'auto', amount_cents: 4800, amount_verification_status: 'verified', information_confirmed: true, note: '', paired_item_id: null, sort_order: 0, created_at: batch.created_at, updated_at: batch.updated_at }
   const exceptionItem: BatchItem = { id: 'item-exception', batch_id: batch.id, kind: 'invoice', original_filename: '未知发票.pdf', media_type: 'image/jpeg', recognition_method: 'ocr', requires_manual_review: true, extracted_text_excerpt: '待确认', classification_category: '待人工确认', classification_status: 'exception', amount_cents: null, amount_verification_status: 'missing', information_confirmed: true, note: '', paired_item_id: null, sort_order: 1, created_at: batch.created_at, updated_at: batch.updated_at }
   const itinerary: BatchItem = { id: 'item-itinerary', batch_id: batch.id, kind: 'itinerary', original_filename: '行程单.pdf', media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false, extracted_text_excerpt: '', classification_category: '交通费', classification_status: 'confirmed', amount_cents: null, amount_verification_status: 'missing', information_confirmed: true, note: '', paired_item_id: autoItem.id, sort_order: 2, created_at: batch.created_at, updated_at: batch.updated_at }
@@ -47,9 +47,15 @@ export function createWorkbenchTestFixture(
     fireEvent.click(within(queue).getByText(filename).closest('button')!)
   }
 
+  function configureTargets() {
+    api.fetchFeishuTargets.mockResolvedValue({ targets: [{ connectionId: 'primary', connectionName: '主飞书', tenantKey: 'tenant-primary', approvalName: '费用报销', approvalCode: 'approval-primary', approvalDefinitionId: 'definition-primary', connectionRevision: 2, enabled: true, bound: true, selfBindAllowed: true }], defaultConnectionId: 'primary', defaultConnectionResolution: 'saved' })
+    api.updateBatchFeishuTarget.mockImplementation(async (_id: string, connectionId: string) => ({ batch: { ...batch, feishu_target_connection_id: connectionId, feishu_target_approval_code: 'approval-' + connectionId, updated_at: '2026-07-13T00:01:00.000Z' } }))
+  }
+
   function registerMainHooks() {
       beforeEach(() => {
         vi.clearAllMocks()
+        configureTargets()
         api.fetchBatches.mockResolvedValue({ batches: [] })
         api.fetchFeishuStatus.mockResolvedValue({ connections: [{ id: 'primary', name: '主飞书', enabled: true, submitMode: 'review' }], identities: [{ connectionId: 'primary', authUserId: 'user-1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', accountOptionId: 'bank-option', updatedAt: 'now' }], defaultConnectionId: 'primary' })
         api.fetchReceiptAccountSetting.mockResolvedValue({ setting: { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' } })
@@ -61,7 +67,7 @@ export function createWorkbenchTestFixture(
   }
 
   function registerDuplicateHooks() {
-      beforeEach(() => { vi.clearAllMocks(); api.fetchBatches.mockResolvedValue({ batches: [] }) })
+      beforeEach(() => { vi.clearAllMocks(); configureTargets(); api.fetchBatches.mockResolvedValue({ batches: [] }) })
   }
 
   return {

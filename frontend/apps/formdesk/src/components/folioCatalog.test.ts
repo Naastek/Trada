@@ -30,6 +30,20 @@ describe('folioCatalog', () => {
     })
   })
 
+  it('keeps a pending target selectable without treating its Folio fields or code as active', () => {
+    const pending = parseFolioCatalog({
+      records: [{ id: 'group-pending', kind: 'groups', version: 5, availability: 'available', code: 'GRP-005', fields: { 集团名称: '升版名称' } }],
+      boundRecordIds: [],
+      bindings: [],
+      pendingBindings: [{ folioRecordId: 'group-pending', sourceRecordId: 'legacy-customer' }],
+      unmappedSourceIds: ['legacy-customer'],
+    })
+
+    expect(folioRecordForLocalId(pending, 'legacy-customer', 'groups')).toBeUndefined()
+    expect(folioCodeLabel(undefined, pending.unmappedSourceIds?.includes('legacy-customer'))).toBe('待关联')
+    expect(pending.records).toContainEqual(expect.objectContaining({ id: 'group-pending', version: 5 }))
+  })
+
   it('parses catalog payloads and resolves local bindings', () => {
     const parsed = parseFolioCatalog({
       records: [
@@ -38,12 +52,17 @@ describe('folioCatalog', () => {
       ],
       boundRecordIds: ['loc1'],
       bindings: [{ folioRecordId: 'loc1', sourceRecordId: 'warehouse-xuzhou' }],
+      pendingBindings: [{ folioRecordId: 'group-pending', sourceRecordId: 'legacy-customer' }],
+      unmappedSourceIds: ['legacy-customer'],
     })
     expect(folioRecordForLocalId(parsed, 'warehouse-xuzhou', 'locations')?.id).toBe('loc1')
     expect(folioGroupName(parsed.records, ['g1'])).toBe('塔斯汀集团')
     expect(folioCodeLabel(parsed.records[0])).toBe('G-1')
     expect(folioCodeLabel(parsed.records[1])).toBe('待编号')
     expect(folioCodeLabel(undefined)).toBe('/')
+    expect(folioCodeLabel(undefined, parsed.unmappedSourceIds?.includes('legacy-customer'))).toBe('待关联')
+    expect(folioCodeLabel(parsed.records[0], true)).toBe('待关联')
+    expect(parsed.pendingBindings).toEqual([{ folioRecordId: 'group-pending', sourceRecordId: 'legacy-customer' }])
     expect(folioDisplay('', '徐州')).toBe('徐州')
     expect(parseFolioCatalog(null)).toEqual(emptyFolioCatalog())
   })

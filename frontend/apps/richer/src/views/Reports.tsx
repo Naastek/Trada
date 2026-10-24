@@ -113,7 +113,7 @@ function CustomerComparisonChart({ rows }: { rows: PortfolioHealthRow[] }) {
             <li key={`${row.customer}-${row.currency}`}>
               <div className="richer-customer-chart__label"><strong>{row.customer}</strong><span>{row.currency}</span></div>
               <div className="richer-customer-chart__track" aria-hidden="true"><span className={row.margin < 0n ? "is-negative" : "is-positive"} style={{ width: `${Math.max(width, absolute === 0n ? 0 : 2)}%` }} /></div>
-              <div className="richer-customer-chart__value"><strong>{formatAmount(centsToMoney(row.margin), row.currency)}</strong><span>收入 {formatAmount(centsToMoney(row.revenue), row.currency)} · 毛利率 {marginRate === null ? "—" : `${marginRate.toFixed(2)}%`}</span></div>
+              <div className="richer-customer-chart__value"><strong>{formatAmount(centsToMoney(row.margin), row.currency)}</strong><span>收入 {formatAmount(centsToMoney(row.revenue), row.currency)}，毛利率 {marginRate === null ? "—" : `${marginRate.toFixed(2)}%`}</span></div>
             </li>
           );
         })}
@@ -157,7 +157,7 @@ function PortfolioHealthTable({
           <tr key={`${row.dealId}-${row.currency}-${row.quantityUnit}`}>
             <td>
               <strong>{row.code}</strong>
-              <div className="richer-cell-muted">{row.category} · {row.currency}</div>
+              <div className="richer-cell-muted">{row.category}，{row.currency}</div>
             </td>
             {boot.reporting.scope === "global" ? (
               <td>{labelOfOwner(boot, row.ownerAuthUserId)}</td>
@@ -241,7 +241,7 @@ export function Reports({
     return () => { cancelled = true; };
   }, [boot.reporting, filters.customerGroupId, filters.productId, filters.month, retryNonce]);
   const customerOptions = [...new Map(boot.deals.filter((deal) => deal.customerGroupId && deal.customerGroupName).map((deal) => [deal.customerGroupId!, deal.customerGroupName!])).entries()].map(([value, label]) => ({ value, label }));
-  const productOptions = [...new Map(boot.deals.filter((deal) => deal.productId && deal.productName).map((deal) => [deal.productId!, `${deal.category} · ${deal.productName!}`])).entries()].map(([value, label]) => ({ value, label }));
+  const productOptions = [...new Map(boot.deals.filter((deal) => deal.productId && deal.productName).map((deal) => [deal.productId!, `${deal.category}，${deal.productName!}`])).entries()].map(([value, label]) => ({ value, label }));
   const monthOptions = [...new Set(boot.executions.map((execution) => formatBusinessDate(execution.executionDate).slice(0, 7)).filter(Boolean))].sort().reverse().map((value) => ({ value, label: value }));
   const activeFilterLabels = [filters.customerGroupId ? customerOptions.find((option) => option.value === filters.customerGroupId)?.label : "", filters.productId ? productOptions.find((option) => option.value === filters.productId)?.label : "", filters.month].filter(Boolean);
   const loadError = loadFailure?.filterKey === filterKey ? loadFailure.message : "";
@@ -264,7 +264,7 @@ export function Reports({
     : currentAnalysisItems;
   return (
     <Stack>
-      <DynamicSummary preferenceKey="analysis" title={reporting.scope === "owner" ? "我的经营摘要" : "经营摘要"} scopeLabel={activeFilterLabels.length ? activeFilterLabels.join(" · ") : "全部可见业务"} items={analysisItems} defaultVisibleCount={5} />
+      <DynamicSummary preferenceKey="analysis" title={reporting.scope === "owner" ? "我的经营摘要" : "经营摘要"} scopeLabel={activeFilterLabels.length ? activeFilterLabels.join("，") : "全部可见业务"} items={analysisItems} defaultVisibleCount={5} />
       <ContributionDashboard boot={boot} onOpenDeal={(deal) => onNavigateToBusinessDeal(deal, "overview")} />
       <details className="richer-analysis-detail-toggle"><summary>现金占用与经营明细</summary><Stack>
       <Panel

@@ -1346,7 +1346,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     if (!selected) throw new HttpError(409,'所选飞书组织不可用，请刷新后重试')
     store.prepareBinding(account.id,selected.tenantKey,request.body?.version)
     const id=encodeURIComponent(selected.connectionId)
-    const authorizeHref=selected.module==='seal'?`/trada/seal/api/identity-connections/${id}/authorize`:`/trada/expenses/api/feishu/oauth/authorize?connectionId=${id}`
+    const authorizeHref=selected.module==='seal'?`/trada/seal/api/identity-connections/${id}/authorize${request.body?.popup===true?'?popup=1':''}`:`/trada/expenses/api/feishu/oauth/authorize?connectionId=${id}${request.body?.popup===true?'&popup=1':''}`
     response.set('Cache-Control','no-store').json({authorizeHref})
   })
   for (const action of ['resolve','record'] as const) app.post(`/internal/passauth/feishu-identities/:module/${action}`, (request,response) => {

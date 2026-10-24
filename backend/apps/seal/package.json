@@ -18,9 +18,9 @@
     "@trada/backend-kit": "file:../../../trada/foundation/backend-kit",
     "@trada/shared": "file:../../../trada/foundation/shared",
     "express": "^5.2.1",
-    "multer": "^2.2.0",
+    "multer": "^2.5.0",
     "pdf-lib": "^1.17.1",
-    "sharp": "^0.35.1",
+    "sharp": "^0.35.5",
     "@trada/feishu-identity": "file:../../../packages/feishu-identity"
   },
   "devDependencies": {

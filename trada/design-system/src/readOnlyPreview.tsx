@@ -22,7 +22,7 @@ export function ReadOnlyPreviewBanner({ targetName, actorName, expiresAt, expire
   return <section className="readonly-preview-banner" aria-label="只读模拟状态">
     <div className="readonly-preview-banner__identity" role="status">
       <strong>{expired ? '只读模拟已到期' : `只读模拟：${targetName}`}</strong>
-      <span>实际登录：{actorName}{!expired && time ? <> · <time dateTime={expiresAt}>{time}</time> 到期</> : null}</span>
+      <span className="readonly-preview-banner__session"><span>实际登录：{actorName}</span>{!expired && time ? <span><time dateTime={expiresAt}>{time}</time> 到期</span> : null}</span>
       <span>无法修改数据；部分私人内容不可查看</span>
     </div>
     <Button disabled={busy} onClick={onExit}>{busy ? '正在退出…' : '退出模拟'}</Button>

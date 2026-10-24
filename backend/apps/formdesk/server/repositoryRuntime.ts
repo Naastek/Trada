@@ -6,6 +6,7 @@ import { HttpError } from './httpError.js'
 import { insertDocumentEvidence, readDocumentEvidence } from './documentEvidenceStorage.js'
 import { todayInputValue } from '../shared/draftModel.js'
 import { emptyMasterDataPreferenceHiddenKeys, masterDataPreferenceResources } from './repositoryPreferenceModel.js'
+import { activateFolioSourceBinding, readFolioBindingMetadata, stageExistingCustomerBinding, type FolioBindingMetadata } from './folioSourceBindingStorage.js'
 import type { Repository, InitialPasswordProvider, CustomerPermissionAuditActor, CustomerPermissionAuditLog, DocumentExportEvidence, DocumentEvidenceAccess, DocumentExportFileEvidence, PermissionAuditActor, FormDeskPermissionAuditLog } from './repository.js'
 import { nowIso, createId, hashToken, hashPassword, verifyPassword, usesLegacyWeakInitialPassword, DATA_VERSION_METADATA_KEY, BOOTSTRAP_FINGERPRINT_METADATA_KEY, createBootstrapDataFingerprint } from './repository.js'
 
@@ -1608,7 +1609,7 @@ pendingFolioSourceIds(resource: FolioManagedMasterDataResource): Set<string> {
     return new Set((this.db.prepare(
       `select source_id as sourceId
        from folio_source_bindings
-       where resource_type = ? and status = 'pending'`,
+       where resource_type = ? and status = 'pending' and binding_origin = 'new'`,
     ).all(resource) as Array<{ sourceId: string }>).map((row) => row.sourceId))
   }
 
@@ -1677,6 +1678,33 @@ getFolioSourceRecord<K extends FolioManagedMasterDataResource>(
     sourceId: string,
   ): MasterDataSet[K][number] | null {
     return this.rawMasterDataRecord(resource, sourceId)
+  }
+
+provisionExistingFolioCustomer(
+    sourceId: string,
+    folioRecordId: string,
+    payload: CreateRecordInputMap['customers'],
+    fieldRecords: Record<string, string>,
+    user?: UserRecord,
+  ): { record: MasterDataSet['customers'][number]; created: false } {
+    const normalizedSourceId = validateName(sourceId, 'FormDesk 客户 ID 不能为空')
+    const normalizedFolioRecordId = validateName(folioRecordId, 'Folio 资料 ID 不能为空')
+    const normalizedFieldRecords = this.normalizeFolioFieldRecords(fieldRecords)
+    this.assertExistingRecordAccess('customers', normalizedSourceId, user)
+    const customerName = validateName(payload.name, '客户名称不能为空')
+    const staged = stageExistingCustomerBinding(this.db, {
+      sourceId: normalizedSourceId,
+      folioRecordId: normalizedFolioRecordId,
+      creatorUserId: user?.id ?? '',
+      fieldRecords: normalizedFieldRecords,
+      pendingValues: { name: customerName, shortName: payload.shortName?.trim() ?? '' },
+      timestamp: nowIso(),
+      duplicateCustomerMessage: this.duplicateCustomerMessage(),
+    })
+    const record = this.rawMasterDataRecord('customers', normalizedSourceId)
+    if (!record) throw new HttpError(500, '客户关联准备失败')
+    if (staged) this.bumpDataVersion()
+    return { record, created: false }
   }
 
 provisionFolioRecord<K extends FolioManagedMasterDataResource>(
@@ -1835,62 +1863,19 @@ getFolioBindings(resource: FolioManagedMasterDataResource, sourceId: string): Re
     }
   }
 
-getFolioBindingMetadata(resource: FolioManagedMasterDataResource, sourceId: string): { status: 'pending' | 'active'; folioRecordId: string; fieldRecords: Record<string, string> } | undefined {
-    const row = this.db.prepare(
-      `select status, folio_record_id as folioRecordId, field_records_json as fieldRecords
-       from folio_source_bindings where resource_type = ? and source_id = ?`,
-    ).get(resource, sourceId) as { status: 'pending' | 'active'; folioRecordId: string; fieldRecords: string } | undefined
-    if (!row) return undefined
-    return { status: row.status, folioRecordId: row.folioRecordId, fieldRecords: this.normalizeFolioFieldRecords(JSON.parse(row.fieldRecords) as Record<string, string>) }
+getFolioBindingMetadata(resource: FolioManagedMasterDataResource, sourceId: string): FolioBindingMetadata | undefined {
+    return readFolioBindingMetadata(this.db, resource, sourceId)
 }
 
 activateFolioRecord(resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord): void {
-    const timestamp = nowIso()
-    const existing = this.db.prepare(
-      `select status
-       from folio_source_bindings
-       where resource_type = ? and source_id = ?`,
-    ).get(resource, sourceId) as { status: 'pending' | 'active' } | undefined
-    if (!existing) {
-      throw new HttpError(404, 'Folio 资料绑定不存在')
-    }
-    if (existing.status === 'active') {
-      return
-    }
-    this.db.exec('begin immediate')
-    try {
-      const result = this.db.prepare(
-        `update folio_source_bindings
-         set status = 'active', activated_at = coalesce(activated_at, ?), updated_at = ?
-         where resource_type = ? and source_id = ? and status = 'pending'`,
-      ).run(timestamp, timestamp, resource, sourceId)
-      if (Number(result.changes) === 0) {
-        throw new HttpError(404, 'Folio 资料绑定不存在')
-      }
-
-      const binding = this.db.prepare(
-        `select folio_record_id as folioRecordId, field_records_json as fieldRecords,
-                creator_user_id as creatorUserId
-         from folio_source_bindings where resource_type = ? and source_id = ?`,
-      ).get(resource, sourceId) as { folioRecordId: string; fieldRecords: string; creatorUserId: string }
-      if (resource === 'customers' && binding.creatorUserId) {
-        this.db.prepare(
-          `insert or ignore into user_customer_permissions(user_id, customer_id)
-           values(?, ?)`,
-        ).run(binding.creatorUserId, sourceId)
-      }
-      this.db.prepare(
-        `insert into folio_source_binding_audit_logs(
-           id, resource_type, source_id, folio_record_id, actor_user_id,
-           action_type, field_records_json, created_at
-         ) values(?, ?, ?, ?, ?, 'activated', ?, ?)`,
-      ).run(createId('FSBA'), resource, sourceId, binding.folioRecordId, actor?.id ?? binding.creatorUserId, binding.fieldRecords, timestamp)
-      this.db.exec('commit')
-    } catch (error) {
-      this.db.exec('rollback')
-      throw error
-    }
-    this.bumpDataVersion()
+    const activated = activateFolioSourceBinding(this.db, {
+      resource,
+      sourceId,
+      actorUserId: actor?.id ?? '',
+      timestamp: nowIso(),
+      duplicateCustomerMessage: this.duplicateCustomerMessage(),
+    })
+    if (activated) this.bumpDataVersion()
   }
 
 setFolioAvailability(

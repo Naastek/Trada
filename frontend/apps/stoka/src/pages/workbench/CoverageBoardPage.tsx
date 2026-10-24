@@ -378,7 +378,7 @@ export function CoverageBoardPage({
       <Stack>
         <div className="coverage-controls">
           <SegmentedControl label="周期模式" value={periodMode} options={[
-            { value: 'fixed', label: '本周 · 下周 · 本月 · 下月' },
+            { value: 'fixed', label: '本周、下周、本月、下月' },
             { value: 'custom', label: '自定义日期' },
           ]} onChange={(value) => {
             setPeriodMode(value as 'fixed' | 'custom')

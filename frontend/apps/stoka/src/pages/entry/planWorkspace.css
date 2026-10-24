@@ -138,7 +138,7 @@
 .plan-order-workspace .data-table-column-groups th {
   padding-block: 6px;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .plan-order-workspace .table-viewport + .table-control-bar {

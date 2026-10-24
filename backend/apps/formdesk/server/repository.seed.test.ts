@@ -93,6 +93,40 @@ describe('FormDesk repository seed password safety', () => {
     inspected.close()
   })
 
+  it('adds pending Folio values to an existing binding table without changing its rows', () => {
+    const sqlitePath = join(tempDir, 'folio-binding-upgrade.sqlite')
+    const source = openRepository(sqlitePath).provisionFolioRecord(
+      'serviceCompanies',
+      'folio-existing-binding',
+      { name: '升级前主体', shortName: '旧主体' },
+      { name: 'folio-existing-binding' },
+    ).record
+    closeRepository()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.exec('alter table folio_source_bindings drop column pending_values_json')
+    db.exec('alter table folio_source_binding_audit_logs drop column pending_values_json')
+    db.close()
+
+    const restarted = openRepository(sqlitePath)
+    expect(restarted.getFolioBindingMetadata('serviceCompanies', source.id)).toMatchObject({
+      status: 'pending',
+      folioRecordId: 'folio-existing-binding',
+      fieldRecords: { name: 'folio-existing-binding' },
+      pendingValues: {},
+    })
+    closeRepository()
+    const inspected = new DatabaseSync(sqlitePath, { readOnly: true })
+    const auditColumns = (inspected.prepare('pragma table_info(folio_source_binding_audit_logs)').all() as Array<{ name: string }>).map((column) => column.name)
+    expect(auditColumns).toContain('pending_values_json')
+    expect(inspected.prepare(
+      `select pending_values_json as pendingValues
+       from folio_source_binding_audit_logs
+       where resource_type = 'serviceCompanies' and source_id = ?`,
+    ).get(source.id)).toEqual({ pendingValues: '{}' })
+    inspected.close()
+  })
+
   it('preserves customized default-admin fields and password across repeated restarts', () => {
     const sqlitePath = join(tempDir, 'admin.sqlite')
     const customPassword = 'Custom-Admin-Password!'

@@ -69,7 +69,6 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     batchId: 'batch-1',
     categories: ['交通费', '招待费'],
     connectionId: 'connection-1',
-    connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }],
     companyOptionId: '',
     connectSelections: {},
     reimbursementPurpose: '',
@@ -78,7 +77,6 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     items: [firstItem, secondItem],
     onClose: vi.fn(),
     onClearError: vi.fn(),
-    onConnectionChange: vi.fn(),
     onCompanyOptionChange: vi.fn(),
     onConnectSelectionChange: vi.fn(),
     onReimbursementPurposeChange: vi.fn(),
@@ -134,23 +132,33 @@ describe('SubmissionReviewModal', () => {
     expect(screen.queryByText('feishu-1')).not.toBeInTheDocument()
   })
 
-  it('makes the alternative configured connection visible and resets invoice review after switching', () => {
-    const connections = [
-      { id: 'connection-1', name: '上海实创', enabled: true, submitMode: 'review' as const },
-      { id: 'configured-alternative', name: '广荟食品', enabled: true, submitMode: 'review' as const },
-    ]
-    const { props, rerender } = renderModal({ items: [firstItem], connections, preview: { ...preview, connectionName: '上海实创' } })
-    expect(screen.getByText('提交至：上海实创')).toBeInTheDocument()
+  it('keeps the workflow fixed inside the modal and invalidates proof when its saved target changes', () => {
+    const { props, rerender } = renderModal({ items: [firstItem], targetLabel: '上海实创，费用报销', preview: { ...preview, connectionName: '上海实创' } })
+    expect(screen.getByText('提交至：上海实创，费用报销')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择报销流程' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择飞书组织' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     expect(screen.getByRole('button', { name: '确认并提交' })).toBeEnabled()
-    fireEvent.click(screen.getByRole('combobox', { name: '选择飞书组织' }))
-    fireEvent.click(screen.getByRole('option', { name: '广荟食品' }))
-    expect(props.onConnectionChange).toHaveBeenCalledWith('configured-alternative')
-    expect(screen.getByRole('combobox', { name: '选择飞书组织' })).toHaveTextContent('上海实创')
-    rerender(<SubmissionReviewModal {...props} connectionId="configured-alternative" preview={{ ...preview, connectionId: 'configured-alternative', connectionName: '广荟食品' }} />)
-    expect(screen.getByText('提交至：广荟食品')).toBeInTheDocument()
+    rerender(<SubmissionReviewModal {...props} connectionId="configured-alternative" targetLabel="广荟食品，费用报销" preview={{ ...preview, connectionId: 'configured-alternative', connectionName: '广荟食品' }} />)
+    expect(screen.getByText('提交至：广荟食品，费用报销')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
-    expect(screen.getByRole('combobox', { name: '选择飞书组织' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择报销流程' })).not.toBeInTheDocument()
+  })
+
+  it('directs a missing target back to the batch header and never exposes a temporary selector', () => {
+    const { props } = renderModal({ connectionId: '', preview: null })
+    expect(screen.getByText('请关闭窗口，在批次顶部选择报销流程。')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择飞书组织' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择报销流程' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(props.onClose).toHaveBeenCalledOnce()
+    expect(props.onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('names the final submission action after the saved approval', () => {
+    renderModal({ items: [firstItem], targetLabel: '合成组织，差旅费用', targetApprovalName: '差旅费用' })
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    expect(screen.getByRole('button', { name: '提交至「差旅费用」' })).toBeEnabled()
   })
 
   it('distinguishes the selected legal company from the approval connection', () => {
@@ -165,10 +173,7 @@ describe('SubmissionReviewModal', () => {
   })
 
   it('shows the original connection on a revision without offering a company switch', () => {
-    renderModal({ isRevision: true, items: [firstItem], connections: [
-      { id: 'connection-1', name: '上海实创', enabled: true, submitMode: 'review' },
-      { id: 'configured-alternative', name: '广荟食品', enabled: true, submitMode: 'review' },
-    ], preview: { ...preview, connectionName: '上海实创' } })
+    renderModal({ isRevision: true, items: [firstItem], preview: { ...preview, connectionName: '上海实创' } })
     expect(screen.getByText('提交至：上海实创')).toBeInTheDocument()
     expect(screen.getByText('沿原审批重新提交，审批连接和审批流程保持不变。')).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '选择飞书组织' })).not.toBeInTheDocument()
@@ -318,10 +323,10 @@ describe('SubmissionReviewModal', () => {
     expect(onWorkflowValueChange).toHaveBeenCalledWith('company', 'guanghui')
     expect(screen.getByRole('combobox', { name: '选择业务类型' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择报销方式' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('交通费 · 税额')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('交通费，税额')).not.toBeInTheDocument()
 
     rerender(<SubmissionReviewModal {...props} workflowValues={{ company: 'guanghui', 'business-type': 'daily-expense', 'reimbursement-method': 'employee', 'vat:transport': 'yes' }} />)
-    expect(screen.getByLabelText('交通费 · 税额')).toBeInTheDocument()
+    expect(screen.getByLabelText('交通费，税额')).toBeInTheDocument()
   })
 
   it('only asks for a receipt account when the selected reimbursement method makes it visible', () => {
@@ -488,25 +493,27 @@ describe('SubmissionReviewModal', () => {
     expect(screen.getByRole('button', { name: '请先核对全部 2 张发票' })).toBeDisabled()
   })
 
-  it('locks the submission connection while saving a reviewed invoice', async () => {
+  it('keeps the workflow fixed and submission disabled while saving a reviewed invoice', async () => {
     let resolveSave: ((item: BatchItem) => void) | undefined
     const onSaveItem = vi.fn(() => new Promise<BatchItem>((resolve) => { resolveSave = resolve }))
-    renderModal({ connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }, { id: 'connection-2', name: '备用飞书', enabled: true, submitMode: 'review' }], onSaveItem })
+    renderModal({ onSaveItem })
 
     const metadata = screen.getByLabelText('Excel 明细')
     fireEvent.click(within(metadata).getByRole('button', { name: '¥48.00' }))
     fireEvent.change(screen.getByLabelText('修改金额'), { target: { value: '52.30' } })
     fireEvent.click(screen.getByRole('button', { name: '保存本张修改' }))
 
-    expect(screen.getByRole('combobox', { name: '选择飞书组织' })).toBeDisabled()
+    expect(screen.queryByRole('combobox', { name: '选择飞书组织' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /请先核对全部/ })).toBeDisabled()
     resolveSave?.({ ...firstItem, amount_cents: 5230 })
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择飞书组织' })).toBeEnabled())
+    await waitFor(() => expect(within(metadata).getByRole('button', { name: '¥52.30' })).toBeEnabled())
   })
 
   it('disables modal mutations while a replacement connection preview is loading', () => {
-    renderModal({ connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }, { id: 'connection-2', name: '备用飞书', enabled: true, submitMode: 'review' }], loadingConnection: true })
+    renderModal({ loadingConnection: true })
 
-    expect(screen.getByRole('combobox', { name: '选择飞书组织' })).toBeDisabled()
+    expect(screen.queryByRole('combobox', { name: '选择飞书组织' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '正在加载报销流程…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '¥48.00' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '按指定类目重新识别' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '确认本张并查看下一张' })).toBeDisabled()

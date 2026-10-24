@@ -60,6 +60,27 @@ test('null, undefined and invalid numbers are unknown; known zero remains an act
   assert.match(document.querySelector('[data-summary-id="zero"]').textContent, /0/)
 })
 
+test('expand is available only when it can reveal more items, including details-only preferences', async () => {
+  for (const count of [3, 5]) {
+    await render(metrics.slice(0, count))
+    assert.equal(displayedIds().length, count)
+    assert.equal(Boolean(button(`全部展开（${count}）`)), false)
+  }
+  await render()
+  await click(button('全部展开（6）'))
+  assert.equal(displayedIds().length, 6)
+  await click(button('收起摘要'))
+  assert.equal(displayedIds().length, 5)
+
+  const key = summaryPreferenceStorageKey('example', 'actor-a', 'overview')
+  window.localStorage.setItem(key, JSON.stringify({ ...defaultSummaryPreferences(), detailOnlyIds: ['normal'] }))
+  await act(async () => window.dispatchEvent(new window.StorageEvent('storage', { key })))
+  await render(metrics.slice(0, 5))
+  assert.equal(displayedIds().length, 4)
+  await click(button('全部展开（5）'))
+  assert.equal(displayedIds().includes('normal'), true)
+})
+
 test('focus freezes order but values and revoked items update immediately', async () => {
   const initial = metrics.map((item) => ({ ...item, onClick() {} }))
   await render(initial)
