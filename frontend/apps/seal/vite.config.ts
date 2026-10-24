@@ -1,4 +1,5 @@
 import { createTradaReleasePlugin } from '../../../trada/tooling/config-presets/release'
+import { createTradaThemeBootPlugin } from '../../../trada/tooling/config-presets/theme-boot'
 import { fileURLToPath, URL } from 'node:url'
 
 import react from '@vitejs/plugin-react'
@@ -11,7 +12,7 @@ const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || de
 
 export default defineConfig({
   base: './',
-  plugins: [react(), createTradaReleasePlugin({ appKey: 'seal' })],
+  plugins: [react(), createTradaThemeBootPlugin('seal'), createTradaReleasePlugin({ appKey: 'seal' })],
   build: {
     rolldownOptions: {
       output: {

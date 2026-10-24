@@ -4,6 +4,7 @@ import { BarChart, LineChart } from 'echarts/charts'
 import { DataZoomComponent, GridComponent, LegendComponent, MarkLineComponent, TooltipComponent, VisualMapComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import { EmptyState } from '@trada/ui/states'
+import { useTheme } from '@trada/ui/theme'
 import type { DynamicWarehouse } from './dynamicInventory'
 import { inventoryChartOptions, type InventoryChartColors } from './inventoryChartOptions'
 
@@ -19,6 +20,7 @@ function chartColors(element: HTMLElement): InventoryChartColors {
 }
 
 export function InventoryChart({ warehouse, selectedDate, onSelect }: { warehouse: DynamicWarehouse; selectedDate: string; onSelect: (date: string) => void }) {
+  const { theme } = useTheme()
   const container = useRef<HTMLDivElement>(null)
   const chart = useRef<EChartsType | null>(null)
   const latest = useRef({ warehouse, selectedDate, onSelect })
@@ -62,7 +64,7 @@ export function InventoryChart({ warehouse, selectedDate, onSelect }: { warehous
     if (!chart.current || !container.current) return
     // Merge options to preserve the user's zoom and legend state on a same-query refresh.
     chart.current.setOption(inventoryChartOptions(warehouse, selectedDate, chartColors(container.current)))
-  }, [warehouse, selectedDate])
+  }, [warehouse, selectedDate, theme])
 
   if (!hasBalance) return <EmptyState title="库存资料待确认" message="补齐库存及在途资料后才能绘制余量走势；已知入仓和需求仍可在明细中查看。" />
   return <div ref={container} className="dynamic-inventory__chart" role="img" aria-label={`${warehouse.name}预计库存走势图，库存余量折线与入仓、需求柱形；可用日期控件查看明细`} />

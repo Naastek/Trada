@@ -143,7 +143,9 @@ describe('Seal workspace', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(within(footer as HTMLElement).getByText('管理员 · 备注：用印管理员')).toBeInTheDocument()
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^管理员 · 备注：用印管理员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^管理员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^· 备注：用印管理员$/)
   })
 
   it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '  '])('suppresses redundant sidebar role remark %j', async (remark) => {
@@ -180,7 +182,9 @@ describe('Seal workspace', () => {
     const { container } = render(<App />)
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     const footer = container.querySelector('.sidebar-footer')
-    expect(within(footer as HTMLElement).getByText('用印员 · 备注：资产协作')).toBeInTheDocument()
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^用印员 · 备注：资产协作$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^用印员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^· 备注：资产协作$/)
   })
 
   it('routes unauthenticated users to PassAuth instead of showing the Seal blocked page', async () => {

@@ -291,6 +291,8 @@ describe('createApp', () => {
 
     expect(bootstrap.body.currentUser.username).toBe(adminUsername)
     expect(bootstrap.body.currentUser).toHaveProperty('customerIds')
+    expect(bootstrap.body.authUserId).toBe('auth-user-junyu')
+    expect(bootstrap.body.authUserId).not.toBe(bootstrap.body.currentUser.id)
     expect(bootstrap.body.currentUser).not.toHaveProperty('passwordHash')
   })
 

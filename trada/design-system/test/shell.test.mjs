@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
 
 const shellUrl = new URL('../src/shell.tsx', import.meta.url)
 const shellCssUrl = new URL('../src/styles/shell.css', import.meta.url)
@@ -48,8 +49,15 @@ test('every runtime-enabled app consumes the shared mobile logout chrome without
 
 test('shared mobile menu styles make disabled actions visibly non-interactive', async () => {
   const source = await readFile(shellCssUrl, 'utf8')
-
-  assert.match(source, /\.mobile-menu__item:disabled\s*\{[^}]*cursor:\s*not-allowed;[^}]*opacity:/s)
+  const rules = collectCssRules(source)
+  for (const selector of ['.mobile-menu__item:disabled', '.mobile-menu .nav-item:disabled']) {
+    const rule = rules.find(rule => splitSelectorList(rule.selector).includes(selector))
+    assert.ok(rule, `${selector} must have a shared disabled rule`)
+    assert.match(rule.body, /cursor:\s*not-allowed;/)
+    const opacity = rule.body.match(/opacity:\s*([\d.]+)\s*;/)?.[1]
+    assert.ok(opacity && Number(opacity) > 0 && Number(opacity) < 1,
+      `${selector} must remain visible while showing a disabled state`)
+  }
 })
 
 test('shared shell owns the app sub-version above the desktop software switch', async () => {

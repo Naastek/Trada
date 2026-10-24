@@ -1,6 +1,9 @@
-import { readFile, readdir } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { lstat, mkdtemp, mkdir, readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 import { describe, expect, it } from 'vitest'
 
@@ -31,6 +34,7 @@ const ignoredDirectories = new Set([
   'node_modules',
 ])
 const sourceExtensions = new Set(['.cjs', '.js', '.jsx', '.mjs', '.ts', '.tsx'])
+const execFileAsync = promisify(execFile)
 
 type PackageManifest = {
   name?: string
@@ -68,6 +72,29 @@ async function collectFiles(directory: string, files: string[] = []): Promise<st
   return files
 }
 
+async function gitCandidateFiles(root: string): Promise<string[]> {
+  // The repo-wide ownership guard checks actual source candidates, including
+  // untracked work and tracked files that match a later ignore rule. Physical
+  // traversal would also visit ignored output trees and dangling symlinks.
+  const { stdout } = await execFileAsync('git', [
+    '-C', root, 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--',
+  ], { maxBuffer: 16 * 1024 * 1024 })
+  const files: string[] = []
+  for (const relativePath of stdout.split('\0').filter(Boolean)) {
+    const absolutePath = path.join(root, relativePath)
+    try {
+      await lstat(absolutePath)
+      files.push(absolutePath)
+    } catch (error) {
+      // The Git index retains a normally deleted file until staged. lstat
+      // observes the link itself, so a dangling source symlink still reaches
+      // readFile and fails instead of being silently omitted.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+  return files
+}
+
 function dependencySections(manifest: PackageManifest): Record<string, string>[] {
   return [
     manifest.dependencies ?? {},
@@ -75,6 +102,31 @@ function dependencySections(manifest: PackageManifest): Record<string, string>[]
     manifest.optionalDependencies ?? {},
     manifest.peerDependencies ?? {},
   ]
+}
+
+async function invalidConsumers(root: string): Promise<{ manifests: string[]; sources: string[] }> {
+  const manifests: string[] = []
+  const sources: string[] = []
+
+  for (const absolutePath of await gitCandidateFiles(root)) {
+    const relativePath = normalizeRelativePath(path.relative(root, absolutePath))
+
+    if (path.basename(absolutePath) === 'package.json') {
+      const manifest = JSON.parse(await readFile(absolutePath, 'utf8')) as PackageManifest
+      const dependsOnDomain = dependencySections(manifest).some((dependencies) => packageName in dependencies)
+
+      if (dependsOnDomain && !allowedConsumerManifests.has(relativePath)) manifests.push(relativePath)
+    }
+
+    if (!sourceExtensions.has(path.extname(absolutePath))) continue
+    const source = await readFile(absolutePath, 'utf8')
+    if (!source.includes(packageName) || governanceEvidenceFiles.has(relativePath)) continue
+    if (!allowedConsumerSourceRoots.some((allowedRoot) => relativePath.startsWith(allowedRoot))) {
+      sources.push(relativePath)
+    }
+  }
+
+  return { manifests: manifests.sort(), sources: sources.sort() }
 }
 
 describe('FormDesk domain ownership', () => {
@@ -86,33 +138,41 @@ describe('FormDesk domain ownership', () => {
       allowedConsumers: [...allowedConsumerManifests].sort(),
     })
 
-    const files = await collectFiles(repoRoot)
-    const invalidManifestConsumers: string[] = []
-    const invalidSourceConsumers: string[] = []
+    const consumers = await invalidConsumers(repoRoot)
+    expect(consumers.manifests).toEqual([])
+    expect(consumers.sources).toEqual([])
+  })
 
-    for (const absolutePath of files) {
-      const relativePath = normalizeRelativePath(path.relative(repoRoot, absolutePath))
+  it('scans untracked and tracked-ignored consumers without visiting ignored output links', async () => {
+    const fixture = await mkdtemp(path.join(tmpdir(), 'trada-domain-governance-'))
+    try {
+      await execFileAsync('git', ['-C', fixture, 'init', '-q'])
+      await writeFile(path.join(fixture, '.gitignore'), 'output/\nlegacy/\n')
+      await mkdir(path.join(fixture, 'output'), { recursive: true })
+      await symlink('missing-package.json', path.join(fixture, 'output', 'package.json'))
+      await mkdir(path.join(fixture, 'new-app', 'src'), { recursive: true })
+      await writeFile(path.join(fixture, 'new-app', 'src', 'consumer.ts'), `import '${packageName}/intake'\n`)
+      await mkdir(path.join(fixture, 'legacy'), { recursive: true })
+      await writeFile(path.join(fixture, 'legacy', 'package.json'), JSON.stringify({ dependencies: { [packageName]: 'file:../packages/formdesk-domain' } }))
+      await execFileAsync('git', ['-C', fixture, 'add', '-f', 'legacy/package.json'])
+      await writeFile(path.join(fixture, 'deleted.ts'), `import '${packageName}/intake'\n`)
+      await execFileAsync('git', ['-C', fixture, 'add', 'deleted.ts'])
+      await unlink(path.join(fixture, 'deleted.ts'))
 
-      if (path.basename(absolutePath) === 'package.json') {
-        const manifest = JSON.parse(await readFile(absolutePath, 'utf8')) as PackageManifest
-        const dependsOnDomain = dependencySections(manifest).some((dependencies) => packageName in dependencies)
-
-        if (dependsOnDomain && !allowedConsumerManifests.has(relativePath)) {
-          invalidManifestConsumers.push(relativePath)
-        }
-      }
-
-      if (!sourceExtensions.has(path.extname(absolutePath))) continue
-      const source = await readFile(absolutePath, 'utf8')
-      if (!source.includes(packageName)) continue
-      if (governanceEvidenceFiles.has(relativePath)) continue
-      if (!allowedConsumerSourceRoots.some((root) => relativePath.startsWith(root))) {
-        invalidSourceConsumers.push(relativePath)
-      }
+      const candidates = (await gitCandidateFiles(fixture)).map((file) => normalizeRelativePath(path.relative(fixture, file)))
+      expect(candidates).not.toContain('output/package.json')
+      expect(candidates).not.toContain('deleted.ts')
+      expect(candidates).toContain('new-app/src/consumer.ts')
+      expect(candidates).toContain('legacy/package.json')
+      expect(await invalidConsumers(fixture)).toEqual({
+        manifests: ['legacy/package.json'],
+        sources: ['new-app/src/consumer.ts'],
+      })
+      await symlink('missing.ts', path.join(fixture, 'broken.ts'))
+      await expect(invalidConsumers(fixture)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await rm(fixture, { recursive: true, force: true })
     }
-
-    expect(invalidManifestConsumers).toEqual([])
-    expect(invalidSourceConsumers).toEqual([])
   })
 
   it('keeps runtime source pure and dependency-free', async () => {

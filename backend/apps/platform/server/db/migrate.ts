@@ -22,6 +22,8 @@ export function migratePlatformDatabase(db: DatabaseSync) {
   ensureColumn(db, 'shared_accounts', 'display_name', "display_name text not null default ''")
   ensureColumn(db, 'shared_accounts', 'platform_display_label', "platform_display_label text not null default ''")
   ensureColumn(db, 'shared_accounts', 'must_change_password', 'must_change_password integer not null default 0')
+  ensureColumn(db, 'shared_accounts', 'theme_preference', "theme_preference text not null default 'turquoise'")
+  ensureColumn(db, 'shared_accounts', 'theme_revision', 'theme_revision integer not null default 0')
   ensureColumn(db, 'shared_accounts', 'mfa_secret_ciphertext', 'mfa_secret_ciphertext text')
   ensureColumn(db, 'shared_accounts', 'mfa_enabled_at', 'mfa_enabled_at text')
   ensureColumn(db, 'shared_accounts', 'mfa_last_totp_counter', 'mfa_last_totp_counter integer')

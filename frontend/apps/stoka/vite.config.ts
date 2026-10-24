@@ -1,4 +1,5 @@
 import { createTradaReleasePlugin } from '../../../trada/tooling/config-presets/release'
+import { createTradaThemeBootPlugin } from '../../../trada/tooling/config-presets/theme-boot'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
@@ -10,7 +11,7 @@ const folioApiProxyTarget = process.env.FOLIO_DEV_SERVER_URL?.trim() || defaultV
 
 export default defineConfig({
   base: './',
-  plugins: [react(), createTradaReleasePlugin({ appKey: 'stoka' })],
+  plugins: [react(), createTradaThemeBootPlugin('stoka'), createTradaReleasePlugin({ appKey: 'stoka' })],
   build: {
     rollupOptions: {
       output: {

@@ -259,7 +259,7 @@ describe('PassAuth account administration API', () => {
         profileLinked: true,
         localStatus: 'active',
         canOpen: false,
-        blockingReason: '为了黄油！ 共享访问开关未打开',
+        blockingReason: 'Buttercheck 共享访问开关未打开',
       },
       label: {
         moduleKey: 'label',
@@ -493,7 +493,7 @@ describe('PassAuth account administration API', () => {
         profileLinked: true,
         localStatus: 'active',
         canOpen: false,
-        blockingReason: '为了黄油！ 共享访问开关未打开',
+        blockingReason: 'Buttercheck 共享访问开关未打开',
       },
       label: {
         moduleKey: 'label',

@@ -25,6 +25,16 @@ class FakeBroadcastChannel {
 }
 
 describe('为了黄油！单工作台', () => {
+  it('marks the current App in the mobile switcher without replacing the current session', async () => {
+    render(<App />)
+    await screen.findByText('梅')
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
+    const current = document.querySelector<HTMLAnchorElement>('.mobile-menu a[href="/trada/buttercheck/"]')!
+    expect(current).toHaveAttribute('aria-current', 'page')
+    expect(current).toHaveClass('mobile-menu__item--active')
+    expect(fireEvent.click(current)).toBe(false)
+    expect(document.querySelector('.mobile-menu a[href="/trada/passauth/"]')).not.toHaveAttribute('aria-current')
+  })
   afterEach(() => cleanup())
   beforeEach(() => {
     bootstrapTasks = [task]; uploadFailures = 0; clearFails = false; sessionCleared = false; imageFails = false; generation = 1; startConflicts = 0; startReturnsEmpty = false; logoutFailures = 0; FakeBroadcastChannel.instances = []

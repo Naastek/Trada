@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -12,6 +14,8 @@ import { appStyles, sharedShellStyles, sharedComponentStyles, sharedFloatingStyl
 import { createPassAuthFixture } from './App.testFixture'
 
 const { mockFetchForAdmin } = createPassAuthFixture()
+const accountDetailSource = readFileSync(resolve(__dirname, 'routes/AccountDetail.tsx'), 'utf8')
+const sharedTokensStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/tokens.css'), 'utf8')
 
 describe('PassAuth UI', () => {
   beforeEach(() => {
@@ -59,7 +63,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await openAccountDetail(user, 'operator')
+    await openAccountDetail(user, 'operator', 'business')
     await screen.findByRole('heading', { name: /FormDesk 客户权限/i })
 
     expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument()
@@ -78,6 +82,22 @@ describe('PassAuth UI', () => {
     expect(appStyles).toContain("@import '@trada/ui/styles/foundation.css';")
     expect(appStyles).toContain("@import '@trada/ui/styles/shell.css';")
     expect(appStyles).toContain("@import '@trada/ui/styles/components.css';")
+  })
+
+  it('uses shared checkbox and semantic brand tokens for module status', () => {
+    expect(appSource).toContain("from '@trada/ui/checkbox'")
+    expect(appSource).toContain('<Checkbox')
+    expect(appSource).not.toMatch(/[✓✔✗]/)
+    expect(appStyles).not.toContain('--accent')
+    expect(appStyles).not.toContain('.module-check')
+  })
+
+  it('uses manifest brand names in business-permission product positions', () => {
+    expect(businessPermissionSource).toContain("getTradaApp('folio').label")
+    expect(businessPermissionSource).toContain("getTradaApp('richer').label")
+    expect(businessPermissionSource).toContain("getTradaApp('buttercheck').label")
+    expect(businessPermissionSource).not.toContain('moduleLabel="资料中心"')
+    expect(businessPermissionSource).not.toContain('moduleLabel="为了黄油！"')
   })
 
   it('supports the unified desktop sidebar collapse control for PassAuth', async () => {
@@ -239,8 +259,8 @@ describe('PassAuth UI', () => {
     expect(appStyles).toContain('animation: trada-motion-popover-enter var(--trada-motion-duration-fast)')
     expect(sharedComponentStyles).toContain('.modal-backdrop')
     expect(sharedComponentStyles).toContain('.modal-panel')
-    expect(idManagerSource).toContain('className="account-detail-dialog"')
-    expect(idManagerSource).toContain('<Modal')
+    expect(accountDetailSource).toContain('className="account-detail-dialog"')
+    expect(accountDetailSource).toContain('<Modal')
     expect(appStyles).not.toContain('.account-dialog-layer {')
     expect(appStyles).not.toContain('trada-motion-surface--drawer')
   })
@@ -298,7 +318,7 @@ describe('PassAuth UI', () => {
     expect(within(mobileNavigation).getByRole('button', { name: '退出' })).toBeInTheDocument()
   })
 
-  it('resolves the Platform mobile toggle to a dark background with contrast-safe light foreground', async () => {
+  it('uses shared theme tokens for a contrast-safe mobile toggle across preset themes', async () => {
     mockFetchForAdmin()
     render(<App />)
 
@@ -306,17 +326,42 @@ describe('PassAuth UI', () => {
     const mobileToggle = screen.getByRole('button', { name: '打开导航菜单' })
     expect(mobileToggle).toHaveClass('mobile-menu-toggle')
 
-    const mobileMedia = appStyles.slice(appStyles.indexOf('@media (max-width: 1023px)'))
+    const mobileMedia = sharedShellStyles.slice(sharedShellStyles.indexOf('@media (max-width: 1023px)'))
     const toggleRule = cssBlock(mobileMedia, '.mobile-menu-toggle')
     expect(cssDeclaration(toggleRule, 'background')).toBe('var(--color-brand-strong)')
-    expect(cssDeclaration(toggleRule, 'color')).toBe('var(--color-brand-contrast)')
+    const appToggleRule = cssBlock(appStyles.slice(appStyles.indexOf('@media (max-width: 1023px)')), '.mobile-menu-toggle')
+    expect(cssDeclaration(appToggleRule, 'background')).toBe('var(--color-brand-strong)')
+    expect(cssDeclaration(appToggleRule, 'color')).toBe('var(--color-brand-contrast)')
+    const defaults = cssBlock(sharedTokensStyles, ':root')
+    const resolveColor = (role: string, theme: string) => {
+      const override = theme === 'turquoise' ? '' : cssBlock(sharedTokensStyles, `:root[data-theme="${theme}"]`)
+      const reference = cssDeclaration(override.includes(`${role}:`) ? override : defaults, role).match(/^var\((--[^)]+)\)$/)?.[1]
+      if (!reference) throw new Error(`Missing palette reference for ${theme} ${role}`)
+      return cssDeclaration(defaults, reference)
+    }
+    for (const theme of ['turquoise', 'indigo', 'terracotta', 'graphite']) {
+      const background = resolveColor('--color-brand-strong', theme)
+      const foreground = resolveColor('--color-brand-contrast', theme)
+      expect(relativeLuminance(background)).toBeLessThan(0.1)
+      expect(relativeLuminance(foreground)).toBeGreaterThan(0.85)
+      expect(contrastRatio(background, foreground)).toBeGreaterThanOrEqual(4.5)
+    }
+  })
 
-    const themeBlock = cssBlock(appStyles, ':root')
-    const background = cssDeclaration(themeBlock, '--color-brand-strong')
-    const foreground = cssDeclaration(themeBlock, '--color-brand-contrast')
-
-    expect(relativeLuminance(background)).toBeLessThan(0.1)
-    expect(relativeLuminance(foreground)).toBeGreaterThan(0.85)
-    expect(contrastRatio(background, foreground)).toBeGreaterThanOrEqual(4.5)
+  it('uses the shared mobile theme selector and keeps a failed save visible after the menu closes', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => String(input) === '/api/auth/preferences/theme' && init?.method === 'PUT'
+      ? new Response(JSON.stringify({ message: 'theme unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } })
+      : baseImplementation(input, init))
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('heading', { name: '我的账号' })
+    await user.click(screen.getByRole('button', { name: '打开导航菜单' }))
+    const menu = screen.getByRole('navigation', { name: '手机导航' })
+    await user.click(within(menu).getByRole('menuitemradio', { name: '靛蓝' }))
+    expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/preferences/theme', expect.objectContaining({ method: 'PUT' }))
+    expect(await screen.findByText('保存结果暂时无法确认，请重新读取。')).toBeInTheDocument()
   })
 })

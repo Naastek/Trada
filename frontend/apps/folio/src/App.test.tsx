@@ -1,13 +1,24 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import App from './App'
 
 const catalog = { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [{ name: '集团名称', type: 'text', required: true }, { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商'] }, { name: '资料状态', type: 'select', options: ['使用中', '停用'] }, { name: '营业执照', type: 'attachment' }] } as const
 const record = { id: 'group-1', kind: 'groups', code: 'GRP-001', fields: { '集团名称': '华东集团', '资料状态': '使用中', '营业执照': [] }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
 const boot = { actor: { authUserId: 'u1', displayName: '管理员', isPlatformAdmin: true, canEdit: true }, catalogs: [catalog, { key: 'entities', label: '主体', nameField: '全名', fields: [{ name: '全名', type: 'text' }, { name: '简称', type: 'text' }, { name: '所属集团', type: 'link', target: 'groups', single: true }, { name: '税号', type: 'text' }] }, { key: 'products', label: '产品', nameField: '产品名称', fields: [] }, { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [] }, { key: 'locations', label: '仓库资料', nameField: '仓库名称', fields: [{ name: '仓库名称', type: 'text' }, { name: '所属集团', type: 'link', target: 'groups', single: true }, { name: '所在地区', type: 'text' }, { name: '详细地址', type: 'text' }, { name: '联系人', type: 'text' }, { name: '联系电话', type: 'text' }] }], records: [record], sync: { configured: true, running: false, lastRun: null, counts: { pending: 0, synced: 1, conflict: 0, error: 0, missing: 0, uncertain: 0 }, conflicts: [] } }
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }) }
-function renderFolio() { return render(<ToastProvider eventName="folio:toast"><App /></ToastProvider>) }
+function renderFolio() {
+  const businessFetch = vi.mocked(fetch).getMockImplementation()
+  if (!businessFetch) throw new Error('Folio business fetch fixture is required')
+  vi.mocked(fetch).mockImplementation((input, init) => {
+    if (String(input) === `${TRADA_API_BASE_PATHS.passauth}/auth/preferences/theme` && (init?.method ?? 'GET') === 'GET') {
+      return Promise.resolve(json({ theme: 'turquoise', revision: 0 }))
+    }
+    return businessFetch(input, init)
+  })
+  return render(<ToastProvider eventName="folio:toast"><App /></ToastProvider>)
+}
 
 describe('Folio runtime', () => {
   beforeEach(() => { window.history.replaceState(null, '', '/trada/folio/?view=groups'); vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : json({ record })) ) })
@@ -44,6 +55,21 @@ describe('Folio runtime', () => {
       expect(button?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     }
     expect(mobileNavigation?.querySelector('[aria-current="page"]')).toHaveClass('mobile-menu__item--active')
+  })
+  it('marks the current mobile software and preserves the workspace URL when it is clicked', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=entities&source=stoka#list')
+    renderFolio()
+    await screen.findByRole('navigation', { name: '资料类别' })
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
+    const mobile = screen.getByRole('navigation', { name: '手机导航' })
+    const current = within(mobile).getByRole('link', { name: /^Folio/ })
+    expect(mobile.querySelectorAll('a[aria-current="page"]')).toHaveLength(1)
+    expect(current).toHaveAttribute('aria-current', 'page')
+    expect(current).toHaveClass('mobile-menu__item--active')
+    const before = window.location.href
+    expect(fireEvent.click(current)).toBe(false)
+    expect(window.location.href).toBe(before)
+    expect(within(mobile).getByRole('link', { name: /^Stoka/ })).not.toHaveAttribute('aria-current')
   })
   it('keeps a Folio contact deep link and shows its linked entity and version history', async () => {
     const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '使用中' } }
@@ -216,9 +242,8 @@ describe('Folio runtime', () => {
     window.history.replaceState(null, '', '/trada/folio/?view=entities&record=entity-1')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(entityBoot) : json({ record: entity }))
     renderFolio()
-    expect(await screen.findByText('关联资料已失效')).toBeInTheDocument()
-    await screen.findByRole('dialog', { name: '编辑主体' })
-    expect(screen.getByRole('combobox', { name: '选择所属集团' })).toHaveTextContent('关联资料已失效')
+    const editor = await screen.findByRole('dialog', { name: '编辑主体' })
+    expect(within(editor).getByRole('combobox', { name: '选择所属集团' })).toHaveTextContent('关联资料已失效')
   })
   it('shows every warehouse contact field from the location catalog', async () => {
     const warehouse = { id: 'warehouse-1', kind: 'locations', code: 'FL-061', fields: { '仓库名称': '星双耀南沙仓', '所属集团': ['group-1'], '所在地区': '广州', '详细地址': '南沙区合成路 1 号', '联系人': '李测试', '联系电话': '13800000000' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
@@ -263,10 +288,10 @@ describe('Folio runtime', () => {
     const skuBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'skus'), skuCatalog], records: [sku] }
     window.history.replaceState(null, '', '/trada/folio/?view=skus&record=sku-1')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(skuBoot) : json({ record: sku }))
-    renderFolio(); await screen.findByRole('dialog', { name: '编辑产品规格' })
+    renderFolio(); const editor = await screen.findByRole('dialog', { name: '编辑产品规格' })
     fireEvent.change(screen.getByLabelText('包装内数量'), { target: { value: '9..5' } })
     fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('请输入有效数字。')
+    expect(await within(editor).findByRole('alert')).toHaveTextContent('请输入有效数字。')
     expect(screen.getByLabelText('包装内数量')).toHaveValue('9..5')
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
   })

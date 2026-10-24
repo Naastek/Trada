@@ -4,21 +4,11 @@
 @import '@trada/ui/styles/workspaceTabs.css';
 
 :root {
-  --color-brand: #1c4a3f;
-  --color-brand-strong: #15241f;
-  --color-brand-soft: #e6efe9;
-  --color-brand-contrast: #f1f5ec;
   --color-app-bg: #f4f6f5;
   --color-surface: #ffffff;
   --color-surface-subtle: #f7f9f8;
   --color-surface-alt: #f0f4f2;
   --color-surface-muted: #e8eeeb;
-  --color-sidebar-bg: #15241f;
-  --color-sidebar-text: #f1f5ec;
-  --color-sidebar-muted: rgba(225, 235, 222, .58);
-  --color-sidebar-hover: rgba(205, 231, 196, .16);
-  --color-sidebar-active-bar: #cde7c4;
-  --color-sidebar-active-text: #dcefce;
   --color-text: #1c2a25;
   --color-heading: #1c2a25;
   --color-text-secondary: #565f59;

@@ -5,6 +5,7 @@ import { hashPasswordAsync, verifyPassword } from '../auth/password.js'
 import { createSessionToken, hashSessionToken } from '../auth/session.js'
 import { migratePlatformDatabase } from './migrate.js'
 import { createReadOnlyPreviewStore } from './readOnlyPreview.js'
+import { createThemePreferenceStore } from './themePreference.js'
 import {
   LOGIN_ATTEMPT_WINDOW_MS,
   LOGIN_LOCK_MS,
@@ -27,7 +28,6 @@ import type {
   PlatformAuditLog,
   PlatformLoginRecord,
   PermissionDebugSession,
-  PublicPlatformAccount,
   CreateAccountInput,
   AuditLogInput,
   PlatformRepository,
@@ -279,19 +279,7 @@ async function passwordMatchesAccount(account: PlatformAccount, password: string
   return verifyPassword(password, account.passwordHash)
 }
 
-export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount {
-  return {
-    id: account.id,
-    username: account.username,
-    displayName: account.displayName.trim() || account.username,
-    ...(account.platformRoleLabel ? { platformRoleLabel: account.platformRoleLabel } : {}),
-    status: account.status,
-    isPlatformAdmin: account.isPlatformAdmin,
-    mustChangePassword: account.mustChangePassword,
-    createdAt: account.createdAt,
-    updatedAt: account.updatedAt,
-  }
-}
+export { toPublicAccount } from './publicAccount.js'
 
 export function createRepository(options: CreateRepositoryOptions): PlatformRepository {
   const { sqlitePath } = options
@@ -584,6 +572,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
   })
 
   const repository: PlatformRepository = {
+    ...createThemePreferenceStore(db),
     readonlyPreview: () => previewStore,
     bootstrapInitialAdmin(input) {
       return runImmediateTransaction(() => {

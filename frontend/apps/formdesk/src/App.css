@@ -5,10 +5,6 @@
 @import '@trada/ui/styles/deletionNotices.css';
 
 :root {
-  --color-brand: #1c4a3f;
-  --color-brand-strong: #15241f;
-  --color-brand-soft: #e6efe9;
-  --color-brand-contrast: #f1f5ec;
   --color-app-bg: #e8e4db;
   --color-surface: #fbf9f4;
   --color-surface-alt: #f3eee3;
@@ -17,10 +13,6 @@
   --color-surface-raised: rgba(251, 249, 244, 0.94);
   --color-surface-active: #f1ece1;
   --color-panel: rgba(251, 249, 244, 0.88);
-  --color-sidebar-bg: #15241f;
-  --color-sidebar-text: #f1f5ec;
-  --color-sidebar-muted: rgba(225, 235, 222, 0.58);
-  --color-sidebar-hover: rgba(205, 231, 196, 0.16);
   --color-text: #1c2a25;
   --color-heading: #1c2a25;
   --color-text-secondary: #565f59;

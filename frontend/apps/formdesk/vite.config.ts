@@ -1,4 +1,5 @@
 import { createTradaReleasePlugin } from '../../../trada/tooling/config-presets/release'
+import { createTradaThemeBootPlugin } from '../../../trada/tooling/config-presets/theme-boot'
 import { fileURLToPath, URL } from 'node:url'
 
 import react from '@vitejs/plugin-react'
@@ -12,7 +13,7 @@ const folioApiProxyTarget = process.env.FOLIO_DEV_SERVER_URL?.trim() || defaultV
 
 export default defineConfig({
   base: './',
-  plugins: [react(), createTradaReleasePlugin({ appKey: 'formdesk' })],
+  plugins: [react(), createTradaThemeBootPlugin('formdesk'), createTradaReleasePlugin({ appKey: 'formdesk' })],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

@@ -1,3 +1,4 @@
+import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
@@ -164,10 +165,10 @@ function replaceNavigationState(view: View, subviews: NavigationSubviews) {
 }
 
 function roleSummary(actor: Bootstrap['actor']) {
-  if (actor.isPlatformAdmin) return '管理员 · 全局范围'
-  if (actor.role === 'sales') return '业务员 · 本人业务范围'
-  if (actor.role === 'finance') return '财务 · 全局业务范围'
-  return '管理员 · 全局范围'
+  if (actor.isPlatformAdmin) return '管理员'
+  if (actor.role === 'sales') return '业务员'
+  if (actor.role === 'finance') return '财务'
+  return '管理员'
 }
 
 function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
@@ -482,7 +483,7 @@ export default function App() {
     pageNotices={usesWorkspaceTabsPage ? viewNotices : undefined}
   />;
   return (
-    <SummaryPreferencesProvider appId="richer" userId={isReadOnlyPreviewActive() ? null : boot.actor.authUserId}>
+    <AccountThemeProvider toastEventName="richer:toast" authUserId={boot.actor.authUserId}><SummaryPreferencesProvider appId="richer" userId={isReadOnlyPreviewActive() ? null : boot.actor.authUserId}>
     <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={() => refresh({ quiet: true, customerTitles: true })}>
     <FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell
       appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
@@ -490,10 +491,7 @@ export default function App() {
       collapsed={collapsed}
       version={getAppReleaseVersion("richer")}
       footer={
-        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<>
-            <strong>{boot.actor.displayName}</strong>
-            <span>{roleLabel}</span>
-          </>}>
+        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: roleLabel }}>
 <SidebarUserMenuAction
             icon={<LogOut aria-hidden="true" size={16} />}
             disabled={loggingOut}
@@ -586,7 +584,7 @@ export default function App() {
       /> : null}
     </AppShell></FeishuSettingsProvider>
     </DeleteResolutionProvider>
-    </SummaryPreferencesProvider>
+    </SummaryPreferencesProvider></AccountThemeProvider>
   );
 }
 

@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InventoryChart } from './InventoryChart'
+import { ThemeProvider } from '@trada/ui/theme'
 import type { DynamicWarehouse } from './dynamicInventory'
 
 const mocks = vi.hoisted(() => {
@@ -20,7 +21,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('ResizeObserver', class { observe = mocks.observe; disconnect = mocks.disconnect })
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('ECharts inventory lifecycle', () => {
   it('selects a date through the chart and merges updates without recreating or resetting zoom', () => {
@@ -55,5 +56,24 @@ describe('ECharts inventory lifecycle', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
     expect(screen.getByText('库存资料待确认')).toBeInTheDocument()
     expect(mocks.instance.dispose).toHaveBeenCalledTimes(1)
+  })
+  it('redraws theme-sensitive ECharts colors without recreating the plot or losing interaction state', () => {
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({
+      getPropertyValue: (name: string) => name === '--color-accent'
+        ? (document.documentElement.dataset.theme === 'indigo' ? '#2b4b6f' : '#1c4a3f')
+        : '#777777',
+    }) as CSSStyleDeclaration)
+    const warehouse = fixture()
+    const chart = (theme: 'turquoise' | 'indigo') => <ThemeProvider theme={theme} onThemeChange={vi.fn()}>
+      <InventoryChart warehouse={warehouse} selectedDate="2026-09-01" onSelect={vi.fn()} />
+    </ThemeProvider>
+    const view = render(chart('turquoise'))
+    expect(mocks.instance.setOption.mock.calls.at(-1)![0].series[0].itemStyle.color).toBe('#1c4a3f')
+    const previousCalls = mocks.instance.setOption.mock.calls.length
+    view.rerender(chart('indigo'))
+    expect(mocks.init).toHaveBeenCalledTimes(1)
+    expect(mocks.instance.setOption.mock.calls.length).toBeGreaterThan(previousCalls)
+    expect(mocks.instance.setOption.mock.calls.at(-1)![0].series[0].itemStyle.color).toBe('#2b4b6f')
+    expect(mocks.instance.setOption.mock.calls.at(-1)).toHaveLength(1)
   })
 })

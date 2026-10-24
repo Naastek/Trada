@@ -407,6 +407,7 @@ describe('auth', () => {
     const me = await request(app).get('/api/me').set('Cookie', 'passauth_test=allowed-session').expect(200)
 
     expect(me.body.user).toMatchObject({
+      authUserId: 'auth-user-junyu',
       username: 'junyu',
       role: 'admin',
     })

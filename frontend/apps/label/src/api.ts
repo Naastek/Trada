@@ -13,7 +13,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>
 }
 export const api = {
-  bootstrap: () => request<{ actor: { displayName: string; isPlatformAdmin: boolean } }>('/bootstrap'),
+  bootstrap: () => request<{ actor: { authUserId: string; displayName: string; isPlatformAdmin: boolean } }>('/bootstrap'),
   catalog: () => request<Catalog>('/catalog'),
   template: () => request<{ template: Template | null; version: number }>('/template'),
   save: (template: Template, version: number) => request<{ template: Template; version: number }>('/template', { method: 'PUT', body: JSON.stringify({ template, version }) }),

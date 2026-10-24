@@ -255,7 +255,7 @@ describe('Richer management accounting workspace', () => {
     expect(analysisResultsAreCurrent({ loading: false, loadError: '', appliedFilterKey: 'customer-a||', filterKey: 'customer-b||' })).toBe(false)
     expect(analysisResultsAreCurrent({ loading: false, loadError: '', appliedFilterKey: 'customer-b||', filterKey: 'customer-b||' })).toBe(true)
   })
-  it('loads every real Richer read envelope and shows global scope', async () => {
+  it('loads every real Richer read envelope and exposes the global ledger', async () => {
     const fetch = mockApi({ [`${API}/legal-contracts`]: { legalContracts: [legalContract, saleContract] } }); render(<App />)
     expect(await screen.findByText('预估经营毛利')).toBeInTheDocument()
     openGlobalLedger('订单')
@@ -268,7 +268,7 @@ describe('Richer management accounting workspace', () => {
     expect(brand).toHaveTextContent('Richer')
     expect(brand).toHaveTextContent('管理会计')
     for (const path of Object.keys(responses).filter((path) => path !== `${API}/settings/api` && path !== `${API}/customer-titles`)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
-    expect(screen.getAllByText(/全局范围/).length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: '全局台账', level: 2 })).toBeInTheDocument()
   })
   it('uses a business-facing label for an audited execution without a reference', async () => {
     const anonymousExecutionId = '12345678-1234-4234-8234-123456789abc'
@@ -325,7 +325,8 @@ describe('Richer management accounting workspace', () => {
     const footer = container.querySelector('.sidebar-footer')
     expect(footer?.querySelectorAll('.sidebar-user-menu__trigger')).toHaveLength(1)
     expect(footer?.querySelector('strong')).toHaveTextContent('林可')
-    expect(footer?.querySelector('.sidebar-user-menu__identity')).toHaveTextContent('管理员 · 全局范围')
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^管理员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__identity')).not.toHaveTextContent(/范围/)
     expect(screen.getByRole('button', { name: '用户菜单' })).toHaveAttribute('aria-haspopup', 'menu')
 
     fireEvent.click(screen.getByRole('button', { name: '收起导航' }))
@@ -334,18 +335,19 @@ describe('Richer management accounting workspace', () => {
     expect(footer?.querySelector('strong')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '用户菜单' })).toBeInTheDocument()
   })
-  it('uses Richer business roles in the footer and gives platform administrators precedence', async () => {
+  it.each([
+    { role: 'sales' as const, isPlatformAdmin: false, label: '业务员' },
+    { role: 'finance' as const, isPlatformAdmin: false, label: '财务' },
+    { role: 'admin' as const, isPlatformAdmin: false, label: '管理员' },
+    { role: 'sales' as const, isPlatformAdmin: true, label: '管理员' },
+  ])('shows only the effective role for $role with platform admin=$isPlatformAdmin', async ({ role, isPlatformAdmin, label }) => {
     const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
-    mockApi({ [`${API}/bootstrap`]: { ...base, actor: { ...actor, role: 'sales' as const } } })
-    const { container, unmount } = render(<App />)
-    expect(await screen.findByText('业务员 · 本人业务范围')).toBeInTheDocument()
-    expect(container.querySelector('.sidebar-footer span')).toHaveTextContent('业务员 · 本人业务范围')
-
-    unmount()
-    mockApi({ [`${API}/bootstrap`]: { ...base, actor: { ...actor, role: 'sales' as const, isPlatformAdmin: true } } })
-    const platformRender = render(<App />)
-    expect(await screen.findByText('管理员 · 全局范围')).toBeInTheDocument()
-    expect(platformRender.container.querySelector('.sidebar-footer span')).toHaveTextContent('管理员 · 全局范围')
+    mockApi({ [`${API}/bootstrap`]: { ...base, actor: { ...actor, role, isPlatformAdmin } } })
+    const { container } = render(<App />)
+    await waitFor(() => expect(container.querySelector('.sidebar-user-menu__role')).toHaveTextContent(new RegExp(`^${label}$`)))
+    expect(container.querySelector('.sidebar-user-menu__identity')).not.toHaveTextContent(/范围|权限 key|角色键/)
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
+    expect(container.querySelector('.richer-mobile-menu__user span')).toHaveTextContent(new RegExp(`^${label}$`))
   })
   it('shows one shared logout error with a retry action on mobile', async () => {
     const fetch = mockApi({}, 201, 503); render(<App />)

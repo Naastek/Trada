@@ -358,7 +358,7 @@
   height: 18px;
   display: inline-grid;
   place-items: center;
-  border: 1px solid var(--color-border-medium);
+  border: 1px solid var(--color-border-control);
   border-radius: 4px;
   background: var(--color-surface);
   color: var(--color-brand-contrast);
@@ -406,7 +406,7 @@
   width: 18px;
   height: 18px;
   flex: 0 0 auto;
-  border: 1px solid var(--color-border-medium);
+  border: 1px solid var(--color-border-control);
   border-radius: 4px;
   background: var(--color-surface);
 }
@@ -421,6 +421,7 @@
 .trada-checkbox--with-content.trada-checkbox--mixed .trada-checkbox__indicator {
   border-color: var(--color-brand);
   background: var(--color-brand);
+  color: var(--color-brand-contrast);
 }
 
 .trada-checkbox:focus-visible,
@@ -996,4 +997,13 @@
 
 .logout-error-banner .secondary-button {
   justify-self: end;
+}
+
+@media (max-width: 1023px) {
+  .logout-error-banner {
+    top: auto;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: calc(100vw - 24px);
+  }
 }

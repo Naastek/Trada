@@ -334,7 +334,7 @@ describe('PassAuth module grants', () => {
     await admin.get(`/api/passauth/accounts/${target.id}/module-access-status`).expect(200)
       .then(({ body }) => expect(body.buttercheck).toEqual({
         moduleKey: 'buttercheck', grantEnabled: false, profileLinked: true,
-        localStatus: 'active', canOpen: false, blockingReason: '为了黄油！ 共享访问开关未打开',
+        localStatus: 'active', canOpen: false, blockingReason: 'Buttercheck 共享访问开关未打开',
       }))
 
     await admin.put(`/api/passauth/accounts/${target.id}/module-grants/buttercheck`)

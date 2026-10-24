@@ -447,7 +447,7 @@ test('mobile navigation keeps native nav, link, and button semantics instead of 
   )
 })
 
-test('Platform and FormDesk reserve native confirmation for FormDesk beforeunload only', async () => {
+test('Platform and FormDesk reserve native confirmation for registered dirty beforeunload handlers only', async () => {
   const checkedFiles = [
     new URL('platform/src/', appSourceRoot),
     new URL('formdesk/src/', appSourceRoot),
@@ -488,6 +488,12 @@ test('Platform and FormDesk reserve native confirmation for FormDesk beforeunloa
         assert.ok(source.includes('if (!open || !dirty) return'))
         continue
       }
+      if (path === 'frontend/apps/platform/src/routes/IdManager.tsx' && line.trim() === "event.returnValue = ''") {
+        assert.match(source, /useEffect\(\(\) => \{\s*if \(!hasUnsavedDetailChanges\) return\s*const handleBeforeUnload = \(event: BeforeUnloadEvent\) => \{\s*event\.preventDefault\(\)\s*event\.returnValue = ''\s*\}\s*window\.addEventListener\('beforeunload', handleBeforeUnload\)\s*return \(\) => window\.removeEventListener\('beforeunload', handleBeforeUnload\)\s*\}, \[hasUnsavedDetailChanges\]\)/,
+          'PassAuth native confirmation must remain inside the dirty account detail unload effect with cleanup')
+        assert.equal(source.match(/\.returnValue =/g)?.length, 1, 'PassAuth has exactly one registered unload assignment')
+        continue
+      }
       violations.push(`${path}:${index + 1} returnValue`)
     }
   }
@@ -495,7 +501,7 @@ test('Platform and FormDesk reserve native confirmation for FormDesk beforeunloa
   assert.deepEqual(
     violations,
     [],
-    `Common confirmations must use shared useConfirmDialog; only FormDesk beforeunload may request native confirmation:${formatList(violations)}`,
+    `Common confirmations must use shared useConfirmDialog; only registered dirty beforeunload handlers may request native confirmation:${formatList(violations)}`,
   )
   assert.match(
     formDeskAppSource,

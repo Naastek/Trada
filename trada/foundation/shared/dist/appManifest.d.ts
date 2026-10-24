@@ -198,7 +198,7 @@ export declare const TRADA_APP_MANIFEST: readonly [{
 }, {
     readonly key: "buttercheck";
     readonly technicalKey: "buttercheck";
-    readonly label: "为了黄油！";
+    readonly label: "Buttercheck";
     readonly kind: "business-app";
     readonly lifecycle: "active";
     readonly runtimeEnabled: true;

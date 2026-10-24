@@ -79,7 +79,7 @@
 }
 
 .debug-readonly-item strong {
-  color: var(--accent);
+  color: var(--color-brand);
   font-size: 12px;
 }
 
@@ -456,7 +456,7 @@
 }
 
 .role-permission-item strong {
-  color: var(--accent);
+  color: var(--color-brand);
   font-size: 12px;
 }
 
@@ -673,6 +673,10 @@
   }
 
   .shared-profile-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .account-access-grid {
     grid-template-columns: 1fr;
   }
 

@@ -10,7 +10,7 @@ function inspectTokens(source) {
   const rules = collectCssRules(css)
   const values = new Map()
   for (const rule of rules) {
-    if (rule.selector !== ':root') issues.push(`non-token selector: ${rule.selector}`)
+    if (!/^:root(?:\[data-theme="(?:indigo|terracotta|graphite)"\])?$/.test(rule.selector) && !/^\[data-theme-swatch="(?:turquoise|indigo|terracotta|graphite)"\]$/.test(rule.selector)) issues.push(`non-token selector: ${rule.selector}`)
     for (const declaration of rule.body.split(';').map(value => value.trim()).filter(Boolean)) {
       const match = declaration.match(/^(--[\w-]+)\s*:\s*([\s\S]+)$/)
       if (!match) { issues.push(`non-token declaration: ${declaration}`); continue }
@@ -46,13 +46,15 @@ test('token contract rejects missing, cyclic, reverse-layer and styling dependen
     ':root { --color-danger: rgb(255, 0, 0); }',
     ':root { color: red; }',
     '.button { --size: 32px; }',
+    ':root[data-theme="unknown"] { --size: 32px; }',
+    ':root[data-theme="indigo"] { color: red; }',
     '@import "./base.css"; :root { --size: 32px; }',
   ]
   for (const source of cases) assert.ok(inspectTokens(source).issues.length > 0, source)
   assert.deepEqual(inspectTokens(':root { --trada-ref-ink: #123; --color-text: var(--trada-ref-ink); --size: 32px; } @media (pointer: coarse) { :root { --size: 42px; } }').issues, [])
 })
 
-test('public tokens are self-contained and preserve the fixed Trada palette and density', async () => {
+test('public tokens are self-contained and preserve controlled presets, default palette and density', async () => {
   const source = await readFile(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')
   const { issues, values } = inspectTokens(source)
   assert.deepEqual(issues, [])

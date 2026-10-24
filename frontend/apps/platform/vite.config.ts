@@ -1,4 +1,5 @@
 import { createTradaReleasePlugin } from '../../../trada/tooling/config-presets/release'
+import { createTradaThemeBootPlugin } from '../../../trada/tooling/config-presets/theme-boot'
 import { fileURLToPath, URL } from 'node:url'
 
 import react from '@vitejs/plugin-react'
@@ -13,7 +14,7 @@ export default defineConfig({
   define: {
     'import.meta.env.VITE_API_BASE_PATH': JSON.stringify(process.env.VITE_API_BASE_PATH ?? ''),
   },
-  plugins: [react(), createTradaReleasePlugin({ appKey: 'passauth', launcher: true })],
+  plugins: [react(), createTradaThemeBootPlugin('passauth'), createTradaReleasePlugin({ appKey: 'passauth', launcher: true })],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

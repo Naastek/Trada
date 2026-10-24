@@ -294,7 +294,7 @@
 .richer-nav-group + .richer-nav-group {
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px solid rgba(225, 235, 222, .16);
+  border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 16%, transparent);
 }
 
 .richer-nav-group__label {
@@ -612,7 +612,7 @@
 .richer-price-track__empty { display: grid; height: 100%; place-items: center; color: var(--color-text-secondary); font-size: 12px; }
 .richer-price-bar { position: absolute; top: 7px; bottom: 7px; display: grid; align-content: center; gap: 2px; overflow: hidden; min-width: 56px; border: 1px solid transparent; border-radius: 6px; padding: 6px 9px; color: #fff; text-align: left; cursor: pointer; box-shadow: 0 2px 6px color-mix(in srgb, #000 16%, transparent); }
 .richer-price-bar.is-purchase { background: color-mix(in srgb, var(--color-warning) 82%, #5b3200); }
-.richer-price-bar.is-sale { background: color-mix(in srgb, var(--color-brand-strong) 88%, #05372a); }
+.richer-price-bar.is-sale { background: var(--color-brand-strong); }
 .richer-price-bar:hover { filter: brightness(1.06); }
 .richer-price-bar:focus-visible, .richer-price-bar[aria-pressed="true"] { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 .richer-price-bar strong, .richer-price-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

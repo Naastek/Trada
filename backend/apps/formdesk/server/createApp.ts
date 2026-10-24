@@ -353,7 +353,7 @@ function buildBootstrap(repository: Repository, request: AuthenticatedRequest) {
   const authenticatedUser = requireUser(request)
   const currentUser = effectiveUser(request)
 
-  return {
+  return { authUserId: request.platformAccess?.accountId ?? null,
     ...buildBootstrapForUsers(
     repository,
     authenticatedUser,

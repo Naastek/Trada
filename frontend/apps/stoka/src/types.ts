@@ -5,6 +5,7 @@ export const OWNED_WAREHOUSE_TYPE = '星双耀港口大仓'
 
 export type User = {
   id: string
+  authUserId?: string | null
   username: string
   displayName: string
   role: string

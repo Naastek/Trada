@@ -1,3 +1,4 @@
+import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { STOKA_DATA_CHANGED_EVENT } from './api/client'
@@ -835,15 +836,12 @@ function StokaWorkspace({
         </nav>
       }
       footer={
-        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<>
-            <strong>{user.displayName}</strong>
-            <span>{(() => {
+        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={(() => {
               const role = user.isPlatformAdmin ? 'admin' : user.role
               const label = stokaRoleLabel(role)
               const remark = displayRemark(user.roleLabel, [role, label, ...(user.isPlatformAdmin ? ['平台管理员'] : [])])
-              return remark ? `${label} · 备注：${remark}` : label
-            })()}</span>
-          </>}>
+              return { displayName: user.displayName, role: label, note: remark }
+            })()}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={16} />} label="退出" onClick={() => void logout()} />
 </SidebarUserMenu>
       }
@@ -1000,7 +998,7 @@ export function App() {
   }
 
   return (
-    <SummaryPreferencesProvider appId="stoka" userId={user.id}>
+    <AccountThemeProvider toastEventName="stoka:toast" authUserId={user.authUserId ?? null}><SummaryPreferencesProvider appId="stoka" userId={user.id}>
       <StokaWorkspace
         key={user.id}
         user={user}
@@ -1011,7 +1009,7 @@ export function App() {
         onPermissionDebugExit={loadCurrentUser}
         onUserPreferencesChange={mergeUserPreferences}
       />
-    </SummaryPreferencesProvider>
+    </SummaryPreferencesProvider></AccountThemeProvider>
   )
 }
 

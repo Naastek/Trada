@@ -7,8 +7,10 @@ import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
 import { Modal } from './surfaces'
 import { PreviewChromeContext } from './previewContext'
+import { ThemeSelector } from './theme'
 
 export { SidebarUserMenu, SidebarUserMenuAction } from './userMenu'
+export type { SidebarUserIdentity } from './userMenu'
 
 export { SidebarPreviewAction, ReadOnlyPreviewBanner, ReadOnlyPreviewDialog } from './readOnlyPreview'
 export { ReadOnlyPreviewBoundary } from './previewBoundary'
@@ -138,7 +140,6 @@ export function AppSwitchMenu({
           <div aria-label={group.label} className="sidebar-app-switch__group" key={group.key} role="group">
             <div aria-hidden="true" className="sidebar-app-switch__group-title">
               <span>{group.label}</span>
-              <span lang="en">{group.englishLabel}</span>
             </div>
             {group.options.map((option) => (
               <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
@@ -361,6 +362,7 @@ export function AppShell({
         />
         {mobile.menuOpen ? (
           <nav aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" ref={mobileMenuRef}>
+            <ThemeSelector onSelect={mobile.onToggleMenu} />
             {mobile.menu}
             {mobile.productActions}
             {previewChrome?.action}

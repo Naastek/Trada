@@ -10,6 +10,8 @@ create table if not exists shared_accounts (
   status text not null check (status in ('active', 'disabled')),
   is_platform_admin integer not null default 0,
   must_change_password integer not null default 0,
+  theme_preference text not null default 'turquoise',
+  theme_revision integer not null default 0,
   created_at text not null,
   updated_at text not null
 );

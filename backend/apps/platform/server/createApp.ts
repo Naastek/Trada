@@ -8,6 +8,7 @@ import { getTradaApp } from '@trada/shared/appManifest'
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { MODULE_KEYS, PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, READ_ONLY_PREVIEW_COOKIE, parseModuleKey, permissionDebugCookieName, type ModuleKey, type ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
 import { READ_ONLY_PREVIEW_TTL_MS } from './db/readOnlyPreview.js'
+import { registerThemePreferenceRoutes, ThemePreferenceHttpError } from './themePreferenceRoutes.js'
 import { TRADA_DEPLOY_BASE_PATHS, tradaAuthRecoveryPath, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import { evaluatePassword } from '@trada/shared/passwordPolicy'
 import {
@@ -33,6 +34,7 @@ import {
   type StokaRole,
 } from './moduleAdminClient.js'
 import { hashPasswordAsync } from './auth/password.js'
+import { accountDisplayName, toCurrentAccount } from './accountPresentation.js'
 import {
   createRepositoryLoginRateLimiter,
 } from './auth/loginRateLimiter.js'
@@ -1076,40 +1078,6 @@ async function finalizeCommittedModuleProfiles(
 
   return repairVerified.account
 }
-async function accountDisplayName(moduleAdminClient: ModuleAdminClient | null, account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
-  const platformDisplayName = account.displayName.trim()
-
-  if (platformDisplayName && platformDisplayName !== account.username) {
-    return platformDisplayName
-  }
-
-  if (!moduleAdminClient?.getAccountDisplayName) {
-    return platformDisplayName || account.username
-  }
-
-  try {
-    return (await moduleAdminClient.getAccountDisplayName(account.id))?.trim() || platformDisplayName || account.username
-  } catch {
-    return platformDisplayName || account.username
-  }
-}
-
-async function toCurrentAccount(
-  repository: PlatformRepository,
-  moduleAdminClient: ModuleAdminClient | null,
-  account: ReturnType<PlatformRepository['getAccountById']>,
-) {
-  if (!account) {
-    return null
-  }
-
-  return {
-    ...toPublicAccount(account),
-    displayName: await accountDisplayName(moduleAdminClient, account),
-    grants: repository.listModuleGrants(account.id),
-  }
-}
-
 export function createApp(repository: PlatformRepository, options: CreateAppOptions = {}) {
   const app = express()
   app.disable('x-powered-by')
@@ -1512,6 +1480,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const account = (request as AuthenticatedRequest).currentAccount
     response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account ?? null) })
   })
+
+  registerThemePreferenceRoutes(app, repository, requireAccount)
 
   app.post('/api/auth/password', async (request, response) => {
     const account = requireAccount(request as AuthenticatedRequest)
@@ -2521,6 +2491,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
     if (error instanceof SharedIdentityError) {
       response.status(error.status).json({message:error.message})
+      return
+    }
+    if (error instanceof ThemePreferenceHttpError) {
+      response.status(error.status).json({ message: error.message, ...(error.code ? { code: error.code } : {}) })
       return
     }
     if (error instanceof HttpError) {

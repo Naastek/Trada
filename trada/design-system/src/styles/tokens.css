@@ -1,11 +1,21 @@
 /* Token-only entry. No reset, selector, font download or component side effects.
    Reference palette -> semantic roles -> component geometry. Applications consume
-   semantic/component tokens; only this file owns the fixed Trada theme. */
+   semantic/component tokens; only this file owns the controlled Trada themes. */
 :root {
   /* Reference palette: retained turquoise green and warm neutrals. */
   --trada-ref-green-700: #1c4a3f;
   --trada-ref-green-950: #15241f;
   --trada-ref-green-100: #e6efe9;
+  --trada-ref-indigo-700: #2b4b6f;
+  --trada-ref-indigo-950: #1a2f47;
+  --trada-ref-indigo-100: #e4ebf4;
+  --trada-ref-terracotta-700: #8a4a2f;
+  --trada-ref-terracotta-950: #5b2e1c;
+  --trada-ref-terracotta-100: #f3e5db;
+  --trada-ref-terracotta-50: #fff7ee;
+  --trada-ref-graphite-700: #3b423d;
+  --trada-ref-graphite-950: #262b27;
+  --trada-ref-graphite-100: #e8ece8;
   --trada-ref-cream-50: #f7f7ef;
   --trada-ref-sand-200: #e8e4db;
   --trada-ref-sand-25: #fbf9f4;
@@ -54,14 +64,14 @@
   --color-surface-raised: var(--trada-ref-sand-raised);
   --color-surface-active: var(--trada-ref-sand-125);
   --color-panel: var(--trada-ref-sand-25);
-  --color-sidebar-bg: var(--trada-ref-green-950);
-  --color-sidebar-text: var(--trada-ref-green-50);
-  --color-sidebar-muted: var(--trada-ref-sidebar-muted);
-  --color-sidebar-hover: var(--trada-ref-sidebar-hover);
-  --color-sidebar-active-bg: var(--trada-ref-sidebar-active);
-  --color-sidebar-active-border: var(--trada-ref-green-200);
+  --color-sidebar-bg: var(--color-brand-strong);
+  --color-sidebar-text: var(--color-brand-contrast);
+  --color-sidebar-muted: color-mix(in srgb, var(--color-brand-contrast) 74%, transparent);
+  --color-sidebar-hover: color-mix(in srgb, var(--color-brand-soft) 16%, transparent);
+  --color-sidebar-active-bg: color-mix(in srgb, var(--color-brand-soft) 18%, transparent);
+  --color-sidebar-active-border: var(--color-brand-soft);
   --color-sidebar-active-bar: var(--color-sidebar-active-border);
-  --color-sidebar-active-text: var(--trada-ref-green-150);
+  --color-sidebar-active-text: var(--color-brand-contrast);
   --color-text: var(--trada-ref-ink-900);
   --color-text-primary: var(--color-text);
   --color-heading: var(--color-text);
@@ -72,6 +82,7 @@
   --color-border-subtle: var(--trada-ref-ink-alpha-08);
   --color-border-panel: var(--color-border);
   --color-border-medium: var(--trada-ref-ink-alpha-16);
+  --color-border-control: var(--trada-ref-ink-450);
   --color-divider: var(--color-border);
   --color-accent: var(--color-brand);
   --color-ok: var(--trada-ref-success-700);
@@ -123,3 +134,25 @@
 @media (max-width: 600px) {
   :root { --page-padding-x: 14px; --page-padding-y: 14px; }
 }
+
+/* Explicit preset selectors only: unknown/absent values retain the default. */
+:root[data-theme="indigo"] {
+  --color-brand: var(--trada-ref-indigo-700);
+  --color-brand-strong: var(--trada-ref-indigo-950);
+  --color-brand-soft: var(--trada-ref-indigo-100);
+}
+:root[data-theme="terracotta"] {
+  --color-brand: var(--trada-ref-terracotta-700);
+  --color-brand-strong: var(--trada-ref-terracotta-950);
+  --color-brand-soft: var(--trada-ref-terracotta-100);
+  --color-brand-contrast: var(--trada-ref-terracotta-50);
+}
+:root[data-theme="graphite"] {
+  --color-brand: var(--trada-ref-graphite-700);
+  --color-brand-strong: var(--trada-ref-graphite-950);
+  --color-brand-soft: var(--trada-ref-graphite-100);
+}
+[data-theme-swatch="turquoise"] { --theme-swatch-color: var(--trada-ref-green-700); }
+[data-theme-swatch="indigo"] { --theme-swatch-color: var(--trada-ref-indigo-700); }
+[data-theme-swatch="terracotta"] { --theme-swatch-color: var(--trada-ref-terracotta-700); }
+[data-theme-swatch="graphite"] { --theme-swatch-color: var(--trada-ref-graphite-700); }

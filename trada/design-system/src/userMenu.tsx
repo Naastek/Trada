@@ -2,9 +2,32 @@ import { useContext, useId, useRef, useState, type ButtonHTMLAttributes, type Re
 import { ChevronDown, Eye, UserRound } from 'lucide-react'
 import { FloatingPopover } from './floating'
 import { PreviewChromeContext } from './previewContext'
+import { displayRemark } from './displayRemark'
+import { ThemeSelector } from './theme'
+
+export interface SidebarUserIdentity {
+  displayName: string
+  role: string
+  username?: string
+  note?: string
+}
+
+type SidebarUserMenuProps = { children: ReactNode; productActions?: ReactNode } & (
+  | { userIdentity: SidebarUserIdentity; identity?: never }
+  | { /** @deprecated Use userIdentity for consistent identity presentation. */ identity: ReactNode; userIdentity?: never }
+)
+
+function UserIdentity({ displayName, role, username, note }: SidebarUserIdentity) {
+  const remark = displayRemark(note, [role])
+  return <><strong>{displayName}</strong><span className="sidebar-user-menu__metadata">
+    {username ? <><span className="sidebar-user-menu__username">{username}</span>{' · '}</> : null}
+    <span className="sidebar-user-menu__role">{role}</span>
+    {remark ? <span className="sidebar-user-menu__remark">{` · 备注：${remark}`}</span> : null}
+  </span></>
+}
 
 /** Applications own identity and actions; the shared menu owns disclosure and focus. */
-export function SidebarUserMenu({ identity, children, productActions }: { identity: ReactNode; children: ReactNode; productActions?: ReactNode }) {
+export function SidebarUserMenu({ identity, userIdentity, children, productActions }: SidebarUserMenuProps) {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
@@ -17,19 +40,19 @@ export function SidebarUserMenu({ identity, children, productActions }: { identi
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true) }
       }}>
       <UserRound aria-hidden="true" className="sidebar-user-menu__avatar" size={18} />
-      <span className="sidebar-user-menu__identity" id={`${menuId}-identity`}>{identity}</span>
+      <span className="sidebar-user-menu__identity" id={`${menuId}-identity`}>{userIdentity ? <UserIdentity {...userIdentity} /> : identity}</span>
       <ChevronDown aria-hidden="true" className="sidebar-user-menu__chevron" size={14} />
     </button>
     <FloatingPopover open={open} onClose={() => setOpen(false)} anchorRef={triggerRef} placement="top-start"
       width={224} role="menu" label="用户菜单" id={menuId} initialFocus exclusiveGroup="sidebar-user"
       className="sidebar-user-menu__popover">
-      <div className="sidebar-user-menu__heading" role="presentation">{identity}</div>
       <div role="presentation" onClick={(event) => {
         if ((event.target as HTMLElement).closest('button:not(:disabled)')) setOpen(false)
       }}>
+        <ThemeSelector withinMenu onSelect={() => { setOpen(false); triggerRef.current?.focus({ preventScroll: true }) }} />
         {preview?.onOpenPreview ? <SidebarUserMenuAction disabled={preview.previewBusy} icon={<Eye aria-hidden="true" size={16} />} label="只读模拟用户" onClick={preview.onOpenPreview} /> : null}
-        {children}
         {productActions}
+        {children}
       </div>
     </FloatingPopover>
   </>

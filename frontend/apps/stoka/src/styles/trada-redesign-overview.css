@@ -629,8 +629,6 @@
   --full-matrix-muted: var(--color-text-muted);
   --full-matrix-line: var(--stoka-matrix-line);
   --full-matrix-line-strong: var(--stoka-matrix-line-strong);
-  --full-matrix-green-soft: var(--color-brand-soft);
-  --full-matrix-green: var(--color-brand);
   --full-matrix-ok-bg: var(--coverage-covered-soft-bg);
   --full-matrix-risk-bg: var(--coverage-warning-soft-bg);
   --full-matrix-risk-fg: var(--coverage-warning-fg);

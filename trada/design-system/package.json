@@ -127,6 +127,10 @@
       "types": "./src/workspaceTabs.tsx",
       "default": "./src/workspaceTabs.tsx"
     },
-    "./styles/tokens.css": "./src/styles/tokens.css"
+    "./styles/tokens.css": "./src/styles/tokens.css",
+    "./theme": {
+      "types": "./src/theme.tsx",
+      "default": "./src/theme.tsx"
+    }
   }
 }

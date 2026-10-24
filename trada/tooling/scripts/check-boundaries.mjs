@@ -8,9 +8,9 @@ const appOwnedPackages = [
   { packageName: '@trada/document-text', root: 'packages/document-text', role: 'backend-shared', consumers: ['backend/apps/expenses', 'backend/apps/buttercheck'] },
   { packageName: '@trada/feishu-identity', root: 'packages/feishu-identity', role: 'backend-shared', consumers: ['backend/apps/platform', 'backend/apps/seal', 'backend/apps/expenses'] },
 ]
-const frontendIdentityIntegrationRoot = 'frontend/integrations/feishuIdentity'
+const frontendProductIntegrationRoots = ['frontend/integrations/feishuIdentity', 'frontend/integrations/themePreference']
 const sharedSourceDescriptors = [
-  { sourceRoot: frontendIdentityIntegrationRoot, role: 'frontend-product-integration' },
+  ...frontendProductIntegrationRoots.map(sourceRoot => ({ sourceRoot, role: 'frontend-product-integration' })),
   { sourceRoot: 'trada/foundation/contracts/src', role: 'contracts' },
   { sourceRoot: 'trada/foundation/backend-kit/src', role: 'backend-shared' },
   { sourceRoot: 'trada/design-system/src', role: 'frontend-ui' },
@@ -536,15 +536,16 @@ function manifestAppPackageImportViolation({ relativeFile, specifier, sourceDesc
   return undefined
 }
 
-function frontendIdentityIntegrationViolation({ repoRoot, file, specifier, sourceDescriptor }) {
-  const sourceInside = file.startsWith(`${frontendIdentityIntegrationRoot}/`)
+function frontendProductIntegrationViolation({ repoRoot, file, specifier, sourceDescriptor }) {
+  const sourceRoot = frontendProductIntegrationRoots.find(root => file.startsWith(`${root}/`))
+  const sourceInside = Boolean(sourceRoot)
   const target = specifier.startsWith('.')
     ? relativeToRepo(repoRoot, path.resolve(repoRoot, path.dirname(file), specifier))
     : specifier.startsWith('@/') || specifier.startsWith('~/')
       ? relativeToRepo(repoRoot, path.resolve(repoRoot, sourceDescriptor.sourceRoot, specifier.slice(2)))
       : specifier
-  if ((target === frontendIdentityIntegrationRoot || target.startsWith(`${frontendIdentityIntegrationRoot}/`))
-    && !sourceInside && sourceDescriptor.role !== 'frontend-app') {
+  if (frontendProductIntegrationRoots.some(root => (target === root || target.startsWith(`${root}/`)) && root !== sourceRoot)
+    && sourceDescriptor.role !== 'frontend-app') {
     return { file, rule: 'frontend-product-integration-app-consumers-only', import: specifier }
   }
   if (sourceInside && (isForbiddenFrontendRuntimeModule(specifier) || isBackendRuntimeDependency(specifier)
@@ -824,7 +825,7 @@ export async function evaluateDependencyBoundaries(options = {}) {
       const specifiers = importedSpecifiers(source)
 
       for (const specifier of specifiers) {
-        const integrationViolation = frontendIdentityIntegrationViolation({ repoRoot, file, specifier, sourceDescriptor })
+        const integrationViolation = frontendProductIntegrationViolation({ repoRoot, file, specifier, sourceDescriptor })
         if (integrationViolation) violations.push(integrationViolation)
         const ownedViolation = appOwnedImportViolation(repoRoot, file, specifier, sourceDescriptor)
         if (ownedViolation) violations.push(ownedViolation)

@@ -1,30 +1,33 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus } from "lucide-react"
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from "@trada/shared/moduleAccess"
-import { evaluatePassword } from "@trada/shared/passwordPolicy"
-import { replaceSearchParams } from "@trada/shared/navigationState"
+import { readAllowedSearchParam } from "@trada/shared/navigationState"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button } from "@trada/ui/controls"
-import { Checkbox } from "@trada/ui/checkbox"
 import { SearchField, SelectField } from "@trada/ui/form"
 import { HelpTip, Modal, ModalActions, Page, Section, useConfirmDialog } from "@trada/ui/surfaces"
 import { DynamicSummary, type DynamicSummaryItem } from "@trada/ui/dynamicSummary"
 import { EmptyState, ErrorState, LoadingState, SuccessState } from "@trada/ui/states"
 import { TableEmptyState } from "@trada/ui/table"
-import { createAccount, generateAccountTemporaryPassword, getBusinessPermissions, getSystemConnections, listAccounts, listLoginRecords, resetAccountPassword, setAccountProfile, setAccountStatus, setModuleGrant, setModuleRoleLabel, setPlatformRoleLabel, type AccountStatus, type AccountType, type AccountWithGrants, type BusinessPermissions, type LoginRecord, type ModuleConnectionDiagnostic, type PublicAccount } from "../api"
+import { createAccount, generateAccountTemporaryPassword, getBusinessPermissions, getSystemConnections, listAccounts, listLoginRecords, resetAccountPassword, setAccountProfile, setAccountStatus, setModuleRoleLabel, setPlatformRoleLabel, type AccountStatus, type AccountType, type AccountWithGrants, type BusinessPermissions, type LoginRecord, type ModuleConnectionDiagnostic, type PublicAccount } from "../api"
 import { AccountTable } from "../components/AccountTable"
 import type { TemporaryPasswordRowState } from "../components/AccountTable"
 import { ToastMessage } from "../components/Toast"
-import { PasswordStrength } from "../components/PasswordStrength"
 import { MODULE_OPTIONS } from "./accountPermissionModel"
-import { BusinessPermissionPanel } from "./BusinessPermissionPanel"
-import { ROLE_LABEL_PROJECTS, accountStatusLabel, accountDisplayName, projectRoleLabelOverride, currentProjectRoleLabelText, connectionStatusLabel, formatTemporaryCredential } from './idManagerPresentation'
+import { AccountDetailPanel } from './AccountDetail'
+import type { AccountDetailSection } from './AccountDetail'
+import { detailHistoryIndex, markDetailHistoryEntry, writeDetailUrl } from './passAuthHistory'
+import { ROLE_LABEL_PROJECTS, accountDisplayName, projectRoleLabelOverride, currentProjectRoleLabelText, connectionStatusLabel, formatTemporaryCredential } from './idManagerPresentation'
 import type { RoleLabelProject, RoleLabelProjectKey, RoleLabelSnapshots } from './idManagerPresentation'
 
 interface IdManagerProps {
   currentAccount: PublicAccount
   onCurrentAccountChange?: (account: AccountWithGrants) => void
+  onRegisterLeaveGuard?: (guard: (() => Promise<boolean>) | null) => void
 }
+
+const ACCOUNT_DETAIL_SECTIONS: AccountDetailSection[] = ['profile', 'modules', 'business']
+export const PASSAUTH_DETAIL_NAVIGATION_EVENT = 'passauth:detail-navigation'
 
 type ModuleFilter = 'all' | ModuleKey
 
@@ -89,13 +92,12 @@ function formatLoginTime(value: string) {
   return `${year}/${month}/${day} ${hour}:${minute}:${second}`
 }
 
-export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerProps) {
+export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLeaveGuard }: IdManagerProps) {
   const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(() => new URL(window.location.href).searchParams.get('account'))
+  const [section, setSection] = useState<AccountDetailSection>(() => readAllowedSearchParam('section', ACCOUNT_DETAIL_SECTIONS) ?? 'profile')
   const [temporaryPasswords, setTemporaryPasswords] = useState<Record<string, TemporaryPasswordRowState>>({})
   const [resettingAccountId, setResettingAccountId] = useState<string | null>(null)
-  const [updatingGrantKeys, setUpdatingGrantKeys] = useState<Set<string>>(() => new Set())
-  const [grantMessage, setGrantMessage] = useState('')
   const [hasUnsavedDetailChanges, setHasUnsavedDetailChanges] = useState(false)
   const [usernameFilter, setUsernameFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -121,6 +123,10 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   const [roleLabelSnapshots, setRoleLabelSnapshots] = useState<RoleLabelSnapshots>({})
   const roleSnapshotGeneration = useRef(new Map<string, number>())
   const saveSelectedAccountRef = useRef<(() => Promise<boolean>) | null>(null)
+  const currentLocationRef = useRef(window.location.href)
+  const currentHistoryIndexRef = useRef(detailHistoryIndex() ?? 0)
+  const restorePopstateRef = useRef<{ href: string; resolve: () => void } | null>(null)
+  const approvedPopstateRef = useRef<string | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
 
   useEffect(() => {
@@ -166,8 +172,14 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   useEffect(() => {
     if (isLoading || error || !selectedAccountId || accounts.some((account) => account.id === selectedAccountId)) return
     setSelectedAccountId(null)
-    replaceSearchParams({ account: null })
+    writeDetailUrl(null, 'profile', true)
   }, [accounts, error, isLoading, selectedAccountId])
+
+  useEffect(() => {
+    if (!isLoading && selectedAccount && readAllowedSearchParam('section', ACCOUNT_DETAIL_SECTIONS) === null) {
+      writeDetailUrl(selectedAccount.id, 'profile', true)
+    }
+  }, [isLoading, selectedAccount])
 
   const updateRoleSnapshot = useCallback((accountId: string, permissions: BusinessPermissions) => {
     roleSnapshotGeneration.current.set(accountId, (roleSnapshotGeneration.current.get(accountId) ?? 0) + 1)
@@ -245,48 +257,6 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
 
     return changeCount
   }, [bulkRoleLabelAccounts, bulkRoleLabelDrafts])
-
-  async function updateGrantFromTable(account: AccountWithGrants, moduleKey: ModuleKey, enabled: boolean) {
-    const moduleLabel = MODULE_OPTIONS.find((module) => module.key === moduleKey)?.label ?? moduleKey
-    let confirmation: string | undefined
-
-    if (!enabled) {
-      const confirmed = await confirm({
-        title: `收回 ${moduleLabel} 平台权限`,
-        message: `收回后，${accountDisplayName(account)}将不能再进入 ${moduleLabel}。`,
-        requiredText: account.username,
-        confirmLabel: '确认收回',
-        confirmVariant: 'danger',
-      })
-
-      if (!confirmed) {
-        return
-      }
-      confirmation = account.username
-    }
-
-    const pendingKey = `${account.id}:${moduleKey}`
-    setUpdatingGrantKeys((currentKeys) => new Set(currentKeys).add(pendingKey))
-    setGrantMessage('')
-
-    try {
-      const response = await setModuleGrant(account.id, moduleKey, enabled, confirmation)
-      setAccounts((currentAccounts) =>
-        currentAccounts.map((currentAccount) =>
-          currentAccount.id === account.id ? mergeGrant(currentAccount, response.grant) : currentAccount,
-        ),
-      )
-      setGrantMessage(`${accountDisplayName(account)}的 ${moduleLabel} 平台权限已${enabled ? '开通' : '收回'}`)
-    } catch (requestError) {
-      setGrantMessage(requestError instanceof Error ? requestError.message : '平台权限更新失败')
-    } finally {
-      setUpdatingGrantKeys((currentKeys) => {
-        const nextKeys = new Set(currentKeys)
-        nextKeys.delete(pendingKey)
-        return nextKeys
-      })
-    }
-  }
 
   function updateBulkRoleLabel(account: AccountWithGrants, project: RoleLabelProject, value: string) {
     const draftKey = roleLabelDraftKey(account.id, project.key)
@@ -369,52 +339,118 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     saveSelectedAccountRef.current = handler
   }, [])
 
-  async function selectAccount(account: AccountWithGrants) {
-    if (selectedAccountId && selectedAccountId !== account.id && hasUnsavedDetailChanges) {
+  const requestLeave = useCallback(async () => {
+    if (hasUnsavedDetailChanges) {
       const shouldSave = await confirm({
         title: '保存修改后继续？',
-        message: '切换账号前保存当前账号的未保存修改。',
+        message: '当前账号有未保存修改。保存成功后继续；取消则保留当前位置和草稿。',
         confirmLabel: '保存并继续',
         confirmVariant: 'primary',
       })
-
-      if (!shouldSave) {
-        return
-      }
-
+      if (!shouldSave) return false
       const saved = await saveSelectedAccountRef.current?.()
-      if (!saved) {
+      if (!saved) return false
+    }
+    return true
+  }, [confirm, hasUnsavedDetailChanges])
+
+  useEffect(() => {
+    onRegisterLeaveGuard?.(requestLeave)
+    return () => onRegisterLeaveGuard?.(null)
+  }, [onRegisterLeaveGuard, requestLeave])
+
+  useEffect(() => {
+    if (!hasUnsavedDetailChanges) return
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [hasUnsavedDetailChanges])
+
+  useEffect(() => {
+    if (detailHistoryIndex() === null) markDetailHistoryEntry(currentHistoryIndexRef.current)
+    const handlePopState = () => {
+      const target = window.location.href
+      const previous = currentLocationRef.current
+      if (restorePopstateRef.current?.href === target) {
+        restorePopstateRef.current.resolve()
+        restorePopstateRef.current = null
         return
       }
+      if (target === previous) return
+      const applyTarget = () => {
+        const params = new URL(window.location.href).searchParams
+        const requested = params.get('account')
+        const validAccount = accounts.some((item) => item.id === requested) ? requested : null
+        const requestedSection = readAllowedSearchParam('section', ACCOUNT_DETAIL_SECTIONS) ?? 'profile'
+        setSelectedAccountId(validAccount)
+        setSection(requestedSection)
+        if (requested !== validAccount || (validAccount && params.get('section') !== requestedSection)) {
+          writeDetailUrl(validAccount, requestedSection, true)
+        }
+        currentLocationRef.current = window.location.href
+        currentHistoryIndexRef.current = detailHistoryIndex() ?? currentHistoryIndexRef.current
+        window.dispatchEvent(new Event(PASSAUTH_DETAIL_NAVIGATION_EVENT))
+      }
+      if (approvedPopstateRef.current === target) {
+        approvedPopstateRef.current = null
+        applyTarget()
+        return
+      }
+      if (!hasUnsavedDetailChanges) {
+        applyTarget()
+        return
+      }
+      const targetIndex = detailHistoryIndex()
+      const delta = targetIndex === null ? 0 : currentHistoryIndexRef.current - targetIndex
+      if (delta === 0) {
+        void requestLeave().then((allowed) => { if (allowed) applyTarget() })
+        return
+      }
+      const restored = new Promise<void>((resolve) => {
+        restorePopstateRef.current = { href: previous, resolve }
+        window.history.go(delta)
+      })
+      void restored.then(requestLeave).then((allowed) => {
+        if (!allowed) return
+        approvedPopstateRef.current = target
+        window.history.go(-delta)
+      })
     }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [accounts, hasUnsavedDetailChanges, requestLeave])
+
+  async function selectAccount(account: AccountWithGrants) {
+    if (selectedAccountId && selectedAccountId !== account.id && !await requestLeave()) return
 
     setSelectedAccountId(account.id)
-    replaceSearchParams({ account: account.id })
+    setSection('profile')
+    writeDetailUrl(account.id, 'profile')
+    currentLocationRef.current = window.location.href
+    currentHistoryIndexRef.current = detailHistoryIndex() ?? currentHistoryIndexRef.current
     setHasUnsavedDetailChanges(false)
   }
 
   async function closeAccountDetail() {
-    if (hasUnsavedDetailChanges) {
-      const shouldSave = await confirm({
-        title: '保存修改后继续？',
-        message: '关闭账号详情前保存当前账号的未保存修改。',
-        confirmLabel: '保存并继续',
-        confirmVariant: 'primary',
-      })
-
-      if (!shouldSave) {
-        return
-      }
-
-      const saved = await saveSelectedAccountRef.current?.()
-      if (!saved) {
-        return
-      }
-    }
-
+    if (!await requestLeave()) return
     setSelectedAccountId(null)
-    replaceSearchParams({ account: null })
+    setSection('profile')
+    writeDetailUrl(null, 'profile')
+    currentLocationRef.current = window.location.href
+    currentHistoryIndexRef.current = detailHistoryIndex() ?? currentHistoryIndexRef.current
     setHasUnsavedDetailChanges(false)
+  }
+
+  async function changeSection(nextSection: AccountDetailSection) {
+    if (nextSection === section || !selectedAccountId) return
+    if (!await requestLeave()) return
+    setSection(nextSection)
+    writeDetailUrl(selectedAccountId, nextSection)
+    currentLocationRef.current = window.location.href
+    currentHistoryIndexRef.current = detailHistoryIndex() ?? currentHistoryIndexRef.current
   }
 
   async function submitNewAccount(event: FormEvent<HTMLFormElement>) {
@@ -590,20 +626,20 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
             currentAccountId={currentAccount.id}
             resettingAccountId={resettingAccountId}
             selectedAccountId={selectedAccountId}
-            updatingGrantKeys={updatingGrantKeys}
             temporaryPasswords={temporaryPasswords}
             onCopyTemporaryPassword={(account) => void copyTemporaryPassword(account)}
             onGenerateTemporaryPassword={(account) => void resetTemporaryPassword(account)}
-            onModuleGrantChange={(account, moduleKey, enabled) => void updateGrantFromTable(account, moduleKey, enabled)}
             onSelect={(account) => void selectAccount(account)}
           />
-          <ToastMessage value={grantMessage} />
         </section>
 
         <AccountDetailPanel
           account={selectedAccount}
+          section={section}
           isCurrentAccount={selectedAccount?.id === currentAccount.id}
+          onAccountVerified={(verified) => setAccounts((current) => current.map((item) => item.id === verified.id ? verified : item))}
           onClose={() => void closeAccountDetail()}
+          onSectionChange={(next) => void changeSection(next)}
           onPasswordReset={async (accountId, newPassword, confirmation, mustChangePassword) => {
             const response = await resetAccountPassword(
               accountId,
@@ -977,390 +1013,5 @@ function ModuleRoleLabelMatrix({
       {message ? <p className="module-role-label-message" role="status">{message}</p> : null}
       <ToastMessage value={message} />
     </section>
-  )
-}
-
-interface AccountDetailPanelProps {
-  account: AccountWithGrants | null
-  isCurrentAccount: boolean
-  onClose: () => void
-  onDirtyChange: (dirty: boolean) => void
-  onPasswordReset: (
-    accountId: string,
-    newPassword: string,
-    confirmation: string,
-    mustChangePassword: boolean,
-  ) => Promise<void>
-  onProfileChange: (
-    account: AccountWithGrants,
-    displayName: string,
-    accountType: AccountType,
-    confirmation?: string,
-  ) => Promise<void>
-  onRegisterSaveHandler: (handler: (() => Promise<boolean>) | null) => void
-  onRoleSnapshot: (accountId: string, permissions: BusinessPermissions) => void
-  onStatusChange: (account: AccountWithGrants, status: AccountStatus, confirmation: string) => Promise<void>
-}
-
-function AccountDetailPanel({
-  account,
-  isCurrentAccount,
-  onClose,
-  onDirtyChange,
-  onPasswordReset,
-  onProfileChange,
-  onRegisterSaveHandler,
-  onRoleSnapshot,
-  onStatusChange,
-}: AccountDetailPanelProps) {
-  const [draftDisplayName, setDraftDisplayName] = useState('')
-  const [draftAccountType, setDraftAccountType] = useState<AccountType>('standard')
-  const [draftStatus, setDraftStatus] = useState<AccountStatus>('active')
-  const [sharedConfirmation, setSharedConfirmation] = useState('')
-  const [sharedMessage, setSharedMessage] = useState('')
-  const [resetOpen, setResetOpen] = useState(false)
-  const [temporaryPassword, setTemporaryPassword] = useState('')
-  const [requirePasswordChange, setRequirePasswordChange] = useState(true)
-  const [resetConfirmation, setResetConfirmation] = useState('')
-  const [resetMessage, setResetMessage] = useState('')
-  const [isSavingShared, setIsSavingShared] = useState(false)
-  const [isResetting, setIsResetting] = useState(false)
-  const [businessPermissionDirty, setBusinessPermissionDirty] = useState(false)
-  const [businessPermissionSaving, setBusinessPermissionSaving] = useState(false)
-  const previousAccountIdRef = useRef<string | null>(null)
-  const businessSaveHandlerRef = useRef<(() => Promise<boolean>) | null>(null)
-  const onCloseRef = useRef(onClose)
-  const accountDetailOpen = account !== null
-
-  useEffect(() => {
-    onCloseRef.current = () => {
-      if (!isSavingShared && !businessPermissionSaving) onClose()
-    }
-  }, [onClose, isSavingShared, businessPermissionSaving])
-
-  useEffect(() => {
-    if (!account) {
-      previousAccountIdRef.current = null
-      setDraftDisplayName('')
-      setDraftAccountType('standard')
-      setDraftStatus('active')
-      setSharedConfirmation('')
-      setSharedMessage('')
-      return
-    }
-
-    const isNewAccount = previousAccountIdRef.current !== account.id
-    previousAccountIdRef.current = account.id
-
-    setDraftDisplayName(accountDisplayName(account))
-    setDraftAccountType(accountTypeFromAccount(account))
-    setDraftStatus(account.status)
-
-    if (isNewAccount) {
-      setResetOpen(false)
-      setTemporaryPassword('')
-      setRequirePasswordChange(true)
-      setResetConfirmation('')
-      setResetMessage('')
-      setSharedConfirmation('')
-      setSharedMessage('')
-    }
-  }, [account])
-
-  const hasDisplayNameChange = Boolean(account && draftDisplayName.trim() !== accountDisplayName(account))
-  const hasAccountTypeChange = Boolean(account && draftAccountType !== accountTypeFromAccount(account))
-  const hasStatusChange = Boolean(account && !isCurrentAccount && draftStatus !== account.status)
-  const hasSharedChanges = hasStatusChange || hasDisplayNameChange || hasAccountTypeChange
-  const requiresSharedConfirmation = Boolean(account && (hasStatusChange || hasAccountTypeChange))
-
-  useEffect(() => {
-    onDirtyChange(hasSharedChanges || businessPermissionDirty)
-  }, [businessPermissionDirty, hasSharedChanges, onDirtyChange])
-
-  const submitSharedChanges = useCallback(async () => {
-    if (!account) return false
-
-    const statusChanged = !isCurrentAccount && draftStatus !== account.status
-    const displayNameChanged = draftDisplayName.trim() !== accountDisplayName(account)
-    const accountTypeChanged = draftAccountType !== accountTypeFromAccount(account)
-    const profileChanged = displayNameChanged || accountTypeChanged
-    const needsConfirmation = statusChanged || accountTypeChanged
-
-    if (!statusChanged && !profileChanged) {
-      setSharedMessage('没有未保存的账号设置')
-      return true
-    }
-
-    if (needsConfirmation && sharedConfirmation !== account.username) {
-      setSharedMessage(`请输入 ${account.username} 确认账号设置变更`)
-      return false
-    }
-
-    setIsSavingShared(true)
-    setSharedMessage('')
-
-    try {
-      if (profileChanged) {
-        await onProfileChange(
-          account,
-          draftDisplayName.trim(),
-          draftAccountType,
-          accountTypeChanged ? sharedConfirmation : undefined,
-        )
-      }
-
-      if (statusChanged) {
-        await onStatusChange(account, draftStatus, sharedConfirmation)
-      }
-
-      setSharedConfirmation('')
-      setSharedMessage('账号设置已保存')
-      return true
-    } catch (error) {
-      setSharedMessage(error instanceof Error ? error.message : '账号设置保存失败')
-      return false
-    } finally {
-      setIsSavingShared(false)
-    }
-  }, [
-    account,
-    draftAccountType,
-    draftDisplayName,
-    draftStatus,
-    isCurrentAccount,
-    onProfileChange,
-    onStatusChange,
-    sharedConfirmation,
-  ])
-
-  const registerBusinessSaveHandler = useCallback((handler: (() => Promise<boolean>) | null) => {
-    businessSaveHandlerRef.current = handler
-  }, [])
-
-  const submitAllChanges = useCallback(async () => {
-    if ((hasAccountTypeChange || hasStatusChange) && businessPermissionDirty) {
-      setSharedMessage('请先保存各 App 的业务权限，再修改账号类型或账号状态。变更后会重新读取权限。')
-      return false
-    }
-    if (hasSharedChanges) {
-      const sharedSaved = await submitSharedChanges()
-
-      if (!sharedSaved) {
-        return false
-      }
-    }
-
-    if (businessPermissionDirty) {
-      const businessSaved = await businessSaveHandlerRef.current?.()
-
-      if (!businessSaved) {
-        return false
-      }
-    }
-
-    return true
-  }, [businessPermissionDirty, hasAccountTypeChange, hasSharedChanges, hasStatusChange, submitSharedChanges])
-
-  useEffect(() => {
-    onRegisterSaveHandler(submitAllChanges)
-
-    return () => onRegisterSaveHandler(null)
-  }, [onRegisterSaveHandler, submitAllChanges])
-
-  if (!account) {
-    return null
-  }
-
-  const activeAccount = account
-  const activeAccountDisplayName = accountDisplayName(activeAccount)
-  const canReset = evaluatePassword(temporaryPassword).accepted && resetConfirmation === activeAccount.username && !isResetting
-  const canSaveAny =
-    (hasSharedChanges || businessPermissionDirty) &&
-    !isSavingShared &&
-    !businessPermissionSaving &&
-    (!requiresSharedConfirmation || sharedConfirmation === activeAccount.username)
-
-  async function submitPasswordReset() {
-    setIsResetting(true)
-    setResetMessage('')
-
-    try {
-      await onPasswordReset(
-        activeAccount.id,
-        temporaryPassword,
-        resetConfirmation,
-        requirePasswordChange,
-      )
-      setResetMessage('密码重置完成')
-      setTemporaryPassword('')
-      setRequirePasswordChange(true)
-      setResetConfirmation('')
-    } catch (error) {
-      setResetMessage(error instanceof Error ? error.message : '密码重置失败')
-    } finally {
-      setIsResetting(false)
-    }
-  }
-
-  return (
-    <Modal
-      className="account-detail-dialog"
-      closeOnBackdrop={!isSavingShared && !businessPermissionSaving}
-      closeOnEscape={!isSavingShared && !businessPermissionSaving}
-      hideCloseButton={isSavingShared || businessPermissionSaving}
-      open={accountDetailOpen}
-      title={`账号设置：${activeAccountDisplayName}（${activeAccount.username}）`}
-      onClose={() => onCloseRef.current()}
-    >
-      <p className="eyebrow">账号</p>
-      <div className="account-detail-dialog-body">
-          <section className="detail-section account-overview-section" aria-labelledby="account-summary-title">
-            <div className="panel-heading">
-              <div className="panel-title-row">
-                <h3 id="account-summary-title">账号摘要</h3>
-              </div>
-            </div>
-            <dl className="field-list account-overview-list">
-              <div>
-                <dt>显示名</dt>
-                <dd>{activeAccountDisplayName}</dd>
-              </div>
-              <div>
-                <dt>用户名</dt>
-                <dd>{activeAccount.username}</dd>
-              </div>
-              <div>
-                <dt>账号类型</dt>
-                <dd>{activeAccount.isPlatformAdmin ? '平台管理员' : '普通账号'}</dd>
-              </div>
-              <div>
-                <dt>认证用户 ID</dt>
-                <dd>{activeAccount.id}</dd>
-              </div>
-              <div>
-                <dt>状态</dt>
-                <dd>
-                  <span className={`status-pill status-${activeAccount.status}`}>
-                    {accountStatusLabel(activeAccount.status)}
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt>密码状态</dt>
-                <dd>{activeAccount.mustChangePassword ? '需用户修改密码' : '可直接登录'}</dd>
-              </div>
-            </dl>
-
-            <div className="shared-profile-grid">
-              <label>
-                显示名
-                <input
-                  value={draftDisplayName}
-                  onChange={(event) => setDraftDisplayName(event.target.value)}
-                />
-              </label>
-              <SelectField ariaLabel="账号类型" label="账号类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={draftAccountType} onChange={(value) => setDraftAccountType(value as AccountType)} />
-            </div>
-
-            {isCurrentAccount ? (
-              <p className="summary-copy">账号状态需要由另一位平台管理员处理。</p>
-            ) : (
-              <SelectField ariaLabel="账号状态" fieldClassName="status-edit-field" label="账号状态" options={[{ value: 'active', label: accountStatusLabel('active') }, { value: 'disabled', label: accountStatusLabel('disabled') }]} sortOptions={false} value={draftStatus} onChange={(value) => setDraftStatus(value as AccountStatus)} />
-            )}
-          </section>
-
-          {requiresSharedConfirmation ? (
-            <label className="shared-confirm-field">
-              输入 {activeAccount.username} 确认账号设置变更
-              <input
-                value={sharedConfirmation}
-                onChange={(event) => setSharedConfirmation(event.target.value)}
-              />
-            </label>
-          ) : null}
-
-          <ToastMessage value={sharedMessage} />
-
-          <BusinessPermissionPanel
-            key={`${activeAccount.id}:${activeAccount.isPlatformAdmin}`}
-            account={activeAccount}
-            onBusyChange={setBusinessPermissionSaving}
-            onDirtyChange={setBusinessPermissionDirty}
-            onRegisterSaveHandler={registerBusinessSaveHandler}
-            onRoleSnapshot={onRoleSnapshot}
-          />
-
-          {isCurrentAccount ? (
-            <section className="detail-section danger-section" aria-labelledby="danger-actions-title">
-              <div className="panel-heading">
-                <div className="panel-title-row">
-                  <h3 id="danger-actions-title">危险操作</h3>
-                </div>
-              </div>
-              <p className="summary-copy">
-                当前登录管理员不能在这里修改自己的账号状态。请使用普通密码修改流程，或由另一位平台管理员处理账号状态变更。
-              </p>
-            </section>
-          ) : (
-            <section className="detail-section danger-section" aria-labelledby="danger-actions-title">
-              <div className="panel-heading">
-                <div className="panel-title-row">
-                  <h3 id="danger-actions-title">危险操作</h3>
-                </div>
-              </div>
-              <p className="summary-copy">重置密码会立即替换该账号的登录凭据。</p>
-              {!resetOpen ? (
-                <Button variant="danger" onClick={() => setResetOpen(true)}>
-                  重置密码
-                </Button>
-              ) : (
-                <div className="confirm-stack">
-                  <label>
-                    新密码
-                    <input
-                      type="password"
-                      value={temporaryPassword}
-                      onChange={(event) => setTemporaryPassword(event.target.value)}
-                    />
-                  </label>
-                  <PasswordStrength password={temporaryPassword} />
-                  <Checkbox
-                    ariaLabel="要求用户下次登录修改密码"
-                    checked={requirePasswordChange}
-                    className="checkbox-row"
-                    onCheckedChange={setRequirePasswordChange}
-                  >
-                    要求用户下次登录修改密码
-                  </Checkbox>
-                  <label>
-                    输入 {activeAccount.username} 确认
-                    <input value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
-                  </label>
-                  <Button
-                    disabled={!canReset}
-                    variant="danger"
-                    onClick={() => void submitPasswordReset()}
-                  >
-                    确认重置
-                  </Button>
-                </div>
-              )}
-              <ToastMessage value={resetMessage} />
-            </section>
-          )}
-      </div>
-      <ModalActions align="end" className="account-detail-dialog-actions">
-        <Button disabled={isSavingShared || businessPermissionSaving} onClick={() => onCloseRef.current()}>
-          关闭
-        </Button>
-        <Button
-          disabled={!canSaveAny}
-          variant="primary"
-          onClick={() => void submitAllChanges()}
-        >
-          确认保存
-        </Button>
-      </ModalActions>
-    </Modal>
   )
 }

@@ -154,9 +154,11 @@ test('root launcher groups direct app links in the shared category order', () =>
   for (const category of TRADA_APP_CATEGORIES) {
     assert.match(
       html,
-      new RegExp(`data-category="${escapeRegExp(category.key)}"[\\s\\S]*?<h2[^>]*>${escapeRegExp(category.label)}<\\/h2>[\\s\\S]*?<p lang="en">${escapeRegExp(category.englishLabel)}<\\/p>`),
-      `${category.key} must expose the shared bilingual category label`,
+      new RegExp(`data-category="${escapeRegExp(category.key)}"[\\s\\S]*?<h2[^>]*>${escapeRegExp(category.label)}<\\/h2>`),
+      `${category.key} must expose the shared Chinese category label`,
     )
+    assert.doesNotMatch(html, new RegExp(`>\\s*${escapeRegExp(category.englishLabel)}\\s*<`),
+      `${category.key} must not render a duplicate English category label`)
   }
 })
 
@@ -195,7 +197,8 @@ test('root page exposes the same explicit browser identity contract as runtime A
 test('shared App switch derives identity and direct paths from runtime-enabled manifest entries', () => {
   assert.match(uiAppSwitch, /RUNTIME_ENABLED_APPS/)
   assert.match(uiAppSwitch, /href: app\.publicBasePath/)
-  assert.match(uiAppSwitch, /label: 'label' in presentation \? presentation\.label : app\.label/)
+  assert.match(uiAppSwitch, /label: app\.label/)
+  assert.doesNotMatch(uiAppSwitch, /presentation\.label|label:\s*'为了黄油！'/)
   assert.match(uiAppSwitch, /APP_SWITCH_PRESENTATION[\s\S]*satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>/)
   assert.doesNotMatch(uiAppSwitch, /TRADA_DEPLOY_BASE_PATHS/)
   assertManifestSwitchParity(TRADA_APP_SWITCH_OPTIONS)
@@ -370,17 +373,16 @@ test('mobile sidebar CSS guard keeps media and selector ownership boundaries exa
   assert.equal(rulesTargetingClass(combinedLocalRule, '.sidebar').length, 1)
 })
 
-test('all Trada shells use the fixed turquoise-green theme without theme switching', () => {
-  assert.match(designSystem, /Trada 统一只使用松石绿主题/)
-  assert.doesNotMatch(uiPackage, /"\.\/theme"/)
-  assert.doesNotMatch(uiShell, /ThemeChoiceGroup|TRADA_THEME_OPTIONS/)
-
-  for (const appSource of [platformApp, formDeskApp, stokaApp, stokaNavigation, sealApp, expensesApp]) {
-    assert.doesNotMatch(appSource, /ThemeMode|data-theme|dataset\.theme|themeStorage|passauth-theme|formdesk-theme|stoka-theme/)
+test('Trada themes come from the shared controlled entry with no App-local palettes', () => {
+  assert.match(uiPackage, /"\.\/theme"/)
+  assert.match(uiFoundationStyles, /:root\[data-theme="indigo"\]/)
+  assert.match(uiShell, /ThemeSelector/)
+  for (const appSource of [platformApp, formDeskApp, stokaApp, sealApp, expensesApp]) {
+    assert.match(appSource, /AccountThemeProvider/)
+    assert.doesNotMatch(appSource, /dataset\.theme|themeStorage|passauth-theme|formdesk-theme|stoka-theme/)
   }
-
-  for (const appStyles of [uiFoundationStyles, platformStyles, formDeskStyles, stokaStyles, sealStyles, expensesStyles]) {
-    assert.doesNotMatch(appStyles, /data-theme|theme-choice|theme-swatch/)
+  for (const appStyles of [platformStyles, formDeskStyles, stokaStyles, sealStyles, expensesStyles]) {
+    assert.doesNotMatch(appStyles, /--color-(?:brand|sidebar)[\w-]*\s*:|data-theme/)
   }
 })
 

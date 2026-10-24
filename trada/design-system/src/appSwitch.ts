@@ -23,7 +23,6 @@ export type TradaAppSwitchOption = {
 }
 
 type AppSwitchPresentation = {
-  label?: string
   description: string
   category: AppCategoryKey
   order: number
@@ -32,7 +31,7 @@ type AppSwitchPresentation = {
 const APP_SWITCH_PRESENTATION = {
   formdesk: { description: '制单', category: 'tools', order: 10 },
   calculator: { description: '盈利测算', category: 'tools', order: 20 },
-  buttercheck: { label: 'Buttercheck', description: '为了黄油！', category: 'tools', order: 30 },
+  buttercheck: { description: '为了黄油！', category: 'tools', order: 30 },
   label: { description: '样品标签', category: 'tools', order: 40 },
   expenses: { description: '报销', category: 'workflows', order: 50 },
   seal: { description: '用印', category: 'workflows', order: 60 },
@@ -73,7 +72,7 @@ export function buildTradaAppSwitchOptions(
       return {
         key,
         href: app.publicBasePath,
-        label: 'label' in presentation ? presentation.label : app.label,
+        label: app.label,
         description: presentation.description,
         order: presentation.order,
       }

@@ -4,17 +4,9 @@
 
 :root {
   color-scheme: light;
-  --color-brand: #1c4a3f;
-  --color-brand-strong: #15241f;
-  --color-brand-soft: #e6efe9;
-  --color-brand-contrast: #f1f5ec;
   --color-app-bg: #e8e4db;
   --color-surface: #fbf9f4;
   --color-surface-alt: #f3eee3;
-  --color-sidebar-bg: #15241f;
-  --color-sidebar-text: #f1f5ec;
-  --color-sidebar-muted: rgba(225, 235, 222, 0.58);
-  --color-sidebar-hover: rgba(205, 231, 196, 0.16);
   --color-text: #1c2a25;
   --color-heading: #1c2a25;
   --color-text-secondary: #565f59;
@@ -22,7 +14,6 @@
   --color-text-faint: #a89f92;
   --color-border-panel: rgba(28, 42, 37, 0.1);
   --color-border-medium: rgba(28, 42, 37, 0.16);
-  --accent: var(--color-brand);
   --sidebar-bg: var(--color-sidebar-bg);
   --sidebar-text: var(--color-sidebar-text);
   --sidebar-muted: var(--color-sidebar-muted);

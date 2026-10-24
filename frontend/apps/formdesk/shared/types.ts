@@ -190,6 +190,8 @@ export interface SignatureLayerState {
 }
 
 export interface BootstrapPayload {
+  /** Stable PassAuth identity; absent only in local compatibility mode. */
+  authUserId?: string | null
   currentUser: UserRecord
   authenticatedUser?: UserRecord
   permissionDebug?: PermissionDebugContext

@@ -1,3 +1,4 @@
+import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
@@ -632,7 +633,7 @@ export default function App() {
   const workspaceTools = <>{userPreviewControl}{!previewUserId() && !isReadOnlyPreviewActive() ? <DeletionNoticeCenter identityKey={bootstrap.currentUser.id} adapter={deletionNoticeAdapter} /> : null}</>
 
   return (
-    <MasterDataPreferencesProvider key={`${bootstrap.currentUser.id}:${previewUserId()}`} canManage={canManageUserPreferences(bootstrap.currentUser) && !previewUserId() && !bootstrap.permissionDebug}>
+    <AccountThemeProvider toastEventName="formdesk:toast" authUserId={bootstrap.authUserId ?? null} preview={Boolean(previewUserId())}><MasterDataPreferencesProvider key={`${bootstrap.currentUser.id}:${previewUserId()}`} canManage={canManageUserPreferences(bootstrap.currentUser) && !previewUserId() && !bootstrap.permissionDebug}>
     <FeishuSettingsProvider key={(bootstrap.authenticatedUser ?? bootstrap.currentUser).id} disabled={sessionExpired}><AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
@@ -645,19 +646,14 @@ export default function App() {
       version={getAppReleaseVersion('formdesk')}
       nav={<FormDeskSidebarNav activeView={activeView} user={bootstrap.currentUser} onNavigate={handleNavigate} />}
       footer={
-        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<>
-            <strong>{(bootstrap.authenticatedUser ?? bootstrap.currentUser).name}</strong>
-            <span>
-              {(() => {
+        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={(() => {
                 const currentUser = bootstrap.authenticatedUser ?? bootstrap.currentUser
                 const platformAdmin = currentUser.modulePermissions?.locked === true
                 const effectiveRole = platformAdmin ? '管理员' : userRoleLabel(currentUser)
                 const roleRemark = displayRemark(currentUser.roleLabel, [platformAdmin ? 'admin' : currentUser.role, effectiveRole, ...(platformAdmin ? ['平台管理员'] : [])])
 
-                return roleRemark ? `${effectiveRole} · 备注：${roleRemark}` : effectiveRole
-              })()}
-            </span>
-          </>}>
+                return { displayName: currentUser.name, role: effectiveRole, note: roleRemark }
+              })()}>
 <SidebarUserMenuAction
             disabled={loggingOut}
             icon={<LogOut aria-hidden="true" size={16} />}
@@ -747,6 +743,6 @@ export default function App() {
         </ContentRefreshTransition>
       </>
     </AppShell></FeishuSettingsProvider>
-    </MasterDataPreferencesProvider>
+    </MasterDataPreferencesProvider></AccountThemeProvider>
   )
 }

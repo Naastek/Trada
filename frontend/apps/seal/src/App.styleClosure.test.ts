@@ -23,10 +23,11 @@ describe('Seal CSS entry closure', () => {
     expect(appStyles).toContain('.feishu-import-failure-card--offline .feishu-import-failure-card__heading {')
   })
 
-  it('keeps shared fullscreen, sidebar, and fixed-theme ownership across the full closure', () => {
+  it('keeps shared fullscreen, sidebar, and theme-preset ownership across the full closure', () => {
     expect(appStyles).not.toMatch(/(?:^|\n)\s*\.loading-screen\s*[,{]/)
     expect(appStyles).not.toMatch(/\.sidebar(?![-\w])/)
     expect(appStyles).not.toMatch(/data-theme|theme-choice|theme-swatch/)
+    expect(appStyles).not.toMatch(/--color-(?:brand|sidebar)(?:-[\w-]+)?\s*:/)
   })
 
   it('recursively expands nested and repeated local imports while retaining external imports', () => {

@@ -766,7 +766,8 @@ test('application-owned support packages keep their real consumers after the pub
 })
 
 
-test('Feishu browser integration is scanned and only App roots may consume its public surface', async () => {
+for (const integration of ['feishuIdentity', 'themePreference']) {
+test(`${integration} browser integration is scanned and only App roots may consume its public surface`, async () => {
   const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-feishu-browser-boundaries-'))
   try {
     const manifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'))
@@ -777,10 +778,10 @@ test('Feishu browser integration is scanned and only App roots may consume its p
         for (const root of app[layer].sourceRoots) await writeFixtureFile(fixtureRoot, `${app[layer].workspace}/${root}/empty.ts`, 'export {}\n')
       }
       if (app.runtimeEnabled) {
-        await writeFixtureFile(fixtureRoot, `${app.frontend.workspace}/src/integration.tsx`, "import { FeishuSettingsProvider } from '../../../integrations/feishuIdentity'\n")
+        await writeFixtureFile(fixtureRoot, `${app.frontend.workspace}/src/integration.tsx`, `import { FeishuSettingsProvider } from '../../../integrations/${integration}'\n`)
       }
     }
-    await writeFixtureFile(fixtureRoot, 'frontend/integrations/feishuIdentity/index.tsx', "import { useState } from 'react'\nimport { Modal } from '@trada/ui/surfaces'\nexport const Example = useState\n")
+    await writeFixtureFile(fixtureRoot, `frontend/integrations/${integration}/index.tsx`, "import { useState } from 'react'\nimport { Modal } from '@trada/ui/surfaces'\nexport const Example = useState\n")
     const accepted = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })
     assert.equal(accepted.ok, true, JSON.stringify(accepted.violations))
     for (const [name, source] of Object.entries({
@@ -789,21 +790,23 @@ test('Feishu browser integration is scanned and only App roots may consume its p
       server: "import { store } from '../../../backend/apps/seal/server/repository'\n",
       appPackage: "import { App } from '@trada/seal-web'\n",
       identityStore: "import { createFeishuIdentityStore } from '@trada/feishu-identity/store'\n",
-    })) await writeFixtureFile(fixtureRoot, `frontend/integrations/feishuIdentity/${name}.tsx`, source)
+    })) await writeFixtureFile(fixtureRoot, `frontend/integrations/${integration}/${name}.tsx`, source)
     const reverseImports = [
-      ['trada/design-system/src/reverse.tsx', "import { Example } from '../../../frontend/integrations/feishuIdentity'\n"],
-      ['trada/foundation/shared/src/reverse.ts', "import { Example } from '../../../../frontend/integrations/feishuIdentity'\n"],
-      ['trada/foundation/contracts/src/reverse.ts', "import { Example } from '../../../../frontend/integrations/feishuIdentity/index'\n"],
-      ['trada/foundation/backend-kit/src/reverse.ts', "import { Example } from '../../../../frontend/integrations/feishuIdentity'\n"],
-      ['backend/apps/platform/server/reverse.ts', "import { Example } from '../../../../frontend/integrations/feishuIdentity'\n"],
+      ['trada/design-system/src/reverse.tsx', `import { Example } from '../../../frontend/integrations/${integration}'\n`],
+      ['trada/foundation/shared/src/reverse.ts', `import { Example } from '../../../../frontend/integrations/${integration}'\n`],
+      ['trada/foundation/contracts/src/reverse.ts', `import { Example } from '../../../../frontend/integrations/${integration}/index'\n`],
+      ['trada/foundation/backend-kit/src/reverse.ts', `import { Example } from '../../../../frontend/integrations/${integration}'\n`],
+      ['backend/apps/platform/server/reverse.ts', `import { Example } from '../../../../frontend/integrations/${integration}'\n`],
     ]
     for (const [name, source] of reverseImports) await writeFixtureFile(fixtureRoot, name, source)
     const rejected = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })
     for (const name of ['node', 'app', 'server']) {
-      assert.ok(rejected.violations.some(({ file, rule }) => file === `frontend/integrations/feishuIdentity/${name}.tsx` && rule === 'frontend-product-integration-no-app-or-server-imports'), name)
+      assert.ok(rejected.violations.some(({ file, rule }) => file === `frontend/integrations/${integration}/${name}.tsx` && rule === 'frontend-product-integration-no-app-or-server-imports'), name)
     }
     assert.ok(rejected.violations.some(({ file, rule }) => file.endsWith('/appPackage.tsx') && rule === 'frontend-product-integration-no-app-imports'))
     assert.ok(rejected.violations.some(({ file, rule }) => file.endsWith('/identityStore.tsx') && rule === 'app-owned-package-consumer'))
     for (const [name] of reverseImports) assert.ok(rejected.violations.some(({ file, rule }) => file === name && rule === 'frontend-product-integration-app-consumers-only'), name)
   } finally { await rm(fixtureRoot, { recursive: true, force: true }) }
 })
+
+}

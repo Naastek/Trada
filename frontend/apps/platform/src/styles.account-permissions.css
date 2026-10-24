@@ -400,28 +400,9 @@
   color: #8a2c22;
 }
 
-.module-check {
-  display: inline-grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border-radius: 6px;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.module-check-on {
-  color: var(--accent);
-}
-
-.module-check-off {
-  color: transparent;
-}
-
 .account-detail-dialog {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   width: min(840px, 100%);
   max-height: calc(100dvh - 40px);
   overflow: hidden;
@@ -433,8 +414,15 @@
   padding: 0 16px;
 }
 
-.account-detail-dialog > .eyebrow {
-  margin: 0 16px 10px;
+.account-detail-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 0 16px 10px;
+}
+
+.account-detail-tabs > button {
+  flex: 0 0 auto;
 }
 
 .account-detail-dialog-body {
@@ -442,6 +430,11 @@
   display: grid;
   gap: var(--modal-body-gap);
   padding: 0 16px 16px;
+}
+
+.account-detail-dialog-body > div:not([hidden]) {
+  display: grid;
+  gap: var(--modal-body-gap);
 }
 
 .account-detail-dialog > .account-detail-dialog-actions {
@@ -504,10 +497,52 @@
   border-bottom: 0;
 }
 
-.account-detail-dialog-body > .detail-section {
+.account-detail-dialog-body > div > .detail-section {
   border: 1px solid #e5e9e5;
   border-radius: 8px;
   background: #ffffff;
+}
+
+.account-access-section,
+.account-access-group,
+.account-access-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.account-access-group h3 {
+  color: var(--color-text-secondary);
+}
+
+.account-access-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.account-access-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.account-access-row .trada-checkbox {
+  min-width: 0;
+}
+
+.account-access-state {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  text-align: right;
+}
+
+.account-access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .account-overview-section {

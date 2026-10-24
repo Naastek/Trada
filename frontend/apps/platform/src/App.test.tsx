@@ -52,9 +52,31 @@ describe('PassAuth UI', () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: /我的账号/i })
     const footer = container.querySelector('.passauth-sidebar-footer')
-    expect(footer).toHaveTextContent('admin · 平台管理员')
+    expect(footer).toHaveTextContent('admin · 管理员')
     expect(footer).not.toHaveTextContent('备注：')
     if (remark.trim()) expect(screen.getByText('显示备注')).toBeInTheDocument()
+  })
+
+  it('shows real identity once and shared read-only App access controls', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/api/auth/me') return jsonResponse({ account: { ...adminAccount, platformRoleLabel: '运营负责人' } })
+      return original(input, init)
+    })
+    const user = userEvent.setup()
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: /我的账号/i })
+
+    const footer = container.querySelector('.passauth-sidebar-footer')!
+    expect(footer).toHaveTextContent('admin · 管理员 · 备注：运营负责人')
+    await user.click(screen.getByRole('button', { name: '用户菜单' }))
+    expect(within(screen.getByRole('menu', { name: '用户菜单' })).queryByText('运营负责人')).not.toBeInTheDocument()
+    const folio = screen.getByRole('checkbox', { name: 'Folio 已开通' })
+    expect(folio).toHaveAttribute('data-trada-checkbox', 'true')
+    expect(folio).toHaveAttribute('aria-readonly', 'true')
+    expect(folio).toBeChecked()
+    expect(folio).not.toBeDisabled()
   })
 
   it('keeps summaries in account management without duplicating the personal account page', async () => {
@@ -88,7 +110,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByText('PassAuth 真实事件通知')).toHaveClass('trada-toast--success')
   })
 
-  it('uses semantic shared column geometry without hiding direct App grants or password actions', async () => {
+  it('uses a compact six-column account list and keeps grants in account details', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
@@ -101,23 +123,24 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
 
     expect(table).toHaveClass('trada-data-table')
-    expect(columns).toHaveLength(MODULE_KEYS.length + 7)
+    expect(columns).toHaveLength(6)
     expect(columns[0]).toHaveClass('trada-data-table__column--identity')
     expect(columns[2]).toHaveClass('trada-data-table__column--status')
-    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(MODULE_KEYS.length)
-    expect(columns[MODULE_KEYS.length + 4]).toHaveClass('trada-data-table__column--date')
-    expect(columns[MODULE_KEYS.length + 5]).toHaveClass('trada-data-table__column--wide-actions')
-    expect(columns[MODULE_KEYS.length + 6]).toHaveClass('trada-data-table__column--wide-actions')
-    expect(table).toHaveStyle({ '--trada-data-table-min-width': '84rem' })
-    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(MODULE_KEYS.length)
-    expect(within(operatorRow).getByRole('checkbox', { name: /Folio/ })).not.toBeChecked()
-    expect(within(operatorRow).getByRole('checkbox', { name: /Label/ })).not.toBeChecked()
+    expect(columns[4]).toHaveClass('trada-data-table__column--date')
+    expect(columns[5]).toHaveClass('trada-data-table__column--wide-actions')
+    expect(table).toHaveStyle({ '--trada-data-table-min-width': '44rem' })
+    expect(within(operatorRow).queryByRole('checkbox')).not.toBeInTheDocument()
     const resetPasswordAction = within(operatorRow).getByRole('button', { name: /重置 operator 密码/i })
     expect(resetPasswordAction).toHaveClass('text-action--danger')
     expect(resetPasswordAction.closest('.table-actions')).not.toBeNull()
     expect(within(operatorRow).getByRole('button', { name: /配置角色与权限.*operator/i })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '角色与权限' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '密码' })).toBeInTheDocument()
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['显示名', '用户名', '状态', '账号类型', '更新时间', '操作'])
+    await user.click(within(operatorRow).getByRole('button', { name: /配置角色与权限.*operator/i }))
+    const detail = await screen.findByRole('dialog', { name: /账号设置.*operator/i })
+    await user.click(within(detail).getByRole('tab', { name: 'App 开通' }))
+    expect(within(detail).getAllByRole('checkbox').length).toBeGreaterThanOrEqual(MODULE_KEYS.length)
+    expect(within(detail).getByRole('checkbox', { name: /Folio/ })).not.toBeChecked()
+    expect(within(detail).getByRole('checkbox', { name: /Label/ })).not.toBeChecked()
     expect(appStyles).not.toContain('.table-action-button')
   })
 
@@ -153,9 +176,9 @@ describe('PassAuth UI', () => {
     expect(within(table).getByRole('columnheader', { name: '账号类型' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '显示名' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: 'Expenses' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '更新时间' })).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '平台管理员' })).not.toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '角色与权限' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '操作' })).toBeInTheDocument()
 
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows[0]).toHaveTextContent('admin')
@@ -166,12 +189,8 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
     const disabledRow = getAccountRow('disabled-user')
 
-    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Expenses/i })).toBeChecked()
-    expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 开通 Expenses/i })).not.toBeChecked()
-    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 FormDesk/i })).toBeChecked()
-    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Stoka/i })).not.toBeChecked()
-    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Seal/i })).not.toBeChecked()
-    expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 收回 Stoka/i })).toBeChecked()
+    expect(within(operatorRow).queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(within(disabledRow).queryByRole('checkbox')).not.toBeInTheDocument()
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
     const moduleAccessFilter = screen.getByRole('combobox', { name: '模块访问' })
@@ -187,6 +206,9 @@ describe('PassAuth UI', () => {
     await user.click(getAccountSettingsButton('operator'))
     const dialog = await screen.findByRole('dialog', { name: /账号设置.*运营账号.*operator/i })
     expect(within(dialog).getByLabelText(/^显示名$/i)).toHaveValue('运营账号')
+    await user.click(within(dialog).getByRole('tab', { name: 'App 开通' }))
+    expect(within(dialog).getByRole('checkbox', { name: /Expenses/ })).toBeChecked()
+    expect(within(dialog).getByRole('checkbox', { name: /Stoka/ })).not.toBeChecked()
 
     await user.click(screen.getByRole('button', { name: /我的账号/i }))
     expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()

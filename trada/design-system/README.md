@@ -24,6 +24,13 @@
   The Feishu mark's origin and attribution are recorded in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 - `deletionNotices`: `DeletionNoticeCenter` provides a non-blocking, user-scoped change feed with focus refresh and bounded polling. Folio and Stoka are long-lived adapters; each App owns endpoints, session handling, permission decisions, actor identity and restore callbacks. The shared layer only renders feed state, marks one user's notice as known through its callback, and clears state when that identity changes.
 
+`theme` exports the four preset IDs, controlled `ThemeProvider`, `useTheme` and `ThemeSelector`.
+It owns token application and accessible choices only. PassAuth and Folio are independent
+adapters: removing either leaves the shared selector and the other adapter unchanged.
+The product controller in `frontend/integrations/themePreference` owns self-account API,
+scoped cache, request ordering and session invalidation. Preview never accesses preferences.
+All ten authenticated App roots use the controller; login and the static launcher use the default.
+
 Consumers import declared package entry points; deep imports from `src/` are not part of the contract.
 
 ## Architecture catalog and product actions

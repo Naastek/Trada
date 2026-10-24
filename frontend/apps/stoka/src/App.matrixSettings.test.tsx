@@ -1,5 +1,7 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { readFileSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { render, installAppTestEnvironment, createAdminUser, createPlannerUser, createDashboardViewerUser, createInitialUsers, appStyles, appSource, operationGuideSource, rowsResponse, jsonResponse, appFetchFallback, isWarehouseProductOverviewUrl, expectWorkbenchToolbarSyncStatus } from '../tests/fixtures/appTestFixtures'
@@ -385,7 +387,17 @@ describe('App account management', () => {
     expect(screen.queryByText('船期默认天数')).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '主题' })).not.toBeInTheDocument()
     expect(screen.queryByText('主题会按当前账号保存。')).not.toBeInTheDocument()
-    expect(appStyles).not.toContain('data-theme')
+    const localCssFiles = readdirSync(__dirname, { recursive: true })
+      .filter((file): file is string => typeof file === 'string' && file.endsWith('.css'))
+    expect(localCssFiles.length).toBeGreaterThan(0)
+    for (const file of localCssFiles) {
+      const localCss = readFileSync(resolve(__dirname, file), 'utf8')
+      expect(localCss, file).not.toMatch(/data-theme|theme-choice|theme-swatch/)
+      expect(localCss, file).not.toMatch(/--color-(?:brand|sidebar)(?:-[\w-]+)?\s*:/)
+    }
+    for (const theme of ['turquoise', 'indigo', 'terracotta', 'graphite']) {
+      expect(appStyles).toContain(`[data-theme-swatch="${theme}"]`)
+    }
   })
 
   it('hides business parameters in system settings from non-admin roles', async () => {

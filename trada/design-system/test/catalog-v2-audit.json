@@ -1,0 +1,1551 @@
+{
+  "version": 1,
+  "review": {
+    "classification": "human-reviewed",
+    "staticEvidence": "source AST finite-column reconstruction, route import reachability, reviewed list render element and audited URL anchors",
+    "limits": "Static evidence does not establish runtime behavior or infer every business semantic."
+  },
+  "apps": {
+    "passauth": "1ab55f8176ec0ac426ec5310230b7f0f9df02c2d15c76ad5f5fa4bf5a9b086fd",
+    "formdesk": "4356a15d7793751cb0db8f56a9d528d2bd5e7d12e7e91e03b293df4b4218c987",
+    "stoka": "a79bd1773ae069fc058855aed6c482fc99ef6845eab67fc2e502e47b22159017",
+    "seal": "fc8690a4b4b7128f836e6c3d366a1e95d4e6576c4c78099d217042dd31f9635c",
+    "expenses": "32e7327a86857f863254f93f252d3ca31948946aa5e919a0166c31718bc11768",
+    "richer": "59300a4e2eb232fefaada28d724b02e365871d7f2571ac4b6618e8d4a55c4923",
+    "calculator": "ba9a0f6bf9295e1765b56451271505fdc88a2067d10e743b4f7cb483db02bd57",
+    "folio": "daf78a4d642e839e36ffa0a9f65e49332087238650c1322def71c9e7deff624b",
+    "buttercheck": "2e60c6d91c28c8fa85e054df94dcc3bb7d7f2451d823df78cde6e993c33425f3",
+    "label": "321453be86808ab5dd8c94d10bb35655b866c142ab99a595f996f0997883228d"
+  },
+  "pages": {
+    "passauth.login": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "passauth.account": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "passauth.permissions": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "account-directory",
+      "bindingCount": 6,
+      "bindingDigest": "26e0fe1788f4ee1fdcbd1b3447ad4b006700d6fec16977213a8dc27ea2ff0714",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/platform/src/components/AccountTable.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/platform/src/components/AccountTable.tsx",
+          "kind": "th-position",
+          "group": "table@2213",
+          "anchor": "<table className=\"trada-data-table account-table\" aria-label=\"账号\" style={ACCOUNT_TABLE_STYLE}>"
+        }
+      ]
+    },
+    "passauth.account-detail": {
+      "archetype": "detail",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 6,
+      "bindingDigest": "575253dc22edb6923b2974effdefe57f7f8b34d5246bff375def3d084be8ae80",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "df55757471fb60c0c69f0d188203ba37b5f7514a6aef7ddb41669f083e775aaa",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/platform/src/routes/IdManager.tsx",
+          "kind": "th-position",
+          "group": "table@33785",
+          "anchor": "<table className=\"account-table login-records-table\" aria-label=\"登录记录\">"
+        },
+        {
+          "source": "frontend/apps/platform/src/routes/IdManager.tsx",
+          "kind": "th-position",
+          "group": "table@38771",
+          "anchor": "<table className=\"account-table module-role-label-table\" aria-label=\"所有用户显示备注\">"
+        }
+      ]
+    },
+    "passauth.permission-debug": {
+      "archetype": "workspace",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "passauth.feishu-settings": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "formdesk.draft": {
+      "archetype": "workspace",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 20,
+      "bindingDigest": "1518a6889d6ebeaf961b111ffd6cba3daa63f8078e0b241cc6e804220a2fc804",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
+          "kind": "th-position",
+          "group": "table@17256",
+          "anchor": "<table className=\"paper-table pickup-sheet__table\">"
+        },
+        {
+          "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
+          "kind": "th-position",
+          "group": "table@45203",
+          "anchor": "<table className=\"paper-table delivery-sheet__detail\">"
+        }
+      ]
+    },
+    "formdesk.customers": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 10,
+      "bindingDigest": "86a499d6d6ce5c3eea9b9cfa9c36dc23c11872940bb6b01494998377e8cc9114",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
+          "kind": "literal-column",
+          "group": "array@1451",
+          "anchor": "[ { label: '编号', kind: 'code', nowrap: true }, { label: '集团名称', kind: 'name' }, { label: '集团类型', kind: 'type', nowrap: t"
+        }
+      ]
+    },
+    "formdesk.service-companies": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 10,
+      "bindingDigest": "6ba5634e2b5af1dc0588b1ff6dce7b70b5b92dc4bfa6419008d137c1b3c60d7d",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
+          "kind": "literal-column",
+          "group": "array@1925",
+          "anchor": "[ { label: '编号', kind: 'code', nowrap: true }, { label: '全名', kind: 'name' }, { label: '简称', kind: 'short-name' }, { lab"
+        }
+      ]
+    },
+    "formdesk.upstream-companies": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 9,
+      "bindingDigest": "ad5dbbc6ff4755b9b7c8a33094c0f6328f400386b3f8d08b4e23fbe2c584b933",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
+          "kind": "literal-column",
+          "group": "array@2375",
+          "anchor": "[ { label: '编号', kind: 'code', nowrap: true }, { label: '全名', kind: 'name' }, { label: '简称', kind: 'short-name' }, { lab"
+        }
+      ]
+    },
+    "formdesk.products": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 7,
+      "bindingDigest": "834ddf725ed0eefd04932fa6442194d8ff01679c95459488fcd947741de2ae15",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
+          "kind": "literal-column",
+          "group": "array@2774",
+          "anchor": "[ { label: '编号', kind: 'code', nowrap: true }, { label: '产品名称', kind: 'name' }, { label: '品牌', kind: 'alias' }, { label:"
+        }
+      ]
+    },
+    "formdesk.contracts": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "business-ledger",
+      "bindingCount": 6,
+      "bindingDigest": "c4690ae914877616cf67bd9cf01d91a88e92d51dbd16b48e06713b86390ff2e0",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
+          "kind": "literal-column",
+          "group": "array@3114",
+          "anchor": "[ { label: '绑定客户', kind: 'customer' }, { label: '合同编号', kind: 'contract-number', nowrap: true }, { label: '合同类型', kind: "
+        }
+      ]
+    },
+    "formdesk.warehouses": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 10,
+      "bindingDigest": "5f6c91d16cb58cc687fea11bc22b1b4efed77e3abec5103b7760b5e7f07d5891",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
+          "kind": "literal-column",
+          "group": "array@3443",
+          "anchor": "[ { label: '编号', kind: 'code', nowrap: true }, { label: '仓库名称', kind: 'name' }, { label: '所属集团', kind: 'group' }, { labe"
+        }
+      ]
+    },
+    "formdesk.signing-presets": {
+      "archetype": "list",
+      "surface": "cards",
+      "listGroup": "asset-directory",
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "22cd5f539292186c14ebbb300d8128f072528343052a938587921924cd9d7542",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+        "element": "div",
+        "attribute": "aria-label",
+        "value": "签章素材列表"
+      },
+      "staticColumnContainers": []
+    },
+    "formdesk.settings": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "formdesk.accounts": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "formdesk.feishu-settings": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "stoka-full-matrix-overview": {
+      "archetype": "workspace",
+      "surface": "table",
+      "listGroup": null,
+      "bindingCount": 68,
+      "bindingDigest": "1b3b13735c4bba1c9159601a649f5bb683e265b96e3087226600d551dd39ef71",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@12803",
+          "anchor": "[ { key: 'date', title: '需求日期', width: 'date', render: (row) => displayDate(row.demand_date) }, { key: 'customer', title"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@13588",
+          "anchor": "[ { key: 'date', title: shortageTimeTitle, width: 'date', render: (row) => shortageTimeLabel(row.demand_date, planModel)"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@14598",
+          "anchor": "[ { key: 'type', title: '类型', width: 'status', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@15603",
+          "anchor": "[ { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.source_warehouse"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@16229",
+          "anchor": "[ { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? "
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@20792",
+          "anchor": "[ { key: 'identity', title: '客户 / SKU', width: 'wide-content', render: (row) => <strong>{String(row.customerName)} / {St"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/WarehouseInventoryPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@18448",
+          "anchor": "[ { key: 'risk', title: '状态', width: 'status', render: (row) => { const item = row as unknown as WarehouseInventoryPoolR"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/WarehouseInventoryPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@22231",
+          "anchor": "[ { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customerName ?? '-') }, { key: 'require"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/WarehouseInventoryPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@24346",
+          "anchor": "[ { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouseName) }, { key: 'product', ti"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/WarehouseInventoryPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@26680",
+          "anchor": "[ { key: 'risk', title: '状态', width: 'status', render: (row) => { const item = row as unknown as WarehouseInventoryRow r"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/WarehouseInventoryPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@31801",
+          "anchor": "[ { key: 'kind', title: '类型', width: 'status', render: (row) => historyKindLabel(row as unknown as WarehouseInventoryHis"
+        }
+      ]
+    },
+    "stoka-full-matrix-matrix": {
+      "archetype": "workspace",
+      "surface": "table",
+      "listGroup": null,
+      "bindingCount": 6,
+      "bindingDigest": "3c7a339171796b9a9250473f8f8c36e027361b3e6be4bd05d9d6d7f3f2abd46f",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "bc6d962ac4879e7dbab4079292dc1b3f2bf223e320a1a551b0e02317100b43b3",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@60227",
+          "anchor": "[ { key: 'product', title: 'SKU', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).productNa"
+        }
+      ]
+    },
+    "stoka-full-matrix-supply_demand_table": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "supply-demand",
+      "bindingCount": 67,
+      "bindingDigest": "9c51f886cafbfc10e09d575edcb5feb9aea54315ca02dc4427c150f6ab2652ca",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "edbc57b2fabbf26a5561743c0892318abaea7b37fdda3ac26862a5afafaa0221",
+      "renderPath": {
+        "source": "frontend/apps/stoka/src/pages/workbench/SupplyDemandTablePage.tsx",
+        "element": "DataTable"
+      },
+      "staticColumnContainers": []
+    },
+    "stoka-full-matrix-shortage_processing": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "shortage-processing",
+      "bindingCount": 21,
+      "bindingDigest": "bb5857578f1ea8e030201d3a66aa93e231377f47c76fa9bf1a32245bbaa62862",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
+        "element": "DataTable"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@20794",
+          "anchor": "[ { key: 'deadline', title: '到仓截止', width: 'date', sortField: 'deadline', filterActive: Boolean(filters.from || filters."
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@24223",
+          "anchor": "[{ key: 'edit', title: '处理', width: 'actions' as const, render: (row: Record<string, unknown>) => { const shortage = row"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@32522",
+          "anchor": "[ { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.source_warehouse"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@33231",
+          "anchor": "[ { key: 'type', title: '类型', width: 'status', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@33823",
+          "anchor": "[ { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? "
+        }
+      ]
+    },
+    "stoka-plan-analysis": {
+      "archetype": "workspace",
+      "surface": "table",
+      "listGroup": null,
+      "bindingCount": 44,
+      "bindingDigest": "20fcf4cd28fb68cda3d41b0a6572a895ac182caa3f71df75d988442bf23796ac",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "ce413a9e7b9764af0523c762bc3e7766e3e3edb1d8328aaae18c70862bec668f",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@13501",
+          "anchor": "[ ...dimensions.map((field): DataTableColumn<DisplayRow> => ({ key: field, title: dimensionLabels[field], width: field ="
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@16331",
+          "anchor": "[ ...pivot.fields.map((field, index): DataTableColumn<PivotDisplayRow> => ({ key: field, title: dimensionLabels[field], "
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@33648",
+          "anchor": "[{ key: 'kind', title: '来源', width: 'status', render: (row) => String(row.kind) }, ...dimensions.map((field): DataTableC"
+        }
+      ]
+    },
+    "stoka-inventory": {
+      "archetype": "workspace",
+      "surface": "table",
+      "listGroup": null,
+      "bindingCount": 21,
+      "bindingDigest": "7d0a34a53b262013f94848b5179c07f8b0e43cf4064d065b409e258bf6005c33",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/stoka/src/pages/entry/InventoryPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@4849",
+          "anchor": "[ { key: 'warehouse', title: '仓库', width: 'identity', filterActive: warehouseIds.length > 0, filterControl: <TableFilter"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/entry/TransitSchedulePanel.tsx",
+          "kind": "keyTitle",
+          "group": "array@4377",
+          "anchor": "[ { key: 'product', title: '产品', width: 'identity', sortField: 'product', filterActive: filters.productIds.length > 0, f"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/inventory/DynamicInventoryPanel.tsx",
+          "kind": "keyTitle",
+          "group": "array@5512",
+          "anchor": "[ { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => <><TextAction onClick={() => chooseWarehouse(ro"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/inventory/DynamicInventoryPanel.tsx",
+          "kind": "keyTitle",
+          "group": "array@13460",
+          "anchor": "[ { key: 'type', title: '变动类型', width: 'status', render: (row) => eventNames[row.type as InventoryEvent['type']] }, { ke"
+        }
+      ]
+    },
+    "stoka-demands": {
+      "archetype": "workspace",
+      "surface": "table",
+      "listGroup": null,
+      "bindingCount": 39,
+      "bindingDigest": "1c5fde54319fc150b0059ba87ffbaea365e2a3072daf963aaf00fe64cee3b0c2",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
+          "kind": "keyTitle",
+          "group": "array@62622",
+          "anchor": "[ { key: 'recordId', title: '飞书记录', width: 'identity', render: (row) => String(row.recordId) }, { key: 'date', title: '日"
+        },
+        {
+          "source": "frontend/apps/stoka/src/components/PlanOrderComparisonPanel.tsx",
+          "kind": "keyTitle",
+          "group": "array@12812",
+          "anchor": "[ { key: 'outboundDate', title: '提货日期', width: 'date', render: (row) => displayDate(String((row as unknown as PlanOrderC"
+        },
+        {
+          "source": "frontend/apps/stoka/src/components/PlanOrderComparisonPanel.tsx",
+          "kind": "keyTitle",
+          "group": "array@15489",
+          "anchor": "[ { key: 'period', title: '周期', width: 'date', render: (row) => { const current = row as unknown as ComparisonTableRow r"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/entry/OrderEntrySection.tsx",
+          "kind": "keyTitle",
+          "group": "array@3922",
+          "anchor": "[ { key: 'date', title: '出货日期', width: 'date', render: (row) => String(row.date) }, { key: 'customer', title: '客户', widt"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/entry/PlanEntrySection.tsx",
+          "kind": "keyTitle",
+          "group": "array@8166",
+          "anchor": "[ { key: 'customer', title: '客户', width: 'identity', sortField: 'customer', footer: <span>合计 <HelpTip label=\"计划合计说明\" con"
+        }
+      ]
+    },
+    "stoka-customer-workbench": {
+      "archetype": "workspace",
+      "surface": "cards",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "stoka-products": {
+      "archetype": "workspace",
+      "surface": "cards",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "stoka-warehouses": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 7,
+      "bindingDigest": "163e01efa1a5be7ffc8bfeb1e82cce445a84f9b772e699a81464adb8643353b2",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
+        "element": "DataTable"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@8347",
+          "anchor": "[ { key: 'code', title: '仓库编号', width: 'identity', render: (row) => String(row.warehouse_code || row.id) }, { key: 'name"
+        }
+      ]
+    },
+    "stoka-settings": {
+      "archetype": "workspace",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 25,
+      "bindingDigest": "0467d30453e8674bca9161b36fe8ce10539876cebc8980efbe91244805fd4411",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
+          "kind": "keyTitle",
+          "group": "array@62622",
+          "anchor": "[ { key: 'recordId', title: '飞书记录', width: 'identity', render: (row) => String(row.recordId) }, { key: 'date', title: '日"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/system/CustomerWorkspacePreferences.tsx",
+          "kind": "keyTitle",
+          "group": "array@18028",
+          "anchor": "[ { key: 'user', title: '用户', width: 'identity', render: (raw) => { const row = raw as CustomerDirectoryTableRow; return"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/system/FeishuInventorySettings.tsx",
+          "kind": "keyTitle",
+          "group": "array@14701",
+          "anchor": "[ { key: 'source', title: '来源仓库', width: 'content', render: (raw) => (raw as unknown as { source: string }).source }, { "
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/system/SystemSettingsPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@11156",
+          "anchor": "[ { key: 'label', title: '参数', width: 'identity', render: (row) => ( <div className=\"stoka-parameter-label\"> <span>{para"
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/system/SystemSettingsPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@18269",
+          "anchor": "[ { key: 'file', title: '文件', width: 'wide-content', render: (row) => String(row.file_name) }, { key: 'type', title: '类型"
+        }
+      ]
+    },
+    "stoka-logs": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "audit-log",
+      "bindingCount": 11,
+      "bindingDigest": "cbc1639327f8ea4fa8787995a7b010666c25bdbfad54f20c8cef6cc2c6ae3515",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/stoka/src/pages/system/LogsPage.tsx",
+        "element": "DataTable"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/stoka/src/pages/system/LogsPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@4605",
+          "anchor": "[ { key: 'time', title: '北京时间', width: 'date', render: (row) => <span className=\"operation-time-cell\">{operationLogTime("
+        },
+        {
+          "source": "frontend/apps/stoka/src/pages/system/LogsPage.tsx",
+          "kind": "keyTitle",
+          "group": "array@8640",
+          "anchor": "[ { key: 'label', title: '字段', width: 'identity', render: (row) => String(row.label) }, { key: 'before', title: '变更前', w"
+        }
+      ]
+    },
+    "stoka-sku-trend": {
+      "archetype": "workspace",
+      "surface": "canvas",
+      "listGroup": null,
+      "bindingCount": 6,
+      "bindingDigest": "a2c5af8e19dba85c0d0c808cf52ed121f2c487362661c2c3489b908d8b97c134",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/stoka/src/pages/analytics/InventoryTimelinePage.tsx",
+          "kind": "keyTitle",
+          "group": "array@40036",
+          "anchor": "[ { key: 'date', title: '日期/周期', width: 'date', render: (row) => String(row.label) }, { key: 'opening', title: '期初余量', w"
+        }
+      ]
+    },
+    "seal-workbench": {
+      "archetype": "canvas",
+      "surface": "canvas",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "seal-drafts": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "document-work",
+      "bindingCount": 8,
+      "bindingDigest": "2f3e397bb5850ede02b83e6c1931bd8ed7cc97c3584eff661d6c6f111c985c19",
+      "exceptionDigest": "f30772f8cb888e236abbd881f4875f5b96fc54091729b92c74571eba58fc1a7c",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/seal/src/App.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/seal/src/App.tsx",
+          "kind": "th-position",
+          "group": "table@115094",
+          "anchor": "<table className=\"archive-table\">"
+        }
+      ]
+    },
+    "seal-archive": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "document-archive",
+      "bindingCount": 8,
+      "bindingDigest": "284fa258a5f06207652930163d4176123dca9918fff63568a96f44308a6317c2",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/seal/src/App.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/seal/src/App.tsx",
+          "kind": "th-position",
+          "group": "table@118545",
+          "anchor": "<table className=\"archive-table\">"
+        }
+      ]
+    },
+    "seal-assets": {
+      "archetype": "list",
+      "surface": "cards",
+      "listGroup": "asset-directory",
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "50a59f692b112d3e7ac73a0b81a281ba621a63d891b5ff0adaec5ab6d4426ef4",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/seal/src/App.tsx",
+        "element": "section",
+        "attribute": "className",
+        "value": "assets-view"
+      },
+      "staticColumnContainers": []
+    },
+    "seal-feishu": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 12,
+      "bindingDigest": "e90f6c80a9c2aa6621d526206d00c9884770654a63761942501936062c9a3e73",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
+          "kind": "th-position",
+          "group": "table@28978",
+          "anchor": "<table className=\"archive-table feishu-mapping-table\">"
+        },
+        {
+          "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
+          "kind": "th-position",
+          "group": "table@32646",
+          "anchor": "<table className=\"archive-table feishu-mapping-table\">"
+        },
+        {
+          "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
+          "kind": "th-position",
+          "group": "table@37548",
+          "anchor": "<table className=\"archive-table feishu-mapping-table\">"
+        }
+      ]
+    },
+    "seal-personal-feishu": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "seal-feishu-bound-callback": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "expenses-workbench": {
+      "archetype": "workspace",
+      "surface": "cards",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "expenses-feishu": {
+      "archetype": "workspace",
+      "surface": "table",
+      "listGroup": null,
+      "bindingCount": 6,
+      "bindingDigest": "83f231db81786cacbeb181b1c4dca6d038a3ae3650053c5d67b0e07226de5d6b",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
+          "kind": "th-position",
+          "group": "table@22267",
+          "anchor": "<table>"
+        }
+      ]
+    },
+    "expenses-feishu-inbox": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "approval-inbox",
+      "bindingCount": 5,
+      "bindingDigest": "ddc4120dab5267e8aa5b9a8c36fcd528a01604135fc6b7e09fd34ec962cf7f23",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
+          "kind": "th-position",
+          "group": "table@2076",
+          "anchor": "<table className=\"feishu-approval-table\">"
+        }
+      ]
+    },
+    "expenses-rules": {
+      "archetype": "workspace",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 6,
+      "bindingDigest": "4977d2d733f34850cb58d01b12d45476b8033cf49cda509e012432e7bda7bc63",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/expenses/src/App.tsx",
+          "kind": "th-position",
+          "group": "table@29541",
+          "anchor": "<table>"
+        },
+        {
+          "source": "frontend/apps/expenses/src/App.tsx",
+          "kind": "th-position",
+          "group": "table@29910",
+          "anchor": "<table>"
+        }
+      ]
+    },
+    "expenses-test": {
+      "archetype": "workspace",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "expenses-audit": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "audit-log",
+      "bindingCount": 5,
+      "bindingDigest": "c45a9f42764bedcd1bfc180d17ae5970561543044952e04e50bbe93581eddd79",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/expenses/src/components/AuditLog.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/expenses/src/components/AuditLog.tsx",
+          "kind": "th-position",
+          "group": "table@3881",
+          "anchor": "<table>"
+        }
+      ]
+    },
+    "expenses-pdf-export-settings": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "expenses-feishu-identities": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "identity-mapping",
+      "bindingCount": 5,
+      "bindingDigest": "f8c90397ea914df03b47d0565c99465fdda71618b66d0a7e625bbdf6d7dcdc4b",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/expenses/src/components/FeishuIdentityMappingsPage.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/expenses/src/components/FeishuIdentityMappingsPage.tsx",
+          "kind": "th-position",
+          "group": "table@5939",
+          "anchor": "<table>"
+        }
+      ]
+    },
+    "richer-analysis": {
+      "archetype": "workspace",
+      "surface": "cards",
+      "listGroup": null,
+      "bindingCount": 43,
+      "bindingDigest": "7bf1664143f3d12b7b933449b40f927e6f57482da4f0f2a3fd9f0acc6e90dc69",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/ContributionComparison.tsx",
+          "kind": "th-position",
+          "group": "table@5433",
+          "anchor": "<table className=\"richer-contribution-table\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/Reports.tsx",
+          "kind": "th-position",
+          "group": "table@7531",
+          "anchor": "<Table label=\"业务经营明细表\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/Reports.tsx",
+          "kind": "th-position",
+          "group": "table@15989",
+          "anchor": "<Table label=\"需关注业务\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/Reports.tsx",
+          "kind": "th-position",
+          "group": "table@18347",
+          "anchor": "<Table label=\"合同额外金额经营影响明细\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/Reports.tsx",
+          "kind": "th-position",
+          "group": "table@20217",
+          "anchor": "<Table label=\"单位经营毛利趋势明细\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/Reports.tsx",
+          "kind": "th-position",
+          "group": "table@21687",
+          "anchor": "<Table label=\"现金占用时间线明细\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/Reports.tsx",
+          "kind": "th-position",
+          "group": "table@22514",
+          "anchor": "<Table label=\"最大现金占用构成\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/Reports.tsx",
+          "kind": "th-position",
+          "group": "table@23589",
+          "anchor": "<Table label=\"现金占用排除项目\">"
+        }
+      ]
+    },
+    "richer-access": {
+      "archetype": "workspace",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 6,
+      "bindingDigest": "78ad0517fe26d9bb6efb186bf51c6c396a012d06771e56a9deaaa8379c6cb147",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/views/AccessView.tsx",
+          "kind": "th-position",
+          "group": "table@7449",
+          "anchor": "<Table label=\"审计记录\">"
+        }
+      ]
+    },
+    "richer-settings": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "richer-business-current": {
+      "archetype": "workspace",
+      "surface": "cards",
+      "listGroup": null,
+      "bindingCount": 39,
+      "bindingDigest": "2b969765f538f223c568f25f2ebdf88983248926c3988f7bff196bf642afa446",
+      "exceptionDigest": "66816a86c89097ec65799e408b79573108bf0838ab420b4fd16b3e963585bd00",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
+          "kind": "th-position",
+          "group": "table@7144",
+          "anchor": "<DealTable label=\"当前业务订单\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
+          "kind": "th-position",
+          "group": "table@8456",
+          "anchor": "<DealTable label=\"当前业务费用\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
+          "kind": "th-position",
+          "group": "table@12663",
+          "anchor": "<DealTable label=\"当前业务对账期\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
+          "kind": "th-position",
+          "group": "table@18586",
+          "anchor": "<DealTable label=\"当前业务关联资料\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/BusinessMapView.tsx",
+          "kind": "th-position",
+          "group": "table@18448",
+          "anchor": "<Table label=\"范围内具体业务\" className=\"richer-scope-table\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/DealsView.tsx",
+          "kind": "th-position",
+          "group": "table@14215",
+          "anchor": "<Table className=\"richer-analysis-table\" label=\"业务当前进度\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/ContractsView.tsx",
+          "kind": "th-position",
+          "group": "table@11587",
+          "anchor": "<Table label=\"背靠背关系其他成本\">"
+        }
+      ]
+    },
+    "richer-business-full_cycle": {
+      "archetype": "workspace",
+      "surface": "cards",
+      "listGroup": null,
+      "bindingCount": 38,
+      "bindingDigest": "dd9d39c45c0f8db09ed30d7e7a2b2dd9bce637e1f896341f63618cac6744eaaa",
+      "exceptionDigest": "66816a86c89097ec65799e408b79573108bf0838ab420b4fd16b3e963585bd00",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
+          "kind": "th-position",
+          "group": "table@7144",
+          "anchor": "<DealTable label=\"当前业务订单\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
+          "kind": "th-position",
+          "group": "table@8456",
+          "anchor": "<DealTable label=\"当前业务费用\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
+          "kind": "th-position",
+          "group": "table@12663",
+          "anchor": "<DealTable label=\"当前业务对账期\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
+          "kind": "th-position",
+          "group": "table@18586",
+          "anchor": "<DealTable label=\"当前业务关联资料\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/BusinessMapView.tsx",
+          "kind": "th-position",
+          "group": "table@18448",
+          "anchor": "<Table label=\"范围内具体业务\" className=\"richer-scope-table\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/DealsView.tsx",
+          "kind": "th-position",
+          "group": "table@18304",
+          "anchor": "<Table className=\"richer-analysis-table\" label=\"业务全周期预计\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/ContractsView.tsx",
+          "kind": "th-position",
+          "group": "table@11587",
+          "anchor": "<Table label=\"背靠背关系其他成本\">"
+        }
+      ]
+    },
+    "richer-global-ledger-contracts": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "contract-ledger",
+      "bindingCount": 26,
+      "bindingDigest": "3f1cbcba05002f035c332e3587aebd260a5d341a25dbdb34da23e0456b9bcf36",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/richer/src/views/ContractsView.tsx",
+        "element": "Table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/BusinessContractPairs.tsx",
+          "kind": "th-position",
+          "group": "table@15612",
+          "anchor": "<table>"
+        },
+        {
+          "source": "frontend/apps/richer/src/BusinessContractPairs.tsx",
+          "kind": "th-position",
+          "group": "table@17853",
+          "anchor": "<table>"
+        },
+        {
+          "source": "frontend/apps/richer/src/BusinessContractPairs.tsx",
+          "kind": "th-position",
+          "group": "table@22881",
+          "anchor": "<table className=\"richer-contract-pairs__table\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/ContractPairProfitPanel.tsx",
+          "kind": "th-position",
+          "group": "table@2330",
+          "anchor": "<table className=\"richer-table\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/ContractsView.tsx",
+          "kind": "th-position",
+          "group": "table@37924",
+          "anchor": "<Table className=\"richer-contract-table\" label={deal ? \"当前业务合同\" : \"合同台账\"}>"
+        }
+      ]
+    },
+    "richer-global-ledger-orders": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "order-ledger",
+      "bindingCount": 11,
+      "bindingDigest": "01cdf8dba268813ac952957b4a0f36de809a246b02971f55d8732f8aac67074c",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/richer/src/views/OperationsView.tsx",
+        "element": "Table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/views/OperationsView.tsx",
+          "kind": "th-position",
+          "group": "table@2662",
+          "anchor": "<Table label=\"运费单\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/OperationsView.tsx",
+          "kind": "th-position",
+          "group": "table@5068",
+          "anchor": "<Table label=\"订单记录\">"
+        }
+      ]
+    },
+    "richer-global-ledger-reconciliation": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "settlement-ledger",
+      "bindingCount": 13,
+      "bindingDigest": "f4c521ea7dcf32c26e5d885cb8e3b3283941278b8581d1624f71b11e9121ff50",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/richer/src/views/SettlementsView.tsx",
+        "element": "Table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/views/SettlementsView.tsx",
+          "kind": "th-position",
+          "group": "table@2316",
+          "anchor": "<Table label=\"合同额外金额对账明细\">"
+        },
+        {
+          "source": "frontend/apps/richer/src/views/SettlementsView.tsx",
+          "kind": "th-position",
+          "group": "table@3858",
+          "anchor": "<Table label=\"结算周期\">"
+        }
+      ]
+    },
+    "richer-master-data-entities": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 5,
+      "bindingDigest": "cae6bd84c11b824de73b3c7481a79fc38ed3344df607b37e198ea7d61d184d58",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+        "element": "Table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "kind": "th-position",
+          "group": "table@7936",
+          "anchor": "<Table label=\"自有主体\">"
+        }
+      ]
+    },
+    "richer-master-data-customerGroups": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 5,
+      "bindingDigest": "923bf46d414a07cd47ab14520c4325e5fa7d73bdc4a4832be02e92c4f85c9b26",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+        "element": "Table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "kind": "th-position",
+          "group": "table@8704",
+          "anchor": "<Table label=\"客户集团\">"
+        }
+      ]
+    },
+    "richer-master-data-parties": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 6,
+      "bindingDigest": "ac34319b7900eb74139aa95e10091081c298d9e88bf9c19a14f4a732f94401dd",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+        "element": "Table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "kind": "th-position",
+          "group": "table@9568",
+          "anchor": "<Table label=\"往来单位\">"
+        }
+      ]
+    },
+    "richer-master-data-categories": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 5,
+      "bindingDigest": "99109c734ca0346a11685fe8fa5d775d33eb20a8eef14119cf6e6020c121f840",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+        "element": "Table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "kind": "th-position",
+          "group": "table@10496",
+          "anchor": "<Table label=\"品类\">"
+        }
+      ]
+    },
+    "richer-master-data-products": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 6,
+      "bindingDigest": "1c09486ea207023ac3383c486bf8e8e03670516cd3af8ab82bace09d054a2812",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+        "element": "Table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "kind": "th-position",
+          "group": "table@11413",
+          "anchor": "<Table label=\"产品信息\">"
+        }
+      ]
+    },
+    "richer-input-draft": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "calculator-workspace": {
+      "archetype": "workspace",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "folio-catalog": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 50,
+      "bindingDigest": "4e9c20d5a75fb8e56d84a9af2f6281f30f6ee4bdb6e70d56ecb6876e19f62633",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "6b6226d2944ba0b83e7c696b416cc9ed365b93833be6c2336b836ad8a9db9632",
+      "renderPath": {
+        "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": []
+    },
+    "folio-legacy-kind": {
+      "archetype": "workspace",
+      "surface": "cards",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "46713784a16f6fa761e38451098d2178d082cb9cc92b0adde90c225c13971b59",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "folio-contacts": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 5,
+      "bindingDigest": "e8469f82d1f93fbd70c0e880adcc9cd3d7f0c1aef34e0e3777d7f9ce2fd01fe9",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
+          "kind": "th-position",
+          "group": "table@7115",
+          "anchor": "<table className=\"folio-table folio-contacts__table\">"
+        }
+      ]
+    },
+    "folio-history": {
+      "archetype": "list",
+      "surface": "cards",
+      "listGroup": "audit-log",
+      "bindingCount": 3,
+      "bindingDigest": "79f929ced3fc6715b8fa7cfda3cd20fed76c7b3baa41bf4dd3df639eda136c70",
+      "exceptionDigest": "d7395b214e7be8eb71df7f1461e27a8d3ec94695d7d4c8077dce2b3878027297",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/folio/src/FolioChangeList.tsx",
+        "element": "ol",
+        "attribute": "className",
+        "value": "folio-history__list"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/folio/src/FolioChangeList.tsx",
+          "kind": "th-position",
+          "group": "table@5191",
+          "anchor": "<table className=\"folio-history__table\" aria-label=\"字段修改对照\">"
+        }
+      ]
+    },
+    "folio-tasks": {
+      "archetype": "list",
+      "surface": "cards",
+      "listGroup": "task-inbox",
+      "bindingCount": 5,
+      "bindingDigest": "6051439544185555538c9cdee994f3282685286e9b050c2077920838d44b16d3",
+      "exceptionDigest": "9e236666b29d46f0cfe4adb281fead2fa59b3965d312dfa16407006298b43dd2",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "renderPath": {
+        "source": "frontend/apps/folio/src/FolioTasksPage.tsx",
+        "element": "ol",
+        "attribute": "aria-label",
+        "value": "待处理事项列表"
+      },
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/folio/src/FolioTasksPage.tsx",
+          "kind": "th-position",
+          "group": "table@14350",
+          "anchor": "<table className=\"folio-history__table\" aria-label=\"冲突值对照\">"
+        }
+      ]
+    },
+    "folio-source-lookup": {
+      "archetype": "detail",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "folio-legacy-create": {
+      "archetype": "form",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    },
+    "folio-embedded": {
+      "archetype": "list",
+      "surface": "table",
+      "listGroup": "master-data",
+      "bindingCount": 50,
+      "bindingDigest": "4e9c20d5a75fb8e56d84a9af2f6281f30f6ee4bdb6e70d56ecb6876e19f62633",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "6b6226d2944ba0b83e7c696b416cc9ed365b93833be6c2336b836ad8a9db9632",
+      "renderPath": {
+        "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
+        "element": "table"
+      },
+      "staticColumnContainers": []
+    },
+    "buttercheck-workspace": {
+      "archetype": "workspace",
+      "surface": "form",
+      "listGroup": null,
+      "bindingCount": 5,
+      "bindingDigest": "685a47061faf85cea8c1c2b550b0e7bf1eae2f42112225dec28439bb9930fab2",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": [
+        {
+          "source": "frontend/apps/buttercheck/src/AttachmentOverview.tsx",
+          "kind": "th-position",
+          "group": "table@776",
+          "anchor": "<table className=\"data-table butter-attachment-table\" aria-label=\"附件与关联\">"
+        }
+      ]
+    },
+    "label-editor": {
+      "archetype": "canvas",
+      "surface": "canvas",
+      "listGroup": null,
+      "bindingCount": 0,
+      "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
+      "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "staticColumnContainers": []
+    }
+  },
+  "staticSources": [
+    "frontend/apps/buttercheck/src/AttachmentOverview.tsx",
+    "frontend/apps/expenses/src/App.tsx",
+    "frontend/apps/expenses/src/components/AuditLog.tsx",
+    "frontend/apps/expenses/src/components/FeishuIdentityMappingsPage.tsx",
+    "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
+    "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
+    "frontend/apps/folio/src/FolioChangeList.tsx",
+    "frontend/apps/folio/src/FolioContactsPage.tsx",
+    "frontend/apps/folio/src/FolioTasksPage.tsx",
+    "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
+    "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
+    "frontend/apps/platform/src/components/AccountTable.tsx",
+    "frontend/apps/platform/src/routes/IdManager.tsx",
+    "frontend/apps/richer/src/BusinessContractPairs.tsx",
+    "frontend/apps/richer/src/BusinessDealRecords.tsx",
+    "frontend/apps/richer/src/ContractPairProfitPanel.tsx",
+    "frontend/apps/richer/src/ContributionComparison.tsx",
+    "frontend/apps/richer/src/views/AccessView.tsx",
+    "frontend/apps/richer/src/views/BusinessMapView.tsx",
+    "frontend/apps/richer/src/views/ContractsView.tsx",
+    "frontend/apps/richer/src/views/DealsView.tsx",
+    "frontend/apps/richer/src/views/MasterDataView.tsx",
+    "frontend/apps/richer/src/views/OperationsView.tsx",
+    "frontend/apps/richer/src/views/Reports.tsx",
+    "frontend/apps/richer/src/views/SettlementsView.tsx",
+    "frontend/apps/seal/src/App.tsx",
+    "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
+    "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
+    "frontend/apps/stoka/src/components/PlanOrderComparisonPanel.tsx",
+    "frontend/apps/stoka/src/pages/analytics/InventoryTimelinePage.tsx",
+    "frontend/apps/stoka/src/pages/analytics/PlanAnalysisPage.tsx",
+    "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
+    "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
+    "frontend/apps/stoka/src/pages/entry/InventoryPage.tsx",
+    "frontend/apps/stoka/src/pages/entry/OrderEntrySection.tsx",
+    "frontend/apps/stoka/src/pages/entry/PlanEntrySection.tsx",
+    "frontend/apps/stoka/src/pages/entry/TransitSchedulePanel.tsx",
+    "frontend/apps/stoka/src/pages/inventory/DynamicInventoryPanel.tsx",
+    "frontend/apps/stoka/src/pages/system/CustomerWorkspacePreferences.tsx",
+    "frontend/apps/stoka/src/pages/system/FeishuInventorySettings.tsx",
+    "frontend/apps/stoka/src/pages/system/LogsPage.tsx",
+    "frontend/apps/stoka/src/pages/system/SystemSettingsPage.tsx",
+    "frontend/apps/stoka/src/pages/workbench/CoverageBoardPage.tsx",
+    "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
+    "frontend/apps/stoka/src/pages/workbench/WarehouseInventoryPage.tsx"
+  ],
+  "staticExclusions": []
+}

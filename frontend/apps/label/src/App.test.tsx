@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
 import { api, ApiError, SESSION_EXPIRED_EVENT } from './api'
 import { makeTemplate, type Catalog, type Template } from './model'
+import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 
 vi.mock('./api', async importOriginal => ({
   ...await importOriginal<typeof import('./api')>(),
@@ -11,6 +12,21 @@ vi.mock('./api', async importOriginal => ({
 }))
 
 const emptyCatalog: Catalog = { entities: [], contacts: [] }
+
+it('keeps every manifest App available in the mobile menu and marks Label as current', async () => {
+  await renderEditor()
+  fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
+  const menu = document.querySelector('.mobile-menu')!
+  const options = appSwitchOptionsFor('label')
+  expect(within(menu as HTMLElement).getAllByRole('link')).toHaveLength(options.length)
+  for (const option of options) {
+    const link = within(menu as HTMLElement).getByRole('link', { name: `${option.label} ${option.description}` })
+    expect(link).toHaveAttribute('href', option.href)
+    expect(link).toHaveTextContent(option.label)
+    if (option.current) { expect(link).toHaveAttribute('aria-current', 'page'); expect(link).toHaveClass('mobile-menu__item--active') }
+    else expect(link).not.toHaveAttribute('aria-current')
+  }
+})
 
 it('opens the shared login redirect when bootstrap reports an unauthenticated session', async () => {
   vi.mocked(api.bootstrap).mockRejectedValue(new ApiError('请先登录 PassAuth', 401))
@@ -78,11 +94,19 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (input === '/trada/passauth/api/auth/preferences/theme' && init?.method === 'GET') {
+      return Response.json({ theme: 'turquoise', revision: 0 })
+    }
+    throw new Error(`Unexpected Label test request: ${String(input)}`)
+  })
   window.history.replaceState(null, '', '/trada/label/?filter=mine#latest')
-  vi.mocked(api.bootstrap).mockResolvedValue({ actor: { displayName: 'QA', isPlatformAdmin: false } })
+  vi.mocked(api.bootstrap).mockResolvedValue({ actor: { authUserId: 'label-qa', displayName: 'QA', isPlatformAdmin: false } })
   vi.mocked(api.template).mockResolvedValue({ template: null, version: 0 })
   vi.mocked(api.catalog).mockResolvedValue(emptyCatalog)
 })
+
+afterEach(() => { vi.unstubAllGlobals() })
 
 async function renderEditor(template: Template | null = null) {
   vi.mocked(api.template).mockResolvedValue({ template, version: template ? 2 : 0 })
@@ -613,7 +637,7 @@ it('supports arrow navigation and returns focus when closing the field menu', as
 
 
 it('shows the effective administrator identity alongside the label user name', async () => {
-  vi.mocked(api.bootstrap).mockResolvedValue({ actor: { displayName: '管理员验收', isPlatformAdmin: true } })
+  vi.mocked(api.bootstrap).mockResolvedValue({ actor: { authUserId: 'label-admin', displayName: '管理员验收', isPlatformAdmin: true } })
   render(<App />)
   const menu = await screen.findByRole('button', { name: '用户菜单' })
   expect(menu).toHaveTextContent('管理员验收')

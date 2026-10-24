@@ -48,7 +48,7 @@
     "deploy:status": "node trada/tooling/scripts/ops/deploy-preflight.mjs status",
     "deploy:plan": "node trada/tooling/scripts/ops/deploy-preflight.mjs plan",
     "setup:hooks": "git config core.hooksPath .githooks",
-    "test:tooling": "node --import tsx --test trada/tooling/config-presets/config-loading.test.ts trada/tooling/config-presets/release.test.ts && node --test trada/tooling/scripts/verify-affected.test.mjs trada/tooling/scripts/compat-cli.test.mjs trada/tooling/scripts/verification-dependencies.test.mjs trada/tooling/scripts/verification-prototypes.test.mjs trada/tooling/scripts/dependency-security.test.mjs trada/tooling/scripts/github-actions.test.mjs trada/tooling/scripts/verification-shadow.test.mjs trada/tooling/scripts/verification-ci-evidence.test.mjs trada/tooling/scripts/verification-collect.test.mjs trada/tooling/test-fixtures/http-server.test.mjs trada/tooling/scripts/verification-runtime-impact.test.mjs trada/tooling/scripts/docs-app-inventory.test.mjs trada/tooling/scripts/deploy-preflight.test.mjs trada/tooling/scripts/commit-msg.test.mjs trada/tooling/scripts/check-file-size.test.mjs",
+    "test:tooling": "node --import tsx --test trada/tooling/config-presets/config-loading.test.ts trada/tooling/config-presets/release.test.ts trada/tooling/config-presets/theme-boot.test.ts && node --test trada/tooling/scripts/verify-affected.test.mjs trada/tooling/scripts/compat-cli.test.mjs trada/tooling/scripts/verification-dependencies.test.mjs trada/tooling/scripts/verification-prototypes.test.mjs trada/tooling/scripts/dependency-security.test.mjs trada/tooling/scripts/github-actions.test.mjs trada/tooling/scripts/verification-shadow.test.mjs trada/tooling/scripts/verification-ci-evidence.test.mjs trada/tooling/scripts/verification-collect.test.mjs trada/tooling/test-fixtures/http-server.test.mjs trada/tooling/scripts/verification-runtime-impact.test.mjs trada/tooling/scripts/docs-app-inventory.test.mjs trada/tooling/scripts/deploy-preflight.test.mjs trada/tooling/scripts/commit-msg.test.mjs trada/tooling/scripts/check-file-size.test.mjs && npm run test:theme-integration",
     "test:packages": "npm run build:packages && npm run test:packages:prepared",
     "test:shared": "npm --workspace ./trada/foundation/shared run test:run",
     "test:formdesk-domain": "npm --workspace ./packages/formdesk-domain run test:run",
@@ -81,7 +81,8 @@
     "verify:shadow": "node trada/tooling/scripts/verify-shadow.mjs",
     "verify:shadow:compare": "node trada/tooling/scripts/verification-ci-evidence.mjs",
     "verify:collect": "node trada/tooling/scripts/verification-collect.mjs",
-    "check:file-size": "node trada/tooling/scripts/check-file-size.mjs"
+    "check:file-size": "node trada/tooling/scripts/check-file-size.mjs",
+    "test:theme-integration": "vitest run --config frontend/integrations/themePreference/vitest.config.ts"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "4.1.10",

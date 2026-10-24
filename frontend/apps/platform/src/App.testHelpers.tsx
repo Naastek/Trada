@@ -114,9 +114,11 @@ export function getAccountSettingsButton(username: string) {
   })
 }
 
-export async function openAccountDetail(user: ReturnType<typeof userEvent.setup>, username: string) {
+export async function openAccountDetail(user: ReturnType<typeof userEvent.setup>, username: string, section: 'profile' | 'modules' | 'business' = 'profile') {
   await user.click(getAccountSettingsButton(username))
-  return screen.findByRole('dialog', { name: new RegExp(`账号设置.*${username}`, 'i') })
+  const dialog = await screen.findByRole('dialog', { name: new RegExp(`账号设置.*${username}`, 'i') })
+  if (section !== 'profile') await user.click(within(dialog).getByRole('tab', { name: section === 'business' ? '业务权限' : 'App 开通' }))
+  return dialog
 }
 
 export function softwarePicker() {

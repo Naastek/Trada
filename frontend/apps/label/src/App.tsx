@@ -1,3 +1,4 @@
+import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -29,6 +30,7 @@ function sampleIndexFromLocation() {
 }
 
 export default function App() {
+  const [authUserId, setAuthUserId] = useState<string | null>(null)
   const [template, setTemplate] = useState<Template>(makeTemplate), [version, setVersion] = useState(0)
   const [catalog, setCatalog] = useState<Catalog>(emptyCatalog), [catalogError, setCatalogError] = useState('')
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
@@ -51,7 +53,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search)
     if (params.get('view') !== 'editor') { params.set('view', 'editor'); window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params}${window.location.hash}`) }
     let active = true
-    void api.bootstrap().then(async data => { if (!active) return; setActor(data.actor.displayName); setIsPlatformAdmin(data.actor.isPlatformAdmin === true); const saved = await api.template(); if (!active) return; if (saved.template) setTemplate({...saved.template, fields:saved.template.fields.map(f => f.kind === 'title' && f.label === '标题' ? {...f,label:'样品名称'} : f)}); setVersion(saved.version) }).catch((cause: unknown) => { if (!active) return; if (cause instanceof ApiError && [401,403].includes(cause.status)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : '加载失败') }).finally(() => { if (active) setLoading(false) })
+    void api.bootstrap().then(async data => { if (!active) return; setAuthUserId(data.actor.authUserId); setActor(data.actor.displayName); setIsPlatformAdmin(data.actor.isPlatformAdmin === true); const saved = await api.template(); if (!active) return; if (saved.template) setTemplate({...saved.template, fields:saved.template.fields.map(f => f.kind === 'title' && f.label === '标题' ? {...f,label:'样品名称'} : f)}); setVersion(saved.version) }).catch((cause: unknown) => { if (!active) return; if (cause instanceof ApiError && [401,403].includes(cause.status)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : '加载失败') }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [])
   useEffect(() => { if (!actor) return; let active = true; void api.catalog().then(c => { if (active) setCatalog(c) }).catch((e: unknown) => { if (active) setCatalogError(e instanceof Error ? e.message : '资料加载失败') }); return () => { active = false } }, [actor])
@@ -147,9 +149,15 @@ export default function App() {
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="样品标签" module="label" />
   if (!actor) return <FullscreenState><ErrorState message={error || 'Label 加载失败'} action={<Button onClick={() => window.location.reload()}>重新加载</Button>} /></FullscreenState>
   const nav = <button type="button" className="nav-item nav-item--active" aria-label="样品标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} /><span className={collapsed && !menuOpen ? 'sr-only' : undefined}>样品标签</span></button>
-  return <FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={nav} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<><strong>{actor}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'}</span></>}>
+  return <AccountThemeProvider toastEventName="label:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={nav} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{nav}<MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} />}>
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{nav}
+  {switches.map(option => <a key={option.key} className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"} href={option.href}
+    aria-label={`${option.label} ${option.description}`} aria-current={option.current ? 'page' : undefined}
+    onClick={option.current ? event => event.preventDefault() : undefined}>
+    <span>{option.label}</span><strong>{option.description}</strong>
+  </a>)}
+  <MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} />}>
     <Page title="Label 画布编辑台" className="label-page" showTitle action={<PageActions><span>{dirty ? '未保存' : ''}</span><Button icon={<Save size={15} />} disabled={busy || saveDateError || !plan.valid} onClick={() => void save()}>保存</Button><Button icon={<Printer size={15} />} variant="primary" disabled={sessionExpired || printing} onClick={() => setOutputOpen(true)}>打印 / PDF</Button></PageActions>}>
       {error && <ErrorState message={error} />}
       <section className="label-layout-toolbar" aria-label="A4 版式">
@@ -219,5 +227,5 @@ export default function App() {
       <Modal title="删除当前样品" open={removeOpen} onClose={() => setRemoveOpen(false)}><p>将移除样品 {activeIndex + 1} 的内容，其余样品保留。</p><ModalActions><Button onClick={() => setRemoveOpen(false)}>取消</Button><Button variant="danger" onClick={removeSample}>删除样品</Button></ModalActions></Modal>
     </Page>
     {printAuthorized && !sessionExpired ? createPortal(<div className="label-print-root" data-print-authorized="true"><style>{`@page { size: A4 ${template.layout.landscape ? 'landscape' : 'portrait'}; margin: 0; }`}</style><LabelPreview template={template} print /></div>, document.body) : null}
-  </AppShell></FeishuSettingsProvider>
+  </AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }

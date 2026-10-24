@@ -164,6 +164,7 @@ export function createAuthRoutes(
       response.json({
         user: {
           ...request.currentUser,
+          authUserId: request.platformAuth?.accountId ?? null,
           modulePermissions,
           customerScope: preferences.customerScope,
           defaultCustomerId: preferences.defaultCustomerId,

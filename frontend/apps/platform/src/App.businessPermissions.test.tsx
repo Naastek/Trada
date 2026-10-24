@@ -1,18 +1,36 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MODULE_KEYS } from '@trada/shared/moduleAccess'
 import { App } from './App'
 import { selectChoice } from './testChoice'
 import { render, openPermissionManagement, openAccountDetail, rolePicker, selectedRadio } from './App.testHelpers'
 import { createPassAuthFixture } from './App.testFixture'
 
-const { adminAccount, adminListAccount, operatorAccount, jsonResponse, mockedPassAuthApiPath, mockFetchForAdmin } = createPassAuthFixture()
+const { adminAccount, adminListAccount, operatorAccount, jsonResponse, mockedPassAuthApiPath, mockFetchForAdmin: baseMockFetchForAdmin } = createPassAuthFixture()
+
+function mockFetchForAdmin() {
+  const fetchMock = baseMockFetchForAdmin()
+  const baseImplementation = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (input, init) => {
+    if (String(input) === '/api/passauth/accounts' && (init?.method ?? 'GET') === 'GET') {
+      const response = await baseImplementation(input, init)
+      const body = await response.json()
+      body.accounts = body.accounts.map((account: typeof operatorAccount) => account.id === operatorAccount.id
+        ? { ...account, grants: account.grants.map((grant) => ['formdesk', 'stoka', 'seal', 'richer'].includes(grant.moduleKey) ? { ...grant, enabled: true } : grant) }
+        : account)
+      return jsonResponse(body)
+    }
+    return baseImplementation(input, init)
+  })
+  return fetchMock
+}
 
 describe('PassAuth UI', () => {
+  afterEach(cleanup)
   beforeEach(() => {
     vi.restoreAllMocks()
     const localStorageStore = new Map<string, string>()
@@ -44,7 +62,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await openAccountDetail(user, 'operator')
+    await openAccountDetail(user, 'operator', 'business')
 
     expect(await screen.findByRole('heading', { name: /FormDesk 客户权限/i })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /Customer A/i })).toBeChecked()
@@ -97,7 +115,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
     const inventoryWrite = within(stokaModule).getByRole('checkbox', { name: /Stoka 权限：库存编辑/i })
@@ -138,7 +156,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
     const roleGroup = rolePicker(stokaModule, 'Stoka')
@@ -160,7 +178,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
@@ -196,7 +214,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
 
@@ -244,7 +262,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
 
@@ -263,13 +281,13 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'admin')
+    const dialog = await openAccountDetail(user, 'admin', 'business')
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
 
     const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
     const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
-    const richerModule = within(businessRegion).getByRole('region', { name: /^管理会计模块$/i })
+    const richerModule = within(businessRegion).getByRole('region', { name: /^Richer 模块$/i })
 
     for (const module of [formDeskModule, stokaModule, sealModule, richerModule]) {
       expect(within(module).getByText('模块返回锁定权限，不可修改')).toBeInTheDocument()
@@ -297,20 +315,20 @@ describe('PassAuth UI', () => {
     const user = userEvent.setup()
     render(<App />)
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const business = await within(dialog).findByRole('region', { name: /^业务权限$/ })
     const formdesk = within(business).getByRole('region', { name: 'FormDesk 模块' })
     const stoka = within(business).getByRole('region', { name: 'Stoka 模块' })
-    const richer = within(business).getByRole('region', { name: '管理会计模块' })
+    const richer = within(business).getByRole('region', { name: 'Richer 模块' })
 
-    await user.click(within(rolePicker(richer, '管理会计')).getByRole('radio', { name: /财务/ }))
+    await user.click(within(rolePicker(richer, 'Richer')).getByRole('radio', { name: /财务/ }))
     await user.click(within(rolePicker(stoka, 'Stoka')).getByRole('radio', { name: /销售助理/ }))
     await user.type(within(stoka).getByLabelText(/输入 operator 确认 Stoka/), 'operator')
     await user.click(within(formdesk).getByRole('checkbox', { name: /FormDesk 权限：资料设置/ }))
     await user.type(within(formdesk).getByLabelText(/输入 operator 确认 FormDesk/), 'operator')
     await user.click(within(formdesk).getByRole('button', { name: '保存 FormDesk' }))
     expect(await within(formdesk).findByText('FormDesk 权限已保存')).toBeInTheDocument()
-    expect(selectedRadio(rolePicker(richer, '管理会计'), '财务')).toHaveAttribute('data-radio-value', 'finance')
+    expect(selectedRadio(rolePicker(richer, 'Richer'), '财务')).toHaveAttribute('data-radio-value', 'finance')
     expect(selectedRadio(rolePicker(stoka, 'Stoka'), '销售助理')).toHaveAttribute('data-radio-value', 'sales_assistant')
     expect(within(stoka).getByLabelText(/输入 operator 确认 Stoka/)).toHaveValue('operator')
 
@@ -321,7 +339,7 @@ describe('PassAuth UI', () => {
     expect(await within(formdesk).findByText('FormDesk 保存失败')).toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([input, init]) => String(input).endsWith('/stoka/role') && init?.method === 'PUT')).toBe(false)
     expect(fetchMock.mock.calls.some(([input, init]) => String(input).endsWith('/richer/role') && init?.method === 'PUT')).toBe(false)
-    expect(selectedRadio(rolePicker(richer, '管理会计'), '财务')).toHaveAttribute('data-radio-value', 'finance')
+    expect(selectedRadio(rolePicker(richer, 'Richer'), '财务')).toHaveAttribute('data-radio-value', 'finance')
   })
 
   it('edits and reads back Seal local status without changing the app grant or discarding another app draft', async () => {
@@ -352,17 +370,17 @@ describe('PassAuth UI', () => {
     const user = userEvent.setup()
     render(<App />)
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const business = await within(dialog).findByRole('region', { name: /^业务权限$/ })
     const seal = within(business).getByRole('region', { name: 'Seal 模块' })
-    const richer = within(business).getByRole('region', { name: '管理会计模块' })
-    await user.click(within(rolePicker(richer, '管理会计')).getByRole('radio', { name: /财务/ }))
+    const richer = within(business).getByRole('region', { name: 'Richer 模块' })
+    await user.click(within(rolePicker(richer, 'Richer')).getByRole('radio', { name: /财务/ }))
     selectChoice(within(seal).getByLabelText('Seal 本地状态'), 'inactive')
     await user.type(within(seal).getByLabelText(/输入 operator 确认 Seal/), 'operator')
     await user.click(within(seal).getByRole('button', { name: '保存 Seal' }))
     expect(await within(seal).findByText('Seal 权限已保存')).toBeInTheDocument()
     expect(within(seal).getByText('Seal 本地账号已停用')).toBeInTheDocument()
-    expect(selectedRadio(rolePicker(richer, '管理会计'), '财务')).toHaveAttribute('data-radio-value', 'finance')
+    expect(selectedRadio(rolePicker(richer, 'Richer'), '财务')).toHaveAttribute('data-radio-value', 'finance')
     expect(fetchMock).toHaveBeenCalledWith('/api/passauth/accounts/auth-user-operator/business-permissions/seal/status', expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ status: 'inactive', confirmation: 'operator' }),
     }))
@@ -409,7 +427,7 @@ describe('PassAuth UI', () => {
     const user = userEvent.setup()
     render(<App />)
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const business = await within(dialog).findByRole('region', { name: /^业务权限$/ })
     const formdesk = within(business).getByRole('region', { name: 'FormDesk 模块' })
     const setting = within(formdesk).getByRole('checkbox', { name: /FormDesk 权限：资料设置/ })
@@ -418,10 +436,46 @@ describe('PassAuth UI', () => {
     await user.click(within(formdesk).getByRole('button', { name: '保存 FormDesk' }))
     expect(await within(formdesk).findByText(/暂时无法核对该 App 的实际权限/)).toBeInTheDocument()
     expect(setting).toBeChecked()
-    expect(setting).toBeEnabled()
+    expect(setting).toBeDisabled()
     expect(within(formdesk).getByText('待保存')).toBeInTheDocument()
     expect(within(formdesk).queryByText('FormDesk 权限已保存')).not.toBeInTheDocument()
+    expect(within(formdesk).getByRole('button', { name: '保存 FormDesk' })).toBeDisabled()
     expect(within(formdesk).getByRole('button', { name: '重新读取实际权限' })).toBeEnabled()
+  })
+
+  it('blocks a second business write after an unknown committed result until explicit readback', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let writes = 0
+    let readsAfterWrite = 0
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/formdesk/customer-permissions') && init?.method === 'PUT') {
+        writes += 1
+        return jsonResponse({ message: '远端同步待核对', committed: true, retryable: false }, { status: 503 })
+      }
+      if (writes > 0 && url.endsWith('/business-permissions') && !init?.method) readsAfterWrite += 1
+      return baseImplementation(input, init)
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator', 'business')
+    const formdesk = within(dialog).getByRole('region', { name: 'FormDesk 模块' })
+    await user.click(within(formdesk).getByRole('checkbox', { name: /Customer B/ }))
+    await user.type(within(formdesk).getByLabelText(/输入 operator 确认 FormDesk/), 'operator')
+    await user.click(within(formdesk).getByRole('button', { name: '保存 FormDesk' }))
+    expect((await within(formdesk).findAllByText(/账号操作已提交/)).length).toBeGreaterThan(0)
+    expect(writes).toBe(1)
+    expect(readsAfterWrite).toBe(0)
+    expect(within(formdesk).getByRole('button', { name: '保存 FormDesk' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: '确认保存' })).toBeEnabled()
+    await user.click(within(dialog).getByRole('button', { name: '确认保存' }))
+    expect(writes).toBe(1)
+    await user.click(within(formdesk).getByRole('button', { name: '重新读取实际权限' }))
+    await waitFor(() => expect(readsAfterWrite).toBeGreaterThan(0))
+    expect(await within(formdesk).findByText('已重新读取该 App 的实际权限')).toBeInTheDocument()
+    expect(within(formdesk).getByRole('button', { name: '保存 FormDesk' })).toBeEnabled()
   })
 
   it('rejects an older role snapshot after the display-note dialog loads newer roles', async () => {
@@ -465,7 +519,7 @@ describe('PassAuth UI', () => {
     const user = userEvent.setup()
     render(<App />)
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const business = await within(dialog).findByRole('region', { name: /^业务权限$/ })
     const formdesk = within(business).getByRole('region', { name: 'FormDesk 模块' })
     const exportPermission = within(formdesk).getByRole('checkbox', { name: /FormDesk 权限：导出单据/ })
@@ -487,10 +541,13 @@ describe('PassAuth UI', () => {
     const user = userEvent.setup()
     render(<App />)
     const dialog = await screen.findByRole('dialog', { name: /运营账号/ })
-    expect(await within(dialog).findByRole('region', { name: /^业务权限$/ })).toBeInTheDocument()
+    expect(await within(dialog).findByRole('tab', { name: '基本信息', selected: true })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('tab', { name: '业务权限' }))
+    expect(new URL(window.location.href).searchParams.get('section')).toBe('business')
     await user.click(within(dialog).getByRole('button', { name: '关闭' }))
     const url = new URL(window.location.href)
     expect(url.searchParams.has('account')).toBe(false)
+    expect(url.searchParams.has('section')).toBe(false)
     expect(url.searchParams.get('view')).toBe('permissions')
     expect(url.searchParams.get('keep')).toBe('1')
     expect(url.hash).toBe('#profile')
@@ -515,17 +572,17 @@ describe('PassAuth UI', () => {
     const user = userEvent.setup()
     render(<App />)
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const business = await within(dialog).findByRole('region', { name: /^业务权限$/ })
-    const richer = within(business).getByRole('region', { name: '管理会计模块' })
+    const richer = within(business).getByRole('region', { name: 'Richer 模块' })
     const limits = within(richer).getByRole('region', { name: '管理会计角色固定能力' })
     expect(limits).toHaveTextContent('仅本人负责的业务')
     expect(limits).toHaveTextContent('不可分配')
-    await user.click(within(rolePicker(richer, '管理会计')).getByRole('radio', { name: /财务/ }))
+    await user.click(within(rolePicker(richer, 'Richer')).getByRole('radio', { name: /财务/ }))
     expect(limits).toHaveTextContent('全局业务')
     expect(limits).toHaveTextContent('仅管理员可管理')
     expect(limits).not.toHaveTextContent('不可分配')
-    await user.click(within(richer).getByRole('checkbox', { name: /管理会计 权限：合同/ }))
+    await user.click(within(richer).getByRole('checkbox', { name: /Richer 权限：合同/ }))
     expect(limits).toHaveTextContent('全局业务')
     expect(limits).toHaveTextContent('仅管理员可管理')
   })
@@ -537,24 +594,24 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const summaryRegion = within(businessRegion).getByRole('region', { name: /权限总览/i })
     const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
     const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
-    const richerModule = within(businessRegion).getByRole('region', { name: /^管理会计模块$/i })
+    const richerModule = within(businessRegion).getByRole('region', { name: /^Richer 模块$/i })
     const expensesModule = within(businessRegion).getByRole('region', { name: /^Expenses 模块$/i })
     const calculatorModule = within(businessRegion).getByRole('region', { name: /^Calculator 模块$/i })
-    const folioModule = within(businessRegion).getByRole('region', { name: /^资料中心 模块$/i })
-    const butterCheckModule = within(businessRegion).getByRole('region', { name: /^为了黄油！ 模块$/i })
+    const folioModule = within(businessRegion).getByRole('region', { name: /^Folio 模块$/i })
+    const butterCheckModule = within(businessRegion).getByRole('region', { name: /^Buttercheck 模块$/i })
     const labelModule = within(businessRegion).getByRole('region', { name: /^Label 模块$/i })
 
     expect(summaryRegion).toHaveTextContent(`可进入模块2/${MODULE_KEYS.length}`)
     expect(summaryRegion).toHaveTextContent('FormDesk 客户1/2')
     expect(summaryRegion).toHaveTextContent('Stoka计划员 · 启用')
     expect(summaryRegion).toHaveTextContent('Seal用印员 · 启用')
-    expect(summaryRegion).toHaveTextContent('管理会计业务员 · 启用')
+    expect(summaryRegion).toHaveTextContent('Richer业务员 · 启用')
     expect(summaryRegion.compareDocumentPosition(formDeskModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(formDeskModule.compareDocumentPosition(stokaModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(stokaModule.compareDocumentPosition(sealModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -567,7 +624,7 @@ describe('PassAuth UI', () => {
     expect(within(formDeskModule).getByRole('heading', { name: /^FormDesk 客户权限$/i })).toBeInTheDocument()
     expect(within(stokaModule).getByRole('heading', { name: /^Stoka 角色权限$/i })).toBeInTheDocument()
     expect(within(sealModule).getByRole('heading', { name: /^Seal 角色与页面权限$/i })).toBeInTheDocument()
-    expect(within(richerModule).getByRole('heading', { name: /^管理会计角色与业务权限$/i })).toBeInTheDocument()
+    expect(within(richerModule).getByRole('heading', { name: /^Richer 角色与业务权限$/i })).toBeInTheDocument()
     expect(within(expensesModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
     expect(within(calculatorModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
     expect(within(folioModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
@@ -586,12 +643,12 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
-    const richerModule = within(businessRegion).getByRole('region', { name: /^管理会计模块$/i })
+    const richerModule = within(businessRegion).getByRole('region', { name: /^Richer 模块$/i })
 
-    expect(within(richerModule).getByRole('region', { name: /^管理会计 页面\/功能权限$/i })).toBeInTheDocument()
-    await user.click(within(richerModule).getByRole('checkbox', { name: /管理会计 权限：往来单位：新增单一角色单位/i }))
+    expect(within(richerModule).getByRole('region', { name: /^Richer 页面\/功能权限$/i })).toBeInTheDocument()
+    await user.click(within(richerModule).getByRole('checkbox', { name: /Richer 权限：往来单位：新增单一角色单位/i }))
     await user.type(within(richerModule).getByLabelText(/输入 operator 确认管理会计/i), 'operator')
     await user.click(within(richerModule).getByRole('button', { name: /^保存管理会计$/i }))
 
@@ -616,7 +673,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
+    const dialog = await openAccountDetail(user, 'operator', 'business')
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const saveRows = businessRegion.querySelectorAll('.permission-save-row')
 
@@ -747,7 +804,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'blocked-user')
+    const dialog = await openAccountDetail(user, 'blocked-user', 'business')
     const entryStatus = await within(dialog).findByRole('region', { name: /模块可进入状态/i })
 
     expect(within(entryStatus).getByText('FormDesk')).toBeInTheDocument()

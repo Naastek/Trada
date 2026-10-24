@@ -5,6 +5,7 @@ import { dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import ts from 'typescript'
+import { catalogBindingDigest, validateCatalogV2 } from './catalog-schema-v2.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const sha = value => createHash('sha256').update(value).digest('hex')
@@ -34,7 +35,7 @@ const requiredPages = {
     ['passauth.login', 'pathname=/trada/login', 6, 2, 12, 4],
     ['passauth.account', 'view=account', 2, 1, 9, 4],
     ['passauth.permissions', 'view=permissions', 3, 1, 11, 4],
-    ['passauth.account-detail', 'view=permissions&account=:accountId', 3, 2, 11, 4],
+    ['passauth.account-detail', 'view=permissions&account=:accountId&section=:detailSection', 5, 3, 11, 4],
     ['passauth.permission-debug', 'view=permission-debug', 3, 1, 9, 4],
     ['passauth.feishu-settings', 'feishuSettings=1', 3, 1, 10, 4],
   ],
@@ -121,7 +122,7 @@ const auditedIdentities = {
   "passauth.login": "0d59a1e8f9859cde9e5656fd5ffbc424362ab49a06beda63c4983b62dacd373d:7863aa1d12d0dfadfbfa4f492f9006d1ca74e953aa08054f08afceac304ca91c",
   "passauth.account": "6d09de85905baec1996276bf0ea755339ab1b7e054103933f642c3bae54f6c14:28de6b1fbeb1519499c161bb4cb13b24be71744782255b04c38fdccc49717f69",
   "passauth.permissions": "d0d9a89638e19cdc72505ce21aad5fbc17c089a1ed5fd421409106f9b2b7b65d:4355fca996d8f992a57b350b627157b5c3e51ba4713467fdaa4837b3b62ea2b2",
-  "passauth.account-detail": "897ad442a8d80b0e688a0afbd117fcc519d1e1b5c24d81a42deadbd88052580a:4e3f24df92d745e6421ead23c31356351e3c80bd03aa0b556763f19c0cef11cb",
+  "passauth.account-detail": "c23e9b571af7ff42a97227d6f9cb5787832bdf1662acf1f4c2428e7d2b249c4b:ee4311c53b177dfcdfcfa3d44d1f2a55c0bffe1ac63695794204a5372581ee69",
   "passauth.permission-debug": "3368fabceef7950de3bb8a24169ac7469a77d721358a8effdeb2f30a4725fac3:e6e64547d71ec119dd35e1efd3dd43cb9743359b51684b5887714cc1da04e810",
   "passauth.feishu-settings": "131a7adf70527ed25f79c0cff3b5772576c6181b5f112b0f138c8257cf940043:509dbbe5d78c8111b9b74b74a257a8f87f71ac970e8e016ce7128d8901dceb66",
   "formdesk.draft": "9aad9c841e993b15e1643a49504b84226bdd488bf8d3b4c17ce4f48e27fc383a:37beca7f671cbd9d91ad7a7851f65c1101417d62cfe7145db924ddbe659f86f1",
@@ -297,6 +298,7 @@ function urlItems(urlState) {
 }
 function validate(input) {
   const errors = [], add = (rule, detail) => errors.push(`${rule}: ${detail}`)
+  errors.push(...validateCatalogV2(input.catalog, input))
   const baselines = input.catalog?.appBaselines
   if (!Array.isArray(baselines)) return ['baseline.apps: appBaselines must be an array']
   const runtime = new Map((input.manifest?.apps ?? []).filter(app => app.runtimeEnabled).map(app => [app.key, app]))
@@ -417,6 +419,10 @@ function validate(input) {
     for (const value of values) if (!Array.isArray(pages) || !pages.some(page => object(page) && urlItems(page.urlState)?.some(item => item.location === contract.location && item.key === contract.key && item.value === value))) add('page.enumeration', `${contract.app}: missing source-enumerated state ${value}`)
     for (const page of Array.isArray(pages) ? pages : []) for (const item of urlItems(page?.urlState) ?? []) if (item.location === contract.location && item.key === contract.key && !values.includes(item.value)) add('page.enumeration', `${contract.app}: invented source-enumerated state ${item.value}`)
   }
+  const detailSource = source('frontend/apps/platform/src/routes/IdManager.tsx')
+  if (!detailSource || JSON.stringify(declaredArray(detailSource, 'ACCOUNT_DETAIL_SECTIONS')) !== JSON.stringify(['profile', 'modules', 'business'])) {
+    add('page.section-enumeration', 'PassAuth account detail sections must remain the reviewed three URL states')
+  }
   return errors
 }
 
@@ -428,9 +434,110 @@ const changed = mutator => {
 }
 const has = (errors, rule) => assert.ok(errors.some(error => error.startsWith(`${rule}:`)), `Expected ${rule}; got:\n${errors.join('\n')}`)
 const firstPage = input => input.catalog.appBaselines[0].pages[0]
+const pageById = (input, id) => input.catalog.appBaselines.flatMap(app => app.pages).find(page => page.id === id)
+
+test('R1 page catalog v2 declares every audited page archetype and column contract', () => {
+  assert.equal(current.catalog.schemaVersion, 2)
+  assert.equal(current.catalog.appBaselines.reduce((count, app) => count + app.pages.length, 0), 70)
+  for (const app of current.catalog.appBaselines) {
+    assert.ok(app.listApplicability, `${app.app}: listApplicability is required`)
+    for (const page of app.pages) {
+      for (const key of ['archetype', 'surface', 'columns', 'listGroup', 'columnBindings']) {
+        assert.ok(Object.hasOwn(page, key), `${page.id}: ${key} is required`)
+      }
+    }
+  }
+})
 
 test('App page baselines preserve schema, exact runtime coverage and source-backed URL evidence', () => {
   assert.deepEqual(validate(current), [])
+})
+test('v2 failure fixtures reject missing fields, invented pages and false non-list applicability', () => {
+  has(changed(input => { delete pageById(input, 'folio-catalog').columnBindings }), 'catalog.page-fields')
+  has(changed(input => { pageById(input, 'folio-catalog').archetype = 'canvas' }), 'catalog.page-audit')
+  has(changed(input => { input.catalog.appBaselines.find(app => app.app === 'folio').listApplicability.status = 'none' }), 'catalog.applicability')
+  has(changed(input => { pageById(input, 'folio-catalog').columns.push('made-up-role') }), 'catalog.columns')
+})
+test('v2 failure fixtures reject omitted or fabricated column semantics and stale source evidence', () => {
+  has(changed(input => { pageById(input, 'formdesk.customers').columnBindings.pop() }), 'catalog.binding-audit')
+  has(changed(input => { pageById(input, 'stoka-full-matrix-supply_demand_table').columnBindings.find(binding => binding.key === 'currentInventoryQtyTon').semantic = 'amount' }), 'catalog.binding-measure')
+  has(changed(input => { pageById(input, 'folio-catalog').columnBindings[0].sourceSha256 = '0'.repeat(64) }), 'catalog.source-sha')
+  has(changed(input => { pageById(input, 'seal-assets').surfaceException.reason = '' }), 'catalog.exception')
+})
+test('v2 failure fixtures reject invalid finite generator keys and classifications', () => {
+  has(changed(input => { pageById(input, 'stoka-full-matrix-supply_demand_table').columnBindings.find(binding => binding.table === 'supply-period').key = 'period:{periodKey}:NotReal' }), 'catalog.dynamic-key')
+  has(changed(input => { pageById(input, 'folio-catalog').columnBindings.find(binding => binding.variant === 'groups').variant = 'unknown-catalog' }), 'catalog.dynamic-key')
+  has(changed(input => { pageById(input, 'folio-history').surface = 'table' }), 'catalog.page-audit')
+})
+test('source generators reject omitted variants and false labels even if the audit snapshot is edited in step', () => {
+  const auditFixture = JSON.parse(readFileSync(resolve(root, 'trada/design-system/test/catalog-v2-audit.json'), 'utf8'))
+  const check = (id, mutate) => {
+    const catalog = structuredClone(current.catalog), reviewedAudit = structuredClone(auditFixture)
+    const page = catalog.appBaselines.flatMap(app => app.pages).find(item => item.id === id)
+    mutate(page)
+    reviewedAudit.pages[id].bindingCount = page.columnBindings.length
+    reviewedAudit.pages[id].bindingDigest = catalogBindingDigest(page.columnBindings)
+    has(validateCatalogV2(catalog, { ...current, reviewedAudit }), 'catalog.dynamic-source')
+  }
+  check('stoka-full-matrix-supply_demand_table', page => { page.columnBindings = page.columnBindings.filter(item => !(item.table === 'supply-base' && item.key === 'warehouseName')) })
+  check('folio-catalog', page => { page.columnBindings = page.columnBindings.filter(item => !(item.variant === 'groups' && item.key === '集团类型')) })
+  check('folio-catalog', page => { page.columnBindings.find(item => item.variant === 'skus' && item.key === 'net').label = 'net' })
+  check('folio-embedded', page => { page.columnBindings.find(item => item.variant === 'groups' && item.key === 'code').label = '编码' })
+  check('stoka-plan-analysis', page => { page.columnBindings.find(item => item.table === 'plan-table' && item.key === 'accuracyRatePct').label = '虚构准确率' })
+  check('seal-drafts', page => { page.columnBindings = page.columnBindings.filter(item => item.variant !== 'feishu') })
+})
+test('source containers reject omitted, foreign and entire missing static tables after binding audit is rewritten', () => {
+  const audited = JSON.parse(readFileSync(resolve(root, 'trada/design-system/test/catalog-v2-audit.json'), 'utf8'))
+  const check = (id, mutate) => {
+    const catalog = structuredClone(current.catalog), reviewedAudit = structuredClone(audited)
+    const page = catalog.appBaselines.flatMap(app => app.pages).find(item => item.id === id)
+    mutate(page, catalog)
+    page.columns = [...new Set(page.columnBindings.map(item => item.semantic))]
+    reviewedAudit.pages[id].bindingCount = page.columnBindings.length
+    reviewedAudit.pages[id].bindingDigest = catalogBindingDigest(page.columnBindings)
+    has(validateCatalogV2(catalog, { ...current, reviewedAudit }), 'catalog.static-source')
+  }
+  check('formdesk.customers', page => {
+    page.columnBindings = page.columnBindings.filter(item => item.key !== '集团名称')
+  })
+  check('formdesk.customers', (page, catalog) => {
+    page.columnBindings = structuredClone(catalog.appBaselines.find(app => app.app === 'formdesk').pages
+      .find(item => item.id === 'formdesk.service-companies').columnBindings)
+  })
+  check('formdesk.signing-presets', (page, catalog) => {
+    page.columnBindings = [structuredClone(catalog.appBaselines.find(app => app.app === 'formdesk').pages
+      .find(item => item.id === 'formdesk.draft').columnBindings[0])]
+  })
+  check('passauth.permissions', page => {
+    page.columnBindings = page.columnBindings.filter(item => item.label !== '用户名')
+  })
+  check('stoka-settings', page => {
+    page.columnBindings = page.columnBindings.filter(item => item.table !== 'feishu-source')
+  })
+})
+test('fixed static source scope rejects a table removed from every page and audit selector', () => {
+  const catalog = structuredClone(current.catalog)
+  const reviewedAudit = JSON.parse(readFileSync(resolve(root, 'trada/design-system/test/catalog-v2-audit.json'), 'utf8'))
+  const source = 'frontend/apps/richer/src/views/ContractsView.tsx'
+  for (const id of ['richer-business-current', 'richer-business-full_cycle']) {
+    const page = catalog.appBaselines.find(app => app.app === 'richer').pages.find(item => item.id === id)
+    page.columnBindings = page.columnBindings.filter(binding => binding.source !== source)
+    page.columns = [...new Set(page.columnBindings.map(binding => binding.semantic))]
+    const audited = reviewedAudit.pages[id]
+    audited.bindingCount = page.columnBindings.length
+    audited.bindingDigest = catalogBindingDigest(page.columnBindings)
+    audited.staticColumnContainers = audited.staticColumnContainers.filter(selector => selector.source !== source)
+  }
+  has(validateCatalogV2(catalog, { ...current, reviewedAudit }), 'catalog.static-coverage')
+  reviewedAudit.staticSources = reviewedAudit.staticSources.filter(path => path !== source)
+  has(validateCatalogV2(catalog, { ...current, reviewedAudit }), 'catalog.static-coverage')
+})
+test('list surface evidence must resolve from the App route to a real table or list element', () => {
+  const reviewedAudit = JSON.parse(readFileSync(resolve(root, 'trada/design-system/test/catalog-v2-audit.json'), 'utf8'))
+  reviewedAudit.pages['passauth.permissions'].renderPath = { source:'frontend/apps/folio/src/FolioCatalogTable.tsx', element:'table' }
+  has(validateCatalogV2(current.catalog, { ...current, reviewedAudit }), 'catalog.render-path')
+  reviewedAudit.pages['passauth.permissions'].renderPath = { source:'frontend/apps/platform/src/components/AccountTable.tsx', element:'table', attribute:'aria-label', value:'不存在的列表' }
+  has(validateCatalogV2(current.catalog, { ...current, reviewedAudit }), 'catalog.render-path')
 })
 test('failure fixtures return explicit errors for missing owner and foreign real entry', () => {
   has(changed(input => { delete firstPage(input).owner }), 'page.owner')
@@ -509,7 +616,7 @@ test('failure fixtures reject optional-proof substitution and fabricated pages m
     baseline.pages.push(fabricated)
   })
   has(fabricatedErrors, 'page.coverage')
-  assert.ok(fabricatedErrors.every(error => error.startsWith('page.coverage:')), fabricatedErrors.join('\n'))
+  assert.ok(fabricatedErrors.every(error => error.startsWith('page.coverage:') || error.startsWith('catalog.page-audit:') || error.startsWith('catalog.page-count:')), fabricatedErrors.join('\n'))
   has(changed(input => {
     const page = input.catalog.appBaselines.find(item => item.app === 'passauth').pages.find(item => item.id === 'passauth.account')
     page.urlProof[0].anchors = ["const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug']", "'view'"]

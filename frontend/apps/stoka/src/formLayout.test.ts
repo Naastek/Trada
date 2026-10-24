@@ -109,7 +109,7 @@ describe('Stoka form layout', () => {
   })
 
   it('applies the approved Stoka redesign skin through the app stylesheet', () => {
-    expect(appStyles).toContain('--color-brand: #1c4a3f;')
+    expect(readStokaRedesignCss()).not.toMatch(/--color-(?:brand|sidebar)(?:-[\w-]+)?\s*:/)
     expect(appStyles).toContain('--color-app-bg: #e8e4db;')
     expect(appStyles).toContain('--font-display: "Newsreader", "Noto Serif SC", "Songti SC", serif;')
     expect(appStyles).toContain('.login-panel h1 {')

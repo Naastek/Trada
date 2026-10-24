@@ -44,6 +44,7 @@ manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platfo
 - 登录 session 状态
 - 平台管理员标记，也就是账号类型
 - 必要的账号创建/更新时间
+- 本人的四值主题偏好及并发版本（`shared_accounts.theme_preference` / `theme_revision`），仅由有效本人会话的 `/api/auth/preferences/theme` 读写；不含业务数据、权限或任意样式。浏览器使用 PassAuth 规范代理路径，以可信账号 ID 校验会话，以服务端版本进行条件更新；模拟会话拒绝读写，账号管理 DTO 不暴露这两列。
 - 模块访问授权，例如账号是否可以打开 FormDesk、Stoka、Seal、Expenses、Richer 或 Calculator
 - 登录失败限流桶；键只保存不可逆摘要，不保存用户提交的密码
 

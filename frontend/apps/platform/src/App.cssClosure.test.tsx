@@ -8,7 +8,8 @@ describe('Platform complete local CSS closure', () => {
     expect(appStyles).not.toMatch(/(?:^|\n)\s*\.loading-screen\s*[,{]/)
   })
 
-  it('keeps the fixed theme without local theme switch selectors', () => {
+  it('leaves theme presets and brand/sidebar tokens to the shared Design System', () => {
     expect(appStyles).not.toMatch(/data-theme|theme-choice|theme-swatch/)
+    expect(appStyles).not.toMatch(/--color-(?:brand|sidebar)(?:-[\w-]+)?\s*:/)
   })
 })

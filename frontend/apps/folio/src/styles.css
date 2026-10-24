@@ -47,7 +47,7 @@
 .folio-table th { color: var(--color-text-muted, #606060); font-weight: 600; }
 .folio-table td:first-child { font-variant-numeric: tabular-nums; }
 .folio-table__row { cursor: pointer; }
-.folio-table__row:hover { background: color-mix(in srgb, var(--color-brand-soft, #e6efe9) 42%, transparent); }
+.folio-table__row:hover { background: color-mix(in srgb, var(--color-brand-soft) 42%, transparent); }
 .folio-truncate {
   display: block;
   min-width: 0;
@@ -69,7 +69,7 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.folio-sort:focus-visible { outline: 2px solid var(--color-brand, #1c4a3f); outline-offset: 2px; }
+.folio-sort:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 .folio-readonly { margin: 0 0 12px; color: var(--color-text-muted, #666); }
 .folio-editor { width: min(820px, calc(100vw - 32px)); }
 .folio-sku-field-pair { display: flex; align-items: flex-start; gap: 16px; flex: 1 1 100%; min-width: min(320px, 100%); max-width: 100%; }

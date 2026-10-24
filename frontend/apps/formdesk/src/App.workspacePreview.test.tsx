@@ -71,7 +71,9 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(within(footer as HTMLElement).getByText('管理员 · 备注：制单审核')).toBeInTheDocument()
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^管理员 · 备注：制单审核$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^管理员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^· 备注：制单审核$/)
   })
 
   it('gives the FormDesk platform-administrator marker precedence over the local role', async () => {
@@ -101,7 +103,9 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
     const footer = container.querySelector('.sidebar-footer')
-    expect(within(footer as HTMLElement).getByText('管理员 · 备注：制单审核')).toBeInTheDocument()
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^管理员 · 备注：制单审核$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^管理员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^· 备注：制单审核$/)
   })
 
   it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '  '])('suppresses redundant sidebar role remark %j', async (remark) => {

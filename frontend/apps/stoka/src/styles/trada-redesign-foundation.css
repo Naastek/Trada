@@ -1,11 +1,6 @@
 /* Stoka-only visual redesign layer. Keep this last in App.css. */
 
 :root {
-  --color-brand: #1c4a3f;
-  --color-brand-strong: #15241f;
-  --color-brand-soft: #e6efe9;
-  --color-brand-contrast: #f7f7ef;
-  --color-accent: var(--color-brand);
 
   --color-app-bg: #e8e4db;
   --color-surface: #fbf9f4;
@@ -16,13 +11,6 @@
   --color-surface-raised: rgba(251, 249, 244, 0.94);
   --color-surface-active: #f1ece1;
   --color-panel: #fbf9f4;
-
-  --color-sidebar-bg: #15241f;
-  --color-sidebar-text: #f1f5ec;
-  --color-sidebar-muted: rgba(225, 235, 222, 0.58);
-  --color-sidebar-hover: rgba(205, 231, 196, 0.16);
-  --color-sidebar-active-bg: rgba(205, 231, 196, 0.18);
-  --color-sidebar-active-border: #cde7c4;
 
   --color-text: #1c2a25;
   --color-text-primary: #1c2a25;

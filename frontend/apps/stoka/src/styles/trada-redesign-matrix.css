@@ -153,8 +153,8 @@
   box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--color-brand) 16%, transparent);
   border-radius: var(--radius);
-  background: var(--full-matrix-green-soft);
-  color: var(--full-matrix-green);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
   font-family: var(--font-numeric);
   font-size: 12px;
   font-weight: 700;

@@ -1,0 +1,1311 @@
+{
+  "log": "/Users/junyu/DevProjects/Trada/.codex-local/design-system-r1-20261023/final-affected-rerun9.log",
+  "bytes": 543127,
+  "sha256": "dea82565268f7d22b6cc54bc5a9820febaa9edf30653e62aa9602962db1b5e9a",
+  "vitest": [
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/trada/foundation/contracts",
+      "startLine": 66,
+      "summaryLine": 70,
+      "summary": "Tests  3 passed (3)",
+      "counts": {
+        "passed": 3
+      },
+      "total": 3
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/trada/foundation/shared",
+      "startLine": 79,
+      "summaryLine": 92,
+      "summary": "Tests  140 passed (140)",
+      "counts": {
+        "passed": 140
+      },
+      "total": 140
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/packages/formdesk-domain",
+      "startLine": 101,
+      "summaryLine": 105,
+      "summary": "Tests  25 passed (25)",
+      "counts": {
+        "passed": 25
+      },
+      "total": 25
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/trada/foundation/backend-kit",
+      "startLine": 114,
+      "summaryLine": 118,
+      "summary": "Tests  29 passed (29)",
+      "counts": {
+        "passed": 29
+      },
+      "total": 29
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/packages/document-text",
+      "startLine": 135,
+      "summaryLine": 140,
+      "summary": "Tests  10 passed (10)",
+      "counts": {
+        "passed": 10
+      },
+      "total": 10
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada",
+      "startLine": 1359,
+      "summaryLine": 1363,
+      "summary": "Tests  35 passed (35)",
+      "counts": {
+        "passed": 35
+      },
+      "total": 35
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/packages/feishu-identity",
+      "startLine": 1372,
+      "summaryLine": 1378,
+      "summary": "Tests  11 passed (11)",
+      "counts": {
+        "passed": 11
+      },
+      "total": 11
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/platform",
+      "startLine": 2824,
+      "summaryLine": 2828,
+      "summary": "Tests  210 passed (210)",
+      "counts": {
+        "passed": 210
+      },
+      "total": 210
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/formdesk",
+      "startLine": 2841,
+      "summaryLine": 2855,
+      "summary": "Tests  413 passed (413)",
+      "counts": {
+        "passed": 413
+      },
+      "total": 413
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/stoka",
+      "startLine": 2864,
+      "summaryLine": 2878,
+      "summary": "Tests  886 passed (886)",
+      "counts": {
+        "passed": 886
+      },
+      "total": 886
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/seal",
+      "startLine": 2887,
+      "summaryLine": 2891,
+      "summary": "Tests  262 passed (262)",
+      "counts": {
+        "passed": 262
+      },
+      "total": 262
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/expenses",
+      "startLine": 2900,
+      "summaryLine": 2904,
+      "summary": "Tests  265 passed (265)",
+      "counts": {
+        "passed": 265
+      },
+      "total": 265
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/richer",
+      "startLine": 3019,
+      "summaryLine": 3024,
+      "summary": "Tests  229 passed (229)",
+      "counts": {
+        "passed": 229
+      },
+      "total": 229
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/calculator",
+      "startLine": 3033,
+      "summaryLine": 3038,
+      "summary": "Tests  14 passed (14)",
+      "counts": {
+        "passed": 14
+      },
+      "total": 14
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/folio",
+      "startLine": 3047,
+      "summaryLine": 3051,
+      "summary": "Tests  106 passed (106)",
+      "counts": {
+        "passed": 106
+      },
+      "total": 106
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/buttercheck",
+      "startLine": 3060,
+      "summaryLine": 3064,
+      "summary": "Tests  33 passed (33)",
+      "counts": {
+        "passed": 33
+      },
+      "total": 33
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/label",
+      "startLine": 3073,
+      "summaryLine": 3078,
+      "summary": "Tests  47 passed (47)",
+      "counts": {
+        "passed": 47
+      },
+      "total": 47
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/platform",
+      "startLine": 3091,
+      "summaryLine": 3135,
+      "summary": "Tests  231 passed (231)",
+      "counts": {
+        "passed": 231
+      },
+      "total": 231
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/formdesk",
+      "startLine": 3148,
+      "summaryLine": 3174,
+      "summary": "Tests  337 passed (337)",
+      "counts": {
+        "passed": 337
+      },
+      "total": 337
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/stoka",
+      "startLine": 3183,
+      "summaryLine": 3187,
+      "summary": "Tests  992 passed | 6 skipped (998)",
+      "counts": {
+        "passed": 992,
+        "skipped": 6
+      },
+      "total": 998
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/seal",
+      "startLine": 3196,
+      "summaryLine": 3234,
+      "summary": "Tests  291 passed (291)",
+      "counts": {
+        "passed": 291
+      },
+      "total": 291
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/expenses",
+      "startLine": 3243,
+      "summaryLine": 3285,
+      "summary": "Tests  348 passed (348)",
+      "counts": {
+        "passed": 348
+      },
+      "total": 348
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/richer",
+      "startLine": 3294,
+      "summaryLine": 3298,
+      "summary": "Tests  232 passed | 25 skipped (257)",
+      "counts": {
+        "passed": 232,
+        "skipped": 25
+      },
+      "total": 257
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/calculator",
+      "startLine": 3307,
+      "summaryLine": 3313,
+      "summary": "Tests  10 passed (10)",
+      "counts": {
+        "passed": 10
+      },
+      "total": 10
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/folio",
+      "startLine": 3322,
+      "summaryLine": 3366,
+      "summary": "Tests  378 passed (378)",
+      "counts": {
+        "passed": 378
+      },
+      "total": 378
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/buttercheck",
+      "startLine": 3375,
+      "summaryLine": 3379,
+      "summary": "Tests  81 passed (81)",
+      "counts": {
+        "passed": 81
+      },
+      "total": 81
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/label",
+      "startLine": 3388,
+      "summaryLine": 3394,
+      "summary": "Tests  23 passed (23)",
+      "counts": {
+        "passed": 23
+      },
+      "total": 23
+    }
+  ],
+  "appSuites": [
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/platform",
+      "startLine": 2824,
+      "summaryLine": 2828,
+      "summary": "Tests  210 passed (210)",
+      "counts": {
+        "passed": 210
+      },
+      "total": 210
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/formdesk",
+      "startLine": 2841,
+      "summaryLine": 2855,
+      "summary": "Tests  413 passed (413)",
+      "counts": {
+        "passed": 413
+      },
+      "total": 413
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/stoka",
+      "startLine": 2864,
+      "summaryLine": 2878,
+      "summary": "Tests  886 passed (886)",
+      "counts": {
+        "passed": 886
+      },
+      "total": 886
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/seal",
+      "startLine": 2887,
+      "summaryLine": 2891,
+      "summary": "Tests  262 passed (262)",
+      "counts": {
+        "passed": 262
+      },
+      "total": 262
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/expenses",
+      "startLine": 2900,
+      "summaryLine": 2904,
+      "summary": "Tests  265 passed (265)",
+      "counts": {
+        "passed": 265
+      },
+      "total": 265
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/richer",
+      "startLine": 3019,
+      "summaryLine": 3024,
+      "summary": "Tests  229 passed (229)",
+      "counts": {
+        "passed": 229
+      },
+      "total": 229
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/calculator",
+      "startLine": 3033,
+      "summaryLine": 3038,
+      "summary": "Tests  14 passed (14)",
+      "counts": {
+        "passed": 14
+      },
+      "total": 14
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/folio",
+      "startLine": 3047,
+      "summaryLine": 3051,
+      "summary": "Tests  106 passed (106)",
+      "counts": {
+        "passed": 106
+      },
+      "total": 106
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/buttercheck",
+      "startLine": 3060,
+      "summaryLine": 3064,
+      "summary": "Tests  33 passed (33)",
+      "counts": {
+        "passed": 33
+      },
+      "total": 33
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/frontend/apps/label",
+      "startLine": 3073,
+      "summaryLine": 3078,
+      "summary": "Tests  47 passed (47)",
+      "counts": {
+        "passed": 47
+      },
+      "total": 47
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/platform",
+      "startLine": 3091,
+      "summaryLine": 3135,
+      "summary": "Tests  231 passed (231)",
+      "counts": {
+        "passed": 231
+      },
+      "total": 231
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/formdesk",
+      "startLine": 3148,
+      "summaryLine": 3174,
+      "summary": "Tests  337 passed (337)",
+      "counts": {
+        "passed": 337
+      },
+      "total": 337
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/stoka",
+      "startLine": 3183,
+      "summaryLine": 3187,
+      "summary": "Tests  992 passed | 6 skipped (998)",
+      "counts": {
+        "passed": 992,
+        "skipped": 6
+      },
+      "total": 998
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/seal",
+      "startLine": 3196,
+      "summaryLine": 3234,
+      "summary": "Tests  291 passed (291)",
+      "counts": {
+        "passed": 291
+      },
+      "total": 291
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/expenses",
+      "startLine": 3243,
+      "summaryLine": 3285,
+      "summary": "Tests  348 passed (348)",
+      "counts": {
+        "passed": 348
+      },
+      "total": 348
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/richer",
+      "startLine": 3294,
+      "summaryLine": 3298,
+      "summary": "Tests  232 passed | 25 skipped (257)",
+      "counts": {
+        "passed": 232,
+        "skipped": 25
+      },
+      "total": 257
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/calculator",
+      "startLine": 3307,
+      "summaryLine": 3313,
+      "summary": "Tests  10 passed (10)",
+      "counts": {
+        "passed": 10
+      },
+      "total": 10
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/folio",
+      "startLine": 3322,
+      "summaryLine": 3366,
+      "summary": "Tests  378 passed (378)",
+      "counts": {
+        "passed": 378
+      },
+      "total": 378
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/buttercheck",
+      "startLine": 3375,
+      "summaryLine": 3379,
+      "summary": "Tests  81 passed (81)",
+      "counts": {
+        "passed": 81
+      },
+      "total": 81
+    },
+    {
+      "cwd": "/Users/junyu/DevProjects/Trada/backend/apps/label",
+      "startLine": 3388,
+      "summaryLine": 3394,
+      "summary": "Tests  23 passed (23)",
+      "counts": {
+        "passed": 23
+      },
+      "total": 23
+    }
+  ],
+  "tapSummaries": [
+    {
+      "startLine": 270,
+      "counts": {
+        "tests": 20,
+        "suites": 0,
+        "pass": 20,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 78581.679625
+      },
+      "endLine": 277
+    },
+    {
+      "startLine": 1346,
+      "counts": {
+        "tests": 176,
+        "suites": 0,
+        "pass": 176,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 5567.870291
+      },
+      "endLine": 1353
+    },
+    {
+      "startLine": 2811,
+      "counts": {
+        "tests": 234,
+        "suites": 1,
+        "pass": 234,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 65108.030333
+      },
+      "endLine": 2818
+    },
+    {
+      "startLine": 3006,
+      "counts": {
+        "tests": 16,
+        "suites": 0,
+        "pass": 16,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 35.232417
+      },
+      "endLine": 3013
+    },
+    {
+      "startLine": 3608,
+      "counts": {
+        "tests": 30,
+        "suites": 0,
+        "pass": 30,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 16.173875
+      },
+      "endLine": 3615
+    },
+    {
+      "startLine": 3708,
+      "counts": {
+        "tests": 15,
+        "suites": 0,
+        "pass": 15,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 945.171042
+      },
+      "endLine": 3715
+    },
+    {
+      "startLine": 3724,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 0,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 1,
+        "todo": 0,
+        "duration_ms": 76.723916
+      },
+      "endLine": 3731
+    },
+    {
+      "startLine": 3800,
+      "counts": {
+        "tests": 11,
+        "suites": 0,
+        "pass": 11,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 9.457959
+      },
+      "endLine": 3807
+    },
+    {
+      "startLine": 3844,
+      "counts": {
+        "tests": 5,
+        "suites": 0,
+        "pass": 5,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 178.174917
+      },
+      "endLine": 3851
+    },
+    {
+      "startLine": 3860,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 85.389292
+      },
+      "endLine": 3867
+    },
+    {
+      "startLine": 4134,
+      "counts": {
+        "tests": 43,
+        "suites": 0,
+        "pass": 43,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 16057.914917
+      },
+      "endLine": 4141
+    },
+    {
+      "startLine": 4152,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 99.561791
+      },
+      "endLine": 4159
+    },
+    {
+      "startLine": 4170,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 105.064334
+      },
+      "endLine": 4177
+    },
+    {
+      "startLine": 4190,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 683.097583
+      },
+      "endLine": 4197
+    },
+    {
+      "startLine": 4208,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 116.077875
+      },
+      "endLine": 4215
+    },
+    {
+      "startLine": 4226,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 97.84925
+      },
+      "endLine": 4233
+    },
+    {
+      "startLine": 4244,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 110.204084
+      },
+      "endLine": 4251
+    },
+    {
+      "startLine": 4262,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 208.489875
+      },
+      "endLine": 4269
+    },
+    {
+      "startLine": 4280,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 107.640041
+      },
+      "endLine": 4287
+    },
+    {
+      "startLine": 4298,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1050.195208
+      },
+      "endLine": 4305
+    },
+    {
+      "startLine": 4316,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 959.538292
+      },
+      "endLine": 4323
+    },
+    {
+      "startLine": 4334,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1350.063708
+      },
+      "endLine": 4341
+    },
+    {
+      "startLine": 4352,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1102.188917
+      },
+      "endLine": 4359
+    },
+    {
+      "startLine": 4370,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 111.996292
+      },
+      "endLine": 4377
+    },
+    {
+      "startLine": 4388,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 279.740916
+      },
+      "endLine": 4395
+    },
+    {
+      "startLine": 4406,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 234.926291
+      },
+      "endLine": 4413
+    },
+    {
+      "startLine": 4424,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 111.102334
+      },
+      "endLine": 4431
+    },
+    {
+      "startLine": 4442,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 107.663875
+      },
+      "endLine": 4449
+    },
+    {
+      "startLine": 4460,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 676.769041
+      },
+      "endLine": 4467
+    },
+    {
+      "startLine": 4478,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 666.4915
+      },
+      "endLine": 4485
+    },
+    {
+      "startLine": 4496,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1048.835
+      },
+      "endLine": 4503
+    },
+    {
+      "startLine": 4514,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 947.429959
+      },
+      "endLine": 4521
+    },
+    {
+      "startLine": 4532,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 104.022334
+      },
+      "endLine": 4539
+    },
+    {
+      "startLine": 4550,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 367.294667
+      },
+      "endLine": 4557
+    },
+    {
+      "startLine": 4568,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 453.20275
+      },
+      "endLine": 4575
+    },
+    {
+      "startLine": 4586,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 843.457958
+      },
+      "endLine": 4593
+    },
+    {
+      "startLine": 4604,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 325.344166
+      },
+      "endLine": 4611
+    },
+    {
+      "startLine": 4622,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 933.781917
+      },
+      "endLine": 4629
+    },
+    {
+      "startLine": 4640,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 630.706583
+      },
+      "endLine": 4647
+    },
+    {
+      "startLine": 4658,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 986.304625
+      },
+      "endLine": 4665
+    },
+    {
+      "startLine": 4676,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1070.999667
+      },
+      "endLine": 4683
+    },
+    {
+      "startLine": 4694,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1074.311792
+      },
+      "endLine": 4701
+    },
+    {
+      "startLine": 4712,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1295.155208
+      },
+      "endLine": 4719
+    },
+    {
+      "startLine": 4730,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 757.990959
+      },
+      "endLine": 4737
+    },
+    {
+      "startLine": 4748,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 770.327417
+      },
+      "endLine": 4755
+    },
+    {
+      "startLine": 4766,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1079.159708
+      },
+      "endLine": 4773
+    },
+    {
+      "startLine": 4784,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 800.993
+      },
+      "endLine": 4791
+    },
+    {
+      "startLine": 4802,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 830.274625
+      },
+      "endLine": 4809
+    },
+    {
+      "startLine": 4820,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 799.582375
+      },
+      "endLine": 4827
+    },
+    {
+      "startLine": 4838,
+      "counts": {
+        "tests": 1,
+        "suites": 0,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 727.219875
+      },
+      "endLine": 4845
+    },
+    {
+      "startLine": 4892,
+      "counts": {
+        "tests": 7,
+        "suites": 0,
+        "pass": 7,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 5773.076583
+      },
+      "endLine": 4899
+    },
+    {
+      "startLine": 5156,
+      "counts": {
+        "tests": 42,
+        "suites": 0,
+        "pass": 42,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 10420.740791
+      },
+      "endLine": 5163
+    },
+    {
+      "startLine": 6615,
+      "counts": {
+        "tests": 240,
+        "suites": 0,
+        "pass": 239,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 1,
+        "todo": 0,
+        "duration_ms": 823801.551375
+      },
+      "endLine": 6622
+    },
+    {
+      "startLine": 7008,
+      "counts": {
+        "tests": 63,
+        "suites": 0,
+        "pass": 62,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 1,
+        "todo": 0,
+        "duration_ms": 4796.269041
+      },
+      "endLine": 7015
+    },
+    {
+      "startLine": 7322,
+      "counts": {
+        "tests": 50,
+        "suites": 0,
+        "pass": 50,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 67098.482
+      },
+      "endLine": 7329
+    },
+    {
+      "startLine": 7862,
+      "counts": {
+        "tests": 87,
+        "suites": 0,
+        "pass": 87,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 33658.321708
+      },
+      "endLine": 7869
+    },
+    {
+      "startLine": 8010,
+      "counts": {
+        "tests": 23,
+        "suites": 0,
+        "pass": 23,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 7945.409459
+      },
+      "endLine": 8017
+    },
+    {
+      "startLine": 8124,
+      "counts": {
+        "tests": 17,
+        "suites": 0,
+        "pass": 17,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1114.195125
+      },
+      "endLine": 8131
+    }
+  ],
+  "skipLines": [
+    {
+      "line": 3718,
+      "text": "ok 1 - a running static server sees Stoka live-child cutover and rollback through a read-only parent bind # SKIP set TRADA_RUN_DOCKER_STOKA_STATIC_TEST=1 for the Docker bind-mount acceptance"
+    },
+    {
+      "line": 6080,
+      "text": "ok 153 - real Richer CMD and full rollback preserve PostgreSQL volume, network, logging and advisory lock # SKIP Set TRADA_RUN_FULL_CONTAINER_TEST=1 and TRADA_RICHER_TEST_IMAGE=sha256:… for isolated Docker acceptance."
+    },
+    {
+      "line": 6923,
+      "text": "ok 50 - Linux non-owner reads root-only fence through the real privileged CLI # SKIP"
+    }
+  ]
+}

@@ -26,27 +26,38 @@ function parse(path, source) {
 function inspect(path, source) {
   const cacheKey = `${path}\0${source}`
   if (inspectionCache.has(cacheKey)) return inspectionCache.get(cacheKey)
-  const imports = [], members = new Set(), namedReexports = [], namedImports = [], starExports = [], appDispatch = [], network = [], businessApis = []
+  const imports = [], runtimeImports = [], members = new Set(), namedReexports = [], namedImports = [], starExports = [], appDispatch = [], network = [], businessApis = []
   if (path.endsWith('.css')) {
     // CSS imports are a separate language; comments cannot fabricate edges.
     const css = source.replace(/\/\*[\s\S]*?\*\//g, '')
-    for (const match of css.matchAll(/@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g)) imports.push(match[1])
-    const result = { imports, members, namedReexports, namedImports, starExports, appDispatch, network, businessApis }; inspectionCache.set(cacheKey, result); return result
+    for (const match of css.matchAll(/@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g)) { imports.push(match[1]); runtimeImports.push(match[1]) }
+    const result = { imports, runtimeImports, members, namedReexports, namedImports, starExports, appDispatch, network, businessApis }; inspectionCache.set(cacheKey, result); return result
   }
   const ast = parse(path, source)
   const stringValue = (node) => ts.isStringLiteralLike(node) ? node.text : null
   function visit(node) {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) imports.push(stringValue(node.moduleSpecifier))
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
+      const specifier = stringValue(node.moduleSpecifier)
+      imports.push(specifier)
+      const onlyInlineTypes = ts.isImportDeclaration(node)
+        ? node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings) &&
+          !node.importClause.name && node.importClause.namedBindings.elements.length > 0 &&
+          node.importClause.namedBindings.elements.every(item => item.isTypeOnly)
+        : node.exportClause && ts.isNamedExports(node.exportClause) && node.exportClause.elements.length > 0 &&
+          node.exportClause.elements.every(item => item.isTypeOnly)
+      if (!(ts.isImportDeclaration(node) && node.importClause?.isTypeOnly) &&
+        !(ts.isExportDeclaration(node) && node.isTypeOnly) && !onlyInlineTypes) runtimeImports.push(specifier)
+    }
     if (ts.isImportDeclaration(node) && node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)) {
-      for (const item of node.importClause.namedBindings.elements) namedImports.push({ from: stringValue(node.moduleSpecifier), name: (item.propertyName ?? item.name).text })
+      for (const item of node.importClause.namedBindings.elements) if (!node.importClause.isTypeOnly && !item.isTypeOnly) namedImports.push({ from: stringValue(node.moduleSpecifier), name: (item.propertyName ?? item.name).text })
     }
     if (ts.isExportDeclaration(node) && node.moduleSpecifier && node.exportClause && ts.isNamedExports(node.exportClause)) {
       for (const item of node.exportClause.elements) namedReexports.push({ from: stringValue(node.moduleSpecifier), imported: (item.propertyName ?? item.name).text, exported: item.name.text })
     }
-    if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) imports.push(stringValue(node.moduleReference.expression))
+    if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) { const specifier = stringValue(node.moduleReference.expression); imports.push(specifier); runtimeImports.push(specifier) }
     if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(node.expression) && node.expression.text === 'require')) {
       const target = node.arguments[0] && stringValue(node.arguments[0])
-      imports.push(target ?? '<computed-import>')
+      imports.push(target ?? '<computed-import>'); runtimeImports.push(target ?? '<computed-import>')
     }
     const exported = node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)
     if (exported && node.name && ts.isIdentifier(node.name)) members.add(node.name.text)
@@ -75,7 +86,7 @@ function inspect(path, source) {
     ts.forEachChild(node, visit)
   }
   visit(ast)
-  const result = { imports: imports.filter(Boolean), members, namedReexports, namedImports, starExports, appDispatch, network, businessApis }; inspectionCache.set(cacheKey, result); return result
+  const result = { imports: imports.filter(Boolean), runtimeImports: runtimeImports.filter(Boolean), members, namedReexports, namedImports, starExports, appDispatch, network, businessApis }; inspectionCache.set(cacheKey, result); return result
 }
 function snapshot() {
   const paths = walk(`${sourceRoot.slice(0, -1)}`).filter(path => /\.(?:tsx?|css)$/.test(path))
@@ -93,13 +104,17 @@ function validate(input) {
   const { catalog, pkg, manifest, sources } = input
   const errors = [], add = (rule, detail) => errors.push(`${rule}: ${detail}`)
   const parsed = Object.fromEntries(Object.entries(sources).map(([path, source]) => [path, inspect(path, source)]))
+  // Product-owned integrations may be the adapter between an App and a public UI entry.
+  // Keep them out of the Design System module/network scan below.
+  const adapterParsed = Object.fromEntries(Object.entries(input.adapterSources ?? {}).map(([path, source]) => [path, inspect(path, source)]))
+  const importGraph = { ...parsed, ...adapterParsed }
   const publicSources = new Map(Object.entries(pkg.exports).map(([entry, value]) => [entry, posix.normalize(packageRoot + (typeof value === 'string' ? value : value.default).replace(/^\.\//, ''))]))
   for (const [entry, target] of Object.entries(pkg.exports)) {
     if (typeof target !== 'string' && (Object.keys(target).some(key => !['types', 'default'].includes(key)) || target.types !== target.default)) add('catalog.export-target', `${entry}: review conditional or divergent type target`)
   }
   const registered = new Map(catalog.entries.map(entry => [entry.entry, entry]))
   if (registered.size !== catalog.entries.length) add('catalog.unique', 'duplicate public entry')
-  if (catalog.schemaVersion !== 1) add('catalog.schema', 'unknown schemaVersion')
+  if (catalog.schemaVersion !== 2) add('catalog.schema', 'unknown schemaVersion')
   for (const key of publicSources.keys()) if (!registered.has(key)) add('catalog.exports', `unregistered ${key}`)
   for (const key of registered.keys()) if (!publicSources.has(key)) add('catalog.exports', `stale ${key}`)
   const runtimeApps = new Map(manifest.apps.filter(app => app.runtimeEnabled).map(app => [app.key, app]))
@@ -107,7 +122,7 @@ function validate(input) {
     if (specifier.startsWith('@trada/ui/')) return publicSources.get(`./${specifier.slice('@trada/ui/'.length)}`)
     if (!specifier.startsWith('.')) return null
     const base = posix.normalize(posix.join(posix.dirname(from), specifier))
-    return [base, `${base}.ts`, `${base}.tsx`, `${base}.css`, `${base}/index.ts`, `${base}/index.tsx`].find(path => path in sources) ?? base
+    return [base, `${base}.ts`, `${base}.tsx`, `${base}.css`, `${base}/index.ts`, `${base}/index.tsx`].find(path => path in importGraph) ?? base
   }
   function publicMembers(path, seen = new Set()) {
     if (!parsed[path] || seen.has(path)) return new Set()
@@ -129,9 +144,9 @@ function validate(input) {
   }
   const reaches = (from, target, seen = new Set()) => {
     if (from === target) return true
-    if (!parsed[from] || seen.has(from)) return false
+    if (!importGraph[from] || seen.has(from)) return false
     seen.add(from)
-    return parsed[from].imports.some(specifier => reaches(resolveImport(from, specifier), target, seen))
+    return importGraph[from].runtimeImports.some(specifier => reaches(resolveImport(from, specifier), target, seen))
   }
   const allowedDependencies = {
     foundation: new Set(['foundation']),
@@ -213,6 +228,15 @@ function validate(input) {
       if (!importedPath || !reaches(importedPath, path)) add('catalog.adapter', `${adapter.source} cannot reach ${entry.entry}`)
     }
     if (entry.requiresTwoAdapters && apps.size < 2) add('catalog.adapter', `two independent Apps required: ${entry.entry}`)
+    if (entry.integrationAdapter) {
+      const adapter = entry.integrationAdapter
+      const detail = adapterParsed[adapter.source]
+      if (!detail || !detail.runtimeImports.includes(adapter.import) ||
+        !detail.namedImports.some(item => item.from === adapter.import && item.name === adapter.member) ||
+        !entry.members.some(group => group.names.includes(adapter.member))) {
+        add('catalog.adapter', `${entry.entry}: integration adapter must import a public runtime member`)
+      }
+    }
     if (!entry.evidence.every(evidence => input.exists(evidence.path))) add('catalog.evidence', `missing evidence path ${entry.entry}`)
     if (entry.lifecycle === 'stable') {
       // A catalog flag is not proof: stable needs reviewable behavior and browser artifacts.
@@ -254,6 +278,22 @@ test('failure fixtures catch export drift, missing paths, members and invented c
   has(changed(input => { input.catalog.entries[0].members[0].names.push('InventedMember') }), 'catalog.members')
   has(changed(input => { input.sources[`${sourceRoot}controls.tsx`] += "\nexport * from './table'" }), 'catalog.members')
   has(changed(input => { input.catalog.entries[0].adapters[0].import = '@trada/ui/not-real' }), 'catalog.adapter')
+})
+test('product-owned theme integration must actually reach the public UI entry', () => {
+  has(changed(input => {
+    const path = 'frontend/integrations/themePreference/index.tsx'
+    input.adapterSources[path] = input.adapterSources[path].replace(
+      "import { ThemeProvider } from '@trada/ui/theme'",
+      "// import { ThemeProvider } from '@trada/ui/theme'",
+    )
+  }), 'catalog.adapter')
+  has(changed(input => {
+    const path = 'frontend/integrations/themePreference/index.tsx'
+    input.adapterSources[path] = input.adapterSources[path].replace(
+      "import { ThemeProvider } from '@trada/ui/theme'",
+      "import { type ThemeProvider } from '@trada/ui/theme'",
+    )
+  }), 'catalog.adapter')
 })
 test('failure fixtures reject reverse dependencies in static, dynamic, require and re-export syntax', () => {
   for (const source of [

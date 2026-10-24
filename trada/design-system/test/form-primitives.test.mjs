@@ -1,4 +1,4 @@
-import { readCssBundle } from './css-test-utils.mjs'
+import { collectCssRules, readCssBundle, splitSelectorList } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -13,6 +13,20 @@ const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
 const foundationCss = readCssBundle(new URL('../src/styles/foundation.css', import.meta.url))
 const componentCss = readCssBundle(new URL('../src/styles/components.css', import.meta.url))
 const formExports = await tsImport('../src/form.tsx', import.meta.url)
+
+test('checked and mixed Checkbox marks keep brand contrast without recoloring their labels', () => {
+  const rules = collectCssRules(componentCss)
+  for (const state of ['checked', 'mixed']) {
+    const selector = `.trada-checkbox--with-content.trada-checkbox--${state} .trada-checkbox__indicator`
+    const rule = rules.find(rule => splitSelectorList(rule.selector).includes(selector))
+    assert.ok(rule, `${state} indicator must have an explicit selected style`)
+    assert.match(rule.body, /background:\s*var\(--color-brand\);/)
+    assert.match(rule.body, /color:\s*var\(--color-brand-contrast\);/,
+      `${state} mark must not inherit the darker label text color`)
+  }
+  const labelRule = rules.find(rule => splitSelectorList(rule.selector).includes('.trada-checkbox--with-content'))
+  assert.match(labelRule.body, /color:\s*var\(--color-text-secondary\);/)
+})
 
 function cssRule(css, selector) {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -142,8 +156,15 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
   const tableSystem = sourceFor('stoka/src/components/TableSystem.tsx')
   const systemSettings = sourceFor('stoka/src/pages/system/SystemSettingsPage.tsx')
   const stokaRedesignCss = sourceFor('stoka/src/styles/trada-redesign.css')
-  assert.match(accountTable, /@trada\/ui\/checkbox/)
-  assert.match(accountTable, /<Checkbox\b/)
+  // R1 moves editable account flags out of the six-column list into its detail sections.
+  for (const path of ['platform/src/App.tsx', 'platform/src/routes/AccountDetail.tsx',
+    'platform/src/routes/AccountAccessSections.tsx', 'platform/src/routes/BusinessPermissionPanel.tsx']) {
+    const source = sourceFor(path)
+    assert.match(source, /@trada\/ui\/checkbox/, `${path} must use the shared checkbox entry point`)
+    assert.match(source, /<Checkbox\b/, `${path} must render ordinary booleans with the shared checkbox`)
+    assert.doesNotMatch(source, /<input[^>]+type=["']checkbox["']/, `${path} cannot reintroduce native checkbox presentation`)
+  }
+  assert.doesNotMatch(accountTable, /<Checkbox\b/, 'Account list flags belong in the guarded account detail')
   assert.doesNotMatch(accountTable, /<input[^>]+type="checkbox"/)
   assert.match(tableSystem, /<Checkbox\b/)
   const booleanParameterKeys = systemSettings.match(/const BOOLEAN_PARAMETER_KEYS = new Set(?:<string>)?\(\[([\s\S]*?)\]\)/)?.[1]?.trim() ?? ''
@@ -388,6 +409,17 @@ test('logout errors stay below hard dialogs and every app suppresses them after 
       `${app} must hide its retry banner while the session-expired hard gate is open`,
     )
   }
+})
+
+test('narrow-screen logout recovery leaves the mobile header reachable', () => {
+  const rule = collectCssRules(componentCss).find(rule =>
+    splitSelectorList(rule.selector).includes('.logout-error-banner')
+    && rule.atRules.includes('@media (max-width: 1023px)'))
+  assert.ok(rule, 'logout recovery must adapt to the shared mobile shell breakpoint')
+  assert.match(rule.body, /top:\s*auto;/)
+  assert.match(rule.body, /bottom:\s*calc\(12px \+ env\(safe-area-inset-bottom, 0px\)\);/)
+  assert.match(rule.body, /right:\s*12px;/)
+  assert.match(rule.body, /width:\s*calc\(100vw - 24px\);/)
 })
 
 test('shared single-row anchors (Button, ChoiceSelectControl, SearchField) share one control height token', () => {

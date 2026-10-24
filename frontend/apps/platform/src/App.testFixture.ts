@@ -182,6 +182,10 @@ function mockFetchForAdmin() {
       return jsonResponse({ account: adminAccount })
     }
 
+    if (url === '/api/auth/preferences/theme' && method === 'GET') {
+      return jsonResponse({ theme: 'turquoise', revision: 0 })
+    }
+
     if (url === '/api/passauth/accounts' && method === 'GET') {
       return jsonResponse({ accounts: [operatorAccount, disabledAccount, adminListAccount] })
     }

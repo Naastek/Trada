@@ -91,7 +91,7 @@ npm run deploy:production -- --confirm-production-head <full-HEAD-sha> [mode]
 
 ## 数据和权限规则
 
-- Platform/auth 只保存共享账号、密码哈希、状态、平台管理员标记、模块 grant 和会话状态；不保存业务权限、业务 profile 或业务数据。
+- Platform/auth 只保存共享账号、密码哈希、状态、平台管理员标记、模块 grant、会话状态和本人受控主题偏好；不保存业务权限、业务 profile 或业务数据。
 - `authUserId` 是跨 App 稳定身份桥；业务权限、profile、操作日志归属由各 App 自己维护。
 - PassAuth 可通过各 App 内部管理 API 初始化/查询 profile、转发业务权限；最终校验、存储和审计仍在各 App。
 - 各 App 数据库、上传、备份、日志和业务权限严格隔离；跨 App 只通过明确 HTTP 契约。

@@ -1,0 +1,385 @@
+{
+  "schemaVersion": 1,
+  "runnableInputSha256": "0863d1ebe86beb1651190f29f5bdefbeb4a295f5d4f0842503254b38bd8ddfe9",
+  "scope": "Selected final-candidate screenshots actually inspected by root; not every screenshot or all 70 page workflows. Automated layout/contrast/interaction checks are separate.",
+  "images": [
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-p4-2026-10-23T18-57-12-703Z-9441bfd8/screenshots/supplemental-p4-dirty-role-revocation-blocked.png",
+      "bytes": 214207,
+      "sha256": "930d78de44560736fbd67225dc7be960b3e04b4b1fed132bc43767ed295a68da",
+      "reviewedAt": "2026-10-23T18:58:43.924955+00:00",
+      "observations": "Checked App grant/permission drafts, failure state, readonly controls and confirmation layout; explicit fault text belongs to isolated fixtures."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-p4-2026-10-23T18-57-12-703Z-9441bfd8/screenshots/supplemental-p4-forced-password-gate.png",
+      "bytes": 42776,
+      "sha256": "35ff1a8507edc2a2b25a8c7926ac7818b53687e8c757a5ba62f7dbf98ffe38aa",
+      "reviewedAt": "2026-10-23T18:58:43.925395+00:00",
+      "observations": "Checked App grant/permission drafts, failure state, readonly controls and confirmation layout; explicit fault text belongs to isolated fixtures."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-p4-2026-10-23T18-57-12-703Z-9441bfd8/screenshots/supplemental-p4-grant-explicit-recheck.png",
+      "bytes": 153044,
+      "sha256": "4feeaf66f92a40568f79fc2eb61768756ded8aaa2e7fe2ef9d7c1d489bf55c60",
+      "reviewedAt": "2026-10-23T18:58:43.925803+00:00",
+      "observations": "Checked App grant/permission drafts, failure state, readonly controls and confirmation layout; explicit fault text belongs to isolated fixtures."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-p4-2026-10-23T18-57-12-703Z-9441bfd8/screenshots/supplemental-p4-grant-pending-readback.png",
+      "bytes": 153846,
+      "sha256": "939e84d90939b1d5ba87b454ecb749fde23a1d25e4e48b36039818135874a226",
+      "reviewedAt": "2026-10-23T18:58:43.926200+00:00",
+      "observations": "Checked App grant/permission drafts, failure state, readonly controls and confirmation layout; explicit fault text belongs to isolated fixtures."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-p4-2026-10-23T18-57-12-703Z-9441bfd8/screenshots/supplemental-p4-second-grant-failure.png",
+      "bytes": 147596,
+      "sha256": "dcbf2ba7eea7489a17c8bebaa4bd63311e62c13b388f51551d88ba5e2a0bcda9",
+      "reviewedAt": "2026-10-23T18:58:43.926575+00:00",
+      "observations": "Checked App grant/permission drafts, failure state, readonly controls and confirmation layout; explicit fault text belongs to isolated fixtures."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-p4-2026-10-23T18-57-12-703Z-9441bfd8/screenshots/supplemental-p4-select-clear-draft.png",
+      "bytes": 165336,
+      "sha256": "c9447e43ddba7058ffa6398656ef6f47bcadd7206e31baf83db354ea7adaa32e",
+      "reviewedAt": "2026-10-23T18:58:43.926976+00:00",
+      "observations": "Checked App grant/permission drafts, failure state, readonly controls and confirmation layout; explicit fault text belongs to isolated fixtures."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-p4-2026-10-23T18-57-12-703Z-9441bfd8/screenshots/supplemental-p4-unrelated-draft-preserved.png",
+      "bytes": 216800,
+      "sha256": "04657f156690824248b1b6df35b9893e24e5d31dc37195793b6b44d3b90779c8",
+      "reviewedAt": "2026-10-23T18:58:43.927391+00:00",
+      "observations": "Checked App grant/permission drafts, failure state, readonly controls and confirmation layout; explicit fault text belongs to isolated fixtures."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/mobile-logout-banner/run-2026-10-23T18-55-43-627Z-0557c765/screenshots/mobile-logout-banner-open-passauth-admin-reduce.png",
+      "bytes": 76467,
+      "sha256": "3ef85d251a9be69aa7c42197956cdb569ce313855f3d288ee5e98f8f946ea798",
+      "reviewedAt": "2026-10-23T18:58:43.927741+00:00",
+      "observations": "Checked mobile error banner at bottom, header toggle unobstructed and retry visible while menu is open."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/mobile-logout-banner/run-2026-10-23T18-55-43-627Z-0557c765/screenshots/mobile-logout-banner-open-passauth-normal-no-preference.png",
+      "bytes": 69948,
+      "sha256": "e814683141841098bfe1f66aecb08e54ac0bf742308629c74ae1e5048b1a9873",
+      "reviewedAt": "2026-10-23T18:58:43.928043+00:00",
+      "observations": "Checked mobile error banner at bottom, header toggle unobstructed and retry visible while menu is open."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-theme-20261024-review-1/receipt-2026-10-23T18-57-17-133Z-b67772/localStorage-getter.png",
+      "bytes": 62794,
+      "sha256": "87964b675ba73dd6ba9109361a615883884c3cf9746014ca7e4826833677ac7f",
+      "reviewedAt": "2026-10-23T18:59:33.423046+00:00",
+      "observations": "Checked recovered workspace or persistent save failure text. CSP image is a minimal fixture only; storage and race semantics are verified by automated assertions, not the screenshot."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-theme-20261024-review-1/receipt-2026-10-23T18-57-17-133Z-b67772/setItem.png",
+      "bytes": 62794,
+      "sha256": "87964b675ba73dd6ba9109361a615883884c3cf9746014ca7e4826833677ac7f",
+      "reviewedAt": "2026-10-23T18:59:33.423291+00:00",
+      "observations": "Checked recovered workspace or persistent save failure text. CSP image is a minimal fixture only; storage and race semantics are verified by automated assertions, not the screenshot."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-theme-20261024-review-1/receipt-2026-10-23T18-57-17-133Z-b67772/race-and-rejection.png",
+      "bytes": 72402,
+      "sha256": "7b784fde70ad8577ac3beaadcb1fe9a937f6c7da835a60f9791d8c338df2cb53",
+      "reviewedAt": "2026-10-23T18:59:33.423378+00:00",
+      "observations": "Checked recovered workspace or persistent save failure text. CSP image is a minimal fixture only; storage and race semantics are verified by automated assertions, not the screenshot."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-theme-20261024-review-1/receipt-2026-10-23T18-57-17-133Z-b67772/csp-folio.png",
+      "bytes": 5178,
+      "sha256": "7860bea304ebccb13efa07ba9c35aa7526d49c192c994960281711ac29f9fbea",
+      "reviewedAt": "2026-10-23T18:59:33.423423+00:00",
+      "observations": "Checked recovered workspace or persistent save failure text. CSP image is a minimal fixture only; storage and race semantics are verified by automated assertions, not the screenshot."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-passauth-admin-1366-no-preference.png",
+      "bytes": 69774,
+      "sha256": "af1a5aa6ea94c881e1e157f7d0b1fb28a9da1dffd1abdc351903a679350afb33",
+      "reviewedAt": "2026-10-23T19:00:00.009747+00:00",
+      "observations": "Shared identity and workspace layout readable at this width; no unexpected horizontal viewport overflow."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-passauth-admin-390-no-preference.png",
+      "bytes": 51725,
+      "sha256": "9a97c86a80a30a68e9c680a4c8d10db4f76989b86dfd4740bb5aa31993490284",
+      "reviewedAt": "2026-10-23T19:00:00.009921+00:00",
+      "observations": "Shared identity and workspace layout readable at this width; no unexpected horizontal viewport overflow."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-formdesk-admin-1366-no-preference.png",
+      "bytes": 169059,
+      "sha256": "bfd503474f0e7c7380996c0fdccb8dfaa1d8a470d07a851b86bcba23408d0944",
+      "reviewedAt": "2026-10-23T19:00:00.010051+00:00",
+      "observations": "Shared identity and workspace layout readable at this width; no unexpected horizontal viewport overflow. Folio data warning and business form content are synthetic bootstrap boundaries, not a verified end-to-end FormDesk business flow."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-formdesk-admin-390-no-preference.png",
+      "bytes": 201287,
+      "sha256": "1a90763df1a5170942942eb81b0dc50d2c71cf1b3c6f567c1a8d8c7d5aae936c",
+      "reviewedAt": "2026-10-23T19:00:00.010201+00:00",
+      "observations": "Shared identity and workspace layout readable at this width; no unexpected horizontal viewport overflow. Folio data warning and business form content are synthetic bootstrap boundaries, not a verified end-to-end FormDesk business flow."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-stoka-admin-1366-no-preference.png",
+      "bytes": 149997,
+      "sha256": "ebe6269d7afd7df0ed4f5743618fc72c247869c36873c9d4b12c9f05c77cee23",
+      "reviewedAt": "2026-10-23T19:00:00.010307+00:00",
+      "observations": "Shared identity and workspace layout readable at this width; no unexpected horizontal viewport overflow. Synthetic warning data and matrix examples do not prove real warehouse calculations."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-stoka-admin-390-no-preference.png",
+      "bytes": 104342,
+      "sha256": "41796601dd26eac3021c72372be61a9b39807e590e7faec6ff803cba3f2c1744",
+      "reviewedAt": "2026-10-23T19:00:00.010394+00:00",
+      "observations": "Shared identity and workspace layout readable at this width; no unexpected horizontal viewport overflow. Synthetic warning data and matrix examples do not prove real warehouse calculations."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-seal-admin-1366-no-preference.png",
+      "bytes": 93097,
+      "sha256": "1ad51885ee72eb1cb1ef6233f11aa58a16beba0ae9d768212c76f641951da231",
+      "reviewedAt": "2026-10-23T19:01:58.578637+00:00",
+      "observations": "Shared identity, responsive form/upload controls and readonly/disabled actions visually checked. Synthetic empty workspace is not proof of document upload or financial posting."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-seal-admin-390-no-preference.png",
+      "bytes": 74537,
+      "sha256": "492a197028a9b07d3fdd1fedcf3fde17fa58533404dc6cd4cad072b47e49b959",
+      "reviewedAt": "2026-10-23T19:01:58.578969+00:00",
+      "observations": "Shared identity, responsive form/upload controls and readonly/disabled actions visually checked. Synthetic empty workspace is not proof of document upload or financial posting."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-expenses-admin-1366-no-preference.png",
+      "bytes": 135170,
+      "sha256": "095734502a3d82744bae85200bd0d448470ce676b0c9a2fe679fba965178ae3e",
+      "reviewedAt": "2026-10-23T19:01:58.579292+00:00",
+      "observations": "Shared identity, responsive form/upload controls and readonly/disabled actions visually checked. Synthetic empty workspace is not proof of document upload or financial posting."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-expenses-admin-390-no-preference.png",
+      "bytes": 102047,
+      "sha256": "674dcc37e1850a9ac4bd199acba625464fd18bbabf62ef92c7d418e76fa6e1eb",
+      "reviewedAt": "2026-10-23T19:01:58.579570+00:00",
+      "observations": "Shared identity, responsive form/upload controls and readonly/disabled actions visually checked. Synthetic empty workspace is not proof of document upload or financial posting."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-richer-admin-1366-no-preference.png",
+      "bytes": 114694,
+      "sha256": "1609c2b36b1c61d9ed3dd81e8ca7473e8231188bad1b1abaffb58d75c8ae75d2",
+      "reviewedAt": "2026-10-23T19:03:49.898326+00:00",
+      "observations": "Shared identity and responsive fields visually checked; calculated figures and empty dashboard are fixture content, not accounting outcome validation."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-richer-admin-390-no-preference.png",
+      "bytes": 98220,
+      "sha256": "263814a6b82036026dcb02eebec771e2fa4c7221c4cc74d5c6e8acfe4ab8720b",
+      "reviewedAt": "2026-10-23T19:03:49.898489+00:00",
+      "observations": "Shared identity and responsive fields visually checked; calculated figures and empty dashboard are fixture content, not accounting outcome validation."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-calculator-admin-1366-no-preference.png",
+      "bytes": 119100,
+      "sha256": "f2c2a1d69d9e032dc6705c9ee5dc286faf9299c50a4415270cf5f19385bb0f82",
+      "reviewedAt": "2026-10-23T19:03:49.898588+00:00",
+      "observations": "Shared identity and responsive fields visually checked; calculated figures and empty dashboard are fixture content, not accounting outcome validation."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-calculator-admin-390-no-preference.png",
+      "bytes": 140670,
+      "sha256": "7c4bdbeed79b0661579dbfc25bffb3ecfb959436f0711cdd86f1c46ac48bac7b",
+      "reviewedAt": "2026-10-23T19:03:49.898702+00:00",
+      "observations": "Shared identity and responsive fields visually checked; calculated figures and empty dashboard are fixture content, not accounting outcome validation."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-folio-admin-1366-no-preference.png",
+      "bytes": 50719,
+      "sha256": "99a9917319f25b0e371a1e98a19f5d90402417e1ad423bbbed3b04d8b4627ce5",
+      "reviewedAt": "2026-10-23T19:05:39.153122+00:00",
+      "observations": "Checked responsive workspace, shared controls, disabled/readonly states and theme presentation. Narrow table uses contained horizontal scrolling; shared-record readonly notice remains visible."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-folio-admin-390-no-preference.png",
+      "bytes": 27755,
+      "sha256": "415af2ece7485410b72a605ecb24e5e98caa6fa584ade955bfc79d3fe78b2204",
+      "reviewedAt": "2026-10-23T19:05:39.153247+00:00",
+      "observations": "Checked responsive workspace, shared controls, disabled/readonly states and theme presentation. Narrow table uses contained horizontal scrolling; shared-record readonly notice remains visible."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-buttercheck-admin-1366-no-preference.png",
+      "bytes": 44696,
+      "sha256": "f49b6c192f5a9a4a90eb818cdd7b7166847983ca96c929d01ab03bc28a617d52",
+      "reviewedAt": "2026-10-23T19:05:39.153310+00:00",
+      "observations": "Checked responsive workspace, shared controls, disabled/readonly states and theme presentation."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-buttercheck-admin-390-no-preference.png",
+      "bytes": 33396,
+      "sha256": "c3d209265afeb8ad77fe050613b3ffcd063cba9eedc71038a7cb8a268bf49437",
+      "reviewedAt": "2026-10-23T19:05:39.153365+00:00",
+      "observations": "Checked responsive workspace, shared controls, disabled/readonly states and theme presentation."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-label-admin-1366-no-preference.png",
+      "bytes": 93260,
+      "sha256": "d71b08ee1fd7bfbfd534b9ce12240f24c699815fb576f718c94a529703864258",
+      "reviewedAt": "2026-10-23T19:05:39.153451+00:00",
+      "observations": "Checked responsive workspace, shared controls, disabled/readonly states and theme presentation. Desktop screenshot retains the intentional collapsed sidebar; identity assertions were exercised before collapse by the automated case."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-label-admin-390-no-preference.png",
+      "bytes": 100657,
+      "sha256": "2255de08c029fe7ec1cda317877c8ee8f4ecaffcc66e8be26568b31518e46884",
+      "reviewedAt": "2026-10-23T19:05:39.153532+00:00",
+      "observations": "Checked responsive workspace, shared controls, disabled/readonly states and theme presentation."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-sample-passauth-1366-no-preference.png",
+      "bytes": 181859,
+      "sha256": "e10e2d6dc12c465c9907a6dedfeb7609c89190cb10546d7fa1ea1e36e401ad2d",
+      "reviewedAt": "2026-10-23T19:08:16.234473+00:00",
+      "observations": "Account list and ordinary grant state readable; narrow list retains contained horizontal scroll. Keyboard/grant persistence behavior is separately asserted by the runner."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-sample-passauth-390-no-preference.png",
+      "bytes": 109359,
+      "sha256": "c3324ec66a6d71242570e032c69b7c682d394d7b222a0341016cc559269c95a6",
+      "reviewedAt": "2026-10-23T19:08:16.234760+00:00",
+      "observations": "Account list and ordinary grant state readable; narrow list retains contained horizontal scroll. Keyboard/grant persistence behavior is separately asserted by the runner."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-ordinary-picker-after-grant-keyboard.png",
+      "bytes": 47967,
+      "sha256": "0178380d30d4e726d440a6aca091c90b68c0aa4ff035a29ad20c152a31f70073",
+      "reviewedAt": "2026-10-23T19:08:16.234836+00:00",
+      "observations": "Account list and ordinary grant state readable; narrow list retains contained horizontal scroll. Keyboard/grant persistence behavior is separately asserted by the runner."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-sample-folio-1366-no-preference.png",
+      "bytes": 138731,
+      "sha256": "77abf1428d4b85338a087d1a144bccec1033963c97bfc5148b436ea942068a62",
+      "reviewedAt": "2026-10-23T19:09:46.788469+00:00",
+      "observations": "List sample checked for readable real column labels, row/action alignment and contained narrow-screen table scrolling. Roles/readonly state remain visible; data provenance and error/empty/retry transitions are separately specified per suite."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-sample-folio-390-no-preference.png",
+      "bytes": 47768,
+      "sha256": "68fd7b10187daab0d234073749624a2ef8516745fb05ff88576d54703cd49584",
+      "reviewedAt": "2026-10-23T19:09:46.788607+00:00",
+      "observations": "List sample checked for readable real column labels, row/action alignment and contained narrow-screen table scrolling. Roles/readonly state remain visible; data provenance and error/empty/retry transitions are separately specified per suite."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-sample-stoka-1366-no-preference.png",
+      "bytes": 79258,
+      "sha256": "c0bb70031e939b77dd938ffdf361126cb7e705e36c9f20055a95b3bd5813759f",
+      "reviewedAt": "2026-10-23T19:09:46.788686+00:00",
+      "observations": "List sample checked for readable real column labels, row/action alignment and contained narrow-screen table scrolling. Roles/readonly state remain visible; data provenance and error/empty/retry transitions are separately specified per suite."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-sample-stoka-390-no-preference.png",
+      "bytes": 30130,
+      "sha256": "bb2db948fe18cafd06b55ec41904077e3e68dfb209066b6c38128c3a9181843a",
+      "reviewedAt": "2026-10-23T19:09:46.788741+00:00",
+      "observations": "List sample checked for readable real column labels, row/action alignment and contained narrow-screen table scrolling. Roles/readonly state remain visible; data provenance and error/empty/retry transitions are separately specified per suite."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-sample-richer-1366-no-preference.png",
+      "bytes": 64841,
+      "sha256": "c5d27f4556bd3f6b43e1cc7acb70befeba625a95b1dc4fd8fc485728c9107265",
+      "reviewedAt": "2026-10-23T19:09:46.788807+00:00",
+      "observations": "List sample checked for readable real column labels, row/action alignment and contained narrow-screen table scrolling. Roles/readonly state remain visible; data provenance and error/empty/retry transitions are separately specified per suite."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-sample-richer-390-no-preference.png",
+      "bytes": 40813,
+      "sha256": "15c7e59c2911fa9db6af7ca4843f7a0400b7d8319b396f4db4dfe4a9700bb877",
+      "reviewedAt": "2026-10-23T19:09:46.788864+00:00",
+      "observations": "List sample checked for readable real column labels, row/action alignment and contained narrow-screen table scrolling. Roles/readonly state remain visible; data provenance and error/empty/retry transitions are separately specified per suite."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-passauth-normal-1366-no-preference.png",
+      "bytes": 62789,
+      "sha256": "26c73eb42a7f4484e8e7e887978f7afc36c483d40d9605327206e3dc26d9004a",
+      "reviewedAt": "2026-10-23T19:12:49.072565+00:00",
+      "observations": "Normal account identity and allowed navigation are readable; administrator management is absent."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-stoka-normal-1366-no-preference.png",
+      "bytes": 135778,
+      "sha256": "f370a2c812d2241c2470fa7488d74d46652fbaa9c853c90d879dc36c55fc89e0",
+      "reviewedAt": "2026-10-23T19:12:49.072953+00:00",
+      "observations": "Normal business role identity and narrow identity metadata fit correctly; visible access state matches the fixture."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-formdesk-preview-390.png",
+      "bytes": 196668,
+      "sha256": "0ab68daa453a0b9ca2aa1129988c2fc7e0467a5d2d3e9ffd9aca2490721799d5",
+      "reviewedAt": "2026-10-23T19:12:49.073328+00:00",
+      "observations": "Narrow preview menu shows disabled theme controls and an explicit read-only explanation; active item remains visible."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-passauth-theme-401.png",
+      "bytes": 83401,
+      "sha256": "583e72844771de0017390fd2c3d440c4b6b548ac4c02c63e2c7269d7f5db4899",
+      "reviewedAt": "2026-10-23T19:12:49.073598+00:00",
+      "observations": "One blocking expired-session dialog is visible without a close action."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/run-2026-10-23T18-57-14-668Z-d93fe6fb/screenshots/r1-formdesk-theme-401.png",
+      "bytes": 171912,
+      "sha256": "10f2c266c1e88d041bc9efd55d0e0846c043dbc99b5ec38dc9555d570f07dd74",
+      "reviewedAt": "2026-10-23T19:12:49.073928+00:00",
+      "observations": "One blocking expired-session dialog is visible without a close action."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-guards/runs/run-2026-10-23T19-07-40-930Z-32e63742/screenshots/guards-session-folio-normal-390-reduce.png",
+      "bytes": 46549,
+      "sha256": "8e14bcf858a0b5e5bc24e9aabe1544cc2b771d547611e5283f67a23d7e6747f5",
+      "reviewedAt": "2026-10-23T19:15:17.474337+00:00",
+      "observations": "Reduced-motion session gate is stable, readable and has one re-login action with no close control."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-guards/runs/run-2026-10-23T19-07-40-930Z-32e63742/screenshots/guards-logout-folio-normal-390-no-preference.png",
+      "bytes": 51043,
+      "sha256": "e6996632d64ea72b70b9b564d6d4f67806d9e2f0546da59df298ce68c2f8f7a5",
+      "reviewedAt": "2026-10-23T19:15:17.474464+00:00",
+      "observations": "Captured during entry animation; gate and focused re-login action are visible, but this image is not evidence of settled opacity. Stable-animation supplemental capture requested."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-guards/runs/run-2026-10-23T19-07-40-930Z-32e63742/screenshots/guards-session-label-normal-390-no-preference.png",
+      "bytes": 115639,
+      "sha256": "3243bcf5b742d73fdae4870dccf3de8222bebb46b6aa63153d70ab25b115279a",
+      "reviewedAt": "2026-10-23T19:15:17.474560+00:00",
+      "observations": "Captured during entry animation with a translucent gate; this image is not evidence of settled visual appearance. Stable-animation supplemental capture requested."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-guards/runs/run-2026-10-23T19-07-40-930Z-32e63742/screenshots/guards-session-label-normal-390-reduce.png",
+      "bytes": 112321,
+      "sha256": "27df58bc84def124f99b334c5fa35c908a4af213988b09dd85f865a09604f23e",
+      "reviewedAt": "2026-10-23T19:15:17.474643+00:00",
+      "observations": "Reduced-motion session gate is stable, readable and has one re-login action with no close control."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/supplemental-guards/runs/run-2026-10-23T19-07-40-930Z-32e63742/screenshots/guards-logout-label-normal-390-reduce.png",
+      "bytes": 112762,
+      "sha256": "cf83dfc583270210f69efd4f63ef0e855c15dddae20d9153ec3131bb5ee4601c",
+      "reviewedAt": "2026-10-23T19:15:17.474725+00:00",
+      "observations": "Reduced-motion cross-tab logout gate is stable and readable; focused re-login action remains visible."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/visual-settle/runs/run-2026-10-23T19-18-47-852Z-5d635f3f/screenshots/guards-session-label-normal-390-no-preference.png",
+      "bytes": 116168,
+      "sha256": "b25b5ff1c4b9b2db70fbab5099a6fed48b4d97fb8262a7d9210e7707ad1a4f52",
+      "reviewedAt": "2026-10-23T19:20:42.798022+00:00",
+      "observations": "Separate stable-frame diagnostic: entry animations completed before capture, panel/backdrop opacity both 1; session dialog and re-login action are clear. Full-page image can place fixed elements at the captured viewport offset. Replaces the visual conclusion from the earlier transitional frame, without overwriting that evidence."
+    },
+    {
+      "path": ".codex-local/design-system-r1-20261023/visual-settle/runs/run-2026-10-23T19-18-47-852Z-5d635f3f/screenshots/guards-logout-folio-normal-390-no-preference.png",
+      "bytes": 46708,
+      "sha256": "c6cbb8a1194907250dbc51e16a85521a90d54c406fa69b87fac0ba0d56a33224",
+      "reviewedAt": "2026-10-23T19:20:42.798351+00:00",
+      "observations": "Separate stable-frame diagnostic: entry animations completed before capture, panel/backdrop opacity both 1; session dialog and re-login action are clear. Full-page image can place fixed elements at the captured viewport offset. Replaces the visual conclusion from the earlier transitional frame, without overwriting that evidence."
+    }
+  ]
+}

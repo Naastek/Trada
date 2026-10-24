@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 import type { ReadOnlyPreviewStore } from './readOnlyPreview.js'
 import type { PlatformAdminOperationLock, PlatformAdminOperationLockOptions } from './adminOperationLock.js'
+import type { ThemePreference, ThemePreferenceSnapshot } from './themePreference.js'
 
 export type PlatformAccountStatus = 'active' | 'disabled'
 export interface PlatformAccount {
@@ -103,6 +104,8 @@ export interface InitialAdminBootstrapResult {
 }
 
 export interface PlatformRepository {
+  getThemePreference(accountId: string): ThemePreferenceSnapshot
+  setThemePreference(accountId: string, theme: ThemePreference, expectedRevision: number): ThemePreferenceSnapshot | null
   readonlyPreview(): ReadOnlyPreviewStore
   bootstrapInitialAdmin(input: { username: string; passwordHash: string }): InitialAdminBootstrapResult
   close(): void

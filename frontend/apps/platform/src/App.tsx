@@ -1,4 +1,5 @@
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
+import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -11,22 +12,26 @@ import {
 } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
-import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
+import { readAllowedSearchParam } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button, IconButton } from '@trada/ui/controls'
+import { Checkbox } from '@trada/ui/checkbox'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { SidebarUserMenu, SidebarUserMenuAction, AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure, usePreviewChrome } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
+import { ThemeSelector } from '@trada/ui/theme'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
 import { getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
-import { IdManager } from './routes/IdManager'
+import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
+import { IdManager, PASSAUTH_DETAIL_NAVIGATION_EVENT } from './routes/IdManager'
+import { pushPassAuthViewHistory } from './routes/passAuthHistory'
 import { Login } from './routes/Login'
 import { PermissionDebug } from './routes/PermissionDebug'
 import { isPassAuthNextPath, isTradaRootNextPath, loginDestinationIsAvailable, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
@@ -39,7 +44,9 @@ function initialPassAuthView(): PassAuthView {
 }
 
 function writePassAuthViewToUrl(view: PassAuthView) {
-  replaceSearchParams({ view })
+  const url = new URL(window.location.href)
+  url.searchParams.set('view', view)
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
 const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = MODULE_KEYS.map((key) => {
@@ -133,16 +140,12 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
 
       <div className="passauth-sidebar-end">
         <div className="passauth-sidebar-footer">
-          <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<>
-            <strong>{accountDisplayName(account)}</strong>
-            <span>
-              {account.username} · {accountRoleLabel(account)}
-            </span>
-            {(() => {
-              const remark = displayRemark(account.platformRoleLabel, [accountRoleLabel(account), ...(account.isPlatformAdmin ? ['admin', 'platform_admin', '管理员'] : ['standard', '普通用户'])])
-              return remark ? <small>备注：{remark}</small> : null
-            })()}
-          </>}>
+          <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{
+            displayName: accountDisplayName(account),
+            username: account.username,
+            role: account.isPlatformAdmin ? '管理员' : '普通用户',
+            note: displayRemark(account.platformRoleLabel, [accountRoleLabel(account), ...(account.isPlatformAdmin ? ['admin', 'platform_admin', '管理员'] : ['standard', '普通用户'])]),
+          }}>
           <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" onClick={onLogout} />
           </SidebarUserMenu>
         </div>
@@ -161,12 +164,7 @@ function ModuleAccessCard({ account }: { account: CurrentAccount }) {
           return (
             <div className="account-module-row" key={module.key}>
               <span>{module.label}</span>
-              <span
-                aria-label={enabled ? `${module.label} 已开通` : `${module.label} 未开通`}
-                className={`module-check ${enabled ? 'module-check-on' : 'module-check-off'}`}
-              >
-                {enabled ? '✓' : ' '}
-              </span>
+              <Checkbox ariaLabel={enabled ? `${module.label} 已开通` : `${module.label} 未开通`} checked={enabled} readOnly size="compact" />
             </div>
           )
         })}
@@ -275,6 +273,7 @@ function PassAuthWorkspace({
   sessionExpired,
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
+  const detailLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const previewChrome = usePreviewChrome()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -296,12 +295,37 @@ function PassAuthWorkspace({
     setMobileMenuOpen(false)
   }, [view])
 
-  function changeView(nextView: PassAuthView) {
+  useEffect(() => {
+    const syncView = () => {
+      const requested = readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'
+      setView(account.isPlatformAdmin ? requested : 'account')
+    }
+    const onHistory = () => {
+      if (view !== 'permissions') syncView()
+    }
+    window.addEventListener('popstate', onHistory)
+    window.addEventListener(PASSAUTH_DETAIL_NAVIGATION_EVENT, syncView)
+    return () => {
+      window.removeEventListener('popstate', onHistory)
+      window.removeEventListener(PASSAUTH_DETAIL_NAVIGATION_EVENT, syncView)
+    }
+  }, [account.isPlatformAdmin, view])
+
+  async function changeView(nextView: PassAuthView) {
+    if (nextView === view) return
+    if (view === 'permissions' && detailLeaveGuardRef.current && !await detailLeaveGuardRef.current()) return
+    const url = new URL(window.location.href)
+    url.searchParams.set('view', nextView)
+    if (nextView !== 'permissions') {
+      url.searchParams.delete('account')
+      url.searchParams.delete('section')
+    }
+    pushPassAuthViewHistory(url)
     setView(nextView)
   }
 
   return (
-    <FeishuSettingsProvider key={account.id} disabled={sessionExpired}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
+    <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><FeishuSettingsProvider key={account.id} disabled={sessionExpired}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
     <div className={sidebarCollapsed ? 'passauth-layout passauth-layout--sidebar-collapsed trada-root-ready' : 'passauth-layout trada-root-ready'}>
       <header className="mobile-header passauth-mobile-header" ref={mobileHeaderRef}>
         <div className="mobile-header__brand">
@@ -362,6 +386,7 @@ function PassAuthWorkspace({
             ))}
             <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={onLogout} />
             <FeishuSettingsMobileAction />
+            <ThemeSelector onSelect={() => setMobileMenuOpen(false)} />
             {previewChrome?.action}
           </nav>
         ) : null}
@@ -378,13 +403,13 @@ function PassAuthWorkspace({
       <main className="passauth-main">
         <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
           {view === 'permissions' && account.isPlatformAdmin ? (
-            <IdManager currentAccount={account} onCurrentAccountChange={onAccountChange} />
+            <IdManager currentAccount={account} onCurrentAccountChange={onAccountChange} onRegisterLeaveGuard={(guard) => { detailLeaveGuardRef.current = guard }} />
           ) : view === 'permission-debug' && account.isPlatformAdmin ? (
             <PermissionDebug currentAccount={account} />
           ) : (
             <MyAccountDashboard
               account={account}
-              onOpenPermissions={() => setView('permissions')}
+              onOpenPermissions={() => void changeView('permissions')}
               onPasswordChanged={onPasswordChanged}
             />
           )}
@@ -402,7 +427,7 @@ function PassAuthWorkspace({
         loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`}
       />
     </div>
-    </SummaryPreferencesProvider></FeishuSettingsProvider>
+    </SummaryPreferencesProvider></FeishuSettingsProvider></AccountThemeProvider>
   )
 }
 

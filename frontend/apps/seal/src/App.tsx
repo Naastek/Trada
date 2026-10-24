@@ -1,3 +1,4 @@
+import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
@@ -214,7 +215,7 @@ function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
   if (currentUser.isPlatformAdmin) return '管理员'
   if (currentUser.role === 'admin') return '管理员'
   if (currentUser.role === 'operator') return '用印员'
-  return 'Seal 角色待确认'
+  return '角色待确认'
 }
 
 function requiresPassAuthLogin(message: string) {
@@ -2033,7 +2034,7 @@ export default function App() {
             : '飞书集成'
 
   return (
-    <FeishuSettingsProvider key={bootstrap.currentUser.username} disabled={sessionExpired}><AppShell
+    <AccountThemeProvider toastEventName="seal:toast" authUserId={bootstrap.currentUser.authUserId}><FeishuSettingsProvider key={bootstrap.currentUser.username} disabled={sessionExpired}><AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       brand={{ title: 'Seal', subtitle: '用印归档' }}
@@ -2061,15 +2062,12 @@ export default function App() {
         </nav>
       }
       footer={
-        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} identity={<>
-            <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
-            <span>{(() => {
+        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={(() => {
               const user = bootstrap.currentUser
               const label = permissionSummary(user)
               const remark = displayRemark(user.roleLabel, [user.isPlatformAdmin ? 'admin' : user.role ?? '', label, `Seal ${label}`, ...(user.isPlatformAdmin ? ['平台管理员'] : [])])
-              return remark ? `${label} · 备注：${remark}` : label
-            })()}</span>
-          </>}>
+              return { displayName: user.displayName || user.username, role: label, note: remark }
+            })()}>
 {feishuBindings.length > 0 ? (
             <SidebarUserMenuAction disabled={loggingOut} label="飞书账号" icon={<Link2 size={15} />} onClick={() => setFeishuBindingModalOpen(true)} />
           ) : null}
@@ -3194,6 +3192,6 @@ export default function App() {
           </ModalActions>
         </Modal>
         </Page>
-    </AppShell></FeishuSettingsProvider>
+    </AppShell></FeishuSettingsProvider></AccountThemeProvider>
   )
 }

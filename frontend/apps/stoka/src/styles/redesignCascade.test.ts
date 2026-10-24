@@ -8,7 +8,7 @@ const originalPathStyles = readFileSync(resolve(__dirname, 'trada-redesign.css')
 
 describe('Stoka redesign CSS import closure', () => {
   it('keeps every visual section in the ordered application stylesheet', () => {
-    expect(redesignStyles).toContain('--color-brand: #1c4a3f;')
+    expect(redesignStyles).not.toMatch(/--color-(?:brand|sidebar)(?:-[\w-]+)?\s*:/)
     expect(redesignStyles).toContain('.sidebar-footer {')
     expect(redesignStyles).toContain('.mobile-header {')
     expect(redesignStyles).toContain('.full-matrix-overview {')
@@ -21,7 +21,7 @@ describe('Stoka redesign CSS import closure', () => {
     expect(originalPathStyles).toContain('.mobile-header {')
   })
 
-  it('checks the complete redesign for retired theme and shared-control rules', () => {
+  it('keeps theme presets in shared CSS and preserves shared-control rules', () => {
     expect(redesignStyles).not.toMatch(/data-theme|theme-choice|theme-swatch/)
     expect(redesignStyles).not.toMatch(/full-matrix-toggle input/)
     expect(redesignStyles).not.toMatch(/--trada-z-(?:top-layer|popover)\s*:/)

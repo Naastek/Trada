@@ -218,7 +218,7 @@ export const RAW_TRADA_APP_MANIFEST = {
     {
       "key": "buttercheck",
       "technicalKey": "buttercheck",
-      "label": "为了黄油！",
+      "label": "Buttercheck",
       "kind": "business-app",
       "lifecycle": "active",
       "runtimeEnabled": true,
