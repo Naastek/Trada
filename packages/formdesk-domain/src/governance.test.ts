@@ -120,15 +120,16 @@ async function archiveCandidateFiles(root: string): Promise<string[]> {
   const files: string[] = []
   for (const relativePath of Object.keys(inventory.files)) {
     const absolutePath = path.join(root, relativePath)
-    await lstat(absolutePath) // A missing archived file is corruption, not an unstaged deletion.
-    if (path.basename(absolutePath) === 'package.json' || sourceExtensions.has(path.extname(absolutePath))) {
-      const target = await realpath(absolutePath)
-      const relativeTarget = path.relative(canonicalRoot, target)
-      if (path.isAbsolute(relativeTarget) || relativeTarget === '..' || relativeTarget.startsWith(`..${path.sep}`)) {
-        throw new Error(`Source file resolves outside the release archive: ${relativePath}`)
-      }
-      if (!(await stat(absolutePath)).isFile()) throw new Error(`Source is not a regular file: ${relativePath}`)
+    // This guard owns manifests and source. The production transport deliberately
+    // removes non-source files such as .env.example from the full Git inventory.
+    if (path.basename(absolutePath) !== 'package.json' && !sourceExtensions.has(path.extname(absolutePath))) continue
+    await lstat(absolutePath) // A missing source is corruption, not an unstaged deletion.
+    const target = await realpath(absolutePath)
+    const relativeTarget = path.relative(canonicalRoot, target)
+    if (path.isAbsolute(relativeTarget) || relativeTarget === '..' || relativeTarget.startsWith(`..${path.sep}`)) {
+      throw new Error(`Source file resolves outside the release archive: ${relativePath}`)
     }
+    if (!(await stat(absolutePath)).isFile()) throw new Error(`Source is not a regular file: ${relativePath}`)
     files.push(absolutePath)
   }
   return files
@@ -223,6 +224,7 @@ describe('FormDesk domain ownership', () => {
       await mkdir(archiveRoot)
       await execFileAsync('git', ['-C', sourceRoot, 'init', '-q'])
       await writeFile(path.join(sourceRoot, '.gitignore'), 'legacy/\n')
+      await writeFile(path.join(sourceRoot, '.env.example'), 'FIXTURE_ONLY=example\n')
       await writeFile(path.join(sourceRoot, 'nginx.conf'), '# isolated archive fixture\n')
       await mkdir(path.join(sourceRoot, 'legacy'))
       await writeFile(path.join(sourceRoot, 'legacy', 'package.json'), JSON.stringify({ dependencies: { [packageName]: '*' } }))
@@ -235,6 +237,8 @@ describe('FormDesk domain ownership', () => {
       const archivePath = path.join(fixture, 'source.tar')
       await execFileAsync('git', ['-C', sourceRoot, 'archive', '--format=tar', `--output=${archivePath}`, commit])
       await execFileAsync('tar', ['-xf', archivePath, '-C', archiveRoot])
+      // The production transport removes environment files after git archive.
+      await unlink(path.join(archiveRoot, '.env.example'))
       const inventoryPath = path.join(archiveRoot, '.trada-source.json')
       const releasePath = path.join(archiveRoot, '.trada-release.json')
       await writeFile(inventoryPath, JSON.stringify(inventory))
@@ -251,6 +255,11 @@ describe('FormDesk domain ownership', () => {
       await writeFile(inventoryPath, JSON.stringify({ ...inventory, files: {} }))
       await expect(invalidConsumers(archiveRoot)).rejects.toThrow('must not be empty')
       await writeFile(inventoryPath, JSON.stringify(inventory))
+      const manifestPath = path.join(archiveRoot, 'legacy', 'package.json')
+      const manifestContents = await readFile(manifestPath)
+      await unlink(manifestPath)
+      await expect(invalidConsumers(archiveRoot)).rejects.toMatchObject({ code: 'ENOENT' })
+      await writeFile(manifestPath, manifestContents)
       await unlink(path.join(archiveRoot, 'consumer.ts'))
       await expect(invalidConsumers(archiveRoot)).rejects.toMatchObject({ code: 'ENOENT' })
       await symlink(path.join(sourceRoot, 'consumer.ts'), path.join(archiveRoot, 'consumer.ts'))
