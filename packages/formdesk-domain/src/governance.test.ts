@@ -1,11 +1,13 @@
 import { execFile } from 'node:child_process'
-import { lstat, mkdtemp, mkdir, readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 import { describe, expect, it } from 'vitest'
+
+import { createInventory, validateInventory } from '../../../trada/tooling/scripts/ops/frontend-release-plan.mjs'
 
 const packageName = '@trada/formdesk-domain'
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -73,6 +75,17 @@ async function collectFiles(directory: string, files: string[] = []): Promise<st
 }
 
 async function gitCandidateFiles(root: string): Promise<string[]> {
+  let hasGitMetadata = false
+  try {
+    await lstat(path.join(root, '.git'))
+    hasGitMetadata = true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  // Formal releases are git archives. Their source inventory is generated from
+  // the confirmed Git tree, so it retains tracked files even under ignored paths.
+  if (!hasGitMetadata) return archiveCandidateFiles(root)
+
   // The repo-wide ownership guard checks actual source candidates, including
   // untracked work and tracked files that match a later ignore rule. Physical
   // traversal would also visit ignored output trees and dangling symlinks.
@@ -91,6 +104,32 @@ async function gitCandidateFiles(root: string): Promise<string[]> {
       // readFile and fails instead of being silently omitted.
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
+  }
+  return files
+}
+
+async function archiveCandidateFiles(root: string): Promise<string[]> {
+  for (const name of ['.trada-source.json', '.trada-release.json']) {
+    if (!(await lstat(path.join(root, name))).isFile()) throw new Error(`${name} must be a regular file`)
+  }
+  const inventory = validateInventory(JSON.parse(await readFile(path.join(root, '.trada-source.json'), 'utf8')))
+  const release = JSON.parse(await readFile(path.join(root, '.trada-release.json'), 'utf8')) as { source?: { commit?: string } }
+  if (release.source?.commit !== inventory.commit) throw new Error('Release source commit does not match the archive inventory')
+
+  const canonicalRoot = await realpath(root)
+  const files: string[] = []
+  for (const relativePath of Object.keys(inventory.files)) {
+    const absolutePath = path.join(root, relativePath)
+    await lstat(absolutePath) // A missing archived file is corruption, not an unstaged deletion.
+    if (path.basename(absolutePath) === 'package.json' || sourceExtensions.has(path.extname(absolutePath))) {
+      const target = await realpath(absolutePath)
+      const relativeTarget = path.relative(canonicalRoot, target)
+      if (path.isAbsolute(relativeTarget) || relativeTarget === '..' || relativeTarget.startsWith(`..${path.sep}`)) {
+        throw new Error(`Source file resolves outside the release archive: ${relativePath}`)
+      }
+      if (!(await stat(absolutePath)).isFile()) throw new Error(`Source is not a regular file: ${relativePath}`)
+    }
+    files.push(absolutePath)
   }
   return files
 }
@@ -170,6 +209,60 @@ describe('FormDesk domain ownership', () => {
       })
       await symlink('missing.ts', path.join(fixture, 'broken.ts'))
       await expect(invalidConsumers(fixture)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await rm(fixture, { recursive: true, force: true })
+    }
+  })
+
+  it('checks the confirmed source inventory in a real release archive without Git metadata', async () => {
+    const fixture = await mkdtemp(path.join(tmpdir(), 'trada-domain-archive-'))
+    const sourceRoot = path.join(fixture, 'source')
+    const archiveRoot = path.join(fixture, 'archive')
+    try {
+      await mkdir(sourceRoot)
+      await mkdir(archiveRoot)
+      await execFileAsync('git', ['-C', sourceRoot, 'init', '-q'])
+      await writeFile(path.join(sourceRoot, '.gitignore'), 'legacy/\n')
+      await writeFile(path.join(sourceRoot, 'nginx.conf'), '# isolated archive fixture\n')
+      await mkdir(path.join(sourceRoot, 'legacy'))
+      await writeFile(path.join(sourceRoot, 'legacy', 'package.json'), JSON.stringify({ dependencies: { [packageName]: '*' } }))
+      await writeFile(path.join(sourceRoot, 'consumer.ts'), `import '${packageName}/intake'\n`)
+      await execFileAsync('git', ['-C', sourceRoot, 'add', '-f', '.'])
+      await execFileAsync('git', ['-C', sourceRoot, '-c', 'user.name=Archive Fixture', '-c', 'user.email=archive@example.invalid', 'commit', '-qm', 'Create archive fixture'])
+      const { stdout } = await execFileAsync('git', ['-C', sourceRoot, 'rev-parse', 'HEAD'])
+      const commit = stdout.trim()
+      const inventory = createInventory(sourceRoot, commit, path.join(sourceRoot, 'nginx.conf'))
+      const archivePath = path.join(fixture, 'source.tar')
+      await execFileAsync('git', ['-C', sourceRoot, 'archive', '--format=tar', `--output=${archivePath}`, commit])
+      await execFileAsync('tar', ['-xf', archivePath, '-C', archiveRoot])
+      const inventoryPath = path.join(archiveRoot, '.trada-source.json')
+      const releasePath = path.join(archiveRoot, '.trada-release.json')
+      await writeFile(inventoryPath, JSON.stringify(inventory))
+      await writeFile(releasePath, JSON.stringify({ source: { commit } }))
+
+      await expect(lstat(path.join(archiveRoot, '.git'))).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(await invalidConsumers(archiveRoot)).toEqual({ manifests: ['legacy/package.json'], sources: ['consumer.ts'] })
+
+      await writeFile(releasePath, JSON.stringify({ source: { commit: '0'.repeat(40) } }))
+      await expect(invalidConsumers(archiveRoot)).rejects.toThrow('source commit')
+      await writeFile(releasePath, JSON.stringify({ source: { commit } }))
+      await writeFile(inventoryPath, JSON.stringify({ ...inventory, files: { ...inventory.files, '../outside.ts': `100644:${'0'.repeat(40)}` } }))
+      await expect(invalidConsumers(archiveRoot)).rejects.toThrow('safe repository-relative path')
+      await writeFile(inventoryPath, JSON.stringify({ ...inventory, files: {} }))
+      await expect(invalidConsumers(archiveRoot)).rejects.toThrow('must not be empty')
+      await writeFile(inventoryPath, JSON.stringify(inventory))
+      await unlink(path.join(archiveRoot, 'consumer.ts'))
+      await expect(invalidConsumers(archiveRoot)).rejects.toMatchObject({ code: 'ENOENT' })
+      await symlink(path.join(sourceRoot, 'consumer.ts'), path.join(archiveRoot, 'consumer.ts'))
+      await expect(invalidConsumers(archiveRoot)).rejects.toThrow('outside the release archive')
+      await unlink(path.join(archiveRoot, 'consumer.ts'))
+      await symlink('missing.ts', path.join(archiveRoot, 'consumer.ts'))
+      await expect(invalidConsumers(archiveRoot)).rejects.toMatchObject({ code: 'ENOENT' })
+      await unlink(inventoryPath)
+      await expect(invalidConsumers(archiveRoot)).rejects.toMatchObject({ code: 'ENOENT' })
+      await writeFile(inventoryPath, JSON.stringify(inventory))
+      await writeFile(path.join(archiveRoot, '.git'), 'invalid Git metadata\n')
+      await expect(invalidConsumers(archiveRoot)).rejects.toThrow('git')
     } finally {
       await rm(fixture, { recursive: true, force: true })
     }
