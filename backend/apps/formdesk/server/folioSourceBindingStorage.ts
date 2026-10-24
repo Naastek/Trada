@@ -10,9 +10,7 @@ export const folioSourceBindingSchemaSql = `
     source_id text not null,
     folio_record_id text not null,
     creator_user_id text not null default '',
-    binding_origin text not null default 'new' check(binding_origin in ('new', 'existing')),
     field_records_json text not null check(json_valid(field_records_json)),
-    pending_values_json text not null default '{}' check(json_valid(pending_values_json)),
     status text not null check(status in ('pending', 'active')),
     created_at text not null,
     activated_at text,
@@ -29,7 +27,6 @@ export const folioSourceBindingSchemaSql = `
     actor_user_id text not null default '',
     action_type text not null check(action_type in ('provisioned', 'activated')),
     field_records_json text not null check(json_valid(field_records_json)),
-    pending_values_json text not null default '{}' check(json_valid(pending_values_json)),
     created_at text not null
   );
 

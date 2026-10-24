@@ -8,6 +8,7 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createApp } from './createApp'
+import { ensureFolioSourceBindingStorage, folioSourceBindingSchemaSql } from './folioSourceBindingStorage'
 import { createRepository, type Repository } from './repository'
 import { createTestServerRegistry } from './testServer'
 
@@ -48,6 +49,49 @@ describe('FormDesk repository seed password safety', () => {
     repository?.close()
     repository = null
   }
+
+  it('keeps baseline Folio CREATE definitions and adds new columns through ALTER', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec(folioSourceBindingSchemaSql)
+    const names = (table: string) => (db.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>).map(row => row.name)
+    expect(names('folio_source_bindings')).toEqual([
+      'resource_type', 'source_id', 'folio_record_id', 'creator_user_id', 'field_records_json',
+      'status', 'created_at', 'activated_at', 'updated_at',
+    ])
+    expect(names('folio_source_binding_audit_logs')).toEqual([
+      'id', 'resource_type', 'source_id', 'folio_record_id', 'actor_user_id',
+      'action_type', 'field_records_json', 'created_at',
+    ])
+    ensureFolioSourceBindingStorage(db)
+    expect(names('folio_source_bindings')).toEqual(expect.arrayContaining(['binding_origin', 'pending_values_json']))
+    expect(names('folio_source_binding_audit_logs')).toContain('pending_values_json')
+    db.close()
+  })
+
+  it('initializes a fresh Folio binding database with additive defaults', () => {
+    const sqlitePath = join(tempDir, 'folio-binding-fresh.sqlite')
+    const source = openRepository(sqlitePath).provisionFolioRecord(
+      'serviceCompanies',
+      'folio-fresh-binding',
+      { name: '新库主体', shortName: '新主体' },
+      { name: 'folio-fresh-binding' },
+    ).record
+    expect(repository?.getFolioBindingMetadata('serviceCompanies', source.id)).toMatchObject({
+      bindingOrigin: 'new',
+      pendingValues: {},
+    })
+    closeRepository()
+    const inspected = new DatabaseSync(sqlitePath, { readOnly: true })
+    const binding = inspected.prepare(
+      'select binding_origin as origin, pending_values_json as pendingValues from folio_source_bindings where source_id = ?',
+    ).get(source.id)
+    expect(binding).toEqual({ origin: 'new', pendingValues: '{}' })
+    const audit = inspected.prepare(
+      'select pending_values_json as pendingValues from folio_source_binding_audit_logs where source_id = ?',
+    ).get(source.id)
+    expect(audit).toEqual({ pendingValues: '{}' })
+    inspected.close()
+  })
 
   it('keeps detached repository methods bound across runtime initialization', () => {
     const sqlitePath = join(tempDir, 'bound-runtime.sqlite')
@@ -93,7 +137,7 @@ describe('FormDesk repository seed password safety', () => {
     inspected.close()
   })
 
-  it('adds pending Folio values to an existing binding table without changing its rows', () => {
+  it('recovers from a first Folio ALTER then preserves old and user-maintained values on rerun', () => {
     const sqlitePath = join(tempDir, 'folio-binding-upgrade.sqlite')
     const source = openRepository(sqlitePath).provisionFolioRecord(
       'serviceCompanies',
@@ -104,26 +148,55 @@ describe('FormDesk repository seed password safety', () => {
     closeRepository()
 
     const db = new DatabaseSync(sqlitePath)
+    const beforeBinding = db.prepare(
+      'select resource_type, source_id, folio_record_id, creator_user_id, field_records_json, status, created_at, activated_at, updated_at from folio_source_bindings where source_id = ?',
+    ).get(source.id)
+    const beforeAudit = db.prepare(
+      'select id, resource_type, source_id, folio_record_id, actor_user_id, action_type, field_records_json, created_at from folio_source_binding_audit_logs where source_id = ?',
+    ).get(source.id)
+    const beforePermissions = db.prepare('select user_id, customer_id from user_customer_permissions order by user_id, customer_id').all()
+    db.exec('alter table folio_source_bindings drop column binding_origin')
     db.exec('alter table folio_source_bindings drop column pending_values_json')
     db.exec('alter table folio_source_binding_audit_logs drop column pending_values_json')
+    // Simulate interruption after the first new column was committed.
+    db.exec("alter table folio_source_bindings add column binding_origin text not null default 'new' check(binding_origin in ('new', 'existing'))")
     db.close()
 
     const restarted = openRepository(sqlitePath)
     expect(restarted.getFolioBindingMetadata('serviceCompanies', source.id)).toMatchObject({
       status: 'pending',
       folioRecordId: 'folio-existing-binding',
+      bindingOrigin: 'new',
       fieldRecords: { name: 'folio-existing-binding' },
       pendingValues: {},
     })
     closeRepository()
+    const edited = new DatabaseSync(sqlitePath)
+    edited.prepare('update folio_source_bindings set pending_values_json = ? where source_id = ?').run('{"name":"人工待写值"}', source.id)
+    edited.prepare('update folio_source_binding_audit_logs set pending_values_json = ? where source_id = ?').run('{"name":"审计保留值"}', source.id)
+    edited.close()
+    for (let restart = 0; restart < 2; restart += 1) {
+      const reopened = openRepository(sqlitePath)
+      expect(reopened.getFolioBindingMetadata('serviceCompanies', source.id)).toMatchObject({
+        pendingValues: { name: '人工待写值' },
+      })
+      closeRepository()
+    }
     const inspected = new DatabaseSync(sqlitePath, { readOnly: true })
+    expect(inspected.prepare(
+      'select resource_type, source_id, folio_record_id, creator_user_id, field_records_json, status, created_at, activated_at, updated_at from folio_source_bindings where source_id = ?',
+    ).get(source.id)).toEqual(beforeBinding)
+    expect(inspected.prepare(
+      'select id, resource_type, source_id, folio_record_id, actor_user_id, action_type, field_records_json, created_at from folio_source_binding_audit_logs where source_id = ?',
+    ).get(source.id)).toEqual(beforeAudit)
+    expect(inspected.prepare('select user_id, customer_id from user_customer_permissions order by user_id, customer_id').all()).toEqual(beforePermissions)
     const auditColumns = (inspected.prepare('pragma table_info(folio_source_binding_audit_logs)').all() as Array<{ name: string }>).map((column) => column.name)
     expect(auditColumns).toContain('pending_values_json')
     expect(inspected.prepare(
       `select pending_values_json as pendingValues
        from folio_source_binding_audit_logs
        where resource_type = 'serviceCompanies' and source_id = ?`,
-    ).get(source.id)).toEqual({ pendingValues: '{}' })
+    ).get(source.id)).toEqual({ pendingValues: '{"name":"审计保留值"}' })
     inspected.close()
   })
 
