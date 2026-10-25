@@ -1,5 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
+import { lstatSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { SharedIdentityError, type IdentityConnection, type IdentityModule, type SharedIdentity, type VerifiedIdentityProof } from './types.js'
 
 function field(value: unknown, label: string) {
@@ -15,12 +17,7 @@ function identity(row: IdentityRow | undefined): SharedIdentity | null {
   return row ? { tenantKey: row.tenant_key, authUserId: row.auth_user_id, userId: row.user_id, displayName: row.display_name, status: row.status, version: row.version } : null
 }
 
-/** Independent integration database. Never pass the PassAuth or a business database. */
-export function createFeishuIdentityStore(path: string) {
-  const db = new DatabaseSync(path)
-  const existingTables=db.prepare("select name from sqlite_master where type='table'").all() as {name:string}[]
-  const ownedTables=new Set(['integration_identity_schema','feishu_person_identities','feishu_identity_connections','feishu_identity_evidence','feishu_identity_audit','feishu_identity_conflicts','feishu_identity_binding_intents'])
-  if (existingTables.some(table=>!ownedTables.has(table.name))) {db.close();throw new SharedIdentityError(409,'共享身份必须使用独立数据库，不能复用账号或业务数据库')}
+function initializeSchema(db: DatabaseSync) {
   db.exec(`pragma foreign_keys=on;
     create table if not exists integration_identity_schema (version integer primary key check(version=1));
     insert or ignore into integration_identity_schema values(1);
@@ -45,6 +42,57 @@ export function createFeishuIdentityStore(path: string) {
       tenant_key text not null,auth_user_id text not null,version integer not null,expires_at integer not null,
       primary key(tenant_key,auth_user_id));
   `)
+}
+
+/** Writable open that cannot create a replacement if the file disappears. */
+export function openExistingFeishuIdentityDatabase(path: string) {
+  const before = lstatSync(path, { bigint: true })
+  if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n || (before.mode & 0o7777n) !== 0o600n || before.uid !== BigInt(process.getuid?.() ?? -1)) {
+    throw new SharedIdentityError(503, '共享身份库文件权限无效，请联系管理员核对')
+  }
+  const db = new DatabaseSync(`${pathToFileURL(path).href}?mode=rw`)
+  try {
+    const after = lstatSync(path, { bigint: true })
+    if (after.dev !== before.dev || after.ino !== before.ino || after.nlink !== 1n || after.mode !== before.mode || after.uid !== before.uid) throw new Error('storage changed while opening')
+    return db
+  } catch (error) { db.close(); throw error }
+}
+
+function validateExistingSchema(db: DatabaseSync) {
+  const expected = new DatabaseSync(':memory:')
+  try {
+    initializeSchema(expected)
+    const fingerprint = (database: DatabaseSync) => database.prepare('select type,name,tbl_name,sql from sqlite_schema order by type,name').all().map(row => ({
+      ...row, sql: typeof row.sql === 'string' ? row.sql.toLowerCase().replace(/\s+/g, '').replace(/["`\[\]]/g, '') : row.sql,
+    }))
+    if (JSON.stringify(fingerprint(db)) !== JSON.stringify(fingerprint(expected))) throw new Error('schema mismatch')
+    const versions = db.prepare('select version from integration_identity_schema').all()
+    const integrity = db.prepare('pragma quick_check').all()
+    if (versions.length !== 1 || versions[0].version !== 1 || integrity.length !== 1 || integrity[0].quick_check !== 'ok') throw new Error('invalid identity storage')
+  } finally { expected.close() }
+}
+
+/** Independent integration database. Never pass the PassAuth or a business database. */
+export function createFeishuIdentityStore(path: string, options: { requireExisting?: boolean } = {}) {
+  if (options.requireExisting) {
+    // Production must never silently replace a lost store and its revocations.
+    let info
+    try { info = lstatSync(path) } catch { throw new SharedIdentityError(503, '共享身份库缺失，请联系管理员恢复；禁止自动重建') }
+    if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || (info.mode & 0o7777) !== 0o600 || info.uid !== process.getuid?.()) {
+      throw new SharedIdentityError(503, '共享身份库文件权限无效，请联系管理员核对')
+    }
+  }
+  const db = options.requireExisting ? openExistingFeishuIdentityDatabase(path) : new DatabaseSync(path)
+  const existingTables=db.prepare("select name from sqlite_master where type='table'").all() as {name:string}[]
+  const ownedTables=new Set(['integration_identity_schema','feishu_person_identities','feishu_identity_connections','feishu_identity_evidence','feishu_identity_audit','feishu_identity_conflicts','feishu_identity_binding_intents'])
+  if (existingTables.some(table=>!ownedTables.has(table.name))) {db.close();throw new SharedIdentityError(409,'共享身份必须使用独立数据库，不能复用账号或业务数据库')}
+  if (options.requireExisting) {
+    try { validateExistingSchema(db) } catch {
+      db.close()
+      throw new SharedIdentityError(503, '共享身份库结构无效，请联系管理员恢复；禁止自动修补')
+    }
+  }
+  if (!options.requireExisting) initializeSchema(db)
   const get = (authUserId: string, tenantKey: string) => identity(db.prepare('select * from feishu_person_identities where auth_user_id=? and tenant_key=?').get(authUserId,tenantKey) as IdentityRow | undefined)
   function audit(authUserId: string, tenantKey: string, action: string, version: number) {
     db.prepare('insert into feishu_identity_audit values(?,?,?,?,?,?)').run(randomUUID(),authUserId,tenantKey,action,version,new Date().toISOString())

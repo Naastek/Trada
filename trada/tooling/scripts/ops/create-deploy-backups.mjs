@@ -17,8 +17,10 @@ import {
 import * as sqlite from 'node:sqlite'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { verifyFeishuIdentityInitializationMarker } from './feishu-identity-storage.mjs'
 
 import {
+  pathEntryExistsNoFollow,
   readPrivateRegularFileStable,
   securePrivateDirectory,
   verifyStokaPostgresPlainDumpFile,
@@ -38,6 +40,53 @@ const SQLITE_SPECS = Object.freeze({
   calculator: Object.freeze({ filename: 'calculator.sqlite', requiredTable: 'calculator_saved_calculations', source: 'calculator-sqlite' }),
   folio: Object.freeze({ filename: 'folio.sqlite', requiredTable: 'folio_records', source: 'folio-sqlite' }),
   label: Object.freeze({ filename: 'label.sqlite', requiredTable: 'label_user_templates', source: 'label-sqlite' }),
+})
+
+// PassAuth hosts this independent database, but it is not a runtime App and
+// must not enter the App backup capability enumeration.
+const FEISHU_IDENTITY_SPEC = Object.freeze({
+  filename: 'feishu-identity.sqlite',
+  markerFilename: '.feishu-identity-initialized.json',
+  requiredTable: 'integration_identity_schema',
+  source: 'feishu-identity-sqlite',
+})
+const FEISHU_IDENTITY_STATES = new Set([
+  'disabled-uninitialized',
+  'disabled-existing',
+  'enabled-existing',
+])
+const FEISHU_IDENTITY_TABLES = new Set([
+  'integration_identity_schema', 'feishu_person_identities', 'feishu_identity_connections',
+  'feishu_identity_evidence', 'feishu_identity_audit', 'feishu_identity_conflicts',
+  'feishu_identity_binding_intents',
+])
+const FEISHU_IDENTITY_COLUMNS = Object.freeze({
+  integration_identity_schema: [['version', 'INTEGER', 0, 1]],
+  feishu_person_identities: [
+    ['tenant_key', 'TEXT', 1, 1], ['auth_user_id', 'TEXT', 1, 2], ['user_id', 'TEXT', 1, 0],
+    ['display_name', 'TEXT', 1, 0], ['status', 'TEXT', 1, 0], ['version', 'INTEGER', 1, 0],
+  ],
+  feishu_identity_connections: [
+    ['module', 'TEXT', 1, 1], ['connection_id', 'TEXT', 1, 2], ['app_id', 'TEXT', 1, 0],
+    ['tenant_key', 'TEXT', 1, 0], ['name', 'TEXT', 1, 0], ['enabled', 'INTEGER', 1, 0],
+  ],
+  feishu_identity_evidence: [
+    ['tenant_key', 'TEXT', 1, 1], ['auth_user_id', 'TEXT', 1, 2], ['source_module', 'TEXT', 1, 3],
+    ['connection_id', 'TEXT', 1, 4], ['app_id', 'TEXT', 1, 0], ['id_type', 'TEXT', 1, 0],
+    ['verified_at', 'TEXT', 1, 0],
+  ],
+  feishu_identity_audit: [
+    ['id', 'TEXT', 0, 1], ['auth_user_id', 'TEXT', 1, 0], ['tenant_key', 'TEXT', 1, 0],
+    ['action', 'TEXT', 1, 0], ['version', 'INTEGER', 1, 0], ['created_at', 'TEXT', 1, 0],
+  ],
+  feishu_identity_conflicts: [
+    ['id', 'TEXT', 0, 1], ['auth_user_id', 'TEXT', 1, 0], ['tenant_key', 'TEXT', 1, 0],
+    ['source_module', 'TEXT', 1, 0], ['connection_id', 'TEXT', 1, 0], ['created_at', 'TEXT', 1, 0],
+  ],
+  feishu_identity_binding_intents: [
+    ['tenant_key', 'TEXT', 1, 1], ['auth_user_id', 'TEXT', 1, 2],
+    ['version', 'INTEGER', 1, 0], ['expires_at', 'INTEGER', 1, 0],
+  ],
 })
 
 // Describe the actual backup implementations; activating an App alone does not
@@ -162,6 +211,40 @@ function verifySqliteBackupFile(filePath, databaseIdentity, requiredTable) {
         `${databaseIdentity} SQLite backup schema identity failed: expected ${requiredTable}`,
       )
     }
+    if (databaseIdentity === 'feishu-identity') {
+      const schema = database.prepare("select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_autoindex_%'").all()
+      const tables = new Set(schema.filter((row) => row.type === 'table').map((row) => row.name))
+      if (schema.some((row) => row.type === 'view' || row.type === 'trigger' ||
+          (row.type === 'index' && !FEISHU_IDENTITY_TABLES.has(row.tbl_name))) ||
+          tables.size !== FEISHU_IDENTITY_TABLES.size ||
+          [...tables].some((name) => !FEISHU_IDENTITY_TABLES.has(name))) {
+        throw new Error('feishu-identity SQLite backup has foreign or missing module-owned schema')
+      }
+      for (const [name, columns] of Object.entries(FEISHU_IDENTITY_COLUMNS)) {
+        const actual = database.prepare(`pragma table_info(${name})`).all()
+          .map((column) => [column.name, column.type.toUpperCase(), column.notnull, column.pk])
+        if (JSON.stringify(actual) !== JSON.stringify(columns)) {
+          throw new Error(`feishu-identity SQLite backup columns differ: ${name}`)
+        }
+      }
+      const tableSql = Object.fromEntries(schema.filter((row) => row.type === 'table')
+        .map((row) => [row.name, row.sql.toLowerCase().replace(/\s+/g, '').replace(/["`\[\]]/g, '')]))
+      if (!tableSql.integration_identity_schema.includes('check(version=1)') ||
+          !tableSql.feishu_person_identities.includes("check(statusin('active','revoked'))") ||
+          !tableSql.feishu_identity_evidence.includes("check(id_type='user_id')")) {
+        throw new Error('feishu-identity SQLite backup constraints differ')
+      }
+      const hasIdentityUnique = database.prepare('pragma index_list(feishu_person_identities)').all().some((index) => {
+        const quotedName = `"${index.name.replaceAll('"', '""')}"`
+        return index.unique === 1 && JSON.stringify(database.prepare(`pragma index_info(${quotedName})`).all().map((part) => part.name)) ===
+          JSON.stringify(['tenant_key', 'user_id'])
+      })
+      if (!hasIdentityUnique) throw new Error('feishu-identity SQLite backup identity uniqueness constraint is missing')
+      const versions = database.prepare('select version from integration_identity_schema').all()
+      if (versions.length !== 1 || versions[0].version !== 1) {
+        throw new Error('feishu-identity SQLite backup schema version must be 1')
+      }
+    }
     assertOpenFileStillStable(guard, { contents: true })
     fchmodSync(guard.descriptor, 0o600)
     fsyncSync(guard.descriptor)
@@ -240,12 +323,92 @@ export async function backupSqliteDatabaseOnline({
   }
 }
 
-export function createDeploymentBackupManifest(directory, operation, { optionalDatabaseIdentities = [] } = {}) {
+function verifyFeishuIdentityMarkerFile(filePath, expectedUid) {
+  const marker = verifyFeishuIdentityInitializationMarker({ path: filePath, expectedUid })
+  const contents = readPrivateRegularFileStable(filePath, { label: 'Feishu identity initialization marker' })
+  return {
+    filename: FEISHU_IDENTITY_SPEC.markerFilename,
+    format: 'json',
+    schemaVersion: marker.schemaVersion,
+    operation: marker.operation,
+    createdAt: marker.createdAt,
+    sha256: createHash('sha256').update(contents).digest('hex'),
+    sizeBytes: contents.length,
+  }
+}
+
+export async function backupFeishuIdentityDatabaseOnline({ source, destination }) {
+  if (path.basename(destination ?? '') !== FEISHU_IDENTITY_SPEC.filename) {
+    throw new Error(`Feishu identity backup destination must be named ${FEISHU_IDENTITY_SPEC.filename}`)
+  }
+  const sourceMarker = path.join(path.dirname(source), FEISHU_IDENTITY_SPEC.markerFilename)
+  const destinationMarker = path.join(path.dirname(destination), FEISHU_IDENTITY_SPEC.markerFilename)
+  const sourceUid = lstatSync(source).uid
+  const sourceMarkerBefore = verifyFeishuIdentityMarkerFile(sourceMarker, sourceUid)
+  if (pathEntryExistsNoFollow(destinationMarker)) {
+    throw new Error('Refusing to overwrite an existing Feishu identity initialization marker backup')
+  }
+  const snapshot = await backupSqliteDatabaseOnline({
+    source,
+    destination,
+    databaseIdentity: 'feishu-identity',
+    requiredTable: FEISHU_IDENTITY_SPEC.requiredTable,
+  })
+  const markerContents = readPrivateRegularFileStable(sourceMarker, { label: 'Feishu identity source marker' })
+  const sourceMarkerAfter = verifyFeishuIdentityMarkerFile(sourceMarker, sourceUid)
+  const copiedMarkerSha = createHash('sha256').update(markerContents).digest('hex')
+  if (sourceMarkerBefore.sha256 !== copiedMarkerSha || sourceMarkerAfter.sha256 !== copiedMarkerSha) {
+    throw new Error('Feishu identity initialization marker changed during the online snapshot')
+  }
+  writePrivateFileAtomic(destinationMarker, markerContents)
+  const marker = verifyFeishuIdentityMarkerFile(destinationMarker, lstatSync(destination).uid)
+  return { ...snapshot, initializationMarker: marker }
+}
+
+function addFeishuIdentityArtifact(artifacts, directory, feishuIdentityState) {
+  if (!FEISHU_IDENTITY_STATES.has(feishuIdentityState)) {
+    throw new Error(`Feishu identity state is invalid: ${String(feishuIdentityState)}`)
+  }
+  const filePath = path.join(directory, FEISHU_IDENTITY_SPEC.filename)
+  const markerPath = path.join(directory, FEISHU_IDENTITY_SPEC.markerFilename)
+  const present = pathEntryExistsNoFollow(filePath)
+  const markerPresent = pathEntryExistsNoFollow(markerPath)
+  if (feishuIdentityState === 'disabled-uninitialized') {
+    if (present || markerPresent) {
+      throw new Error('Feishu identity backup or initialization marker is unexpected for disabled-uninitialized state')
+    }
+    return
+  }
+  if (!present || !markerPresent) {
+    throw new Error(`Feishu identity backup or initialization marker is missing for ${feishuIdentityState} state`)
+  }
+  const marker = verifyFeishuIdentityMarkerFile(markerPath, lstatSync(filePath).uid)
+  artifacts['feishu-identity'] = {
+    ...verifySqliteBackupFile(filePath, 'feishu-identity', FEISHU_IDENTITY_SPEC.requiredTable),
+    source: FEISHU_IDENTITY_SPEC.source,
+    initializationMarker: marker,
+  }
+}
+
+export function createDeploymentBackupManifest(directory, operation, {
+  optionalDatabaseIdentities = [],
+  feishuIdentityState,
+  richerBackup,
+} = {}) {
   if (!operation?.trim()) {
     throw new Error('Deployment backup manifest requires an operation identity')
   }
+  if (!FEISHU_IDENTITY_STATES.has(feishuIdentityState)) {
+    throw new Error('Full deployment backup manifest requires an explicit Feishu identity state')
+  }
   secureDirectory(directory)
   const optionalIdentities = new Set(optionalDatabaseIdentities)
+  if (optionalIdentities.has('feishu-identity')) {
+    throw new Error('Feishu identity backup state must be declared separately from optional App databases')
+  }
+  if (optionalIdentities.has('passauth')) {
+    throw new Error('Full deployment backup requires PassAuth and its identity state')
+  }
 
   const artifacts = {}
   for (const [databaseIdentity, spec] of Object.entries(SQLITE_SPECS)) {
@@ -262,7 +425,11 @@ export function createDeploymentBackupManifest(directory, operation, { optionalD
       ...artifact,
       source: spec.source,
     }
+    if (databaseIdentity === 'passauth') {
+      artifacts.passauth.feishuIdentityState = feishuIdentityState
+    }
   }
+  addFeishuIdentityArtifact(artifacts, directory, feishuIdentityState)
 
   const stokaPath = path.join(directory, 'stoka.sql')
   withStablePrivateRegularFile(
@@ -272,6 +439,7 @@ export function createDeploymentBackupManifest(directory, operation, { optionalD
   )
   const stoka = verifyStokaPostgresPlainDumpFile(stokaPath)
   artifacts.stoka = stoka
+  if (richerBackup !== undefined) addRicherBackupManifestArtifact(artifacts, directory, richerBackup)
 
   return writeBackupIntegrityManifest({ artifacts, directory, operation })
 }
@@ -328,11 +496,35 @@ function verifyRicherBackupManifest(richerBackup) {
   }
 }
 
+function addRicherBackupManifestArtifact(artifacts, directory, richerBackup) {
+  const richer = verifyRicherBackupManifest(richerBackup)
+  const copiedManifest = path.join(directory, RICHER_MANIFEST_FILENAME)
+  if (existsSync(copiedManifest)) {
+    throw new Error(`Refusing to overwrite Richer backup manifest evidence: ${copiedManifest}`)
+  }
+  writePrivateFileAtomic(copiedManifest, richer.contents)
+  artifacts.richer = {
+    databaseIdentity: 'richer',
+    format: 'richer-backup-manifest',
+    path: copiedManifest,
+    schemaIdentity: 'richer-backup-manifest-v1',
+    source: 'richer-backup-production',
+    sha256: richer.sha256,
+    sizeBytes: richer.sizeBytes,
+    verifiedBackupManifestPath: richer.manifestPath,
+    verifiedBackupManifestSha256: richer.sha256,
+  }
+}
+
 /**
  * Create the integrity manifest for a release that only restarts selected
- * business Apps. It verifies no database other than the selected Apps.
+ * business Apps. It verifies only those Apps, plus the independent Feishu
+ * identity sidecar when its state is explicitly declared.
  */
-export function createAppDeploymentBackupManifest(directory, operation, apps, { richerBackup } = {}) {
+export function createAppDeploymentBackupManifest(directory, operation, apps, {
+  richerBackup,
+  feishuIdentityState = 'disabled-uninitialized',
+} = {}) {
   if (!operation?.trim()) {
     throw new Error('App deployment backup manifest requires an operation identity')
   }
@@ -354,6 +546,7 @@ export function createAppDeploymentBackupManifest(directory, operation, apps, { 
       source: spec.source,
     }
   }
+  addFeishuIdentityArtifact(artifacts, directory, feishuIdentityState)
 
   if (selected.has('stoka')) {
     const stokaPath = path.join(directory, 'stoka.sql')
@@ -369,23 +562,7 @@ export function createAppDeploymentBackupManifest(directory, operation, apps, { 
   // The deploy controller has already stopped Richer and run its own verifier;
   // this manifest only preserves that verifier's signed-by-hash evidence.
   if (selected.has('richer')) {
-    const richer = verifyRicherBackupManifest(richerBackup)
-    const copiedManifest = path.join(directory, RICHER_MANIFEST_FILENAME)
-    if (existsSync(copiedManifest)) {
-      throw new Error(`Refusing to overwrite Richer backup manifest evidence: ${copiedManifest}`)
-    }
-    writePrivateFileAtomic(copiedManifest, richer.contents)
-    artifacts.richer = {
-      databaseIdentity: 'richer',
-      format: 'richer-backup-manifest',
-      path: copiedManifest,
-      schemaIdentity: 'richer-backup-manifest-v1',
-      source: 'richer-backup-production',
-      sha256: richer.sha256,
-      sizeBytes: richer.sizeBytes,
-      verifiedBackupManifestPath: richer.manifestPath,
-      verifiedBackupManifestSha256: richer.sha256,
-    }
+    addRicherBackupManifestArtifact(artifacts, directory, richerBackup)
   }
 
   return writeBackupIntegrityManifest({ artifacts, directory, operation })
@@ -419,6 +596,15 @@ async function main() {
     return
   }
 
+  if (mode === 'feishu-identity-sqlite') {
+    const result = await backupFeishuIdentityDatabaseOnline({
+      source: options.source,
+      destination: options.destination,
+    })
+    console.log(JSON.stringify(result))
+    return
+  }
+
   if (mode === 'app-manifest') {
     const apps = (options.apps ?? '')
       .split(',')
@@ -426,6 +612,7 @@ async function main() {
       .filter(Boolean)
     const result = createAppDeploymentBackupManifest(options.directory, options.operation, apps, {
       richerBackup: options['richer-backup'],
+      feishuIdentityState: options['feishu-identity-state'],
     })
     console.log(JSON.stringify(result.manifest))
     return
@@ -436,7 +623,11 @@ async function main() {
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean)
-    const result = createDeploymentBackupManifest(options.directory, options.operation, { optionalDatabaseIdentities })
+    const result = createDeploymentBackupManifest(options.directory, options.operation, {
+      optionalDatabaseIdentities,
+      feishuIdentityState: options['feishu-identity-state'],
+      richerBackup: options['richer-backup'],
+    })
     console.log(JSON.stringify(result.manifest))
     return
   }
@@ -450,7 +641,7 @@ async function main() {
     return
   }
 
-  throw new Error('Usage: create-deploy-backups.mjs <sqlite|manifest|app-manifest|fsync-directory> [--key value ...]')
+  throw new Error('Usage: create-deploy-backups.mjs <sqlite|feishu-identity-sqlite|manifest|app-manifest|fsync-directory> [--key value ...]')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

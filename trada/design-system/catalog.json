@@ -2458,7 +2458,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/FeishuSettings.test.tsx",
-              "sha256": "f16ebfd53467d2726d41d03cadd2ffca1d5f1d857c5cddc47222f18a7d51cffc"
+              "sha256": "7a4a3e663b15a5225fcda1f38d48ccae61e7e3ef394af5dbb4f938b7fdb9f049"
             }
           ],
           "unknowns": [
@@ -4535,7 +4535,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/FeishuSettings.test.tsx",
-              "sha256": "f16ebfd53467d2726d41d03cadd2ffca1d5f1d857c5cddc47222f18a7d51cffc"
+              "sha256": "7a4a3e663b15a5225fcda1f38d48ccae61e7e3ef394af5dbb4f938b7fdb9f049"
             },
             {
               "kind": "test",

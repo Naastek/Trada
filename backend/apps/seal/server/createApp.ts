@@ -12,7 +12,7 @@ import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { createPdfConverter, isSupportedContractFile, type PdfConverter } from './documentConverter.js'
-import { HttpError } from './httpError.js'
+import { FEISHU_SHARED_USER_ID_REQUIRED, HttpError } from './httpError.js'
 import { runWithPermissionDebug } from './permissionDebugContext.js'
 import { publicAsset, publicFeishuBatch, publicFeishuBatchFinalizeResponse } from './publicResponse.js'
 import { roleFromPayload, normalizePermissionOverrides, type SealPermissionKey } from './permissions.js'
@@ -372,7 +372,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const code = typeof request.query.code === 'string' ? request.query.code : ''; if (!code || !state) throw new HttpError(400, '飞书授权回调缺少 code 或 state')
       await options.feishuImporter.completeBinding(connectionId, code, state, actor, request.headers.cookie??'')
       if (popup) sendFeishuPopupResult(response, connectionId, 'connected'); else response.redirect(options.feishuImporter.sharedIdentityEnabled()?'/trada/passauth/?view=account&feishuSettings=1':`/trada/seal/?feishuBound=${encodeURIComponent(connectionId)}`)
-    } catch (error) { if (popup) sendFeishuPopupResult(response, connectionId, 'error'); else next(error) }
+    } catch (error) { if (popup) sendFeishuPopupResult(response, connectionId, 'error', error instanceof HttpError && error.code === FEISHU_SHARED_USER_ID_REQUIRED ? FEISHU_SHARED_USER_ID_REQUIRED : undefined); else next(error) }
   })
 
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => {

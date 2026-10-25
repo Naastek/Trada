@@ -13,7 +13,7 @@ export type { FeishuConnectionConfig, FeishuApiClient } from './feishuIntegratio
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import { UnsupportedContractFormatError, type PdfConverter } from './documentConverter.js'
-import { HttpError } from './httpError.js'
+import { FEISHU_SHARED_USER_ID_REQUIRED, HttpError } from './httpError.js'
 import { stampRequirements } from './stampRequirements.js'
 import type { Repository, SealActor } from './repository.js'
 import type { FeishuStore, QueuedFeishuEvent } from './feishuStore.js'
@@ -972,6 +972,7 @@ export class FeishuApprovalImporter {
     const accessToken = await this.api.exchangeOauthCode(connection, code)
     const user = await this.api.getUserInfo(accessToken)
     if (connection.tenantKey && user.tenant_key !== connection.tenantKey) throw new HttpError(409, '飞书用户不属于当前连接的租户')
+    if (this.identityBridge && connection.tenantKey && !textValue(user.user_id)) throw new HttpError(409, '飞书未返回可跨应用复用的 user_id，请检查应用权限后重新绑定', FEISHU_SHARED_USER_ID_REQUIRED)
     const feishuUserId = textValue(user.user_id || user.open_id)
     if (!feishuUserId) throw new HttpError(409, '飞书未返回可绑定的用户 ID')
     if (this.identityBridge && connection.tenantKey && user.tenant_key===connection.tenantKey && textValue(user.user_id)) {

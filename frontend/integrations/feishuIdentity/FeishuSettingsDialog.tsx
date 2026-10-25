@@ -123,7 +123,12 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
       if (data.type!=='trada:feishu-oauth-popup'||data.module!==connection.module||data.connectionId!==connection.connectionId||!['connected','error'].includes(String(data.status))) return
       settled=true;popupCleanup.current=null;cleanup()
       if (!isCurrentGeneration(currentGeneration)) return
-      if(data.status==='error'){setMutationError('飞书授权未完成，请重试。');return}
+      if(data.status==='error'){
+        setMutationError(connection.module==='seal' && data.errorCode==='FEISHU_SHARED_USER_ID_REQUIRED'
+          ? '飞书身份验证未完成，请联系管理员检查飞书应用权限后重试。'
+          : '飞书授权未完成，请重试。')
+        return
+      }
       void (async()=>{
         try{
           const path=status.enabled?'/trada/passauth/api/passauth/feishu-identities':connection.module==='seal'?'/trada/seal/api/bootstrap':'/trada/expenses/api/feishu/status'

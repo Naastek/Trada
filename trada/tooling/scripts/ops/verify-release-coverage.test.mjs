@@ -29,6 +29,38 @@ test('current runtime Apps have explicit maintenance, checkpoint, daily and host
   assert.equal(result.apps.length, 10)
   assert.equal(result.businessApps.length, 9)
   assert(result.dailyComponents.includes('richer-attachments'))
+  assert(!result.apps.includes('feishu-identity'))
+  assert(!result.dailyComponentsByState['disabled-uninitialized'].includes('feishu-identity'))
+  assert(result.dailyComponentsByState['disabled-existing'].includes('feishu-identity'))
+  assert(result.dailyComponentsByState['enabled-existing'].includes('feishu-identity'))
+})
+
+test('PassAuth identity sidecar requires policy v4 and the complete three-state contract', () => {
+  const oldProfile = clone(profile)
+  oldProfile.schemaVersion = 1
+  assert.throws(() => validateReleaseCoverage(manifest, oldProfile), /profile version/i)
+
+  const oldPolicy = clone(profile)
+  oldPolicy.dailyPolicyVersion = 3
+  assert.throws(() => validateReleaseCoverage(manifest, oldPolicy), /daily policy v4/i)
+
+  const missingSidecar = clone(profile)
+  delete missingSidecar.sidecars['feishu-identity']
+  assert.throws(() => validateReleaseCoverage(manifest, missingSidecar), /sidecar/i)
+
+  const wrongHost = clone(profile)
+  wrongHost.sidecars['feishu-identity'].hostApp = 'seal'
+  assert.throws(() => validateReleaseCoverage(manifest, wrongHost), /PassAuth|sidecar/i)
+
+  const missingExisting = clone(profile)
+  missingExisting.sidecars['feishu-identity'].states['disabled-existing'].backedUp = false
+  assert.throws(() => validateReleaseCoverage(manifest, missingExisting), /sidecar|state/i)
+
+  assert.throws(() => validateReleaseCoverage(manifest, profile, { identityBackup: null }), /sidecar backup capability/i)
+
+  const inventedApp = clone(profile)
+  inventedApp.apps['feishu-identity'] = { storage: { kind: 'sqlite', requiredTable: 'integration_identity_schema' }, dailyComponents: ['feishu-identity'] }
+  assert.throws(() => validateReleaseCoverage(manifest, inventedApp), /coverage profile.*does not match/i)
 })
 
 test('a scaffolded disabled App does not need production coverage until activation', () => {

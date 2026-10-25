@@ -16,7 +16,7 @@ const identityPath = process.env.TRADA_FEISHU_IDENTITY_ENABLED === '1' ? process
 if (process.env.TRADA_FEISHU_IDENTITY_ENABLED === '1' && !identityPath) throw new Error('Shared identity requires FEISHU_IDENTITY_SQLITE_PATH')
 if (identityPath && resolve(identityPath) === resolve(config.sqlitePath)) throw new Error('Shared identity must use an independent database')
 if (identityPath) mkdirSync(dirname(resolve(identityPath)),{recursive:true})
-const feishuIdentity=identityPath?createFeishuIdentityStore(resolve(identityPath)):undefined
+const feishuIdentity=identityPath?createFeishuIdentityStore(resolve(identityPath), { requireExisting: process.env.NODE_ENV === 'production' }):undefined
 
 if (config.initialAdminPassword) {
   const bootstrap = repository.bootstrapInitialAdmin({

@@ -45,6 +45,8 @@ for (const committed of [false, true]) test(`real exit handler preserves ${commi
  mkdirSync(candidate);mkdirSync(previous);symlinkSync(committed?candidate:previous,current)
  const script=`set -euo pipefail
  ${fn(full,'handle_exit')}
+ ${fn(full,'release_identity_lifecycle_lock')}
+ identity_lock_pid=''; identity_lock_input_fd=''
  deployment_stage=fixture; deployment_stage_start=0; deployment_timing_start=0
  current_release_link='${current}'; release_root='${candidate}'; rollback_root='${dir}'
  deployment_committed=0; folio_v2_marker_seen=0; folio_read_model_fenced=1

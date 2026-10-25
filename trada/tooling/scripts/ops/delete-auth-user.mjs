@@ -28,6 +28,7 @@ import {
   verifyStokaPostgresPlainDump,
   verifyStokaPostgresPlainDumpFile,
 } from './backup-integrity.mjs'
+import { acquireFeishuIdentityLifecycleLock } from './feishu-identity-lifecycle.mjs'
 
 const APPLY_CONFIRMATION = '完全删除'
 const EXPENSES_SNAPSHOT_MAX_ATTEMPTS = 3
@@ -7706,7 +7707,30 @@ function runAccountErasurePhase(phase, { backups, checkpoint, options }) {
   throw new Error(`Unknown account erasure phase: ${phase}`)
 }
 
+export function assertAccountErasureIdentityCoverage(options) {
+  const directory = path.dirname(path.resolve(options.platformSqlite))
+  for (const filename of ['feishu-identity.sqlite', '.feishu-identity-initialized.json']) {
+    if (pathEntryExistsNoFollow(path.join(directory, filename))) {
+      throw new Error('Account erasure is blocked: the independent Feishu identity store is not covered by this erasure tool. Preserve the account and identity/revocation history until a reviewed erasure procedure covers both.')
+    }
+  }
+}
+
 export function runCli(options) {
+  // This tool must not leave an identity claim behind or erase revocation
+  // evidence. Check before claiming the shared lifecycle lock, then repeat
+  // under the lock to close the bootstrap-versus-erasure inspection race.
+  assertAccountErasureIdentityCoverage(options)
+  const lifecycleLock = acquireFeishuIdentityLifecycleLock(options.platformSqlite)
+  try {
+    assertAccountErasureIdentityCoverage(options)
+    return runCliUnlocked(options)
+  } finally {
+    lifecycleLock.release()
+  }
+}
+
+function runCliUnlocked(options) {
   const inspection = inspectAccountErasureTargets(options)
   if (options.mode === 'dry-run') {
     const { stokaTargetSnapshot: _stokaTargetSnapshot, ...results } = inspection

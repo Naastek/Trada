@@ -107,6 +107,9 @@ deployment_helpers=(
   verify-preserved-nginx-locations.mjs
   install-nginx-config.sh
   passauth-production-preflight.mjs
+  feishu-identity-storage.mjs
+  feishu-identity-lifecycle.mjs
+  bootstrap-feishu-identity.mjs
   expenses-production-preflight.mjs
   folio-production-preflight.mjs
   folio-catalog-v2-release.mjs

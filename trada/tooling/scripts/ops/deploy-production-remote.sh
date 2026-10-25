@@ -115,6 +115,12 @@ deployment_backup_stage="$deployment_backups_root/.stage-$release_id"
 deployment_backup_root="$deployment_backups_root/$release_id"
 quiesced_backup_stage="$deployment_backups_root/.stage-$release_id-quiesced"
 quiesced_backup_root="$deployment_backups_root/$release_id-quiesced"
+identity_lock_control_dir="$deploy_root/identity-lock-$release_id"
+identity_lock_fifo="$identity_lock_control_dir/control.fifo"
+identity_lock_output="$identity_lock_control_dir/stdout"
+identity_lock_error="$identity_lock_control_dir/stderr"
+identity_lock_pid=""
+identity_lock_input_fd=""
 stoka_retirement_pending="$deploy_root/stoka-retirement-pending.json"
 stoka_retirement_backups_root="$deploy_root/stoka-retirement-backups"
 stoka_retirement_backup_stage="$stoka_retirement_backups_root/.stage-$release_id"
@@ -772,6 +778,10 @@ restore_systemd_units() {
   done
   sudo systemctl daemon-reload || status=1
   restore_service_state passauth || status=1
+  if [[ "$(sed -n '2p' "$rollback_root/passauth.state")" == active ]]; then
+    wait_for_systemd passauth || status=1
+    wait_for_http_status rollback-passauth http://127.0.0.1:5176/api/auth/me '200' || status=1
+  fi
   restore_service_state formdesk || status=1
   restore_service_state seal || status=1
   restore_service_state expenses || status=1
@@ -1258,6 +1268,71 @@ cleanup_success_artifacts() {
   return "$cleanup_status"
 }
 
+acquire_identity_lifecycle_lock() {
+  [[ ! -e "$identity_lock_control_dir" && ! -L "$identity_lock_control_dir" ]] || {
+    echo 'Feishu identity lifecycle lock control directory already exists.' >&2
+    return 1
+  }
+  install -d -m 700 -- "$identity_lock_control_dir"
+  : > "$identity_lock_output"
+  : > "$identity_lock_error"
+  chmod 600 "$identity_lock_output" "$identity_lock_error"
+  mkfifo -m 600 "$identity_lock_fifo"
+  node "$release_root/trada/tooling/scripts/ops/feishu-identity-lifecycle.mjs" hold \
+    --passauth-sqlite "$passauth_sqlite_path" \
+    < "$identity_lock_fifo" > "$identity_lock_output" 2> "$identity_lock_error" &
+  identity_lock_pid=$!
+  exec 7>"$identity_lock_fifo"
+  identity_lock_input_fd=7
+  local attempt
+  for ((attempt = 1; attempt <= 100; attempt += 1)); do
+    if grep -Fqx ready "$identity_lock_output"; then return 0; fi
+    if ! kill -0 "$identity_lock_pid" 2>/dev/null; then
+      [[ ! -s "$identity_lock_error" ]] || cat "$identity_lock_error" >&2
+      echo 'Feishu identity lifecycle lock holder exited before ready.' >&2
+      return 1
+    fi
+    sleep 0.1
+  done
+  [[ ! -s "$identity_lock_error" ]] || cat "$identity_lock_error" >&2
+  echo 'Timed out waiting for Feishu identity lifecycle lock.' >&2
+  return 1
+}
+
+release_identity_lifecycle_lock() {
+  [[ -n "$identity_lock_pid" ]] || return 0
+  local status=0
+  if kill -0 "$identity_lock_pid" 2>/dev/null; then
+    if [[ -n "$identity_lock_input_fd" ]]; then
+      printf 'release\n' >&7 || status=1
+    fi
+  else
+    status=1
+  fi
+  if [[ -n "$identity_lock_input_fd" ]]; then
+    exec 7>&- || status=1
+    identity_lock_input_fd=""
+  fi
+  local attempt
+  for ((attempt = 1; attempt <= 100; attempt += 1)); do
+    kill -0 "$identity_lock_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "$identity_lock_pid" 2>/dev/null; then
+    kill -TERM "$identity_lock_pid" 2>/dev/null || true
+    status=1
+  fi
+  wait "$identity_lock_pid" || status=1
+  identity_lock_pid=""
+  if [[ "$status" == 0 ]] && grep -Fqx released "$identity_lock_output"; then
+    rm -rf -- "$identity_lock_control_dir" || status=1
+  else
+    echo "Feishu identity lifecycle lock was not cleanly released; inspect $identity_lock_control_dir and the sidecar lock before retry." >&2
+    status=1
+  fi
+  return "$status"
+}
+
 handle_stoka_lock_watchdog_signal() {
   report_stoka_lock_guard_failure
   terminate_stoka_guard_child
@@ -1329,6 +1404,7 @@ handle_exit() {
   elif [[ "$status" != 0 && "$mutation_started" == 1 && "$rollback_complete" != 1 ]]; then
     echo "Rollback evidence retained at $rollback_root; release retained at $release_root" >&2
   fi
+  if ! release_identity_lifecycle_lock; then status=1; fi
   exit "$status"
 }
 trap 'handle_exit "$?"' EXIT
@@ -1503,13 +1579,60 @@ preflight_passauth_production_env() {
   sudo bash -c 'set -euo pipefail
 env_file="$1"
 release_root="$2"
+service_uid="$3"
 [[ -r "$env_file" ]] || { echo "PassAuth production env file is not readable" >&2; exit 1; }
+unset TRADA_FEISHU_IDENTITY_ENABLED FEISHU_IDENTITY_SQLITE_PATH FEISHU_IDENTITY_SQLITE_OWNER_UID
 set -a; source "$env_file"; set +a
 [[ "${NODE_ENV:-production}" == production ]] || { echo "PassAuth production env must use NODE_ENV=production" >&2; exit 1; }
-export NODE_ENV=production
+export NODE_ENV=production FEISHU_IDENTITY_SQLITE_OWNER_UID="$service_uid"
 cd "$release_root"
 node trada/tooling/scripts/ops/passauth-production-preflight.mjs
-' bash "$passauth_env_file" "$release_root"
+' bash "$passauth_env_file" "$release_root" "$feishu_identity_service_uid"
+}
+
+preflight_feishu_identity_storage() {
+  sudo bash -c 'set -euo pipefail
+passauth_env="$1"; seal_env="$2"; expenses_env="$3"; expected_path="$4"
+read_enabled() {
+  local env_file="$1"
+  [[ -f "$env_file" && ! -L "$env_file" ]] || { echo "Feishu identity env is missing or symbolic" >&2; exit 1; }
+  (
+    unset TRADA_FEISHU_IDENTITY_ENABLED FEISHU_IDENTITY_SQLITE_PATH
+    set -a; source "$env_file"; set +a
+    value="${TRADA_FEISHU_IDENTITY_ENABLED:-0}"
+    [[ "$value" == 0 || "$value" == 1 ]] || { echo "Feishu identity flag must be 0 or 1" >&2; exit 1; }
+    [[ -z "${FEISHU_IDENTITY_SQLITE_PATH:-}" || "$FEISHU_IDENTITY_SQLITE_PATH" == "$expected_path" ]] || {
+      echo "Feishu identity SQLite path differs from fixed sidecar" >&2; exit 1;
+    }
+    printf "%s" "$value"
+  )
+}
+passauth_enabled="$(read_enabled "$passauth_env")"
+seal_enabled="$(read_enabled "$seal_env")"
+expenses_enabled="$(read_enabled "$expenses_env")"
+[[ "$passauth_enabled" == "$seal_enabled" && "$passauth_enabled" == "$expenses_enabled" ]] || {
+  echo "Feishu identity flag differs across PassAuth, Seal and Expenses" >&2; exit 1;
+}
+unset TRADA_FEISHU_IDENTITY_ENABLED FEISHU_IDENTITY_SQLITE_PATH PLATFORM_SQLITE_PATH
+set -a; source "$passauth_env"; set +a
+[[ -n "${PLATFORM_SQLITE_PATH:-}" ]] || { echo "PassAuth SQLite path is required" >&2; exit 1; }
+[[ "$expected_path" == "$(dirname -- "$PLATFORM_SQLITE_PATH")/feishu-identity.sqlite" ]] || {
+  echo "Feishu identity sidecar path differs from PassAuth SQLite directory" >&2; exit 1;
+}
+[[ -z "${FEISHU_IDENTITY_SQLITE_PATH:-}" || "$FEISHU_IDENTITY_SQLITE_PATH" == "$expected_path" ]] || {
+  echo "Feishu identity SQLite path differs from fixed sidecar" >&2; exit 1;
+}
+[[ "$passauth_enabled" != 1 || "${FEISHU_IDENTITY_SQLITE_PATH:-}" == "$expected_path" ]] || {
+  echo "Enabled Feishu identity storage requires the fixed SQLite path" >&2; exit 1;
+}
+if [[ -e "$expected_path" || -L "$expected_path" ]]; then
+  [[ ! -L "$expected_path" ]] || { echo "Feishu identity SQLite must not be a symlink" >&2; exit 1; }
+  if [[ "$passauth_enabled" == 1 ]]; then printf enabled-existing; else printf disabled-existing; fi
+else
+  [[ "$passauth_enabled" != 1 ]] || { echo "Enabled Feishu identity SQLite is missing" >&2; exit 1; }
+  printf disabled-uninitialized
+fi
+' bash "$passauth_env_file" "$seal_auth_bridge_env_file" "$expenses_env_file" "$feishu_identity_sqlite_path"
 }
 
 preflight_expenses_production_env() {
@@ -1564,27 +1687,36 @@ printf "%s" "$sqlite_path"
 
 create_deployment_backups() {
   local passauth_sqlite_path="$1"
+  local backup_stage="${2:-$deployment_backup_stage}"
+  local backup_root="${3:-$deployment_backup_root}"
+  local backup_operation="${4:-production-deploy:$release_id}"
+  local richer_backup="${5:-}"
   local expenses_backup_created=1
   local calculator_backup_created=1
   local folio_backup_created=1
   local label_backup_created=1
-  [[ ! -e "$deployment_backup_root" ]] || { echo "Deployment backup already exists: $deployment_backup_root" >&2; return 1; }
-  rm -rf -- "$deployment_backup_stage"
-  install -d -m 700 -- "$deployment_backups_root" "$deployment_backup_stage"
+  [[ ! -e "$backup_root" && ! -L "$backup_root" ]] || { echo "Deployment backup already exists: $backup_root" >&2; return 1; }
+  rm -rf -- "$backup_stage"
+  install -d -m 700 -- "$deployment_backups_root" "$backup_stage"
 
   node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
     --source "$passauth_sqlite_path" \
-    --destination "$deployment_backup_stage/passauth.sqlite" \
+    --destination "$backup_stage/passauth.sqlite" \
     --database-identity passauth \
     --required-table shared_accounts
+  if [[ "$feishu_identity_state" != disabled-uninitialized ]]; then
+    node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" feishu-identity-sqlite \
+      --source "$feishu_identity_sqlite_path" \
+      --destination "$backup_stage/feishu-identity.sqlite"
+  fi
   node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
     --source "$formdesk_sqlite_path" \
-    --destination "$deployment_backup_stage/formdesk.sqlite" \
+    --destination "$backup_stage/formdesk.sqlite" \
     --database-identity formdesk \
     --required-table users
   node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
     --source "$seal_sqlite_path" \
-    --destination "$deployment_backup_stage/seal.sqlite" \
+    --destination "$backup_stage/seal.sqlite" \
     --database-identity seal \
     --required-table seal_cases
   if [[ ! -e "$expenses_sqlite_path" ]]; then
@@ -1606,7 +1738,7 @@ NODE
   then
     node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
       --source "$expenses_sqlite_path" \
-      --destination "$deployment_backup_stage/expenses.sqlite" \
+      --destination "$backup_stage/expenses.sqlite" \
       --database-identity expenses \
       --required-table custom_rule_categories
   else
@@ -1626,7 +1758,7 @@ NODE
   else
     node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
       --source "$calculator_sqlite_path" \
-      --destination "$deployment_backup_stage/calculator.sqlite" \
+      --destination "$backup_stage/calculator.sqlite" \
       --database-identity calculator \
       --required-table calculator_saved_calculations
   fi
@@ -1640,7 +1772,7 @@ NODE
   else
     node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
       --source "$folio_sqlite_path" \
-      --destination "$deployment_backup_stage/folio.sqlite" \
+      --destination "$backup_stage/folio.sqlite" \
       --database-identity folio \
       --required-table folio_records
   fi
@@ -1657,7 +1789,7 @@ NODE
   else
     node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
       --source "$label_sqlite_path" \
-      --destination "$deployment_backup_stage/label.sqlite" \
+      --destination "$backup_stage/label.sqlite" \
       --database-identity label \
       --required-table label_user_templates
   fi
@@ -1669,14 +1801,15 @@ NODE
       -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
       exec -T postgres pg_dump \
       --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable \
-      -U stoka -d stoka > "$deployment_backup_stage/stoka.sql"
+      -U stoka -d stoka > "$backup_stage/stoka.sql"
   ); then
     echo 'Consistent Stoka pg_dump failed; refusing production cutover.' >&2
     return 1
   fi
-  chmod 600 "$deployment_backup_stage/stoka.sql"
+  chmod 600 "$backup_stage/stoka.sql"
 
-  local manifest_args=(manifest --directory "$deployment_backup_stage" --operation "production-deploy:$release_id")
+  local manifest_args=(manifest --directory "$backup_stage" --operation "$backup_operation"
+    --feishu-identity-state "$feishu_identity_state")
   if [[ "$expenses_backup_created" -eq 0 ]]; then
     manifest_args+=(--optional-database-identities expenses)
   fi
@@ -1689,12 +1822,18 @@ NODE
   if [[ "$label_backup_created" -eq 0 ]]; then
     manifest_args+=(--optional-database-identities label)
   fi
-  node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
-  [[ -s "$deployment_backup_stage/backup-manifest.json" ]] || { echo 'Deployment backup manifest is missing' >&2; return 1; }
-  mv -- "$deployment_backup_stage" "$deployment_backup_root"
+  if [[ -n "$richer_backup" ]]; then
+    manifest_args+=(--richer-backup "$richer_backup")
+    # Richer owns a root-only backup directory; only manifest verification needs root.
+    sudo node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
+  else
+    node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
+  fi
+  [[ -s "$backup_stage/backup-manifest.json" ]] || { echo 'Deployment backup manifest is missing' >&2; return 1; }
+  mv -- "$backup_stage" "$backup_root"
   node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" fsync-directory \
     --directory "$deployment_backups_root"
-  echo "Verified deployment database backup retained at $deployment_backup_root"
+  echo "Verified deployment database backup retained at $backup_root"
 }
 
 create_richer_deployment_backup() {
@@ -1712,71 +1851,25 @@ create_richer_deployment_backup() {
 }
 
 create_quiesced_deployment_backup() {
-  local folio_backup_created=1
-  local selected_apps=(formdesk stoka)
-  local manifest_args
-  [[ ! -e "$quiesced_backup_root" && ! -L "$quiesced_backup_root" ]] || {
-    echo "Quiesced deployment backup already exists: $quiesced_backup_root" >&2
+  local quiesced_feishu_identity_state
+  quiesced_feishu_identity_state="$(preflight_feishu_identity_storage)"
+  [[ "$quiesced_feishu_identity_state" == "$feishu_identity_state" ]] || {
+    echo 'Feishu identity storage state changed between baseline and quiesced backup.' >&2
     return 1
   }
-  rm -rf -- "$quiesced_backup_stage"
-  install -d -m 700 -- "$deployment_backups_root" "$quiesced_backup_stage"
-
-  node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
-    --source "$formdesk_sqlite_path" \
-    --destination "$quiesced_backup_stage/formdesk.sqlite" \
-    --database-identity formdesk \
-    --required-table users
-  if [[ -e "$folio_sqlite_path" ]]; then
-    node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
-      --source "$folio_sqlite_path" \
-      --destination "$quiesced_backup_stage/folio.sqlite" \
-      --database-identity folio \
-      --required-table folio_records
-    selected_apps+=(folio)
-  else
-    folio_backup_created=0
-  fi
-
-  if ! (
-    umask 077
-    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
-      --env-file "$stoka_env_file" \
-      -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
-      exec -T -e "PGAPPNAME=trada-quiesced-backup-$release_id" postgres pg_dump \
-      --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable \
-      -U stoka -d stoka > "$quiesced_backup_stage/stoka.sql"
-  ); then
-    echo 'Quiesced Stoka pg_dump failed; refusing production cutover.' >&2
-    return 1
-  fi
-  chmod 600 "$quiesced_backup_stage/stoka.sql"
-
+  local richer_backup=""
   if [[ "$previous_richer_running" == 1 ]]; then
-    selected_apps+=(richer)
+    richer_backup="$richer_backup_path"
   fi
-  local selected_apps_csv
-  selected_apps_csv="$(IFS=,; printf '%s' "${selected_apps[*]}")"
-  manifest_args=(app-manifest --directory "$quiesced_backup_stage" \
-    --operation "production-deploy-quiesced:$release_id" --apps "$selected_apps_csv")
-  if [[ "$previous_richer_running" == 1 ]]; then
-    manifest_args+=(--richer-backup "$richer_backup_path")
-  fi
-  # Richer owns a root-only backup directory; preserve its private modes.
-  sudo node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
-  [[ -s "$quiesced_backup_stage/backup-manifest.json" ]] || {
-    echo 'Quiesced deployment backup manifest is missing.' >&2
-    return 1
-  }
-  if [[ "$folio_backup_created" == 0 ]]; then
-    echo "Quiesced deployment backup omitted uninitialized Folio database: $folio_sqlite_path"
-  fi
-  mv -- "$quiesced_backup_stage" "$quiesced_backup_root"
-  node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" fsync-directory \
-    --directory "$deployment_backups_root"
-  echo "Verified quiesced deployment database backup retained at $quiesced_backup_root"
+  create_deployment_backups "$passauth_sqlite_path" "$quiesced_backup_stage" "$quiesced_backup_root" \
+    "production-deploy-quiesced:$release_id" "$richer_backup"
 }
 
+passauth_sqlite_path="$(read_passauth_sqlite_path)"
+feishu_identity_sqlite_path="$(dirname -- "$passauth_sqlite_path")/feishu-identity.sqlite"
+feishu_identity_service_uid="$(id -u ubuntu)"
+acquire_identity_lifecycle_lock
+feishu_identity_state="$(preflight_feishu_identity_storage)"
 preflight_passauth_production_env
 folio_read_model_probe_preflight
 preflight_expenses_production_env
@@ -2244,7 +2337,6 @@ stoka_release_mode="$(node "$release_root/trada/tooling/scripts/ops/stoka-retire
   echo "Unknown Stoka release mode: $stoka_release_mode" >&2
   exit 1
 }
-passauth_sqlite_path="$(read_passauth_sqlite_path)"
 acquire_stoka_deploy_locks
 run_with_stoka_lock_watchdog create_deployment_backups "$passauth_sqlite_path"
 assert_stoka_deploy_locks_held
@@ -2361,6 +2453,23 @@ if sudo systemctl is-active --quiet trada-folio; then
   echo 'Folio remained active after its consumers were stopped.' >&2
   exit 1
 fi
+run_with_stoka_lock_watchdog sudo systemctl stop seal
+if sudo systemctl is-active --quiet seal; then
+  echo 'Seal remained active after the quiesce stop.' >&2
+  exit 1
+fi
+if [[ "$(sed -n '2p' "$rollback_root/expenses.state")" == active ]]; then
+  run_with_stoka_lock_watchdog sudo systemctl stop expenses
+fi
+if sudo systemctl is-active --quiet expenses; then
+  echo 'Expenses remained active after the quiesce stop.' >&2
+  exit 1
+fi
+run_with_stoka_lock_watchdog sudo systemctl stop passauth
+if sudo systemctl is-active --quiet passauth; then
+  echo 'PassAuth remained active after its consumers were stopped.' >&2
+  exit 1
+fi
 checkpoint consumers-quiesced
 if [[ "$stoka_retirement_active" == 1 ]]; then
   run_with_stoka_lock_watchdog create_stoka_retirement_backup
@@ -2433,15 +2542,16 @@ run_with_stoka_lock_watchdog sudo systemctl enable calculator >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable trada-folio >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable trada-buttercheck >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable trada-label >/dev/null
-run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal expenses calculator trada-buttercheck trada-label
+run_with_stoka_lock_watchdog sudo systemctl restart passauth
 run_with_stoka_lock_watchdog wait_for_systemd passauth
+run_with_stoka_lock_watchdog wait_for_http_status passauth http://127.0.0.1:5176/api/auth/me '200'
+run_with_stoka_lock_watchdog sudo systemctl restart formdesk seal expenses calculator trada-buttercheck trada-label
 run_with_stoka_lock_watchdog wait_for_systemd formdesk
 run_with_stoka_lock_watchdog wait_for_systemd seal
 run_with_stoka_lock_watchdog wait_for_systemd expenses
 run_with_stoka_lock_watchdog wait_for_systemd calculator
 run_with_stoka_lock_watchdog wait_for_systemd trada-buttercheck
 run_with_stoka_lock_watchdog wait_for_systemd trada-label
-run_with_stoka_lock_watchdog wait_for_http_status passauth http://127.0.0.1:5176/api/auth/me '200'
 run_with_stoka_lock_watchdog wait_for_http_status formdesk http://127.0.0.1:8791/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_http_status seal http://127.0.0.1:8792/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_expenses_health expenses http://127.0.0.1:8794/internal/platform/health
@@ -2584,10 +2694,6 @@ deployment_committed=1
 if [[ "$stoka_retirement_active" == 1 ]]; then
   retirement_node pending-resolve --journal "$stoka_retirement_pending" --archive "$stoka_retirement_backup_root/release-journal.json" --phase committed
 fi
-printf 'TRADA_DEPLOY_RESULT full - %s\n' "$confirmed_release_head"
-if [[ "$folio_v2_cutover" == 1 ]]; then
-  printf 'TRADA_FOLIO_V2_MAINTENANCE_PENDING %s\n' "$confirmed_release_head"
-fi
 # A complete release replaces every frontend. Reset even a malformed optional
 # overlay, so it cannot keep forcing subsequent small changes onto the full path.
 rm -f -- "$deploy_root/frontend-source.json" "$deploy_root/tooling-source.json" "$deploy_root/tooling-source.previous.json"
@@ -2602,5 +2708,13 @@ elif [[ "$folio_read_model_requested" == 1 ]]; then
 elif ! cleanup_success_artifacts; then
   echo 'Release committed, but bounded rollback artifact cleanup needs operator attention.' >&2
   exit 1
+fi
+if ! release_identity_lifecycle_lock; then
+  echo 'Release committed, but Feishu identity lifecycle lock cleanup needs operator attention.' >&2
+  exit 1
+fi
+printf 'TRADA_DEPLOY_RESULT full - %s\n' "$confirmed_release_head"
+if [[ "$folio_v2_cutover" == 1 ]]; then
+  printf 'TRADA_FOLIO_V2_MAINTENANCE_PENDING %s\n' "$confirmed_release_head"
 fi
 echo "Production release committed: $release_id"

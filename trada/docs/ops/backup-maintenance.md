@@ -1,13 +1,13 @@
 # 备份维护与保留
 
-状态：Current / Operational。共享主机维护工具于 2026-09-29 安装并完成真实日备份验证。本文记录可公开的规则；服务器位置、脚本哈希、权限、锁、回滚副本和执行回执保存在[共享服务器信息目录](online-dual-app-runbook.md)的 `docs/shared-backup-maintenance.md`。
+状态：现行维护契约。共享主机维护工具于 2026-09-29 安装并完成当时范围的真实日备份验证；飞书身份独立库的 v4 安装状态以主机 `--installed` 检查及实际执行回执为准，不能仅凭覆盖声明推断。本文记录可公开的规则；服务器位置、脚本哈希、权限、锁、回滚副本和执行回执保存在[共享服务器信息目录](online-dual-app-runbook.md)的 `docs/shared-backup-maintenance.md`。
 
 ## 每次发布与新应用接入的硬要求
 
 每次发布都要核对候选版本中全部 `runtimeEnabled` 应用的维护与备份覆盖。创建新应用时即登记数据归属；新增数据库、附件目录、持久化任务或外部资产引用时同步评估覆盖变化，不能沿用旧应用数量或旧清单默认为完整。
 
 - 新应用默认停用。启用前补齐维护入口、发布 checkpoint、每日备份、保留校验和恢复验证，并以隔离 fixture 覆盖服务启动、静态切换、健康与回滚；无持久数据的应用须明确声明 `ephemeral` 及理由，不能以缺少备份实现代替声明。
-- `trada/tooling/scripts/ops/release-coverage.json` 记录公开的应用存储覆盖和经审核的主机维护工具版本；业务数据、私有存储路径与备份策略仍归 App 和仓库外运维配置所有。
+- `trada/tooling/scripts/ops/release-coverage.json` 记录公开的应用存储覆盖、PassAuth 托管的飞书身份独立 sidecar 三态及受审查的主机维护工具候选字节哈希；身份库不是新增 App。业务数据、私有存储路径与备份策略仍归 App 和仓库外运维配置所有。
 - `verify-release-coverage.mjs` 对照 manifest、实际前端构建/资源发布、维护/备份/后端发布适配器与每日覆盖声明，并检查经过完整发布布线审查的应用名单。架构验证和正式 launcher 都执行检查；launcher 只检查确认提交的归档，在读取生产配置和联网前拒绝漏项。
 - 远端在进入任何发布模式前执行 `--installed`，只读核验主机三个维护脚本的实际哈希、文件类型、所有者和权限；缺失或漂移时拒绝继续。更新声明不能代替安装对应版本，安装也不能代替验证备份内容。
 - 数据模型或存储范围变化必须逐项更新覆盖声明、实现、回归和恢复步骤。现有结构门禁仍负责阻止普通发布隐含迁移；覆盖门禁不能自动识别任意业务代码新增的全部持久化行为，评审须核对存储清单。
@@ -28,7 +28,7 @@ SQLite 使用在线备份 API。只读核验已有 SQLite 快照时使用 immuta
 
 ## 每日覆盖
 
-Trada 每日备份 `policy_version=3` 包含：
+既有 Trada 每日备份 `policy_version=3` 包含：
 
 - SQLite：PassAuth、FormDesk、Seal、Expenses、Calculator、Folio、Label。
 - PostgreSQL：Stoka、Richer 的一致性逻辑备份。
@@ -36,7 +36,15 @@ Trada 每日备份 `policy_version=3` 包含：
 
 Buttercheck 的任务和材料只存在于会话内存，没有业务数据库或归档；每日备份不改变其退出或重启即清除的契约。详见[后端说明](../../../backend/apps/buttercheck/README.md)。
 
-每日集合带覆盖元数据和 SHA-256 清单。Folio 和 Label 快照分别校验 `folio_records`、`label_user_templates` 表身份。旧日备份即使校验完整，也不能据此声称包含后来新增的应用。相同日期已有旧版集合时保留原件并明确失败，不覆盖或伪装升级。
+候选 `policy_version=4` 延续上述范围，并以 `feishu_identity_state` 明确飞书身份库状态：
+
+| 状态 | 身份库与首次初始化痕迹 | v4 每日集合 |
+|---|---|---|
+| `disabled-uninitialized` | 数据库与 marker 均不存在 | 不含身份库快照；记录状态 |
+| `disabled-existing` | 数据库与 marker 成对存在，开关关闭 | 必须含 `feishu-identity.sqlite` 在线快照及 marker 原件 |
+| `enabled-existing` | 数据库与 marker 成对存在，开关开启 | 必须含 `feishu-identity.sqlite` 在线快照及 marker 原件 |
+
+marker 是首次初始化的不可重建意图证据；marker 存在而数据库缺失必须走恢复，数据库存在却无 marker 也拒绝，备份任务不静默创建或补写。`feishu-identity.sqlite` 是 PassAuth 托管的独立数据库，快照要校验 SQLite 完整性、`integration_identity_schema` 版本和专属表集合；marker 须按原始字节备份并校验元数据、权限与哈希。每日集合带覆盖元数据和 SHA-256 清单；Folio 和 Label 快照分别校验 `folio_records`、`label_user_templates` 表身份。历史 v3 集合即使校验完整，也属于 `kept-incomplete`，不占 v4 完整集合的保留配额；同日旧目录保留，v4 使用独立目录，不覆盖或伪装升级。
 
 ## 清单和保留判定
 
@@ -47,7 +55,7 @@ Buttercheck 的任务和材料只存在于会话内存，没有业务数据库�
 - base 与同一发布的 quiesced 作为一组。Richer 只有被对应清单以路径和哈希明确绑定时才能一起清理；仅同名不能证明关联。
 - 组内清理顺序为 base、quiesced、Richer。中断后剩余无配对证据保留，后续运行不猜测归属。
 - Trada checkpoint 的清单外条目会标记为 `extra-evidence`，整组保留，继续检查其它组；清单内文件仍须校验。WAL/SHM 不因大小为零而自动认定可删除。
-- v3 每日集合的实际目录条目必须与校验清单相符，发现额外条目会阻止整次清理。不能套用 checkpoint 的标记策略。
+- v3 与 v4 每日集合的实际目录条目必须与对应校验清单相符，发现额外条目会阻止整次清理。不能套用 checkpoint 的标记策略。
 - 旧版每日集合标记 `kept-incomplete` 并保留，不占新完整集合的保留配额；未分类、缺少配对的 checkpoint 同样保留。目录总数可能超过策略中的正常保留数量。
 
 保留数量以主机当前私有 policy 为准。备份、静态旧目录、镜像、构建缓存和 QA volume 分别确认所有权与回滚依赖；本流程不执行全局 Docker prune。
@@ -76,4 +84,4 @@ node trada/tooling/scripts/ops/verify-release-coverage.mjs "$PWD"
 node --test trada/tooling/scripts/ops/verify-release-coverage.test.mjs trada/tooling/scripts/ops/create-app-maintenance-nginx.test.mjs
 ```
 
-本轮新增覆盖门禁与 Label 维护适配属于本地未发布工具变更。测试使用隔离文件和命令替身，不连接业务数据库，不启动业务服务；临时文件由测试清理。生产启用以另行授权的正式发布和远端核验为准。
+本轮飞书身份库 v4 覆盖声明绑定本地维护工具候选的实际字节哈希；本地 `verify-release-coverage` 只证明声明与候选版本已配对。正式发布的远端 `--installed` 必须重新读取主机三个工具的实际字节及所有者、权限并匹配哈希；随后还需真实每日任务完成、清单核验与隔离恢复验收，才能证明新增范围已受保护。测试使用隔离文件和命令替身，不连接业务数据库，不启动业务服务；临时文件由测试清理。

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { maintenanceApps } from './create-app-maintenance-nginx.mjs'
-import { deploymentBackupCapabilities } from './create-deploy-backups.mjs'
+import { backupFeishuIdentityDatabaseOnline, deploymentBackupCapabilities } from './create-deploy-backups.mjs'
 import { backendApps } from './app-release-runtime.mjs'
 import { frontendBuildApps } from './frontend-release-build.mjs'
 import { frontendApps } from './frontend-release-artifacts.mjs'
@@ -19,6 +19,10 @@ const toolPaths = Object.freeze([
 // receive an explicit reviewed App/storage/component binding here. Changing
 // only release-coverage.json cannot make an old daily script cover a new App.
 const reviewedToolCoverage = Object.freeze({
+  // Policy v4 binds the PassAuth-hosted Feishu identity sidecar's three states
+  // to the reviewed verifier, retention and daily producer candidate bytes.
+  '2ad5ec1b00bd828914a440f0f0494ca477683eeba1ddf871f517ea214c6ec92c:2e567494a4f52121202b900e06d9becd85a947770b1f3912f1d31bfb66d0f286:1303fa9a1fc47c3fe812eaeae6109ca86de5771815a17db9d5cd6f0d79e8dcad':
+    '6a7138749dbfe62bb513d826cc1340ad0b9cdd311c829800c31a97f4f46e1512',
   // Proposed isolation candidate; activation requires the recorded host review.
   'ef2dca14c19ae50252cd8a413033d9a598ecb850222d9b45f0e57d45af4488e9:ae12334dca58ecc01444ca6e5c01634ba96f05a6158514dd55b3f0ec17009881:a410c3873e9308410ceb1f73ed09d481f28303b48ef9761053febc7c2e8e6277':
     '8185720cf5aeada07758c0c8c033cc7fedb4dc0456c493bae135d80ebffc1fbb',
@@ -74,12 +78,14 @@ export function validateReleaseCoverage(manifest, profile, {
   frontendBuild = frontendBuildApps,
   frontendArtifacts = frontendApps,
   fullRelease = reviewedFullReleaseApps,
+  identityBackup = backupFeishuIdentityDatabaseOnline,
 } = {}) {
   if (!isRecord(manifest) || manifest.schemaVersion !== 1 || !Array.isArray(manifest.apps)) {
     throw new Error('App manifest is invalid')
   }
-  assertExactKeys(profile, ['schemaVersion', 'apps', 'installedTools'], 'Release coverage profile')
-  if (profile.schemaVersion !== 1) throw new Error('Unsupported release coverage profile version')
+  assertExactKeys(profile, ['schemaVersion', 'dailyPolicyVersion', 'apps', 'sidecars', 'installedTools'], 'Release coverage profile')
+  if (profile.schemaVersion !== 2) throw new Error('Unsupported release coverage profile version')
+  if (profile.dailyPolicyVersion !== 4) throw new Error('Trada daily policy v4 coverage is required; legacy v3 is incomplete')
   if (!isRecord(profile.apps)) throw new Error('Release coverage Apps are invalid')
 
   const active = []
@@ -104,6 +110,7 @@ export function validateReleaseCoverage(manifest, profile, {
     if (entry.kind === 'business-app') activeBusiness.push(entry.key)
   }
   if (!active.includes('passauth')) throw new Error('PassAuth runtime is required')
+  if (active.includes('feishu-identity')) throw new Error('Feishu identity is a PassAuth sidecar, not a runtime App')
   assertSameSet(sortedKeys(profile.apps), active, 'Release coverage profile')
   assertSameSet(maintenance, activeBusiness, 'Maintenance implementation')
   assertSameSet(runtime, activeBusiness, 'Backend runtime implementation')
@@ -153,6 +160,30 @@ export function validateReleaseCoverage(manifest, profile, {
       allDailyComponents.add(part)
     }
   }
+  assertExactKeys(profile.sidecars, ['feishu-identity'], 'Release coverage sidecars')
+  const identity = profile.sidecars['feishu-identity']
+  assertExactKeys(identity, ['hostApp', 'storage', 'dailyComponent', 'states'], 'Feishu identity sidecar')
+  if (identity.hostApp !== 'passauth' || identity.dailyComponent !== 'feishu-identity' ||
+      typeof identityBackup !== 'function') {
+    throw new Error('PassAuth Feishu identity sidecar backup capability is invalid')
+  }
+  assertExactKeys(identity.storage, ['kind', 'requiredTable'], 'Feishu identity sidecar storage')
+  if (identity.storage.kind !== 'sqlite' || identity.storage.requiredTable !== 'integration_identity_schema') {
+    throw new Error('Feishu identity sidecar SQLite identity is invalid')
+  }
+  assertExactKeys(identity.states, ['disabled-uninitialized', 'disabled-existing', 'enabled-existing'], 'Feishu identity sidecar states')
+  for (const [state, backedUp] of Object.entries({
+    'disabled-uninitialized': false,
+    'disabled-existing': true,
+    'enabled-existing': true,
+  })) {
+    assertExactKeys(identity.states[state], ['backedUp'], `Feishu identity sidecar ${state}`)
+    if (identity.states[state].backedUp !== backedUp) throw new Error(`Feishu identity sidecar ${state} backup policy is invalid`)
+  }
+  if (allDailyComponents.has(identity.dailyComponent)) throw new Error('Feishu identity sidecar is duplicated in App daily components')
+  const dailyComponentsByState = Object.fromEntries(Object.entries(identity.states).map(([state, rule]) => [
+    state, rule.backedUp ? [...allDailyComponents, identity.dailyComponent] : [...allDailyComponents],
+  ]))
   assertExactKeys(profile.installedTools, toolPaths, 'Installed maintenance tool profile')
   for (const [file, sha] of Object.entries(profile.installedTools)) {
     if (typeof sha !== 'string' || !/^[a-f0-9]{64}$/.test(sha)) {
@@ -161,11 +192,11 @@ export function validateReleaseCoverage(manifest, profile, {
   }
   const toolVersion = toolPaths.map((file) => profile.installedTools[file]).join(':')
   const declaredCoverageHash = createHash('sha256')
-    .update(JSON.stringify(canonical(profile.apps))).digest('hex')
+    .update(JSON.stringify(canonical({ schemaVersion: profile.schemaVersion, apps: profile.apps, sidecars: profile.sidecars, dailyPolicyVersion: profile.dailyPolicyVersion }))).digest('hex')
   if (reviewedToolCoverage[toolVersion] !== declaredCoverageHash) {
     throw new Error('Daily backup coverage is not reviewed for this installed maintenance tool version')
   }
-  return { apps: active, businessApps: activeBusiness, dailyComponents: [...allDailyComponents] }
+  return { apps: active, businessApps: activeBusiness, dailyComponents: [...allDailyComponents], dailyComponentsByState }
 }
 
 function assertSameFile(before, after, label) {

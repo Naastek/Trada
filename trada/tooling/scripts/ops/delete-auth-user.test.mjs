@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { linkSync, mkdirSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 
 import {
+  assertAccountErasureIdentityCoverage,
   assertStokaErasureSummary,
   assertStokaUserReferenceContract,
   backupExpensesBatchFiles,
@@ -41,9 +42,59 @@ import {
   createCutoverBackupManifest,
   writeCutoverCheckpointAtomic,
 } from './passauth-required-cutover.mjs'
+import { acquireFeishuIdentityLifecycleLock } from './feishu-identity-lifecycle.mjs'
 
 const targetAuthUserId = 'auth-user-416d3938-bf17-4491-9ba1-5f57e1736823'
 const realGit = execFileSync('bash', ['-lc', 'command -v git'], { encoding: 'utf8' }).trim()
+
+test('account erasure fails before any mutation when independent identity coverage is absent', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-erasure-identity-fence-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const platformSqlite = path.join(root, 'passauth.sqlite')
+  const options = { mode: 'apply', platformSqlite }
+  assert.doesNotThrow(() => assertAccountErasureIdentityCoverage(options))
+  const sidecar = path.join(root, 'feishu-identity.sqlite')
+  await writeFile(sidecar, 'synthetic existing store')
+  assert.throws(() => runCli(options), /independent Feishu identity store/i)
+  assert.equal(await readFile(sidecar, 'utf8'), 'synthetic existing store')
+  await rm(sidecar)
+  await symlink(path.join(root, 'missing.sqlite'), sidecar)
+  assert.throws(() => assertAccountErasureIdentityCoverage(options), /erasure is blocked/i)
+  await rm(sidecar)
+  await writeFile(path.join(root, '.feishu-identity-initialized.json'), '{}')
+  assert.throws(() => runCli({ ...options, mode: 'dry-run' }), /erasure is blocked/i)
+  await assert.rejects(stat(path.join(root, 'backups')), /ENOENT/)
+  await assert.rejects(stat(platformSqlite), /ENOENT/)
+})
+
+test('account erasure cannot freeze or erase an account while bootstrap owns the lifecycle lock', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-erasure-lifecycle-fence-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const platformSqlite = path.join(root, 'passauth.sqlite')
+  const db = new DatabaseSync(platformSqlite)
+  try {
+    db.exec(`
+      create table shared_accounts (id text primary key, status text not null, updated_at text not null);
+      create table shared_sessions (id text primary key, account_id text not null, revoked_at text);
+    `)
+    db.prepare("insert into shared_accounts values (?, 'active', 'before')").run(targetAuthUserId)
+    db.prepare("insert into shared_sessions values ('session-target', ?, null)").run(targetAuthUserId)
+  } finally { db.close() }
+
+  const bootstrapLock = acquireFeishuIdentityLifecycleLock(platformSqlite)
+  try {
+    assert.throws(() => runCli({
+      mode: 'apply', platformSqlite, authUserId: targetAuthUserId,
+      backupDir: path.join(root, 'backups'),
+    }), /lifecycle lock already exists/i)
+    const after = new DatabaseSync(platformSqlite, { readOnly: true })
+    try {
+      assert.equal(after.prepare('select status from shared_accounts where id = ?').get(targetAuthUserId).status, 'active')
+      assert.equal(after.prepare('select revoked_at from shared_sessions where account_id = ?').get(targetAuthUserId).revoked_at, null)
+    } finally { after.close() }
+    await assert.rejects(stat(path.join(root, 'backups')), /ENOENT/)
+  } finally { bootstrapLock.release() }
+})
 
 function productionDeployArgs(head) {
   return ['trada/tooling/scripts/ops/deploy-production.sh', '--confirm-production-head', head]
@@ -222,6 +273,18 @@ function runAccountErasureCheckpointCrashChild(options, crashPhase) {
     `Checkpoint crash child must reach ${crashPhase} before the 60s watchdog: ${result.error?.message ?? 'unknown error'}`,
   )
   return result
+}
+
+async function releaseCrashedFixtureLifecycleLock(platformSqlite, crashedPid) {
+  // Test-only operator recovery after proving the fixture's child is dead and
+  // its sole owner record belongs to that exact child. Production never does this.
+  const lockPath = path.join(path.dirname(platformSqlite), '.feishu-identity-lifecycle.lock')
+  assert.deepEqual(await readdir(lockPath), ['owner.json'])
+  const ownerPath = path.join(lockPath, 'owner.json')
+  const owner = JSON.parse(await readFile(ownerPath, 'utf8'))
+  assert.equal(owner.pid, crashedPid)
+  await unlink(ownerPath)
+  await rmdir(lockPath)
 }
 
 function initializeExpensesSchemaFromRuntime(sqlitePath) {
@@ -643,6 +706,7 @@ async function writeCommittedDeployGitFixture(binDir) {
       'create-deploy-backups.mjs', 'backup-integrity.mjs', 'verify-forward-compatible-schema.mjs',
       'create-trada-maintenance-nginx.mjs', 'verify-preserved-nginx-locations.mjs', 'install-nginx-config.sh',
       'passauth-production-preflight.mjs', 'expenses-production-preflight.mjs',
+      'feishu-identity-storage.mjs', 'feishu-identity-lifecycle.mjs', 'bootstrap-feishu-identity.mjs',
       'folio-production-preflight.mjs', 'folio-catalog-v2-release.mjs',
       'folio-read-model-cutover.mjs', 'folio-read-model-deploy.sh', 'folio-read-model-probe.mjs', 'stoka-projection-lock.py',
     ].map(async (name) => (
@@ -4572,6 +4636,8 @@ test('checkpoint SIGKILL after held-inode sanitization resumes with marker-only 
       'TRADA_ERASED_ENTRY_V1\n',
     )
 
+    assert.throws(() => runCli(options), /lifecycle lock already exists/i)
+    await releaseCrashedFixtureLifecycleLock(paths.platform, crashed.pid)
     const completed = runCli(options)
     assert.equal(completed.platform.sharedAccounts, 1)
     const terminalFiles = await regularFilesBelow(
@@ -4630,6 +4696,8 @@ test('checkpoint exchange SIGKILL before old capture resumes from its exact dura
     assert.match(displacedPlaintext, /"state": "preparing"/)
     assert.match(displacedPlaintext, new RegExp(targetAuthUserId))
 
+    assert.throws(() => runCli(options), /lifecycle lock already exists/i)
+    await releaseCrashedFixtureLifecycleLock(paths.platform, crashed.pid)
     const completed = runCli(options)
     assert.equal(completed.platform.sharedAccounts, 1)
     const finalCheckpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))

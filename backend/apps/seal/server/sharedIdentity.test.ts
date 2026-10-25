@@ -51,6 +51,27 @@ describe('Seal shared identity projection',()=>{
     expect(failed.text).toContain('data-status="error"')
     expect(failed.text).not.toContain('synthetic failed exchange')
   })
+  it('shows the fixed shared user ID error in the OAuth popup without writing identity or leaking credentials',async()=>{
+    const config:FeishuConnectionConfig={id:'seal-a',name:'合成组织',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',tenantKey:'tenant-a',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
+    const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(async()=> 'synthetic-access'),getUserInfo:vi.fn(async()=>({open_id:'app-scoped-user',tenant_key:'tenant-a',name:'飞书用户'}))}
+    const record=vi.fn()
+    const importer=new FeishuApprovalImporter(repository,store,[config],api,async b=>b,async b=>b,{resolve:vi.fn(async()=>[{connectionId:'seal-a',identity:null}]),record})
+    const app=createApp(repository,{authOverride:operator,feishuImporter:importer})
+    const started=await request(app).get('/api/identity-connections/seal-a/authorize?popup=1').expect(302)
+    const state=new URL(started.headers.location).searchParams.get('state')!
+    const callback=`/api/integrations/feishu/seal-a/oauth/callback?code=synthetic-code&state=${encodeURIComponent(state)}`
+    const completed=await request(app).get(callback).expect(200)
+    expect(completed.text).toContain('data-status="error" data-error-code="FEISHU_SHARED_USER_ID_REQUIRED"')
+    expect(completed.text).toContain('飞书身份验证未完成，请联系管理员检查飞书应用权限后重试。')
+    expect(completed.text).not.toContain('synthetic-code')
+    expect(completed.text).not.toContain('synthetic-access')
+    expect(completed.text).not.toContain('synthetic-only')
+    const script=await request(app).get('/api/identity-popup.js').expect(200)
+    expect(script.text).toContain('errorCode')
+    expect(script.text).toContain('FEISHU_SHARED_USER_ID_REQUIRED')
+    expect(record).not.toHaveBeenCalled()
+    expect(store.listIdentityLinks(operator)).toEqual([])
+  })
   it('reports current-user binding eligibility without exposing identity data',async()=>{
     const config:FeishuConnectionConfig={id:'seal-a',name:'合成组织',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',tenantKey:'tenant-a',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
     const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(),getUserInfo:vi.fn()}
@@ -127,6 +148,23 @@ describe('Seal shared identity projection',()=>{
     expect(store.listBindingStatuses([{id:'seal-a',name:'合成组织'}],operator)[0].status).toBe('bound')
     expect(api.downloadAttachment).not.toHaveBeenCalled()
     expect(repository.getProfileByAuthUserId('operator')?.role).toBe('operator')
+  })
+  it('rejects an open_id-only OAuth response for a tenant in shared mode without saving a local link',async()=>{
+    const config:FeishuConnectionConfig={id:'seal-a',name:'合成组织',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',tenantKey:'tenant-a',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
+    const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(async()=> 'synthetic-access'),getUserInfo:vi.fn(async()=>({open_id:'app-scoped-user',tenant_key:'tenant-a',name:'飞书用户'}))}
+    const record=vi.fn()
+    const importer=new FeishuApprovalImporter(repository,store,[config],api,async b=>b,async b=>b,{resolve:vi.fn(),record})
+    const state=new URL(importer.authorizeUrl('seal-a',operator)).searchParams.get('state')!
+    await expect(importer.completeBinding('seal-a','synthetic-code',state,operator)).rejects.toThrow('user_id')
+    expect(record).not.toHaveBeenCalled()
+    expect(store.listIdentityLinks(operator)).toEqual([])
+  })
+  it('keeps open_id-only OAuth binding for a tenant when shared mode is disabled',async()=>{
+    const config:FeishuConnectionConfig={id:'seal-a',name:'合成组织',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',tenantKey:'tenant-a',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
+    const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(async()=> 'synthetic-access'),getUserInfo:vi.fn(async()=>({open_id:'app-scoped-user',tenant_key:'tenant-a',name:'飞书用户'}))}
+    const importer=new FeishuApprovalImporter(repository,store,[config],api,async b=>b,async b=>b)
+    const state=new URL(importer.authorizeUrl('seal-a',operator)).searchParams.get('state')!
+    expect((await importer.completeBinding('seal-a','synthetic-code',state,operator)).feishuUserId).toBe('app-scoped-user')
   })
   it('blocks a previously shared applicant when the trusted background lookup returns no identity',async()=>{
     store.applySharedIdentity(connection,shared,operator)

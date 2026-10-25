@@ -194,6 +194,30 @@ function mockIdentityApi({ identity, post }: {
 }
 
 describe('product-owned Feishu settings integration', () => {
+  it.each([
+    ['seal', 'FEISHU_SHARED_USER_ID_REQUIRED', '飞书身份验证未完成，请联系管理员检查飞书应用权限后重试。'],
+    ['seal', 'untrusted-error', '飞书授权未完成，请重试。'],
+    ['expenses', 'FEISHU_SHARED_USER_ID_REQUIRED', '飞书授权未完成，请重试。'],
+  ] as const)('shows only an allowed %s popup error code %s', async (module, errorCode, notice) => {
+    const connection = { ...expenseConnection, module }
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (init?.method === 'POST') return jsonResponse({ authorizeHref: module === 'seal' ? '/trada/seal/api/identity-connections/expense-a/authorize?popup=1' : '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1' })
+      if (path.endsWith('/auth/me')) return jsonResponse({ account: { status: 'active', grants: [{ moduleKey: module, enabled: true }] } })
+      if (path.endsWith('/identity-connections')) return jsonResponse({ enabled: true, connections: [{ connectionId: 'expense-a', selfBindAllowed: true }] })
+      return jsonResponse({ enabled: true, connections: [connection], identities: [] })
+    }))
+    const onConnected = vi.fn()
+    render(<FeishuSettingsDialog open onClose={() => undefined} request={{ module, connectionId: 'expense-a', onConnected }} />)
+    fireEvent.click(await screen.findByRole('button', { name: '绑定飞书账号' }))
+    await waitFor(() => expect(popup.location.assign).toHaveBeenCalled())
+    const event = new MessageEvent('message', { origin: window.location.origin, data: { type: 'trada:feishu-oauth-popup', module, connectionId: 'expense-a', status: 'error', errorCode, message: 'untrusted raw details' } })
+    Object.defineProperty(event, 'source', { value: popup })
+    window.dispatchEvent(event)
+    expect(await screen.findByText(notice)).toBeInTheDocument()
+    expect(screen.queryByText('untrusted raw details')).not.toBeInTheDocument()
+    expect(onConnected).not.toHaveBeenCalled()
+  })
   it.each(['seal','expenses'] as const)('binds a legacy %s connection locally when shared identity is disabled',async module=>{
     const id=module==='seal'?'seal-a':'expense-a'
     const route=module==='seal'?`/trada/seal/api/identity-connections/${id}/authorize?popup=1`:`/trada/expenses/api/feishu/oauth/authorize?connectionId=${id}&popup=1`

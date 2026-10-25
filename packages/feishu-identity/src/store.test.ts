@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { chmodSync, existsSync, linkSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -15,6 +15,60 @@ function fixture(){const dir=mkdtempSync(join(tmpdir(),'trada-identity-test-'));
 afterEach(()=>{for(const cleanup of cleanups.splice(0).reverse())cleanup()})
 
 describe('independent shared Feishu identity store',()=>{
+  it('refuses missing production storage without creating a replacement',()=>{
+    const dir=mkdtempSync(join(tmpdir(),'trada-identity-existing-'));cleanups.push(()=>rmSync(dir,{recursive:true,force:true}))
+    const path=join(dir,'identity.sqlite')
+    expect(()=>createFeishuIdentityStore(path,{requireExisting:true})).toThrow('禁止自动重建')
+    expect(existsSync(path)).toBe(false)
+  })
+  it('requires private single-link production storage and keeps revocations after restart',()=>{
+    const {store,path}=fixture();store.record('account-a',proof);store.revoke('account-a','tenant-a',1);store.close()
+    chmodSync(path,0o644)
+    expect(()=>createFeishuIdentityStore(path,{requireExisting:true})).toThrow('权限')
+    chmodSync(path,0o600)
+    const alias=`${path}.alias`;symlinkSync(path,alias)
+    expect(()=>createFeishuIdentityStore(alias,{requireExisting:true})).toThrow('权限')
+    rmSync(alias);linkSync(path,alias)
+    expect(()=>createFeishuIdentityStore(path,{requireExisting:true})).toThrow('权限')
+    rmSync(alias)
+    const reopened=createFeishuIdentityStore(path,{requireExisting:true});cleanups.push(()=>reopened.close())
+    expect(reopened.get('account-a','tenant-a')).toMatchObject({status:'revoked',version:2})
+  })
+  it('does not repair missing production schema or recreate its marker',()=>{
+    const {store,path}=fixture();store.close();chmodSync(path,0o600)
+    const db=new DatabaseSync(path);db.exec('drop table feishu_identity_binding_intents');db.close()
+    expect(()=>createFeishuIdentityStore(path,{requireExisting:true})).toThrow('禁止自动修补')
+    const check=new DatabaseSync(path);expect(check.prepare("select name from sqlite_master where name='feishu_identity_binding_intents'").get()).toBeUndefined();check.close()
+  })
+  it('cannot create an empty replacement when the checked production file disappears before SQLite opens',async()=>{
+    const {store,path}=fixture();store.close();chmodSync(path,0o600)
+    vi.resetModules()
+    vi.doMock('node:fs',async(importOriginal)=>{
+      const actual=await importOriginal<typeof import('node:fs')>()
+      return {...actual,lstatSync:(...args: unknown[])=>{
+        const info=Reflect.apply(actual.lstatSync,actual,args)
+        if (args[0]===path && (args[1] as {bigint?:boolean}|undefined)?.bigint) rmSync(path)
+        return info
+      }}
+    })
+    try {
+      const isolated=await import('./store.js')
+      expect(()=>isolated.createFeishuIdentityStore(path,{requireExisting:true})).toThrow(/open|missing|缺失/i)
+      expect(existsSync(path)).toBe(false)
+    } finally { vi.doUnmock('node:fs');vi.resetModules() }
+  })
+  it('rejects foreign triggers and weakened identity constraints before accepting production traffic',()=>{
+    const {store,path}=fixture();store.close();chmodSync(path,0o600)
+    const db=new DatabaseSync(path)
+    db.exec("create trigger foreign_identity_writer after insert on feishu_person_identities begin select 1; end")
+    expect(()=>createFeishuIdentityStore(path,{requireExisting:true})).toThrow('禁止自动修补')
+    db.exec('drop trigger foreign_identity_writer')
+    const tableSql=String(db.prepare("select sql from sqlite_schema where name='feishu_person_identities'").get()!.sql)
+    db.exec('drop table feishu_person_identities')
+    db.exec(tableSql.replace(', unique(tenant_key,user_id)',''))
+    db.close()
+    expect(()=>createFeishuIdentityStore(path,{requireExisting:true})).toThrow('禁止自动修补')
+  })
   it('reuses one verified tenant user across different applications, never across tenants',()=>{
     const {store}=fixture();store.record('account-a',proof)
     const result=store.resolve('account-a',[seal,{...seal,connectionId:'other',tenantKey:'tenant-b'}])

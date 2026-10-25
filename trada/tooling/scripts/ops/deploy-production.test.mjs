@@ -39,6 +39,9 @@ const deploymentHelpers = [
   'verify-preserved-nginx-locations.mjs',
   'install-nginx-config.sh',
   'passauth-production-preflight.mjs',
+  'feishu-identity-storage.mjs',
+  'feishu-identity-lifecycle.mjs',
+  'bootstrap-feishu-identity.mjs',
   'expenses-production-preflight.mjs',
   'folio-production-preflight.mjs',
   'folio-catalog-v2-release.mjs',
@@ -500,6 +503,25 @@ function createPreparedFolioSqlite(pathname) {
   }
 }
 
+async function createPreparedFeishuIdentitySqlite(pathname) {
+  const db = new DatabaseSync(pathname)
+  try {
+    db.exec(`
+      create table integration_identity_schema (version integer primary key check(version=1));
+      insert into integration_identity_schema values (1);
+      create table feishu_person_identities (tenant_key text, auth_user_id text);
+      create table feishu_identity_connections (module text, connection_id text);
+      create table feishu_identity_evidence (tenant_key text, auth_user_id text);
+      create table feishu_identity_audit (id text primary key, action text);
+      create table feishu_identity_conflicts (id text primary key, auth_user_id text);
+      create table feishu_identity_binding_intents (tenant_key text, auth_user_id text);
+    `)
+  } finally { db.close() }
+  await writeFile(path.join(path.dirname(pathname), '.feishu-identity-initialized.json'),
+    `${JSON.stringify({ schemaVersion: 1, operation: 'first-initialization', createdAt: '2026-10-25T00:00:00.000Z' })}\n`,
+    { mode: 0o600 })
+}
+
 async function executable(file, contents) {
   await writeFile(file, contents)
   await chmod(file, 0o755)
@@ -741,6 +763,7 @@ test('deployment backup manifest verifies all database identities and keeps ever
       'manifest',
       '--directory', backupRoot,
       '--operation', 'production-deploy:test-release',
+      '--feishu-identity-state', 'disabled-uninitialized',
     ], { cwd: process.cwd(), encoding: 'utf8' })
 
     assert.equal(manifestResult.status, 0, manifestResult.stderr)
@@ -748,6 +771,7 @@ test('deployment backup manifest verifies all database identities and keeps ever
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
     assert.equal(manifest.schemaVersion, 2)
     assert.equal(manifest.operation, 'production-deploy:test-release')
+    assert.equal(manifest.artifacts.passauth.feishuIdentityState, 'disabled-uninitialized')
     assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['calculator', 'expenses', 'folio', 'formdesk', 'label', 'passauth', 'seal', 'stoka'])
     assert.equal((await stat(backupRoot)).mode & 0o777, 0o700)
     for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'calculator.sqlite', 'folio.sqlite', 'label.sqlite', 'stoka.sql', 'backup-manifest.json']) {
@@ -770,6 +794,7 @@ test('deployment backup manifest verifies all database identities and keeps ever
       'manifest',
       '--directory', backupRoot,
       '--operation', 'production-deploy:unexpected-overwrite',
+      '--feishu-identity-state', 'disabled-uninitialized',
     ], { cwd: process.cwd(), encoding: 'utf8' })
     assert.notEqual(overwrite.status, 0)
     assert.match(overwrite.stderr, /exist|overwrite|refus/i)
@@ -813,6 +838,7 @@ test('deployment backup manifest omits only explicitly optional uninitialized ap
       '--directory', backupRoot,
       '--operation', 'production-deploy:first-apps',
       '--optional-database-identities', 'expenses,calculator,folio,label',
+      '--feishu-identity-state', 'disabled-uninitialized',
     ], { cwd: process.cwd(), encoding: 'utf8' })
 
     assert.equal(manifest.status, 0, manifest.stderr)
@@ -3066,6 +3092,9 @@ if [[ "\${1:-}" == test && "\${3:-}" == "\${TRADA_TEST_CANONICAL_FAPIAO_PATH:-un
 fi
 exec "$@"
 `)
+  await executable(path.join(bin, 'id'), `#!/usr/bin/env bash
+if [[ "$*" == '-u ubuntu' ]]; then printf '%s\n' '${process.getuid?.() ?? 0}'; else exec /usr/bin/id "$@"; fi
+`)
   await executable(path.join(bin, 'stat'), `#!/usr/bin/env bash
 set -euo pipefail
 if [[ "\${1:-}" == -c && "\${2:-}" == %u && "\${3:-}" == -- ]]; then
@@ -3098,6 +3127,22 @@ state="$TRADA_TEST_STATE"
 printf 'node:%s\n' "$*" >> "$state/log"
 if [[ "\${1:-}" == --input-type=module ]]; then exit 0; fi
 case "\${1:-}" in
+  *feishu-identity-lifecycle.mjs)
+    [[ "\${2:-}" == hold && "\${3:-}" == --passauth-sqlite ]] || exit 78
+    lock="$(dirname -- "$4")/.feishu-identity-lifecycle.lock"
+    mkdir -m 700 -- "$lock" || exit 79
+    printf 'test-holder\n' > "$lock/owner.json"
+    printf 'identity-lock:ready\n' >> "$state/log"
+    printf 'ready\n'
+    if IFS= read -r line && [[ "$line" == release ]]; then
+      rm -- "$lock/owner.json"
+      rmdir -- "$lock"
+      printf 'identity-lock:released\n' >> "$state/log"
+      printf 'released\n'
+      exit 0
+    fi
+    exit 80
+    ;;
   *verify-release-coverage.mjs)
     [[ "\${3:-}" == --installed ]] || exit 90
     [[ "\${TRADA_TEST_COVERAGE_CONFLICT:-}" != 1 ]] || { echo 'release coverage mismatch' >&2; exit 90; }
@@ -3184,20 +3229,26 @@ case "\${1:-}" in
     ;;
   *create-deploy-backups.mjs)
     mode="\${2:-}"
-    destination=""; directory=""; richer_backup=""
+    source=""; destination=""; directory=""; richer_backup=""
     for ((index=3; index<=$#; index+=1)); do
       value="\${!index}"
       if [[ "$value" == --richer-backup ]]; then next=$((index + 1)); richer_backup="\${!next}"; fi
+      if [[ "$value" == --source ]]; then next=$((index + 1)); source="\${!next}"; fi
       if [[ "$value" == --destination || "$value" == --directory ]]; then
         next=$((index + 1))
         if [[ "$value" == --destination ]]; then destination="\${!next}"; else directory="\${!next}"; fi
       fi
     done
-    if [[ "$mode" == sqlite ]]; then
+    if [[ "$mode" == sqlite || "$mode" == feishu-identity-sqlite ]]; then
       install -d -m 700 "$(dirname "$destination")"
       (umask 077; printf sqlite-backup > "$destination")
+      if [[ "$mode" == feishu-identity-sqlite ]]; then
+        marker="$(dirname "$source")/.feishu-identity-initialized.json"
+        [[ -f "$marker" ]] || { echo "Missing Feishu identity initialization marker" >&2; exit 84; }
+        cp -- "$marker" "$(dirname "$destination")/.feishu-identity-initialized.json"
+      fi
     elif [[ "$mode" == manifest || "$mode" == app-manifest ]]; then
-      if [[ "$mode" == app-manifest && "$*" == *"--apps formdesk,stoka,folio,richer"* ]]; then
+      if [[ "$*" == *"--operation production-deploy-quiesced:test-release"* && "$*" == *"--richer-backup"* ]]; then
         [[ -n "$richer_backup" && -s "$richer_backup/backup-manifest.json" ]] || { echo "Missing verified Richer backup directory" >&2; exit 83; }
       fi
       (umask 077; printf '{"schemaVersion":2}\n' > "$directory/backup-manifest.json")
@@ -3863,14 +3914,19 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     const candidateBuild = log.search(/docker:build .*\btrada-stoka-candidate:test-release\b/)
     const onlineBackup = log.indexOf('--operation production-deploy:test-release')
+    const identityLockReady = log.indexOf('identity-lock:ready')
     const maintenance = log.indexOf('nginx-install:maintenance')
     const formdeskStop = log.indexOf('systemctl:stop formdesk')
     const stokaStop = log.search(/docker:compose -p stoka .*\bstop app\b/)
     const richerStop = log.search(/docker:compose -p richer .*\bstop app\b/)
     const folioStop = log.indexOf('systemctl:stop trada-folio')
+    const sealStop = log.indexOf('systemctl:stop seal')
+    const expensesStop = log.indexOf('systemctl:stop expenses')
+    const passauthStop = log.indexOf('systemctl:stop passauth')
     const quiescedBackup = log.indexOf('--operation production-deploy-quiesced:test-release')
     const firstWebSwap = log.search(/mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses|calculator)/)
-    const serviceRestart = log.indexOf('systemctl:restart passauth formdesk seal expenses calculator')
+    const passauthRestart = log.indexOf('systemctl:restart passauth\n')
+    const consumerRestart = log.indexOf('systemctl:restart formdesk seal expenses calculator')
     const candidateTag = log.indexOf('docker:image tag trada-stoka-candidate:test-release stoka-app:latest')
     const richerCandidateBuild = log.search(/docker:build .*\btrada-richer-candidate:test-release\b/)
     const richerBackup = log.indexOf('richer-data/backups/deploy-test-release')
@@ -3879,34 +3935,147 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
     const stokaSwitch = log.search(/docker:compose -p stoka .*\bup\b.*--no-build/)
     const folioStart = log.indexOf('systemctl:restart trada-folio')
     const finalNginx = log.indexOf('nginx-install:final')
+    const identityLockReleased = log.indexOf('identity-lock:released')
 
-    assert.ok(candidateBuild >= 0 && candidateBuild < onlineBackup && onlineBackup < maintenance, log)
+    assert.ok(candidateBuild >= 0 && identityLockReady >= 0 && identityLockReady < onlineBackup && onlineBackup < maintenance, log)
     assert.ok(richerCandidateBuild >= 0 && richerCandidateBuild < maintenance, log)
     assert.ok(maintenance >= 0, log)
     assert.ok(maintenance < formdeskStop && formdeskStop < stokaStop, log)
     assert.ok(stokaStop < richerStop && richerStop < folioStop, log)
-    assert.ok(folioStop < quiescedBackup && quiescedBackup < firstWebSwap, log)
-    assert.match(log, /create-deploy-backups\.mjs app-manifest .*--apps formdesk,stoka,folio,richer .*--richer-backup /)
+    assert.ok(folioStop < sealStop && sealStop < expensesStop && expensesStop < passauthStop, log)
+    assert.ok(passauthStop < quiescedBackup && quiescedBackup < firstWebSwap, log)
+    assert.match(log, /create-deploy-backups\.mjs manifest .*--operation production-deploy-quiesced:test-release .*--richer-backup /)
     assert.ok(log.includes(`--richer-backup ${path.join(fixture.root, 'richer-data/backups/deploy-test-release')}`), log)
     assert.match(await readFile(remoteUrl, 'utf8'), /sudo node \"\$release_root\/trada\/tooling\/scripts\/ops\/create-deploy-backups\.mjs\" \"\$\{manifest_args\[@\]\}\"/)
     assert.ok(richerBackup > maintenance && richerBackup < firstWebSwap, log)
     assert.ok(firstWebSwap > maintenance, log)
-    assert.ok(serviceRestart > maintenance && serviceRestart < finalNginx, log)
+    assert.ok(passauthRestart > quiescedBackup && passauthRestart < consumerRestart && consumerRestart < finalNginx, log)
     assert.ok(candidateTag > maintenance && candidateTag < stokaSwitch, log)
     assert.ok(stokaSwitch > candidateTag && stokaSwitch < finalNginx, log)
     assert.ok(richerCandidateTag > maintenance && richerCandidateTag < richerSwitch, log)
     assert.ok(richerSwitch > richerCandidateTag && richerSwitch < finalNginx, log)
     assert.ok(folioStart > richerSwitch && folioStart > stokaSwitch && folioStart < finalNginx, log)
     assert.ok(finalNginx > maintenance, log)
+    assert.ok(identityLockReleased > finalNginx, log)
     assert.doesNotMatch(log, /systemctl:restart passauth formdesk seal expenses calculator trada-folio/)
     assert.doesNotMatch(log, /docker:compose .*\sbuild\s.*\bapp\b/)
     const backups = path.join(fixture.remoteRoot, '.trada-deploy/backups')
     await readFile(path.join(backups, 'test-release/backup-manifest.json'), 'utf8')
     await readFile(path.join(backups, 'test-release-quiesced/backup-manifest.json'), 'utf8')
+    for (const filename of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'stoka.sql', 'folio.sqlite']) {
+      await readFile(path.join(backups, 'test-release-quiesced', filename))
+    }
+    assert.match(log, /--operation production-deploy:test-release --feishu-identity-state disabled-uninitialized/)
+    assert.match(log, /--operation production-deploy-quiesced:test-release --feishu-identity-state disabled-uninitialized/)
+    assert.doesNotMatch(log, /create-deploy-backups\.mjs feishu-identity-sqlite/)
+    await assert.rejects(stat(path.join(fixture.root, 'passauth-data/.feishu-identity-lifecycle.lock')), /ENOENT/)
     await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }
+})
+
+test('full release records and backs up existing Feishu identity sidecar in both phases', async () => {
+  for (const enabled of [false, true]) {
+    const fixture = await deployFixture()
+    try {
+      const sidecar = path.join(fixture.root, 'passauth-data/feishu-identity.sqlite')
+      await createPreparedFeishuIdentitySqlite(sidecar)
+      await chmod(sidecar, 0o600)
+      if (enabled) {
+        await writeFile(fixture.passauthEnv, `${await readFile(fixture.passauthEnv, 'utf8')}TRADA_FEISHU_IDENTITY_ENABLED=1\nFEISHU_IDENTITY_SQLITE_PATH=${sidecar}\n`)
+        for (const envPath of [path.join(fixture.root, 'seal-bridge.env'), path.join(fixture.root, 'expenses.env')]) {
+          await writeFile(envPath, `${await readFile(envPath, 'utf8')}TRADA_FEISHU_IDENTITY_ENABLED=1\n`)
+        }
+      }
+      const result = runRemote(fixture)
+      assert.equal(result.status, 0, result.stderr)
+      const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+      const state = enabled ? 'enabled-existing' : 'disabled-existing'
+      assert.equal(log.match(/create-deploy-backups\.mjs feishu-identity-sqlite /g)?.length, 2, log)
+      assert.match(log, new RegExp(`--operation production-deploy:test-release --feishu-identity-state ${state}`))
+      assert.match(log, new RegExp(`--operation production-deploy-quiesced:test-release --feishu-identity-state ${state}`))
+      const backups = path.join(fixture.remoteRoot, '.trada-deploy/backups')
+      await readFile(path.join(backups, 'test-release/feishu-identity.sqlite'))
+      await readFile(path.join(backups, 'test-release-quiesced/feishu-identity.sqlite'))
+      for (const phase of ['test-release', 'test-release-quiesced']) {
+        assert.equal(await readFile(path.join(backups, phase, '.feishu-identity-initialized.json'), 'utf8'),
+          await readFile(path.join(fixture.root, 'passauth-data/.feishu-identity-initialized.json'), 'utf8'))
+      }
+      assert.equal((await stat(sidecar)).mode & 0o777, 0o600)
+    } finally { await rm(fixture.root, { recursive: true, force: true }) }
+  }
+})
+
+test('full release rejects mismatched Feishu identity flags before maintenance', async () => {
+  const fixture = await deployFixture()
+  try {
+    await writeFile(path.join(fixture.root, 'seal-bridge.env'), 'TRADA_FEISHU_IDENTITY_ENABLED=1\n')
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /flag differs across PassAuth, Seal and Expenses/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:stop/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('full release rejects enabled Feishu identity storage without its fixed sidecar', async () => {
+  const fixture = await deployFixture()
+  try {
+    const sidecar = path.join(fixture.root, 'passauth-data/feishu-identity.sqlite')
+    await writeFile(fixture.passauthEnv, `NODE_ENV=production\nPLATFORM_SQLITE_PATH=${path.join(fixture.root, 'passauth-data/platform.sqlite')}\nTRADA_FEISHU_IDENTITY_ENABLED=1\nFEISHU_IDENTITY_SQLITE_PATH=${sidecar}\n`)
+    await writeFile(path.join(fixture.root, 'seal-bridge.env'), 'TRADA_FEISHU_IDENTITY_ENABLED=1\n')
+    await writeFile(path.join(fixture.root, 'expenses.env'), 'TRADA_FEISHU_IDENTITY_ENABLED=1\n')
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Enabled Feishu identity SQLite is missing/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:stop/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('full release rejects a consumer Feishu identity path outside the fixed sidecar', async () => {
+  const fixture = await deployFixture()
+  try {
+    await writeFile(path.join(fixture.root, 'seal-bridge.env'), `TRADA_INTERNAL_TOKEN=test-only\nFEISHU_IDENTITY_SQLITE_PATH=${path.join(fixture.root, 'seal-data/wrong.sqlite')}\n`)
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /path differs from fixed sidecar/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:stop/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('full release refuses an existing Feishu identity lifecycle lock without removing it', async () => {
+  const fixture = await deployFixture()
+  try {
+    const lock = path.join(fixture.root, 'passauth-data/.feishu-identity-lifecycle.lock')
+    await mkdir(lock, { mode: 0o700 })
+    await writeFile(path.join(lock, 'owner.json'), 'foreign-owner\n', { mode: 0o600 })
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /lifecycle lock holder exited before ready/)
+    assert.equal(await readFile(path.join(lock, 'owner.json'), 'utf8'), 'foreign-owner\n')
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:stop|production-deploy:test-release/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('full release refuses an existing identity database without its initialization marker', async () => {
+  const fixture = await deployFixture()
+  try {
+    const sidecar = path.join(fixture.root, 'passauth-data/feishu-identity.sqlite')
+    await createPreparedFeishuIdentitySqlite(sidecar)
+    await rm(path.join(fixture.root, 'passauth-data/.feishu-identity-initialized.json'))
+    const before = await readFile(sidecar)
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Missing Feishu identity initialization marker/)
+    assert.deepEqual(await readFile(sidecar), before)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:stop/)
+    assert.match(log, /identity-lock:released/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 
 test('duplicate PostgreSQL identity blocks full release before maintenance or service stops', async () => {
@@ -3959,6 +4128,10 @@ test('Richer candidate failure diagnoses before rollback and restores stopped St
 test('quiesced backup failure restores every stopped old service before any code switch without restoring data', async () => {
   const fixture = await deployFixture()
   try {
+    const sidecar = path.join(fixture.root, 'passauth-data/feishu-identity.sqlite')
+    await createPreparedFeishuIdentitySqlite(sidecar)
+    await chmod(sidecar, 0o600)
+    const sidecarBefore = await readFile(sidecar)
     await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-trada-folio-unit\n')
     await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
     await writeFile(path.join(fixture.state, 'active-trada-folio'), 'active\n')
@@ -3966,6 +4139,7 @@ test('quiesced backup failure restores every stopped old service before any code
     const result = runRemote(fixture, 'after-quiesced-backup')
     assert.notEqual(result.status, 0)
     assert.deepEqual(await liveSnapshot(fixture), before)
+    assert.deepEqual(await readFile(sidecar), sidecarBefore)
 
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     const maintenance = log.indexOf('nginx-install:maintenance')
@@ -3973,23 +4147,33 @@ test('quiesced backup failure restores every stopped old service before any code
     const stokaStop = log.search(/docker:compose -p stoka .*\bstop app\b/)
     const richerStop = log.search(/docker:compose -p richer .*\bstop app\b/)
     const folioStop = log.indexOf('systemctl:stop trada-folio')
+    const sealStop = log.indexOf('systemctl:stop seal')
+    const expensesStop = log.indexOf('systemctl:stop expenses')
+    const passauthStop = log.indexOf('systemctl:stop passauth')
     const quiescedBackup = log.indexOf('--operation production-deploy-quiesced:test-release')
     const restoredStoka = log.indexOf('docker:start old-stoka-container')
     const restoredRicher = log.indexOf('docker:start old-richer-container')
     const restoredFormdesk = log.lastIndexOf('systemctl:restart formdesk')
     const restoredFolio = log.lastIndexOf('systemctl:restart trada-folio')
+    const restoredPassauth = log.lastIndexOf('systemctl:restart passauth')
+    const restoredSeal = log.lastIndexOf('systemctl:restart seal')
+    const restoredExpenses = log.lastIndexOf('systemctl:restart expenses')
 
     assert.ok(maintenance < formdeskStop && formdeskStop < stokaStop, log)
     assert.ok(stokaStop < richerStop && richerStop < folioStop, log)
-    assert.ok(folioStop < quiescedBackup, log)
+    assert.ok(folioStop < sealStop && sealStop < expensesStop && expensesStop < passauthStop, log)
+    assert.ok(passauthStop < quiescedBackup, log)
     assert.ok(restoredStoka > quiescedBackup && restoredRicher > quiescedBackup, log)
     assert.ok(restoredFormdesk > quiescedBackup && restoredFolio > quiescedBackup, log)
+    assert.ok(restoredPassauth > quiescedBackup && restoredPassauth < restoredSeal && restoredSeal < restoredExpenses, log)
     assert.doesNotMatch(log, /mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses|richer|calculator|folio)/)
     assert.doesNotMatch(log, /retirement-database-restore|--single-transaction/)
 
     const backups = path.join(fixture.remoteRoot, '.trada-deploy/backups')
     await readFile(path.join(backups, 'test-release/backup-manifest.json'), 'utf8')
     await readFile(path.join(backups, 'test-release-quiesced/backup-manifest.json'), 'utf8')
+    await readFile(path.join(backups, 'test-release-quiesced/feishu-identity.sqlite'))
+    await readFile(path.join(backups, 'test-release-quiesced/.feishu-identity-initialized.json'))
     await readFile(path.join(fixture.root, 'richer-data/backups/deploy-test-release/backup-manifest.json'), 'utf8')
     await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
   } finally {
