@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { SharedIdentityError, type IdentityConnection, type IdentityModule, type VerifiedIdentityProof } from '@trada/feishu-identity'
+import { SharedIdentityError } from '@trada/feishu-identity'
 import express from 'express'
 import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 import type { PlatformModuleAccessResponseDto } from '@trada/contracts/passauth'
@@ -44,6 +44,7 @@ import {
   PlatformAdminOperationLockUnavailableError,
 } from './db/adminOperationLock.js'
 import { createModuleAccessStatusResolver, type ModuleAccessStatus } from './moduleAccessStatus.js'
+import { registerFeishuIdentityRoutes } from './feishuIdentityRoutes.js'
 import type { AuthenticatedRequest, CreateAppOptions } from './createAppTypes.js'
 export type { CreateAppOptions } from './createAppTypes.js'
 
@@ -1218,6 +1219,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     })
   }
 
+  // The encrypted Feishu signature covers the exact request bytes. Mount its
+  // opaque router before any JSON parser or session middleware changes them.
+  if (options.feishuIngress) app.use('/api/passauth/integrations/feishu/events', options.feishuIngress)
   app.use(express.json({ limit: '1mb' }))
 
   app.use((request, response, next) => {
@@ -1324,58 +1328,12 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     next(new HttpError(403, '只读模拟中不能执行此操作，请先退出模拟'))
   })
 
-  const identityModules = (account: NonNullable<AuthenticatedRequest['currentAccount']>): IdentityModule[] =>
-    (['seal', 'expenses'] as const).filter(key => account.isPlatformAdmin || repository.getModuleGrant(account.id,key).enabled)
-  function identityStore() {
-    if (!options.feishuIdentity) throw new HttpError(503,'共享飞书身份尚未启用')
-    return options.feishuIdentity
-  }
-  app.get('/api/passauth/feishu-identities', (request,response) => {
-    const account=requireAccount(request as AuthenticatedRequest)
-    if (!options.feishuIdentity) { response.set('Cache-Control','no-store').json({enabled:false,identities:[],connections:[]}); return }
-    response.set('Cache-Control','no-store').json({enabled:true,identities:options.feishuIdentity.list(account.id).map(({tenantKey,displayName,status,version})=>({tenantKey,displayName,status,version})),connections:options.feishuIdentity.connections(identityModules(account))})
-  })
-  app.post('/api/passauth/feishu-identities/:tenantKey/revoke', (request,response) => {
-    const account=requireAccount(request as AuthenticatedRequest)
-    response.set('Cache-Control','no-store').json(identityStore().revoke(account.id,String(request.params.tenantKey),request.body?.version))
-  })
-  app.post('/api/passauth/feishu-identities/bind', (request,response) => {
-    const account=requireAccount(request as AuthenticatedRequest)
-    const store=identityStore()
-    const selected=store.connections(identityModules(account)).find(c=>c.enabled && c.module===request.body?.module && c.connectionId===request.body?.connectionId)
-    if (!selected) throw new HttpError(409,'所选飞书组织不可用，请刷新后重试')
-    store.prepareBinding(account.id,selected.tenantKey,request.body?.version)
-    const id=encodeURIComponent(selected.connectionId)
-    const authorizeHref=selected.module==='seal'?`/trada/seal/api/identity-connections/${id}/authorize${request.body?.popup===true?'?popup=1':''}`:`/trada/expenses/api/feishu/oauth/authorize?connectionId=${id}${request.body?.popup===true?'&popup=1':''}`
-    response.set('Cache-Control','no-store').json({authorizeHref})
-  })
-  for (const action of ['resolve','record'] as const) app.post(`/internal/passauth/feishu-identities/:module/${action}`, (request,response) => {
-    requireInternalToken(request,internalToken)
-    const account=requireAccount(request as AuthenticatedRequest)
-    if (previewContext(request)) throw new HttpError(403,'只读模拟中不能读取或修改真实飞书身份')
-    const module=request.params.module as IdentityModule
-    if (!identityModules(account).includes(module)) throw new HttpError(403,'模块访问未启用')
-    const store=identityStore()
-    if (action==='resolve') {
-      const connections=request.body?.connections as IdentityConnection[]
-      if (!Array.isArray(connections) || connections.some(c=>!c || c.module!==module)) throw new HttpError(400,'应用连接来源不匹配')
-      response.set('Cache-Control','no-store').json(store.resolve(account.id,connections))
-    } else {
-      const proof=request.body?.proof as VerifiedIdentityProof
-      if (!proof || proof.module!==module) throw new HttpError(400,'身份来源不匹配')
-      response.set('Cache-Control','no-store').json(store.record(account.id,proof))
-    }
-  })
-
-  app.post('/internal/passauth/feishu-identities/seal/event', (request,response) => {
-    requireInternalToken(request,internalToken)
-    if (parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE]) throw new HttpError(403,'只读模拟中不能解析飞书任务身份')
-    const connection=request.body?.connection as IdentityConnection
-    if (!connection || connection.module!=='seal' || !connection.enabled) throw new HttpError(400,'应用连接无效')
-    const shared=identityStore().findByUserId(connection.tenantKey,request.body?.userId)
-    const account=shared?repository.getAccountById(shared.authUserId):null
-    const allowed=account?.status==='active' && !account.mustChangePassword && identityModules(account).includes('seal')
-    response.set('Cache-Control','no-store').json(shared?{...shared,status:allowed?shared.status:'revoked'}:null)
+  registerFeishuIdentityRoutes(app, repository, options.feishuIdentity, {
+    account: requireAccount,
+    internal: (request) => requireInternalToken(request, internalToken),
+    previewContext,
+    hasPreviewCookie: (request) => Boolean(parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE]),
+    error: (status, message) => new HttpError(status, message),
   })
 
   app.post('/api/auth/login', async (request, response) => {

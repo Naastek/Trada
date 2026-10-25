@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
-const RUNTIME_PATH = /^(?:frontend\/apps\/[^/]+\/|backend\/apps\/[^/]+\/|trada\/design-system\/|trada\/foundation\/(?:shared|contracts|backend-kit)\/|packages\/(?:document-text|formdesk-domain|feishu-identity)\/|package\.json$|package-lock\.json$)/
+const RUNTIME_PATH = /^(?:frontend\/apps\/[^/]+\/|frontend\/integrations\/|backend\/apps\/[^/]+\/|backend\/integrations\/feishu-ingress\/|trada\/design-system\/|trada\/foundation\/(?:shared|contracts|backend-kit)\/|packages\/(?:document-text|formdesk-domain|feishu-identity)\/|package\.json$|package-lock\.json$)/
 const NON_RUNTIME_PATH = /\.(?:md|mdx)$|\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)(?:test|tests|__tests__|__mocks__|__snapshots__)(?:\/|$)/
 const IGNORED_PATH = /^(?:trada\/tooling\/|scripts\/|docs\/|trada\/docs\/)/
 

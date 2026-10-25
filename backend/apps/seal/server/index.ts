@@ -42,8 +42,14 @@ setImmediate(() => {
   void feishuImporter.resumeQueuedEvents().catch((error: unknown) => {
     console.error('Seal 飞书待处理事件恢复失败', { message: error instanceof Error ? error.message : '未知错误' })
   })
+  void feishuImporter.resumePendingVerifiedEvents().catch((error:unknown)=>{
+    console.error('Seal 已验证飞书收件恢复失败',{message:error instanceof Error?error.message:'未知错误'})
+  })
 })
-const feishuRetryTimer = setInterval(() => { void feishuImporter.resumeQueuedEvents() }, 60_000)
+const feishuRetryTimer = setInterval(() => {
+  void feishuImporter.resumeQueuedEvents()
+  void feishuImporter.resumePendingVerifiedEvents()
+}, 60_000)
 feishuRetryTimer.unref()
 const app = createApp(repository, {
   internalPlatformToken: config.internalPlatformToken,

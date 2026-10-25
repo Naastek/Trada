@@ -9,7 +9,7 @@ import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import type { FeishuSettingsRequest } from './index'
 
 type Connection = {module:'seal'|'expenses';connectionId:string;tenantKey:string;name:string;enabled:boolean}
-type Capability = Connection & {selfBindAllowed:boolean;reason?:'admin_managed'|'missing_permissions'|'unavailable'}
+type Capability = Connection & {selfBindAllowed:boolean;verifyOwnIdentityAllowed:boolean;reason?:'admin_managed'|'missing_permissions'|'unavailable'}
 type Identity = {tenantKey:string;displayName:string;status:'active'|'revoked';version:number}
 type IdentityStatus = {enabled:boolean;connections:Connection[];identities:Identity[]}
 const disabledStatus:IdentityStatus={enabled:false,connections:[],identities:[]}
@@ -24,8 +24,8 @@ function parseCapabilities(value:unknown,module:Connection['module']):{enabled:b
   return {enabled:result.enabled,connections:result.connections.map((entry:unknown)=>{
     if(!entry||typeof entry!=='object')throw new Error('invalid connection capability')
     const item=entry as Record<string,unknown>
-    if(typeof item.connectionId!=='string'||typeof item.selfBindAllowed!=='boolean'||(item.reason!==undefined&&!['admin_managed','missing_permissions','unavailable'].includes(String(item.reason)))||(!result.enabled&&(typeof item.tenantKey!=='string'||typeof item.name!=='string'||typeof item.enabled!=='boolean')))throw new Error('invalid connection capability')
-    return {module,connectionId:item.connectionId,tenantKey:typeof item.tenantKey==='string'?item.tenantKey:'',name:typeof item.name==='string'?item.name:'',enabled:item.enabled!==false,selfBindAllowed:item.enabled!==false&&item.selfBindAllowed===true,reason:item.reason as Capability['reason']}
+    if(typeof item.connectionId!=='string'||typeof item.selfBindAllowed!=='boolean'||(item.verifyOwnIdentityAllowed!==undefined&&typeof item.verifyOwnIdentityAllowed!=='boolean')||(item.reason!==undefined&&!['admin_managed','missing_permissions','unavailable'].includes(String(item.reason)))||typeof item.tenantKey!=='string'||typeof item.name!=='string'||typeof item.enabled!=='boolean')throw new Error('invalid connection capability')
+    return {module,connectionId:item.connectionId,tenantKey:typeof item.tenantKey==='string'?item.tenantKey:'',name:typeof item.name==='string'?item.name:'',enabled:item.enabled!==false,selfBindAllowed:item.enabled!==false&&item.selfBindAllowed===true,verifyOwnIdentityAllowed:result.enabled===true&&item.enabled!==false&&item.verifyOwnIdentityAllowed===true,reason:item.reason as Capability['reason']}
   })}
 }
 const capabilityKey=(module:Connection['module'],connectionId:string)=>`${module}:${connectionId}`
@@ -111,6 +111,7 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
   async function bind(connection:Connection,identity?:Identity){
     if (inFlight.current || !isCurrent()) return
     const currentGeneration=generation.current
+    const sharedBinding=status.enabled&&Boolean(connection.tenantKey)
     // The blank window must be created in the click task, before any awaited request.
     const popup=window.open('', '_blank', 'popup,width=560,height=720')
     if (!popup) { setMutationError('浏览器阻止了授权弹窗，请允许弹窗后重试。'); return }
@@ -131,20 +132,20 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
       }
       void (async()=>{
         try{
-          const path=status.enabled?'/trada/passauth/api/passauth/feishu-identities':connection.module==='seal'?'/trada/seal/api/bootstrap':'/trada/expenses/api/feishu/status'
+          const path=sharedBinding?'/trada/passauth/api/passauth/feishu-identities':connection.module==='seal'?'/trada/seal/api/bootstrap':'/trada/expenses/api/feishu/status'
           const response=await fetch(path,{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(15000)})
           if(!isCurrentGeneration(currentGeneration))return
           assertResponseOk(response)
           const current=await response.json() as IdentityStatus & {feishuBindings?:Array<{connectionId:string;status:string}>}
           if(!isCurrentGeneration(currentGeneration))return
-          const confirmed=status.enabled
+          const confirmed=sharedBinding
             ? current.enabled===true&&current.identities?.some(item=>item.tenantKey===connection.tenantKey&&item.status==='active')
             : connection.module==='seal'
               ? current.feishuBindings?.some(item=>item.connectionId===connection.connectionId&&item.status==='bound')
               : current.identities?.some(item=>(item as unknown as {connectionId?:string}).connectionId===connection.connectionId)
           if(!confirmed)throw new Error('binding was not confirmed')
           setAttempt(value=>value+1)
-          window.dispatchEvent(new CustomEvent('trada:feishu-identity-changed',{detail:status.enabled?{tenantKey:connection.tenantKey}:{tenantKey:connection.tenantKey,module:connection.module}}))
+          window.dispatchEvent(new CustomEvent('trada:feishu-identity-changed',{detail:sharedBinding?{tenantKey:connection.tenantKey}:{tenantKey:connection.tenantKey,module:connection.module}}))
           request?.onConnected?.()
         }catch{if(isCurrentGeneration(currentGeneration))setMutationError('授权状态尚未确认，请刷新后重试。')}
       })()
@@ -168,16 +169,17 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
       if(currentResponse.enabled!==status.enabled)throw new Error('identity mode changed')
       const current=currentResponse.connections
       setCapabilities(previous=>[...previous.filter(item=>item.module!==connection.module),...current])
-      if(!current.some(item=>item.connectionId===connection.connectionId&&(status.enabled||item.tenantKey===connection.tenantKey)&&item.selfBindAllowed)){
+      if(!current.some(item=>item.connectionId===connection.connectionId&&item.tenantKey===connection.tenantKey&&(item.selfBindAllowed||(sharedBinding&&item.verifyOwnIdentityAllowed)))){
         popupCleanup.current=null;cleanup()
         setMutationError('当前连接已不能自行绑定，请刷新设置或联系管理员。')
         return
       }
       const id=encodeURIComponent(connection.connectionId)
-      const expected=connection.module==='seal'?`/trada/seal/api/identity-connections/${id}/authorize?popup=1`:`/trada/expenses/api/feishu/oauth/authorize?connectionId=${id}&popup=1`
+      const tenantQuery=sharedBinding?`tenantKey=${encodeURIComponent(connection.tenantKey)}&`:''
+      const expected=connection.module==='seal'?`/trada/seal/api/identity-connections/${id}/authorize?${tenantQuery}popup=1`:`/trada/expenses/api/feishu/oauth/authorize?connectionId=${id}&${tenantQuery}popup=1`
       let authorizeHref=expected
-      if(status.enabled){
-        const result=await mutate('/trada/passauth/api/passauth/feishu-identities/bind',{module:connection.module,connectionId:connection.connectionId,version:identity?.version??0,popup:true},currentGeneration)
+      if(sharedBinding){
+        const result=await mutate('/trada/passauth/api/passauth/feishu-identities/bind',{module:connection.module,connectionId:connection.connectionId,tenantKey:connection.tenantKey,version:identity?.version??0,popup:true},currentGeneration)
         if (!isCurrentGeneration(currentGeneration)) { popupCleanup.current=null; cleanup(); return }
         if(result.authorizeHref!==expected)throw new Error('invalid authorization destination')
         authorizeHref=result.authorizeHref
@@ -202,6 +204,7 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
   const target=status.connections.find(c=>c.connectionId===request?.connectionId&&(!request.module||c.module===request.module))
   const targetTenant=request?.tenantKey??target?.tenantKey
   const tenants=[...new Set([...status.connections.map(c=>c.tenantKey),...status.identities.map(i=>i.tenantKey)])].sort((left,right)=>Number(right===targetTenant)-Number(left===targetTenant))
+  const legacyConnections=status.enabled?capabilities.filter(c=>!c.tenantKey):[]
   const capabilityByConnection=new Map(capabilities.map(item=>[capabilityKey(item.module,item.connectionId),item]))
   return createPortal(<>
     <Modal open={open} onClose={()=>{if(!busy)onClose()}} title="飞书设置">
@@ -213,13 +216,15 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
             const connections=allConnections.filter(c=>c.enabled)
             const identity=status.identities.find(i=>i.tenantKey===tenant)
             const preferred=connections.find(c=>c.connectionId===request?.connectionId&&(!request.module||c.module===request.module))
-            const source=[preferred,...connections].find(c=>c&&capabilityByConnection.get(capabilityKey(c.module,c.connectionId))?.selfBindAllowed)
+            const candidates=[preferred,...connections].filter((c):c is Connection=>Boolean(c))
+            const source=candidates.find(c=>capabilityByConnection.get(capabilityKey(c.module,c.connectionId))?.selfBindAllowed)??candidates.find(c=>capabilityByConnection.get(capabilityKey(c.module,c.connectionId))?.verifyOwnIdentityAllowed)
+            const verifyOnly=source&&!capabilityByConnection.get(capabilityKey(source.module,source.connectionId))?.selfBindAllowed
             const blocked=connections.map(c=>capabilityByConnection.get(capabilityKey(c.module,c.connectionId))?.reason)
             const statusText=identity?.status==='active'?`已绑定：${identity.displayName}`:identity?.status==='revoked'?'已解除共享绑定':'尚未共享绑定'
             const reason=blocked.includes('admin_managed')?'该组织的飞书身份由管理员配置，不能自行重新绑定。':blocked.includes('missing_permissions')?'当前账号缺少应用绑定所需权限，请联系管理员。':'当前组织暂无可自行绑定的连接，请联系管理员。'
             return <div key={tenant} className="trada-section__header" aria-label={allConnections[0]?.name??'已有组织绑定'}>
               <div className="trada-section__heading"><strong>{allConnections[0]?.name??'已有组织绑定'}</strong>{tenant===targetTenant?<p className="muted">当前选择的组织</p>:null}<p className="muted">{statusText}</p>{identity?.status!=='active'&&!source?<p className="muted">{reason}</p>:null}</div>
-              <div className="trada-section__actions">{identity?.status==='active'?<>{source?<Button disabled={busy} onClick={()=>void bind(source,identity)}>重新连接飞书账号</Button>:null}<Button variant="danger" disabled={busy} onClick={()=>void revoke(identity)}>解除共享绑定</Button></>:source?<Button disabled={busy} onClick={()=>void bind(source,identity)}>{identity?'重新绑定飞书账号':'绑定飞书账号'}</Button>:null}</div>
+              <div className="trada-section__actions">{identity?.status==='active'?<>{source?<Button disabled={busy} onClick={()=>void bind(source,identity)}>{verifyOnly?'验证我的飞书身份':'重新连接飞书账号'}</Button>:null}<Button variant="danger" disabled={busy} onClick={()=>void revoke(identity)}>解除共享绑定</Button></>:source?<Button disabled={busy} onClick={()=>void bind(source,identity)}>{verifyOnly?'验证我的飞书身份':identity?'重新绑定飞书账号':'绑定飞书账号'}</Button>:null}</div>
             </div>
           })}
           {!tenants.length?<EmptyState message="暂无可绑定的飞书组织，请联系管理员核实应用连接。"/>:null}
@@ -230,11 +235,17 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
           </div>)}
           {!capabilities.length?<EmptyState message="暂无可绑定的飞书连接，请联系管理员核实应用设置。"/>:null}
         </Section>}
+        {legacyConnections.length?<Section title="原有飞书连接">
+          {legacyConnections.map(connection=><div key={capabilityKey(connection.module,connection.connectionId)} className="trada-section__header">
+            <div className="trada-section__heading"><strong>{connection.name}</strong><p className="muted">{connection.module==='seal'?'用印审批':'报销审批'}</p>{!connection.selfBindAllowed?<p className="muted">{connection.reason==='admin_managed'?'该连接由管理员配置，不能自行绑定。':connection.reason==='missing_permissions'?'当前账号缺少绑定权限，请联系管理员。':'该连接目前不可自行绑定。'}</p>:null}</div>
+            {connection.selfBindAllowed?<div className="trada-section__actions"><Button disabled={busy} onClick={()=>void bind(connection)}>连接飞书账号</Button></div>:null}
+          </div>)}
+        </Section>:null}
         {mutationError?<ErrorState message={mutationError}/>:null}
         {links.length?<Section title="集成设置">
           <div className="trada-section__actions">
-          {links.includes('seal')?<ButtonLink href={feishuIntegrationHref('seal')} icon={<ExternalLink aria-hidden="true" size={14}/>}>{status.enabled?'Seal 应用设置':'Seal 飞书账号'}</ButtonLink>:null}
-          {links.includes('expenses')?<ButtonLink href={feishuIntegrationHref('expenses')} icon={<ExternalLink aria-hidden="true" size={14}/>}>{status.enabled?'Expenses 报销设置':'Expenses 飞书账号与报销设置'}</ButtonLink>:null}
+          {links.includes('seal')?<ButtonLink href={feishuIntegrationHref('seal')} icon={<ExternalLink aria-hidden="true" size={14}/>}>{status.enabled?'用印审批设置':'Seal 飞书账号'}</ButtonLink>:null}
+          {links.includes('expenses')?<ButtonLink href={feishuIntegrationHref('expenses')} icon={<ExternalLink aria-hidden="true" size={14}/>}>{status.enabled?'报销审批设置':'Expenses 飞书账号与报销设置'}</ButtonLink>:null}
           </div>
         </Section>:<EmptyState message="当前账号没有可用的飞书模块设置。"/>}
         </div>

@@ -26,7 +26,7 @@ describe('shared Feishu settings navigation', () => {
   it('shows a single personal identity for one organization shared by both applications', async () => {
     const connections=[{module:'seal',connectionId:'seal-a',tenantKey:'tenant-a',name:'合成组织',enabled:true},{module:'expenses',connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true}]
     const status={enabled:true,connections,identities:[{tenantKey:'tenant-a',displayName:'合成用户',status:'active',version:2}]}
-    const fetch=vi.fn(async(input:RequestInfo|URL)=>({ok:true,json:async()=>String(input).endsWith('/auth/me')?{account:{status:'active',isPlatformAdmin:true}}:String(input).endsWith('/identity-connections')?{enabled:true,connections:[{connectionId:String(input).includes('/seal/')?'seal-a':'expense-a',selfBindAllowed:true}]}:status}))
+    const fetch=vi.fn(async(input:RequestInfo|URL)=>({ok:true,json:async()=>String(input).endsWith('/auth/me')?{account:{status:'active',isPlatformAdmin:true}}:String(input).endsWith('/identity-connections')?{enabled:true,connections:[{connectionId:String(input).includes('/seal/')?'seal-a':'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true,selfBindAllowed:true}]}:status}))
     vi.stubGlobal('fetch',fetch)
     render(<FeishuSettingsDialog open onClose={()=>undefined}/>)
     expect(await screen.findByText('已绑定：合成用户')).toBeInTheDocument()
@@ -54,21 +54,95 @@ describe('shared Feishu settings navigation', () => {
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
   })
+  it('verifies an administrator-managed identity once without offering business rebinding', async () => {
+    let confirmed=false
+    const status={enabled:true,connections:[{module:'expenses',connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true}],identities:[]}
+    const authorizeHref='/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&tenantKey=tenant-a&popup=1'
+    const fetch=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+      const path=String(input)
+      if(path.endsWith('/auth/me'))return jsonResponse({account:{status:'active',grants:[{moduleKey:'expenses',enabled:true}]}})
+      if(path.endsWith('/identity-connections'))return jsonResponse({enabled:true,connections:[{connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true,selfBindAllowed:false,verifyOwnIdentityAllowed:true,reason:'admin_managed'}]})
+      if(path.endsWith('/feishu-identities/bind')&&init?.method==='POST')return jsonResponse({authorizeHref})
+      return jsonResponse({...status,identities:confirmed?[{tenantKey:'tenant-a',displayName:'合成用户',status:'active',version:1}]:[]})
+    })
+    vi.stubGlobal('fetch',fetch)
+    render(<FeishuSettingsDialog open onClose={()=>undefined}/>)
+    fireEvent.click(await screen.findByRole('button',{name:'验证我的飞书身份'}))
+    expect(screen.queryByRole('button',{name:'绑定飞书账号'})).not.toBeInTheDocument()
+    await waitFor(()=>expect(popup.location.assign).toHaveBeenCalledWith(new URL(authorizeHref,window.location.origin).href))
+    const posted=fetch.mock.calls.find(([input,init])=>String(input).endsWith('/feishu-identities/bind')&&init?.method==='POST')
+    expect(JSON.parse(String(posted?.[1]?.body))).toEqual({module:'expenses',connectionId:'expense-a',tenantKey:'tenant-a',version:0,popup:true})
+    confirmed=true
+    act(()=>window.dispatchEvent(new MessageEvent('message',{origin:window.location.origin,source:popup,data:{type:'trada:feishu-oauth-popup',module:'expenses',connectionId:'expense-a',status:'connected'}})))
+    expect(await screen.findByText('已绑定：合成用户')).toBeInTheDocument()
+    expect(screen.getAllByText('合成组织')).toHaveLength(1)
+    expect(fetch.mock.calls.some(([input])=>String(input).includes('/seal/'))).toBe(false)
+  })
+  it('stops a verification-only popup when that capability is withdrawn before authorization', async () => {
+    let reads=0
+    const fetch=vi.fn(async(input:RequestInfo|URL)=>{
+      const path=String(input)
+      if(path.endsWith('/auth/me'))return jsonResponse({account:{status:'active',grants:[{moduleKey:'expenses',enabled:true}]}})
+      if(path.endsWith('/identity-connections'))return jsonResponse({enabled:true,connections:[{connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true,selfBindAllowed:false,verifyOwnIdentityAllowed:++reads===1,reason:'admin_managed'}]})
+      return jsonResponse({enabled:true,connections:[{module:'expenses',connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true}],identities:[]})
+    })
+    vi.stubGlobal('fetch',fetch)
+    render(<FeishuSettingsDialog open onClose={()=>undefined}/>)
+    fireEvent.click(await screen.findByRole('button',{name:'验证我的飞书身份'}))
+    expect(await screen.findByText(/当前连接已不能自行绑定/)).toBeInTheDocument()
+    expect(popup.close).toHaveBeenCalled()
+    expect(fetch.mock.calls.some(([input])=>String(input).endsWith('/feishu-identities/bind'))).toBe(false)
+  })
+  it('stops when a connection changes organization after the dialog opens', async () => {
+    let reads=0
+    const fetch=vi.fn(async(input:RequestInfo|URL)=>{
+      const path=String(input)
+      if(path.endsWith('/auth/me'))return jsonResponse({account:{status:'active',grants:[{moduleKey:'expenses',enabled:true}]}})
+      if(path.endsWith('/identity-connections'))return jsonResponse({enabled:true,connections:[{connectionId:'expense-a',tenantKey:++reads===1?'tenant-a':'tenant-b',name:'合成组织',enabled:true,selfBindAllowed:true}]})
+      return jsonResponse({enabled:true,connections:[{module:'expenses',connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true}],identities:[]})
+    })
+    vi.stubGlobal('fetch',fetch)
+    render(<FeishuSettingsDialog open onClose={()=>undefined}/>)
+    fireEvent.click(await screen.findByRole('button',{name:'绑定飞书账号'}))
+    expect(await screen.findByText(/当前连接已不能自行绑定/)).toBeInTheDocument()
+    expect(popup.close).toHaveBeenCalled()
+    expect(fetch.mock.calls.some(([input])=>String(input).endsWith('/feishu-identities/bind'))).toBe(false)
+  })
+  it('keeps a legacy connection usable beside the shared organization without creating a shared binding intent', async () => {
+    const onConnected=vi.fn()
+    const fetch=vi.fn(async(input:RequestInfo|URL)=>{
+      const path=String(input)
+      if(path.endsWith('/auth/me'))return jsonResponse({account:{status:'active',grants:[{moduleKey:'expenses',enabled:true}]}})
+      if(path.endsWith('/identity-connections'))return jsonResponse({enabled:true,connections:[{connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true,selfBindAllowed:true},{connectionId:'legacy-a',tenantKey:'',name:'合成旧连接',enabled:true,selfBindAllowed:true}]})
+      if(path.endsWith('/feishu/status'))return jsonResponse({identities:[{connectionId:'legacy-a'}]})
+      return jsonResponse({enabled:true,connections:[{module:'expenses',connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true}],identities:[]})
+    })
+    vi.stubGlobal('fetch',fetch)
+    render(<FeishuSettingsDialog open onClose={()=>undefined} request={{onConnected}}/>)
+    expect(await screen.findByText('原有飞书连接')).toBeInTheDocument()
+    expect(screen.getByText('合成旧连接')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button',{name:'连接飞书账号'}))
+    await waitFor(()=>expect(popup.location.assign).toHaveBeenCalledWith(new URL('/trada/expenses/api/feishu/oauth/authorize?connectionId=legacy-a&popup=1',window.location.origin).href))
+    act(()=>window.dispatchEvent(new MessageEvent('message',{origin:window.location.origin,source:popup,data:{type:'trada:feishu-oauth-popup',module:'expenses',connectionId:'legacy-a',status:'connected'}})))
+    await waitFor(()=>expect(onConnected).toHaveBeenCalledTimes(1))
+    expect(fetch.mock.calls.some(([input])=>String(input).endsWith('/feishu-identities/bind'))).toBe(false)
+    expect(screen.queryByText(/授权状态尚未确认/)).not.toBeInTheDocument()
+  })
   it('hides self-binding for an administrator-managed Expenses identity', async () => {
     const status={enabled:true,connections:[{module:'expenses',connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true}],identities:[]}
-    const fetch=vi.fn(async(input:RequestInfo|URL)=>({ok:true,json:async()=>String(input).endsWith('/auth/me')?{account:{status:'active',grants:[{moduleKey:'expenses',enabled:true}]}}:String(input).endsWith('/identity-connections')?{enabled:true,connections:[{connectionId:'expense-a',selfBindAllowed:false,reason:'admin_managed'}]}:status}))
+    const fetch=vi.fn(async(input:RequestInfo|URL)=>({ok:true,json:async()=>String(input).endsWith('/auth/me')?{account:{status:'active',grants:[{moduleKey:'expenses',enabled:true}]}}:String(input).endsWith('/identity-connections')?{enabled:true,connections:[{connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true,selfBindAllowed:false,reason:'admin_managed'}]}:status}))
     vi.stubGlobal('fetch',fetch)
     render(<FeishuSettingsDialog open onClose={()=>undefined}/>)
     expect(await screen.findByText(/飞书身份由管理员配置/)).toBeInTheDocument()
     expect(screen.queryByRole('button',{name:'绑定飞书账号'})).not.toBeInTheDocument()
-    expect(screen.getByRole('link',{name:'Expenses 报销设置'})).toBeInTheDocument()
+    expect(screen.getByRole('link',{name:'报销审批设置'})).toBeInTheDocument()
   })
   it('uses an eligible Seal connection in the same organization when Expenses is administrator-managed', async () => {
     const status={enabled:true,connections:[{module:'expenses',connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true},{module:'seal',connectionId:'seal-a',tenantKey:'tenant-a',name:'合成组织',enabled:true}],identities:[]}
     const fetch=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
       const path=String(input)
       if(init?.method==='POST')return {ok:false}
-      return {ok:true,json:async()=>path.endsWith('/auth/me')?{account:{status:'active',isPlatformAdmin:true}}:path.endsWith('/identity-connections')?{enabled:true,connections:[{connectionId:path.includes('/seal/')?'seal-a':'expense-a',selfBindAllowed:path.includes('/seal/'),reason:path.includes('/seal/')?undefined:'admin_managed'}]}:status}
+      return {ok:true,json:async()=>path.endsWith('/auth/me')?{account:{status:'active',isPlatformAdmin:true}}:path.endsWith('/identity-connections')?{enabled:true,connections:[{connectionId:path.includes('/seal/')?'seal-a':'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true,selfBindAllowed:path.includes('/seal/'),reason:path.includes('/seal/')?undefined:'admin_managed'}]}:status}
     })
     vi.stubGlobal('fetch',fetch)
     render(<FeishuSettingsDialog open onClose={()=>undefined}/>)
@@ -82,7 +156,7 @@ describe('shared Feishu settings navigation', () => {
     let capabilityReads=0
     const fetch=vi.fn(async(input:RequestInfo|URL)=>{
       const path=String(input)
-      if(path.endsWith('/identity-connections')){capabilityReads++;return {ok:true,json:async()=>({enabled:true,connections:[{connectionId:'expense-a',selfBindAllowed:capabilityReads===1,reason:capabilityReads===1?undefined:'admin_managed'}]})}}
+      if(path.endsWith('/identity-connections')){capabilityReads++;return {ok:true,json:async()=>({enabled:true,connections:[{connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true,selfBindAllowed:capabilityReads===1,reason:capabilityReads===1?undefined:'admin_managed'}]})}}
       return {ok:true,json:async()=>path.endsWith('/auth/me')?{account:{status:'active',grants:[{moduleKey:'expenses',enabled:true}]}}:status}
     })
     vi.stubGlobal('fetch',fetch)
@@ -184,9 +258,9 @@ function mockIdentityApi({ identity, post }: {
 } = {}) {
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
-    if (init?.method === 'POST') return post ? post(path, init) : jsonResponse({ authorizeHref: '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1' })
+    if (init?.method === 'POST') return post ? post(path, init) : jsonResponse({ authorizeHref: '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&tenantKey=tenant%2Fa&popup=1' })
     if (path.endsWith('/auth/me')) return jsonResponse({ account: { status: 'active', grants: [{ moduleKey: 'expenses', enabled: true }] } })
-    if (path.endsWith('/identity-connections')) return jsonResponse({ enabled: true, connections: [{ connectionId: 'expense-a', selfBindAllowed: true }] })
+    if (path.endsWith('/identity-connections')) return jsonResponse({ enabled: true, connections: [{ connectionId: 'expense-a', tenantKey:expenseConnection.tenantKey,name:'合成组织',enabled:true,selfBindAllowed: true }] })
     return jsonResponse({ enabled: true, connections: [expenseConnection], identities: identity ? [identity] : [] })
   })
   vi.stubGlobal('fetch', fetch)
@@ -202,9 +276,9 @@ describe('product-owned Feishu settings integration', () => {
     const connection = { ...expenseConnection, module }
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
-      if (init?.method === 'POST') return jsonResponse({ authorizeHref: module === 'seal' ? '/trada/seal/api/identity-connections/expense-a/authorize?popup=1' : '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1' })
+      if (init?.method === 'POST') return jsonResponse({ authorizeHref: module === 'seal' ? '/trada/seal/api/identity-connections/expense-a/authorize?tenantKey=tenant%2Fa&popup=1' : '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&tenantKey=tenant%2Fa&popup=1' })
       if (path.endsWith('/auth/me')) return jsonResponse({ account: { status: 'active', grants: [{ moduleKey: module, enabled: true }] } })
-      if (path.endsWith('/identity-connections')) return jsonResponse({ enabled: true, connections: [{ connectionId: 'expense-a', selfBindAllowed: true }] })
+      if (path.endsWith('/identity-connections')) return jsonResponse({ enabled: true, connections: [{ connectionId: 'expense-a', tenantKey:expenseConnection.tenantKey,name:'合成组织',enabled:true,selfBindAllowed: true }] })
       return jsonResponse({ enabled: true, connections: [connection], identities: [] })
     }))
     const onConnected = vi.fn()
@@ -317,7 +391,7 @@ describe('product-owned Feishu settings integration', () => {
     fireEvent.click(await screen.findByRole('button', { name: '绑定飞书账号' }))
     await waitFor(() => expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
     view.rerender(<ProductChromeFixture navigate={navigate} preview={change === 'preview'} disabled={change === 'disabled'} scope={change === 'scope' ? 'actor-b' : 'actor-a'} />)
-    await act(async () => authorization.resolve(jsonResponse({ authorizeHref: '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1' })))
+    await act(async () => authorization.resolve(jsonResponse({ authorizeHref: '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&tenantKey=tenant%2Fa&popup=1' })))
     expect(navigate).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog', { name: '飞书设置' })).not.toBeInTheDocument()
   })
@@ -332,21 +406,21 @@ describe('product-owned Feishu settings integration', () => {
     await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1))
     expect(fetch.mock.calls.filter(([path]) => String(path).endsWith('/identity-connections'))).toHaveLength(2)
     const posted = fetch.mock.calls.find(([, init]) => init?.method === 'POST')!
-    expect(JSON.parse(String(posted[1]?.body))).toEqual({ module: 'expenses', connectionId: 'expense-a', version: 4, popup: true })
+    expect(JSON.parse(String(posted[1]?.body))).toEqual({ module: 'expenses', connectionId: 'expense-a', tenantKey:'tenant/a', version: 4, popup: true })
     expect(posted[1]).toMatchObject({ credentials: 'include', redirect: 'error' })
     fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
     expect(close).not.toHaveBeenCalled()
-    await act(async () => authorization.resolve(jsonResponse({ authorizeHref: '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1' })))
-    expect(navigate).toHaveBeenCalledExactlyOnceWith('/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1')
+    await act(async () => authorization.resolve(jsonResponse({ authorizeHref: '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&tenantKey=tenant%2Fa&popup=1' })))
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&tenantKey=tenant%2Fa&popup=1')
   })
 
   it('accepts only the opened same-origin popup and confirms the shared identity before notifying the caller', async () => {
     let connected=false
     const fetch=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
       const path=String(input)
-      if(init?.method==='POST')return jsonResponse({authorizeHref:'/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1'})
+      if(init?.method==='POST')return jsonResponse({authorizeHref:'/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&tenantKey=tenant%2Fa&popup=1'})
       if(path.endsWith('/auth/me'))return jsonResponse({account:{status:'active',grants:[{moduleKey:'expenses',enabled:true}]}})
-      if(path.endsWith('/identity-connections'))return jsonResponse({enabled:true,connections:[{connectionId:'expense-a',selfBindAllowed:true}]})
+      if(path.endsWith('/identity-connections'))return jsonResponse({enabled:true,connections:[{connectionId:'expense-a',tenantKey:expenseConnection.tenantKey,name:'合成组织',enabled:true,selfBindAllowed:true}]})
       return jsonResponse({enabled:true,connections:[expenseConnection],identities:connected?[{tenantKey:'tenant/a',displayName:'合成用户',status:'active',version:1}]:[]})
     })
     vi.stubGlobal('fetch',fetch)
@@ -356,7 +430,7 @@ describe('product-owned Feishu settings integration', () => {
     try{
       render(<FeishuSettingsDialog open request={{module:'expenses',connectionId:'expense-a',tenantKey:'tenant/a',onConnected}} onClose={()=>undefined}/>)
       fireEvent.click(await screen.findByRole('button',{name:'绑定飞书账号'}))
-      await waitFor(()=>expect(popup.location.assign).toHaveBeenCalledWith(`${window.location.origin}/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1`))
+      await waitFor(()=>expect(popup.location.assign).toHaveBeenCalledWith(`${window.location.origin}/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&tenantKey=tenant%2Fa&popup=1`))
       const message={type:'trada:feishu-oauth-popup',module:'expenses',connectionId:'expense-a',status:'connected'}
       const dispatch=(origin:string,source:unknown)=>{const event=new MessageEvent('message',{data:message,origin});Object.defineProperty(event,'source',{value:source});window.dispatchEvent(event)}
       dispatch('https://outside.invalid',popup)
@@ -396,7 +470,7 @@ describe('product-owned Feishu settings integration', () => {
     view.rerender(<FeishuSettingsDialog open={false} onClose={()=>undefined} navigate={navigate}/>)
     expect(popup.close).toHaveBeenCalled()
     view.rerender(<FeishuSettingsDialog open onClose={()=>undefined} navigate={navigate}/>)
-    await act(async()=>authorization.resolve(jsonResponse({authorizeHref:'/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1'})))
+    await act(async()=>authorization.resolve(jsonResponse({authorizeHref:'/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&tenantKey=tenant%2Fa&popup=1'})))
     expect(navigate).not.toHaveBeenCalled()
     expect(await screen.findByRole('button',{name:'绑定飞书账号'})).toBeInTheDocument()
   })
@@ -406,7 +480,7 @@ describe('product-owned Feishu settings integration', () => {
     '//outside.invalid/authorize',
     '/trada/seal/api/identity-connections/expense-a/authorize',
     '/trada/expenses/api/feishu/oauth/authorize?connectionId=other',
-    '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&popup=1&next=https://outside.invalid',
+    '/trada/expenses/api/feishu/oauth/authorize?connectionId=expense-a&tenantKey=tenant%2Fa&popup=1&next=https://outside.invalid',
   ])('rejects an unexpected authorization destination: %s', async (href) => {
     mockIdentityApi({ post: async () => jsonResponse({ authorizeHref: href }) })
     const navigate = vi.fn()
@@ -422,7 +496,7 @@ describe('product-owned Feishu settings integration', () => {
       const path = String(input)
       if (init?.method === 'POST') { revoked = true; return jsonResponse({}) }
       if (path.endsWith('/auth/me')) return jsonResponse({ account: { status: 'active', grants: [{ moduleKey: 'expenses', enabled: true }] } })
-      if (path.endsWith('/identity-connections')) return jsonResponse({ enabled: true, connections: [{ connectionId: 'expense-a', selfBindAllowed: true }] })
+      if (path.endsWith('/identity-connections')) return jsonResponse({ enabled: true, connections: [{ connectionId: 'expense-a', tenantKey:expenseConnection.tenantKey,name:'合成组织',enabled:true,selfBindAllowed: true }] })
       return jsonResponse({ enabled: true, connections: [expenseConnection], identities: [{ tenantKey: 'tenant/a', displayName: '合成用户', status: revoked ? 'revoked' : 'active', version: revoked ? 6 : 5 }] })
     })
     vi.stubGlobal('fetch', fetch)

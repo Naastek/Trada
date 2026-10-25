@@ -14,6 +14,8 @@ export interface AuthenticatedRequest extends express.Request {
 
 export interface CreateAppOptions {
   feishuIdentity?: FeishuIdentityStore
+  /** Opaque, raw-body Feishu event ingress. Business routing remains in its package. */
+  feishuIngress?: express.Router
   internalToken?: string
   sessionCookieName?: string
   sessionCookiePath?: string

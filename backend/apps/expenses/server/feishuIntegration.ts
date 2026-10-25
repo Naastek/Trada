@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { constants as fsConstants } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
@@ -8,7 +8,20 @@ import type { IdentityBridge, IdentityConnection } from '@trada/feishu-identity'
 import type { ExpensesActor } from './auth.js'
 import { assertBatchInformationConfirmed, assertNoDuplicateInvoices, assertNoOpenBatchExceptions, buildExpenseWorkbook, buildFeishuExpensePdf, exportRows, reimbursementDate } from './createApp.js'
 import { HttpError } from './httpError.js'
-import { defaultBatchTarget, listFeishuTargets, parseExpensesOauthState, resolveDefaultFeishuConnection, selectBatchTarget } from './feishuBatchTarget.js'
+import { defaultBatchTarget, listFeishuTargets, resolveDefaultFeishuConnection, selectBatchTarget } from './feishuBatchTarget.js'
+import {
+  archiveConnectionRevision, canonicalTenantName, decideAdminManagedOAuthProof, installCredentialArchive,
+  resolveUnknownRecoveryOwner,
+  type CredentialScope,
+} from './feishuCredentialVersions.js'
+import { creationIdentity, selfBindingCapability } from './feishuIdentityAvailability.js'
+import { cachedActivityMetadata } from './feishuActivityMetadataCache.js'
+import { processQueuedEvent, refreshSubmittedStatuses, resumeQueuedEvents } from './feishuEventMaintenance.js'
+import { verifyLegacyEvent, queueLegacyEvent } from './feishuLegacyEvent.js'
+import { connectionForScope, revisionReader, submittedReader } from './feishuHistoricalReader.js'
+import { planCanonicalPromotion, promoteCanonicalConnection, promoteCanonicalCredentials, type SystemPromotionAuthority } from './feishuCanonicalPromotion.js'
+import { canonicalEventTargets, queueOwnedEvent, queueVerifiedEvent } from './feishuVerifiedEventInbox.js'
+import { issueExpensesOauthState, verifyExpensesOauthState, type ExpensesOauthPurpose } from './feishuOauthState.js'
 import {
   text, object, definitionObjects, definitionFormWidgets, approvalDefinitionName, widgetById,
   uniqueWidgets, widgetLabel, hasWidgetType, hasTopLevelWidgetType, categoryOptionMap,
@@ -189,7 +202,6 @@ function connectionDraftInput(value: unknown): FeishuConnectionInput {
     enabled: value.enabled !== false, submitMode: value.submitMode === 'automatic' ? 'automatic' : 'review', fields, categoryOptions,
   }
 }
-function safeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
 function errorText(error: unknown) { return error instanceof Error ? error.message.slice(0, 500) : '飞书请求失败' }
 function timeoutError(error: unknown) { return error instanceof Error && (error.name === 'TimeoutError' || /aborted due to timeout|timed out/iu.test(error.message)) }
 function recordList(value: unknown): Record<string, unknown>[] { return Array.isArray(value) ? value.filter(object) : [] }
@@ -827,7 +839,14 @@ export class ExpensesFeishuIntegration {
         unique(connection_id, instance_code)
       );
       create index if not exists idx_expenses_feishu_events_v2_retry on expenses_feishu_events_v2(status, updated_at);
+      create table if not exists expenses_feishu_verified_event_inbox (
+        idempotency_key text primary key, event_id text not null, org_alias text not null,
+        connection_id text not null, app_id text not null, tenant_key text not null,
+        approval_code text not null, instance_code text not null, config_revision text not null,
+        payload_sha256 text not null, queue_event_id text not null, received_at text not null
+      );
     `)
+    installCredentialArchive(this.db)
     const connectionColumns = this.db.prepare('pragma table_info(expenses_feishu_connections)').all() as Array<{ name: string }>
     if (!connectionColumns.some((column) => column.name === 'revision')) this.db.exec('alter table expenses_feishu_connections add column revision integer not null default 1')
     if (!connectionColumns.some((column) => column.name === 'encrypted_verification_token')) this.db.exec("alter table expenses_feishu_connections add column encrypted_verification_token text not null default ''")
@@ -993,13 +1012,13 @@ export class ExpensesFeishuIntegration {
   async createRevision(sourceSubmissionId: string, actor: ExpensesActor): Promise<{ batchId: string }> {
     const submission = this.db.prepare("select * from expenses_feishu_submissions where id = ? and owner_auth_user_id = ? and status = 'submitted' and instance_code <> ''").get(sourceSubmissionId, actor.authUserId) as unknown as SubmissionRow | undefined
     if (!submission) throw new HttpError(404, '未找到本人可修改的飞书审批')
-    const connection = this.connection(submission.connection_id, false)
-    if (!connection || !connection.enabled) throw new HttpError(409, '原飞书连接已停用，不能重新提交')
+    const { scope, connection } = this.submittedReader(submission); if (scope.readerOnly) throw new HttpError(409, '该历史审批仅可读取，不能凭补录的读取证明创建修改稿')
+    if (!this.connection(submission.connection_id, false)?.enabled) throw new HttpError(409, '原飞书连接已停用，不能重新提交')
     const identity = this.identity(actor.authUserId, connection.id)
-    if (!identity) throw new HttpError(409, '请先恢复原飞书连接下的本人身份绑定')
+    if (!identity || identity.feishuUserId !== scope.feishuUserId) throw new HttpError(409, '请先恢复原飞书连接下的本人身份绑定')
     const instance = await this.api.getApprovalInstance(connection, submission.instance_code)
-    if (text(instance.approval_code) && text(instance.approval_code) !== connection.approvalCode) throw new HttpError(409, '原审批流程与当前连接不匹配')
-    const returned = returnedTaskSnapshot(instance, identity.feishuUserId)
+    if (text(instance.approval_code) && text(instance.approval_code) !== scope.approvalCode) throw new HttpError(409, '原审批流程与当前连接不匹配')
+    const returned = returnedTaskSnapshot(instance, scope.feishuUserId!)
     if (!returned?.taskId) throw new HttpError(409, '该审批没有退回到本人发起节点，不能创建修改稿')
 
     let revision = this.db.prepare('select * from expenses_feishu_revisions where source_submission_id = ? and task_id = ?').get(submission.id, returned.taskId) as unknown as RevisionRow | undefined
@@ -1091,27 +1110,8 @@ export class ExpensesFeishuIntegration {
     }
   }
   private activityMetadataFor(connection: FeishuConnection, instanceCode: string) {
-    const now = Date.now()
-    for (const [key, entry] of this.activityMetadataCache) if (entry.expiresAt <= now) this.activityMetadataCache.delete(key)
-    const key = `${connection.id}:${connection.revision}:${instanceCode}`
-    const cached = this.activityMetadataCache.get(key)
-    if (cached?.value) return Promise.resolve(cached.value)
-    if (cached?.inFlight) return cached.inFlight
-    const inFlight = this.api.getApprovalInstance(connection, instanceCode).then(activityMetadata)
-    this.activityMetadataCache.set(key, { expiresAt: now + 30_000, inFlight })
-    while (this.activityMetadataCache.size > 300) {
-      const oldestKey = this.activityMetadataCache.keys().next().value
-      if (typeof oldestKey !== 'string') break
-      this.activityMetadataCache.delete(oldestKey)
-    }
-    return inFlight.then((value) => {
-      this.activityMetadataCache.delete(key)
-      this.activityMetadataCache.set(key, { expiresAt: Date.now() + 30_000, value })
-      return value
-    }).catch((error: unknown) => {
-      this.activityMetadataCache.delete(key)
-      throw error
-    })
+    return cachedActivityMetadata(this.activityMetadataCache, connection, instanceCode,
+      () => this.api.getApprovalInstance(connection, instanceCode).then(activityMetadata))
   }
   private releaseSubmittedBatch(batchId: string, ownerAuthUserId: string, attempt = 0) {
     try { this.repository.releaseBatchExport(batchId, ownerAuthUserId) }
@@ -1135,6 +1135,11 @@ export class ExpensesFeishuIntegration {
   }
   private encrypt(value: string) { const iv = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', this.encryptionKey, iv); const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]); return [iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join('.') }
   private decrypt(value: string) { const [iv, tag, encrypted] = value.split('.'); if (!iv || !tag || !encrypted) throw new Error('飞书密钥数据损坏'); const decipher = createDecipheriv('aes-256-gcm', this.encryptionKey, Buffer.from(iv, 'base64url')); decipher.setAuthTag(Buffer.from(tag, 'base64url')); return Buffer.concat([decipher.update(Buffer.from(encrypted, 'base64url')), decipher.final()]).toString('utf8') }
+  private credentialCodec = { encrypt: (value: string) => this.encrypt(value), decrypt: (value: string) => this.decrypt(value) }
+  private historicalReaderHost() { return { db: this.db, codec: this.credentialCodec, decrypt: (value: string) => this.decrypt(value), connection: (id: string) => this.connection(id, false) } }
+  private connectionForScope(scope: CredentialScope, requireOriginalWorkflow = false) { return connectionForScope(scope, this.historicalReaderHost(), requireOriginalWorkflow) }
+  private submittedReader(submission: SubmissionRow, requireOriginalWorkflow = false) { return submittedReader(submission, this.historicalReaderHost(), requireOriginalWorkflow) }
+  private revisionReader(revision: RevisionRow, requireOriginalWorkflow = false) { return revisionReader(revision, this.historicalReaderHost(), requireOriginalWorkflow) }
   private requireAdmin(actor: ExpensesActor) { if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以配置飞书集成') }
   private connectionRow(connectionId = CONNECTION_ID) { return this.db.prepare('select * from expenses_feishu_connections where id = ?').get(connectionId) as unknown as ConnectionRow | undefined }
   private connection(connectionId = CONNECTION_ID, required = true): FeishuConnection | null {
@@ -1178,23 +1183,23 @@ export class ExpensesFeishuIntegration {
     return existing!
   }
   private resolveDefaultConnection(authUserId: string) {
-    return resolveDefaultFeishuConnection(this.db, authUserId, this.connections(), (userId, id) => this.identity(userId, id), () => this.timestamp())
+    return resolveDefaultFeishuConnection(this.db, authUserId, this.connections(), (userId, id) => this.creationIdentity(userId, id), () => this.timestamp())
   }
   listTargets(actor: ExpensesActor) {
-    return listFeishuTargets(this.connections(), actor.authUserId, (userId, id) => this.identity(userId, id), (userId, id) => this.selfBindingCapability(userId, id).selfBindAllowed, this.resolveDefaultConnection(actor.authUserId))
+    return listFeishuTargets(this.connections(), actor.authUserId, (userId, id) => this.creationIdentity(userId, id), (userId, id) => this.selfBindingCapability(userId, id).selfBindAllowed, this.resolveDefaultConnection(actor.authUserId))
   }
   defaultBatchTarget(actor: ExpensesActor) {
     const defaultConnectionId = this.resolveDefaultConnection(actor.authUserId).connectionId
-    return defaultBatchTarget(defaultConnectionId ? this.connection(defaultConnectionId, false) : null, actor.authUserId, (userId, id) => this.identity(userId, id))
+    return defaultBatchTarget(defaultConnectionId ? this.connection(defaultConnectionId, false) : null, actor.authUserId, (userId, id) => this.creationIdentity(userId, id))
   }
   selectBatchTarget(batchId: string, connectionIdInput: unknown, expectedUpdatedAt: unknown, actor: ExpensesActor) {
     const connectionId = stableConnectionId(connectionIdInput, false)
     const connection = this.connection(connectionId)!
-    return selectBatchTarget(this.repository, batchId, connection, expectedUpdatedAt, actor, this.identity(actor.authUserId, connectionId), this.selfBindingCapability(actor.authUserId, connectionId).selfBindAllowed)
+    return selectBatchTarget(this.repository, batchId, connection, expectedUpdatedAt, actor, this.creationIdentity(actor.authUserId, connectionId), this.selfBindingCapability(actor.authUserId, connectionId).selfBindAllowed)
   }
   setDefaultConnection(connectionIdInput: unknown, actor: ExpensesActor) {
     const connectionId = stableConnectionId(connectionIdInput, false)
-    if (!this.connection(connectionId, false)?.enabled || !this.identity(actor.authUserId, connectionId)) throw new HttpError(409, '只能把已启用且已绑定身份的飞书连接设为默认')
+    if (!this.connection(connectionId, false)?.enabled || !this.creationIdentity(actor.authUserId, connectionId)) throw new HttpError(409, '只能把已启用且已绑定身份的飞书连接设为默认')
     this.db.prepare(`insert into expenses_feishu_user_defaults(auth_user_id,connection_id,updated_at) values(?,?,?)
       on conflict(auth_user_id) do update set connection_id=excluded.connection_id,updated_at=excluded.updated_at`
     ).run(actor.authUserId, connectionId, this.timestamp())
@@ -1213,7 +1218,7 @@ export class ExpensesFeishuIntegration {
     const safeConnections = actor.isPlatformAdmin
       ? connections.map((connection) => this.publicConnection(connection))
       : connections.filter((connection) => connection.enabled).map((connection) => ({ id: connection.id, name: connection.name, approvalName: connection.approvalName, submitMode: connection.submitMode, enabled: true }))
-    const eligibleConnections = connections.filter((connection) => connection.enabled && identities.some((identity) => identity.connectionId === connection.id))
+    const eligibleConnections = connections.filter((connection) => connection.enabled && this.creationIdentity(actor.authUserId, connection.id))
       .map((connection) => ({ id: connection.id, name: connection.name, submitMode: connection.submitMode }))
     const defaultConnection = this.resolveDefaultConnection(actor.authUserId)
     return {
@@ -1230,9 +1235,9 @@ export class ExpensesFeishuIntegration {
     const defaultConnection = this.resolveDefaultConnection(actor.authUserId)
     const defaultConnectionId = defaultConnection.connectionId
     const connection = defaultConnectionId ? this.connection(defaultConnectionId, false) : null
-    const identity = connection ? this.identity(actor.authUserId, connection.id) : null
+    const identity = connection ? this.creationIdentity(actor.authUserId, connection.id) : null
     const eligibleConnections = this.connections().flatMap((candidate) => {
-      if (!candidate.enabled || !this.identity(actor.authUserId, candidate.id)) return []
+      if (!candidate.enabled || !this.creationIdentity(actor.authUserId, candidate.id)) return []
       return [{ id: candidate.id, name: candidate.name, submitMode: candidate.submitMode }]
     })
     const receiptAccount = this.db.prepare('select encrypted_value, updated_at from expenses_feishu_receipt_accounts where auth_user_id = ?').get(actor.authUserId) as { encrypted_value: string; updated_at: string } | undefined
@@ -1302,6 +1307,9 @@ export class ExpensesFeishuIntegration {
     const draftSecretRow = this.db.prepare('select encrypted_app_secret, encrypted_verification_token from expenses_feishu_connection_drafts_v2 where connection_id = ? and auth_user_id = ?').get(connectionId, actor.authUserId) as { encrypted_app_secret: string; encrypted_verification_token: string } | undefined
     const appSecret = text(input.appSecret) || (draftSecretRow?.encrypted_app_secret ? this.decrypt(draftSecretRow.encrypted_app_secret) : '') || existing?.appSecret || ''
     const verificationToken = text(input.verificationToken) || (draftSecretRow?.encrypted_verification_token ? this.decrypt(draftSecretRow.encrypted_verification_token) : '') || existing?.verificationToken || ''
+    if (existing && (existing.appId !== text(input.appId) || existing.tenantKey !== text(input.tenantKey))) {
+      throw new HttpError(409, '飞书应用或租户切换需使用已验证的正式切换入口')
+    }
     const fields = input.fields
     if (!text(input.name) || !text(input.appId) || !appSecret || !text(input.approvalCode) || !text(input.oauthRedirectUrl)) throw new HttpError(400, '请完整填写飞书连接信息')
     const requiredFields: Array<Exclude<keyof FeishuFieldMapping, 'company'>> = ['reason', 'details', 'detailType', 'detailContent', 'detailDate', 'detailAmount', 'account', 'attachments']
@@ -1321,6 +1329,7 @@ export class ExpensesFeishuIntegration {
     const timestamp = this.timestamp()
     this.db.exec('begin immediate')
     try {
+      if (existing) archiveConnectionRevision(this.db, connectionId, timestamp)
       this.db.prepare(`insert into expenses_feishu_connections(id,name,approval_name,app_id,encrypted_app_secret,encrypted_verification_token,tenant_key,approval_code,approval_definition_id,oauth_redirect_url,enabled,submit_mode,fields_json,category_options_json,revision,updated_at)
         values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do update set name=excluded.name,approval_name=excluded.approval_name,app_id=excluded.app_id,encrypted_app_secret=excluded.encrypted_app_secret,encrypted_verification_token=excluded.encrypted_verification_token,tenant_key=excluded.tenant_key,approval_code=excluded.approval_code,approval_definition_id=excluded.approval_definition_id,oauth_redirect_url=excluded.oauth_redirect_url,enabled=excluded.enabled,submit_mode=excluded.submit_mode,fields_json=excluded.fields_json,category_options_json=excluded.category_options_json,revision=expenses_feishu_connections.revision+1,updated_at=excluded.updated_at`
       ).run(connectionId, text(input.name), text(input.approvalName), text(input.appId), this.encrypt(appSecret), verificationToken ? this.encrypt(verificationToken) : '', text(input.tenantKey), text(input.approvalCode), text(input.approvalDefinitionId), text(input.oauthRedirectUrl), input.enabled === false ? 0 : 1, input.submitMode === 'automatic' ? 'automatic' : 'review', JSON.stringify(fields), JSON.stringify(categoryOptions), 1, timestamp)
@@ -1329,6 +1338,21 @@ export class ExpensesFeishuIntegration {
       this.db.exec('commit')
     } catch (error) { this.db.exec('rollback'); throw error }
     return this.publicConnection(this.connection(connectionId))
+  }
+  canonicalPromotionPlan(connectionId: string) { return planCanonicalPromotion(this.db, connectionId) }
+  async promoteCanonicalCredentials(connectionId: string, value: unknown) {
+    return promoteCanonicalCredentials(connectionId, value, { connection: (id) => this.connection(id)!, promote: (input, authority) => this.promoteCanonicalConnection(input, authority) })
+  }
+  async promoteCanonicalConnection(value: unknown, actor: ExpensesActor | SystemPromotionAuthority) {
+    return promoteCanonicalConnection(value, actor, {
+      db: this.db, codec: this.credentialCodec, requireAdmin: (a) => this.requireAdmin(a),
+      parseInput: (raw) => connectionDraftInput(raw), connection: (id) => this.connection(id)!,
+      publicConnection: (connection) => this.publicConnection(connection),
+      getApprovalDefinition: (connection) => this.api.getApprovalDefinition(connection),
+      getApprovalInstance: (connection, code) => this.api.getApprovalInstance(connection, code),
+      validateDefinition: (connection, definition) => { this.validateDefinition(connection, definition) },
+      encrypt: (plainText) => this.encrypt(plainText), timestamp: () => this.timestamp(),
+    })
   }
   private validateDefinition(connection: FeishuConnection, definition: Record<string, unknown>, accountOptionId = '') {
     assertOneToOneCategoryOptions(connection.categoryOptions)
@@ -1423,15 +1447,11 @@ export class ExpensesFeishuIntegration {
     }
     return row ? this.identityFromRow(row) : null
   }
-  personalIdentityConnections(): IdentityConnection[] {return this.connections().map(c=>({module:'expenses',connectionId:c.id,tenantKey:c.tenantKey??'',appId:c.appId,name:c.name,enabled:c.enabled}))}
+  private identityAvailabilityHost() { return { sharedProjectionReady: this.sharedProjectionReady, sharedIdentityValidated: this.sharedIdentityValidated, connectionRow: (id: string) => this.connectionRow(id), identity: (user: string, id: string) => this.identity(user, id), isAdminManagedIdentity: (user: string, id: string) => this.isAdminManagedIdentity(user, id) } }
+  private creationIdentity(authUserId: string, connectionId: string) { return creationIdentity(this.db, authUserId, connectionId, this.identityAvailabilityHost()) }
+  personalIdentityConnections(): IdentityConnection[] {return this.connections().map(c=>({module:'expenses',connectionId:c.id,tenantKey:c.tenantKey??'',appId:c.appId,name:canonicalTenantName(this.db,c.id,c.appId,c.tenantKey??'')||c.name,enabled:c.enabled}))}
   sharedIdentityConnections(): IdentityConnection[] {return this.personalIdentityConnections().filter(c=>Boolean(c.tenantKey))}
-  selfBindingCapability(authUserId: string, connectionId: string) {
-    const connection = this.connectionRow(connectionId)
-    if (!connection?.enabled) return { selfBindAllowed: false, reason: 'unavailable' as const }
-    // The shared projection can hide a legacy row after revocation. Ownership remains
-    // authoritative even then: a user must not replace an administrator's mapping.
-    return this.isAdminManagedIdentity(authUserId, connectionId) ? { selfBindAllowed: false, reason: 'admin_managed' as const } : { selfBindAllowed: true as const }
-  }
+  selfBindingCapability(authUserId: string, connectionId: string, sharedEnabled = false) { return selfBindingCapability(this.db, authUserId, connectionId, sharedEnabled, this.identityAvailabilityHost()) }
   private isAdminManagedIdentity(authUserId: string, connectionId: string) {
     const row = this.db.prepare('select admin_managed from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(connectionId, authUserId) as { admin_managed: number } | undefined
     return Boolean(row?.admin_managed)
@@ -1499,101 +1519,20 @@ export class ExpensesFeishuIntegration {
     try { return { configured: Boolean(this.decrypt(row.encrypted_value).trim()), bindingKey: row.updated_at } }
     catch { return { configured: false, bindingKey: row.updated_at } }
   }
-  verifyEvent(body: unknown, connectionIdInput: unknown = CONNECTION_ID) {
-    const connection = this.connection(stableConnectionId(connectionIdInput))!
-    if (!connection.verificationToken) throw new HttpError(409, '飞书事件 Verification Token 尚未配置')
-    if (!object(body)) throw new HttpError(400, '飞书事件格式无效')
-    if (text(body.encrypt)) throw new HttpError(400, 'Expenses 尚未启用飞书加密事件，请在开放平台保持 Encrypt Key 为空')
-    const header = object(body.header) ? body.header : {}
-    const token = text(header.token || body.token)
-    if (!safeEqual(token, connection.verificationToken)) throw new HttpError(401, '飞书事件校验失败')
-    if (!text(body.challenge)) {
-      if (text(header.event_type) !== 'approval_instance') throw new HttpError(400, '飞书事件类型不受支持')
-      if (text(header.app_id) !== connection.appId) throw new HttpError(401, '飞书事件应用不匹配')
-      if (connection.tenantKey && text(header.tenant_key) !== connection.tenantKey) throw new HttpError(401, '飞书事件租户不匹配')
-    }
-    return body
+  canonicalEventTargets() { return canonicalEventTargets(this.db, this.credentialCodec) }
+  queueVerifiedEvent(value: unknown, routeConnectionId: string) {
+    return queueVerifiedEvent(this.db, this.credentialCodec, value, routeConnectionId, () => this.timestamp())
   }
-  queueEvent(body: unknown, connectionIdInput: unknown = CONNECTION_ID) {
-    const connection = this.connection(stableConnectionId(connectionIdInput))!
-    const payload = this.verifyEvent(body, connection.id)
-    const event = object(payload.event) ? payload.event : payload
-    const approvalCode = text(event.approval_code)
-    const instanceCode = text(event.instance_code)
-    if (approvalCode !== connection.approvalCode || !instanceCode) return null
-    const timestamp = this.timestamp()
-    this.db.prepare(`insert into expenses_feishu_events_v2(id,connection_id,instance_code,applicant_feishu_user_id,event_status,status,attempts,error_message,created_at,updated_at)
-      values(?,?,?,?,?, 'pending',0,'',?,?) on conflict(connection_id,instance_code) do update set
-      applicant_feishu_user_id=excluded.applicant_feishu_user_id,
-      event_status=case when upper(expenses_feishu_events_v2.event_status) in ('APPROVED','REJECTED','CANCELED','DELETED') then expenses_feishu_events_v2.event_status else excluded.event_status end,
-      status=case when expenses_feishu_events_v2.status in ('complete','dead_letter') then expenses_feishu_events_v2.status else 'pending' end,
-      error_message=case when expenses_feishu_events_v2.status in ('complete','dead_letter') then expenses_feishu_events_v2.error_message else '' end,
-      updated_at=case
-        when upper(expenses_feishu_events_v2.event_status) in ('APPROVED','REJECTED','CANCELED','DELETED') then expenses_feishu_events_v2.updated_at
-        when upper(expenses_feishu_events_v2.event_status)<>upper(excluded.event_status) then excluded.updated_at
-        else expenses_feishu_events_v2.updated_at end`
-    ).run(randomUUID(), connection.id, instanceCode, text(event.user_id || event.open_id), text(event.status), timestamp, timestamp)
-    return this.db.prepare('select * from expenses_feishu_events_v2 where connection_id = ? and instance_code = ?').get(connection.id, instanceCode) as unknown as EventRow
+  private queueOwnedEvent(connectionId: string, instanceCode: string, feishuUserId: string, eventStatus: string): EventRow {
+    return queueOwnedEvent(this.db, connectionId, instanceCode, feishuUserId, eventStatus, () => this.timestamp(), true)
   }
-  async processQueuedEvent(event: EventRow) {
-    const claimed = this.db.prepare("update expenses_feishu_events_v2 set status='processing',attempts=attempts+1,updated_at=? where id=? and connection_id=? and attempts < 5 and status in ('pending','failed')").run(this.timestamp(), event.id, event.connection_id)
-    if (claimed.changes !== 1) return null
-    try {
-      const connection = this.connection(event.connection_id)!
-      const instance = await this.api.getApprovalInstance(connection, event.instance_code)
-      if (text(instance.approval_code) && text(instance.approval_code) !== connection.approvalCode) throw new HttpError(409, '飞书审批定义不匹配')
-      const timestamp = this.timestamp()
-      this.db.prepare("update expenses_feishu_events_v2 set status='complete',error_message='',updated_at=? where id=? and connection_id=?").run(timestamp, event.id, event.connection_id)
-      return null
-    } catch (error) {
-      this.db.prepare("update expenses_feishu_events_v2 set status=case when attempts >= 5 then 'dead_letter' else 'failed' end,error_message=?,updated_at=? where id=? and connection_id=?").run(errorText(error), this.timestamp(), event.id, event.connection_id)
-      throw error
-    }
-  }
-  async resumeQueuedEvents() {
-    const retryBefore = new Date((this.options.now?.() ?? new Date()).getTime() - 60_000).toISOString()
-    const events = this.db.prepare("select * from expenses_feishu_events_v2 where status='pending' or (status='failed' and attempts < 5 and updated_at <= ?) order by updated_at asc limit 20").all(retryBefore) as unknown as EventRow[]
-    for (const event of events) await this.processQueuedEvent(event).catch(() => undefined)
-  }
-  async refreshSubmittedStatuses() {
-    const submissions = this.db.prepare(`select s.* from expenses_feishu_submissions s
-      left join expenses_feishu_events_v2 e on e.connection_id=s.connection_id and e.instance_code=s.instance_code
-      where s.status='submitted' and s.instance_code<>''
-        and upper(coalesce(e.event_status,'')) not in ('APPROVED','REJECTED','CANCELED','DELETED')
-      order by case when e.instance_code is null then 0 else 1 end, e.updated_at asc, s.updated_at asc limit 20`).all() as unknown as SubmissionRow[]
-    for (const submission of submissions) {
-      try {
-        // Disabled connections reject new work but retain credentials for
-        // reconciling submissions that were already created through them.
-        const connection = this.connection(submission.connection_id, false)
-        if (!connection) continue
-        const instance = await this.api.getApprovalInstance(connection, submission.instance_code)
-        if (text(instance.approval_code) && text(instance.approval_code) !== connection.approvalCode) continue
-        const eventStatus = text(instance.status).toUpperCase()
-        if (!eventStatus) continue
-        const applicantFeishuUserId = text(instance.user_id || instance.open_id) || submission.feishu_user_id
-        const returned = applicantFeishuUserId ? returnedTaskSnapshot(instance, applicantFeishuUserId) : null
-        const timestamp = this.timestamp()
-        this.db.prepare(`insert into expenses_feishu_events_v2(id,connection_id,instance_code,applicant_feishu_user_id,event_status,status,attempts,error_message,created_at,updated_at)
-          values(?,?,?,?,?, 'complete',0,'',?,?) on conflict(connection_id,instance_code) do update set
-          applicant_feishu_user_id=case when excluded.applicant_feishu_user_id<>'' then excluded.applicant_feishu_user_id else expenses_feishu_events_v2.applicant_feishu_user_id end,
-          event_status=case when upper(expenses_feishu_events_v2.event_status) in ('APPROVED','REJECTED','CANCELED','DELETED') then expenses_feishu_events_v2.event_status else excluded.event_status end,
-          updated_at=case when upper(expenses_feishu_events_v2.event_status) in ('APPROVED','REJECTED','CANCELED','DELETED') then expenses_feishu_events_v2.updated_at else excluded.updated_at end`
-        ).run(randomUUID(), connection.id, submission.instance_code, applicantFeishuUserId, eventStatus, timestamp, timestamp)
-        this.db.prepare(`update expenses_feishu_submissions set
-          feishu_user_id=case when ?<>'' then ? else feishu_user_id end,
-          serial_number=case when ?<>'' then ? else serial_number end,
-          return_task_id=?,return_reason=? where id=?`
-        ).run(
-          applicantFeishuUserId, applicantFeishuUserId,
-          returned?.serialNumber ?? text(instance.serial_id || instance.serial_number), returned?.serialNumber ?? text(instance.serial_id || instance.serial_number),
-          returned?.taskId ?? '', returned?.returnReason ?? '', submission.id,
-        )
-      } catch (error) {
-        console.error('expenses.feishu_status_refresh_failed', { connectionId: submission.connection_id, instanceCode: submission.instance_code, message: errorText(error) })
-      }
-    }
-  }
+  private legacyEventHost() { return { db: this.db, codec: this.credentialCodec, connectionRow: (id: string) => this.connectionRow(id), decrypt: (value: string) => this.decrypt(value), queueOwnedEvent: (id: string, code: string, user: string, status: string) => this.queueOwnedEvent(id, code, user, status) } }
+  verifyEvent(body: unknown, connectionIdInput: unknown = CONNECTION_ID) { return verifyLegacyEvent(body, connectionIdInput, this.legacyEventHost()) }
+  queueEvent(body: unknown, connectionIdInput: unknown = CONNECTION_ID) { return queueLegacyEvent(body, connectionIdInput, this.legacyEventHost()) as EventRow | null }
+  private eventMaintenanceHost() { return { db: this.db, codec: this.credentialCodec, timestamp: () => this.timestamp(), now: () => this.options.now?.() ?? new Date(), connectionForScope: (scope: CredentialScope) => this.connectionForScope(scope), submittedReader: (submission: SubmissionRow) => this.submittedReader(submission), getApprovalInstance: (connection: FeishuConnection, code: string) => this.api.getApprovalInstance(connection, code), returnedTaskSnapshot } }
+  async processQueuedEvent(event: EventRow) { return processQueuedEvent(event, this.eventMaintenanceHost()) }
+  async resumeQueuedEvents() { return resumeQueuedEvents(this.eventMaintenanceHost()) }
+  async refreshSubmittedStatuses() { return refreshSubmittedStatuses(this.eventMaintenanceHost()) }
   listInbox(actor: ExpensesActor): FeishuApprovalRecord[] {
     const baseQuery = `select s.id,
       coalesce(nullif(r.batch_id,''),s.batch_id) as batch_id,
@@ -1706,21 +1645,78 @@ export class ExpensesFeishuIntegration {
     return this.identity(authUserId, connectionId)!
   }
   updateAccountOption(accountOptionId: unknown, actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { const connectionId = stableConnectionId(connectionIdInput); const identity = this.identity(actor.authUserId, connectionId); if (!identity) throw new HttpError(409, '请先绑定飞书账号'); if (identity.adminManaged) throw new HttpError(409, '当前飞书审批身份和收款账户由管理员配置，不能自行修改'); const value = text(accountOptionId); if (!value) throw new HttpError(400, '请选择飞书收款账户选项'); const timestamp = this.timestamp(); this.db.prepare('update expenses_feishu_identity_links set account_option_id = ?, updated_at = ? where connection_id = ? and auth_user_id = ?').run(value, timestamp, connectionId, actor.authUserId); return this.identity(actor.authUserId, connectionId) }
-  authorizeUrl(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID, popup = false) { const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); if (this.isAdminManagedIdentity(actor.authUserId, connection.id)) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定'); const payload = Buffer.from(JSON.stringify({ authUserId: actor.authUserId, connectionId: connection.id, popup, exp: Date.now() + 10 * 60_000 })).toString('base64url'); const signature = createHmac('sha256', connection.appSecret).update(payload).digest('base64url'); const url = new URL('https://accounts.feishu.cn/open-apis/authen/v1/authorize'); url.searchParams.set('client_id', connection.appId); url.searchParams.set('redirect_uri', connection.oauthRedirectUrl); url.searchParams.set('state', `${payload}.${signature}`); return url.toString() }
+  authorizeUrl(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID, popup = false, sharedEnabled = false) {
+    const connection = this.connection(stableConnectionId(connectionIdInput))!
+    if (!connection.enabled) throw new HttpError(409, '飞书集成已停用')
+    const adminManaged = this.isAdminManagedIdentity(actor.authUserId, connection.id)
+    const canonical = Boolean(canonicalTenantName(this.db, connection.id, connection.appId, connection.tenantKey ?? ''))
+    if (adminManaged && (!sharedEnabled || !canonical)) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定')
+    const purpose: ExpensesOauthPurpose = adminManaged ? 'verify-own-identity' : 'bind'
+    const state = issueExpensesOauthState({
+      authUserId: actor.authUserId, connectionId: connection.id, appId: connection.appId,
+      tenantKey: connection.tenantKey ?? '', redirectUri: connection.oauthRedirectUrl, connectionRevision: connection.revision,
+    }, connection.appSecret, purpose, popup, (this.options.now?.() ?? new Date()).getTime())
+    const url = new URL('https://accounts.feishu.cn/open-apis/authen/v1/authorize')
+    url.searchParams.set('client_id', connection.appId); if (canonical) url.searchParams.set('scope', 'contact:user.employee_id:readonly')
+    url.searchParams.set('redirect_uri', connection.oauthRedirectUrl)
+    url.searchParams.set('state', state)
+    return url.toString()
+  }
   oauthStateContext(state: unknown, actor: ExpensesActor) {
-    return parseExpensesOauthState(state, actor, (id) => this.connection(id)!.appSecret)
+    try {
+      return verifyExpensesOauthState(state, (id) => {
+        const connection = this.connection(id)!
+        return {
+          appSecret: connection.appSecret,
+          context: {
+            authUserId: actor.authUserId, connectionId: connection.id, appId: connection.appId,
+            tenantKey: connection.tenantKey ?? '', redirectUri: connection.oauthRedirectUrl, connectionRevision: connection.revision,
+          },
+        }
+      }, (this.options.now?.() ?? new Date()).getTime())
+    } catch { throw new HttpError(401, '飞书绑定状态校验失败') }
   }
   async completeBinding(code: unknown, state: unknown, actor: ExpensesActor, shared?: {bridge:IdentityBridge;cookie:string}) {
-    const { connectionId } = this.oauthStateContext(state, actor)
+    const { connectionId, purpose } = this.oauthStateContext(state, actor)
     const connection = this.connection(connectionId)!
     if (!connection.enabled) throw new HttpError(409, '飞书集成已停用')
-    if (this.isAdminManagedIdentity(actor.authUserId, connection.id)) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定')
+    const before = this.db.prepare('select * from expenses_feishu_identity_links where connection_id=? and auth_user_id=?')
+      .get(connection.id, actor.authUserId) as unknown as IdentityRow | undefined
+    const adminManaged = Boolean(before?.admin_managed)
+    const canonicalTenant = canonicalTenantName(this.db, connection.id, connection.appId, connection.tenantKey ?? '')
+    if (adminManaged && (purpose !== 'verify-own-identity' || !shared || !canonicalTenant)) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定')
+    if (!adminManaged && purpose !== 'bind') throw new HttpError(409, '飞书身份验证用途与当前绑定状态不匹配')
     const accessToken = await this.api.exchangeOauthCode(connection, text(code)); const user = await this.api.getUserInfo(accessToken)
     if (connection.tenantKey && text(user.tenant_key) !== connection.tenantKey) throw new HttpError(409, '飞书用户不属于当前连接的租户')
     const feishuUserId = text(user.user_id); if (!feishuUserId) throw new HttpError(409, '飞书未返回 user_id，请为企业自建应用开通“获取用户 user ID”字段权限后重新绑定')
+    if (adminManaged) {
+      const latest = this.db.prepare('select * from expenses_feishu_identity_links where connection_id=? and auth_user_id=?')
+        .get(connection.id, actor.authUserId) as unknown as IdentityRow | undefined
+      if (!latest?.admin_managed || latest.updated_at !== before?.updated_at || latest.feishu_user_id !== before.feishu_user_id) {
+        throw new HttpError(409, '管理员维护的飞书身份已变化，请重新验证')
+      }
+      try {
+        decideAdminManagedOAuthProof({
+          adminManaged: true, originalFeishuId: latest.feishu_user_id, originalIdTypeEvidence: 'unknown',
+          verifiedUserId: feishuUserId, expectedTenantKey: connection.tenantKey ?? '', verifiedTenantKey: text(user.tenant_key),
+        })
+      } catch { throw new HttpError(409, '本人飞书身份与管理员维护的绑定不一致，原设置已保留') }
+      await shared!.bridge.record(shared!.cookie, {
+        module: 'expenses', connectionId: connection.id, appId: connection.appId, tenantKey: connection.tenantKey ?? '',
+        name: canonicalTenant!, enabled: true, idType: 'user_id', userId: feishuUserId,
+        displayName: text(user.name) || '飞书用户', verification: 'oauth-user-info',
+      })
+      const after = this.db.prepare('select * from expenses_feishu_identity_links where connection_id=? and auth_user_id=?')
+        .get(connection.id, actor.authUserId) as unknown as IdentityRow | undefined
+      if (!after?.admin_managed || after.updated_at !== latest.updated_at || after.feishu_user_id !== feishuUserId) {
+        throw new HttpError(409, '管理员维护的飞书身份已变化，请重新验证')
+      }
+      await this.synchronizeSharedIdentity(actor, shared!.cookie, shared!.bridge)
+      return this.identity(actor.authUserId, connection.id)
+    }
     if (this.isAdminManagedIdentity(actor.authUserId, connection.id)) throw new HttpError(409, '当前飞书审批身份由管理员配置，不能自行重新绑定')
     if (shared && connection.tenantKey && text(user.tenant_key)===connection.tenantKey) {
-      await shared.bridge.record(shared.cookie,{module:'expenses',connectionId:connection.id,appId:connection.appId,tenantKey:connection.tenantKey,name:connection.name,enabled:true,idType:'user_id',userId:feishuUserId,displayName:text(user.name)||'飞书用户',verification:'oauth-user-info'})
+      await shared.bridge.record(shared.cookie,{module:'expenses',connectionId:connection.id,appId:connection.appId,tenantKey:connection.tenantKey,name:canonicalTenant||connection.name,enabled:true,idType:'user_id',userId:feishuUserId,displayName:text(user.name)||'飞书用户',verification:'oauth-user-info'})
     }
     const timestamp = this.timestamp()
     this.db.exec('begin immediate')
@@ -1751,13 +1747,13 @@ export class ExpensesFeishuIntegration {
     if (!detail.batch.feishu_target_connection_id || !detail.batch.feishu_target_approval_code) throw new HttpError(409, '请先为该报销批次选择所属组织和审批流程')
     if (detail.batch.feishu_target_connection_id !== connectionId) throw new HttpError(409, '本次预览流程与批次所选流程不一致')
     if (detail.batch.feishuRevision && detail.batch.feishuRevision.connectionId !== connectionId) throw new HttpError(409, '退回修订必须使用原飞书连接和审批流程')
-    const connection = this.connection(connectionId)!
-    if (connection.approvalCode !== detail.batch.feishu_target_approval_code) throw new HttpError(409, '批次所选审批流程已变化，请重新选择')
-    if (!connection.enabled) throw new HttpError(409, '飞书集成已停用')
     const revision = this.revisionForBatch(batchId, actor)
+    const connection = revision ? this.revisionReader(revision, true).connection : this.connection(connectionId)!
+    if (connection.approvalCode !== detail.batch.feishu_target_approval_code) throw new HttpError(409, '批次所选审批流程已变化，请重新选择')
+    if (!this.connection(connectionId)?.enabled) throw new HttpError(409, '飞书集成已停用')
     if (revision && connection.approvalCode !== revision.approval_code) throw new HttpError(409, '原审批流程配置已变化，不能切换流程重提')
     const approvalDefinition = await this.api.getApprovalDefinition(connection)
-    const identity = this.identity(actor.authUserId, connection.id)
+    const identity = revision ? this.identity(actor.authUserId, connection.id) : this.creationIdentity(actor.authUserId, connection.id)
     if (!identity) throw new HttpError(409, '请先绑定飞书账号')
     const definition = this.validateDefinition(connection, approvalDefinition, identity.accountOptionId)
     const companyWidget = text(definition.fields.company) ? widgetById(approvalDefinition, text(definition.fields.company)) : undefined
@@ -1872,8 +1868,7 @@ export class ExpensesFeishuIntegration {
     return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, definitionFingerprint: approvalDefinitionFingerprint(approvalDefinition), submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? receiptAccountState?.bindingKey ?? identity.updatedAt, ...(accountRequirement ? { receiptAccount: { ...accountRequirement, configured: receiptAccountState!.configured } } : {}), feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, workflowFields: workflow, connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
   }
   private async reconcileRevision(revision: RevisionRow, actor: ExpensesActor) {
-    const connection = this.connection(revision.connection_id)!
-    if (connection.approvalCode !== revision.approval_code) throw new HttpError(409, '原飞书审批流程已变化，暂不能核对回执')
+    const { connection } = this.revisionReader(revision)
     const current = await this.api.getApprovalInstance(connection, revision.instance_code)
     if (text(current.approval_code) && text(current.approval_code) !== revision.approval_code) throw new HttpError(409, '飞书审批定义不匹配')
     if (text(current.user_id || current.open_id) !== revision.feishu_user_id) throw new HttpError(409, '飞书审批发起人不匹配')
@@ -1904,7 +1899,7 @@ export class ExpensesFeishuIntegration {
     return { instanceCode: revision.instance_code, status: 'submitted', duplicate: true, localAuditPending: !audited }
   }
   async reconcileSubmission(batchId: string, actor: ExpensesActor) {
-    const revision = this.revisionForBatch(batchId, actor)
+    const revision = this.revisionForBatch(batchId, actor); if (revision) this.revisionReader(revision)
     if (revision?.status === 'unknown') return this.reconcileRevision(revision, actor)
     if (revision?.status === 'processing') return { status: 'unknown' as const, duplicate: true }
     if (revision?.status === 'submitted') {
@@ -1915,11 +1910,9 @@ export class ExpensesFeishuIntegration {
     if (!submission) throw new HttpError(404, '未找到待核对的飞书提交')
     if (submission.status === 'preparing' || submission.status === 'processing') return { status: 'unknown' as const, duplicate: true }
     if (submission.status === 'unknown') {
-      const currentConnection = this.connection(submission.connection_id)!
-      if (!submission.app_id || !submission.approval_code || currentConnection.appId !== submission.app_id || (currentConnection.tenantKey ?? '') !== submission.tenant_key) {
-        throw new HttpError(409, '原飞书连接身份已变化，暂不能核对回执')
-      }
-      const connection = { ...currentConnection, approvalCode: submission.approval_code }
+      let connection: FeishuConnection
+      try { connection = this.connectionForScope(resolveUnknownRecoveryOwner(this.db, this.credentialCodec, submission.id, actor.authUserId)) }
+      catch { throw new HttpError(409, '原飞书连接身份快照不完整，待确认回执保持锁定') }
       const instanceCode = await this.api.recoverInstance(connection, { userId: submission.feishu_user_id, uuid: submission.uuid, createdAt: submission.created_at })
       if (!instanceCode) return { status: 'unknown' as const, duplicate: true }
       this.db.prepare("update expenses_feishu_submissions set status='submitted',instance_code=?,error_message='',updated_at=? where id=? and status='unknown'").run(instanceCode, this.timestamp(), submission.id)
@@ -1937,7 +1930,11 @@ export class ExpensesFeishuIntegration {
       ? this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, expected.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined
       : undefined
     if (pinned && pinned.connection_id !== connectionId) throw new HttpError(409, '该批次提交已锁定到另一飞书连接，请使用原连接重试')
-    const preview = await this.preview(batchId, actor, connectionId); const connection = this.connection(connectionId)!; const identity = this.identity(actor.authUserId, connectionId)!
+    const initialRevision = this.revisionForBatch(batchId, actor)
+    const preview = await this.preview(batchId, actor, connectionId)
+    const connection = initialRevision ? this.revisionReader(initialRevision, true).connection : this.connection(connectionId)!
+    const identity = initialRevision ? this.identity(actor.authUserId, connectionId) : this.creationIdentity(actor.authUserId, connectionId)
+    if (!identity) throw new HttpError(409, '请先完成当前飞书应用的本人身份验证')
     if (!expected.batchUpdatedAt || !Number.isInteger(expected.connectionRevision)) throw new HttpError(400, '缺少飞书审批预览版本，请重新预览后提交')
     if (!expected.definitionFingerprint || expected.definitionFingerprint !== preview.definitionFingerprint) throw new HttpError(409, '飞书审批定义已变化，请重新预览后提交')
     if (expected.batchUpdatedAt !== preview.batchUpdatedAt) throw new HttpError(409, '报销批次已变化，请重新预览后提交')
@@ -1980,7 +1977,7 @@ export class ExpensesFeishuIntegration {
       }
       selectedConnectFields.push({ widgetId: field.widgetId, instanceCode, placement: field.placement, categories: field.categories })
     }
-    const revision = this.revisionForBatch(batchId, actor)
+    const revision = initialRevision
     let submission: SubmissionRow | undefined
     if (revision) {
       if (revision.connection_id !== connection.id || revision.approval_code !== connection.approvalCode) throw new HttpError(409, '退回修订必须使用原飞书连接和审批流程')

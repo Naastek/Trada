@@ -22,6 +22,31 @@ describe('shared personal Feishu identity compatibility',()=>{
       await http.get('/api/feishu/oauth/authorize').query({connectionId:'primary',popup:'1'}).expect(302)
     }finally{integration.close()}
   })
+  it('shows legacy personal connections under shared mode and pins optional OAuth tenant metadata',async()=>{
+    const {integration,repository,directory}=await fixture()
+    try{
+      integration.saveConnection(config(),admin)
+      integration.saveConnection({...config(),id:'shanghai',name:'上海旧连接',appId:'cli_shanghai',appSecret:'shanghai-secret',tenantKey:''},admin)
+      const sharedBridge={resolve:vi.fn(async()=>[{connectionId:'primary',identity:null}]),record:vi.fn()}
+      const http=request(await testServers.listen(createApp(repository,{authOverride:actor,feishuIntegration:integration,
+        identityBridge:sharedBridge,storageDir:join(directory,'uploads')})))
+      const available=await http.get('/api/identity-connections').expect(200)
+      expect(available.body.enabled).toBe(true)
+      expect(available.body.connections).toEqual(expect.arrayContaining([
+        expect.objectContaining({connectionId:'primary',tenantKey:'tenant-1'}),
+        expect.objectContaining({connectionId:'shanghai',tenantKey:'',selfBindAllowed:true}),
+      ]))
+      expect(sharedBridge.resolve.mock.calls[0]?.[1]).toEqual([expect.objectContaining({connectionId:'primary'})])
+      const authorize=vi.spyOn(integration,'authorizeUrl')
+      await http.get('/api/feishu/oauth/authorize').query({connectionId:'primary',tenantKey:'tenant-other'}).expect(409)
+      await http.get('/api/feishu/oauth/authorize').query({connectionId:'primary',tenantKey:' '}).expect(409)
+      await http.get('/api/feishu/oauth/authorize').query({connectionId:'shanghai',tenantKey:'tenant-1'}).expect(409)
+      expect(authorize).not.toHaveBeenCalled()
+      await http.get('/api/feishu/oauth/authorize').query({connectionId:'primary',tenantKey:'tenant-1',popup:'1'}).expect(302)
+      await http.get('/api/feishu/oauth/authorize').query({connectionId:'shanghai',popup:'1'}).expect(302)
+      expect(authorize).toHaveBeenCalledTimes(2)
+    }finally{integration.close()}
+  })
   it('uses an already verified identity without another OAuth or approval call',async()=>{
     const {integration,api}=await fixture()
     try{integration.saveConnection(config(),admin);await integration.synchronizeSharedIdentity(actor,'synthetic-cookie',bridge())

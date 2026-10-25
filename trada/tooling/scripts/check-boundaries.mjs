@@ -7,6 +7,7 @@ const appOwnedPackages = [
   { packageName: '@trada/formdesk-domain', root: 'packages/formdesk-domain', role: 'app-domain', consumers: ['frontend/apps/formdesk', 'backend/apps/formdesk'] },
   { packageName: '@trada/document-text', root: 'packages/document-text', role: 'backend-shared', consumers: ['backend/apps/expenses', 'backend/apps/buttercheck'] },
   { packageName: '@trada/feishu-identity', root: 'packages/feishu-identity', role: 'backend-shared', consumers: ['backend/apps/platform', 'backend/apps/seal', 'backend/apps/expenses'] },
+  { packageName: '@trada/feishu-ingress', root: 'backend/integrations/feishu-ingress', role: 'backend-shared', consumers: ['backend/apps/platform'] },
 ]
 const frontendProductIntegrationRoots = ['frontend/integrations/feishuIdentity', 'frontend/integrations/themePreference']
 const sharedSourceDescriptors = [
@@ -54,6 +55,7 @@ export function isIgnoredRelativePath(relativePath) {
     /^frontend\/packages\/[^/]+\/coverage(\/|$)/.test(normalized) ||
     /^backend\/apps\/[^/]+\/coverage(\/|$)/.test(normalized) ||
     /^packages\/[^/]+\/coverage(\/|$)/.test(normalized) ||
+    /^backend\/integrations\/[^/]+\/coverage(\/|$)/.test(normalized) ||
     /^trada\/(?:foundation\/[^/]+|design-system)\/coverage(\/|$)/.test(normalized)
   )
 }
@@ -556,6 +558,23 @@ function frontendProductIntegrationViolation({ repoRoot, file, specifier, source
   return undefined
 }
 
+const ingressRoot = 'backend/integrations/feishu-ingress'
+const ingressStoragePackages = ['@trada/feishu-identity', 'better-sqlite3', 'sqlite3', 'pg', 'drizzle-orm', 'drizzle-kit']
+
+function ingressStorageImportViolation(repoRoot, file, specifier) {
+  if (!file.startsWith(`${ingressRoot}/src/`)) return undefined
+  const resolved = specifier.startsWith('.')
+    ? relativeToRepo(repoRoot, path.resolve(repoRoot, path.dirname(file), specifier))
+    : specifier
+  if (
+    ingressStoragePackages.some((name) => matchesPackageName(specifier, name)) ||
+    specifier === 'node:sqlite' ||
+    resolved.startsWith('backend/apps/') ||
+    resolved.startsWith('packages/feishu-identity/')
+  ) return { file, rule: 'ingress-no-auth-or-business-storage-imports', import: specifier }
+  return undefined
+}
+
 async function collectSourceFiles(repoRoot, relativeDirectory, files = []) {
   const absoluteDirectory = path.join(repoRoot, relativeDirectory)
   let entries = []
@@ -657,6 +676,7 @@ function classifyPackageManifest(file) {
   if (file === 'packages/document-text/package.json' || file === 'packages/feishu-identity/package.json') {
     return 'backend-shared'
   }
+  if (file === 'backend/integrations/feishu-ingress/package.json') return 'backend-shared'
   if (/^backend\/apps\/[^/]+\/package\.json$/.test(file)) {
     return 'backend-app'
   }
@@ -789,6 +809,9 @@ async function evaluatePackageManifests(repoRoot, manifest) {
 
     const role = classifyPackageManifest(file)
     for (const { section, packageName } of declaredDependencies(manifest, role)) {
+      if (file === `${ingressRoot}/package.json` && ingressStoragePackages.some((name) => matchesPackageName(packageName, name))) {
+        violations.push({ file, rule: 'ingress-manifest-no-auth-or-business-storage-deps', dependency: packageName, dependencySection: section })
+      }
       const rule = manifestRuleForDependency(role, packageName, appPackageNames, file)
       if (rule) {
         violations.push({
@@ -827,6 +850,8 @@ export async function evaluateDependencyBoundaries(options = {}) {
       for (const specifier of specifiers) {
         const integrationViolation = frontendProductIntegrationViolation({ repoRoot, file, specifier, sourceDescriptor })
         if (integrationViolation) violations.push(integrationViolation)
+        const ingressViolation = ingressStorageImportViolation(repoRoot, file, specifier)
+        if (ingressViolation) violations.push(ingressViolation)
         const ownedViolation = appOwnedImportViolation(repoRoot, file, specifier, sourceDescriptor)
         if (ownedViolation) violations.push(ownedViolation)
         for (const rule of rules) {

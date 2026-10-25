@@ -1,6 +1,7 @@
 import type { IdentityConnection, SharedIdentity } from '@trada/feishu-identity'
 import type { FeishuApprovalBatch, FeishuBindingStatus, FeishuApprovalFieldMapping, FeishuCompanyOptionMapping, FeishuConnectionMapping, FeishuIdentityLink, FeishuImportFailure, FeishuStampOptionMapping, FeishuStampApprovalProof, SealCaseRecord } from '../shared/types.js'
 import type { SealActor, StoredFileInput } from './repository.js'
+import type { InstanceSource, NativeInstanceResult, Owner, ProviderCredential, UnknownEvent } from './sealFeishuCredentialDao.js'
 
 export interface UpsertFeishuIdentityLinkInput {
   connectionId: string
@@ -95,6 +96,21 @@ export interface StampVerificationContext {
 type StampVerificationSelection = Pick<ImportFeishuApprovalInput, 'connectionId' | 'approvalCode' | 'instanceCode' | 'applicantFeishuUserId' | 'companyName' | 'companyFolderId' | 'allowedStampAssetIds' | 'stampApprovalProof' | 'validateCurrentSource'>
 
 export interface FeishuStore {
+  credentialForNew(connectionId: string, purpose: 'create' | 'oauth' | 'definition'): ProviderCredential | null
+  credentialForInstance(source: InstanceSource, purpose: 'instance' | 'attachment' | 'batch-task' | 'event'): ProviderCredential | null
+  instanceOwner(source: InstanceSource): Owner | null
+  legacyWebhookCredential(connectionId: string): ProviderCredential | null
+  canonicalTenantName(connectionId: string): string
+  canonicalEventTargets(): Array<{ connectionId: string; appId: string; tenantKey: string; approvalCode: string; mode: 'receive'; configRevision: string }>
+  claimUnknownEvent(event: UnknownEvent, nativeGetInstance: (credential: ProviderCredential, instanceCode: string) => Promise<NativeInstanceResult>): Promise<Owner>
+  queueVerifiedEvent(input: VerifiedSealEvent): QueuedFeishuEvent | null
+  verifiedInboxItem(idempotencyKey: string): VerifiedSealInboxItem | null
+  listPendingVerifiedInbox(): VerifiedSealInboxItem[]
+  claimVerifiedInbox(idempotencyKey: string): boolean
+  dispatchVerifiedInbox(idempotencyKey: string): QueuedFeishuEvent | null
+  markVerifiedInboxError(idempotencyKey: string, error: unknown, terminal: boolean): void
+  canonicalPromotionPlan(connectionId: string): { connectionId: string; legacyAppId: string; configuredTenantKey: string; approvalCode: string; knownBatches: number; knownEvents: number; knownCases: number; alreadyVersioned: boolean }
+  promoteCanonical(input: CanonicalSealPromotionInput): { connectionId: string; canonicalAppId: string; backfilledInstances: number }
   applySharedIdentity(connection:IdentityConnection, identity:SharedIdentity|null, actor:SealActor): void
   invalidateSharedIdentity(connection:IdentityConnection, userId:string): void
   close(): void
@@ -132,6 +148,49 @@ export interface FeishuStore {
   claimEvent(id: string): boolean
   markEventResult(id: string, error?: unknown, options?: { retryable?: boolean }): void
   markEventSkipped(id: string, input: { connectionId: string; instanceCode: string; stampOptionIds: string[]; stampNames?: string[]; companyName?: string; sealReason?: string }): void
+}
+
+export interface CanonicalSealPromotionInput {
+  connectionId: string
+  expectedLegacyAppId: string
+  verifiedScopeTenantKey: string
+  verifiedTenantName: string
+  canonicalAppId: string
+  canonicalAppSecret: string
+  canonicalVerificationToken: string
+  approvalCode: string
+  cutoverAtMs: number
+  scopeProof: { method: 'native-tenant-query'; appId: string; tenantKey: string; tenantName: string; verifiedAt: string }
+}
+
+export interface VerifiedSealEvent {
+  schemaVersion: 1
+  orgAlias: string
+  business: 'seal'
+  appId: string
+  tenantKey: string
+  connectionId: string
+  configRevision: string
+  eventVersion: '1.0' | '2.0'
+  eventId: string
+  eventType: 'approval_instance'
+  approvalCode: string
+  instanceCode: string
+  idempotencyKey: string
+  event: Record<string, unknown>
+}
+
+export interface VerifiedSealInboxItem {
+  idempotencyKey: string
+  connectionId: string
+  appId: string
+  tenantKey: string
+  approvalCode: string
+  instanceCode: string
+  applicantFeishuUserId: string
+  eventStatus: string
+  status: 'pending_owner' | 'processing' | 'queued' | 'retry' | 'blocked'
+  attempts: number
 }
 
 export interface QueueFeishuEventInput {

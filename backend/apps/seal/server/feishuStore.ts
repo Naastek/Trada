@@ -10,6 +10,9 @@ import { stampRequirements } from './stampRequirements.js'
 import { saveNormalizedPdf, type Repository, type SealActor, type StoredFileInput } from './repository.js'
 import { WORKING_PAPER_VERSION } from './workingPaper.js'
 import type { StoredFeishuConnection, StampVerificationContext, FeishuStore, QueuedFeishuEvent } from './feishuStoreContracts.js'
+import { SealCredentialDao } from './sealFeishuCredentialDao.js'
+import { createSealCanonicalStore } from './sealFeishuCanonicalStore.js'
+import { createSealFeishuApplicantLookup, mapSealFeishuLink } from './sealFeishuApplicantLink.js'
 
 export type { UpsertFeishuIdentityLinkInput, StoredFeishuConnection, SaveFeishuConnectionInput, FeishuConnectionDraftInput, StoredFeishuConnectionDraft, ImportFeishuApprovalInput, RecordUnboundFeishuApprovalInput, StampVerificationContext, FeishuStore, QueueFeishuEventInput, QueuedFeishuEvent } from './feishuStoreContracts.js'
 
@@ -118,18 +121,6 @@ function createId(prefix: string) {
 
 function safeFileName(value: string) {
   return value.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'file'
-}
-
-function mapLink(row: LinkRow): FeishuIdentityLink {
-  return {
-    id: row.id,
-    connectionId: row.connection_id,
-    feishuUserId: row.feishu_user_id,
-    feishuUserName: row.feishu_user_name,
-    authUserId: row.auth_user_id,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  }
 }
 
 function mapConnectionMapping(row: ConnectionMappingRow): FeishuConnectionMapping {
@@ -267,23 +258,6 @@ export function createFeishuStore(
     return actor.isPlatformAdmin === true || repository.getProfileByAuthUserId(actor.authUserId)?.status === 'active'
   }
 
-  function findLink(connectionId: string, feishuUserId: string) {
-    const row = db.prepare(
-      `select * from seal_feishu_identity_links
-       where connection_id = ? and feishu_user_id = ?`,
-    ).get(connectionId.trim(), feishuUserId.trim()) as LinkRow | undefined
-    return row && sharedLinkAllowed(row) ? mapLink(row) : null
-  }
-
-  function sharedLinkAllowed(row:LinkRow) {
-    if (!sharedProjectionReady) return true
-    const shared=db.prepare('select * from seal_shared_identity_projection where connection_id=? and auth_user_id=?').get(row.connection_id,row.auth_user_id) as {status:string;user_id:string;tenant_key:string;app_id:string}|undefined
-    if (!shared) return true
-    if (!sharedIdentityValidated) return false
-    const c=getConnectionConfig(row.connection_id)
-    return shared.status==='active' && shared.user_id===row.feishu_user_id && (!c || (c.tenantKey===shared.tenant_key && c.appId===shared.app_id))
-  }
-
   function stampVerificationContext(caseId: string, actor: SealActor): StampVerificationContext {
     if (!activeActor(actor)) throw new HttpError(403, 'Seal 用户已停用')
     repository.requirePermission(actor, 'case.update')
@@ -317,6 +291,14 @@ export function createFeishuStore(
     decipher.setAuthTag(Buffer.from(tag, 'base64url'))
     return Buffer.concat([decipher.update(Buffer.from(ciphertext, 'base64url')), decipher.final()]).toString('utf8')
   }
+
+  const credentialDao = new SealCredentialDao(db, { encrypt: encryptSecret, decrypt: decryptSecret })
+  credentialDao.install()
+  const {findLink,findApplicantLink,sharedLinkAllowed}=createSealFeishuApplicantLookup({db,credentialDao,
+    projectionState:()=>({ready:sharedProjectionReady,validated:sharedIdentityValidated}),
+    connection:getConnectionConfig,mapLink:mapSealFeishuLink})
+
+  const canonicalOps=createSealCanonicalStore(db,credentialDao,()=>store)
 
   function mapConnectionConfig(row: ConnectionConfigRow): StoredFeishuConnection {
     return {
@@ -364,7 +346,7 @@ export function createFeishuStore(
       `select * from seal_feishu_identity_links
        where connection_id = ? and auth_user_id = ?`,
     ).get(connectionId.trim(), authUserId.trim()) as LinkRow | undefined
-    return row && sharedLinkAllowed(row) ? mapLink(row) : null
+    return row && sharedLinkAllowed(row) ? mapSealFeishuLink(row) : null
   }
 
   function findBatch(connectionId: string, instanceCode: string) {
@@ -390,8 +372,18 @@ export function createFeishuStore(
     ).get(connectionId, instanceCode) as EventRow | undefined
     return row ? mapEvent(row) : null
   }
-
-  return {
+  const store: FeishuStore = {
+    credentialForNew(connectionId, purpose) {
+      return credentialDao.isVersioned(connectionId) ? credentialDao.forNew(connectionId,purpose) : null
+    },
+    credentialForInstance(source, purpose) {
+      return credentialDao.isVersioned(source.connectionId) ? credentialDao.forInstance(source,purpose) : null
+    },
+    instanceOwner(source) { return credentialDao.owner(source) },
+    legacyWebhookCredential(connectionId) { return credentialDao.legacyWebhook(connectionId) },
+    canonicalTenantName(connectionId) { return credentialDao.canonicalTenantName(connectionId) },
+    claimUnknownEvent(event, nativeGetInstance) { return credentialDao.claimUnknownFromNative(event,nativeGetInstance) },
+    ...canonicalOps,
     invalidateSharedIdentity(c, userId) {
       if (!sharedProjectionReady) return
       db.prepare(`update seal_shared_identity_projection set status='blocked'
@@ -470,6 +462,7 @@ export function createFeishuStore(
     saveConnectionConfig(input, actor) {
       if (!canManageFeishu(actor)) throw new HttpError(403, '无权维护飞书连接')
       const id = input.id.trim()
+      if (credentialDao.isVersioned(id)) throw new HttpError(409,'该连接已启用凭据谱系，请通过受控运维流程更新应用凭据')
       const current = getConnectionConfig(id)
       if ((current?.updatedAt ?? '') !== input.expectedUpdatedAt.trim()) {
         throw new HttpError(409, '飞书连接已被其他管理员更新，请刷新后重新编辑')
@@ -534,8 +527,8 @@ export function createFeishuStore(
       try {
         const existingRow = db.prepare('select * from seal_feishu_identity_links where connection_id=? and feishu_user_id=?').get(connectionId,feishuUserId) as LinkRow|undefined
         const existingForAuthRow = db.prepare('select * from seal_feishu_identity_links where connection_id=? and auth_user_id=?').get(connectionId,authUserId) as LinkRow|undefined
-        const existing = existingRow ? mapLink(existingRow) : null
-        const existingForAuthUser = existingForAuthRow ? mapLink(existingForAuthRow) : null
+        const existing = existingRow ? mapSealFeishuLink(existingRow) : null
+        const existingForAuthUser = existingForAuthRow ? mapSealFeishuLink(existingForAuthRow) : null
         if (sharedProjectionReady) {
           const projection=db.prepare('select status,user_id from seal_shared_identity_projection where connection_id=? and auth_user_id=?').get(connectionId,authUserId) as {status:string;user_id:string}|undefined
           const claimedProjection=existing && existing.authUserId!==authUserId ? db.prepare('select 1 from seal_shared_identity_projection where connection_id=? and auth_user_id=?').get(connectionId,existing.authUserId) : undefined
@@ -577,7 +570,7 @@ export function createFeishuStore(
         ? db.prepare('select * from seal_feishu_identity_links order by connection_id, updated_at desc').all()
         : db.prepare('select * from seal_feishu_identity_links where auth_user_id = ? order by connection_id').all(actor.authUserId)
       const result: FeishuIdentityLink[] = []
-      for (const row of rows as unknown as LinkRow[]) result.push(mapLink(row))
+      for (const row of rows as unknown as LinkRow[]) result.push(mapSealFeishuLink(row))
       return result
     },
     listBindingStatuses(connections, actor) {
@@ -585,7 +578,7 @@ export function createFeishuStore(
         'select * from seal_feishu_identity_links where auth_user_id = ? order by connection_id',
       ).all(actor.authUserId) as unknown as LinkRow[]
       const links = new Map(linkRows.map((row) => {
-        const link = mapLink(row)
+        const link = mapSealFeishuLink(row)
         return [link.connectionId, link]
       }))
       const skippedRows = db.prepare(
@@ -769,7 +762,8 @@ export function createFeishuStore(
           db.exec('commit')
           return { ...mapEvent(row), status: alreadyImported ? 'complete' : mapEvent(row).status, retryCount: count }
         }
-        if (row.status !== 'terminal' && row.error_message !== '合同文件仅支持 PDF、Word 文档') {
+        const canonicalFailure=Boolean(db.prepare('select 1 from seal_feishu_verified_event_inbox where queue_event_id=? limit 1').get(row.id))
+        if (row.status !== 'terminal' && row.error_message !== '合同文件仅支持 PDF、Word 文档' && !canonicalFailure) {
           db.exec('commit')
           return { ...mapEvent(row), retryCount: count }
         }
@@ -830,6 +824,7 @@ export function createFeishuStore(
          where status in ('pending', 'failed')
            and attempts < 10
            and not (status = 'failed' and error_message = '合同文件仅支持 PDF、Word 文档')
+           and not (status = 'failed' and exists (select 1 from seal_feishu_verified_event_inbox inbox where inbox.queue_event_id=seal_feishu_events.id))
          order by updated_at asc`,
       ).all() as unknown as EventRow[]
       const events: QueuedFeishuEvent[] = []
@@ -952,7 +947,8 @@ export function createFeishuStore(
          where id = ?
            and status in ('pending', 'failed')
            and attempts < 10
-           and not (status = 'failed' and error_message = '合同文件仅支持 PDF、Word 文档')`,
+           and not (status = 'failed' and error_message = '合同文件仅支持 PDF、Word 文档')
+           and not (status = 'failed' and exists (select 1 from seal_feishu_verified_event_inbox inbox where inbox.queue_event_id=seal_feishu_events.id))`,
       ).run(nowIso(), id)
       return result.changes === 1
     },
@@ -1013,12 +1009,12 @@ export function createFeishuStore(
     },
     recordUnboundApprovalIfNeeded(input) {
       const applicantFeishuUserId = input.applicantFeishuUserId.trim()
-      if (applicantFeishuUserId && findLink(input.connectionId, applicantFeishuUserId)) return false
+      if (applicantFeishuUserId && findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,applicantFeishuUserId)) return false
       const errorMessage = '飞书申请人尚未绑定 Trada 用户；未接收附件，仅保留审批文字记录'
       const timestamp = nowIso()
       db.exec('begin immediate')
       try {
-        if (applicantFeishuUserId && findLink(input.connectionId, applicantFeishuUserId)) {
+        if (applicantFeishuUserId && findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,applicantFeishuUserId)) {
           db.exec('commit')
           return false
         }
@@ -1071,7 +1067,7 @@ export function createFeishuStore(
         }
         return { batch: existingBatch, cases }
       }
-      const link = findLink(input.connectionId, input.applicantFeishuUserId)
+      const link = findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,input.applicantFeishuUserId)
       if (!link) throw new HttpError(409, '飞书申请人尚未绑定 Trada 用户')
       const profile = repository.getProfileByAuthUserId(link.authUserId)
       if (!profile || profile.status !== 'active') throw new HttpError(409, '飞书申请人对应的 Seal 用户已停用')
@@ -1086,7 +1082,7 @@ export function createFeishuStore(
       if (!companyFolderId) throw new HttpError(400, '飞书审批公司主体尚未映射到 Seal 印章文件夹')
       const validateImport = () => {
         input.validateCurrentSource?.()
-        if (findLink(input.connectionId, input.applicantFeishuUserId)?.authUserId !== profile.authUserId || !eligibleRecipient(profile.authUserId)) throw new HttpError(409, '飞书申请人的绑定或用印权限已变更，请重试')
+        if (findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,input.applicantFeishuUserId)?.authUserId !== profile.authUserId || !eligibleRecipient(profile.authUserId)) throw new HttpError(409, '飞书申请人的绑定或用印权限已变更，请重试')
         for (const assetId of allowedAssetIds) {
           const row = db.prepare(
             `select 1 from seal_asset_versions
@@ -1245,4 +1241,5 @@ export function createFeishuStore(
       }
     },
   }
+  return store
 }

@@ -32,6 +32,8 @@ import type {
 } from '../shared/types.js'
 import { FeishuApprovalImporter } from './feishuIntegration.js'
 import { sendFeishuPopupResult, serveFeishuPopupScript } from './feishuPopupResponse.js'
+import { registerSealFeishuEventRoutes } from './sealFeishuEventRoutes.js'
+import { registerSealFeishuIdentityRoutes } from './sealFeishuIdentityRoutes.js'
 
 export interface CreateAppOptions extends AuthOptions {
   internalPlatformToken?: string
@@ -341,25 +343,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.use(express.json({ limit: '4mb' }))
 
-  app.post('/api/integrations/feishu/:connectionId/events', (request, response) => {
-    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
-    const connection = options.feishuImporter.connection(stringParam(request, 'connectionId'))
-    const payload = options.feishuImporter.verifyEvent(connection, request.body)
-    const challenge = trimmedString(payload.challenge)
-    if (challenge) {
-      response.json({ challenge })
-      return
-    }
-    const queued = options.feishuImporter.queueEvent(connection.id, request.body)
-    response.json({ code: 0 })
-    if (!queued) return
-    void options.feishuImporter.processQueuedEvent(queued).catch((error: unknown) => {
-      console.error('Seal 飞书审批导入失败', {
-        connectionId: connection.id,
-        message: error instanceof Error ? error.message : '未知错误',
-      })
-    })
-  })
+  registerSealFeishuEventRoutes(app,{importer:options.feishuImporter,requireInternalToken:(request)=>requireInternalToken(request,internalToken),stringParam})
 
   app.get('/api/identity-popup.js', serveFeishuPopupScript)
   app.get('/api/integrations/feishu/:connectionId/oauth/callback', async (request, response, next) => {
@@ -463,25 +447,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try {await options.feishuImporter.synchronizeSharedIdentity(requireActor(request as AuthenticatedRequest),request.headers.cookie??'');next()}
     catch(error){next(error instanceof SharedIdentityError?new HttpError(error.status,error.message):error)}
   })
-  app.get('/api/identity-connections',(request,response)=>{
-    const actor=requireActor(request as AuthenticatedRequest)
-    if ((request as AuthenticatedRequest).readonlyPreview) throw new HttpError(403,'只读模拟中不能管理飞书身份')
-    const profile=repository.getProfileByAuthUserId(actor.authUserId)
-    const required=['page.workbench','page.drafts','case.read','case.layers.manage','case.finalize','case.download_pdf','asset.read','asset.stamp.use'] as const
-    const effective=new Set(repository.getPermissionState(actor.authUserId).effectivePermissions)
-    const eligible=profile?.status==='active'&&required.every(permission=>effective.has(permission))
-    const sharedEnabled=options.feishuImporter?.sharedIdentityEnabled()??false;response.set('Cache-Control','no-store').json({enabled:sharedEnabled,connections:((sharedEnabled?options.feishuImporter?.sharedIdentityConnections():options.feishuImporter?.personalIdentityConnections())??[]).map(connection=>({
-      ...connection,
-      selfBindAllowed:connection.enabled&&eligible,
-      ...(!connection.enabled?{reason:'unavailable'}:!eligible?{reason:'missing_permissions'}:{}),
-    }))})
-  })
-  app.get('/api/identity-connections/:connectionId/authorize',(request,response)=>{
-    const actor=requireActor(request as AuthenticatedRequest)
-    if ((request as AuthenticatedRequest).readonlyPreview) throw new HttpError(403,'只读模拟中不能绑定飞书身份')
-    if (!options.feishuImporter) throw new HttpError(503,'飞书连接未配置')
-    response.redirect(options.feishuImporter.authorizeUrl(stringParam(request,'connectionId'),actor,request.query.popup==='1'))
-  })
+  registerSealFeishuIdentityRoutes(app,repository,options.feishuImporter)
 
   app.get('/api/bootstrap', async (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])

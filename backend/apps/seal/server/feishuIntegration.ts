@@ -7,10 +7,14 @@ import type {
   FeishuApprovalDefinition,
   FeishuUserInfo,
 } from './feishuIntegrationTypes.js'
+import type { ProviderCredential } from './sealFeishuCredentialDao.js'
+import type { CanonicalSealPromotionInput, VerifiedSealEvent } from './feishuStoreContracts.js'
+import { verifyLegacyEvent, queueLegacyEvent, queueVerifiedEvent, processPendingVerifiedEvent, claimLegacyEventOwner } from './sealFeishuEventIngress.js'
+import { sealFeishuAuthorizeUrl, parseSealFeishuBindingState } from './sealFeishuOAuthState.js'
 
 export type { FeishuConnectionConfig, FeishuApiClient } from './feishuIntegrationTypes.js'
 
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHmac } from 'node:crypto'
 
 import { UnsupportedContractFormatError, type PdfConverter } from './documentConverter.js'
 import { FEISHU_SHARED_USER_ID_REQUIRED, HttpError } from './httpError.js'
@@ -395,7 +399,7 @@ export class FeishuApprovalImporter {
   async subscribeAll() {
     for (const connection of this.connections.filter((item) => item.enabled !== false)) {
       try {
-        await this.api.subscribeApproval(connection)
+        await this.api.subscribeApproval(this.activeConnection(connection.id))
       } catch (error) {
         console.error('Seal 飞书审批订阅失败', {
           connectionId: connection.id,
@@ -432,7 +436,7 @@ export class FeishuApprovalImporter {
   }
 
   approvalDefinitionOptions(connectionId: string) {
-    return this.api.getApprovalDefinitionOptions(this.connection(connectionId))
+    return this.api.getApprovalDefinitionOptions(this.activeConnection(connectionId))
   }
 
   acknowledgeImportFailure(batchId: string, actor: SealActor) {
@@ -445,7 +449,11 @@ export class FeishuApprovalImporter {
 
   sharedIdentityEnabled() {return Boolean(this.identityBridge)}
   personalIdentityConnections():IdentityConnection[] {
-    return this.connections.map(c=>({module:'seal',connectionId:c.id,tenantKey:c.tenantKey??'',appId:c.appId,name:c.name,enabled:c.enabled!==false}))
+    return this.connections.map(c=>{
+      const active=this.activeConnection(c.id)
+      return {module:'seal' as const,connectionId:c.id,tenantKey:active.tenantKey??'',appId:active.appId,
+        name:this.store.canonicalTenantName(c.id)||c.name,enabled:c.enabled!==false}
+    })
   }
   sharedIdentityConnections():IdentityConnection[] {
     return this.personalIdentityConnections().filter(c=>Boolean(c.tenantKey))
@@ -465,7 +473,7 @@ export class FeishuApprovalImporter {
   }
 
   skipIdentityBinding(connectionId: string, actor: SealActor) {
-    const connection = this.connection(connectionId)
+    const connection = this.activeConnection(connectionId)
     if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
     return {
       ...this.store.skipIdentityBinding(connection.id, actor),
@@ -550,6 +558,7 @@ export class FeishuApprovalImporter {
     const id = textValue(input.id)
     if (!/^[a-z0-9][a-z0-9_-]{1,63}$/i.test(id)) throw new HttpError(400, '连接 ID 只能包含字母、数字、下划线和连字符')
     const existing = this.connections.find((connection) => connection.id === id)
+    if (existing && this.store.canonicalPromotionPlan(id).alreadyVersioned) throw new HttpError(409,'该连接已启用凭据谱系，请使用受控运维入口维护应用凭据')
     const draft = this.store.getConnectionDraft(actor)
     const matchingDraft = draft?.id === id ? draft : null
     const candidate: FeishuConnectionConfig = {
@@ -608,7 +617,7 @@ export class FeishuApprovalImporter {
     stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
     ignoredStampOptionIds?: string[]
   }, actor: SealActor) {
-    const connection = this.connection(connectionId)
+    const connection = this.activeConnection(connectionId)
     const fields = {
       company: textValue(input.fields?.company),
       stampTypes: textValue(input.fields?.stampTypes),
@@ -727,44 +736,52 @@ export class FeishuApprovalImporter {
     return connection
   }
 
-  verifyEvent(connection: FeishuConnectionConfig, body: unknown) {
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, '飞书事件格式无效')
-    const payload = body as Record<string, unknown>
-    const header = payload.header && typeof payload.header === 'object' && !Array.isArray(payload.header)
-      ? payload.header as Record<string, unknown>
-      : {}
-    const token = typeof header.token === 'string' ? header.token : typeof payload.token === 'string' ? payload.token : ''
-    if (!safeEqual(token, connection.verificationToken)) throw new HttpError(401, '飞书事件校验失败')
-    return payload
+  private withProvider(base: FeishuConnectionConfig, credential: ProviderCredential | null): FeishuConnectionConfig {
+    return credential ? { ...base, appId: credential.appId, appSecret: credential.appSecret,
+      verificationToken: credential.verificationToken, tenantKey: credential.tenantKey, approvalCode: credential.approvalCode } : base
   }
+  private activeConnection(id: string): FeishuConnectionConfig {
+    return this.withProvider(this.connection(id), this.store.credentialForNew(id,'definition'))
+  }
+  private legacyWebhookConnection(id: string): FeishuConnectionConfig {
+    return this.withProvider(this.connection(id), this.store.legacyWebhookCredential(id))
+  }
+  legacyEventConnection(id: string): FeishuConnectionConfig { return this.legacyWebhookConnection(id) }
+  private instanceConnection(id: string, approvalCode: string, instanceCode: string, purpose: 'instance'|'attachment'|'batch-task'|'event'): FeishuConnectionConfig {
+    const base=this.connection(id)
+    const tenantKey=this.activeConnection(id).tenantKey??''
+    return this.withProvider(base,this.store.credentialForInstance({connectionId:id,tenantKey,approvalCode,instanceCode},purpose))
+  }
+
+  verifyEvent(connection: FeishuConnectionConfig, body: unknown) { return verifyLegacyEvent(connection,body) }
 
   async importEvent(connectionId: string, body: unknown) {
     const queued = this.queueEvent(connectionId, body)
     return queued ? this.processQueuedEvent(queued) : null
   }
 
-  queueEvent(connectionId: string, body: unknown) {
-    const connection = this.connection(connectionId)
-    const payload = this.verifyEvent(connection, body)
-    const event = payload.event && typeof payload.event === 'object' && !Array.isArray(payload.event)
-      ? payload.event as Record<string, unknown>
-      : payload
-    const status = textValue(event.status).toUpperCase()
-    const approvalCode = textValue(event.approval_code)
-    const instanceCode = textValue(event.instance_code)
-    if (status !== 'APPROVED' || approvalCode !== connection.approvalCode || !instanceCode) return null
-    return this.store.queueEvent({
-      connectionId,
-      approvalCode,
-      instanceCode,
-      applicantFeishuUserId: textValue(event.user_id || event.open_id),
-    })
+  queueEvent(connectionId: string, body: unknown) { return queueLegacyEvent(this.store,this.legacyWebhookConnection(connectionId),body) }
+
+  canonicalEventTargets() { return {schemaVersion:1 as const,targets:this.store.canonicalEventTargets()} }
+  canonicalPromotionPlan(connectionId: string) { return this.store.canonicalPromotionPlan(connectionId) }
+  promoteCanonical(input: CanonicalSealPromotionInput) { return this.store.promoteCanonical(input) }
+
+  queueVerifiedEvent(input: VerifiedSealEvent) { return queueVerifiedEvent(this.store,input) }
+  private eventWorkerContext() {
+    return {store:this.store,api:this.api,connection:(id:string)=>this.connection(id),
+      processQueuedEvent:(event:QueuedFeishuEvent)=>this.processQueuedEvent(event)}
+  }
+  processPendingVerifiedEvent(idempotencyKey:string) { return processPendingVerifiedEvent(this.eventWorkerContext(),idempotencyKey) }
+  async resumePendingVerifiedEvents() {
+    for (const item of this.store.listPendingVerifiedInbox())
+      await this.processPendingVerifiedEvent(item.idempotencyKey).catch(()=>undefined)
   }
 
   async processQueuedEvent(event: QueuedFeishuEvent) {
     if (!this.store.claimEvent(event.id)) return null
     try {
-      const connection = this.connection(event.connectionId)
+      await claimLegacyEventOwner(this.eventWorkerContext(),event)
+      const connection = this.instanceConnection(event.connectionId,event.approvalCode,event.instanceCode,'event')
       if (connection.approvalCode !== event.approvalCode) throw new HttpError(409, '飞书审批定义已变更，无法重新导入原审批')
       const result = await this.importInstance(connection, event.instanceCode, event.applicantFeishuUserId)
       if (result.batch.status !== 'imported') {
@@ -782,7 +799,8 @@ export class FeishuApprovalImporter {
         })
         return null
       }
-      const terminal = error instanceof UnsupportedContractFormatError || error instanceof UnboundFeishuApplicantError
+      const terminal = error instanceof UnsupportedContractFormatError || error instanceof UnboundFeishuApplicantError ||
+        error instanceof Error && (error.message.includes('blocked') || error.message.includes('conflict'))
       this.store.markEventResult(event.id, error, { retryable: !terminal })
       throw error
     }
@@ -793,14 +811,15 @@ export class FeishuApprovalImporter {
     const storedConfigSnapshot = JSON.stringify(this.store.getConnectionConfig(connection.id))
     const storedMappingSnapshot = JSON.stringify(this.store.getConnectionMapping(connection.id))
     const validateCurrentSource = () => {
-      if (JSON.stringify(this.connection(connection.id)) !== connectionSnapshot || JSON.stringify(this.store.getConnectionConfig(connection.id)) !== storedConfigSnapshot || JSON.stringify(this.store.getConnectionMapping(connection.id)) !== storedMappingSnapshot) throw new HttpError(409, '飞书连接或映射已变更，请重新导入')
+      if (JSON.stringify(this.instanceConnection(connection.id,connection.approvalCode,instanceCode,'instance')) !== connectionSnapshot || JSON.stringify(this.store.getConnectionConfig(connection.id)) !== storedConfigSnapshot || JSON.stringify(this.store.getConnectionMapping(connection.id)) !== storedMappingSnapshot) throw new HttpError(409, '飞书连接或映射已变更，请重新导入')
     }
     const instance = await this.api.getApprovalInstance(connection, instanceCode)
     validateCurrentSource()
     if (textValue(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, '飞书审批尚未通过')
     if (instance.approval_code !== connection.approvalCode) throw new HttpError(409, '飞书审批定义不匹配')
     const applicantFeishuUserId = textValue(instance.user_id || instance.open_id)
-    if (this.identityBridge?.resolveEvent && connection.tenantKey && textValue(instance.user_id)) {
+    if (this.identityBridge?.resolveEvent && connection.tenantKey && textValue(instance.user_id) &&
+        connection.appId===this.activeConnection(connection.id).appId) {
       const c=this.sharedIdentityConnections().find(c=>c.connectionId===connection.id)!
       const shared=await this.identityBridge.resolveEvent(c,textValue(instance.user_id))
       if (shared) {
@@ -920,7 +939,7 @@ export class FeishuApprovalImporter {
 
   async verifyStampRequirements(caseId: string, actor: SealActor) {
     const context = this.store.stampVerificationContext(caseId, actor)
-    const connection = this.connection(context.connectionId)
+    const connection = this.instanceConnection(context.connectionId,context.approvalCode,context.instanceCode,'batch-task')
     if (connection.approvalCode !== context.approvalCode) throw new HttpError(409, '审批流程已变更，无法核验历史用章任务')
     const selection = await this.approvalSelection(connection, context.instanceCode, context.applicantFeishuUserId, true)
     selection.validateCurrentSource()
@@ -928,40 +947,23 @@ export class FeishuApprovalImporter {
   }
 
   authorizeUrl(connectionId: string, actor: SealActor, popup = false) {
-    const connection = this.connection(connectionId)
-    if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
-    const statePayload = Buffer.from(JSON.stringify({
-      authUserId: actor.authUserId,
-      connectionId: connection.id,
-      ...(popup ? { popup: true } : {}),
-      exp: Date.now() + 10 * 60_000,
-    })).toString('base64url')
-    const signature = createHmac('sha256', connection.appSecret).update(statePayload).digest('base64url')
-    const url = new URL('https://accounts.feishu.cn/open-apis/authen/v1/authorize')
-    url.searchParams.set('client_id', connection.appId)
-    url.searchParams.set('redirect_uri', connection.oauthRedirectUrl)
-    url.searchParams.set('state', `${statePayload}.${signature}`)
-    return url.toString()
+    const connection=this.activeConnection(connectionId)
+    const context=this.store.credentialForNew(connection.id,'oauth')?.versionId??'legacy-unversioned'
+    return sealFeishuAuthorizeUrl(connection,actor.authUserId,context,popup,Boolean(this.store.canonicalTenantName(connection.id)))
   }
 
   isPopupBindingState(connectionId: string, state: string): boolean {
-    try { return this.parseBindingState(this.connection(connectionId), state).popup === true }
+    try { return this.parseBindingState(this.activeConnection(connectionId), state).popup === true }
     catch { return false }
   }
 
   private parseBindingState(connection: FeishuConnectionConfig, state: string) {
-    const [payload, signature] = state.split('.')
-    const expected = createHmac('sha256', connection.appSecret).update(payload ?? '').digest('base64url')
-    if (!payload || !signature || !safeEqual(signature, expected)) throw new HttpError(401, '飞书绑定状态校验失败')
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { authUserId?: unknown; connectionId?: unknown; exp?: unknown; popup?: unknown }
-    if (!parsed || typeof parsed !== 'object') throw new HttpError(401, '飞书绑定状态校验失败')
-    if (typeof parsed.exp !== 'number' || parsed.exp < Date.now()) throw new HttpError(401, '飞书绑定已过期')
-    if (textValue(parsed.connectionId) !== connection.id) throw new HttpError(401, '飞书绑定状态与当前主体不匹配')
-    return parsed
+    const context=this.store.credentialForNew(connection.id,'oauth')?.versionId??'legacy-unversioned'
+    return parseSealFeishuBindingState(connection,context,state)
   }
 
   async completeBinding(connectionId: string, code: string, state: string, currentActor: SealActor, cookie = '') {
-    const connection = this.connection(connectionId)
+    const connection = this.activeConnection(connectionId)
     if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
     const parsed = this.parseBindingState(connection, state)
     const authUserId = textValue(parsed.authUserId)
@@ -976,7 +978,7 @@ export class FeishuApprovalImporter {
     const feishuUserId = textValue(user.user_id || user.open_id)
     if (!feishuUserId) throw new HttpError(409, '飞书未返回可绑定的用户 ID')
     if (this.identityBridge && connection.tenantKey && user.tenant_key===connection.tenantKey && textValue(user.user_id)) {
-      const proof={module:'seal' as const,connectionId:connection.id,appId:connection.appId,tenantKey:connection.tenantKey,name:connection.name,enabled:true,idType:'user_id' as const,userId:textValue(user.user_id),displayName:textValue(user.name)||'飞书用户',verification:'oauth-user-info' as const}
+      const proof={module:'seal' as const,connectionId:connection.id,appId:connection.appId,tenantKey:connection.tenantKey,name:this.store.canonicalTenantName(connection.id)||connection.name,enabled:true,idType:'user_id' as const,userId:textValue(user.user_id),displayName:textValue(user.name)||'飞书用户',verification:'oauth-user-info' as const}
       const shared=await this.identityBridge.record(cookie,proof)
       this.store.applySharedIdentity(proof,shared,currentActor)
     }
@@ -987,10 +989,4 @@ export class FeishuApprovalImporter {
       authUserId,
     }, { authUserId, username: profile.username, displayName: profile.displayName }, { selfService: true })
   }
-}
-
-function safeEqual(left: string, right: string) {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
 }

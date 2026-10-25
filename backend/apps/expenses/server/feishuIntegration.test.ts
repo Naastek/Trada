@@ -25,7 +25,7 @@ describe('Expenses Feishu integration', () => {
     expect(integration.defaultBatchTarget(actor)).toBeUndefined()
     await expect(integration.preview('batch-1', actor)).rejects.toThrow('请先绑定飞书账号')
     const state = new URL(integration.authorizeUrl(actor, 'north', true)).searchParams.get('state')
-    expect(integration.oauthStateContext(state, actor)).toEqual({ connectionId: 'north', popup: true })
+    expect(integration.oauthStateContext(state, actor)).toEqual({ connectionId: 'north', popup: true, purpose: 'bind' })
     expect(() => integration.oauthStateContext(`${state}invalid`, actor)).toThrow('状态校验失败')
     integration.close()
   })
@@ -79,7 +79,7 @@ describe('Expenses Feishu integration', () => {
     integration.close(); repository.close()
   })
 
-  it('recovers an interrupted processing row conservatively and refuses a changed tenant/app', async () => {
+  it('recovers an interrupted processing row and blocks direct app switching during reconciliation', async () => {
     const { api, integration, repository, sqlitePath } = await fixture()
     integration.saveConnection(config(), admin)
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
@@ -92,9 +92,10 @@ describe('Expenses Feishu integration', () => {
     const restarted = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api)
     expect((restarted as unknown as { db: DatabaseSync }).db.prepare('select status from expenses_feishu_submissions').get()).toEqual({ status: 'unknown' })
     expect(repository.markBatchSubmissionUnknown).toHaveBeenCalled()
-    restarted.saveConnection({ ...config(), appId: 'other-app', tenantKey: 'other-tenant' }, admin)
-    await expect(restarted.reconcileSubmission('batch-1', actor)).rejects.toThrow('连接身份已变化')
-    expect(api.recoverInstance).not.toHaveBeenCalled()
+    expect(() => restarted.saveConnection({ ...config(), appId: 'other-app', tenantKey: 'other-tenant' }, admin)).toThrow('正式切换入口')
+    api.recoverInstance.mockResolvedValueOnce('')
+    await expect(restarted.reconcileSubmission('batch-1', actor)).resolves.toMatchObject({ status: 'unknown' })
+    expect(api.recoverInstance).toHaveBeenCalledWith(expect.objectContaining({ appId: 'cli_test' }), expect.anything())
     restarted.close()
   })
 
@@ -362,7 +363,7 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('scopes callback events by connection even when Feishu instance codes collide', async () => {
+  it('rejects callback events without a unique original Expenses instance owner', async () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)
     integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret', verificationToken: 'north-token' }, admin)
@@ -372,14 +373,8 @@ describe('Expenses Feishu integration', () => {
       event: { approval_code: 'approval-1', instance_code: 'same-instance', user_id: 'north-user', status: 'PENDING' },
     }
 
-    expect(integration.queueEvent(primaryEvent, 'primary')).toMatchObject({ connection_id: 'primary', instance_code: 'same-instance' })
-    expect(integration.queueEvent(northEvent, 'north')).toMatchObject({ connection_id: 'north', instance_code: 'same-instance' })
-    const rows = (integration as unknown as { db: { prepare(sql: string): { all(): Array<{ connection_id: string; instance_code: string }> } } }).db
-      .prepare('select connection_id,instance_code from expenses_feishu_events_v2 order by connection_id').all()
-    expect(rows).toEqual([
-      { connection_id: 'north', instance_code: 'same-instance' },
-      { connection_id: 'primary', instance_code: 'same-instance' },
-    ])
+    expect(() => integration.queueEvent(primaryEvent, 'primary')).toThrow('原报销实例')
+    expect(() => integration.queueEvent(northEvent, 'north')).toThrow('原报销实例')
     integration.close()
   })
 

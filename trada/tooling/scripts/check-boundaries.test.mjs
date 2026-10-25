@@ -765,6 +765,52 @@ test('application-owned support packages keep their real consumers after the pub
   }
 })
 
+test('Feishu ingress is a PassAuth-owned integration without identity or App storage imports', async () => {
+  const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-ingress-boundaries-'))
+  try {
+    const manifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'))
+    await writeFixtureFile(fixtureRoot, 'trada/foundation/shared/src/app-manifest.json', JSON.stringify(manifest))
+    for (const app of manifest.apps) {
+      for (const layer of ['frontend', 'backend']) {
+        await writeFixtureFile(fixtureRoot, `${app[layer].workspace}/package.json`, JSON.stringify({ name: app[layer].packageName }))
+        for (const sourceRoot of app[layer].sourceRoots) await mkdir(path.join(fixtureRoot, app[layer].workspace, sourceRoot), { recursive: true })
+      }
+    }
+    await writeFixtureFile(fixtureRoot, 'backend/integrations/feishu-ingress/package.json', JSON.stringify({
+      name: '@trada/feishu-ingress', dependencies: { '@trada/shared': 'file:../../../trada/foundation/shared', express: '^5.2.1' },
+    }))
+    await writeFixtureFile(fixtureRoot, 'backend/integrations/feishu-ingress/src/index.ts', "import { getTradaApp } from '@trada/shared/appManifest'\nexport const ingress = getTradaApp\n")
+    await writeFixtureFile(fixtureRoot, 'backend/apps/platform/server/ingress.ts', "import { ingress } from '@trada/feishu-ingress'\n")
+    await writeFixtureFile(fixtureRoot, 'backend/apps/platform/package.json', JSON.stringify({
+      name: '@trada/platform-api', dependencies: { '@trada/feishu-ingress': 'file:../../../backend/integrations/feishu-ingress' },
+    }))
+    const accepted = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })
+    assert.equal(accepted.ok, true, JSON.stringify(accepted.violations))
+    assert.ok(accepted.scannedFiles >= 2)
+
+    await writeFixtureFile(fixtureRoot, 'backend/apps/seal/server/ingress.ts', "import { ingress } from '@trada/feishu-ingress'\n")
+    await writeFixtureFile(fixtureRoot, 'backend/apps/expenses/package.json', JSON.stringify({
+      name: '@trada/expenses-api', dependencies: { '@trada/feishu-ingress': 'file:../../../backend/integrations/feishu-ingress' },
+    }))
+    await writeFixtureFile(fixtureRoot, 'backend/integrations/feishu-ingress/src/identity.ts', "import { createStore } from '@trada/feishu-identity/store'\n")
+    await writeFixtureFile(fixtureRoot, 'backend/integrations/feishu-ingress/src/business.ts', "import { store } from '../../../apps/seal/server/repository'\n")
+    await writeFixtureFile(fixtureRoot, 'backend/integrations/feishu-ingress/src/sqlite.ts', "import { DatabaseSync } from 'node:sqlite'\n")
+    await writeFixtureFile(fixtureRoot, 'backend/integrations/feishu-ingress/package.json', JSON.stringify({
+      name: '@trada/feishu-ingress', dependencies: { '@trada/feishu-identity': 'file:../../../packages/feishu-identity' },
+    }))
+    const rejected = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })
+    for (const file of ['backend/apps/seal/server/ingress.ts', 'backend/apps/expenses/package.json']) {
+      assert.ok(rejected.violations.some((violation) => violation.file === file && violation.rule === 'app-owned-package-consumer'), file)
+    }
+    for (const file of ['identity.ts', 'business.ts', 'sqlite.ts']) {
+      assert.ok(rejected.violations.some((violation) => violation.file === `backend/integrations/feishu-ingress/src/${file}` && violation.rule === 'ingress-no-auth-or-business-storage-imports'), file)
+    }
+    assert.ok(rejected.violations.some((violation) => violation.file === 'backend/integrations/feishu-ingress/package.json' && violation.rule === 'ingress-manifest-no-auth-or-business-storage-deps'))
+  } finally {
+    await rm(fixtureRoot, { recursive: true, force: true })
+  }
+})
+
 
 for (const integration of ['feishuIdentity', 'themePreference']) {
 test(`${integration} browser integration is scanned and only App roots may consume its public surface`, async () => {

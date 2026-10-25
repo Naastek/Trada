@@ -21,6 +21,7 @@ Trada is an npm workspaces monorepo with ten runtime-enabled frontend/backend ap
 Fapiao is retired. It is not a workspace, manifest entry, technical key, grantable App, runtime service, or public route. Historical references are limited to retired-path guards, audit evidence, and fail-closed checkpoint validation.
 
 Root scripts group the workspaces through `build:web`, `build:api`, `lint:web`, `lint:api`, `test:web`, `test:api`, and `test:ops`. `npm run verify:architecture` validates generated manifest artifacts, registered workspaces, shared-package compilation, and dependency boundaries.
+`backend/integrations/feishu-ingress` is a separate backend integration workspace hosted by PassAuth. It is not an App pair or a shared foundation module.
 
 ## 2. Frontend Apps
 
@@ -114,7 +115,7 @@ All browser code reads only public `VITE_*` variables and reaches its backend th
 - Runtime data: independent SQLite saved calculations, isolated by PassAuth `authUserId`.
 - Owns calculation validation and results; it has no module-local profile or business role table.
 
-## 4. Shared and Domain Packages
+## 4. Shared, Domain, and Integration Packages
 
 ### `trada/design-system`
 
@@ -140,6 +141,10 @@ Owns the business-neutral server-side seam for Chinese OCR and generic PDF/image
 
 Owns pure FormDesk raw-input parsing used by the FormDesk frontend and backend adapters. It is FormDesk-specific, excludes I/O and framework/runtime code, and is not a cross-App package.
 
+### `backend/integrations/feishu-ingress`
+
+Owns the Feishu callback admission boundary: request verification, bounded decoding, fixed destination discovery, and delivery to the owning App over an explicit HTTP contract. PassAuth is its sole package consumer and HTTP host. The integration owns no account, session, business-permission, or business database; it does not import App storage or the Feishu identity store. A workspace build or source registration does not enable production ingress.
+
 ## 5. Dependency Direction
 
 ```txt
@@ -154,6 +159,7 @@ backend/apps/buttercheck -> packages/document-text
 backend/apps/* -> trada/foundation/shared
 backend/apps/* -> trada/foundation/contracts (only established wire contracts)
 backend/apps/formdesk -> packages/formdesk-domain
+backend/apps/platform -> backend/integrations/feishu-ingress (HTTP host only)
 
 trada/design-system -> React, CSS, and pure shared metadata only
 trada/foundation/backend-kit -> trada/foundation/shared + trada/foundation/contracts + narrow backend transport libraries
@@ -161,6 +167,7 @@ packages/document-text -> PDF/image parsing and local OCR runtime libraries only
 trada/foundation/contracts -> schema/type-only dependencies
 trada/foundation/shared -> pure TypeScript utilities only
 packages/formdesk-domain -> pure FormDesk domain logic only
+backend/integrations/feishu-ingress -> trada/foundation/shared + Express; no App or identity storage
 ```
 
 Cross-App imports at the frontend or backend App layer are forbidden. The strict guard is `npm run check:boundaries`; the broader gate is `npm run verify:architecture`.

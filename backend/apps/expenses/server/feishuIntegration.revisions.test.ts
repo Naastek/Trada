@@ -74,6 +74,38 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('blocks returned-approval writes after shared identity revocation or an unverified restart', async () => {
+    const { api, integration, repository, sqlitePath } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1',
+      feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    seedDraftRevision(integration, repository)
+    api.getApprovalInstance.mockResolvedValue(returnedApproval())
+    const active = { authUserId: actor.authUserId, tenantKey: 'tenant-1', userId: 'feishu-user-1',
+      displayName: '张三', status: 'active' as const, version: 1 }
+    const bridge = (identity: typeof active | null) => ({
+      resolve: vi.fn(async () => [{ connectionId: 'primary', identity }]), record: vi.fn(),
+    })
+    await integration.synchronizeSharedIdentity(actor, 'synthetic-cookie', bridge(active))
+    const before = await integration.preview('batch-1', actor)
+    await integration.synchronizeSharedIdentity(actor, 'synthetic-cookie', bridge(null))
+    expect(integration.identity(actor.authUserId)).toBeNull()
+    api.getApprovalInstance.mockClear()
+    await expect(integration.createRevision('source-submission-1', actor)).rejects.toThrow('恢复原飞书连接')
+    await expect(integration.preview('batch-1', actor)).rejects.toThrow('绑定飞书账号')
+    await expect(integration.submit('batch-1', actor, before)).rejects.toThrow()
+    expect(api.resubmitTask).not.toHaveBeenCalled()
+    integration.close()
+    const restarted = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api)
+    try {
+      expect(restarted.identity(actor.authUserId)).toBeNull()
+      await expect(restarted.createRevision('source-submission-1', actor)).rejects.toThrow('恢复原飞书连接')
+      await expect(restarted.preview('batch-1', actor)).rejects.toThrow('绑定飞书账号')
+      await expect(restarted.submit('batch-1', actor, before)).rejects.toThrow()
+      expect(api.resubmitTask).not.toHaveBeenCalled()
+    } finally { restarted.close() }
+  })
+
   it('requires the original owner and one pending applicant start task before reusing a revision', async () => {
     const { api, integration, repository } = await fixture()
     integration.saveConnection(config(), admin)

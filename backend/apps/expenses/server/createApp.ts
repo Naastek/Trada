@@ -16,6 +16,8 @@ import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
+import { registerFeishuIngressRoutes } from './feishuRoutes.js'
+import { assertOAuthRequestedTenant } from './feishuOauthTenantBinding.js'
 import { registerFeishuOauthPopupScript, sendFeishuOauthPopup } from './feishuOauthPopup.js'
 import { explicitConnectionId, registerFeishuTargetRoutes } from './feishuTargetRoutes.js'
 import { sortInvoicesByIssueDate } from './invoiceDate.js'
@@ -383,21 +385,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const readablePreviewCache = new Map<string, Promise<Buffer>>()
   app.use(express.json({ limit: '1mb' }))
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
+  registerFeishuIngressRoutes(app, { feishuIntegration: options.feishuIntegration, requireInternalToken: (request) => requireInternalToken(request, internalToken), connectionId: (request) => stringParam(request, 'connectionId') })
   registerFeishuOauthPopupScript(app)
-  const handleFeishuEvent = (connectionId: string): express.RequestHandler => (request, response, next) => {
-    try {
-      if (!options.feishuIntegration) throw new HttpError(404, '飞书集成未配置')
-      const resolvedConnectionId = connectionId || stringParam(request, 'connectionId')
-      const payload = options.feishuIntegration.verifyEvent(request.body, resolvedConnectionId)
-      const challenge = typeof payload.challenge === 'string' ? payload.challenge.trim() : ''
-      if (challenge) { response.json({ challenge }); return }
-      const queued = options.feishuIntegration.queueEvent(request.body, resolvedConnectionId)
-      response.json({ code: 0 })
-      if (queued) void options.feishuIntegration.processQueuedEvent(queued).catch((error: unknown) => { console.error('expenses.feishu_event_processing_failed', { message: error instanceof Error ? error.message : '未知错误' }) })
-    } catch (error) { next(error) }
-  }
-  app.post('/api/integrations/feishu/events/:connectionId', handleFeishuEvent(''))
-  app.post('/api/integrations/feishu/events', handleFeishuEvent('primary'))
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
   app.use('/api', async (request,_response,next) => {
     if (!options.identityBridge || !options.feishuIntegration || !(request.path.startsWith('/feishu') || request.path.includes('/feishu/') || request.path==='/identity-connections')) {next();return}
@@ -411,9 +400,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.get('/api/identity-connections', (request,response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     if ((request as AuthenticatedRequest).readonlyPreview) throw new HttpError(403,'只读模拟中不能管理飞书身份')
-    response.set('Cache-Control','no-store').json({enabled:Boolean(options.identityBridge),connections:((options.identityBridge?options.feishuIntegration?.sharedIdentityConnections():options.feishuIntegration?.personalIdentityConnections())??[]).map(connection=>({
-      ...connection,
-      ...options.feishuIntegration!.selfBindingCapability(actor.authUserId,connection.connectionId),
+    response.set('Cache-Control','no-store').json({enabled:Boolean(options.identityBridge),connections:(options.feishuIntegration?.personalIdentityConnections()??[]).map(connection=>({
+      ...connection, ...options.feishuIntegration!.selfBindingCapability(actor.authUserId,connection.connectionId,Boolean(options.identityBridge)),
     }))})
   })
   app.get('/api/feishu/status', (request, response) => {
@@ -439,6 +427,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       response.json({ connection: options.feishuIntegration.saveConnection(request.body, actor) })
+    } catch (error) { next(error) }
+  })
+  app.post('/api/feishu/connection/promote-canonical', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if ((request as AuthenticatedRequest).readonlyPreview) throw new HttpError(403, '只读模拟中不能切换飞书应用')
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json(await options.feishuIntegration.promoteCanonicalConnection(request.body, actor))
     } catch (error) { next(error) }
   })
   app.put('/api/feishu/connection-draft', (request, response, next) => {
@@ -490,7 +486,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      response.redirect(options.feishuIntegration.authorizeUrl(actor, explicitConnectionId(request.query.connectionId), request.query.popup === '1'))
+      response.redirect(options.feishuIntegration.authorizeUrl(actor, assertOAuthRequestedTenant(options.feishuIntegration, explicitConnectionId(request.query.connectionId), request.query), request.query.popup === '1', Boolean(options.identityBridge)))
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/oauth/callback', async (request, response, next) => {

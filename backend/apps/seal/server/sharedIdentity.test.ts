@@ -26,6 +26,43 @@ describe('Seal shared identity projection',()=>{
     expect(available.body).toMatchObject({enabled:false,connections:[{connectionId:'seal-a',tenantKey:'',name:'旧连接',selfBindAllowed:true}]})
     await request(app).get('/api/identity-connections/seal-a/authorize?popup=1').expect(302)
   })
+  it('still discovers an empty-tenant legacy connection when shared identity is enabled',async()=>{
+    const config:FeishuConnectionConfig={id:'seal-a',name:'上海旧连接',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
+    const sharedConfig:FeishuConnectionConfig={...config,id:'seal-b',name:'共享连接',appId:'shared-app',tenantKey:'tenant-a'}
+    const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(),getUserInfo:vi.fn()}
+    const resolve=vi.fn(async()=>[{connectionId:'seal-b',identity:null}])
+    const importer=new FeishuApprovalImporter(repository,store,[config,sharedConfig],api,async b=>b,async b=>b,{resolve,record:vi.fn()})
+    const app=createApp(repository,{authOverride:operator,feishuImporter:importer})
+    const available=await request(app).get('/api/identity-connections').expect(200)
+    expect(available.body).toMatchObject({enabled:true,connections:[
+      {connectionId:'seal-a',tenantKey:'',name:'上海旧连接',selfBindAllowed:true},
+      {connectionId:'seal-b',tenantKey:'tenant-a',name:'共享连接',selfBindAllowed:true},
+    ]})
+    expect(importer.sharedIdentityConnections()).toEqual([expect.objectContaining({connectionId:'seal-b',tenantKey:'tenant-a'})])
+    expect(resolve).toHaveBeenCalledWith('',[expect.objectContaining({connectionId:'seal-b',tenantKey:'tenant-a'})])
+    await request(app).get('/api/identity-connections/seal-a/authorize?popup=1').expect(302)
+    await request(app).get('/api/identity-connections/seal-a/authorize?tenantKey=tenant-a').expect(409)
+    expect(api.exchangeOauthCode).not.toHaveBeenCalled()
+  })
+  it('rejects an expected tenant mismatch before generating OAuth state or contacting Feishu',async()=>{
+    const config:FeishuConnectionConfig={id:'seal-a',name:'合成组织',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',tenantKey:'tenant-a',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
+    const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(),getUserInfo:vi.fn()}
+    const resolve=vi.fn(async()=>[{connectionId:'seal-a',identity:null}])
+    const importer=new FeishuApprovalImporter(repository,store,[config],api,async b=>b,async b=>b,{resolve,record:vi.fn()})
+    const authorize=vi.spyOn(importer,'authorizeUrl')
+    const app=createApp(repository,{authOverride:operator,feishuImporter:importer})
+    await request(app).get('/api/identity-connections/seal-a/authorize?tenantKey=wrong').expect(409)
+    await request(app).get('/api/identity-connections/seal-a/authorize?tenantKey=').expect(409)
+    await request(app).get('/api/identity-connections/seal-a/authorize?tenantKey=x&tenantKey=y').expect(409)
+    expect(authorize).not.toHaveBeenCalled()
+    expect(resolve).not.toHaveBeenCalled()
+    expect(api.exchangeOauthCode).not.toHaveBeenCalled()
+    expect(store.listIdentityLinks(operator)).toEqual([])
+    const valid=await request(app).get('/api/identity-connections/seal-a/authorize?tenantKey=tenant-a&popup=1').expect(302)
+    expect(new URL(valid.headers.location).searchParams.get('client_id')).toBe('seal-app')
+    expect(authorize).toHaveBeenCalledTimes(1)
+    await request(app).get('/api/identity-connections/seal-a/authorize?popup=1').expect(302)
+  })
   it('uses signed popup state for same-origin callback notification without exposing OAuth credentials',async()=>{
     const config:FeishuConnectionConfig={id:'seal-a',name:'合成组织',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',tenantKey:'tenant-a',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
     const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(async()=> 'synthetic-access'),getUserInfo:vi.fn(async()=>({user_id:'tenant-user',tenant_key:'tenant-a',name:'飞书用户'}))}

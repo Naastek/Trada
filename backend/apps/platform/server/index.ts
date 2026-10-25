@@ -1,5 +1,6 @@
 import { hashPassword } from './auth/password.js'
 import { createFeishuIdentityStore } from '@trada/feishu-identity/store'
+import { loadFeishuIngressFromEnvironment } from '@trada/feishu-ingress'
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { createApp } from './createApp.js'
@@ -8,6 +9,9 @@ import { ensurePlatformRuntimeDirectories, loadPlatformConfig } from './env.js'
 import { createHttpModuleAdminClient, createModuleConnectionDiagnostics } from './moduleAdminClient.js'
 
 const config = loadPlatformConfig()
+// A missing path keeps ingress absent. An explicitly configured invalid path
+// must fail startup before PassAuth can accept requests.
+const feishuIngress = loadFeishuIngressFromEnvironment()
 ensurePlatformRuntimeDirectories(config)
 
 const repository = createRepository({ sqlitePath: config.sqlitePath })
@@ -31,6 +35,7 @@ if (config.initialAdminPassword) {
 
 const app = createApp(repository, {
   feishuIdentity,
+  feishuIngress: feishuIngress?.router,
   internalToken: config.internalToken,
   sessionCookieName: config.sessionCookieName,
   sessionCookiePath: config.sessionCookiePath,
@@ -52,6 +57,21 @@ const app = createApp(repository, {
   }),
 })
 
-app.listen(config.port, config.host, () => {
+const server = app.listen(config.port, config.host, () => {
   console.log(`PassAuth server listening at http://${config.host}:${config.port}`)
 })
+
+let shuttingDown = false
+async function shutdown() {
+  if (shuttingDown) return
+  shuttingDown = true
+  try {
+    await feishuIngress?.stopAccepting()
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  } catch (error) {
+    console.error('PassAuth shutdown failed', error)
+    process.exitCode = 1
+  }
+}
+process.once('SIGTERM', () => { void shutdown() })
+process.once('SIGINT', () => { void shutdown() })

@@ -39,6 +39,7 @@ export interface FeishuApprovalInstance {
   user_id?: string
   open_id?: string
   status?: string
+  start_time?: string | number
   form?: string | FeishuFormWidget[]
 }
 

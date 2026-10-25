@@ -1,10 +1,23 @@
 import { rm } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ExpensesFeishuIntegration } from './feishuIntegration.js'
 import { createFeishuIntegrationFixture } from '../tests/fixtures/feishuIntegrationFixture.js'
 
 const { directories, testServers, actor, admin, config, approvalEvent, fixture, returnedApproval } = createFeishuIntegrationFixture()
 afterEach(async () => { await testServers.closeAll(); await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true }))) })
+
+function seedOwnedSubmission(integration: ExpensesFeishuIntegration, instanceCode: string, feishuUserId = 'feishu-user-1') {
+  const db = (integration as unknown as { db: DatabaseSync }).db
+  db.prepare(`insert into expenses_feishu_submissions
+    (id,batch_id,batch_updated_at,owner_auth_user_id,uuid,status,instance_code,created_at,updated_at,
+      connection_id,connection_revision,feishu_user_id,app_id,tenant_key,approval_code,audit_status)
+    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      `owned-${instanceCode}`, `batch-${instanceCode}`, `version-${instanceCode}`, actor.authUserId,
+      `uuid-${instanceCode}`, 'submitted', instanceCode, '2026-07-18T00:00:00.000Z', '2026-07-18T00:00:00.000Z',
+      'primary', 1, feishuUserId, 'cli_test', 'tenant-1', 'approval-1', 'complete',
+    )
+}
 
 describe('Expenses Feishu integration', () => {
 
@@ -129,6 +142,7 @@ describe('Expenses Feishu integration', () => {
   it('keeps terminal approval status when an older callback arrives later', async () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)
+    seedOwnedSubmission(integration, 'out-of-order')
     const approved = { ...approvalEvent('out-of-order'), event: { ...approvalEvent('out-of-order').event, status: 'APPROVED' } }
     integration.queueEvent(approved)
 
@@ -143,14 +157,12 @@ describe('Expenses Feishu integration', () => {
     const { api, integration } = await fixture(() => new Date(Date.UTC(2026, 6, 19, 0, tick++)))
     integration.saveConnection(config(), admin)
     const db = (integration as unknown as { db: DatabaseSync }).db
-    const insert = db.prepare(`insert into expenses_feishu_submissions
-      (id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,uuid,status,instance_code,audit_status,error_message,created_at,updated_at)
-      values(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     for (let index = 0; index < 21; index += 1) {
       const timestamp = new Date(Date.UTC(2026, 6, 18, 0, index)).toISOString()
-      insert.run(`s-${index}`, `b-${index}`, timestamp, actor.authUserId, actor.username, actor.displayName, `uuid-${index}`, 'submitted', `instance-${index}`, 'complete', '', timestamp, timestamp)
+      seedOwnedSubmission(integration, `instance-${index}`)
+      db.prepare('update expenses_feishu_submissions set created_at=?,updated_at=? where instance_code=?').run(timestamp, timestamp, `instance-${index}`)
     }
-    api.getApprovalInstance.mockImplementation(async (_connection, instanceCode) => ({ approval_code: 'approval-1', status: 'PENDING', instance_code: instanceCode }))
+    api.getApprovalInstance.mockImplementation(async (_connection, instanceCode) => ({ approval_code: 'approval-1', user_id: 'feishu-user-1', status: 'PENDING', instance_code: instanceCode }))
 
     await integration.refreshSubmittedStatuses()
     await integration.refreshSubmittedStatuses()
@@ -163,6 +175,7 @@ describe('Expenses Feishu integration', () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    seedOwnedSubmission(integration, 'always-fails')
     api.getApprovalInstance.mockRejectedValue(new Error('temporary failure'))
     const event = integration.queueEvent(approvalEvent('always-fails'))!
 
@@ -174,9 +187,31 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('retries a failed legacy event after the delay without retrying it early', async () => {
+    let now = Date.parse('2026-07-19T00:00:00.000Z')
+    const { api, integration } = await fixture(() => new Date(now))
+    integration.saveConnection(config(), admin)
+    seedOwnedSubmission(integration, 'delayed-retry')
+    api.getApprovalInstance.mockRejectedValue(new Error('temporary failure'))
+    const event = integration.queueEvent(approvalEvent('delayed-retry'))!
+    await expect(integration.processQueuedEvent(event)).rejects.toThrow('temporary failure')
+    await integration.resumeQueuedEvents()
+    expect(api.getApprovalInstance).toHaveBeenCalledTimes(1)
+    now += 61_000
+    await integration.resumeQueuedEvents()
+    expect(api.getApprovalInstance).toHaveBeenCalledTimes(2)
+    expect(integration.getStatus(admin).eventSync).toEqual({ pending: 1, failed: 0 })
+    const redelivered = integration.queueEvent(approvalEvent('delayed-retry'))!
+    expect(redelivered).toMatchObject({ status: 'pending', attempts: 2 })
+    await expect(integration.processQueuedEvent(redelivered)).rejects.toThrow('temporary failure')
+    expect(api.getApprovalInstance).toHaveBeenCalledTimes(3)
+    integration.close()
+  })
+
   it('completes approval events for supported static account controls without native account synchronization', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
+    seedOwnedSubmission(integration, 'static-account-instance')
     api.getApprovalInstance.mockResolvedValueOnce({ approval_code: 'approval-1', user_id: 'feishu-user-1', status: 'PENDING', form: JSON.stringify([
       { id: config().fields.account, name: '收款账户', type: 'radioV2', value: 'bank-option-1' },
     ]) })
@@ -190,6 +225,7 @@ describe('Expenses Feishu integration', () => {
   it.each(['textarea', 'input'] as const)('completes approval events for current %s receipt-account controls', async (accountType) => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
+    seedOwnedSubmission(integration, `${accountType}-account-instance`)
     api.getApprovalInstance.mockResolvedValueOnce({ approval_code: 'approval-1', user_id: 'feishu-user-1', status: 'PENDING', form: JSON.stringify([
       { id: config().fields.account, name: '报销款收款账户', type: accountType, value: '张三\n6222 8888\n开户行' },
     ]) })
@@ -203,7 +239,8 @@ describe('Expenses Feishu integration', () => {
   it('keeps a historical native-account event as approval status only', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
-    api.getApprovalInstance.mockResolvedValueOnce({ approval_code: 'approval-1', user_id: 'legacy-user', status: 'APPROVED', form: JSON.stringify([
+    seedOwnedSubmission(integration, 'legacy-account-instance')
+    api.getApprovalInstance.mockResolvedValueOnce({ approval_code: 'approval-1', user_id: 'feishu-user-1', status: 'APPROVED', form: JSON.stringify([
       { id: config().fields.account, name: '收款账户', type: 'account', value: { account_id: 'historical-only' } },
     ]) })
 
