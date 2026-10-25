@@ -13,6 +13,19 @@ export const UNIFICATION_ADAPTER_METHODS = Object.freeze([
 
 const STOP_ORDER = Object.freeze(['seal', 'expenses', 'passauth'])
 const BACKUP_SCOPE = 'passauth-seal-expenses'
+const HTTP_PROOF_FAILURE_CODES = new Set([
+  'MAINTENANCE_HTTP_NOT_503', 'MAINTENANCE_HTTP_PROBE_FAILED', 'MAINTENANCE_HTTP_DEADLINE_EXCEEDED',
+  'PUBLIC_HTTP_NOT_200', 'PUBLIC_HTTP_PROBE_FAILED', 'PUBLIC_HTTP_DEADLINE_EXCEEDED',
+])
+
+function safeHttpProofFailure(error) {
+  if (!HTTP_PROOF_FAILURE_CODES.has(error?.code)) return {}
+  return {
+    failureCode: error.code,
+    lastHttpStatus: Number.isSafeInteger(error.lastHttpStatus) &&
+      error.lastHttpStatus >= 100 && error.lastHttpStatus <= 599 ? error.lastHttpStatus : null,
+  }
+}
 
 function requireResult(value, test, label) {
   if (!test(value)) throw new Error(`Feishu unification: ${label} proof is incomplete`)
@@ -63,6 +76,7 @@ export async function runFeishuUnification(plan, adapter) {
   let promotionWritten = false
   let phase = 'preflight'
   const errors = []
+  let regateFailure
   let result
 
   async function step(name, action) {
@@ -157,12 +171,15 @@ export async function runFeishuUnification(plan, adapter) {
           await adapter.reactivateOwnedMaintenance()
           requireResult(await adapter.verify503(), (item) => item?.status === 503, 'failure re-gate 503')
           gateMayBeOpen = false
-        } catch (regateError) { errors.push(regateError) }
+        } catch (regateError) { regateFailure = regateError; errors.push(regateError) }
       }
       try {
         await adapter.preserveFailure({
           phase, promotionWritten, maintenanceAttempted,
           gateConfirmedClosed: maintenanceAttempted && !gateMayBeOpen,
+          ...safeHttpProofFailure(error),
+          ...(regateFailure ? Object.fromEntries(Object.entries(safeHttpProofFailure(regateFailure))
+            .map(([key, value]) => [`regate${key[0].toUpperCase()}${key.slice(1)}`, value])) : {}),
         })
       } catch (preserveError) { errors.push(preserveError) }
     }

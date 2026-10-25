@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
+import { performance } from 'node:perf_hooks'
 import { acquireFeishuIdentityLifecycleLock } from './feishu-identity-lifecycle.mjs'
 import { releaseIdentity } from './folio-read-model-cutover.mjs'
 import { attestLinuxSnapshot, environmentValue } from './feishu-unification-linux-state.mjs'
@@ -32,11 +33,72 @@ function receiptState(operation) {
   return JSON.parse(readFileSync(operation.pending, 'utf8'))
 }
 
-async function curlStatus(url, command) {
-  const value = (await command('curl', ['--silent', '--show-error', '--insecure', '--max-time', '8',
-    '--output', '/dev/null', '--write-out', '%{http_code}', url])).trim()
+async function curlStatus(url, command, remainingMs, { strictTls = false, closeConnection = false } = {}) {
+  const boundedMs = Math.max(1, Math.min(remainingMs, 2500))
+  const value = (await command('curl', ['--silent', '--show-error', '--noproxy', '*',
+    ...(strictTls ? [] : ['--insecure']), ...(closeConnection ? ['--header', 'Connection: close'] : []),
+    '--max-time', String(boundedMs / 1000), '--output', '/dev/null',
+    '--write-out', '%{http_code}', url], { timeoutMs: boundedMs })).trim()
   if (!/^[0-9]{3}$/.test(value)) throw new Error('HTTP proof did not return a status')
   return Number(value)
+}
+
+/** Only the expected HTTP status, observed before the monotonic deadline, proves readiness. */
+export async function waitForExpectedHttpStatus({ probe, kind, expectedStatus, now = () => performance.now(),
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  deadlineMs = 12000, intervalMs = 250 } = {}) {
+  if (typeof probe !== 'function' ||
+      !((kind === 'MAINTENANCE' && expectedStatus === 503) || (kind === 'PUBLIC' && expectedStatus === 200)) ||
+      !Number.isSafeInteger(deadlineMs) || deadlineMs < 1 ||
+      !Number.isSafeInteger(intervalMs) || intervalMs < 1) throw new Error('invalid maintenance proof bounds')
+  const deadline = now() + deadlineMs
+  let lastHttpStatus = null
+  let failureCode = `${kind}_HTTP_PROBE_FAILED`
+  const maxAttempts = Math.ceil(deadlineMs / intervalMs) + 1
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const remainingMs = Math.ceil(deadline - now())
+    if (remainingMs <= 0) break
+    try {
+      const status = await probe(remainingMs)
+      if (!Number.isSafeInteger(status) || status < 100 || status > 599) throw new Error('invalid HTTP status')
+      lastHttpStatus = status
+      if (now() >= deadline) { failureCode = `${kind}_HTTP_DEADLINE_EXCEEDED`; break }
+      if (status === expectedStatus) return { status }
+      failureCode = `${kind}_HTTP_NOT_${expectedStatus}`
+    } catch {
+      failureCode = now() >= deadline ? `${kind}_HTTP_DEADLINE_EXCEEDED` : `${kind}_HTTP_PROBE_FAILED`
+    }
+    const pauseMs = Math.min(intervalMs, Math.max(0, deadline - now()))
+    if (pauseMs <= 0) break
+    await wait(pauseMs)
+  }
+  const error = new Error(`${kind.toLowerCase()} route did not prove HTTP ${expectedStatus} within bounded deadline`)
+  error.code = failureCode
+  error.lastHttpStatus = lastHttpStatus
+  throw error
+}
+
+export function verifyMaintenance503(options) {
+  return waitForExpectedHttpStatus({ ...options, kind: 'MAINTENANCE', expectedStatus: 503 })
+}
+
+export function verifyPublicReadiness200(origin, command, options = {}) {
+  const url = new URL(origin)
+  if (url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
+    throw new Error('public proof requires a plain HTTPS origin')
+  }
+  return waitForExpectedHttpStatus({ ...options, kind: 'PUBLIC', expectedStatus: 200,
+    probe: options.probe ?? ((remainingMs) => curlStatus(`${origin}/trada/`, command, remainingMs,
+      { strictTls: true, closeConnection: true })) })
+}
+
+export function privateFailureReceipt(old, details, pendingEvidence, failedAt) {
+  // A failed maintenance-active step has not reached recordPhase; retain only its proven digest.
+  const sha = pendingEvidence?.nginxMaintenanceSha256
+  const safeEvidence = typeof sha === 'string' && /^[a-f0-9]{64}$/.test(sha)
+    ? { nginxMaintenanceSha256: sha } : {}
+  return { ...old, status: 'needs-review', failure: details,
+    evidence: { ...old.evidence, ...safeEvidence }, updatedAt: failedAt }
 }
 
 /** Production adapter. Its effects are owned by the pure runner transaction. */
@@ -106,9 +168,9 @@ export function createLinuxFeishuAdapter({ review, paths = LINUX_PATHS, dependen
       return { owned: true }
     },
     async verify503() {
-      const status = await curlStatus('https://127.0.0.1/trada/', command)
-      if (status !== 503) throw new Error(`maintenance gate returned ${status}`)
-      return { status }
+      return verifyMaintenance503({
+        probe: (remainingMs) => curlStatus('https://127.0.0.1/trada/', command, remainingMs),
+      })
     },
     stopAndProve: (order) => stopAndProveServices(order, { command }),
     async snapshotAndRestoreProof(phase) {
@@ -165,7 +227,9 @@ export function createLinuxFeishuAdapter({ review, paths = LINUX_PATHS, dependen
     },
     async verifyPublicOriginal() {
       const nginx = context.nginx
-      if (!nginx || sha256File(nginx.site) !== nginx.capture.sha256) throw new Error('public Nginx site differs from original')
+      if (!nginx) throw new Error('public Nginx capture is missing')
+      await verifyPublicReadiness200(review.publicOrigin, command)
+      if (sha256File(nginx.site) !== nginx.capture.sha256) throw new Error('public Nginx site differs from original')
       const loaded = await nginxDump()
       if (!loadedNginxSiteMatches(loaded, nginx.site, readFileSync(nginx.capture.path))) {
         throw new Error('Nginx loaded configuration differs from original site bytes')
@@ -207,12 +271,13 @@ export function createLinuxFeishuAdapter({ review, paths = LINUX_PATHS, dependen
       const own = operation()
       const failedAt = new Date().toISOString()
       if (!existsSync(own.pending)) {
-        writePrivateJsonExclusive(own.pending, { schemaVersion: 1, status: 'needs-review',
-          operationId: own.id, sha: review.expectedSha, failure: details, failedAt })
+        writePrivateJsonExclusive(own.pending, {
+          ...privateFailureReceipt({ schemaVersion: 1, operationId: own.id, sha: review.expectedSha },
+            details, context.evidence, failedAt), failedAt,
+        })
       } else {
         const old = receiptState(own)
-        replacePrivateJson(own.pending, { ...old, status: 'needs-review', failure: details,
-          updatedAt: failedAt })
+        replacePrivateJson(own.pending, privateFailureReceipt(old, details, context.evidence, failedAt))
       }
     },
     async releaseOwnedIdentityLifecycleLock(holder) { holder.lock.release() },

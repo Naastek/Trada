@@ -1,37 +1,37 @@
 # 同组织统一飞书应用的受控启用
 
-代码发布与飞书启用是两个事务。先按[发布 Quickstart](release-quickstart.md)用同一完整 SHA 完成工具发布及 plan 指定的完整发布；三个共享身份开关仍关闭。随后才用本文入口，在已经上线的同一 SHA 上归档旧凭据、初始化独立身份库并启用消费。它不部署代码、不修改 Folio 的只读模型 journal，不替代 `deploy:status`、`deploy:plan` 或正式发布入口。
+代码发布与飞书启用是两个事务。先按[发布 Quickstart](release-quickstart.md)完成计划指定的发布；三个共享身份开关仍关闭。首次完整运行版须先上线。只修复运维控制器时，可以通过正式 `--tools-only` 发布工具，再从经 `tooling-release-state.mjs proof` 验证的 retained `toolRoot` 运行本文入口，无须为工具补丁重部署业务运行版。分别记录当前完整业务运行 SHA（`runtimeSHA`）和已验证的工具 SHA（`controllerToolSHA`）；两者可以不同。启用始终用 `runtimeSHA` 锁定当前完整运行版，不部署代码、不修改 Folio 的只读模型 journal，也不替代 `deploy:status`、`deploy:plan` 或正式发布入口。
 
 ## 计划与默认只读
 
-入口为 `trada/tooling/scripts/ops/feishu-unification-linux.mjs`。仅限生产 Linux root；计划文件必须是 root 所有、单硬链接、无符号链接路径的 `0600` JSON。计划不含 App Secret 或回调密钥，实际值只在服务器内从现有 Folio 进程读取，并重新执行飞书认证及原生租户查询。不得把真实计划、生产 env、数据库、备份或凭据放入 Git。
+入口为 `trada/tooling/scripts/ops/feishu-unification-linux.mjs`。仅限生产 Linux root；计划文件必须是 root 所有、单硬链接、无符号链接路径的 `0600` JSON。计划不含 App Secret 或回调密钥，实际值只在服务器内从现有 Folio 进程读取，并重新执行飞书认证及原生租户查询。不得把真实计划、生产 env、数据库、备份或凭据放入 Git。若控制器来自 retained `toolRoot`，先确认 `/opt/trada/.trada-deploy/current` 指向已核实的完整运行版；用该版实际根目录和 `controllerToolSHA` 调用 `tooling-release-state.mjs proof <deployRoot> <runtimeRoot> <controllerToolSHA>`，核对输出的 `runtimeCommit`、`toolCommit`、`toolRoot` 与本次记录一致，再从该 `toolRoot` 启动 CLI。proof 只证明工具状态锚定，不代替入口的锁内完整运行版预检。
 
 计划 schema 由入口的 `validateReview` 校验：包含完整 SHA、操作编号、既有 Nginx 配置路径、HTTPS 来源、组织别名、经核实的租户/App、两业务原连接编号，以及 Expenses 的历史实例与申请人只读核验字段。首次只读计划可使用 `descriptor: null`；将只读输出的 `proposedDescriptor` 核对后写回该私有文件。未知字段、错误组织、源代码版本变化或在途业务都应阻断，不能修改预期值来绕过。
 
 ```bash
-sudo node <current-release>/trada/tooling/scripts/ops/feishu-unification-linux.mjs \
-  --confirm-production-head <完整已上线SHA> --plan <root私有计划文件>
+sudo node <已核实controllerToolRoot>/trada/tooling/scripts/ops/feishu-unification-linux.mjs \
+  --confirm-production-head <runtimeSHA> --plan <root私有计划文件>
 ```
 
-没有 `--confirm-feishu-unification` 时不会创建操作 journal、维护门、备份、身份库或配置。只读阶段仍会查询当前服务、Folio 只读模型和安全属性；尚未上线该 SHA 或主机备份工具未安装到指定版本时，应先完成正式发布链。
+没有 `--confirm-feishu-unification` 时不会创建操作 journal、维护门、备份、身份库或配置。只读阶段仍会查询当前服务、Folio 只读模型和安全属性；`--confirm-production-head` 必须是当前完整业务运行版的 SHA，不能填写工具 SHA 或绕过同版预检。主机备份工具未安装到指定版本时，应先完成正式发布链。
 
 ## 显式启用
 
 完整验证、独立评审和私有计划核对通过后，使用同一计划与 SHA：
 
 ```bash
-sudo node <current-release>/trada/tooling/scripts/ops/feishu-unification-linux.mjs \
-  --confirm-production-head <完整已上线SHA> --plan <root私有计划文件> \
+sudo node <已核实controllerToolRoot>/trada/tooling/scripts/ops/feishu-unification-linux.mjs \
+  --confirm-production-head <runtimeSHA> --plan <root私有计划文件> \
   --confirm-feishu-unification
 ```
 
-入口按共享备份锁、部署锁的固定次序取得独占权，并在锁内重新核对版本、三服务关闭态和 Folio 健康。临时维护门只覆盖 Trada；它保留并恢复原 Nginx 配置，不改其他系统的路由。Seal、Expenses、PassAuth 按顺序停止并证明写入已排空。
+入口按共享备份锁、部署锁的固定次序取得独占权，并在锁内重新核对完整业务运行版 SHA、三服务关闭态和 Folio 健康。临时维护门只覆盖 Trada；它保留并恢复原 Nginx 配置，不改其他系统的路由。Nginx 安装返回后，本机 `/trada/` 的 503 验证会在 12 秒单调时钟期限内有限重读；只接受期限内返回并实际观测到的 503。期限内始终为 200、其他状态或读取错误时，停止在维护阶段，重新确认维护门，并在私有失败回执记录稳定失败码、最后一次 HTTP 状态及合法的维护配置摘要，不记录响应正文。12 秒是响应成功判定期限；单次 curl 按剩余时间设置超时，超时后的子进程组终止和退出核查仍可能增加有界清理耗时，因此不是整个命令的墙钟硬上限。503 未证实前不会停止业务服务或备份数据库。Seal、Expenses、PassAuth 之后才按顺序停止并证明写入已排空。
 
 三个数据库通过 SQLite 在线备份 API 产生快照；身份库初始化后独立保存数据库与 marker。恢复演练在隔离目录比较源库、备份和恢复库的完整结构、全部表内容、约束及关键归属查询，并核对摘要。**此启用 checkpoint 只覆盖 PassAuth、Seal、Expenses、独立身份库和相关配置，不能称为十个 App 的完整恢复点。** 正式完整发布备份和后续全平台日备另外保留。
 
 在维护门内先以关闭态兼容 reader 启动服务，再调用两业务受内部令牌保护的切换接口。原连接编号、业务配置、旧密文、历史快照和归属保留；仅新工作改用 canonical 凭据。原先缺少审批码快照的 Expenses 历史记录不回填，以旧 App 只读查询建立独立、有来源的读取上下文。未分型的旧飞书 ID 不自动成为共享身份。
 
-再次停止三服务并保存切换后恢复点，才原子安装三个开关和独立 ingress 配置。先启动并验证 PassAuth，再启动消费者。实际进程、监听进程、代码版本、schema、唯一事件目标、匿名及内部令牌门禁均需读回，并完成本机加密签名 URL challenge。恢复原 Nginx 后再以正常证书校验完成公网 challenge 和门禁检查；失败重新关门，成功保存回执。
+再次停止三服务并保存切换后恢复点，才原子安装三个开关和独立 ingress 配置。先启动并验证 PassAuth，再启动消费者。实际进程、监听进程、代码版本、schema、唯一事件目标、匿名及内部令牌门禁均需读回，并完成本机加密签名 URL challenge。恢复原 Nginx 后，以严格 TLS、`Connection: close` 在同一 12 秒成功判定期限内等待公网 `/trada/` 实际返回 200，再核对原配置字节及当前加载配置。此 200 仅是就绪前置；随后仍须完成原有的公网加密 challenge、匿名和内部令牌门禁、实际进程与运行 SHA 强校验。持续返回 503 或读取错误时重新关门、保留切换后的数据及失败回执，不把就绪失败当作可回滚业务数据库的依据；全部通过后才保存完成回执。
 
 ## 原生飞书与用户验收
 

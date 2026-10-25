@@ -116,6 +116,32 @@ test('pending failure preserves evidence but never installs maintenance', async 
   assert.equal(f.failureContext.maintenanceAttempted, false)
 })
 
+test('maintenance 503 timeout preserves safe status, re-gates and never quiesces or backs up', async () => {
+  const f = fixture()
+  const original = f.adapter.verify503
+  let probes = 0
+  f.adapter.verify503 = async () => {
+    probes++
+    if (probes === 1) throw Object.assign(new Error('private upstream body'), {
+      code: 'MAINTENANCE_HTTP_NOT_503', lastHttpStatus: 200,
+    })
+    return original()
+  }
+  await assert.rejects(runFeishuUnification(planFeishuUnification({ expectedSha: sha, snapshot: snapshot() }), f.adapter), /maintenance-active/)
+  const names = f.calls.map(([name]) => name)
+  assert.equal(probes, 2)
+  assert.equal(names.includes('reactivateOwnedMaintenance'), true)
+  assert.equal(names.includes('stopAndProve'), false)
+  assert.equal(names.includes('snapshotAndRestoreProof'), false)
+  assert.equal(names.includes('bootstrapOff'), false)
+  assert.equal(names.includes('promoteSeal'), false)
+  assert.equal(f.failureContext.gateConfirmedClosed, true)
+  assert.equal(f.failureContext.promotionWritten, false)
+  assert.equal(f.failureContext.failureCode, 'MAINTENANCE_HTTP_NOT_503')
+  assert.equal(f.failureContext.lastHttpStatus, 200)
+  assert.equal(JSON.stringify(f.failureContext).includes('private upstream body'), false)
+})
+
 test('bootstrap failure keeps confirmed maintenance and never restores a database', async () => {
   const f = fixture({ failAt: 'bootstrapOff' })
   await assert.rejects(runFeishuUnification(planFeishuUnification({ expectedSha: sha, snapshot: snapshot() }), f.adapter), /identity-bootstrapped/)
@@ -172,6 +198,26 @@ test('post-open receipt failure reactivates owned maintenance and verifies 503 b
   assert.equal(f.failureContext.gateConfirmedClosed, true)
   assert.equal(f.failureContext.promotionWritten, true)
   assert.ok(names.indexOf('preserveFailure') < names.indexOf('releaseOwnedLocks'))
+})
+
+test('public readiness timeout re-gates and retains promotion without claiming completion', async () => {
+  const f = fixture()
+  f.adapter.verifyPublicOriginal = async () => {
+    throw Object.assign(new Error('private public response'), {
+      code: 'PUBLIC_HTTP_NOT_200', lastHttpStatus: 503,
+    })
+  }
+  await assert.rejects(runFeishuUnification(planFeishuUnification({ expectedSha: sha, snapshot: snapshot() }), f.adapter), /public-proof-complete/)
+  const names = f.calls.map(([name]) => name)
+  assert.equal(names.includes('restoreExactNginx'), true)
+  assert.equal(names.includes('reactivateOwnedMaintenance'), true)
+  assert.equal(names.includes('completeReceipt'), false)
+  assert.equal(f.failureContext.promotionWritten, true)
+  assert.equal(f.failureContext.gateConfirmedClosed, true)
+  assert.equal(f.failureContext.failureCode, 'PUBLIC_HTTP_NOT_200')
+  assert.equal(f.failureContext.lastHttpStatus, 503)
+  assert.equal(JSON.stringify(f.failureContext).includes('private public response'), false)
+  assert.equal(UNIFICATION_ADAPTER_METHODS.some((name) => /restore.*database/i.test(name)), false)
 })
 
 test('failed re-gate is reported and never claims the public gate is closed', async () => {

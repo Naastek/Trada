@@ -16,6 +16,8 @@ import { assertSameFingerprint, fingerprintSqlite } from './feishu-unification-l
 import { createPromotionOps, preflightLegacyTenantMetadata } from './feishu-unification-linux-promotion.mjs'
 import { attestPassauthListener, proveChallenge } from './feishu-unification-linux-proof.mjs'
 import { parseArgs, validateReview } from './feishu-unification-linux.mjs'
+import { createLinuxFeishuAdapter, privateFailureReceipt, verifyMaintenance503,
+  verifyPublicReadiness200 } from './feishu-unification-linux-adapter.mjs'
 import { planFeishuUnification } from './feishu-unification-plan.mjs'
 import './feishu-unification-linux-legacy.test.mjs'
 
@@ -33,6 +35,142 @@ function plan() {
     identity: { storageState: 'disabled-uninitialized', lifecycleLockAbsent: true, flags }, pending: false }
   return planFeishuUnification({ expectedSha: sha, snapshot })
 }
+
+test('maintenance proof waits only until an observed 503 and uses a fixed deadline', async () => {
+  let clock = 0
+  const statuses = [200, 503]
+  const budgets = []
+  const result = await verifyMaintenance503({
+    probe: async (remainingMs) => { budgets.push(remainingMs); return statuses.shift() },
+    now: () => clock, wait: async (ms) => { clock += ms }, deadlineMs: 1000, intervalMs: 250,
+  })
+  assert.deepEqual(result, { status: 503 })
+  assert.deepEqual(budgets, [1000, 750])
+  assert.equal(clock, 250)
+})
+
+test('Linux adapter performs bounded curl probes until the local maintenance route returns 503', async () => {
+  const calls = []
+  const adapter = createLinuxFeishuAdapter({ review: { expectedSha: 'a'.repeat(40) },
+    dependencies: { command: async (name, args, options) => {
+      calls.push({ name, args, options })
+      return calls.length === 1 ? '200' : '503'
+    } } })
+  assert.deepEqual(await adapter.verify503(), { status: 503 })
+  assert.equal(calls.length, 2)
+  for (const call of calls) {
+    assert.equal(call.name, 'curl')
+    assert.equal(call.args.at(-1), 'https://127.0.0.1/trada/')
+    assert.ok(call.args.includes('--insecure'))
+    assert.ok(call.args.includes('--noproxy'))
+    assert.equal(Number(call.args[call.args.indexOf('--max-time') + 1]), call.options.timeoutMs / 1000)
+    assert.ok(call.options.timeoutMs > 0 && call.options.timeoutMs <= 2500)
+  }
+})
+
+test('maintenance proof rejects a permanent 200 at the deadline with only safe status metadata', async () => {
+  let clock = 0
+  let attempts = 0
+  await assert.rejects(verifyMaintenance503({
+    probe: async () => { attempts++; return 200 },
+    now: () => clock, wait: async (ms) => { clock += ms }, deadlineMs: 1000, intervalMs: 250,
+  }), (error) => {
+    assert.equal(error.code, 'MAINTENANCE_HTTP_NOT_503')
+    assert.equal(error.lastHttpStatus, 200)
+    return true
+  })
+  assert.equal(attempts, 4)
+  assert.equal(clock, 1000)
+})
+
+test('a late 503 cannot satisfy the maintenance proof deadline', async () => {
+  let clock = 0
+  await assert.rejects(verifyMaintenance503({
+    probe: async () => { clock = 1001; return 503 },
+    now: () => clock, wait: async () => {}, deadlineMs: 1000, intervalMs: 250,
+  }), (error) => {
+    assert.equal(error.code, 'MAINTENANCE_HTTP_DEADLINE_EXCEEDED')
+    assert.equal(error.lastHttpStatus, 503)
+    return true
+  })
+})
+
+test('public readiness uses strict TLS, closes connections and accepts only timely 200', async () => {
+  const calls = []
+  const command = async (name, args, options) => {
+    calls.push({ name, args, options })
+    return calls.length === 1 ? '503' : '200'
+  }
+  assert.deepEqual(await verifyPublicReadiness200('https://111.231.23.215', command), { status: 200 })
+  assert.equal(calls.length, 2)
+  for (const call of calls) {
+    assert.equal(call.name, 'curl')
+    assert.equal(call.args.at(-1), 'https://111.231.23.215/trada/')
+    assert.equal(call.args.includes('--insecure'), false)
+    assert.ok(call.args.includes('--noproxy'))
+    assert.ok(call.args.includes('Connection: close'))
+    assert.equal(Number(call.args[call.args.indexOf('--max-time') + 1]), call.options.timeoutMs / 1000)
+    assert.ok(call.options.timeoutMs <= 2500)
+  }
+  let clock = 0
+  await assert.rejects(verifyPublicReadiness200('https://111.231.23.215', async () => '503', {
+    probe: async () => 503, now: () => clock, wait: async (ms) => { clock += ms },
+    deadlineMs: 1000, intervalMs: 250,
+  }), (error) => {
+    assert.equal(error.code, 'PUBLIC_HTTP_NOT_200')
+    assert.equal(error.lastHttpStatus, 503)
+    return true
+  })
+  assert.equal(clock, 1000)
+  clock = 0
+  await assert.rejects(verifyPublicReadiness200('https://111.231.23.215', async () => '200', {
+    probe: async () => { clock = 1001; return 200 }, now: () => clock,
+    wait: async () => {}, deadlineMs: 1000, intervalMs: 250,
+  }), (error) => {
+    assert.equal(error.code, 'PUBLIC_HTTP_DEADLINE_EXCEEDED')
+    assert.equal(error.lastHttpStatus, 200)
+    return true
+  })
+  clock = 0
+  await assert.rejects(verifyPublicReadiness200('https://111.231.23.215', async () => '200', {
+    probe: async () => { throw new Error('private TLS detail') }, now: () => clock,
+    wait: async (ms) => { clock += ms }, deadlineMs: 500, intervalMs: 250,
+  }), (error) => {
+    assert.equal(error.code, 'PUBLIC_HTTP_PROBE_FAILED')
+    assert.equal(error.lastHttpStatus, null)
+    assert.equal(error.message.includes('private TLS detail'), false)
+    return true
+  })
+})
+
+test('failed maintenance receipt retains only a valid installation digest from pending evidence', () => {
+  const hash = 'b'.repeat(64)
+  const receipt = privateFailureReceipt({ evidence: { nginxOriginalSha256: 'a'.repeat(64) } },
+    { phase: 'maintenance-active', gateConfirmedClosed: true },
+    { nginxMaintenanceSha256: hash, rawResponse: 'private payload', credential: 'secret' }, 'time')
+  assert.equal(receipt.evidence.nginxMaintenanceSha256, hash)
+  assert.equal(receipt.evidence.nginxOriginalSha256, 'a'.repeat(64))
+  assert.equal(receipt.status, 'needs-review')
+  assert.equal(JSON.stringify(receipt).includes('private payload'), false)
+  assert.equal(JSON.stringify(receipt).includes('secret'), false)
+  const invalid = privateFailureReceipt({ evidence: {} }, {}, { nginxMaintenanceSha256: 'not-a-hash' }, 'time')
+  assert.equal(Object.hasOwn(invalid.evidence, 'nginxMaintenanceSha256'), false)
+})
+
+test('maintenance proof records a stable probe failure code without raw response', async () => {
+  let clock = 0
+  let attempts = 0
+  await assert.rejects(verifyMaintenance503({
+    probe: async () => { attempts++; if (attempts === 1) return 502; throw new Error('private upstream payload') },
+    now: () => clock, wait: async (ms) => { clock += ms }, deadlineMs: 600, intervalMs: 200,
+  }), (error) => {
+    assert.equal(error.code, 'MAINTENANCE_HTTP_PROBE_FAILED')
+    assert.equal(error.lastHttpStatus, 502)
+    assert.equal(error.message.includes('private upstream payload'), false)
+    return true
+  })
+  assert.equal(clock, 600)
+})
 
 test('protected review CLI requires exact, explicit activation and secret-free descriptor', () => {
   const sha = 'a'.repeat(40)
