@@ -39,6 +39,84 @@ test('legacy proof detects equal-count business mutation and exact archived ciph
   assert.throws(() => assertLegacyPreserved(file, prior, { tenantKey: 'tenant_1' }), /business rows changed/)
 })
 
+test('legacy proof preserves WITHOUT ROWID composite keys, quoted identifiers and duplicate rowid rows', (t) => {
+  const file = path.join(fixture(t), 'seal-without-rowid.sqlite')
+  const db = new DatabaseSync(file)
+  db.exec(`create table seal_feishu_connections(id text primary key,app_id text,app_secret_ciphertext text,verification_token_ciphertext text,tenant_key text,approval_code text);
+    create table seal_feishu_events(connection_id text,status text);
+    create table seal_feishu_verified_event_inbox(connection_id text,status text);
+    create table seal_feishu_instance_owners(connection_id text,tenant_key text,approval_code text,instance_code text,owner_app_id text);
+    create table seal_feishu_credential_versions(connection_id text,kind text,app_id text,app_secret_ciphertext text,verification_token_ciphertext text,configured_tenant_key text,verified_scope_tenant_key text,approval_code text);
+    create table seal_case_refs("kind""code" text,case_id text,note blob,primary key(case_id,"kind""code")) without rowid;
+    create table seal_case_notes(note text);
+    create table "seal_z""history"("key" text primary key,content text) without rowid;`)
+  db.prepare('insert into seal_feishu_connections values(?,?,?,?,?,?)').run('main','cli_legacy','cipher-secret','cipher-token','tenant_1','approval-1')
+  db.prepare('insert into seal_case_refs values(?,?,?)').run('later','case-2',Buffer.from([0, 255]))
+  db.prepare('insert into seal_case_refs values(?,?,?)').run('first','case-1',Buffer.from([0, 255]))
+  db.prepare('insert into seal_case_notes values(?)').run('duplicate')
+  db.prepare('insert into seal_case_notes values(?)').run('duplicate')
+  db.prepare('insert into "seal_z""history" values(?,?)').run('k','unchanged')
+  db.close()
+
+  const prior = captureLegacyState(file, 'seal', 'main')
+  assert.equal(prior.preserved.seal_case_refs.count, 2)
+  assert.equal(prior.preserved.seal_case_notes.count, 2)
+  assert.equal(prior.preserved['seal_z"history'].count, 1)
+  const promoted = new DatabaseSync(file)
+  promoted.prepare('insert into seal_feishu_credential_versions values(?,?,?,?,?,?,?,?)')
+    .run('main','legacy','cli_legacy','cipher-secret','cipher-token','tenant_1','tenant_1','approval-1')
+  promoted.close()
+  assert.equal(assertLegacyPreserved(file, prior, { tenantKey: 'tenant_1' }).businessTablesVerified, 6)
+
+  const changed = new DatabaseSync(file)
+  changed.prepare('update seal_case_refs set note=? where case_id=? and "kind""code"=?')
+    .run(Buffer.from([0, 254]), 'case-1', 'first')
+  changed.close()
+  assert.throws(() => assertLegacyPreserved(file, prior, { tenantKey: 'tenant_1' }), /business rows changed in seal_case_refs/)
+  const restored = new DatabaseSync(file)
+  restored.prepare('update seal_case_refs set note=? where case_id=? and "kind""code"=?')
+    .run(Buffer.from([0, 255]), 'case-1', 'first')
+  restored.prepare('update seal_case_notes set note=? where rowid=1').run('changed')
+  restored.close()
+  assert.throws(() => assertLegacyPreserved(file, prior, { tenantKey: 'tenant_1' }), /business rows changed in seal_case_notes/)
+})
+
+test('legacy proof covers real FTS5 shadow tables including WITHOUT ROWID config and composite idx', (t) => {
+  const file = path.join(fixture(t), 'seal-fts.sqlite')
+  const db = new DatabaseSync(file)
+  db.exec(`create table seal_feishu_connections(id text primary key,app_id text,app_secret_ciphertext text,verification_token_ciphertext text,tenant_key text,approval_code text);
+    create table seal_feishu_events(connection_id text,status text);
+    create table seal_feishu_verified_event_inbox(connection_id text,status text);
+    create table seal_feishu_instance_owners(connection_id text,tenant_key text,approval_code text,instance_code text,owner_app_id text);
+    create table seal_feishu_credential_versions(connection_id text,kind text,app_id text,app_secret_ciphertext text,verification_token_ciphertext text,configured_tenant_key text,verified_scope_tenant_key text,approval_code text);
+    create table seal_cases(id text primary key,title text);
+    create virtual table seal_cases_fts using fts5(title);`)
+  db.prepare('insert into seal_feishu_connections values(?,?,?,?,?,?)').run('main','cli_legacy','cipher-secret','cipher-token','tenant_1','approval-1')
+  db.prepare('insert into seal_cases values(?,?)').run('case-1','合同原文')
+  db.prepare('insert into seal_cases_fts(rowid,title) values(?,?)').run(1,'合同原文')
+  db.prepare('insert into seal_cases_fts(rowid,title) values(?,?)').run(2,'第二份文件')
+  db.close()
+
+  const prior = captureLegacyState(file, 'seal', 'main')
+  for (const name of ['seal_cases', 'seal_cases_fts', 'seal_cases_fts_config',
+    'seal_cases_fts_content', 'seal_cases_fts_data', 'seal_cases_fts_docsize', 'seal_cases_fts_idx']) {
+    assert.ok(Object.hasOwn(prior.preserved, name), `${name} must remain in business preservation scope`)
+  }
+  assert.equal(prior.preserved.seal_cases_fts_config.count > 0, true)
+  assert.equal(prior.preserved.seal_cases_fts_idx.count > 0, true)
+  const promoted = new DatabaseSync(file)
+  promoted.prepare('insert into seal_feishu_credential_versions values(?,?,?,?,?,?,?,?)')
+    .run('main','legacy','cli_legacy','cipher-secret','cipher-token','tenant_1','tenant_1','approval-1')
+  promoted.close()
+  assert.equal(assertLegacyPreserved(file, prior, { tenantKey: 'tenant_1' }).businessTablesVerified,
+    Object.keys(prior.preserved).length)
+
+  const changed = new DatabaseSync(file)
+  changed.prepare('update seal_cases_fts set title=? where rowid=?').run('篡改后的索引内容',1)
+  changed.close()
+  assert.throws(() => assertLegacyPreserved(file, prior, { tenantKey: 'tenant_1' }), /business rows changed in seal_cases_fts/)
+})
+
 test('four-empty historical reader requires original owner binding and unique old-App claim', (t) => {
   const root = fixture(t)
   const db = new DatabaseSync(path.join(root, 'expenses.sqlite'))

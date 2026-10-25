@@ -17,10 +17,26 @@ function encode(value) {
   throw new Error('unsupported SQLite value in legacy preservation proof')
 }
 
+function quoteIdentifier(value) {
+  if (typeof value !== 'string' || !value || value.includes('\0')) throw new Error('invalid SQLite identifier in legacy proof')
+  return `"${value.replaceAll('"', '""')}"`
+}
+
 function tableDigest(db, table) {
+  const info = db.prepare("select wr from pragma_table_list where schema='main' and name=?").get(table)
+  const columns = db.prepare('select * from pragma_table_xinfo(?) order by cid').all(table)
+  if (!info || ![0, 1].includes(info.wr) || !columns.length) throw new Error('legacy table metadata is incomplete')
+  const primaryKey = columns.filter((column) => column.pk > 0).sort((left, right) => left.pk - right.pk)
+  if (info.wr === 1 && !primaryKey.length) throw new Error('WITHOUT ROWID legacy table lacks a primary key')
+  const names = new Set(columns.map((column) => column.name.toLowerCase()))
+  const rowidAlias = info.wr === 0 ? ['rowid', '_rowid_', 'oid'].find((name) => !names.has(name)) : null
+  if (info.wr === 0 && !rowidAlias) throw new Error('legacy rowid cannot be addressed without shadowing')
+  const order = [...primaryKey.map((column) => quoteIdentifier(column.name)), ...(rowidAlias ? [rowidAlias] : [])]
+  const selected = columns.map((column) => quoteIdentifier(column.name)).join(',')
   const hash = createHash('sha256')
+  hash.update('legacy-table-v2:').update(JSON.stringify(columns)).update('\n')
   let count = 0
-  for (const row of db.prepare(`select * from "${table}" order by rowid`).iterate()) {
+  for (const row of db.prepare(`select ${selected} from ${quoteIdentifier(table)} order by ${order.join(',')}`).iterate()) {
     const item = JSON.stringify(Object.entries(row).map(([key, value]) => [key, encode(value)]))
     hash.update(String(Buffer.byteLength(item))).update(':').update(item)
     count++
