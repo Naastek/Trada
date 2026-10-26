@@ -201,7 +201,10 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     expect(exportedText).not.toContain('报销人')
     expect(exportedText).toMatch(/文件\s+scan\.pdf\s*-\s*类目\s+快递费/u)
     expect(exportedText).toContain('金额 ¥321.45')
+  }, 15_000)
 
+  it('requires an explicit item type before changing an ambiguous invoice default and records the audit', async () => {
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/item-types').send({ key: 'Defaultable test item', default_category: '快递费', keywords: ['TARGET'] }).expect(200)
     await api.put('/api/rules/item-types').send({ key: 'Competing test item', default_category: '交通费', keywords: ['OTHERR'] }).expect(200)
     const defaultsBatch = (await api.post('/api/batches').send({ title: '默认分类' }).expect(201)).body.batch.id as string

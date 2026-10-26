@@ -104,6 +104,7 @@ describe('Seal workspace', () => {
 
   afterEach(() => {
     toastEventCleanups.splice(0).forEach((cleanup) => cleanup())
+    vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -593,6 +594,8 @@ describe('Seal workspace', () => {
     const firstRender = render(<App />)
 
     await screen.findByRole('heading', { name: '用印归档飞书集成' })
+    await screen.findByLabelText('已配置 0 个飞书连接')
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建连接' })).toBeEnabled())
     vi.useFakeTimers()
     fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
     fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-draft' } })
@@ -615,6 +618,8 @@ describe('Seal workspace', () => {
     firstRender.unmount()
     render(<App />)
     await screen.findByRole('heading', { name: '用印归档飞书集成' })
+    await screen.findByLabelText('已配置 0 个飞书连接')
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建连接' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
     expect(await screen.findByText(/已恢复上次草稿/)).toBeInTheDocument()
     expect(screen.getByLabelText('连接 ID')).toHaveValue('tenant-draft')
@@ -664,6 +669,8 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: '用印归档飞书集成' })
+    await screen.findByLabelText('已配置 0 个飞书连接')
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建连接' })).toBeEnabled())
     vi.useFakeTimers()
     fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
     fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-first-save' } })
