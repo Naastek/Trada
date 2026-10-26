@@ -1,0 +1,312 @@
+{
+  "captured": "2026-10-25",
+  "scope": "selected original files from pinned official open-source repositories; no Pro source",
+  "files": [
+    {
+      "source": "https://github.com/kuratlielia/arc-library/blob/fff39c044c6e3b86006e3a6acc9a32a821a80d99/LICENSE",
+      "file": "trada/docs/ui/references/upstream/arc/fff39c044c6e3b86006e3a6acc9a32a821a80d99/LICENSE",
+      "sha256": "1b73a3fbab233cb995e6e9b6a63d302f91975c74c1629919c8e9820902820dde",
+      "bytes": 1069,
+      "repository": "kuratlielia/arc-library",
+      "commit": "fff39c044c6e3b86006e3a6acc9a32a821a80d99",
+      "originalPath": "LICENSE"
+    },
+    {
+      "source": "https://github.com/kuratlielia/arc-library/blob/fff39c044c6e3b86006e3a6acc9a32a821a80d99/lib/motion-tokens.ts",
+      "file": "trada/docs/ui/references/upstream/arc/fff39c044c6e3b86006e3a6acc9a32a821a80d99/lib/motion-tokens.ts",
+      "sha256": "839abae0d0767d20dad2535911fb55e9aa930d00ea0154ae6210393da641f201",
+      "bytes": 155,
+      "repository": "kuratlielia/arc-library",
+      "commit": "fff39c044c6e3b86006e3a6acc9a32a821a80d99",
+      "originalPath": "lib/motion-tokens.ts"
+    },
+    {
+      "source": "https://github.com/kuratlielia/arc-library/blob/fff39c044c6e3b86006e3a6acc9a32a821a80d99/package.json",
+      "file": "trada/docs/ui/references/upstream/arc/fff39c044c6e3b86006e3a6acc9a32a821a80d99/package.json",
+      "sha256": "dd66f8ce2d7a4e9967844b6a707bb49f53f5f74ed482413857810c4c132cbc2a",
+      "bytes": 1463,
+      "repository": "kuratlielia/arc-library",
+      "commit": "fff39c044c6e3b86006e3a6acc9a32a821a80d99",
+      "originalPath": "package.json"
+    },
+    {
+      "source": "https://github.com/kuratlielia/arc-library/blob/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/button/button.module.css",
+      "file": "trada/docs/ui/references/upstream/arc/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/button/button.module.css",
+      "sha256": "77323140c3f9fbad7b08dddba0db7260aa233c34c39a9d24cfa646fea287e140",
+      "bytes": 4360,
+      "repository": "kuratlielia/arc-library",
+      "commit": "fff39c044c6e3b86006e3a6acc9a32a821a80d99",
+      "originalPath": "registry/components/button/button.module.css"
+    },
+    {
+      "source": "https://github.com/kuratlielia/arc-library/blob/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/button/button.tsx",
+      "file": "trada/docs/ui/references/upstream/arc/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/button/button.tsx",
+      "sha256": "0fadb6faa03907b6ec0cd90a129f8b6ca040ea020cc1d54b1d99f4c4b883d4b2",
+      "bytes": 8247,
+      "repository": "kuratlielia/arc-library",
+      "commit": "fff39c044c6e3b86006e3a6acc9a32a821a80d99",
+      "originalPath": "registry/components/button/button.tsx"
+    },
+    {
+      "source": "https://github.com/kuratlielia/arc-library/blob/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/input/input.module.css",
+      "file": "trada/docs/ui/references/upstream/arc/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/input/input.module.css",
+      "sha256": "ef6716aa7b9f45898859735f416ac932517b94e66bed6b3d23d7aed180529bdf",
+      "bytes": 2364,
+      "repository": "kuratlielia/arc-library",
+      "commit": "fff39c044c6e3b86006e3a6acc9a32a821a80d99",
+      "originalPath": "registry/components/input/input.module.css"
+    },
+    {
+      "source": "https://github.com/kuratlielia/arc-library/blob/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/input/input.tsx",
+      "file": "trada/docs/ui/references/upstream/arc/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/input/input.tsx",
+      "sha256": "542989daa7851f146b07eba9a5c7bef3cdefb1ad243958f19347f17e41c50347",
+      "bytes": 6600,
+      "repository": "kuratlielia/arc-library",
+      "commit": "fff39c044c6e3b86006e3a6acc9a32a821a80d99",
+      "originalPath": "registry/components/input/input.tsx"
+    },
+    {
+      "source": "https://github.com/kuratlielia/arc-library/blob/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/motion-tokens.ts",
+      "file": "trada/docs/ui/references/upstream/arc/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/motion-tokens.ts",
+      "sha256": "81235a2bf09738ff9ad8d49ab50631d6a31541838dbc84414f8d97544c2fde73",
+      "bytes": 1366,
+      "repository": "kuratlielia/arc-library",
+      "commit": "fff39c044c6e3b86006e3a6acc9a32a821a80d99",
+      "originalPath": "registry/motion-tokens.ts"
+    },
+    {
+      "source": "https://github.com/ant-design/ant-design/blob/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/LICENSE",
+      "file": "trada/docs/ui/references/upstream/ant/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/LICENSE",
+      "sha256": "3c82654bb472ebbcacc4c1ff00f94aa8c60c4b7ee011b16bafcbacecc3703458",
+      "bytes": 1099,
+      "repository": "ant-design/ant-design",
+      "commit": "e2ae981e5f349b59be3d54ea4edf6650d545d0b3",
+      "originalPath": "LICENSE"
+    },
+    {
+      "source": "https://github.com/ant-design/ant-design/blob/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/components/button/index.en-US.md",
+      "file": "trada/docs/ui/references/upstream/ant/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/components/button/index.en-US.md",
+      "sha256": "6b8ccb04acc643ccee31250142593380088ef7d3cc2ef1b8f87891729a7274c3",
+      "bytes": 7081,
+      "repository": "ant-design/ant-design",
+      "commit": "e2ae981e5f349b59be3d54ea4edf6650d545d0b3",
+      "originalPath": "components/button/index.en-US.md"
+    },
+    {
+      "source": "https://github.com/ant-design/ant-design/blob/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/components/form/index.en-US.md",
+      "file": "trada/docs/ui/references/upstream/ant/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/components/form/index.en-US.md",
+      "sha256": "3c20dfca9dc54ed0e163012df3a3d3f9f3e5c21de709bae2ad4da7672d8a7e59",
+      "bytes": 39132,
+      "repository": "ant-design/ant-design",
+      "commit": "e2ae981e5f349b59be3d54ea4edf6650d545d0b3",
+      "originalPath": "components/form/index.en-US.md"
+    },
+    {
+      "source": "https://github.com/ant-design/ant-design/blob/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/components/form/index.zh-CN.md",
+      "file": "trada/docs/ui/references/upstream/ant/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/components/form/index.zh-CN.md",
+      "sha256": "175109c5d13cd141e224ef3cd478d334f32dfd25b53bbb99728396d9f87e2ebc",
+      "bytes": 39799,
+      "repository": "ant-design/ant-design",
+      "commit": "e2ae981e5f349b59be3d54ea4edf6650d545d0b3",
+      "originalPath": "components/form/index.zh-CN.md"
+    },
+    {
+      "source": "https://github.com/ant-design/ant-design/blob/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/components/table/index.en-US.md",
+      "file": "trada/docs/ui/references/upstream/ant/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/components/table/index.en-US.md",
+      "sha256": "afaa24edbf4ed75b61c2fc522c842c97db875e8c4dd1f4ec85b1fb72ce75f659",
+      "bytes": 25703,
+      "repository": "ant-design/ant-design",
+      "commit": "e2ae981e5f349b59be3d54ea4edf6650d545d0b3",
+      "originalPath": "components/table/index.en-US.md"
+    },
+    {
+      "source": "https://github.com/ant-design/ant-design/blob/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/docs/react/customize-theme.en-US.md",
+      "file": "trada/docs/ui/references/upstream/ant/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/docs/react/customize-theme.en-US.md",
+      "sha256": "7ac220e55a7fa77ed458862a7a93c3be71e0466e3639e4f974fc4b7198a056a8",
+      "bytes": 11345,
+      "repository": "ant-design/ant-design",
+      "commit": "e2ae981e5f349b59be3d54ea4edf6650d545d0b3",
+      "originalPath": "docs/react/customize-theme.en-US.md"
+    },
+    {
+      "source": "https://github.com/ant-design/ant-design/blob/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/docs/spec/motion.en-US.md",
+      "file": "trada/docs/ui/references/upstream/ant/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/docs/spec/motion.en-US.md",
+      "sha256": "d75ff63015bc4774a18da5ed91339d1fa791fd6fcb2f6a7cd2c791204e479f54",
+      "bytes": 5033,
+      "repository": "ant-design/ant-design",
+      "commit": "e2ae981e5f349b59be3d54ea4edf6650d545d0b3",
+      "originalPath": "docs/spec/motion.en-US.md"
+    },
+    {
+      "source": "https://github.com/ant-design/ant-design/blob/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/package.json",
+      "file": "trada/docs/ui/references/upstream/ant/e2ae981e5f349b59be3d54ea4edf6650d545d0b3/package.json",
+      "sha256": "3ce8052f93432741fd4442d315f869fb2f8c676a38a941b0b99dca570ee60506",
+      "bytes": 12856,
+      "repository": "ant-design/ant-design",
+      "commit": "e2ae981e5f349b59be3d54ea4edf6650d545d0b3",
+      "originalPath": "package.json"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon/blob/dc9a20d09b1bb936d9ba74e802db696baa75e45c/LICENSE",
+      "file": "trada/docs/ui/references/upstream/carbon/dc9a20d09b1bb936d9ba74e802db696baa75e45c/LICENSE",
+      "sha256": "037b3e9eaff51477b270e9082f54b99175e4dd893548654f00995045b68294b8",
+      "bytes": 11339,
+      "repository": "carbon-design-system/carbon",
+      "commit": "dc9a20d09b1bb936d9ba74e802db696baa75e45c",
+      "originalPath": "LICENSE"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon/blob/dc9a20d09b1bb936d9ba74e802db696baa75e45c/package.json",
+      "file": "trada/docs/ui/references/upstream/carbon/dc9a20d09b1bb936d9ba74e802db696baa75e45c/package.json",
+      "sha256": "26e7ca790f10b185a011262713a2fd906638647f8c9b0f3709c101e75e889c2e",
+      "bytes": 5244,
+      "repository": "carbon-design-system/carbon",
+      "commit": "dc9a20d09b1bb936d9ba74e802db696baa75e45c",
+      "originalPath": "package.json"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon/blob/dc9a20d09b1bb936d9ba74e802db696baa75e45c/packages/react/README.md",
+      "file": "trada/docs/ui/references/upstream/carbon/dc9a20d09b1bb936d9ba74e802db696baa75e45c/packages/react/README.md",
+      "sha256": "81f869a9bfe72fe6c44b7659b7a373d732f29ca728f2529340c11533944f8afe",
+      "bytes": 2604,
+      "repository": "carbon-design-system/carbon",
+      "commit": "dc9a20d09b1bb936d9ba74e802db696baa75e45c",
+      "originalPath": "packages/react/README.md"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/LICENSE",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/LICENSE",
+      "sha256": "7749dad2a05e8128db54576d334a14c117ca7b1ed882205d2b729ec736ccb6c6",
+      "bytes": 11339,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "LICENSE"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/package.json",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/package.json",
+      "sha256": "4d0a8172bf4bee5ca18e9949fdcf0356d02bf3d7581ef89e514c4675a7a3d270",
+      "bytes": 2493,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "package.json"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/components/data-table/accessibility.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/components/data-table/accessibility.mdx",
+      "sha256": "4fd664c74bc2b82be2662053f6a32d2168262ac4488e4022a491bc33005b7685",
+      "bytes": 3322,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/components/data-table/accessibility.mdx"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/components/data-table/code.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/components/data-table/code.mdx",
+      "sha256": "d53f4aded52a94d7cf26bd93218c8e46e757d05a48417155c85ad58ebd3da8e3",
+      "bytes": 5512,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/components/data-table/code.mdx"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/components/data-table/style.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/components/data-table/style.mdx",
+      "sha256": "6e34b513be4f907528a46f385b2ccd64fbe3017d4b6e208a4a8fbb37de0cdeb1",
+      "bytes": 14028,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/components/data-table/style.mdx"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/components/data-table/usage.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/components/data-table/usage.mdx",
+      "sha256": "d6a83072910f149427043500ba742e55e4efd67e311aa8d595d2f780adaf1520",
+      "bytes": 23100,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/components/data-table/usage.mdx"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/components/overview/accessibility-status.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/components/overview/accessibility-status.mdx",
+      "sha256": "c8d06a9644fe966b45a0159683d9c746a299c19e41291ddcaddee93bf0bcab07",
+      "bytes": 6026,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/components/overview/accessibility-status.mdx"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/contributing/component-checklist/index.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/contributing/component-checklist/index.mdx",
+      "sha256": "4bd99a8b06dafaa4ea02070f3cb294f13927000729d6fd049f49d81351b16620",
+      "bytes": 38652,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/contributing/component-checklist/index.mdx"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/elements/motion/choreography.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/elements/motion/choreography.mdx",
+      "sha256": "1bb71b0ad872a287d236d96a997a20333d1a74bf210edc54f004ad0fd7210f33",
+      "bytes": 7322,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/elements/motion/choreography.mdx"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/elements/motion/code.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/elements/motion/code.mdx",
+      "sha256": "0284b1a389247da2cceb2f023526a2865bc8330ac6e93a95dcd3fb88b89c6fc0",
+      "bytes": 2892,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/elements/motion/code.mdx"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/elements/motion/overview.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/elements/motion/overview.mdx",
+      "sha256": "afd85e33268f1c188980a3531f151d6dc7deda62472660093a9f7f1112c0a386",
+      "bytes": 13718,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/elements/motion/overview.mdx"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/elements/motion/resources.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/elements/motion/resources.mdx",
+      "sha256": "25505716463d9777144c197efcbfde0e1e544130584013e1c8117dc4b019cdfa",
+      "bytes": 3154,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/elements/motion/resources.mdx"
+    },
+    {
+      "source": "https://github.com/kuratlielia/arc-library/blob/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/filter-toolbar/filter-toolbar.module.css",
+      "file": "trada/docs/ui/references/upstream/arc/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/filter-toolbar/filter-toolbar.module.css",
+      "sha256": "b24254c41e9113d0765773381a17c7eca246ed533bcb0c6e711d25e34746b250",
+      "bytes": 9084,
+      "repository": "kuratlielia/arc-library",
+      "commit": "fff39c044c6e3b86006e3a6acc9a32a821a80d99",
+      "originalPath": "registry/components/filter-toolbar/filter-toolbar.module.css"
+    },
+    {
+      "source": "https://github.com/kuratlielia/arc-library/blob/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/filter-toolbar/filter-toolbar.tsx",
+      "file": "trada/docs/ui/references/upstream/arc/fff39c044c6e3b86006e3a6acc9a32a821a80d99/registry/components/filter-toolbar/filter-toolbar.tsx",
+      "sha256": "3b43de9d867cb30aa93bc25694e9bdadff5ba41b9826d2c9aa3a9a89e54deb1e",
+      "bytes": 32822,
+      "repository": "kuratlielia/arc-library",
+      "commit": "fff39c044c6e3b86006e3a6acc9a32a821a80d99",
+      "originalPath": "registry/components/filter-toolbar/filter-toolbar.tsx"
+    },
+    {
+      "source": "https://github.com/carbon-design-system/carbon-website/blob/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/patterns/forms-pattern/index.mdx",
+      "file": "trada/docs/ui/references/upstream/carbon-website/5e9cd1da43c32d3d3b991dc947b427f674da61a8/src/pages/patterns/forms-pattern/index.mdx",
+      "sha256": "410d692e84f9c82773025d14496f0043f3d1cbf87463b6d458c89f8a76ec1a6e",
+      "bytes": 38289,
+      "repository": "carbon-design-system/carbon-website",
+      "commit": "5e9cd1da43c32d3d3b991dc947b427f674da61a8",
+      "originalPath": "src/pages/patterns/forms-pattern/index.mdx"
+    }
+  ]
+}

@@ -1,0 +1,597 @@
+{
+  "schema": 1,
+  "status": "local-implementation-verified-by-phase",
+  "date": "2026-10-26",
+  "createdUtc": "2026-10-25T18:29:51.416045+00:00",
+  "workspace": "uiarc-research/Trada",
+  "baseHead": "f51ed3f6f3bd0fe57a37d26d3d036872f953158d",
+  "authorization": "Local implementation and verification of six-batch synthesis plan. No commit, main-workspace integration, push or production deployment.",
+  "verification": {
+    "fullCommand": "PATH=/opt/homebrew/opt/node@22/bin:$PATH npm run verify:affected",
+    "node": "22.23.4",
+    "fullEntryExitCode": 1,
+    "summary": "Full entry completed file-size/packages/lint/architecture/frontends/backends/ops, stopped at Folio build because of new test query types. Corrected query; complete web/API builds, final Folio tests/lint/catalog and user-guide passed as separate phases.",
+    "resumedPhaseExitCodes": {
+      "webBuild": 0,
+      "apiBuild": 0,
+      "folioTests": 0,
+      "folioLint": 0,
+      "catalog": 0,
+      "architecture": 0,
+      "userGuide": 0,
+      "boundaries": 0
+    },
+    "finalDelta": {
+      "files": [
+        "frontend/apps/folio/src/App.test.tsx",
+        "frontend/apps/folio/src/App.tsx",
+        "trada/design-system/catalog.json",
+        "trada/design-system/test/catalog-v2-audit.json"
+      ],
+      "reason": "Folio clears failed-save feedback on retry; red/green regression and real offline/online browser proof",
+      "checks": [
+        "folio-save-retry-green.log",
+        "folio-retry-lint.log",
+        "catalog-final.log",
+        "folio-real-retry-final.log",
+        "folio-final-all.log",
+        "build-web-final.log",
+        "build-api-final.log",
+        "user-guide-final.log"
+      ],
+      "fullRunTiming": "App tests/lint ran before final delta; all App builds run after delta. Final architecture and focused checks validate the changed inputs separately.",
+      "testOnlyCorrection": "Testing Library queries use anchored names instead of unsupported Playwright exact option; all Folio tests/lint/catalog repeated, all App builds resumed."
+    },
+    "finalFolioSuite": "117 passed",
+    "sharedUiSuite": "259 passed",
+    "catalogSuite": "32 passed",
+    "architecture": "pass on final input",
+    "fingerprints": {
+      "frontend/apps/buttercheck/src/App.tsx": "d438803194ccd95733894243fed784a78ababcc159316e9dbc262ad2b20842ae",
+      "frontend/apps/expenses/src/App.css": "7915a76be4d21c9d662eb387ad502767671679ed9c3eca0e80d71ad12b754dff",
+      "frontend/apps/expenses/src/components/InvoicePdfReview.layout.test.tsx": "3dccd1b680f9d5453263f1c9118aff90ff2efb83928d360692d81914b1b69cb7",
+      "frontend/apps/expenses/src/components/InvoicePdfReview.test.ts": "f659c748692cea0f134d0fca2a46e6c354da419baf1ca0afc70fc3fb28f514fc",
+      "frontend/apps/expenses/src/components/InvoicePdfReview.tsx": "410c6f0e4113df05155645db474db31fa8574da919fcd17c53dc1709830e5c39",
+      "frontend/apps/expenses/src/components/SubmissionReviewModal.tsx": "75002ddc43101fe5caa4a4815097770ba6f155f93ad7999ab199a9e56ab3d2f9",
+      "frontend/apps/expenses/src/components/SubmissionReviewPreview.tsx": "c9287c779b146f4a91662c586a439ea0a7693e284f5e6601fddb99fb9f3b632d",
+      "frontend/apps/expenses/src/components/invoicePdfHighlight.ts": "57c285fe0878db58a265279cb39a25f01af4d564a169977ae92f8cac1c71f16e",
+      "frontend/apps/folio/src/App.test.tsx": "6449b3a9709e937878438b2fa9592684e7f440880291142b999cf4a3ca507ab3",
+      "frontend/apps/folio/src/App.tsx": "11cbb79482cdf21bf528d217a5d6b08d73cd35ea1f4cfafe99df1158be6fe841",
+      "frontend/apps/folio/src/FolioCatalogTable.test.tsx": "c6eec71c3141cbf31d0b3f1a72f996c233e5e61fa4bf0f4145f7fbdea96d0d06",
+      "frontend/apps/folio/src/FolioCatalogTable.tsx": "7257bbae58fcbf139f3838be0c97e7ba837ab82f7d31a05611489c807920eb64",
+      "frontend/apps/folio/src/FolioContactsPage.tsx": "a27c7473535b6cd5f0097ba6440615d180a14842e617c54f4549511c0713e4a4",
+      "frontend/apps/formdesk/src/App.css": "060870339b7456e41f3dc03653cff55f85874e0596188dc3e41e56a27eaea2f6",
+      "frontend/apps/platform/src/styles.css": "b2fac080e4b91d545dc167145526e31b009be44e434f4d095a1aa4d0cb4ecc3a",
+      "frontend/apps/richer/src/MasterDataWorkflowModal.tsx": "2df7712c108ff29c65136f63197a987faee5e30327214aa84d3cd1cbde32fffe",
+      "frontend/apps/richer/src/VerifiedProfitReview.tsx": "2fcf112201cdcb416488201c711d03f2e306c1302e21bbf44b9b80d86357a2f7",
+      "frontend/apps/richer/src/views/ContractsView.tsx": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+      "frontend/apps/seal/src/App.css": "109adfca3abcb651c0edf47d3a0c1374ed109c93898c747eb3ac432ad91188a0",
+      "frontend/apps/stoka/src/styles/trada-redesign-foundation.css": "b0724f5232bf0350a5e76170f8a718ff90fada4888899221460d63126346b953",
+      "trada/design-system/catalog.json": "3d17085df5692f935dafeb0d724957028e93214169f7ee8ac96cfda198e735e4",
+      "trada/design-system/package.json": "7fbff32df99e4ee3db98032b3b4d6c7df21d0c3edadf870675e6236d38bd91a6",
+      "trada/design-system/src/choiceSelect.tsx": "02232aca2af4a540923de8b5a8e0edffaeb135c32952bae4afeef69bffbd784f",
+      "trada/design-system/src/controls.tsx": "6799a87e042d6aae1bc9da38e3cbc5ba8327793ebb51f8a2c98f2325fc6e83d0",
+      "trada/design-system/src/evidence.tsx": "35211c9b0c2cc4422491e8d049074e19cb0fb697968a5e1ade92cea3b3e7d326",
+      "trada/design-system/src/fieldFeedback.tsx": "8133c0b9f6ce67089ff3d726360eb72b1b4ddbc7f89a270fcff4a532d18afc1d",
+      "trada/design-system/src/form.tsx": "8b04b606c2259b1f503b62806b094b3a0466b737a6e6ae873657a14989636db3",
+      "trada/design-system/src/styles/base.css": "74522fe89e715ae9dddb304cc2a6c790766b606f63f3612d9b6bef5e08642e44",
+      "trada/design-system/src/styles/inputs.css": "944250273e63ff300c21a9df406317f5474c81b046a669f0a5d3dcfa3ea635a4",
+      "trada/design-system/src/styles/tokens.css": "1d1b10c5c3a23943fc8def8b87f0eb63909663ef7d3504a1d6e61b52a15248ce",
+      "trada/design-system/src/table.tsx": "08f2221db211d2612a646d1aa6841e4c3f32454ad6deaf88df20e089b2976ce3",
+      "trada/design-system/src/theme.tsx": "d4e6a7e46a2f868649d5ccaa337cc318271664c1002b4c63c903e3946034568a",
+      "trada/design-system/test/catalog-v2-audit.json": "2d4e08c4bd80118f5c8f5b33731be94d680b2f2b42ad13f3d9a0918828dd8d61",
+      "trada/design-system/test/control-feedback.test.mjs": "2c56e2498988705427506dcbdf53403b99cfcdd4c1c24aa65b8d844cea893627",
+      "trada/design-system/test/feedback-contrast.test.mjs": "13dea25f640ab14bcb6f5a1c19386eea65dcb9b6598fe3d3185107189d961240",
+      "trada/design-system/test/form-primitives.test.mjs": "1f8b8aac3bfb9a924438e8c68475f7148050b757961dcf99fb51036e47bc613b",
+      "trada/design-system/test/theme.test.mjs": "7b54b5a33a1af7fb897df1f321144d8a79ab647caad8676a3f2e26859abdc66c",
+      "trada/design-system/test/token-contract.test.mjs": "c003e8ac7ff49942cf2348ce1984590202860a97b17521ee73e5ee43b33975b7"
+    }
+  },
+  "browser": {
+    "cssMatrix": {
+      "caseCount": 40,
+      "cases": [
+        {
+          "app": "passauth",
+          "width": 1440,
+          "scheme": "light",
+          "documentWidth": 1440
+        },
+        {
+          "app": "passauth",
+          "width": 1440,
+          "scheme": "dark",
+          "documentWidth": 1440
+        },
+        {
+          "app": "passauth",
+          "width": 375,
+          "scheme": "light",
+          "documentWidth": 375
+        },
+        {
+          "app": "passauth",
+          "width": 375,
+          "scheme": "dark",
+          "documentWidth": 375
+        },
+        {
+          "app": "formdesk",
+          "width": 1440,
+          "scheme": "light",
+          "documentWidth": 1440
+        },
+        {
+          "app": "formdesk",
+          "width": 1440,
+          "scheme": "dark",
+          "documentWidth": 1440
+        },
+        {
+          "app": "formdesk",
+          "width": 375,
+          "scheme": "light",
+          "documentWidth": 375
+        },
+        {
+          "app": "formdesk",
+          "width": 375,
+          "scheme": "dark",
+          "documentWidth": 375
+        },
+        {
+          "app": "stoka",
+          "width": 1440,
+          "scheme": "light",
+          "documentWidth": 1440
+        },
+        {
+          "app": "stoka",
+          "width": 1440,
+          "scheme": "dark",
+          "documentWidth": 1440
+        },
+        {
+          "app": "stoka",
+          "width": 375,
+          "scheme": "light",
+          "documentWidth": 375
+        },
+        {
+          "app": "stoka",
+          "width": 375,
+          "scheme": "dark",
+          "documentWidth": 375
+        },
+        {
+          "app": "seal",
+          "width": 1440,
+          "scheme": "light",
+          "documentWidth": 1440
+        },
+        {
+          "app": "seal",
+          "width": 1440,
+          "scheme": "dark",
+          "documentWidth": 1440
+        },
+        {
+          "app": "seal",
+          "width": 375,
+          "scheme": "light",
+          "documentWidth": 375
+        },
+        {
+          "app": "seal",
+          "width": 375,
+          "scheme": "dark",
+          "documentWidth": 375
+        },
+        {
+          "app": "expenses",
+          "width": 1440,
+          "scheme": "light",
+          "documentWidth": 1440
+        },
+        {
+          "app": "expenses",
+          "width": 1440,
+          "scheme": "dark",
+          "documentWidth": 1440
+        },
+        {
+          "app": "expenses",
+          "width": 375,
+          "scheme": "light",
+          "documentWidth": 375
+        },
+        {
+          "app": "expenses",
+          "width": 375,
+          "scheme": "dark",
+          "documentWidth": 375
+        },
+        {
+          "app": "richer",
+          "width": 1440,
+          "scheme": "light",
+          "documentWidth": 1440
+        },
+        {
+          "app": "richer",
+          "width": 1440,
+          "scheme": "dark",
+          "documentWidth": 1440
+        },
+        {
+          "app": "richer",
+          "width": 375,
+          "scheme": "light",
+          "documentWidth": 375
+        },
+        {
+          "app": "richer",
+          "width": 375,
+          "scheme": "dark",
+          "documentWidth": 375
+        },
+        {
+          "app": "calculator",
+          "width": 1440,
+          "scheme": "light",
+          "documentWidth": 1440
+        },
+        {
+          "app": "calculator",
+          "width": 1440,
+          "scheme": "dark",
+          "documentWidth": 1440
+        },
+        {
+          "app": "calculator",
+          "width": 375,
+          "scheme": "light",
+          "documentWidth": 375
+        },
+        {
+          "app": "calculator",
+          "width": 375,
+          "scheme": "dark",
+          "documentWidth": 375
+        },
+        {
+          "app": "folio",
+          "width": 1440,
+          "scheme": "light",
+          "documentWidth": 1440
+        },
+        {
+          "app": "folio",
+          "width": 1440,
+          "scheme": "dark",
+          "documentWidth": 1440
+        },
+        {
+          "app": "folio",
+          "width": 375,
+          "scheme": "light",
+          "documentWidth": 375
+        },
+        {
+          "app": "folio",
+          "width": 375,
+          "scheme": "dark",
+          "documentWidth": 375
+        },
+        {
+          "app": "buttercheck",
+          "width": 1440,
+          "scheme": "light",
+          "documentWidth": 1440
+        },
+        {
+          "app": "buttercheck",
+          "width": 1440,
+          "scheme": "dark",
+          "documentWidth": 1440
+        },
+        {
+          "app": "buttercheck",
+          "width": 375,
+          "scheme": "light",
+          "documentWidth": 375
+        },
+        {
+          "app": "buttercheck",
+          "width": 375,
+          "scheme": "dark",
+          "documentWidth": 375
+        },
+        {
+          "app": "label",
+          "width": 1440,
+          "scheme": "light",
+          "documentWidth": 1440
+        },
+        {
+          "app": "label",
+          "width": 1440,
+          "scheme": "dark",
+          "documentWidth": 1440
+        },
+        {
+          "app": "label",
+          "width": 375,
+          "scheme": "light",
+          "documentWidth": 375
+        },
+        {
+          "app": "label",
+          "width": 375,
+          "scheme": "dark",
+          "documentWidth": 375
+        }
+      ],
+      "reducedMotionDuration": "0.001s",
+      "pageErrors": []
+    },
+    "brandsAndUpload": {
+      "brands": [
+        {
+          "theme": "turquoise",
+          "scheme": "light",
+          "width": 375
+        },
+        {
+          "theme": "turquoise",
+          "scheme": "dark",
+          "width": 375
+        },
+        {
+          "theme": "indigo",
+          "scheme": "light",
+          "width": 375
+        },
+        {
+          "theme": "indigo",
+          "scheme": "dark",
+          "width": 375
+        },
+        {
+          "theme": "terracotta",
+          "scheme": "light",
+          "width": 375
+        },
+        {
+          "theme": "terracotta",
+          "scheme": "dark",
+          "width": 375
+        },
+        {
+          "theme": "graphite",
+          "scheme": "light",
+          "width": 375
+        },
+        {
+          "theme": "graphite",
+          "scheme": "dark",
+          "width": 375
+        }
+      ],
+      "selectionClearsError": true,
+      "uploadRejectDescription": [
+        "文件格式不支持。",
+        "支持格式PDF",
+        "选择 PDF 文件"
+      ],
+      "validFileClearsError": true
+    },
+    "feedbackStates": {
+      "selectionErrorClears": true,
+      "readOnly": true,
+      "disabled": true
+    },
+    "nativeAnt": {
+      "nativeAnt": "6.6.7",
+      "requiredErrorFocused": true,
+      "syntheticSave": true,
+      "matchingDataSource": true
+    },
+    "largeRows": {
+      "cases": [
+        {
+          "name": "synthesis",
+          "rows": 100,
+          "renderedRows": 100,
+          "lastRowReachable": true
+        },
+        {
+          "name": "synthesis",
+          "rows": 1000,
+          "renderedRows": 1000,
+          "lastRowReachable": true
+        },
+        {
+          "name": "ant-comparison",
+          "rows": 100,
+          "renderedRows": 100,
+          "lastRowReachable": true
+        },
+        {
+          "name": "ant-comparison",
+          "rows": 1000,
+          "renderedRows": 1000,
+          "lastRowReachable": true
+        }
+      ],
+      "mode": "production preview; same records, different column structures; no speed ranking"
+    },
+    "realFolioCreate": {
+      "invalidRequiredNoWrite": true,
+      "firstErrorFocused": true,
+      "nativeEnterCreateCount": 1,
+      "reloadRestoresRecord": true,
+      "source": "real local PassAuth/Folio APIs with new SQLite"
+    },
+    "realFolioNavigation": {
+      "filterReload": true,
+      "resetReturnsRows": 2,
+      "urlReset": true
+    },
+    "realSoftwareSwitch": {
+      "folioToPassAuthAndBack": true,
+      "sessionRetained": true
+    },
+    "realPermissions": {
+      "realAdminLogout401": true,
+      "ordinaryAccountNoGrant403": true,
+      "ordinaryLogout401": true,
+      "productionAccess": false
+    },
+    "realOfflineRetry": {
+      "realOfflineFailure": true,
+      "draftRetained": true,
+      "onlineRetry200": true,
+      "staleErrorCleared": true,
+      "reloadPersisted": true
+    },
+    "pdf": "Actual InvoicePdfReview with two-page synthetic PDF: field-to-page-2 highlight and marker-to-field focus, desktop and 375px evidence retained privately."
+  },
+  "references": {
+    "researchIndexedFiles": 339,
+    "arcPublicCapabilities": 299,
+    "licensedPinnedUpstreamFiles": 34,
+    "proSourceObtained": false,
+    "privateResearchBackupSha256": "7f21c28bde0e5ddd9fd588f484492085a64409b6e427435db1080ce1afec5065",
+    "verification": "All 339 indexed hashes checked in original directory and compressed copy; all 34 pinned original file hashes checked."
+  },
+  "independentReviews": {
+    "scopes": [
+      "shared feedback",
+      "PDF evidence and theme tokens",
+      "form workflows and final retry fix"
+    ],
+    "remainingP1P2": 0,
+    "qualification": "Scoped reviews, not certification of all product pages."
+  },
+  "limitations": {
+    "conditionalSkipSummaries": [
+      " Test Files  128 passed | 2 skipped (130)",
+      "      Tests  992 passed | 6 skipped (998)",
+      " Test Files  36 passed | 3 skipped (39)",
+      "      Tests  232 passed | 25 skipped (257)",
+      "ok 1 - a running static server sees Stoka live-child cutover and rollback through a read-only parent bind # SKIP set TRADA_RUN_DOCKER_STOKA_STATIC_TEST=1 for the Docker bind-mount acceptance",
+      "# skipped 1",
+      "ok 159 - real Richer CMD and full rollback preserve PostgreSQL volume, network, logging and advisory lock # SKIP Set TRADA_RUN_FULL_CONTAINER_TEST=1 and TRADA_RICHER_TEST_IMAGE=sha256:… for isolated Docker acceptance.",
+      "# skipped 1",
+      "ok 50 - Linux non-owner reads root-only fence through the real privileged CLI # SKIP",
+      "# skipped 1"
+    ],
+    "manualScreenReader": false,
+    "userTaskTimingStudy": false,
+    "allTenAuthenticatedBusinessFlows": false,
+    "productionVerified": false,
+    "persistedDarkModePreference": false,
+    "statement": "CSS coexistence is not authenticated business acceptance. Native Ant simple-task proof is not a complete dynamic Form/Table benchmark. Dark semantic roles are preview/controlled capabilities."
+  },
+  "resources": {
+    "ports7186Through7192": "released",
+    "namedBrowser": "trada-uiarc-01a17372 closed",
+    "antContainer": "removed via --rm; absence verified",
+    "preserved": [
+      "isolated worktree and uncommitted changes",
+      "local SQLite sample databases",
+      "private research original and compressed copy",
+      "pinned upstream reference files",
+      "comparison dependencies/builds/configuration",
+      "private logs/screenshots/videos"
+    ],
+    "dataDeleted": false
+  },
+  "artifacts": {
+    ".codex-local/uiarc-execution/verify-affected-authorized-node22.log": {
+      "sha256": "efe86452f32094f39ed8bb7191c244cc49b6b2e3c81d8e48fe5409b0b6de2161",
+      "bytes": 475243
+    },
+    ".codex-local/uiarc-execution/build-web-final.log": {
+      "sha256": "e42a8833e14052a01343b716bd9f82c5257c46100050845c2499a4c291c4a5ff",
+      "bytes": 182603
+    },
+    ".codex-local/uiarc-execution/build-api-final.log": {
+      "sha256": "5fd720345deb66397176081e6eb17f7cee55e2fa3c19e5190304d90aec14f45a",
+      "bytes": 1318
+    },
+    ".codex-local/uiarc-execution/user-guide-final.log": {
+      "sha256": "acaca13ea25004aee5a35cc301004c418d3dffc6068810b3aea397bb6b0cb2a6",
+      "bytes": 38515
+    },
+    ".codex-local/uiarc-execution/folio-final-all.log": {
+      "sha256": "557be7b09ff65c3e69b84b06a57e8c3b2c4098d60eba7717e5ba4c05e5b1f2f6",
+      "bytes": 1005
+    },
+    ".codex-local/uiarc-execution/folio-retry-lint.log": {
+      "sha256": "37ce63da82abb47cb81c84a0bb9d072ef58b04568dbd8b40f44a22b295444ec7",
+      "bytes": 43
+    },
+    ".codex-local/uiarc-execution/catalog-final.log": {
+      "sha256": "8cf3ae7e012b0f1897068d93d39c3bcfb6c0c907c5db450c1ca120e690db6023",
+      "bytes": 7827
+    },
+    ".codex-local/uiarc-execution/boundaries-final.log": {
+      "sha256": "6411d376bb4e68d375ea53e54f49ae81fb3d2bf713de27676360afa177813012",
+      "bytes": 189
+    },
+    ".codex-local/uiarc-execution/architecture-final-authorized.log": {
+      "sha256": "268ed55dc592b72dc8dc46a50d969ffef3c592327ae09330d8b1fa2c9c27eea5",
+      "bytes": 49146
+    },
+    ".codex-local/uiarc-execution/file-size-final.log": {
+      "sha256": "2e7893e374d489bcf63ac53125255cb3711b5524349a6b7dec63b34a85d0a17f",
+      "bytes": 146
+    },
+    ".codex-local/uiarc-execution/fixture-types-final.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    ".codex-local/uiarc-execution/folio-real-acceptance.log": {
+      "sha256": "bfea68546f58e3975b3cfec2d280b3744ee1130262c0794a1808c4c930a9c911",
+      "bytes": 170
+    },
+    ".codex-local/uiarc-execution/folio-real-navigation.log": {
+      "sha256": "95e4ad9189edcba5af9549c2af06181f4d0dd6cba69169b1bb18d1acea2ebf56",
+      "bytes": 59
+    },
+    ".codex-local/uiarc-execution/real-switch.log": {
+      "sha256": "206513a74a1e4a571aed2662c3a7d1e059d3a89ff2016095b8e71f9b33e61af4",
+      "bytes": 55
+    },
+    ".codex-local/uiarc-execution/folio-real-access.log": {
+      "sha256": "dbc545b7a8440398eeaaa3cf0c0c8c45df5e926f39d94df97bec78a7d7c5c9eb",
+      "bytes": 111
+    },
+    ".codex-local/uiarc-execution/folio-real-retry-final.log": {
+      "sha256": "32e5726b490016188cf6451cbd1ab611e254aa36e9012cd7f1f28790e045d229",
+      "bytes": 119
+    },
+    ".codex-local/uiarc-execution/cross-app-final.log": {
+      "sha256": "cc95910821f81fbe85e5c51131a6cf63a750e3cfb8c75e28eeee19c918d65824",
+      "bytes": 2776
+    },
+    ".codex-local/uiarc-execution/brand-and-upload-final.log": {
+      "sha256": "43313013fcca10f5ae050a438233d2f917c6d1220aec7ed21ab047b0ea0aa60c",
+      "bytes": 560
+    },
+    ".codex-local/uiarc-execution/feedback-states-final.log": {
+      "sha256": "32aec0eddc6a1c8b4d44a8365bed1c1ae66e308cda5c00624b90b4efb5555aef",
+      "bytes": 62
+    },
+    ".codex-local/uiarc-execution/ant-task-final.log": {
+      "sha256": "7f6029b166cfda7b7b39ead7e981ca568d5554c5f0bbeda9aaff313f33d4d031",
+      "bytes": 97
+    },
+    ".codex-local/uiarc-execution/large-rows-final.log": {
+      "sha256": "a251667220bd125e15a9fe4524da8134768a9143f8e4495f7ba00d647ae387ae",
+      "bytes": 415
+    }
+  }
+}
