@@ -9538,7 +9538,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.feishuSettings.test.tsx",
-              "sha256": "755f2b1f2a0e7238bd3a3d0d1de7720d9ed02a483aa480892abd341fb2552ea4"
+              "sha256": "861a5d3734b007257ef90e3ff83d0a15787144a4ab1242b787dd4aae994a3710"
             }
           ],
           "urlProof": [
