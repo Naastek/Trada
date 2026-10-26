@@ -8,6 +8,7 @@ export const THEME_PRESETS = [
   { id: 'graphite', label: '石墨' },
 ] as const
 export type ThemeId = (typeof THEME_PRESETS)[number]['id']
+export type ThemeScheme = 'light' | 'dark'
 export const DEFAULT_THEME: ThemeId = 'turquoise'
 export function isThemeId(value: unknown): value is ThemeId {
   return THEME_PRESETS.some((preset) => preset.id === value)
@@ -15,6 +16,8 @@ export function isThemeId(value: unknown): value is ThemeId {
 
 export interface ThemeProviderProps {
   theme: ThemeId
+  /** Controlled appearance only; does not change the account's stored brand preference. */
+  scheme?: ThemeScheme
   onThemeChange: (theme: ThemeId) => void
   saving?: boolean
   readOnly?: boolean
@@ -32,8 +35,9 @@ const ThemeContext = createContext<ThemeContextValue>({
 export function ThemeProvider({ children, ...value }: ThemeProviderProps) {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = value.theme
-    return () => { document.documentElement.dataset.theme = DEFAULT_THEME }
-  }, [value.theme])
+    document.documentElement.dataset.themeScheme = value.scheme ?? 'light'
+    return () => { document.documentElement.dataset.theme = DEFAULT_THEME; delete document.documentElement.dataset.themeScheme }
+  }, [value.theme, value.scheme])
   return <ThemeContext.Provider value={{ ...value, available: true }}>{children}</ThemeContext.Provider>
 }
 

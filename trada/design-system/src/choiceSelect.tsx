@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type FocusEventHandler, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { ChevronDown, Plus } from 'lucide-react'
 import { Checkbox } from './checkbox'
 import { FloatingPopover } from './floating'
@@ -31,6 +31,7 @@ type ChoiceSelectMenuProps = {
 
 type ChoiceSelectControlProps = ChoiceSelectMenuProps & {
   ariaLabel?: string
+  ariaDescribedBy?: string
   autoFocus?: boolean
   disabled?: boolean
   fieldClassName?: string
@@ -222,6 +223,8 @@ export function ChoiceSelectMenu({
 
 export function ChoiceSelectField({
   ariaLabel,
+  description,
+  error,
   label,
   selectedValues,
   onSelectedValuesChange,
@@ -237,14 +240,17 @@ export function ChoiceSelectField({
   sortOptions = true,
   wrapOptionLabels = false,
   createAction,
-}: ChoiceSelectControlProps) {
-  const className = ['field', 'choice-select-field', fieldClassName].filter(Boolean).join(' ')
+}: ChoiceSelectControlProps & { description?: ReactNode; error?: ReactNode }) {
+  const messageId = useId()
+  const describedBy = [description ? `${messageId}-description` : '', error ? `${messageId}-error` : ''].filter(Boolean).join(' ') || undefined
+  const className = ['field', 'choice-select-field', error ? 'field--invalid' : '', fieldClassName].filter(Boolean).join(' ')
 
   return (
     <div className={className}>
       <span>{label}</span>
       <ChoiceSelectControl
         ariaLabel={ariaLabel}
+        ariaDescribedBy={describedBy}
         label={label}
         selectedValues={selectedValues}
         onSelectedValuesChange={onSelectedValuesChange}
@@ -252,7 +258,7 @@ export function ChoiceSelectField({
         allLabel={allLabel}
         allowMultiSelect={allowMultiSelect}
         disabled={disabled}
-        invalid={invalid}
+        invalid={invalid || Boolean(error)}
         onBlur={onBlur}
         onOpenChange={onOpenChange}
         required={required}
@@ -260,6 +266,8 @@ export function ChoiceSelectField({
         wrapOptionLabels={wrapOptionLabels}
         createAction={createAction}
       />
+      {description ? <small className="field__description" id={`${messageId}-description`}>{description}</small> : null}
+      {error ? <small className="field__error" id={`${messageId}-error`} role="alert">{error}</small> : null}
     </div>
   )
 }
@@ -272,6 +280,7 @@ export function ChoiceSelectControl({
   allLabel,
   allowMultiSelect = false,
   ariaLabel = `选择${label}`,
+  ariaDescribedBy,
   autoFocus = false,
   disabled = false,
   invalid = false,
@@ -439,6 +448,7 @@ export function ChoiceSelectControl({
         aria-haspopup="dialog"
         aria-invalid={invalid || validationInvalid || undefined}
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
         aria-required={required || undefined}
         autoFocus={autoFocus}
         className={resolvedTriggerClassName}

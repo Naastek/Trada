@@ -2,6 +2,19 @@
 
 本账本记录各阶段实施状态，不替代[目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)或[现行 UI 规范](../../trada/docs/ui/trada-ui-design-system.md)。第一批历史基线为 `03fa65adcb68870c4deb1fe32089548763fc5d9f`，交付提交为 `aa430ac2`。下方 A→B 的独立工作树、分支和“main 快进待确认”均为当时检查点记录；2026-10-23 R1 状态见紧接着的新节，不能把历史授权或待办当作当前操作指令。
 
+## 2026-10-26 Arc / Ant / Carbon 融合批次
+
+用户已授权[六批计划](../../trada/docs/ui/plans/2026-10-25-design-system-synthesis.md)的本地实现和验证，基线 `f51ed3f6f3bd0fe57a37d26d3d036872f953158d`，独立工作区 `uiarc-research/Trada`。状态：本轮本地实施及分阶段验证完成；本轮成果和最后证据见[融合实施记录](../../trada/docs/ui/references/2026-10-26-implementation.md)与[收据](../../trada/docs/ui/references/2026-10-26-local-receipt.json)，使用方式见[组件说明](../../trada/docs/ui/component-feedback-and-evidence.md)。未提交、push、合并主工作区或部署生产。
+
+| 批次 | 本地成果 | 与 M1–M5 的关系 |
+| --- | --- | --- |
+| S1 参考库 | 34 个许可明确上游原件及版本哈希，339 项私有研究双副本 | 新增可追溯输入，不改旧证据 |
+| S2 比较 | 同内容五视觉方向、原生 Ant 6.6.7 表单/清单、真实合成 PDF 与状态样例 | 新增比较基础，不声称所有供应商原生能力已验收 |
+| S3 基础 | Button busy、字段错误/说明、语义对比度、受控明暗基础角色 | 兼容四品牌偏好，不新增产品暗色持久化入口 |
+| S4 任务 | Folio / Richer 工具条及表单、原子筛选 reset、首错和 Enter 提交 | 增补真实 adapter；不宣称旧 70 页已全部迁移或 verified |
+| S5 证据 | Expenses 字段/PDF 双向定位、Buttercheck EvidenceMarker | 保留业务/坐标职责，新增呈现交互不代表新增 OCR 能力 |
+| S6 收口 | 唯一规范、组件说明、catalog 指纹、聚焦/全量检查、浏览器及独立复查 | 最新结果以融合记录为准；既有未完成项不自动升级 |
+
 ## 2026-10-23 R1 七项实施账本（目标与现状）
 
 [R1 开发交接](design-system-r1-handoff.md)是本轮 P0–P6 的执行输入，适用基座为已快进 A+B 的 main `4c61a25442e1bf84bef9ed99c2fd5a2fd76243b0`，候选分支为 `codex/design-system-r1-20261023`。上述 A+B 章节及其“待快进”叙述只记录历史时点，不能覆盖本行当前基线。用户已授权本地实施直到 R1 最终完成；提交、合并、push、部署仍按实际授权分别处理。R1 七项闭环不等于 M1–M5 整体完成，线上状态未因本地实施自动得到验证。

@@ -385,7 +385,7 @@
 
 .feishu-connection-card {
   display: grid;
-  grid-template-columns: minmax(180px, 1.2fr) minmax(280px, 2fr) auto;
+  grid-template-columns: minmax(180px, 1.2fr) minmax(280px, 2fr);
   align-items: center;
   gap: 16px;
   padding: 13px 14px;
@@ -422,31 +422,14 @@
   font-weight: 700;
 }
 
-.feishu-config-modal {
-  width: min(1280px, 100%);
-  padding: 0;
-}
-
-.feishu-config-modal .modal-heading {
-  position: sticky;
-  top: 0;
-  padding: 16px;
-  border-bottom: 1px solid var(--color-divider);
-  background: var(--color-surface);
-}
-
-.feishu-config-modal__body {
+.feishu-connection-detail {
   display: grid;
+  min-width: 0;
   gap: 12px;
-  padding: 14px;
 }
 
-.feishu-config-modal__actions {
-  position: sticky;
-  bottom: 0;
-  padding: 12px 14px;
-  border-top: 1px solid var(--color-divider);
-  background: var(--color-surface);
+.feishu-connection-detail .display-field__value {
+  overflow-wrap: anywhere;
 }
 
 .feishu-connection-actions {

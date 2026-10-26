@@ -3,7 +3,7 @@ import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/
 import { StampAssetList } from './components/StampAssetList'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction, useFeishuSettings } from '../../../integrations/feishuIdentity'
-import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
+import { isReadOnlyPreviewActive, requestErrorStatus } from '@trada/shared/browserTransport'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -555,8 +555,8 @@ export default function App() {
     ? hasSealPermission(bootstrap.currentUser, 'case.download_pdf')
     : false
 
-  const loadBootstrap = useCallback(async () => {
-    setIsLoading(true)
+  const loadBootstrap = useCallback(async (background = false) => {
+    if (!background) setIsLoading(true)
     setError('')
     try {
       setBootstrap(await fetchBootstrap())
@@ -564,11 +564,11 @@ export default function App() {
     } catch (loadError) {
       const message = requestErrorMessage(loadError, 'Seal 加载失败')
       const loginRequired = requiresPassAuthLogin(message)
-      setBootstrap(null)
+      if (!background || loginRequired || requestErrorStatus(loadError) === 403) setBootstrap(null)
       setNeedsLogin(loginRequired)
       setError(loginRequired ? '' : message)
     } finally {
-      setIsLoading(false)
+      if (!background) setIsLoading(false)
     }
   }, [setError])
 
@@ -576,7 +576,7 @@ export default function App() {
     void loadBootstrap()
   }, [loadBootstrap])
   // Shared identity updates can change this module's local binding projection.
-  useEffect(() => { const refresh = () => { void loadBootstrap() }; window.addEventListener('trada:feishu-identity-changed', refresh); return () => window.removeEventListener('trada:feishu-identity-changed', refresh) }, [loadBootstrap])
+  useEffect(() => { const refresh = () => { void loadBootstrap(true) }; window.addEventListener('trada:feishu-identity-changed', refresh); return () => window.removeEventListener('trada:feishu-identity-changed', refresh) }, [loadBootstrap])
   const canReadNotices = Boolean(bootstrap && hasSealPermission(bootstrap.currentUser, 'page.drafts'))
   useEffect(() => {
     if (!currentAuthUserId || !canReadNotices || isReadOnlyPreviewActive()) return

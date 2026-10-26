@@ -7,6 +7,7 @@ import ts from 'typescript'
 
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const source = readFileSync(new URL('../src/form.tsx', import.meta.url), 'utf8')
+const fieldFrameSource = readFileSync(new URL('../src/fieldFeedback.tsx', import.meta.url), 'utf8')
 const checkboxSource = readFileSync(new URL('../src/checkbox.tsx', import.meta.url), 'utf8')
 const surfacesSource = readFileSync(new URL('../src/surfaces.tsx', import.meta.url), 'utf8')
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
@@ -235,11 +236,11 @@ test('shared checkbox and switch require an explicit editable or inactive contra
 })
 
 test('FieldFrame owns the .field wrapper + missing/optional state classes', () => {
-  assert.match(source, /'field'/)
-  assert.match(source, /field--missing/)
-  assert.match(source, /field--optional/)
+  assert.match(fieldFrameSource, /'field'/)
+  assert.match(fieldFrameSource, /field--missing/)
+  assert.match(fieldFrameSource, /field--optional/)
   // Historical DOM preserved: label.field > span(label) > control
-  assert.match(source, /<label className=\{fieldStateClassName/)
+  assert.match(fieldFrameSource, /<label className=\{fieldStateClassName/)
 })
 
 test('DisplayField expresses derived or preselected values without impersonating an input', () => {
@@ -358,8 +359,9 @@ test('FileInput owns click, keyboard, drag, and paste while hiding native browse
   assert.match(block, /selectedText \? <span aria-live="polite" className="file-input-name" id=\{statusId\}>/)
   assert.doesNotMatch(block, /selectedText \|\| placeholder\}\s*<\/span>/)
   assert.match(block, /onClick=\{\(event\) => event\.stopPropagation\(\)\}/)
-  assert.match(block, /localError \? <span className="field-error" role="alert">/)
-  assert.match(block, /aria-describedby=\{\[description \? descriptionId : '', visibleFormats\.length \? formatsId : '', statusId\]\.filter\(Boolean\)\.join\(' '\)\}/)
+  assert.match(block, /const visibleError = localError \|\| error/)
+  assert.match(block, /visibleError \? <span className="field-error" id=\{`\$\{statusId\}-error`\} role="alert">/)
+  assert.match(block, /aria-describedby=\{\[visibleError \? `\$\{statusId\}-error` : '', description \? descriptionId : '', visibleFormats\.length \? formatsId : '', statusId\]\.filter\(Boolean\)\.join\(' '\)\}/)
   assert.match(block, /namePastedFile/)
   assert.match(block, /粘贴的\$\{noun\}/)
 

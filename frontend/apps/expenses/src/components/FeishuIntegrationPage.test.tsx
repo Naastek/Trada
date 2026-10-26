@@ -31,6 +31,7 @@ function findSubjectCard(name: string) {
 
 describe('FeishuIntegrationPage', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/trada/expenses/')
     vi.useRealTimers()
     vi.resetAllMocks()
     api.fetchFeishuStatus.mockResolvedValue(feishuStatus())
@@ -42,6 +43,71 @@ describe('FeishuIntegrationPage', () => {
     api.subscribeFeishuApprovalEvents.mockResolvedValue({ ok: true, approvalCode: 'approval-code' })
     api.verifyFeishuConnection.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', checkedFields: 8 })
     api.readFeishuDefinition.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [{ value: 'bank-option', label: '工资卡' }], accountWidgetType: 'radioV2' })
+  })
+
+  it('opens embedded administrator settings directly on configuration without personal cards or summary', async () => {
+    window.history.replaceState(null, '', '/trada/expenses/?view=feishu&integrationEmbed=1&connection=primary')
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin preferredConnectionId="primary" />)
+
+    expect(await screen.findByRole('heading', { name: '飞书主体配置' })).toBeVisible()
+    expect(screen.getByRole('region', { name: '飞书主体列表' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '飞书集成' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '飞书提交摘要' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '我的飞书' })).not.toBeInTheDocument()
+    expect(screen.queryByText('对应飞书账号：张三')).not.toBeInTheDocument()
+    expect(screen.getByText('审批同步待处理 3 项')).toBeVisible()
+    expect(screen.queryByLabelText('App Secret（已加密保存）')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '编辑配置' }))
+    expect(await screen.findByLabelText('飞书主体名称')).toHaveValue('总部飞书')
+    expect(window.location.search).toBe('?view=feishu&integrationEmbed=1&connection=primary')
+  })
+
+  it('keeps embedded default choices limited to matched enabled subjects and saves the selected default', async () => {
+    window.history.replaceState(null, '', '/trada/expenses/?view=feishu&integrationEmbed=1')
+    api.fetchFeishuStatus.mockResolvedValue({
+      connections: [primaryConnection, { ...primaryConnection, id: 'east', name: '华东飞书' }, { ...primaryConnection, id: 'unmatched', name: '待匹配飞书' }, { ...primaryConnection, id: 'disabled', name: '已停用飞书', enabled: false }],
+      identities: [primaryIdentity, { ...primaryIdentity, connectionId: 'east' }, { ...primaryIdentity, connectionId: 'disabled' }],
+      defaultConnectionId: 'primary',
+    })
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+
+    const selector = await screen.findByLabelText('默认报销流程')
+    fireEvent.click(selector)
+    expect(screen.queryByRole('option', { name: /待匹配飞书|已停用飞书/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: '华东飞书 / 费用报销' }))
+    await waitFor(() => expect(api.saveDefaultFeishuConnection).toHaveBeenCalledExactlyOnceWith('east'))
+    expect(await screen.findByText('已将“华东飞书”设为默认报销流程。')).toBeInTheDocument()
+  })
+
+  it('opens shared settings for the embedded selected subject and refreshes only on a verified connection', async () => {
+    window.history.replaceState(null, '', '/trada/expenses/?view=feishu&integrationEmbed=1')
+    api.fetchFeishuStatus.mockResolvedValue(feishuStatus({ ...primaryConnection, tenantKey: 'tenant-a' }))
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '重新匹配账号' }))
+    expect(feishuSettings.open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ module: 'expenses', connectionId: 'primary', tenantKey: 'tenant-a', onConnected: expect.any(Function) }))
+    const readsBeforeConnection = api.fetchFeishuStatus.mock.calls.length
+    await act(async () => feishuSettings.open.mock.calls[0]![0].onConnected())
+    expect(api.fetchFeishuStatus.mock.calls.length).toBeGreaterThan(readsBeforeConnection)
+  })
+
+  it('keeps the embedded edited connection and blocks leaving when its draft cannot be saved', async () => {
+    window.history.replaceState(null, '', '/trada/expenses/?view=feishu&integrationEmbed=1')
+    api.fetchFeishuStatus.mockResolvedValue({ ...feishuStatus(), connections: [primaryConnection, { ...primaryConnection, id: 'east', name: '华东飞书' }] })
+    api.saveFeishuConnectionDraft.mockRejectedValue(new Error('草稿暂时无法保存'))
+    const registerLeaveGuard = vi.fn()
+    const onConnectionChange = vi.fn()
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin onRegisterLeaveGuard={registerLeaveGuard} onConnectionChange={onConnectionChange} />)
+    fireEvent.click(await screen.findByRole('button', { name: '编辑配置' }))
+    fireEvent.change(screen.getByLabelText('飞书主体名称'), { target: { value: '总部飞书（修改中）' } })
+    const targetRow = screen.getByRole('row', { name: /华东飞书/ })
+    fireEvent.click(within(targetRow).getByRole('button', { name: '查看配置' }))
+
+    expect(await screen.findByText('草稿暂时无法保存')).toBeVisible()
+    expect(screen.getByLabelText('飞书主体名称')).toHaveValue('总部飞书（修改中）')
+    expect(onConnectionChange).not.toHaveBeenCalled()
+    const guard = registerLeaveGuard.mock.calls.at(-1)![0]
+    await act(async () => { expect(await guard()).toBe(false) })
   })
 
   it('opens shared identity settings for the selected connection and refreshes only after verified connection', async () => {

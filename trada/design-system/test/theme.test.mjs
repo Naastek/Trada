@@ -15,7 +15,17 @@ beforeEach(() => {
   window.matchMedia = () => ({ matches: true })
   root = createRoot(document.getElementById('root'))
 })
-afterEach(async () => { await act(async () => root.unmount()); assert.equal(document.documentElement.dataset.theme, 'turquoise'); dom.window.close() })
+afterEach(async () => { await act(async () => root.unmount()); assert.equal(document.documentElement.dataset.theme, 'turquoise'); assert.equal(document.documentElement.dataset.themeScheme, undefined); dom.window.close() })
+
+test('appearance is controlled independently from account brand and cleans up without persistence', async () => {
+  await act(async () => root.render(h(ThemeProvider, { theme: 'indigo', scheme: 'dark', onThemeChange() {} }, h(ThemeSelector))))
+  assert.equal(document.documentElement.dataset.theme, 'indigo')
+  assert.equal(document.documentElement.dataset.themeScheme, 'dark')
+  assert.equal(document.querySelectorAll('[role="menuitemradio"]').length, 4)
+  await act(async () => root.render(h(ThemeProvider, { theme: 'indigo', onThemeChange() {} }, h(ThemeSelector))))
+  assert.equal(document.documentElement.dataset.themeScheme, 'light')
+  assert.equal(window.localStorage.length, 0)
+})
 
 test('controlled preset choices apply only their input theme and notify without local persistence', async () => {
   const requests = []

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@trada/ui/controls";
 import { DisplayField, Field, FormGrid, SelectField } from "@trada/ui/form";
 import { Stack } from "@trada/ui/layout";
@@ -18,6 +18,7 @@ type Props = {
 
 /** WorkflowModal only routes Richer-local business portfolios and categories here. */
 export function MasterDataWorkflowModal({ boot, selection, onClose, onSaved }: Props) {
+  const formId = useId();
   const category = selection.category;
   const portfolio = selection.businessPortfolio;
   const isCategory = selection.kind === "category" || selection.kind === "categoryEdit";
@@ -26,10 +27,17 @@ export function MasterDataWorkflowModal({ boot, selection, onClose, onSaved }: P
   const [status, setStatus] = useState<"active" | "inactive" | "archived">(category?.status ?? portfolio?.status ?? "active");
   const [customerGroupId, setCustomerGroupId] = useState(portfolio?.customerGroupId ?? selection.customerGroup?.id ?? "");
   const [saving, setSaving] = useState(false);
+  const [nameTouched, setNameTouched] = useState(false);
+  const [groupTouched, setGroupTouched] = useState(false);
+  const customerGroupMissing = isPortfolio && !portfolio && !selection.customerGroup && !customerGroupId;
   const [error, setError] = useState("");
 
   const save = async () => {
-    if (!name.trim() || saving) return;
+    if (saving) return;
+    setNameTouched(true);
+    setGroupTouched(true);
+    if (customerGroupMissing) { document.getElementById(formId)?.querySelector<HTMLElement>('[aria-label="选择客户集团"]')?.focus(); return; }
+    if (!name.trim()) { document.getElementById(`${formId}-name`)?.focus(); return; }
     setSaving(true); setError("");
     try {
       if (isCategory) {
@@ -50,15 +58,15 @@ export function MasterDataWorkflowModal({ boot, selection, onClose, onSaved }: P
   const title = isCategory ? selection.kind === "categoryEdit" ? "编辑品类" : "新增品类" : selection.kind === "businessPortfolioEdit" ? "编辑业务组" : "新建业务组";
   return <Modal open title={title} closeOnEscape={!saving} hideCloseButton={saving} onClose={onClose}>
     <Stack compact>
-      <FormGrid>
+      <FormGrid id={formId} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
         {isPortfolio && selection.customerGroup ? <DisplayField label="客户集团" value={selection.customerGroup.name} /> : null}
-        {isPortfolio && !portfolio && !selection.customerGroup ? <SelectField label="客户集团" required value={customerGroupId} onChange={setCustomerGroupId} options={boot.customerGroups.filter((row) => row.status === "active").map((row) => ({ value: row.id, label: row.name }))} /> : null}
-        <Field label={isCategory ? "品类名称" : "业务组名称"} required value={name} onChange={setName} />
-        {selection.kind === "categoryEdit" ? <SelectField label="状态" value={status} onChange={(value) => setStatus(value as "active" | "inactive")} options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} sortOptions={false} /> : null}
-        {selection.kind === "businessPortfolioEdit" ? <SelectField label="状态" value={status} onChange={(value) => setStatus(value as "active" | "archived")} options={[{ value: "active", label: "进行中" }, { value: "archived", label: "已归档" }]} sortOptions={false} /> : null}
+        {isPortfolio && !portfolio && !selection.customerGroup ? <SelectField disabled={saving} ariaLabel="选择客户集团" error={groupTouched && customerGroupMissing ? "请选择客户集团。" : undefined} label="客户集团" required value={customerGroupId} onChange={setCustomerGroupId} options={boot.customerGroups.filter((row) => row.status === "active").map((row) => ({ value: row.id, label: row.name }))} /> : null}
+        <Field id={`${formId}-name`} disabled={saving} label={isCategory ? "品类名称" : "业务组名称"} required error={nameTouched && !name.trim() ? "请填写名称。" : undefined} onBlur={() => setNameTouched(true)} value={name} onChange={setName} />
+        {selection.kind === "categoryEdit" ? <SelectField disabled={saving} label="状态" value={status} onChange={(value) => setStatus(value as "active" | "inactive")} options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} sortOptions={false} /> : null}
+        {selection.kind === "businessPortfolioEdit" ? <SelectField disabled={saving} label="状态" value={status} onChange={(value) => setStatus(value as "active" | "archived")} options={[{ value: "active", label: "进行中" }, { value: "archived", label: "已归档" }]} sortOptions={false} /> : null}
       </FormGrid>
       {error ? <ErrorState message={error} /> : null}
-      <ModalActions align="end"><Button disabled={saving || !name.trim() || (isPortfolio && !portfolio && !selection.customerGroup && !customerGroupId)} variant="primary" onClick={() => void save()}>{saving ? "正在保存…" : "保存"}</Button><Button disabled={saving} onClick={onClose}>取消</Button></ModalActions>
+      <ModalActions align="end"><Button type="submit" form={formId} loading={saving} loadingLabel="正在保存…" variant="primary">保存</Button><Button disabled={saving} onClick={onClose}>取消</Button></ModalActions>
     </Stack>
   </Modal>;
 }

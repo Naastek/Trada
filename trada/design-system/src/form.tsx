@@ -10,44 +10,8 @@ export type FieldHighlight = false | 'required' | 'optional'
 
 type InputModeValue = 'none' | 'text' | 'tel' | 'url' | 'email' | 'numeric' | 'decimal' | 'search'
 
-// Single source for the `.field` wrapper + invalid/missing/optional state classes.
-// Keeps the historical DOM identical (`<label class="field"><span>{label}</span>...`)
-// so existing consumers stay byte-equivalent; optional hint/error/description only
-// render when supplied.
-function fieldStateClassName(highlight: boolean | FieldHighlight, extra?: string) {
-  const isRequired = highlight === true || highlight === 'required'
-  return ['field', extra, isRequired ? 'field--missing' : '', highlight === 'optional' ? 'field--optional' : '']
-    .filter(Boolean)
-    .join(' ')
-}
-
-export function FieldFrame({
-  label,
-  highlight = false,
-  hint,
-  error,
-  description,
-  className,
-  children,
-}: {
-  label?: ReactNode
-  highlight?: boolean | FieldHighlight
-  hint?: ReactNode
-  error?: ReactNode
-  description?: ReactNode
-  className?: string
-  children: ReactNode
-}) {
-  return (
-    <label className={fieldStateClassName(highlight, className)}>
-      {label !== undefined ? <span>{label}</span> : null}
-      {children}
-      {description ? <small className="field__description">{description}</small> : null}
-      {hint ? <small className="field__hint">{hint}</small> : null}
-      {error ? <small className="field__error">{error}</small> : null}
-    </label>
-  )
-}
+import { FieldFrame, fieldStateClassName } from './fieldFeedback'
+export { FieldFrame } from './fieldFeedback'
 
 /**
  * A compact, non-editable label/value pair for a value derived from another
@@ -191,6 +155,9 @@ export function DateInput({
   className,
   ariaLabel,
   ariaInvalid,
+  ariaDescribedBy,
+  id,
+  name,
   autoFocus = false,
   onCommit,
 }: {
@@ -203,6 +170,9 @@ export function DateInput({
   className?: string
   ariaLabel?: string
   ariaInvalid?: boolean
+  ariaDescribedBy?: string
+  id?: string
+  name?: string
   autoFocus?: boolean
   onCommit?: (value: string) => void
 }) {
@@ -477,7 +447,7 @@ export function DateInput({
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={ariaLabel}
-        aria-invalid={ariaInvalid || undefined}
+        aria-invalid={ariaInvalid || undefined} aria-describedby={ariaDescribedBy} id={id} name={name}
         autoFocus={autoFocus}
         className={['date-input__field', className].filter(Boolean).join(' ')}
         disabled={disabled}
@@ -528,7 +498,7 @@ export function DateInput({
 }
 
 /** Month-only counterpart of DateInput. Values remain YYYY-MM, never invented days. */
-export function MonthInput({ value, onChange, required = false, placeholder = 'YYYY-MM', disabled = false, readOnly = false, ariaLabel, ariaInvalid }: {
+export function MonthInput({ value, onChange, required = false, placeholder = 'YYYY-MM', disabled = false, readOnly = false, ariaLabel, ariaInvalid, ariaDescribedBy, id: inputId, name }: {
   value: string
   onChange: (value: string) => void
   required?: boolean
@@ -537,6 +507,9 @@ export function MonthInput({ value, onChange, required = false, placeholder = 'Y
   readOnly?: boolean
   ariaLabel?: string
   ariaInvalid?: boolean
+  ariaDescribedBy?: string
+  id?: string
+  name?: string
 }) {
   const valid = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value)
   const today = new Date()
@@ -615,7 +588,7 @@ export function MonthInput({ value, onChange, required = false, placeholder = 'Y
   }
 
   return <>
-    <input aria-controls={open ? id : undefined} aria-expanded={open} aria-haspopup="dialog" aria-label={ariaLabel} aria-invalid={ariaInvalid || undefined}
+    <input aria-controls={open ? id : undefined} aria-expanded={open} aria-haspopup="dialog" aria-label={ariaLabel} aria-invalid={ariaInvalid || undefined} aria-describedby={ariaDescribedBy} id={inputId} name={name}
       className="date-input__field" disabled={disabled} inputMode="numeric" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder={placeholder} readOnly={readOnly}
       ref={inputRef} required={required} type="text" value={draft} onBlur={() => setDraft(value)} onChange={(event) => {
         const next = event.target.value.replace('/', '-')
@@ -652,6 +625,8 @@ export function MonthInput({ value, onChange, required = false, placeholder = 'Y
 
 export function Field({
   label,
+  description,
+  error,
   value,
   onChange,
   onBlur,
@@ -668,6 +643,8 @@ export function Field({
   inputMode,
 }: {
   label: string
+  description?: ReactNode
+  error?: ReactNode
   value: string
   onChange: (value: string) => void
   onBlur?: () => void
@@ -683,13 +660,15 @@ export function Field({
   maxLength?: number
   inputMode?: InputModeValue
 }) {
-  const isRequiredHighlight = highlight === true || highlight === 'required'
+  const messageId = useId()
+  const describedBy = [description ? `${messageId}-description` : '', error ? `${messageId}-error` : ''].filter(Boolean).join(' ') || undefined
+  const isRequiredHighlight = Boolean(error) || highlight === true || highlight === 'required'
   return (
-    <FieldFrame label={label} highlight={highlight}>
+    <FieldFrame label={label} highlight={highlight} description={description} error={error} messageId={messageId}>
       {type === 'date' ? (
         <DateInput
           ariaLabel={label}
-          ariaInvalid={isRequiredHighlight}
+          ariaInvalid={isRequiredHighlight} ariaDescribedBy={describedBy} id={id} name={name}
           disabled={disabled}
           placeholder={placeholder}
           readOnly={readOnly}
@@ -698,10 +677,10 @@ export function Field({
           onChange={onChange}
         />
       ) : type === 'month' ? (
-        <MonthInput ariaLabel={label} ariaInvalid={isRequiredHighlight} disabled={disabled} placeholder={placeholder} readOnly={readOnly} required={required} value={value} onChange={onChange} />
+        <MonthInput ariaLabel={label} ariaInvalid={isRequiredHighlight} ariaDescribedBy={describedBy} id={id} name={name} disabled={disabled} placeholder={placeholder} readOnly={readOnly} required={required} value={value} onChange={onChange} />
       ) : (
         <input
-          aria-invalid={isRequiredHighlight || undefined}
+          aria-labelledby={`${messageId}-label`} aria-invalid={isRequiredHighlight || undefined} aria-describedby={describedBy}
           autoComplete={autoComplete}
           disabled={disabled}
           id={id}
@@ -723,6 +702,8 @@ export function Field({
 
 export function SelectField({
   ariaLabel,
+  error,
+  description,
   label,
   value,
   onChange,
@@ -736,6 +717,8 @@ export function SelectField({
   wrapOptionLabels = false,
   createAction,
 }: {
+  error?: ReactNode
+  description?: ReactNode
   ariaLabel?: string
   label: string
   value: string
@@ -759,6 +742,8 @@ export function SelectField({
   return (
     <ChoiceSelectField
       ariaLabel={ariaLabel}
+      error={error}
+      description={description}
       label={label}
       selectedValues={value ? [value] : []}
       onSelectedValuesChange={(values) => onChange(values[0] ?? '')}
@@ -777,6 +762,8 @@ export function SelectField({
 
 export function TextAreaField({
   label,
+  description,
+  error,
   value,
   onChange,
   onBlur,
@@ -791,6 +778,8 @@ export function TextAreaField({
   id,
 }: {
   label?: ReactNode
+  description?: ReactNode
+  error?: ReactNode
   value: string
   onChange: (value: string) => void
   onBlur?: () => void
@@ -804,11 +793,13 @@ export function TextAreaField({
   name?: string
   id?: string
 }) {
-  const isRequiredHighlight = highlight === true || highlight === 'required'
+  const messageId = useId()
+  const describedBy = [description ? `${messageId}-description` : '', error ? `${messageId}-error` : ''].filter(Boolean).join(' ') || undefined
+  const isRequiredHighlight = Boolean(error) || highlight === true || highlight === 'required'
   return (
-    <FieldFrame label={label} highlight={highlight}>
+    <FieldFrame label={label} highlight={highlight} description={description} error={error} messageId={messageId}>
       <textarea
-        aria-invalid={isRequiredHighlight || undefined}
+        aria-labelledby={label !== undefined ? `${messageId}-label` : undefined} aria-invalid={isRequiredHighlight || undefined} aria-describedby={describedBy}
         disabled={disabled}
         id={id}
         maxLength={maxLength}
@@ -827,6 +818,7 @@ export function TextAreaField({
 
 export function FileInput({
   label,
+  error,
   file,
   files,
   placeholder,
@@ -843,6 +835,7 @@ export function FileInput({
   className,
 }: {
   label: ReactNode
+  error?: string
   file?: File | null
   files?: File[]
   placeholder: string
@@ -864,6 +857,7 @@ export function FileInput({
   const formatsId = useId()
   const [dragging, setDragging] = useState(false)
   const [localError, setLocalError] = useState('')
+  const visibleError = localError || error
   const selectedFiles = files ?? (file ? [file] : [])
   const selectedText = selectedFiles.length > 1
     ? `已选择 ${selectedFiles.length} 个文件`
@@ -958,7 +952,8 @@ export function FileInput({
       <span>{label}</span>
       <div
         aria-disabled={disabled || undefined}
-        aria-describedby={[description ? descriptionId : '', visibleFormats.length ? formatsId : '', statusId].filter(Boolean).join(' ')}
+        aria-invalid={Boolean(visibleError) || undefined}
+        aria-describedby={[visibleError ? `${statusId}-error` : '', description ? descriptionId : '', visibleFormats.length ? formatsId : '', statusId].filter(Boolean).join(' ')}
         aria-label={`${typeof label === 'string' ? label : '文件'}上传区`}
         className={[
           'file-input-control',
@@ -1008,7 +1003,7 @@ export function FileInput({
         }}
       />
       {!selectedText ? <span className="file-input-hint" id={statusId}>{placeholder}</span> : null}
-      {localError ? <span className="field-error" role="alert">{localError}</span> : null}
+      {visibleError ? <span className="field-error" id={`${statusId}-error`} role="alert">{visibleError}</span> : null}
     </div>
   )
 }

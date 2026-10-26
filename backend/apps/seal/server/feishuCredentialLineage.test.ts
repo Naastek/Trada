@@ -121,6 +121,27 @@ describe('Seal credential lineage HTTP integration',()=>{
     expect((db.prepare('select count(*) as n from seal_feishu_credential_versions').get() as {n:number}).n).toBe(2)
   })
 
+  it('reads disabled canonical metadata and blocks its projection without changing historical identity links',async()=>{
+    await request(server).post(`/internal/feishu/promote/${connectionId}`).set('x-trada-internal-token',internalToken).send(promotion()).expect(200)
+    const active=importer.personalIdentityConnections()[0]!
+    store.applySharedIdentity(active,{tenantKey,authUserId:admin.authUserId,userId:'historical-user',displayName:'历史身份',status:'active',version:1},admin)
+    const links=db.prepare('select * from seal_feishu_identity_links').all()
+    const credentials=db.prepare('select * from seal_feishu_credential_versions').all()
+    db.prepare('update seal_feishu_connections set enabled=0 where id=?').run(connectionId)
+    const resolve=vi.fn(async()=>[{connectionId,identity:null}])
+    const disabled=new FeishuApprovalImporter(repository,store,[config],api,async b=>b,async b=>b,{resolve,record:vi.fn()})
+    expect(disabled.personalIdentityConnections()).toEqual([expect.objectContaining({connectionId,appId:'canonical-app',tenantKey,name:'已核实组织名称',enabled:false})])
+    const disabledServer=await testServers.listen(createApp(repository,{authOverride:admin,feishuImporter:disabled}))
+    const available=await request(disabledServer).get('/api/identity-connections').expect(200)
+    expect(available.body.connections).toEqual([expect.objectContaining({connectionId,enabled:false,selfBindAllowed:false,reason:'unavailable'})])
+    expect(resolve).toHaveBeenCalledWith('',[expect.objectContaining({connectionId,appId:'canonical-app',tenantKey,enabled:false})])
+    await request(disabledServer).get(`/api/identity-connections/${connectionId}/authorize?tenantKey=${tenantKey}`).expect(409)
+    expect(db.prepare('select * from seal_feishu_identity_links').all()).toEqual(links)
+    expect(db.prepare('select * from seal_feishu_credential_versions').all()).toEqual(credentials)
+    expect(db.prepare('select status from seal_shared_identity_projection where connection_id=?').get(connectionId)).toEqual({status:'blocked'})
+    expect(api.exchangeOauthCode).not.toHaveBeenCalled()
+  })
+
   it('durably ACKs one canonical instance and rejects conflicting or unauthenticated envelopes',async()=>{
     await request(server).post(`/internal/feishu/promote/${connectionId}`).set('x-trada-internal-token',internalToken).send(promotion()).expect(200)
     const code='canonical-1';instances.set(code,{startTime:cutoverAtMs+60*60_000,applicant:'tenant-user'})

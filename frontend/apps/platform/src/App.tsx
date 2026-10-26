@@ -337,8 +337,21 @@ function PassAuthWorkspace({
     onLogout()
   }
 
+  async function openPersonalFeishu() {
+    if (view === 'permissions' && detailLeaveGuardRef.current && !await detailLeaveGuardRef.current()) return
+    const url = new URL(window.location.href)
+    url.searchParams.set('view', 'feishu')
+    url.searchParams.set('integration', 'personal')
+    for (const key of ['account', 'section', 'connection', 'integrationPage']) url.searchParams.delete(key)
+    if (url.href !== window.location.href) pushPassAuthViewHistory(url)
+    setView('feishu')
+    setMobileMenuOpen(false)
+    // The current integration workspace owns the editor leave guard and URL rollback.
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
+
   return (
-    <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><FeishuSettingsProvider key={account.id} disabled={sessionExpired}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
+    <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><FeishuSettingsProvider key={account.id} disabled={sessionExpired} onOpenPage={() => { void openPersonalFeishu() }}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
     <div className={sidebarCollapsed ? 'passauth-layout passauth-layout--sidebar-collapsed trada-root-ready' : 'passauth-layout trada-root-ready'}>
       <header className="mobile-header passauth-mobile-header" ref={mobileHeaderRef}>
         <div className="mobile-header__brand">

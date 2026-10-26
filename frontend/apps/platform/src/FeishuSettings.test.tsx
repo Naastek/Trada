@@ -2,18 +2,28 @@ import '@testing-library/jest-dom/vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StrictMode, useState } from 'react'
-import { FeishuSettingsDialog, FeishuSettingsProvider, FeishuSettingsMobileAction, FeishuSettingsSidebarAction } from '../../../integrations/feishuIdentity'
+import { FeishuPersonalSettings, FeishuSettingsDialog, FeishuSettingsProvider, FeishuSettingsMobileAction, FeishuSettingsSidebarAction, useFeishuSettings } from '../../../integrations/feishuIdentity'
 import { SESSION_REVOKED_EVENT } from '../../../../trada/design-system/src/sessionGuard'
 import { AppShell, SidebarUserMenu, SidebarUserMenuAction, useMobileNavigationDisclosure } from '@trada/ui/shell'
 import { PreviewChromeContext } from '../../../../trada/design-system/src/previewContext'
+import { FEISHU_IDENTITY_INVALIDATION_KEY, notifyFeishuIdentityChanged } from '../../../integrations/feishuIdentity/identityChanges'
 
 function MobileNavigationFixture() {
   const [open, setOpen] = useState(true)
   const { headerRef, menuRef } = useMobileNavigationDisclosure({ open, onClose: () => setOpen(false) })
   return <FeishuSettingsProvider><header className="mobile-header" ref={headerRef}>
     <button className="mobile-menu-toggle" onClick={() => setOpen(true)}>打开导航</button>
-    {open ? <nav aria-label="手机导航" className="mobile-menu" ref={menuRef}><FeishuSettingsMobileAction /></nav> : null}
+    {open ? <nav aria-label="手机导航" className="mobile-menu" ref={menuRef}><ContextualSettingsAction /></nav> : null}
   </header></FeishuSettingsProvider>
+}
+
+function ContextualSettingsAction() {
+  const settings = useFeishuSettings()
+  return settings ? <button onClick={() => settings.open({ module: 'expenses', connectionId: 'expense-a' })}>授权当前业务</button> : null
+}
+
+async function openIdentityActions() {
+  fireEvent.click(await screen.findByRole('button', { name: /更多操作/ }))
 }
 
 let popup:Window
@@ -23,6 +33,67 @@ beforeEach(()=>{
 })
 afterEach(() => { vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
 describe('shared Feishu settings navigation', () => {
+  it('shows the organization inline with its business scope and secondary binding actions', async () => {
+    mockIdentityApi({ identity: { tenantKey: 'tenant/a', displayName: '合成用户', status: 'active', version: 5 } })
+    render(<FeishuSettingsProvider><FeishuPersonalSettings /></FeishuSettingsProvider>)
+    expect(await screen.findByText('已绑定：合成用户')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '我的飞书账号' })).toBeInTheDocument()
+    expect(screen.getByText('用于：费用报销')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '管理绑定' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument()
+    await openIdentityActions()
+    fireEvent.click(screen.getByRole('menuitem', { name: '解除共享绑定' }))
+    expect(await screen.findByRole('dialog', { name: '解除共享飞书绑定？' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.getByText('已绑定：合成用户')).toBeInTheDocument()
+  })
+
+  it('uses the account center navigation callback for its menu shortcut', () => {
+    const onOpenPage = vi.fn()
+    const fetch = mockIdentityApi()
+    render(<ProductChromeFixture onOpenPage={onOpenPage} />)
+    fireEvent.click(within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '飞书设置' }))
+    expect(onOpenPage).toHaveBeenCalledTimes(1)
+    expect(window.open).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('invalidates the retained business workspace on cross-tab changes and once on return focus', () => {
+    const changed = vi.fn()
+    window.addEventListener('trada:feishu-identity-changed', changed)
+    const view = render(<ProductChromeFixture />)
+    try {
+      act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'unrelated', newValue: 'nonce' })))
+      expect(changed).not.toHaveBeenCalled()
+      act(() => window.dispatchEvent(new StorageEvent('storage', { key: FEISHU_IDENTITY_INVALIDATION_KEY, newValue: 'opaque-nonce' })))
+      expect(changed).toHaveBeenCalledTimes(1)
+      fireEvent.click(within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '飞书设置' }))
+      act(() => window.dispatchEvent(new Event('focus')))
+      expect(changed).toHaveBeenCalledTimes(2)
+      act(() => window.dispatchEvent(new Event('focus')))
+      expect(changed).toHaveBeenCalledTimes(2)
+      view.rerender(<ProductChromeFixture disabled />)
+      act(() => window.dispatchEvent(new StorageEvent('storage', { key: FEISHU_IDENTITY_INVALIDATION_KEY, newValue: 'another-nonce' })))
+      expect(changed).toHaveBeenCalledTimes(2)
+    } finally { window.removeEventListener('trada:feishu-identity-changed', changed) }
+  })
+
+  it('broadcasts no identity details to storage and still notifies locally if storage is unavailable', () => {
+    const setItem = vi.fn()
+    vi.stubGlobal('localStorage', { setItem })
+    const changed = vi.fn()
+    window.addEventListener('trada:feishu-identity-changed', changed)
+    try {
+      notifyFeishuIdentityChanged({ tenantKey: 'private-organization' })
+      expect(setItem).toHaveBeenCalledWith(FEISHU_IDENTITY_INVALIDATION_KEY, expect.any(String))
+      expect(String(setItem.mock.calls[0]?.[1])).not.toContain('private-organization')
+      setItem.mockImplementation(() => { throw new Error('storage disabled') })
+      notifyFeishuIdentityChanged({ tenantKey: 'private-organization' })
+      expect(changed).toHaveBeenCalledTimes(2)
+    } finally { window.removeEventListener('trada:feishu-identity-changed', changed) }
+  })
+
   it('shows a single personal identity for one organization shared by both applications', async () => {
     const connections=[{module:'seal',connectionId:'seal-a',tenantKey:'tenant-a',name:'合成组织',enabled:true},{module:'expenses',connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true}]
     const status={enabled:true,connections,identities:[{tenantKey:'tenant-a',displayName:'合成用户',status:'active',version:2}]}
@@ -31,9 +102,10 @@ describe('shared Feishu settings navigation', () => {
     render(<FeishuSettingsDialog open onClose={()=>undefined}/>)
     expect(await screen.findByText('已绑定：合成用户')).toBeInTheDocument()
     expect(fetch.mock.calls.some(([input])=>String(input)==='/trada/passauth/api/passauth/feishu-identities')).toBe(true)
-    expect(screen.getAllByRole('button',{name:'解除共享绑定'})).toHaveLength(1)
+    expect(screen.queryByRole('menuitem',{name:'解除共享绑定'})).not.toBeInTheDocument()
     expect(screen.queryByRole('button',{name:'绑定飞书账号'})).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button',{name:'解除共享绑定'}))
+    await openIdentityActions()
+    fireEvent.click(screen.getByRole('menuitem',{name:'解除共享绑定'}))
     expect(await screen.findByRole('dialog',{name:'解除共享飞书绑定？'})).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button',{name:'取消'}))
     expect(fetch.mock.calls.some(([input])=>String(input).endsWith('/revoke'))).toBe(false)
@@ -41,12 +113,12 @@ describe('shared Feishu settings navigation', () => {
   it('renders outside the mobile header containing block and keeps the dialog mounted during pointer interaction', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => jsonResponse(String(input).endsWith('/auth/me') ? { account: { status: 'active', isPlatformAdmin: true } } : String(input).endsWith('/identity-connections') ? { enabled: false, connections: [] } : { enabled: false, connections: [], identities: [] })))
     render(<MobileNavigationFixture />)
-    fireEvent.click(screen.getByRole('button', { name: '飞书设置' }))
-    const link = await screen.findByRole('link', { name: 'Seal 飞书账号' })
+    fireEvent.click(screen.getByRole('button', { name: '授权当前业务' }))
+    const message = await screen.findByText('暂无可绑定的飞书连接，请联系管理员核实应用设置。')
     const dialog = screen.getByRole('dialog', { name: '飞书设置' })
     expect(dialog.closest('.modal-backdrop')?.parentElement).toBe(document.body)
     expect(dialog.closest('.mobile-header')).toBeNull()
-    fireEvent.pointerDown(link)
+    fireEvent.pointerDown(message)
     expect(screen.getByRole('dialog', { name: '飞书设置' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
@@ -120,6 +192,8 @@ describe('shared Feishu settings navigation', () => {
     vi.stubGlobal('fetch',fetch)
     render(<FeishuSettingsDialog open onClose={()=>undefined} request={{onConnected}}/>)
     expect(await screen.findByText('原有飞书连接')).toBeInTheDocument()
+    expect(screen.queryByText('合成旧连接')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button',{name:'原有飞书连接'}))
     expect(screen.getByText('合成旧连接')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button',{name:'连接飞书账号'}))
     await waitFor(()=>expect(popup.location.assign).toHaveBeenCalledWith(new URL('/trada/expenses/api/feishu/oauth/authorize?connectionId=legacy-a&popup=1',window.location.origin).href))
@@ -135,7 +209,7 @@ describe('shared Feishu settings navigation', () => {
     render(<FeishuSettingsDialog open onClose={()=>undefined}/>)
     expect(await screen.findByText(/飞书身份由管理员配置/)).toBeInTheDocument()
     expect(screen.queryByRole('button',{name:'绑定飞书账号'})).not.toBeInTheDocument()
-    expect(screen.getByRole('link',{name:'报销审批设置'})).toBeInTheDocument()
+    expect(screen.queryByRole('link',{name:'报销审批设置'})).not.toBeInTheDocument()
   })
   it('uses an eligible Seal connection in the same organization when Expenses is administrator-managed', async () => {
     const status={enabled:true,connections:[{module:'expenses',connectionId:'expense-a',tenantKey:'tenant-a',name:'合成组织',enabled:true},{module:'seal',connectionId:'seal-a',tenantKey:'tenant-a',name:'合成组织',enabled:true}],identities:[]}
@@ -169,17 +243,19 @@ describe('shared Feishu settings navigation', () => {
     const fetch = vi.fn(async (input: RequestInfo | URL) => jsonResponse(String(input).endsWith('/auth/me') ? { account: { status: 'active', grants: [{ moduleKey: 'expenses', enabled: true }, { moduleKey: 'seal', enabled: false }] } } : String(input).endsWith('/identity-connections') ? { enabled: false, connections: [] } : { enabled: false, connections: [], identities: [] }))
     vi.stubGlobal('fetch', fetch)
     render(<FeishuSettingsDialog open onClose={() => undefined} />)
-    expect(await screen.findByRole('link', { name: 'Expenses 飞书账号与报销设置' })).toHaveAttribute('href', '/trada/passauth/?view=feishu&integration=expenses')
+    expect(await screen.findByText(/按应用分别绑定/)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Seal 飞书账号' })).not.toBeInTheDocument()
     expect(screen.getByText(/按应用分别绑定/)).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledTimes(3)
     expect(fetch.mock.calls[0]).toEqual(['/trada/passauth/api/auth/me', expect.objectContaining({ credentials: 'include', cache: 'no-store' })])
   })
-  it('shows both existing module destinations for an active platform administrator', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => jsonResponse(String(input).endsWith('/auth/me') ? { account: { status: 'active', isPlatformAdmin: true } } : String(input).endsWith('/identity-connections') ? { enabled: false, connections: [] } : { enabled: false, connections: [], identities: [] })))
+  it('discovers both modules without repeating administrator navigation in personal settings', async () => {
+    const fetch = vi.fn(async (input: RequestInfo | URL) => jsonResponse(String(input).endsWith('/auth/me') ? { account: { status: 'active', isPlatformAdmin: true } } : String(input).endsWith('/identity-connections') ? { enabled: false, connections: [] } : { enabled: false, connections: [], identities: [] }))
+    vi.stubGlobal('fetch', fetch)
     render(<FeishuSettingsDialog open onClose={() => undefined} />)
-    expect(await screen.findByRole('link', { name: 'Seal 飞书账号' })).toHaveAttribute('href', '/trada/passauth/?view=feishu&integration=seal')
-    expect(screen.getByRole('link', { name: 'Expenses 飞书账号与报销设置' })).toBeInTheDocument()
+    await screen.findByText('暂无可绑定的飞书连接，请联系管理员核实应用设置。')
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(fetch.mock.calls.map(([input]) => String(input))).toEqual(expect.arrayContaining(['/trada/seal/api/identity-connections', '/trada/expenses/api/identity-connections']))
   })
   it('fails closed on a rejected session and retries without touching bindings', async () => {
     const fetch = vi.fn().mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true, json: async () => ({ account: { status: 'inactive', isPlatformAdmin: true } }) })
@@ -224,18 +300,20 @@ describe('shared Feishu settings navigation', () => {
 })
 
 
-function ProductChromeFixture({ preview = false, disabled = false, navigate, scope = 'actor-a' }: {
+function ProductChromeFixture({ preview = false, disabled = false, navigate, onOpenPage, scope = 'actor-a' }: {
   preview?: boolean
   disabled?: boolean
   navigate?: (href: string) => void
+  onOpenPage?: () => void
   scope?: string
 }) {
   return <PreviewChromeContext.Provider value={{ action: null, banner: preview ? <p>只读模拟</p> : null }}>
-    <FeishuSettingsProvider key={scope} disabled={disabled} navigate={navigate}>
+    <FeishuSettingsProvider key={scope} disabled={disabled} navigate={navigate} onOpenPage={onOpenPage}>
       <AppShell collapsed={false} onToggleCollapsed={() => undefined} brand={{ title: '合成工作区' }} version="" appSwitchOptions={[]}
         nav={<nav>工作区导航</nav>} footer={<SidebarUserMenu identity="合成用户" productActions={<FeishuSettingsSidebarAction />}><SidebarUserMenuAction label="退出" icon={null} /></SidebarUserMenu>}
         mobile={{ menuOpen: true, onToggleMenu: () => undefined, menu: <p>手机导航</p>, productActions: <FeishuSettingsMobileAction /> }}>
         <p>合成内容</p>
+        <ContextualSettingsAction />
       </AppShell>
     </FeishuSettingsProvider>
   </PreviewChromeContext.Provider>
@@ -341,19 +419,18 @@ describe('product-owned Feishu settings integration', () => {
     expect(await screen.findByText('该连接由管理员配置，不能自行绑定。')).toBeInTheDocument()
     expect(screen.queryByRole('button',{name:'连接飞书账号'})).not.toBeInTheDocument()
   })
-  it('keeps UI chrome network-free until its supplied product action opens one shared dialog', async () => {
+  it('opens the personal page directly from both menu shortcuts without loading identity data in the business workspace', async () => {
     const fetch = mockIdentityApi()
     render(<ProductChromeFixture />)
     expect(fetch).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '飞书设置' }))
-    expect(await screen.findByRole('button', { name: '绑定飞书账号' })).toBeInTheDocument()
-    expect(screen.getAllByRole('dialog', { name: '飞书设置' })).toHaveLength(1)
+    expect(window.open).toHaveBeenCalledWith('/trada/passauth/?view=feishu&integration=personal', '_blank', 'noopener')
+    expect(screen.queryByRole('dialog', { name: '飞书设置' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '用户菜单' })).toHaveAttribute('aria-expanded', 'false')
-    fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
     fireEvent.click(within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '飞书设置' }))
-    expect(await screen.findByRole('dialog', { name: '飞书设置' })).toBeInTheDocument()
-    expect(screen.getAllByRole('dialog', { name: '飞书设置' })).toHaveLength(1)
+    expect(window.open).toHaveBeenCalledTimes(2)
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('consumes only its URL parameter and preserves history state, workspace query and hash in StrictMode', async () => {
@@ -387,7 +464,7 @@ describe('product-owned Feishu settings integration', () => {
     const fetch = mockIdentityApi({ post: () => authorization.promise })
     const navigate = vi.fn()
     const view = render(<ProductChromeFixture navigate={navigate} />)
-    fireEvent.click(screen.getByRole('button', { name: '飞书设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '授权当前业务' }))
     fireEvent.click(await screen.findByRole('button', { name: '绑定飞书账号' }))
     await waitFor(() => expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
     view.rerender(<ProductChromeFixture navigate={navigate} preview={change === 'preview'} disabled={change === 'disabled'} scope={change === 'scope' ? 'actor-b' : 'actor-a'} />)
@@ -450,7 +527,7 @@ describe('product-owned Feishu settings integration', () => {
     const open=vi.fn().mockReturnValueOnce(null).mockReturnValue(popup)
     vi.stubGlobal('open',open)
     render(<ProductChromeFixture />)
-    fireEvent.click(screen.getByRole('button',{name:'飞书设置'}))
+    fireEvent.click(screen.getByRole('button',{name:'授权当前业务'}))
     fireEvent.click(await screen.findByRole('button',{name:'绑定飞书账号'}))
     expect(await screen.findByText('浏览器阻止了授权弹窗，请允许弹窗后重试。')).toBeInTheDocument()
     expect(fetch.mock.calls.some(([,init])=>init?.method==='POST')).toBe(false)
@@ -503,7 +580,8 @@ describe('product-owned Feishu settings integration', () => {
     const changed=vi.fn()
     window.addEventListener('trada:feishu-identity-changed',changed)
     render(<FeishuSettingsDialog open onClose={() => undefined} />)
-    fireEvent.click(await screen.findByRole('button', { name: '解除共享绑定' }))
+    await openIdentityActions()
+    fireEvent.click(screen.getByRole('menuitem', { name: '解除共享绑定' }))
     expect(await screen.findByText('Seal 和 Expenses 将停止使用这个组织的共享身份。')).toBeInTheDocument()
     expect(screen.getByText('已提交审批和用印记录保持原归属。')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '解除绑定' }))
@@ -518,7 +596,8 @@ describe('product-owned Feishu settings integration', () => {
   it('shows a version conflict without claiming revoke success', async () => {
     mockIdentityApi({ identity: { tenantKey: 'tenant/a', displayName: '合成用户', status: 'active', version: 5 }, post: async () => jsonResponse({}, 409) })
     render(<FeishuSettingsDialog open onClose={() => undefined} />)
-    fireEvent.click(await screen.findByRole('button', { name: '解除共享绑定' }))
+    await openIdentityActions()
+    fireEvent.click(screen.getByRole('menuitem', { name: '解除共享绑定' }))
     fireEvent.click(await screen.findByRole('button', { name: '解除绑定' }))
     expect(await screen.findByText('绑定状态已变化或暂时无法解除，请刷新后重试。')).toBeInTheDocument()
     expect(screen.getByText('已绑定：合成用户')).toBeInTheDocument()
@@ -530,12 +609,12 @@ describe('product-owned Feishu settings integration', () => {
     const fetch = mockIdentityApi()
     fetch.mockImplementationOnce(() => oldRead.promise)
     render(<ProductChromeFixture />)
-    fireEvent.click(screen.getByRole('button', { name: '飞书设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '授权当前业务' }))
     await screen.findByText('正在检查可用设置…')
     const firstSignal = fetch.mock.calls[0][1]?.signal
     fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
     expect(firstSignal?.aborted).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: '飞书设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '授权当前业务' }))
     expect(await screen.findByRole('button', { name: '绑定飞书账号' })).toBeInTheDocument()
     await act(async () => oldRead.resolve(jsonResponse({}, 500)))
     expect(screen.getByRole('button', { name: '绑定飞书账号' })).toBeInTheDocument()
@@ -545,7 +624,7 @@ describe('product-owned Feishu settings integration', () => {
   it('closes product settings and prevents requests after a global session revocation', async () => {
     const fetch = mockIdentityApi()
     render(<ProductChromeFixture />)
-    fireEvent.click(screen.getByRole('button', { name: '飞书设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '授权当前业务' }))
     await screen.findByRole('button', { name: '绑定飞书账号' })
     act(() => window.dispatchEvent(new Event('trada:session-revoked')))
     expect(screen.queryByRole('dialog', { name: '飞书设置' })).not.toBeInTheDocument()

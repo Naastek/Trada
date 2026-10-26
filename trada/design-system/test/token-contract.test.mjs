@@ -10,7 +10,7 @@ function inspectTokens(source) {
   const rules = collectCssRules(css)
   const values = new Map()
   for (const rule of rules) {
-    if (!/^:root(?:\[data-theme="(?:indigo|terracotta|graphite)"\])?$/.test(rule.selector) && !/^\[data-theme-swatch="(?:turquoise|indigo|terracotta|graphite)"\]$/.test(rule.selector)) issues.push(`non-token selector: ${rule.selector}`)
+    if (!/^:root(?:\[data-theme-scheme="(?:light|dark)"\])?(?:\[data-theme="(?:indigo|terracotta|graphite)"\])?$/.test(rule.selector) && !/^\[data-theme-swatch="(?:turquoise|indigo|terracotta|graphite)"\]$/.test(rule.selector)) issues.push(`non-token selector: ${rule.selector}`)
     for (const declaration of rule.body.split(';').map(value => value.trim()).filter(Boolean)) {
       const match = declaration.match(/^(--[\w-]+)\s*:\s*([\s\S]+)$/)
       if (!match) { issues.push(`non-token declaration: ${declaration}`); continue }
@@ -47,6 +47,9 @@ test('token contract rejects missing, cyclic, reverse-layer and styling dependen
     ':root { color: red; }',
     '.button { --size: 32px; }',
     ':root[data-theme="unknown"] { --size: 32px; }',
+    ':root[data-theme-scheme="unknown"] { --size: 32px; }',
+    ':root[data-theme-scheme="dark"] .button { --size: 32px; }',
+    ':root[data-theme-scheme="dark"] { color-scheme: dark; }',
     ':root[data-theme="indigo"] { color: red; }',
     '@import "./base.css"; :root { --size: 32px; }',
   ]
@@ -63,7 +66,7 @@ test('public tokens are self-contained and preserve controlled presets, default 
   // These are intentional public compatibility values, not a generated snapshot.
   assert.deepEqual(values.get('--trada-ref-green-700'), ['#1c4a3f'])
   assert.deepEqual(values.get('--trada-ref-sand-200'), ['#e8e4db'])
-  assert.deepEqual(values.get('--color-panel'), ['var(--trada-ref-sand-25)'])
+  assert.deepEqual(values.get('--color-panel'), ['var(--trada-ref-sand-25)', 'var(--trada-ref-dark-surface)'])
   assert.deepEqual(values.get('--trada-control-height'), ['32px', '42px'])
   assert.deepEqual(values.get('--radius'), ['8px'])
   assert.deepEqual(values.get('--radius-sm'), ['6px'])

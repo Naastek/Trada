@@ -1,0 +1,11 @@
+.feishu-integration--compact { gap: 12px; }
+.feishu-business-preferences { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 20px; margin-bottom: 12px; }
+.feishu-business-preferences > .field { flex: 0 1 360px; min-width: 240px; }
+.feishu-business-preferences__identity { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--trada-control-height); }
+.feishu-business-preferences__identity > span { color: var(--color-text-secondary); font-size: 12px; }
+.feishu-business-preferences__attention { align-self: center; color: var(--color-warning); font-size: 12px; }
+.feishu-integration--compact .feishu-connections { margin-bottom: 12px; }
+@media (max-width: 700px) {
+  .feishu-business-preferences { align-items: stretch; gap: 8px; }
+  .feishu-business-preferences > .field { flex-basis: 100%; min-width: 0; }
+}

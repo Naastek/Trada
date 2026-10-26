@@ -19,3 +19,10 @@
 - [Stoka 冗余清理与性能记录](../../docs/development/2026-09-29-stoka-cleanup-performance.md)：2026-09-29 的本地实现、实测结果、已安装运维工具和未实施建议。
 
 执行记录有明确日期和状态，不替代上面的当前规范。服务器地址、脚本安装哈希与回滚位置在仓库外服务器信息目录维护。
+
+## 设计系统研究与提案
+
+- [三套设计系统融合执行计划](ui/plans/2026-10-25-design-system-synthesis.md)：六批范围、比较原则与放行条件，已获本地实施授权。
+- [融合实施记录](ui/references/2026-10-26-implementation.md)：实际采用、代码接入、验证与未覆盖边界。
+- [组件反馈与原件关联说明](ui/component-feedback-and-evidence.md)：loading、字段错误、筛选 reset、证据按钮及明暗接口。
+- [上游参考库](ui/references/README.md)：需要比较或追溯原始方案时查阅，含研究结论、能力地图与原件清单。

@@ -119,7 +119,7 @@ export function FolioContactsPage({ boot, onDirtyChange, onSaved }: { boot: Boot
       </FormGrid>
       {error ? <ErrorState message={error} /> : null}
       {selected ? <section className="folio-history"><TextAction onClick={() => void loadRevisions()}>{revisions ? '刷新资料版本' : '资料版本'}</TextAction>{revisionError ? <ErrorState message={revisionError} /> : null}{revisions ? <ul className="folio-contacts__revisions">{revisions.map((revision) => <li key={revision.contact.version}>版本 {revision.contact.version}，{revision.contact.name}，{revision.contact.phone}，{entityName(revision.contact.entityId)}（当前名称），{revision.contact.status}，{revision.actorDisplayName ?? '未记录操作人'}，{new Date(revision.recordedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</li>)}</ul> : null}</section> : null}
-      <ModalActions align="end">{boot.actor.canEdit ? <Button disabled={busy} variant="primary" onClick={() => void save()}>{busy ? '正在保存…' : '保存资料'}</Button> : null}<Button disabled={busy} onClick={() => void close()}>关闭</Button></ModalActions>
+      <ModalActions align="end">{boot.actor.canEdit ? <Button loading={busy} loadingLabel="正在保存…" variant="primary" onClick={() => void save()}>保存资料</Button> : null}<Button disabled={busy} onClick={() => void close()}>关闭</Button></ModalActions>
     </Modal>
     {confirmDialog}
   </Page>

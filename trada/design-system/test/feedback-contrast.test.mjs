@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+const css = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')
+const declarations = text => Object.fromEntries([...text.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, key, value]) => [key, value.trim()]))
+const base = declarations(css.match(/:root\s*\{([\s\S]*?)\}/)[1])
+function color(key, tokens) {
+  const value = tokens[key]
+  const variable = /^var\((--[\w-]+)\)$/.exec(value)
+  return variable ? color(variable[1], tokens) : value
+}
+function luminance(hex) {
+  assert.match(hex, /^#[0-9a-f]{6}$/i)
+  const channels = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+  return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722
+}
+function ratio(a, b) { const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y); return (light + .05) / (dark + .05) }
+for (const scheme of ['light', 'dark']) for (const preset of ['turquoise', 'indigo', 'terracotta', 'graphite']) {
+  test(`${scheme}/${preset} small feedback text and primary labels meet 4.5:1 on declared surfaces`, () => {
+    const override = css.match(new RegExp(`:root\\[data-theme="${preset}"\\]\\s*\\{([\\s\\S]*?)\\}`))
+    const dark = scheme === 'dark' ? css.match(/:root\[data-theme-scheme="dark"\]\s*\{([\s\S]*?)\}/)?.[1] : ''
+    const darkBrand = scheme === 'dark' ? css.match(new RegExp(`:root\\[data-theme-scheme="dark"\\]\\[data-theme="${preset}"\\]\\s*\\{([\\s\\S]*?)\\}`))?.[1] : ''
+    const tokens = { ...base, ...declarations(override?.[1] ?? ''), ...declarations(dark ?? ''), ...declarations(darkBrand ?? '') }
+    for (const [foreground, background] of [
+      ['--color-text-muted', '--color-surface'], ['--color-text-muted', '--color-surface-muted'], ['--color-text-muted', '--color-app-bg'],
+      ['--color-warning', '--color-warning-soft'], ['--color-ok', '--color-ok-soft'], ['--color-danger', '--color-danger-soft'],
+      ['--color-brand-contrast', '--color-brand'], ['--color-brand-contrast', '--color-brand-strong'],
+      ['--color-brand-strong', '--color-brand-soft'], ['--color-brand-strong', '--color-surface'],
+      ['--color-sidebar-text', '--color-sidebar-bg'],
+    ]) assert.ok(ratio(color(foreground, tokens), color(background, tokens)) >= 4.5, `${foreground} on ${background}`)
+  })
+}

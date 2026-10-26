@@ -5,11 +5,23 @@
     "staticEvidence": "source AST finite-column reconstruction, route import reachability, reviewed list render element and audited URL anchors",
     "limits": "Static evidence does not establish runtime behavior or infer every business semantic.",
     "sourceRefresh": {
-      "date": "2026-10-24",
-      "basis": "Current source AST and exact URL reads/writes after the authorized UI cleanup; content fingerprints are not runtime proof.",
-      "runtimeEvidence": "All entries remain unverified.",
-      "author": "Codex",
-      "reviewScope": "Static source, AST containers and URL contracts only; does not assert a new human review or browser acceptance."
+      "date": "2026-10-26",
+      "scope": [
+        "frontend/apps/buttercheck/src/App.tsx",
+        "frontend/apps/expenses/src/components/InvoicePdfReview.tsx",
+        "frontend/apps/expenses/src/components/SubmissionReviewModal.tsx",
+        "frontend/apps/expenses/src/components/SubmissionReviewPreview.tsx",
+        "frontend/apps/folio/src/App.tsx",
+        "frontend/apps/folio/src/FolioCatalogTable.test.tsx",
+        "frontend/apps/folio/src/FolioCatalogTable.tsx",
+        "frontend/apps/folio/src/FolioContactsPage.tsx",
+        "frontend/apps/richer/src/MasterDataWorkflowModal.tsx",
+        "frontend/apps/richer/src/VerifiedProfitReview.tsx",
+        "frontend/apps/richer/src/views/ContractsView.tsx"
+      ],
+      "basis": "Exact pre/post save-retry AST labels and table anchors unchanged; source fingerprints and positions refreshed. Automated static evidence only.",
+      "runtimeEvidence": "Static refresh only; existing runtime evidence remains unchanged.",
+      "author": "Codex"
     }
   },
   "apps": {
@@ -704,7 +716,7 @@
       "listGroup": "document-work",
       "bindingCount": 8,
       "bindingDigest": "8186227437775a5ebf42fa9f2d62a6b946b9dcf6598befbb1923e811695230e5",
-      "exceptionDigest": "2b0e7f3264f235effcd6bcc48908b32c0f44f5c428d2e64f93d4eb25409d4d0f",
+      "exceptionDigest": "0b74f0216b46d8187f4da585388dc3ec46c557dcac020f45d9667350204200f3",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/seal/src/App.tsx",
@@ -714,7 +726,7 @@
         {
           "source": "frontend/apps/seal/src/App.tsx",
           "kind": "th-position",
-          "group": "table@116881",
+          "group": "table@117032",
           "anchor": "<table className=\"archive-table\">"
         }
       ]
@@ -735,7 +747,7 @@
         {
           "source": "frontend/apps/seal/src/App.tsx",
           "kind": "th-position",
-          "group": "table@120332",
+          "group": "table@120483",
           "anchor": "<table className=\"archive-table\">"
         }
       ]
@@ -761,26 +773,26 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 12,
-      "bindingDigest": "268f7cda3fff90859a31e90c63665a479c1096231759a5ed4abcfa8e818e63ed",
+      "bindingDigest": "a30afa43b324fa3b37258be72f6323c670098b67fc08f92eb4ad2f126bb4e4ab",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
           "kind": "th-position",
-          "group": "table@29556",
+          "group": "table@33955",
           "anchor": "<table className=\"archive-table feishu-mapping-table\">"
         },
         {
           "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
           "kind": "th-position",
-          "group": "table@33224",
+          "group": "table@37911",
           "anchor": "<table className=\"archive-table feishu-mapping-table\">"
         },
         {
           "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
           "kind": "th-position",
-          "group": "table@38126",
+          "group": "table@43349",
           "anchor": "<table className=\"archive-table feishu-mapping-table\">"
         }
       ]
@@ -820,14 +832,14 @@
       "surface": "table",
       "listGroup": null,
       "bindingCount": 6,
-      "bindingDigest": "2b7b57363a9f56e7c300e5185684c918a61cabdd797d5cc021c3043cf171755d",
+      "bindingDigest": "41ff32d54fd5a07d927df0c765b355b86fb4a8c4a6350c2cfa59d2188224f3da",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
           "kind": "th-position",
-          "group": "table@23467",
+          "group": "table@25492",
           "anchor": "<table>"
         }
       ]
@@ -1029,7 +1041,7 @@
       "surface": "cards",
       "listGroup": null,
       "bindingCount": 39,
-      "bindingDigest": "2b969765f538f223c568f25f2ebdf88983248926c3988f7bff196bf642afa446",
+      "bindingDigest": "e41f596a7f1b8bf23bba7552cfd2bde2ca831ed998e9a8b5b4a6c941a5a7a205",
       "exceptionDigest": "907ebd04bee7a24f5ae8697f45421e9fbca1af08716bf19d84f9bec72e6eb644",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
@@ -1072,7 +1084,7 @@
         {
           "source": "frontend/apps/richer/src/views/ContractsView.tsx",
           "kind": "th-position",
-          "group": "table@11540",
+          "group": "table@11587",
           "anchor": "<Table label=\"背靠背关系其他成本\">"
         }
       ]
@@ -1082,7 +1094,7 @@
       "surface": "cards",
       "listGroup": null,
       "bindingCount": 38,
-      "bindingDigest": "dd9d39c45c0f8db09ed30d7e7a2b2dd9bce637e1f896341f63618cac6744eaaa",
+      "bindingDigest": "898187034d5108b0c90ceff870d4a28921b833bab727ce9646c2135926ec57fa",
       "exceptionDigest": "907ebd04bee7a24f5ae8697f45421e9fbca1af08716bf19d84f9bec72e6eb644",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
@@ -1125,7 +1137,7 @@
         {
           "source": "frontend/apps/richer/src/views/ContractsView.tsx",
           "kind": "th-position",
-          "group": "table@11540",
+          "group": "table@11587",
           "anchor": "<Table label=\"背靠背关系其他成本\">"
         }
       ]
@@ -1170,7 +1182,7 @@
         {
           "source": "frontend/apps/richer/src/views/ContractsView.tsx",
           "kind": "th-position",
-          "group": "table@37753",
+          "group": "table@37947",
           "anchor": "<Table className=\"richer-contract-table\" label={deal ? \"当前业务合同\" : \"合同台账\"}>"
         }
       ]
@@ -1361,7 +1373,7 @@
       "bindingCount": 50,
       "bindingDigest": "4e9c20d5a75fb8e56d84a9af2f6281f30f6ee4bdb6e70d56ecb6876e19f62633",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "6b6226d2944ba0b83e7c696b416cc9ed365b93833be6c2336b836ad8a9db9632",
+      "dynamicDigest": "403bc9ac951b110d23c9e268a669c666d26d97d7e4d7b9bc67f0e8c98bd3947f",
       "renderPath": {
         "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
         "element": "table"
@@ -1374,7 +1386,7 @@
       "listGroup": null,
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "e62740c20aa5f23965713b9dd0a25ca8c8cd3d0e0bd6cec8fe3e0548d4acca47",
+      "exceptionDigest": "210dc50710b81234adfe43bd7d659dc2b03c58811b68c0b3d1358186b2204961",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": []
     },
@@ -1472,7 +1484,7 @@
       "bindingCount": 50,
       "bindingDigest": "4e9c20d5a75fb8e56d84a9af2f6281f30f6ee4bdb6e70d56ecb6876e19f62633",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "6b6226d2944ba0b83e7c696b416cc9ed365b93833be6c2336b836ad8a9db9632",
+      "dynamicDigest": "403bc9ac951b110d23c9e268a669c666d26d97d7e4d7b9bc67f0e8c98bd3947f",
       "renderPath": {
         "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
         "element": "table"

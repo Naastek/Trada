@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, waitFor, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InvoicePdfReview } from './InvoicePdfReview'
 
@@ -18,7 +18,7 @@ const pdf = vi.hoisted(() => {
 vi.mock('pdfjs-dist', () => ({
   getDocument: pdf.getDocument,
   GlobalWorkerOptions: { workerSrc: '' },
-  Util: { transform: vi.fn() },
+  Util: { transform: vi.fn(() => [1, 0, 0, 1, 10, 30]) },
 }))
 
 describe('InvoicePdfReview responsive page fit', () => {
@@ -46,18 +46,40 @@ describe('InvoicePdfReview responsive page fit', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
       return this.classList.contains('invoice-pdf-review') ? clientWidth : 0
     })
-    vi.spyOn(window, 'getComputedStyle').mockReturnValue({
-      paddingBottom: '14px',
-      paddingLeft: '14px',
-      paddingRight: '14px',
-      paddingTop: '14px',
-    } as CSSStyleDeclaration)
+    const nativeComputedStyle = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+      const style = nativeComputedStyle(element)
+      style.padding = '14px'
+      return style
+    })
   })
 
   afterEach(() => {
     notifyResize = undefined
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('links a unique text match back to its field without submitting or changing PDF coordinates', async () => {
+    pdf.page.getTextContent.mockResolvedValue({ items: [{ str: '48.00', transform: [1, 0, 0, 1, 10, 30], width: 40, height: 10 }] } as never)
+    const onEvidenceSelect = vi.fn()
+    const { container } = render(<InvoicePdfReview activeEvidenceField="amount" onEvidenceSelect={onEvidenceSelect} amountCents={4800} category={null} itemTypeKeys={[]} onStatusChange={vi.fn()} readablePreviewUrl={() => '/preview.png'} title="发票" url="/invoice.pdf" />)
+    const marker = await screen.findByRole('button', { name: '第 1 页原文匹配：48.00，返回金额字段' })
+    expect(marker).toHaveAttribute('type', 'button')
+    expect(marker).toHaveAttribute('aria-pressed', 'true')
+    expect(marker.style.left).toBe('10px')
+    fireEvent.click(marker)
+    expect(onEvidenceSelect).toHaveBeenCalledExactlyOnceWith('amount')
+    expect(container.querySelector('.invoice-pdf-review__sheet')).toBeTruthy()
+  })
+
+  it('keeps ambiguous equal amount/tax matches as passive highlights', async () => {
+    pdf.page.getTextContent.mockResolvedValue({ items: [{ str: '48.00', transform: [1, 0, 0, 1, 10, 30], width: 40, height: 10 }] } as never)
+    const onEvidenceSelect = vi.fn()
+    const { container } = render(<InvoicePdfReview onEvidenceSelect={onEvidenceSelect} amountCents={4800} taxAmountCents={4800} category={null} itemTypeKeys={[]} onStatusChange={vi.fn()} readablePreviewUrl={() => '/preview.png'} title="发票" url="/invoice.pdf" />)
+    await waitFor(() => expect(container.querySelector('span.is-highlighted')).toBeTruthy())
+    expect(container.querySelector('.trada-evidence-marker')).toBeNull()
+    expect(onEvidenceSelect).not.toHaveBeenCalled()
   })
 
   it('keeps the PDF page and coordinate layer width-fitted together after a narrow-screen resize', async () => {

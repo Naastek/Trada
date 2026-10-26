@@ -225,7 +225,8 @@ describe('Seal workspace', () => {
     expect((appSource.match(/<TableEmptyState/g) ?? [])).toHaveLength(3)
     expect(appSource).toContain("<TableEmptyState colSpan={feishuOnly ? 6 : 7} title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'} />")
     expect(appSource).toContain('<TableEmptyState colSpan={feishuOnly ? 8 : 7} title="暂无历史用印记录" />')
-    expect(appSource).toContain('colSpan={5}')
+    expect(appSource).toContain('colSpan={editing ? 5 : 4}')
+    expect(appSource).toContain('{editing ? <th>操作</th> : null}')
     expect(appSource).toContain('title="当前连接暂无绑定"')
   })
 
@@ -237,7 +238,7 @@ describe('Seal workspace', () => {
     expect(appStyles).not.toContain('.error-banner')
   })
 
-  it('requires a first-login decision for every Feishu connection and keeps a later binding window', async () => {
+  it('requires a first-login decision for each connection and opens personal settings without leaving the workspace', async () => {
     const bindingBootstrap: BootstrapPayload = {
       ...bootstrap,
       feishuConnections: [
@@ -284,30 +285,34 @@ describe('Seal workspace', () => {
     await waitFor(() => expect(within(tenantA!).getByText('已选择不绑定')).toBeInTheDocument())
     expect(screen.getByRole('dialog', { name: '绑定飞书账号' })).toBeInTheDocument()
 
-    fireEvent.click(within(tenantB!).getByRole('button', { name: '不绑定' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-
-    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '飞书设置' }))
-    const laterDialog = await screen.findByRole('dialog', { name: '飞书设置' })
-    const continueBinding = await within(laterDialog).findAllByRole('button', { name: '连接飞书账号' })
-    expect(continueBinding).toHaveLength(2)
-    expect(within(laterDialog).getByRole('button', { name: '关闭弹窗' })).toBeInTheDocument()
-    expect(within(laterDialog).getByText('主体 A 飞书')).toBeInTheDocument()
-    expect(within(laterDialog).getByText('主体 B 飞书')).toBeInTheDocument()
+    fireEvent.click(within(tenantB!).getByRole('button', { name: '绑定飞书' }))
+    const contextualDialog = await screen.findByRole('dialog', { name: '飞书设置' })
+    const targetConnection = (await within(contextualDialog).findByText('主体 B 飞书')).closest('.trada-section__header')
+    expect(targetConnection).not.toBeNull()
+    const continueBinding = within(targetConnection as HTMLElement).getByRole('button', { name: '连接飞书账号' })
+    expect(within(contextualDialog).getByText('主体 A 飞书')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/feishu/connections/tenant-a/skip-binding', expect.objectContaining({ method: 'POST' }))
-    expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/feishu/connections/tenant-b/skip-binding', expect.objectContaining({ method: 'POST' }))
-
-    fireEvent.click(continueBinding[0])
-    await waitFor(() => expect(authorize).toHaveBeenCalledWith(new URL('/trada/seal/api/identity-connections/tenant-a/authorize?popup=1', window.location.origin).href))
-    bindingBootstrap.feishuBindings![0] = { ...bindingBootstrap.feishuBindings![0], status: 'bound', feishuUserName: '主体 A 经办人' }
-    const callback = new MessageEvent('message', { origin: window.location.origin, data: { type: 'trada:feishu-oauth-popup', module: 'seal', connectionId: 'tenant-a', status: 'connected' } })
+    fireEvent.click(continueBinding)
+    await waitFor(() => expect(authorize).toHaveBeenCalledWith(new URL('/trada/seal/api/identity-connections/tenant-b/authorize?popup=1', window.location.origin).href))
+    bindingBootstrap.feishuBindings![1] = { ...bindingBootstrap.feishuBindings![1], status: 'bound', feishuUserName: '主体 B 经办人' }
+    const callback = new MessageEvent('message', { origin: window.location.origin, data: { type: 'trada:feishu-oauth-popup', module: 'seal', connectionId: 'tenant-b', status: 'connected' } })
     Object.defineProperty(callback, 'source', { value: popup })
     act(() => window.dispatchEvent(callback))
     await waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
     expect(connected.mock.calls[0][0].detail).toEqual({ tenantKey: '', module: 'seal' })
     expect(await screen.findByRole('navigation', { name: 'Seal 导航' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: '绑定飞书账号' })).not.toBeInTheDocument()
+    fireEvent.click(within(contextualDialog).getByRole('button', { name: '关闭弹窗' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '飞书设置' })).not.toBeInTheDocument())
+    const workspace = await screen.findByRole('navigation', { name: 'Seal 导航' })
+    const location = window.location.pathname + window.location.search
+    fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '飞书设置' }))
+    expect(window.open).toHaveBeenCalledWith('/trada/passauth/?view=feishu&integration=personal', '_blank', 'noopener')
+    expect(screen.getByRole('navigation', { name: 'Seal 导航' })).toBe(workspace)
+    expect(window.location.pathname + window.location.search).toBe(location)
+    expect(screen.queryByRole('dialog', { name: '飞书设置' })).not.toBeInTheDocument()
+
   })
 
   it.each([

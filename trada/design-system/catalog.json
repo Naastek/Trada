@@ -761,7 +761,8 @@
             "DataTableColumnSpec",
             "DataTableColumnWidth",
             "TableEmptyState",
-            "TableEmptyStateProps"
+            "TableEmptyStateProps",
+            "TableToolbar"
           ]
         }
       ],
@@ -1526,7 +1527,8 @@
             "ThemeProviderProps",
             "ThemeProvider",
             "useTheme",
-            "ThemeSelector"
+            "ThemeSelector",
+            "ThemeScheme"
           ]
         }
       ],
@@ -1600,6 +1602,45 @@
         "import": "@trada/ui/theme",
         "member": "ThemeProvider"
       }
+    },
+    {
+      "entry": "./evidence",
+      "source": "trada/design-system/src/evidence.tsx",
+      "layer": "component",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "原文/图像证据的具名键盘操作；来源与定位归App",
+      "excludes": [
+        "业务证据可信度、坐标计算、原文读取与业务写入"
+      ],
+      "members": [
+        {
+          "layer": "component",
+          "names": [
+            "EvidenceMarker"
+          ]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {
+          "app": "expenses",
+          "source": "frontend/apps/expenses/src/components/InvoicePdfReview.tsx",
+          "import": "@trada/ui/evidence"
+        },
+        {
+          "app": "buttercheck",
+          "source": "frontend/apps/buttercheck/src/App.tsx",
+          "import": "@trada/ui/evidence"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "trada/design-system/src/evidence.tsx",
+          "status": "inspected"
+        }
+      ]
     }
   ],
   "modules": {
@@ -1857,6 +1898,14 @@
     "trada/design-system/src/theme.tsx": {
       "layer": "pattern",
       "owner": "@trada/ui"
+    },
+    "trada/design-system/src/fieldFeedback.tsx": {
+      "layer": "component",
+      "owner": "@trada/ui"
+    },
+    "trada/design-system/src/evidence.tsx": {
+      "layer": "component",
+      "owner": "@trada/ui"
     }
   },
   "debts": [],
@@ -1903,7 +1952,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/App.tsx",
-              "sha256": "83579e982c743c4dacb53bcfd7f9948bb2193b17494db5a8ad4e24bed595c8db"
+              "sha256": "ca9fda2554211bc121ef5aeac6cd30a86bc1f533c3c41e351e281b0e2e44567d"
             },
             {
               "kind": "source",
@@ -1997,7 +2046,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/App.tsx",
-              "sha256": "83579e982c743c4dacb53bcfd7f9948bb2193b17494db5a8ad4e24bed595c8db"
+              "sha256": "ca9fda2554211bc121ef5aeac6cd30a86bc1f533c3c41e351e281b0e2e44567d"
             },
             {
               "kind": "test",
@@ -2061,7 +2110,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/App.tsx",
-              "sha256": "83579e982c743c4dacb53bcfd7f9948bb2193b17494db5a8ad4e24bed595c8db"
+              "sha256": "ca9fda2554211bc121ef5aeac6cd30a86bc1f533c3c41e351e281b0e2e44567d"
             },
             {
               "kind": "source",
@@ -2197,7 +2246,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/App.tsx",
-              "sha256": "83579e982c743c4dacb53bcfd7f9948bb2193b17494db5a8ad4e24bed595c8db"
+              "sha256": "ca9fda2554211bc121ef5aeac6cd30a86bc1f533c3c41e351e281b0e2e44567d"
             },
             {
               "kind": "source",
@@ -2380,7 +2429,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/App.tsx",
-              "sha256": "83579e982c743c4dacb53bcfd7f9948bb2193b17494db5a8ad4e24bed595c8db"
+              "sha256": "ca9fda2554211bc121ef5aeac6cd30a86bc1f533c3c41e351e281b0e2e44567d"
             },
             {
               "kind": "source",
@@ -2448,17 +2497,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/App.tsx",
-              "sha256": "83579e982c743c4dacb53bcfd7f9948bb2193b17494db5a8ad4e24bed595c8db"
+              "sha256": "ca9fda2554211bc121ef5aeac6cd30a86bc1f533c3c41e351e281b0e2e44567d"
             },
             {
               "kind": "source",
               "path": "frontend/integrations/feishuIdentity/index.tsx",
-              "sha256": "d5a270bb954ea45faf472ea6d81bf3fe29feb593cba29e780539636cd472ed01"
+              "sha256": "e302962cc9e8002ed2b81ff04dd6ea3b54e8f2f64d4e15b8b2581953df3e913b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/FeishuSettings.test.tsx",
-              "sha256": "e876429f430137ac8eb3d79ad4ceb23dc8c0027b8dd3d857d77448f1c3489389"
+              "sha256": "5704be93b80248fcf276e5213906830f3fd2ab13912b45ff2bc323e8142a2943"
             }
           ],
           "unknowns": [
@@ -2513,17 +2562,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/App.tsx",
-              "sha256": "83579e982c743c4dacb53bcfd7f9948bb2193b17494db5a8ad4e24bed595c8db"
+              "sha256": "ca9fda2554211bc121ef5aeac6cd30a86bc1f533c3c41e351e281b0e2e44567d"
             },
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/routes/FeishuIntegration.tsx",
-              "sha256": "f4ba153588fef87d0b2e8d9dab2b8184ee431fef3bff00b8d57b80ef360d3112"
+              "sha256": "4ccffaa2c2626645c838c0f7481feccd08358c38b845ec34b3f2f260951b0c96"
             },
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/routes/FeishuIntegration.test.tsx",
-              "sha256": "e02f65e91b8a1fb605ea45f091c591df924fbba3e21517be7f4af458263d661f"
+              "sha256": "aefa25fa3675429e1edecdaa7a9004114435a52ff5ef043cb2b98761f25e530f"
             },
             {
               "kind": "source",
@@ -4530,12 +4579,12 @@
             {
               "kind": "source",
               "path": "frontend/integrations/feishuIdentity/index.tsx",
-              "sha256": "d5a270bb954ea45faf472ea6d81bf3fe29feb593cba29e780539636cd472ed01"
+              "sha256": "e302962cc9e8002ed2b81ff04dd6ea3b54e8f2f64d4e15b8b2581953df3e913b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/FeishuSettings.test.tsx",
-              "sha256": "e876429f430137ac8eb3d79ad4ceb23dc8c0027b8dd3d857d77448f1c3489389"
+              "sha256": "5704be93b80248fcf276e5213906830f3fd2ab13912b45ff2bc323e8142a2943"
             },
             {
               "kind": "test",
@@ -9028,12 +9077,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29"
+              "sha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "50725cd23936de0242f956c4067c77ad443b9af6f99003ffbe82949a6adc6a46"
+              "sha256": "99e64f23f20cf3f1f39769057e85b5c8d88fa5af43914dba34e475068d354d63"
             },
             {
               "kind": "test",
@@ -9098,12 +9147,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29"
+              "sha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "50725cd23936de0242f956c4067c77ad443b9af6f99003ffbe82949a6adc6a46"
+              "sha256": "99e64f23f20cf3f1f39769057e85b5c8d88fa5af43914dba34e475068d354d63"
             },
             {
               "kind": "test",
@@ -9154,7 +9203,7 @@
               "label": "状态",
               "semantic": "status",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2629,
               "kind": "th-position"
             },
@@ -9164,7 +9213,7 @@
               "label": "操作人",
               "semantic": "owner",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2630,
               "kind": "th-position"
             },
@@ -9174,7 +9223,7 @@
               "label": "用印事由",
               "semantic": "note",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2631,
               "kind": "th-position"
             },
@@ -9184,7 +9233,7 @@
               "label": "文件",
               "semantic": "file",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2632,
               "kind": "th-position"
             },
@@ -9194,7 +9243,7 @@
               "label": "更新时间",
               "semantic": "updatedAt",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2633,
               "kind": "th-position"
             },
@@ -9204,7 +9253,7 @@
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2634,
               "kind": "th-position"
             },
@@ -9216,7 +9265,7 @@
               "line": 2628,
               "variant": "local",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "kind": "finite-generated"
             },
             {
@@ -9227,7 +9276,7 @@
               "line": 2628,
               "variant": "feishu",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "kind": "finite-generated"
             }
           ],
@@ -9236,7 +9285,7 @@
             "surface": "cards",
             "source": "frontend/apps/seal/src/App.tsx",
             "reason": "管理员全员收件箱按用户列展示待办卡片；普通收件箱/草稿箱为表格",
-            "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29"
+            "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268"
           }
         },
         {
@@ -9259,12 +9308,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29"
+              "sha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "50725cd23936de0242f956c4067c77ad443b9af6f99003ffbe82949a6adc6a46"
+              "sha256": "99e64f23f20cf3f1f39769057e85b5c8d88fa5af43914dba34e475068d354d63"
             },
             {
               "kind": "test",
@@ -9311,7 +9360,7 @@
               "label": "用印事由",
               "semantic": "note",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2688,
               "kind": "th-position"
             },
@@ -9321,7 +9370,7 @@
               "label": "状态",
               "semantic": "status",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2689,
               "kind": "th-position"
             },
@@ -9331,7 +9380,7 @@
               "label": "操作人",
               "semantic": "owner",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2690,
               "kind": "th-position"
             },
@@ -9341,7 +9390,7 @@
               "label": "调用资产",
               "semantic": "reference",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2691,
               "kind": "th-position"
             },
@@ -9351,7 +9400,7 @@
               "label": "文件",
               "semantic": "file",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2692,
               "kind": "th-position"
             },
@@ -9361,7 +9410,7 @@
               "label": "OA 截图",
               "semantic": "file",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2693,
               "kind": "th-position"
             },
@@ -9371,7 +9420,7 @@
               "label": "处理时间",
               "semantic": "updatedAt",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2694,
               "kind": "th-position"
             },
@@ -9381,7 +9430,7 @@
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29",
+              "sourceSha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268",
               "line": 2695,
               "kind": "th-position"
             }
@@ -9407,12 +9456,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29"
+              "sha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "50725cd23936de0242f956c4067c77ad443b9af6f99003ffbe82949a6adc6a46"
+              "sha256": "99e64f23f20cf3f1f39769057e85b5c8d88fa5af43914dba34e475068d354d63"
             },
             {
               "kind": "test",
@@ -9479,17 +9528,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29"
+              "sha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "50725cd23936de0242f956c4067c77ad443b9af6f99003ffbe82949a6adc6a46"
+              "sha256": "99e64f23f20cf3f1f39769057e85b5c8d88fa5af43914dba34e475068d354d63"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.feishuSettings.test.tsx",
-              "sha256": "0a1f92cdc0ff2d38b3d04748eedb8d09e40b058ca3a005f80d95b8fd3a201a78"
+              "sha256": "755f2b1f2a0e7238bd3a3d0d1de7720d9ed02a483aa480892abd341fb2552ea4"
             }
           ],
           "urlProof": [
@@ -9536,125 +9585,132 @@
           "columnBindings": [
             {
               "table": "feishu-settings",
-              "key": "th@593:1",
+              "key": "th@643:1",
               "label": "飞书公司主体",
               "semantic": "identity",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 593,
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 643,
               "kind": "th-position"
             },
             {
               "table": "feishu-settings",
-              "key": "th@593:2",
+              "key": "th@643:2",
               "label": "Seal 公司文件夹",
               "semantic": "file",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 593,
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 643,
               "kind": "th-position"
             },
             {
               "table": "feishu-settings",
-              "key": "th@593:3",
+              "key": "th@643:3",
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 593,
-              "kind": "th-position"
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 643,
+              "kind": "th-position",
+              "when": "editing"
             },
             {
               "table": "feishu-settings",
-              "key": "th@634:1",
+              "key": "th@684:1",
               "label": "公司主体",
               "semantic": "identity",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 634,
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 684,
               "kind": "th-position"
             },
             {
               "table": "feishu-settings",
-              "key": "th@634:2",
+              "key": "th@684:2",
               "label": "飞书印章选项",
               "semantic": "file",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 634,
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 684,
               "kind": "th-position"
             },
             {
               "table": "feishu-settings",
-              "key": "th@634:3",
+              "key": "th@684:3",
               "label": "Seal 印章",
               "semantic": "file",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 634,
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 684,
               "kind": "th-position"
             },
             {
               "table": "feishu-settings",
-              "key": "th@634:4",
+              "key": "th@684:4",
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 634,
-              "kind": "th-position"
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 684,
+              "kind": "th-position",
+              "when": "editing"
             },
             {
               "table": "feishu-settings",
-              "key": "th@688:1",
+              "key": "th@738:1",
               "label": "飞书连接",
               "semantic": "identity",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 688,
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 738,
               "kind": "th-position"
             },
             {
               "table": "feishu-settings",
-              "key": "th@688:2",
+              "key": "th@738:2",
               "label": "飞书用户",
               "semantic": "owner",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 688,
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 738,
               "kind": "th-position"
             },
             {
               "table": "feishu-settings",
-              "key": "th@688:3",
+              "key": "th@738:3",
               "label": "飞书用户 ID",
               "semantic": "code",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 688,
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 738,
               "kind": "th-position"
             },
             {
               "table": "feishu-settings",
-              "key": "th@688:4",
+              "key": "th@738:4",
               "label": "Trada 用户",
               "semantic": "owner",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 688,
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 738,
               "kind": "th-position"
             },
             {
               "table": "feishu-settings",
-              "key": "th@688:5",
+              "key": "th@738:5",
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
-              "sourceSha256": "f17b4997b40c91489ab5fd90ce7e80df30cb91287b7844c1bdae960d353fcb23",
-              "line": 688,
-              "kind": "th-position"
+              "sourceSha256": "b207cd2c51365cdef68d6fe43f990498b10e6519dbd685c8992cc96e699a76df",
+              "line": 738,
+              "kind": "th-position",
+              "when": "editing"
             }
-          ]
+          ],
+          "tableBehavior": {
+            "readOnly": "默认展示已保存配置；公司、印章和账号匹配表保留业务列，操作列仅 editing 时显示。",
+            "editing": "editing 时显示选择器、操作列和添加/删除控件；退出编辑恢复展示态。"
+          }
         },
         {
           "id": "seal-personal-feishu",
@@ -9676,12 +9732,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29"
+              "sha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "50725cd23936de0242f956c4067c77ad443b9af6f99003ffbe82949a6adc6a46"
+              "sha256": "99e64f23f20cf3f1f39769057e85b5c8d88fa5af43914dba34e475068d354d63"
             }
           ],
           "urlProof": [
@@ -9728,12 +9784,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "df70db16148884aa9ba43674f719449fd171137bfbb46d0c4aa2e8f26d769d29"
+              "sha256": "6b9ba52a2163adfdc695d15add020108663c60ca75335dbbcda6a9a510e5e268"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
-              "sha256": "50725cd23936de0242f956c4067c77ad443b9af6f99003ffbe82949a6adc6a46"
+              "sha256": "99e64f23f20cf3f1f39769057e85b5c8d88fa5af43914dba34e475068d354d63"
             }
           ],
           "urlProof": [
@@ -9878,7 +9934,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
-              "sha256": "e0a4e2dbff13fd28e7ee145e0606987eed82c2884b92e287ee7cd36850588fba"
+              "sha256": "4531ffb39d7eada24456d69a4f00753923f95eff631a92850855e744a743da55"
             },
             {
               "kind": "source",
@@ -9935,65 +9991,69 @@
           "columnBindings": [
             {
               "table": "connections",
-              "key": "th@333:1",
+              "key": "th@344:1",
               "label": "飞书主体",
               "semantic": "identity",
               "source": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
-              "sourceSha256": "e0a4e2dbff13fd28e7ee145e0606987eed82c2884b92e287ee7cd36850588fba",
-              "line": 333,
+              "sourceSha256": "4531ffb39d7eada24456d69a4f00753923f95eff631a92850855e744a743da55",
+              "line": 344,
               "kind": "th-position"
             },
             {
               "table": "connections",
-              "key": "th@333:2",
+              "key": "th@344:2",
               "label": "审批流程",
               "semantic": "identity",
               "source": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
-              "sourceSha256": "e0a4e2dbff13fd28e7ee145e0606987eed82c2884b92e287ee7cd36850588fba",
-              "line": 333,
+              "sourceSha256": "4531ffb39d7eada24456d69a4f00753923f95eff631a92850855e744a743da55",
+              "line": 344,
               "kind": "th-position"
             },
             {
               "table": "connections",
-              "key": "th@333:3",
+              "key": "th@344:3",
               "label": "App ID",
               "semantic": "code",
               "source": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
-              "sourceSha256": "e0a4e2dbff13fd28e7ee145e0606987eed82c2884b92e287ee7cd36850588fba",
-              "line": 333,
+              "sourceSha256": "4531ffb39d7eada24456d69a4f00753923f95eff631a92850855e744a743da55",
+              "line": 344,
               "kind": "th-position"
             },
             {
               "table": "connections",
-              "key": "th@333:4",
+              "key": "th@344:4",
               "label": "状态",
               "semantic": "status",
               "source": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
-              "sourceSha256": "e0a4e2dbff13fd28e7ee145e0606987eed82c2884b92e287ee7cd36850588fba",
-              "line": 333,
+              "sourceSha256": "4531ffb39d7eada24456d69a4f00753923f95eff631a92850855e744a743da55",
+              "line": 344,
               "kind": "th-position"
             },
             {
               "table": "connections",
-              "key": "th@333:5",
+              "key": "th@344:5",
               "label": "更新时间",
               "semantic": "updatedAt",
               "source": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
-              "sourceSha256": "e0a4e2dbff13fd28e7ee145e0606987eed82c2884b92e287ee7cd36850588fba",
-              "line": 333,
+              "sourceSha256": "4531ffb39d7eada24456d69a4f00753923f95eff631a92850855e744a743da55",
+              "line": 344,
               "kind": "th-position"
             },
             {
               "table": "connections",
-              "key": "th@333:6",
+              "key": "th@344:6",
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
-              "sourceSha256": "e0a4e2dbff13fd28e7ee145e0606987eed82c2884b92e287ee7cd36850588fba",
-              "line": 333,
+              "sourceSha256": "4531ffb39d7eada24456d69a4f00753923f95eff631a92850855e744a743da55",
+              "line": 344,
               "kind": "th-position"
             }
-          ]
+          ],
+          "tableBehavior": {
+            "connections": "管理员连接清单保留主体、审批流程、App ID、状态、更新时间、操作六列；查看配置打开下方配置工作区。",
+            "readOnly": "配置工作区默认展示已保存的配置；编辑配置后进入受控表单，不影响连接清单六列。"
+          }
         },
         {
           "id": "expenses-feishu-inbox",
@@ -11803,72 +11863,72 @@
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:1",
+              "key": "th@108:1",
               "label": "费用项目",
               "semantic": "identity",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:2",
+              "key": "th@108:2",
               "label": "周期",
               "semantic": "businessDate",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:3",
+              "key": "th@108:3",
               "label": "预估",
               "semantic": "amount",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:4",
+              "key": "th@108:4",
               "label": "实际",
               "semantic": "amount",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:5",
+              "key": "th@108:5",
               "label": "当前经营口径",
               "semantic": "amount",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:6",
+              "key": "th@108:6",
               "label": "差异",
               "semantic": "amount",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:7",
+              "key": "th@108:7",
               "label": "状态 / 操作",
               "semantic": "actions",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             }
           ],
@@ -12348,72 +12408,72 @@
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:1",
+              "key": "th@108:1",
               "label": "费用项目",
               "semantic": "identity",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:2",
+              "key": "th@108:2",
               "label": "周期",
               "semantic": "businessDate",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:3",
+              "key": "th@108:3",
               "label": "预估",
               "semantic": "amount",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:4",
+              "key": "th@108:4",
               "label": "实际",
               "semantic": "amount",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:5",
+              "key": "th@108:5",
               "label": "当前经营口径",
               "semantic": "amount",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:6",
+              "key": "th@108:6",
               "label": "差异",
               "semantic": "amount",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             },
             {
               "table": "contract-other-costs",
-              "key": "th@107:7",
+              "key": "th@108:7",
               "label": "状态 / 操作",
               "semantic": "actions",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
-              "line": 107,
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
+              "line": 108,
               "kind": "th-position"
             }
           ],
@@ -12535,7 +12595,7 @@
               "label": "合同编号",
               "semantic": "code",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
               "line": 379,
               "kind": "th-position"
             },
@@ -12545,7 +12605,7 @@
               "label": "业务",
               "semantic": "identity",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
               "line": 379,
               "kind": "th-position"
             },
@@ -12555,7 +12615,7 @@
               "label": "我方抬头 / 相对方",
               "semantic": "identity",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
               "line": 379,
               "kind": "th-position"
             },
@@ -12565,7 +12625,7 @@
               "label": "方向",
               "semantic": "type",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
               "line": 379,
               "kind": "th-position"
             },
@@ -12575,7 +12635,7 @@
               "label": "采销关系",
               "semantic": "type",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
               "line": 379,
               "kind": "th-position"
             },
@@ -12585,7 +12645,7 @@
               "label": "合同条款",
               "semantic": "identity",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
               "line": 379,
               "kind": "th-position"
             },
@@ -12595,7 +12655,7 @@
               "label": "履行区间",
               "semantic": "businessDate",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
               "line": 379,
               "kind": "th-position"
             },
@@ -12605,7 +12665,7 @@
               "label": "录入 / 法律 / 执行",
               "semantic": "status",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
               "line": 379,
               "kind": "th-position"
             },
@@ -12615,7 +12675,7 @@
               "label": "资料与修订",
               "semantic": "reference",
               "source": "frontend/apps/richer/src/views/ContractsView.tsx",
-              "sourceSha256": "906fdbc40596408192cda5dd1c3c7c507871de3e32a504f8d85ee8809a51e912",
+              "sourceSha256": "a22c332b9ec479b6ee7a6df961a9c3549d7168cd2d616baac3550bc68a6ea854",
               "line": 379,
               "kind": "th-position"
             },
@@ -14104,12 +14164,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "5f7bb30e28195c8d6f4a86329440dab43ded14ec248c93c44c1392d02c7bfa4c"
+              "sha256": "11cbb79482cdf21bf528d217a5d6b08d73cd35ea1f4cfafe99df1158be6fe841"
             },
             {
               "kind": "test",
               "path": "frontend/apps/folio/src/App.test.tsx",
-              "sha256": "419e162a1a1ae2c3f7e595672b2c7cbcbbd8915779c3de274aa784ccb25bd441"
+              "sha256": "6449b3a9709e937878438b2fa9592684e7f440880291142b999cf4a3ca507ab3"
             }
           ],
           "urlProof": [
@@ -14778,7 +14838,7 @@
             "frontendSource": "frontend/apps/folio/src/folioTable.ts",
             "frontendSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
             "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
-            "labelSha256": "bcee821ca51f7434576b4d42d14ad5c092b4c1ee6ee53b8ca6ca6bc44350e396"
+            "labelSha256": "7257bbae58fcbf139f3838be0c97e7ba837ab82f7d31a05611489c807920eb64"
           }
         },
         {
@@ -14801,12 +14861,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "5f7bb30e28195c8d6f4a86329440dab43ded14ec248c93c44c1392d02c7bfa4c"
+              "sha256": "11cbb79482cdf21bf528d217a5d6b08d73cd35ea1f4cfafe99df1158be6fe841"
             },
             {
               "kind": "test",
               "path": "frontend/apps/folio/src/App.test.tsx",
-              "sha256": "419e162a1a1ae2c3f7e595672b2c7cbcbbd8915779c3de274aa784ccb25bd441"
+              "sha256": "6449b3a9709e937878438b2fa9592684e7f440880291142b999cf4a3ca507ab3"
             }
           ],
           "urlProof": [
@@ -14843,7 +14903,7 @@
               "folio-tasks"
             ],
             "reason": "kind fallback accepts catalog key or activity view and is normalized to view after boot",
-            "sourceSha256": "5f7bb30e28195c8d6f4a86329440dab43ded14ec248c93c44c1392d02c7bfa4c"
+            "sourceSha256": "11cbb79482cdf21bf528d217a5d6b08d73cd35ea1f4cfafe99df1158be6fe841"
           }
         },
         {
@@ -14866,17 +14926,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sha256": "817a452dcfebc63bc55fd6483f258031575f9c8c46a40438a7453fff84743968"
+              "sha256": "a27c7473535b6cd5f0097ba6440615d180a14842e617c54f4549511c0713e4a4"
             },
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "5f7bb30e28195c8d6f4a86329440dab43ded14ec248c93c44c1392d02c7bfa4c"
+              "sha256": "11cbb79482cdf21bf528d217a5d6b08d73cd35ea1f4cfafe99df1158be6fe841"
             },
             {
               "kind": "test",
               "path": "frontend/apps/folio/src/App.test.tsx",
-              "sha256": "419e162a1a1ae2c3f7e595672b2c7cbcbbd8915779c3de274aa784ccb25bd441"
+              "sha256": "6449b3a9709e937878438b2fa9592684e7f440880291142b999cf4a3ca507ab3"
             }
           ],
           "urlProof": [
@@ -14926,7 +14986,7 @@
               "label": "姓名",
               "semantic": "identity",
               "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "817a452dcfebc63bc55fd6483f258031575f9c8c46a40438a7453fff84743968",
+              "sourceSha256": "a27c7473535b6cd5f0097ba6440615d180a14842e617c54f4549511c0713e4a4",
               "line": 112,
               "kind": "th-position"
             },
@@ -14936,7 +14996,7 @@
               "label": "联系电话",
               "semantic": "contact",
               "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "817a452dcfebc63bc55fd6483f258031575f9c8c46a40438a7453fff84743968",
+              "sourceSha256": "a27c7473535b6cd5f0097ba6440615d180a14842e617c54f4549511c0713e4a4",
               "line": 112,
               "kind": "th-position"
             },
@@ -14946,7 +15006,7 @@
               "label": "所属主体",
               "semantic": "identity",
               "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "817a452dcfebc63bc55fd6483f258031575f9c8c46a40438a7453fff84743968",
+              "sourceSha256": "a27c7473535b6cd5f0097ba6440615d180a14842e617c54f4549511c0713e4a4",
               "line": 112,
               "kind": "th-position"
             },
@@ -14956,7 +15016,7 @@
               "label": "资料状态",
               "semantic": "status",
               "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "817a452dcfebc63bc55fd6483f258031575f9c8c46a40438a7453fff84743968",
+              "sourceSha256": "a27c7473535b6cd5f0097ba6440615d180a14842e617c54f4549511c0713e4a4",
               "line": 112,
               "kind": "th-position"
             },
@@ -14966,7 +15026,7 @@
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "817a452dcfebc63bc55fd6483f258031575f9c8c46a40438a7453fff84743968",
+              "sourceSha256": "a27c7473535b6cd5f0097ba6440615d180a14842e617c54f4549511c0713e4a4",
               "line": 112,
               "kind": "th-position"
             }
@@ -14997,12 +15057,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "5f7bb30e28195c8d6f4a86329440dab43ded14ec248c93c44c1392d02c7bfa4c"
+              "sha256": "11cbb79482cdf21bf528d217a5d6b08d73cd35ea1f4cfafe99df1158be6fe841"
             },
             {
               "kind": "test",
               "path": "frontend/apps/folio/src/App.test.tsx",
-              "sha256": "419e162a1a1ae2c3f7e595672b2c7cbcbbd8915779c3de274aa784ccb25bd441"
+              "sha256": "6449b3a9709e937878438b2fa9592684e7f440880291142b999cf4a3ca507ab3"
             }
           ],
           "urlProof": [
@@ -15098,7 +15158,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "5f7bb30e28195c8d6f4a86329440dab43ded14ec248c93c44c1392d02c7bfa4c"
+              "sha256": "11cbb79482cdf21bf528d217a5d6b08d73cd35ea1f4cfafe99df1158be6fe841"
             },
             {
               "kind": "test",
@@ -15241,12 +15301,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "5f7bb30e28195c8d6f4a86329440dab43ded14ec248c93c44c1392d02c7bfa4c"
+              "sha256": "11cbb79482cdf21bf528d217a5d6b08d73cd35ea1f4cfafe99df1158be6fe841"
             },
             {
               "kind": "test",
               "path": "frontend/apps/folio/src/App.test.tsx",
-              "sha256": "419e162a1a1ae2c3f7e595672b2c7cbcbbd8915779c3de274aa784ccb25bd441"
+              "sha256": "6449b3a9709e937878438b2fa9592684e7f440880291142b999cf4a3ca507ab3"
             }
           ],
           "urlProof": [
@@ -15327,12 +15387,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "5f7bb30e28195c8d6f4a86329440dab43ded14ec248c93c44c1392d02c7bfa4c"
+              "sha256": "11cbb79482cdf21bf528d217a5d6b08d73cd35ea1f4cfafe99df1158be6fe841"
             },
             {
               "kind": "test",
               "path": "frontend/apps/folio/src/App.test.tsx",
-              "sha256": "419e162a1a1ae2c3f7e595672b2c7cbcbbd8915779c3de274aa784ccb25bd441"
+              "sha256": "6449b3a9709e937878438b2fa9592684e7f440880291142b999cf4a3ca507ab3"
             }
           ],
           "urlProof": [
@@ -15392,12 +15452,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "5f7bb30e28195c8d6f4a86329440dab43ded14ec248c93c44c1392d02c7bfa4c"
+              "sha256": "11cbb79482cdf21bf528d217a5d6b08d73cd35ea1f4cfafe99df1158be6fe841"
             },
             {
               "kind": "test",
               "path": "frontend/apps/folio/src/App.test.tsx",
-              "sha256": "419e162a1a1ae2c3f7e595672b2c7cbcbbd8915779c3de274aa784ccb25bd441"
+              "sha256": "6449b3a9709e937878438b2fa9592684e7f440880291142b999cf4a3ca507ab3"
             }
           ],
           "urlProof": [
@@ -16014,7 +16074,7 @@
             "frontendSource": "frontend/apps/folio/src/folioTable.ts",
             "frontendSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
             "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
-            "labelSha256": "bcee821ca51f7434576b4d42d14ad5c092b4c1ee6ee53b8ca6ca6bc44350e396"
+            "labelSha256": "7257bbae58fcbf139f3838be0c97e7ba837ab82f7d31a05611489c807920eb64"
           }
         }
       ],
@@ -16066,7 +16126,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/buttercheck/src/App.tsx",
-              "sha256": "fea4340e741df8d4251b0713dfc2f54ba24866a4f98ff9c7bf8383006f9618df"
+              "sha256": "d438803194ccd95733894243fed784a78ababcc159316e9dbc262ad2b20842ae"
             },
             {
               "kind": "test",

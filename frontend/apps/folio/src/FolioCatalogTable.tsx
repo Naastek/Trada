@@ -4,7 +4,7 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
-import { DataTableColumnGroup, TableEmptyState } from '@trada/ui/table'
+import { DataTableColumnGroup, TableEmptyState, TableToolbar } from '@trada/ui/table'
 import type { Catalog, FolioRecord } from './api'
 import {
   FOLIO_STATUS_FILTER_OPTIONS,
@@ -37,6 +37,7 @@ export function FolioCatalogTable({
   onQueryChange,
   statusScope,
   onStatusScopeChange,
+  onResetFilters,
   sort,
   onSort,
   rows,
@@ -51,6 +52,7 @@ export function FolioCatalogTable({
   onQueryChange: (value: string) => void
   statusScope: FolioStatusScope
   onStatusScopeChange: (scope: FolioStatusScope) => void
+  onResetFilters: () => void
   sort: FolioSort | null
   onSort: (field: string) => void
   rows: FolioRecord[]
@@ -75,7 +77,7 @@ export function FolioCatalogTable({
 
   return (
     <>
-      <div className="folio-table-toolbar">
+      <TableToolbar label={`筛选${catalog.label}`} summary={`当前 ${rows.length} 条`} onReset={query || statusScope !== 'all' ? onResetFilters : undefined}>
         <ChoiceSelectControl
           label="资料状态"
           ariaLabel="筛选资料状态"
@@ -86,7 +88,7 @@ export function FolioCatalogTable({
           onSelectedValuesChange={(values) => onStatusScopeChange(parseStatusScope(values))}
         />
         <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder="搜索名称、简称或编号" size="compact" value={query} onValueChange={onQueryChange} />
-      </div>
+      </TableToolbar>
       <div className="table-viewport folio-table-wrap">
         <table className="folio-table">
           <DataTableColumnGroup columns={columns} />

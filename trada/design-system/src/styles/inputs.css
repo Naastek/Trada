@@ -688,3 +688,39 @@
     font-size: 16px;
   }
 }
+
+/* Arc local feedback, Ant busy semantics, Carbon programmatic field errors.
+   Both labels occupy the same grid cell so progress never resizes the button. */
+.trada-button-feedback.primary-button,
+.trada-button-feedback.secondary-button,
+.trada-button-feedback.danger-button,
+.trada-button-feedback.black-button { display: inline-grid; }
+.trada-button__content,
+.trada-button__progress { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--trada-feedback-gap, 6px); }
+.trada-button__progress { visibility: hidden; }
+.trada-button--loading { cursor: progress; }
+.trada-button--loading .trada-button__content { visibility: hidden; }
+.trada-button--loading .trada-button__progress { visibility: visible; }
+.field--invalid > input,
+.field--invalid > textarea { border-color: var(--color-danger); }
+.field__error { color: var(--color-danger); }
+@media (prefers-reduced-motion: no-preference) {
+  .trada-button--loading .trada-button__spinner { animation: trada-button-spin 900ms linear infinite; }
+  @media (hover: hover) {
+    :is(.primary-button, .secondary-button, .danger-button, .black-button):not(:disabled):not([aria-disabled="true"]) { transition: transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out), background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out), border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out); }
+    :is(.primary-button, .secondary-button, .danger-button, .black-button):not(:disabled):not([aria-disabled="true"]):active { transform: translateY(var(--trada-control-press-offset, 1px)); }
+  }
+}
+@keyframes trada-button-spin { to { transform: rotate(360deg); } }
+
+.trada-table-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 16px; margin-bottom: 12px; }
+.trada-table-toolbar__controls { display: flex; flex: 1 1 280px; flex-wrap: wrap; align-items: end; gap: 8px; min-width: 0; }
+.trada-table-toolbar__result { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--color-text-secondary); font-size: 12px; }
+.trada-table-toolbar__controls > .trada-search-field { flex: 1 1 180px; }
+
+.trada-evidence-marker { padding: 0; border: 0; border-radius: 2px; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.trada-evidence-marker:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.trada-evidence-marker[aria-pressed="true"] { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+.trada-evidence-marker:disabled { cursor: default; opacity: .6; }
+
+.field--invalid .choice-select-trigger, .file-input-control[aria-invalid="true"] { border-color: var(--color-danger); }

@@ -24,6 +24,30 @@ function renderFolio(strict = false) {
 
 describe('Folio runtime', () => {
   beforeEach(() => { window.history.replaceState(null, '', '/trada/folio/?view=groups'); vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : json({ record })) ) })
+  it('clears a failed save after retry succeeds without losing the draft', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
+    const read = vi.mocked(fetch).getMockImplementation()!
+    const writes: unknown[] = []
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/records/groups/group-1') && init?.method === 'PUT') {
+        const payload = JSON.parse(String(init.body))
+        writes.push(payload)
+        return writes.length === 1 ? json({ message: '暂时失败' }, 503) : json({ record: { ...record, fields: payload.fields, version: 2 } })
+      }
+      return read(url, init)
+    })
+    renderFolio()
+    const dialog = await screen.findByRole('dialog', { name: '编辑往来集团' })
+    const name = within(dialog).getByRole('textbox', { name: /^集团名称$/ })
+    fireEvent.change(name, { target: { value: '重试后的集团' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^保存资料$/ }))
+    expect(await within(dialog).findByText('保存失败，请检查输入后重试。')).toBeInTheDocument()
+    expect(name).toHaveValue('重试后的集团')
+    fireEvent.click(within(dialog).getByRole('button', { name: /^保存资料$/ }))
+    await waitFor(() => expect(within(dialog).queryByText('保存失败，请检查输入后重试。')).not.toBeInTheDocument())
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(name).toHaveValue('重试后的集团')
+  })
   it('renders catalog metadata and restores a selected record from the URL', async () => {
     window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1&source=stoka#detail')
     renderFolio()
@@ -169,6 +193,32 @@ describe('Folio runtime', () => {
     expect(screen.getByText('华东集团')).toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '不存在' } })
     expect(await screen.findByText('没有匹配的资料。')).toBeInTheDocument()
+  })
+  it.each(['all', 'active'])('atomically clears query and %s state while preserving catalog URL context', async (status) => {
+    window.history.replaceState(null, '', `/trada/folio/?view=groups&q=华东&status=${status}&source=stoka`)
+    renderFolio()
+    expect(await screen.findByRole('searchbox', { name: '搜索往来集团' })).toHaveValue('华东')
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
+    expect(screen.getByRole('searchbox', { name: '搜索往来集团' })).toHaveValue('')
+    const params = new URLSearchParams(window.location.search)
+    expect(params.get('q')).toBeNull()
+    expect(params.get('status')).toBeNull()
+    expect(params.get('view')).toBe('groups')
+    expect(params.get('source')).toBe('stoka')
+    expect(screen.queryByRole('button', { name: '清除筛选' })).not.toBeInTheDocument()
+  })
+  it('validates metadata requirements and focuses the first invalid field without sending a write', async () => {
+    const withNumber = { ...boot, catalogs: [{ ...catalog, fields: [...catalog.fields, { name: '数值样例', type: 'number', required: true }] }, ...boot.catalogs.slice(1)] }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(withNumber) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByText('华东集团'))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('集团名称'), { target: { value: '' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存资料' }))
+    expect(await within(dialog).findByText('请填写集团名称。')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('集团名称')).toHaveFocus()
+    expect(within(dialog).getByLabelText('数值样例')).toHaveAttribute('aria-invalid', 'true')
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => ['POST', 'PUT', 'PATCH'].includes(init?.method ?? 'GET'))).toBe(false)
   })
   it('creates through catalog metadata and keeps a created record in the URL', async () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'POST' ? json({ record: { ...record, id: 'group-2', code: 'GRP-002', fields: { ...record.fields, '集团名称': '新集团' }, version: 1 } }) : json({ record }))

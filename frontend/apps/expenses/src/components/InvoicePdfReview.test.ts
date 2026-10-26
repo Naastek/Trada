@@ -3,6 +3,19 @@ import { highlightedIndexes } from './invoicePdfHighlight'
 import { nextPdfReviewPageNumber, pdfReviewFitScale } from './invoicePdfRender'
 
 describe('InvoicePdfReview recognition coordinates', () => {
+  it('keeps a tax amount distinct from the suffix of a larger total', () => {
+    const text = ['税额', '9.00', '价税合计（小写）', '109.00']
+    expect([...highlightedIndexes(text, [], ['9.00'])]).toEqual([1])
+    expect([...highlightedIndexes(text, [], ['109.00'])]).toEqual([3])
+    expect([...highlightedIndexes(['税额', '9', '.', '00', '合计', '109', '.', '00'], [], ['9.00'])]).toEqual([1, 2, 3])
+    expect([...highlightedIndexes(['税额', '100.00', '9.00', '价税合计（小写）', '109.00'], [], ['9.00'])]).toEqual([2])
+    expect([...highlightedIndexes(['税额', '9.00', '109.00'], [], ['9.00'])]).toEqual([1])
+    expect([...highlightedIndexes(['税额', '9.00', '109.00'], [], ['109.00'])]).toEqual([2])
+    expect([...highlightedIndexes(['总额', '1', '0', '9', '.', '00'], [], ['9.00'])]).toEqual([])
+    expect([...highlightedIndexes(['税额', '100.00', '9', '.', '00', '109.00'], [], ['9.00'])]).toEqual([2, 3, 4])
+    expect([...highlightedIndexes(['总额', '1', '09.00'], [], ['9.00'])]).toEqual([])
+  })
+
   it('marks every positioned PDF text item intersecting a recognized value', () => {
     expect([...highlightedIndexes(
       ['价税合计', '（小写）', '￥', '48', '.', '00', '项目名称', '出租', '车'],

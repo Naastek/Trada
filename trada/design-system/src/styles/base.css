@@ -96,3 +96,6 @@ textarea {
 button {
   cursor: pointer;
 }
+
+:root[data-theme-scheme="dark"] { color-scheme: dark; }
+:root[data-theme-scheme="light"] { color-scheme: light; }

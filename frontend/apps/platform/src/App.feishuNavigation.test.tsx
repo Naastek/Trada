@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FEISHU_EMBED_LEAVE_EVENT } from '../../../integrations/feishuIdentity/navigation'
@@ -18,6 +18,21 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('Feishu cross-view browser history guard', () => {
+  it('keeps the accepted business editor when the personal settings shortcut is declined', async () => {
+    window.history.replaceState(null, '', '/trada/passauth/?view=feishu&integration=seal&connection=primary')
+    render(<App />)
+    const original = await screen.findByTitle('用印归档飞书集成') as HTMLIFrameElement
+    const accepted = window.location.href
+    const guard = vi.fn((event: Event) => (event as CustomEvent).detail.respond(Promise.resolve(false)))
+    original.contentWindow!.addEventListener(FEISHU_EMBED_LEAVE_EVENT, guard)
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
+    fireEvent.click(screen.getByRole('button', { name: '飞书设置' }))
+    await waitFor(() => expect(guard).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(window.location.href).toBe(accepted))
+    expect(screen.getByTitle('用印归档飞书集成')).toBe(original)
+    expect(screen.queryByRole('dialog', { name: '飞书设置' })).not.toBeInTheDocument()
+  })
+
   it.each(['back', 'forward'] as const)('restores the exact Feishu entry when %s navigation is declined', async direction => {
     const user = userEvent.setup()
     if (direction === 'forward') window.history.replaceState(null, '', '/trada/passauth/?view=feishu&integration=seal')

@@ -1,3 +1,4 @@
+import { EvidenceMarker } from '@trada/ui/evidence'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
@@ -41,7 +42,7 @@ function EvidenceImage({ evidence, generation, label, onReady, onPreview }: { ev
   }, [attempt, evidence.fileId, evidence.id, evidence.imageUrl, generation])
   if (loading) return <div className="butter-evidence butter-evidence--loading" role="status">正在加载原件截图…</div>
   if (error) return <div className="butter-evidence butter-evidence--error"><strong>截图不可用</strong><span>{error}</span><Button onClick={() => setAttempt((current) => current + 1)}>重试加载</Button></div>
-  return <figure className="butter-evidence"><button aria-label={`放大：${label}`} type="button" onClick={() => onPreview(evidence, label)}><img alt={`${label}，第 ${evidence.page} 页原件截图`} src={url} onError={() => { setError('截图无法显示'); onReady(`${evidence.fileId}:${evidence.id}`, false) }} onLoad={() => onReady(`${evidence.fileId}:${evidence.id}`, true)} /></button><figcaption>{label}，第 {evidence.page} 页</figcaption></figure>
+  return <figure className="butter-evidence"><EvidenceMarker label={`放大：${label}，第 ${evidence.page} 页`} onActivate={() => onPreview(evidence, label)}><img alt={`${label}，第 ${evidence.page} 页原件截图`} src={url} onError={() => { setError('截图无法显示'); onReady(`${evidence.fileId}:${evidence.id}`, false) }} onLoad={() => onReady(`${evidence.fileId}:${evidence.id}`, true)} /></EvidenceMarker><figcaption>{label}，第 {evidence.page} 页</figcaption></figure>
 }
 
 export default function App() {

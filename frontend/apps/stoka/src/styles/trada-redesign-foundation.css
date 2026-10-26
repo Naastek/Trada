@@ -16,7 +16,6 @@
   --color-text-primary: #1c2a25;
   --color-heading: #1c2a25;
   --color-text-secondary: #565f59;
-  --color-text-muted: #7a8079;
   --color-text-faint: #a89f92;
 
   --color-border: rgba(28, 42, 37, 0.1);
@@ -25,9 +24,7 @@
   --color-border-medium: rgba(28, 42, 37, 0.16);
   --color-divider: rgba(28, 42, 37, 0.1);
 
-  --color-ok: #1f7d5a;
   --color-ok-soft: #eaf3ec;
-  --color-warning: #b06f1c;
   --color-warning-soft: #fdf6ea;
   --color-warning-surface: #fff9ef;
   --color-danger: #a5402f;

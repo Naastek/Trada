@@ -450,9 +450,9 @@ export class FeishuApprovalImporter {
   sharedIdentityEnabled() {return Boolean(this.identityBridge)}
   personalIdentityConnections():IdentityConnection[] {
     return this.connections.map(c=>{
-      const active=this.activeConnection(c.id)
+      const active=this.withProvider(this.configuredConnection(c.id),this.store.credentialForNew(c.id,'definition'))
       return {module:'seal' as const,connectionId:c.id,tenantKey:active.tenantKey??'',appId:active.appId,
-        name:this.store.canonicalTenantName(c.id)||c.name,enabled:c.enabled!==false}
+        name:this.store.canonicalTenantName(c.id)||active.name,enabled:active.enabled!==false}
     })
   }
   sharedIdentityConnections():IdentityConnection[] {
@@ -727,12 +727,16 @@ export class FeishuApprovalImporter {
   }
 
   connection(id: string) {
+    const connection = this.configuredConnection(id)
+    if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
+    return connection
+  }
+  private configuredConnection(id: string) {
     const configured = this.connections.find((item) => item.id === id)
     if (!configured) throw new HttpError(404, '飞书连接不存在')
     const saved = this.store.getConnectionConfig(id)
     const mapping = this.store.getConnectionMapping(id)
     const connection = Object.assign(configured, saved, mapping ? { fields: mapping.fields, companyOptions: mapping.companyOptions, stampMappings: mapping.stampMappings, ignoredStampOptionIds: mapping.ignoredStampOptionIds, ignoredStampOptionLabels: mapping.ignoredStampOptionLabels } : {})
-    if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
     return connection
   }
 

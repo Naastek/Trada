@@ -1,4 +1,5 @@
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from 'react'
+import { LoaderCircle } from 'lucide-react'
 
 type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
 
@@ -10,16 +11,26 @@ export function Button({
   children,
   className,
   type = 'button',
+  loading,
+  loadingLabel,
+  disabled,
+  onClick,
   ...rest
 }: NativeButtonProps & {
   variant?: ButtonVariant
   icon?: ReactNode
   children: ReactNode
+  loading?: boolean
+  loadingLabel?: string
 }) {
   return (
-    <button className={[`${variant}-button`, className].filter(Boolean).join(' ')} type={type} {...rest}>
-      {icon}
-      {children}
+    <button {...rest} className={[`${variant}-button`, loading !== undefined ? 'trada-button-feedback' : '', loading ? 'trada-button--loading' : '', className].filter(Boolean).join(' ')} type={type}
+      disabled={disabled} aria-busy={loading || rest['aria-busy'] || undefined} aria-disabled={loading || disabled || rest['aria-disabled'] || undefined}
+      onClick={(event) => { if (loading) { event.preventDefault(); event.stopPropagation(); return }; onClick?.(event) }}>
+      {loading === undefined ? <>{icon}{children}</> : <>
+        <span aria-hidden={loading || undefined} className="trada-button__content">{icon}{children}</span>
+        <span aria-hidden={!loading || undefined} className="trada-button__progress"><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={14} />{loadingLabel ?? children}</span>
+      </>}
     </button>
   )
 }

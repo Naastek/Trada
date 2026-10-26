@@ -33,6 +33,14 @@ All ten authenticated App roots use the controller; login and the static launche
 
 Consumers import declared package entry points; deep imports from `src/` are not part of the contract.
 
+## Feedback and evidence additions (2026-10-26)
+
+The [component usage guide](../docs/ui/component-feedback-and-evidence.md) documents `Button loading/loadingLabel`, field error/description wiring, controlled `TableToolbar`, `EvidenceMarker` and `ThemeProvider scheme`. The [synthesis execution record](../docs/ui/references/2026-10-26-implementation.md) separates production adapters, synthetic comparisons and unverified boundaries.
+
+`evidence` exports a named, keyboard-accessible source action. Expenses PDF review and Buttercheck evidence images are independent adapters. Apps retain coordinates, source identity, authority, selected field, focus callbacks and data writes; removing either adapter leaves the other unchanged. `table` additionally exports a presentation-only `TableToolbar`: Folio and Richer supply their own query, rows, URL and atomic reset semantics.
+
+`ThemeProvider scheme` is a controlled appearance API, defaulting to light. It does not change the four account brand IDs or persist a new user preference. Dark semantic roles are available for component previews; the product has no new persisted dark-mode switch in this change.
+
 ## Architecture catalog and product actions
 
 [`catalog.json`](catalog.json) indexes every public entry, exported member, internal module, owner and real App adapter. Its AST regression checks reject unregistered exports/modules, invented consumers, reverse layer dependencies and business/network code in shared UI. `existing-unverified` records source adoption; it does not mean a component or an App task has passed browser acceptance. New stable claims require versioned behavior and browser evidence.

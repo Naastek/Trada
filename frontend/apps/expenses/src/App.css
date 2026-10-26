@@ -12,7 +12,6 @@
   --color-text: #1c2a25;
   --color-heading: #1c2a25;
   --color-text-secondary: #565f59;
-  --color-text-muted: #7a8079;
   --color-border-panel: rgba(28, 42, 37, .1);
   --color-border-medium: rgba(28, 42, 37, .16);
   --color-divider: rgba(28, 42, 37, .1);
@@ -812,3 +811,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 }
 
 .workbench-detail__placeholder { display: grid; place-items: center; min-height: 130px; margin-bottom: 12px; border: 1px dashed var(--color-border-medium); border-radius: 8px; color: var(--color-text-muted); font-size: 12px; }
+
+.invoice-pdf-review__text-layer .invoice-pdf-review__match { position: absolute; pointer-events: auto; overflow: visible; background: rgba(255, 218, 70, .48); outline: 2px solid rgba(199, 137, 11, .75); line-height: 1; }
+.invoice-pdf-review__match > span { inset: 0; width: 100%; height: 100%; }
+.invoice-pdf-review__match:focus-visible, .invoice-pdf-review__match[aria-pressed="true"] { outline: 2px solid var(--color-brand); outline-offset: 2px; }

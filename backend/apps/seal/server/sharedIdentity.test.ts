@@ -17,6 +17,29 @@ let directory:string,repository:Repository,store:FeishuStore
 beforeEach(async()=>{directory=await mkdtemp(join(tmpdir(),'seal-shared-identity-'));const path=join(directory,'seal.sqlite');repository=createRepository({sqlitePath:path,storageDir:join(directory,'files')});repository.provisionPlatformUserProfile('admin',{username:'admin',displayName:'合成管理员'});repository.provisionPlatformUserProfile('operator',{username:'operator',displayName:'合成经办人'});repository.setSealRole('admin',{actor:admin,role:'admin'});store=createFeishuStore(path,repository)})
 afterEach(async()=>{store.close();repository.close();await rm(directory,{recursive:true,force:true})})
 describe('Seal shared identity projection',()=>{
+  it.each([operator,admin])('reads disabled legacy metadata alongside shared connections for $username without enabling binding',async(actor)=>{
+    const config:FeishuConnectionConfig={id:'legacy',name:'停用旧连接',appId:'legacy-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',enabled:false,approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
+    const sharedConfig:FeishuConnectionConfig={...config,id:'seal-a',name:'共享连接',appId:'seal-app',tenantKey:'tenant-a',enabled:true}
+    const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(),getUserInfo:vi.fn()}
+    const resolve=vi.fn(async()=>[{connectionId:'seal-a',identity:null}])
+    const importer=new FeishuApprovalImporter(repository,store,[config,sharedConfig],api,async b=>b,async b=>b,{resolve,record:vi.fn()})
+    const app=createApp(repository,{authOverride:actor,feishuImporter:importer})
+    const available=await request(app).get('/api/identity-connections').expect(200)
+    expect(available.body.connections).toEqual([
+      expect.objectContaining({connectionId:'legacy',enabled:false,selfBindAllowed:false,reason:'unavailable'}),
+      expect.objectContaining({connectionId:'seal-a',enabled:true,selfBindAllowed:true}),
+    ])
+    expect(resolve).toHaveBeenCalledWith('',[expect.objectContaining({connectionId:'seal-a',enabled:true})])
+    await request(app).get('/api/bootstrap').expect(200)
+    await request(app).get('/api/feishu/import-failures').expect(200)
+    await request(app).get('/api/feishu/admin/configuration').expect(actor===admin?200:403)
+    await request(app).get('/api/identity-connections/legacy/authorize?popup=1').expect(409)
+    await request(app).get('/api/identity-connections/legacy/authorize?tenantKey=wrong').expect(409)
+    await request(app).post('/api/feishu/connections/legacy/skip-binding').expect(409)
+    expect(()=>importer.approvalDefinitionOptions('legacy')).toThrow('飞书连接已停用')
+    expect(api.getApprovalDefinitionOptions).not.toHaveBeenCalled()
+    expect(api.exchangeOauthCode).not.toHaveBeenCalled()
+  })
   it('keeps a legacy connection without a tenant key available to local OAuth when sharing is disabled',async()=>{
     const config:FeishuConnectionConfig={id:'seal-a',name:'旧连接',appId:'seal-app',appSecret:'synthetic-only',verificationToken:'synthetic-only',approvalCode:'synthetic',oauthRedirectUrl:'https://seal.test/callback',fields:{company:'company',stampTypes:'stamps',reason:'reason',attachments:'files'},companyOptions:{},stampOptions:{}}
     const api:FeishuApiClient={subscribeApproval:vi.fn(),getApprovalDefinitionOptions:vi.fn(),getApprovalInstance:vi.fn(),downloadAttachment:vi.fn(),exchangeOauthCode:vi.fn(),getUserInfo:vi.fn()}

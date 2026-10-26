@@ -77,7 +77,7 @@ export function VerifiedProfitReview({ boot, deal, onSaved, compact = false, ini
       <ComponentReview currency={currency} name="specialLoss" value={draft.specialLoss} documents={dealDocuments} readOnly={!canEdit || saving} onChange={value => update('specialLoss', value)} />
       <TextAreaField disabled={!canEdit || saving} label="本次核实说明" required value={reason} onChange={setReason} />
       {error ? <ErrorState message={error} /> : null}{review.currentDeclaration ? <p>当前为第 {review.currentDeclaration.revision} 次核实版本。</p> : null}
-      {canEdit ? <Button disabled={saving || !review.canSubmit} variant="primary" onClick={() => void save()}>{saving ? '正在保存核实结果…' : '保存核实利润'}</Button> : <p>当前账号仅可查看核实结果。</p>}
+      {canEdit ? <Button disabled={!review.canSubmit} loading={saving} loadingLabel="正在保存核实结果…" variant="primary" onClick={() => void save()}>保存核实利润</Button> : <p>当前账号仅可查看核实结果。</p>}
     </> : <EmptyState title="暂无核实资料" message="选择业务月份和币种后重试。" />}
   </Stack></Panel>
 }

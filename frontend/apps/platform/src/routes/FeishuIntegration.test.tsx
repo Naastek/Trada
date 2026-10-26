@@ -49,7 +49,7 @@ describe('central Feishu integration', () => {
     expect(screen.queryByTitle('费用报销飞书集成')).not.toBeInTheDocument()
     await act(async () => finish(false))
     expect(screen.getByTitle('用印归档飞书集成')).toBeInTheDocument()
-    expect(screen.getByText('请先保存或关闭当前配置窗口。')).toBeInTheDocument()
+    expect(screen.getByText('请先保存或结束当前编辑。')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '费用报销' }))
     await act(async () => finish(true))
     expect(await screen.findByTitle('费用报销飞书集成')).toBeInTheDocument()

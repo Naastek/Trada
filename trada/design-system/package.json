@@ -131,6 +131,10 @@
     "./theme": {
       "types": "./src/theme.tsx",
       "default": "./src/theme.tsx"
+    },
+    "./evidence": {
+      "types": "./src/evidence.tsx",
+      "default": "./src/evidence.tsx"
     }
   }
 }

@@ -2,6 +2,49 @@
    Reference palette -> semantic roles -> component geometry. Applications consume
    semantic/component tokens; only this file owns the controlled Trada themes. */
 :root {
+  /* Explicit appearance palette; semantic dark roles below contain references only. */
+  --trada-ref-dark-brand: #9ec9b4;
+  --trada-ref-dark-brand-strong: #b8dec9;
+  --trada-ref-dark-brand-soft: #243e32;
+  --trada-ref-dark-brand-contrast: #14241c;
+  --trada-ref-dark-app-bg: #181e1a;
+  --trada-ref-dark-surface: #222a24;
+  --trada-ref-dark-surface-subtle: #29332b;
+  --trada-ref-dark-surface-alt: #2c372e;
+  --trada-ref-dark-surface-control: #1c251f;
+  --trada-ref-dark-surface-muted: #354035;
+  --trada-ref-dark-surface-raised: #2c362e;
+  --trada-ref-dark-surface-active: #3a493c;
+  --trada-ref-dark-text: #e8eee5;
+  --trada-ref-dark-text-secondary: #c3cdbf;
+  --trada-ref-dark-text-muted: #b1bdae;
+  --trada-ref-dark-text-faint: #8e9e8a;
+  --trada-ref-dark-border: rgba(224, 238, 220, .2);
+  --trada-ref-dark-border-subtle: rgba(224, 238, 220, .14);
+  --trada-ref-dark-border-medium: rgba(224, 238, 220, .3);
+  --trada-ref-dark-border-control: #81917c;
+  --trada-ref-dark-sidebar-hover: rgba(232, 238, 229, .06);
+  --trada-ref-dark-sidebar-active-bg: rgba(232, 238, 229, .12);
+  --trada-ref-dark-ok: #acd8bc;
+  --trada-ref-dark-ok-soft: #243b2c;
+  --trada-ref-dark-warning: #efc879;
+  --trada-ref-dark-warning-soft: #41351f;
+  --trada-ref-dark-warning-surface: #352e1e;
+  --trada-ref-dark-danger: #f0b0a1;
+  --trada-ref-dark-danger-soft: #482e2a;
+  --trada-ref-dark-indigo-brand: #abc8ee;
+  --trada-ref-dark-indigo-brand-strong: #c2d8f4;
+  --trada-ref-dark-indigo-sidebar-bg: #172435;
+  --trada-ref-dark-indigo-brand-soft: #273b54;
+  --trada-ref-dark-terracotta-brand: #e8b79a;
+  --trada-ref-dark-terracotta-brand-strong: #f3cbb2;
+  --trada-ref-dark-terracotta-sidebar-bg: #2a1d17;
+  --trada-ref-dark-terracotta-brand-soft: #4d3428;
+  --trada-ref-dark-graphite-brand: #bfcac0;
+  --trada-ref-dark-graphite-brand-strong: #d5ded5;
+  --trada-ref-dark-graphite-sidebar-bg: #1b241d;
+  --trada-ref-dark-graphite-brand-soft: #343d35;
+
   /* Reference palette: retained turquoise green and warm neutrals. */
   --trada-ref-green-700: #1c4a3f;
   --trada-ref-green-950: #15241f;
@@ -29,11 +72,11 @@
   --trada-ref-green-150: #dcefce;
   --trada-ref-ink-900: #1c2a25;
   --trada-ref-ink-600: #565f59;
-  --trada-ref-ink-450: #7a8079;
+  --trada-ref-ink-450: #5f685f;
   --trada-ref-sand-450: #a89f92;
-  --trada-ref-success-700: #1f7d5a;
+  --trada-ref-success-700: #176b4a;
   --trada-ref-success-50: #eaf3ec;
-  --trada-ref-warning-700: #b06f1c;
+  --trada-ref-warning-700: #96580c;
   --trada-ref-warning-50: #fdf6ea;
   --trada-ref-warning-25: #fff9ef;
   --trada-ref-danger-700: #a5402f;
@@ -84,6 +127,9 @@
   --color-border-medium: var(--trada-ref-ink-alpha-16);
   --color-border-control: var(--trada-ref-ink-450);
   --color-divider: var(--color-border);
+  --color-focus-ring: var(--color-brand);
+  --trada-feedback-gap: 6px;
+  --trada-control-press-offset: 1px;
   --color-accent: var(--color-brand);
   --color-ok: var(--trada-ref-success-700);
   --color-ok-soft: var(--trada-ref-success-50);
@@ -156,3 +202,56 @@
 [data-theme-swatch="indigo"] { --theme-swatch-color: var(--trada-ref-indigo-700); }
 [data-theme-swatch="terracotta"] { --theme-swatch-color: var(--trada-ref-terracotta-700); }
 [data-theme-swatch="graphite"] { --theme-swatch-color: var(--trada-ref-graphite-700); }
+
+/* Appearance and brand are independent. Dark is explicitly controlled by the host;
+   the existing account brand IDs and light default retain their meaning. */
+:root[data-theme-scheme="dark"] {
+  --color-brand: var(--trada-ref-dark-brand);
+  --color-brand-strong: var(--trada-ref-dark-brand-strong);
+  --color-brand-soft: var(--trada-ref-dark-brand-soft);
+  --color-brand-contrast: var(--trada-ref-dark-brand-contrast);
+  --color-app-bg: var(--trada-ref-dark-app-bg);
+  --color-surface: var(--trada-ref-dark-surface);
+  --color-surface-subtle: var(--trada-ref-dark-surface-subtle);
+  --color-surface-alt: var(--trada-ref-dark-surface-alt);
+  --color-surface-control: var(--trada-ref-dark-surface-control);
+  --color-surface-muted: var(--trada-ref-dark-surface-muted);
+  --color-surface-raised: var(--trada-ref-dark-surface-raised);
+  --color-surface-active: var(--trada-ref-dark-surface-active);
+  --color-panel: var(--trada-ref-dark-surface);
+  --color-text: var(--trada-ref-dark-text);
+  --color-heading: var(--color-text);
+  --color-text-primary: var(--color-text);
+  --color-text-secondary: var(--trada-ref-dark-text-secondary);
+  --color-text-muted: var(--trada-ref-dark-text-muted);
+  --color-text-faint: var(--trada-ref-dark-text-faint);
+  --color-border: var(--trada-ref-dark-border);
+  --color-border-subtle: var(--trada-ref-dark-border-subtle);
+  --color-border-medium: var(--trada-ref-dark-border-medium);
+  --color-border-control: var(--trada-ref-dark-border-control);
+  --color-border-panel: var(--color-border);
+  --color-divider: var(--color-border);
+  --color-sidebar-bg: var(--trada-ref-dark-brand-contrast);
+  --color-sidebar-active-border: var(--color-brand);
+  --color-sidebar-text: var(--trada-ref-dark-text);
+  --color-sidebar-muted: var(--trada-ref-dark-text-muted);
+  --color-sidebar-active-text: var(--trada-ref-dark-text);
+  --color-sidebar-hover: var(--trada-ref-dark-sidebar-hover);
+  --color-sidebar-active-bg: var(--trada-ref-dark-sidebar-active-bg);
+  --color-ok: var(--trada-ref-dark-ok);
+  --color-ok-soft: var(--trada-ref-dark-ok-soft);
+  --color-warning: var(--trada-ref-dark-warning);
+  --color-warning-soft: var(--trada-ref-dark-warning-soft);
+  --color-warning-surface: var(--trada-ref-dark-warning-surface);
+  --color-danger: var(--trada-ref-dark-danger);
+  --color-danger-soft: var(--trada-ref-dark-danger-soft);
+}
+:root[data-theme-scheme="dark"][data-theme="indigo"] {
+  --color-brand: var(--trada-ref-dark-indigo-brand); --color-brand-strong: var(--trada-ref-dark-indigo-brand-strong); --color-sidebar-bg: var(--trada-ref-dark-indigo-sidebar-bg); --color-brand-soft: var(--trada-ref-dark-indigo-brand-soft); --color-brand-contrast: var(--trada-ref-dark-indigo-sidebar-bg);
+}
+:root[data-theme-scheme="dark"][data-theme="terracotta"] {
+  --color-brand: var(--trada-ref-dark-terracotta-brand); --color-brand-strong: var(--trada-ref-dark-terracotta-brand-strong); --color-sidebar-bg: var(--trada-ref-dark-terracotta-sidebar-bg); --color-brand-soft: var(--trada-ref-dark-terracotta-brand-soft); --color-brand-contrast: var(--trada-ref-dark-terracotta-sidebar-bg);
+}
+:root[data-theme-scheme="dark"][data-theme="graphite"] {
+  --color-brand: var(--trada-ref-dark-graphite-brand); --color-brand-strong: var(--trada-ref-dark-graphite-brand-strong); --color-sidebar-bg: var(--trada-ref-dark-graphite-sidebar-bg); --color-brand-soft: var(--trada-ref-dark-graphite-brand-soft); --color-brand-contrast: var(--trada-ref-dark-graphite-sidebar-bg);
+}

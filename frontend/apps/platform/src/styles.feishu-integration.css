@@ -4,9 +4,15 @@
 .feishu-integration-option:hover { background: var(--color-surface-raised); }
 .feishu-integration-option--active { border-color: var(--color-border); background: var(--color-surface); font-weight: 600; }
 .feishu-integration-frame { width: 100%; height: calc(100dvh - 64px); min-height: 420px; border: 0; border-radius: var(--radius); background: var(--color-surface); }
+.feishu-personal-settings .feishu-identity-row { align-items: center; padding: 12px 0; }
+.feishu-personal-settings .feishu-identity-row + .feishu-identity-row { border-top: 1px solid var(--color-border); }
+.feishu-personal-settings .feishu-identity-row__body { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; min-width: 0; }
+.feishu-personal-settings .feishu-identity-row__body p { margin: 0; flex-basis: 100%; }
 @media (max-width: 720px) {
   .feishu-integration-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .feishu-integration-options { flex-direction: row; flex-wrap: wrap; }
   .feishu-integration-option { padding: 8px; }
   .feishu-integration-frame { height: calc(100dvh - 166px); }
+  .feishu-personal-settings .feishu-identity-row { align-items: flex-start; }
+  .feishu-personal-settings .feishu-identity-row__body { flex-direction: column; gap: 6px; }
 }

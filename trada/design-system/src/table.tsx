@@ -1,5 +1,21 @@
 import type { ReactNode } from 'react'
 import { EmptyState } from './states'
+import { TextAction } from './controls'
+
+/** Controlled filtering pattern: query, URL, row scope and reset semantics belong to the App. */
+export function TableToolbar({ label = '筛选记录', children, summary, actions, onReset, className }: {
+  label?: string
+  children: ReactNode
+  summary?: ReactNode
+  actions?: ReactNode
+  onReset?: () => void
+  className?: string
+}) {
+  return <div aria-label={label} className={['trada-table-toolbar', className].filter(Boolean).join(' ')} role="group">
+    <div className="trada-table-toolbar__controls">{children}</div>
+    <div className="trada-table-toolbar__result"><span aria-live="polite" aria-atomic="true">{summary}</span>{onReset ? <TextAction onClick={onReset}>清除筛选</TextAction> : null}{actions}</div>
+  </div>
+}
 
 /**
  * Business-agnostic visual and geometry primitives for operational tables.

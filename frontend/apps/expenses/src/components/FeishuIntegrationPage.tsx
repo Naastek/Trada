@@ -7,6 +7,8 @@ import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummar
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 import { useFeishuSettings } from '../../../../integrations/feishuIdentity'
 
+import './FeishuIntegrationPage.css'
+
 import { deleteFeishuConnectionDraft, fetchFeishuOptions, fetchFeishuStatus, readFeishuDefinition, saveDefaultFeishuConnection, saveFeishuConnection, saveFeishuConnectionDraft, subscribeFeishuApprovalEvents, verifyFeishuConnection, type FeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
 
 const emptyFields: FeishuFieldMapping = { company: '', reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
@@ -41,6 +43,8 @@ function hasMeaningfulDraft(value: ReturnType<typeof emptyDraft>) {
 
 export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdentityMappings, onRegisterLeaveGuard, onConnectionChange, preferredConnectionId = '' }: { categories: string[]; isPlatformAdmin: boolean; preferredConnectionId?: string; onConnectionChange?: (connectionId: string) => void; onOpenIdentityMappings?: (connectionId: string) => void; onRegisterLeaveGuard?: (guard: (() => Promise<boolean>) | null) => void }) {
   const feishuSettings = useFeishuSettings()
+  const compactAdminView = isPlatformAdmin && new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
+  const ConnectionPanel = compactAdminView ? Panel : CollapsiblePanel
   const [status, setStatus] = useState<FeishuStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [statusReadFailed, setStatusReadFailed] = useState(false)
@@ -294,6 +298,8 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
   const eventCallbackUrl = `${window.location.origin}/trada/expenses/api/integrations/feishu/events/${encodeURIComponent(selectedConnectionId)}`
   const selectedSummary = connectionRows.find((entry) => entry.id === selectedConnectionId)
   const defaultConnection = statusConnections.find((entry) => entry.id === status?.defaultConnectionId)
+  const matchedConnections = identityConnections.filter((entry) => statusIdentities.some((identity) => identity.connectionId === entry.id))
+  const selectedIdentity = statusIdentities.find((entry) => entry.connectionId === selectedConnectionId)
   const matchedEnabledCount = identityConnections.filter((connection) => statusIdentities.some((identity) => identity.connectionId === connection.id)).length
   const eventSyncAttention = (status?.eventSync?.pending ?? 0) + (status?.eventSync?.failed ?? 0)
   const summaryState = statusReadFailed ? status ? 'stale' : 'error' : status ? 'ready' : 'unknown'
@@ -306,10 +312,10 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
   ]
 
   if (loading) return <LoadingState message="正在读取飞书集成配置..." />
-  return <div className="feishu-integration">
+  return <div className={`feishu-integration${compactAdminView ? ' feishu-integration--compact' : ''}`}>
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
-    <DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="feishu" scopeLabel="当前账号与飞书主体" title="飞书提交摘要" />
+    {!compactAdminView ? <><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="feishu" scopeLabel="当前账号与飞书主体" title="飞书提交摘要" />
     <Panel title="我的飞书" titleHint="每个飞书主体分别匹配对应账号；Expenses 统一整理发票，并提交到该主体的审批流程。">
       {!identityConnections.length ? <EmptyState message="暂无可用的飞书主体，请联系管理员。" /> : <div className="feishu-subject-grid">{identityConnections.map((subject) => {
         const subjectIdentity = statusIdentities.find((entry) => entry.connectionId === subject.id)
@@ -322,13 +328,18 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
           <div className="feishu-subject-card__actions">{subjectIdentity?.adminManaged ? <span>如需调整请联系管理员</span> : <Button disabled={!feishuSettings} icon={<Link2 size={15} />} onClick={() => feishuSettings?.open({module:'expenses',connectionId:subject.id,tenantKey:subject.tenantKey,onConnected:()=>void load()})}>{subjectIdentity ? '重新匹配账号' : '匹配飞书账号'}</Button>}{subjectIdentity && !isDefault ? <Button disabled={saving} onClick={() => void makeDefaultConnection(subject.id)}>设为默认报销流程</Button> : null}</div>
         </article>
       })}</div>}
-    </Panel>
-    {isPlatformAdmin ? <CollapsiblePanel title="飞书集成" defaultOpen>
-      <section className="feishu-connections" aria-labelledby="feishu-connections-heading">
-        <div className="feishu-connections__heading">
+    </Panel></> : null}
+    {isPlatformAdmin ? <ConnectionPanel title={compactAdminView ? '飞书主体配置' : '飞书集成'} defaultOpen actions={compactAdminView ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => void createConnection()}>新增飞书主体</Button> : undefined}>
+      {compactAdminView ? <div className="feishu-business-preferences">
+        <SelectField ariaLabel="默认报销流程" label="默认报销流程" emptyLabel={matchedConnections.length ? '请选择报销流程' : '暂无已匹配流程'} disabled={saving || statusReadFailed || !matchedConnections.length} options={matchedConnections.map((entry) => ({ value: entry.id, label: `${entry.name} / ${entry.approvalName || '尚未读取'}` }))} sortOptions={false} value={status?.defaultConnectionId ?? ''} onChange={(value) => void makeDefaultConnection(value)} />
+        {connection?.enabled ? <div className="feishu-business-preferences__identity"><span>{selectedIdentity ? '当前主体已匹配' : '当前主体未匹配'}</span>{selectedIdentity?.adminManaged ? <span>由管理员统一配置</span> : <Button disabled={!feishuSettings || statusReadFailed} icon={<Link2 size={15} />} onClick={() => feishuSettings?.open({ module: 'expenses', connectionId: connection.id, tenantKey: connection.tenantKey, onConnected: () => void load() })}>{selectedIdentity ? '重新匹配账号' : '匹配飞书账号'}</Button>}</div> : null}
+        {eventSyncAttention > 0 ? <span className="feishu-business-preferences__attention">审批同步待处理 {eventSyncAttention} 项</span> : null}
+      </div> : null}
+      <section className="feishu-connections" aria-label={compactAdminView ? '飞书主体列表' : undefined} aria-labelledby={compactAdminView ? undefined : 'feishu-connections-heading'}>
+        {compactAdminView ? null : <div className="feishu-connections__heading">
           <div><h3 id="feishu-connections-heading">飞书主体配置</h3></div>
           <Button icon={<Plus size={15} />} variant="primary" onClick={() => void createConnection()}>新增飞书主体</Button>
-        </div>
+        </div>}
         {connectionRows.length ? <div className="table-wrap table-viewport"><table>
           <thead><tr><th>飞书主体</th><th>审批流程</th><th>App ID</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
           <tbody>{connectionRows.map((entry) => <tr className={entry.id === selectedConnectionId ? 'is-selected' : undefined} key={entry.id}>
@@ -410,6 +421,6 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
         </div> : null}
       </section> : null}
       {confirmDialog}
-    </CollapsiblePanel> : null}
+    </ConnectionPanel> : null}
   </div>
 }

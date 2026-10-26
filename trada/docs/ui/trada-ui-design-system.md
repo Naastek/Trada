@@ -184,7 +184,7 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 - 移动菜单必须提供软件切换入口；桌面侧栏隐藏后，manifest 中全部运行应用仍必须可从小屏界面互相跳转。
 
 - 侧栏用户区使用共享 `SidebarUserMenu`：显示名和有效角色保留在单一触发按钮，退出、个人操作和只读模拟入口收入菜单。折叠时保留可访问入口；模拟身份、到期、只读限制及退出模拟仍在共享常驻横幅，不能收入菜单。
-- 全部运行应用的用户菜单与移动导航提供同一“飞书设置”入口。当前仅按有效账号与App开通状态链接既有模块设置，必须明确绑定尚未共享；模块身份、OAuth、凭据、审批和权限不进入组件库。
+- 全部运行应用的用户菜单与移动导航提供同一“飞书设置”入口，直接进入账号权限中心的个人飞书栏目；其他业务 App 在新标签打开以保留当前工作区。个人栏目直接显示组织身份和可使用业务，已绑定组织的重新连接与解除操作收在「更多」中，原有独立连接默认折叠，不重复提供业务配置导航。业务流程内需要授权时保留共享弹窗与独立 OAuth 窗口，成功后回读服务端状态。共享身份按本人有效账号和 App 开通状态展示；模块凭据、审批和权限仍归业务 App，不进入组件库。
 
 **R1 身份与菜单契约**：用户菜单触发按钮只显示一次身份，包含显示名和本 App 的中文有效角色；可选用户名与明确标作“备注”的文字，重复角色的备注不显示。身份区不承载运行模式、数据范围、权限明细、会话生命周期或只读模拟说明；后者继续在原有状态/横幅呈现。弹层只放主题、产品和通用动作，不重复姓名或角色。共享 `SidebarUserMenu` 提供结构化 `userIdentity`，保留旧 `identity` 调用兼容并同时去掉弹层重复身份；十个运行 App 均使用 `userIdentity`，业务入口旧 `identity` 调用为 0；兼容 prop 留给未迁移的外部调用，不用于新代码。已认证的桌面/移动菜单使用同一四套主题选择器，需验证菜单焦点、方向键、选中态、只读模拟和会话门禁。PassAuth 现有专有壳层仍属登记例外，不因这次菜单改造强制迁入 AppShell。
 
@@ -429,7 +429,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 边界：
 
 - **上移到 `@trada/ui`（业务无关）**：
-  - `@trada/ui/controls`：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label`/`title`）、`TextAction`（表格内文字按钮动作，`danger` 表示删除类）、`TextActionLink`（表格内文字链接动作）、`ButtonLink`（按钮外观的导航链接）。
+  - `@trada/ui/controls`：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性；可选 `loading` / `loadingLabel` 保留焦点、预留宽度并阻止重复激活）、`IconButton`（必填 `label`，自动补 `aria-label`/`title`）、`TextAction`（表格内文字按钮动作，`danger` 表示删除类）、`TextActionLink`（表格内文字链接动作）、`ButtonLink`（按钮外观的导航链接）。
   - `@trada/ui/form`：`Field` / `DisplayField` / `SelectField` / `DateInput` / `MonthInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。单选业务选项必须使用 Trada `SelectField`；表格单元格、工具条和无可见字段标签的紧凑场景使用 `@trada/ui/choiceSelect` `ChoiceSelectControl`。业务应用禁止直接渲染原生 `<select>`，共享库不提供 native select 兼容组件，也不得通过导入别名绕过。业务顺序不能重排时设置 `sortOptions={false}`，审批摘要等长选项设置 `wrapOptionLabels`，完整内容不得用省略号隐藏。
   - `@trada/ui/checkbox`：所有 checkbox 式布尔、权限、行选择和批量选择统一使用 `Checkbox` 或 `CheckboxField`；switch 式开关统一使用 `Switch` 或 `SwitchField`。业务 App 与共享 UI 都不得渲染 `<input type="checkbox">`、以 `createElement` / `document.createElement` 构造 checkbox，或用 `input[type="checkbox"]` 编写视觉样式。应用本地 CSS 只可安排共享控件在业务布局中的位置，不能重建 checkbox/switch 的视觉、状态或焦点样式。
     - **派生与预选引用**：由已选项目自动带出、或由当前页面上下文预选且不可在此处改写的值，必须使用 `DisplayField` 展示标签和值；它不是禁用输入框，不能使用 `Field` + 空 `onChange` + `disabled` 伪装。值尚可由用户选择或重选时，继续使用 `SelectField`；`DisplayField` 不承载业务对象、权限或计算规则，只接收调用方提供的展示值。
@@ -456,6 +456,12 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 - 公开入口、导出成员、内部模块层级和真实消费者登记于 [`catalog.json`](../../../trada/design-system/catalog.json)。新增/调整模块时同步目录；AST 门禁校验实际依赖，目录文字不代替运行证据。
 - 飞书身份设置由 `frontend/integrations/feishuIdentity` 在 App 根部装配，通过 `SidebarUserMenu.productActions` 和 `AppShell.mobile.productActions` 注入。共享 UI 不调用业务 API，不持有连接能力、绑定状态机或业务权限；预览屏蔽和异步请求生命周期由产品集成负责。
 - 清单搜索需要显式清除操作时启用 `SearchField clearable`。清除只发出空查询并将焦点归还输入，筛选语义、分区状态与 URL 由 App 持有；不能用该操作提交表单或清除其他分区的查询。
+
+- 异步写入使用共享 `Button loading` 表达进度，提交函数仍检查保存状态；失败保留草稿，未知结果不得当作成功。弹窗底部保存按钮在表单外时，通过 `form` 和唯一表单 `id` 关联，使用 `type="submit"` 与单一 `onSubmit` 路径，保证多输入表单 Enter 可用。
+- 字段错误与说明使用 `Field` / `TextAreaField` / `SelectField` 的 `error` / `description`，上传错误使用 `FileInput error`。共享层负责真实焦点目标的 ARIA 关联；校验规则、时机、首错定位和业务请求归 App。
+- 普通清单工具条可使用 `@trada/ui/table` 的 `TableToolbar`，由 App 传入已授权结果数量及一次性 reset 回调；不能让共享组件接管 URL、查询、排序、分页或业务范围。
+- 原件上的可激活关联使用 `@trada/ui/evidence` 的 `EvidenceMarker`，必须提供可理解的名称与回调。坐标、页码、可信度、唯一匹配和保存语义归 App。跳转只改变定位或焦点，不得暗中写入业务值。
+- 以上组件的示例、边界与动效规则见[使用说明](component-feedback-and-evidence.md)。`ThemeProvider scheme` 是受控明暗接口；本人偏好仍只保存四个品牌预设，开放正式暗色入口前须完成业务页验收，不能由基础 token 已存在推导出产品暗色认证。
 - 历史选择器重绘的未迁移范围由 `test/fixtures/shared-choice-legacy-overrides.json` 精确冻结到文件、选择器、媒体条件、属性和值，并注明 owner 和退出条件。它是待消除债务，不构成新的样式许可；新增、扩大或失效登记均由所有权门禁拒绝。
 
 ### 日期与月份选择

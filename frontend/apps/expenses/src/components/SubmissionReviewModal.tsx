@@ -1,3 +1,4 @@
+import type { ReviewEvidenceField } from './InvoicePdfReview'
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, IconButton } from '@trada/ui/controls'
@@ -121,6 +122,7 @@ export function SubmissionReviewModal({
   submitting: boolean
 }) {
   const [currentIndex, setCurrentIndex] = useState(0)
+  const [activeEvidenceField, setActiveEvidenceField] = useState<ReviewEvidenceField | null>(null)
   const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set())
   const [editingField, setEditingField] = useState<EditableField>(null)
   const [draft, setDraft] = useState<ReviewDraft>({ category: '', amount: '', invoiceType: '普通发票', taxAmount: '', note: '' })
@@ -131,6 +133,12 @@ export function SubmissionReviewModal({
   const [previewState, setPreviewState] = useState<{ itemId: string; status: 'loading' | 'ready' | 'error' }>({ itemId: '', status: 'loading' })
   const [localError, setLocalError] = useState('')
   const reviewRef = useRef<HTMLDivElement>(null)
+  const focusEvidenceField = useCallback((field: ReviewEvidenceField) => {
+    setActiveEvidenceField(field)
+    const group = reviewRef.current?.querySelector<HTMLElement>(`.submission-review__metadata [data-evidence-field="${field}"]`)
+    const target = group?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)') ?? group
+    target?.focus()
+  }, [])
   const previewConnectionId = preview?.connectionId ?? ''
   const orderedItems = useMemo(() => items.map((item, originalIndex) => ({ item, originalIndex })).sort((left, right) => {
     const leftDate = left.item.invoice_date
@@ -208,6 +216,7 @@ export function SubmissionReviewModal({
   useEffect(() => {
     if (!currentItem) return
     const next = draftFor(currentItem)
+    setActiveEvidenceField(null)
     setDraft(next)
     setBaseline(next)
     setEditingField(null)
@@ -378,7 +387,7 @@ export function SubmissionReviewModal({
       {error || localError ? <ErrorState message={localError || error} action={<Button onClick={() => { setLocalError(''); onClearError() }}>关闭提示</Button>} /> : null}
 
       <section className="submission-review__document" aria-label={`发票预览：${currentItem.original_filename}`}>
-        <SubmissionReviewPreview batchId={batchId} currentIndex={currentIndex} infoBandText={pdfInfoText} items={orderedItems} onStatusChange={handlePreviewStatus} />
+        <SubmissionReviewPreview activeEvidenceField={activeEvidenceField} onEvidenceSelect={focusEvidenceField} batchId={batchId} currentIndex={currentIndex} infoBandText={pdfInfoText} items={orderedItems} onStatusChange={handlePreviewStatus} />
         <div className="submission-review__highlight-layer" aria-label="识别内容高亮">
           {recognizedLabels.map((entry) => <mark key={entry.label}><span>{entry.label}</span><strong>{entry.value}</strong></mark>)}
         </div>
@@ -396,11 +405,11 @@ export function SubmissionReviewModal({
         <div className="submission-review__metadata-grid">
           <div><span>序号</span><strong>{currentIndex + 1}</strong></div>
           <div><span>发票名称</span><strong>{currentItem.original_filename}</strong></div>
-          <div>
+          <div data-evidence-field="category" tabIndex={-1} onFocusCapture={() => setActiveEvidenceField('category')}>
             <span>类别</span>
             {editingField === 'category' ? <SelectField ariaLabel="修改报销类目" disabled={mutationsDisabled} label="修改报销类目" options={categories.map((category) => ({ label: category, value: category }))} sortOptions={false} value={draft.category} onChange={(value) => setDraft((current) => ({ ...current, category: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('category')}>{draft.category || '待确认'}</button>}
           </div>
-          <div>
+          <div data-evidence-field="amount" tabIndex={-1} onFocusCapture={() => setActiveEvidenceField('amount')}>
             <span>金额</span>
             {editingField === 'amount' ? <Field disabled={mutationsDisabled} inputMode="decimal" label="修改金额" value={draft.amount} onChange={(value) => setDraft((current) => ({ ...current, amount: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('amount')}>{draft.amount ? `¥${draft.amount}` : '待补充'}</button>}
           </div>
@@ -408,7 +417,7 @@ export function SubmissionReviewModal({
             <span>发票类型</span>
             {editingField === 'invoiceType' ? <SelectField ariaLabel="修改发票类型" disabled={mutationsDisabled} label="修改发票类型" options={[{ label: '普通发票', value: '普通发票' }, { label: '增值税专用发票', value: '增值税专用发票' }]} sortOptions={false} value={draft.invoiceType} onChange={(value) => setDraft((current) => ({ ...current, invoiceType: value as ReviewDraft['invoiceType'], taxAmount: value === '普通发票' ? '' : current.taxAmount }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('invoiceType')}>{draft.invoiceType}</button>}
           </div>
-          <div>
+          <div data-evidence-field="taxAmount" tabIndex={-1} onFocusCapture={() => setActiveEvidenceField('taxAmount')}>
             <span>税额</span>
             {draft.invoiceType === '普通发票'
               ? <strong>不适用</strong>
