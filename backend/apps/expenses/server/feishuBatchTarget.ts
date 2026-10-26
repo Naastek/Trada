@@ -26,6 +26,11 @@ export function defaultBatchTarget(connection: FeishuConnection | null, authUser
     : undefined
 }
 
+export function systemDefaultFeishuConnection(db: DatabaseSync) {
+  const hasSettings = db.prepare("select 1 from sqlite_master where type='table' and name='expenses_settings'").get()
+  return hasSettings ? db.prepare('select value_json from expenses_settings where key=?').get('feishu_default_connection') as { value_json: string } | undefined : undefined
+}
+
 export function resolveDefaultFeishuConnection(db: DatabaseSync, authUserId: string, connections: FeishuConnection[], identity: (authUserId: string, connectionId: string) => FeishuIdentityLink | null, timestamp: () => string) {
   const saved = db.prepare('select connection_id from expenses_feishu_user_defaults where auth_user_id=?').get(authUserId) as { connection_id: string } | undefined
   if (saved) {
@@ -35,8 +40,15 @@ export function resolveDefaultFeishuConnection(db: DatabaseSync, authUserId: str
   const eligible = connections.filter((connection) => connection.enabled && identity(authUserId, connection.id))
   // An invalid personal choice is never replaced by an implicit fallback.
   if (saved) return { connectionId: '', resolution: 'selection_required' as const }
-  if (eligible.length !== 1) return { connectionId: '', resolution: eligible.length ? 'selection_required' as const : 'unavailable' as const }
-  const connectionId = eligible[0]!.id
+  const systemDefault = systemDefaultFeishuConnection(db)
+  let preferredId: unknown
+  if (systemDefault) {
+    try { preferredId = JSON.parse(systemDefault.value_json) } catch { /* Invalid policy must not choose another organization. */ }
+  }
+  const preferred = systemDefault ? eligible.find((connection) => connection.id === preferredId) : undefined
+  if (systemDefault && !preferred) return { connectionId: '', resolution: eligible.length ? 'selection_required' as const : 'unavailable' as const }
+  if (!preferred && eligible.length !== 1) return { connectionId: '', resolution: eligible.length ? 'selection_required' as const : 'unavailable' as const }
+  const connectionId = (preferred ?? eligible[0]!).id
   db.prepare(`insert into expenses_feishu_user_defaults(auth_user_id,connection_id,updated_at) values(?,?,?)
     on conflict(auth_user_id) do update set connection_id=excluded.connection_id,updated_at=excluded.updated_at`).run(authUserId, connectionId, timestamp())
   return { connectionId, resolution: 'auto_assigned' as const }

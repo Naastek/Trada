@@ -8,7 +8,7 @@ import type { IdentityBridge, IdentityConnection } from '@trada/feishu-identity'
 import type { ExpensesActor } from './auth.js'
 import { assertBatchInformationConfirmed, assertNoDuplicateInvoices, assertNoOpenBatchExceptions, buildExpenseWorkbook, buildFeishuExpensePdf, exportRows, reimbursementDate } from './createApp.js'
 import { HttpError } from './httpError.js'
-import { defaultBatchTarget, listFeishuTargets, resolveDefaultFeishuConnection, selectBatchTarget } from './feishuBatchTarget.js'
+import { defaultBatchTarget, listFeishuTargets, resolveDefaultFeishuConnection, selectBatchTarget, systemDefaultFeishuConnection } from './feishuBatchTarget.js'
 import {
   archiveConnectionRevision, canonicalTenantName, decideAdminManagedOAuthProof, installCredentialArchive,
   resolveUnknownRecoveryOwner,
@@ -1727,7 +1727,7 @@ export class ExpensesFeishuIntegration {
         on conflict(connection_id,auth_user_id) do update set
         feishu_user_id=excluded.feishu_user_id,feishu_user_name=excluded.feishu_user_name,updated_at=excluded.updated_at`
       ).run(connection.id, actor.authUserId, feishuUserId, text(user.name), currentIdentity?.accountOptionId ?? '', timestamp)
-      this.db.prepare('insert or ignore into expenses_feishu_user_defaults(auth_user_id,connection_id,updated_at) values(?,?,?)').run(actor.authUserId, connection.id, timestamp)
+      if (!systemDefaultFeishuConnection(this.db)) this.db.prepare('insert or ignore into expenses_feishu_user_defaults(auth_user_id,connection_id,updated_at) values(?,?,?)').run(actor.authUserId, connection.id, timestamp)
       this.db.exec('commit')
     } catch (error) { this.db.exec('rollback'); throw error }
     if (shared) await this.synchronizeSharedIdentity(actor,shared.cookie,shared.bridge)
