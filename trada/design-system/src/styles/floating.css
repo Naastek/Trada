@@ -1,6 +1,6 @@
 .trada-floating-toolbar {
   position: sticky;
-  top: calc(var(--trada-floating-toolbar-offset, 0px) + 8px);
+  top: 8px;
   z-index: calc(var(--trada-z-mobile-header) - 1);
   display: flex;
   flex-wrap: wrap;
@@ -26,11 +26,11 @@
 .trada-floating-toolbar--start { margin-right: auto; margin-left: 0; }
 /* Horizontal clipping must not create a separate scrollport for a sticky tool group. */
 .workspace:has(> .workspace-content > .trada-floating-toolbar) { overflow-x: clip; }
-.main-content > .trada-floating-toolbar, .main-area > .trada-floating-toolbar {
+.main-content > .app-shell__main-viewport > .trada-floating-toolbar, .main-area > .app-shell__main-viewport > .trada-floating-toolbar {
   margin-right: var(--page-padding-x, 24px);
   max-width: calc(100% - 2 * var(--page-padding-x, 24px));
 }
-.main-content > .trada-floating-toolbar--start, .main-area > .trada-floating-toolbar--start {
+.main-content > .app-shell__main-viewport > .trada-floating-toolbar--start, .main-area > .app-shell__main-viewport > .trada-floating-toolbar--start {
   margin-right: auto;
   margin-left: var(--page-padding-x, 24px);
 }
@@ -113,8 +113,7 @@
 .trada-floating-surface {
   min-width: 0;
   width: 100%;
-  max-height: calc(100dvh - 24px);
-  overflow: auto;
+  overflow: hidden;
   overscroll-behavior: contain;
   padding: 12px;
   border: 1px solid var(--color-border-medium);
@@ -126,6 +125,7 @@
   line-height: 1.5;
   transform-origin: var(--trada-floating-origin);
 }
+.trada-floating-surface__viewport { height: auto; max-height: calc(100dvh - 52px); overscroll-behavior: contain; }
 .trada-floating-surface--tooltip { padding: 8px 10px; color: var(--color-text-secondary); }
 .trada-floating-surface--menu { padding: 4px; }
 .trada-floating-surface--menu :is([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']) {

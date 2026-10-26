@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Button } from '@trada/ui/controls'
 import { useDialogFocusLifecycle } from '@trada/ui/surfaces'
@@ -33,11 +34,11 @@ export function DocumentPreviewDialog({ title, onClose, children }: {
           <strong id={titleId}>{title}</strong>
           <Button aria-label="关闭放大预览" onClick={close}>关闭</Button>
         </div>
-        <div className="document-preview-modal__body" onClick={close}>
+        <ScrollArea className="document-preview-modal__body-scroll-area" viewportClassName="document-preview-modal__body"  viewportProps={{ "onClick": close }}>
           <div className="document-preview-modal__sheet-shell" onClick={(event) => event.stopPropagation()}>
             {children}
           </div>
-        </div>
+        </ScrollArea>
       </div>
     </div>
   )

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { CheckboxField } from '@trada/ui/form'
@@ -73,7 +74,7 @@ export function AdminPreferencePanel({ resource, onSaved }: { resource: Preferen
         <Button disabled={saving || batchOptions.length === 0 || Boolean(error)} onClick={() => void save(selectedUsers, batchOptions.flatMap(option => option.keys), true)}>批量显示</Button>
         <Button disabled={saving || batchOptions.length === 0 || Boolean(error)} onClick={() => void save(selectedUsers, batchOptions.flatMap(option => option.keys), false)}>批量隐藏</Button>
       </div>
-      <div className="table-viewport">
+      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport" >
         <table className="data-table">
           <thead><tr><th>资料</th>{rows.map(row => <th key={row.user.id}><CheckboxField
             label={row.user.name || row.user.username} checked={selectedUsers.includes(row.user.id)} disabled={saving}
@@ -90,7 +91,7 @@ export function AdminPreferencePanel({ resource, onSaved }: { resource: Preferen
             })}
           </tr>)}</tbody>
         </table>
-      </div>
+      </ScrollArea>
     </>}
   </div>
 }

@@ -796,6 +796,9 @@ describe('PdfWorkspace editor interactions', () => {
     const root = viewport.closest('.trada-scroll-area')
 
     expect(root).toBeInTheDocument()
+    Object.defineProperties(viewport, { clientHeight: { configurable: true, value: 200 }, clientWidth: { configurable: true, value: 300 }, scrollHeight: { configurable: true, value: 600 }, scrollWidth: { configurable: true, value: 900 } })
+    fireEvent.scroll(viewport)
+    await waitFor(() => expect(within(root as HTMLElement).getByRole('scrollbar', { name: '纵向滚动' })).toHaveAttribute('aria-valuemax', '400'))
     expect(within(root as HTMLElement).getByRole('scrollbar', { name: '纵向滚动' })).toBeInTheDocument()
     expect(within(root as HTMLElement).getByRole('scrollbar', { name: '横向滚动' })).toBeInTheDocument()
     expect(container.querySelector('.pdf-page-scroll-shell')).toBe(root)

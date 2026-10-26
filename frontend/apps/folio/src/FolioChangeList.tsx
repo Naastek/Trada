@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useState } from 'react'
 import { valueText } from './historyValue'
 import { TextAction } from '@trada/ui/controls'
@@ -66,7 +67,7 @@ export function FolioChangeList({ changes, catalogs, records, actor, showRecord 
           </dl>
           {change.evidence.kind === 'snapshot' ? <p className="folio-history__evidence">{snapshotEvidence(change)}</p> : null}
           {change.evidence.kind !== 'snapshot' && change.evidence.note ? <p className="folio-history__evidence">{change.evidence.note}</p> : null}
-          {change.fieldChanges.length ? <div className="table-viewport folio-history__table-wrap"><table className="folio-history__table" aria-label="字段修改对照"><thead><tr><th scope="col">字段</th><th scope="col">修改前</th><th scope="col">修改后</th></tr></thead><tbody>{change.fieldChanges.map((field, index) => <tr key={`${field.field}:${index}`}><th scope="row">{field.label}</th><td>{valueText(field.before, field.beforeKnown, field.field, catalog, catalogs, records)}</td><td>{valueText(field.after, field.afterKnown, field.field, catalog, catalogs, records)}</td></tr>)}</tbody></table></div> : <p>未取得字段变更明细。</p>}
+          {change.fieldChanges.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-history__table-wrap" ><table className="folio-history__table" aria-label="字段修改对照"><thead><tr><th scope="col">字段</th><th scope="col">修改前</th><th scope="col">修改后</th></tr></thead><tbody>{change.fieldChanges.map((field, index) => <tr key={`${field.field}:${index}`}><th scope="row">{field.label}</th><td>{valueText(field.before, field.beforeKnown, field.field, catalog, catalogs, records)}</td><td>{valueText(field.after, field.afterKnown, field.field, catalog, catalogs, records)}</td></tr>)}</tbody></table></ScrollArea> : <p>未取得字段变更明细。</p>}
         </div> : null}
       </li>
     })}</ol>

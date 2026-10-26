@@ -38,7 +38,7 @@ export function WorkbenchFeishuTarget({ batch, disabled, readOnly, state, onChan
     {state.target?.bound ? <span className="workbench-feishu-target__identity">申请人：{state.target.feishuUserName || '已连接的飞书账号'}</span> : null}
     {!locked && state.target?.enabled && !state.target.bound && state.target.selfBindAllowed ? <Button disabled={saving || disabled || !settings} onClick={() => settings?.open({ module: 'expenses', connectionId: state.target!.connectionId, tenantKey: state.target!.tenantKey })}>授权飞书账号</Button> : null}
     {!locked && (state.error || saveError) ? <Button disabled={saving} onClick={() => { setSaveError(''); state.reload() }}>刷新流程</Button> : null}
-    {!locked && state.invalid && state.target?.enabled ? <Button disabled={disabled || saving} onClick={() => void select(state.connectionId)}>确认使用更新后的流程</Button> : null}
+    {!locked && state.invalid && state.target?.enabled ? <Button disabled={disabled || saving} onClick={() => void select(state.connectionId)} loading={saving}>确认使用更新后的流程</Button> : null}
     {saving || !locked && message ? <small className="workbench-feishu-target__status" role={saveError || state.error || state.invalid ? 'alert' : 'status'}>{saving ? '正在保存报销流程…' : message}</small> : null}
   </section>
 }

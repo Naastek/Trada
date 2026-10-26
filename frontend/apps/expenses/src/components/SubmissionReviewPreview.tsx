@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useState } from 'react'
 import { batchItemFileUrl, batchItemReadablePreviewUrl, type BatchItem } from '../api/client'
 import { InvoicePdfReview, type ReviewEvidenceField } from './InvoicePdfReview'
@@ -25,7 +26,7 @@ function PreviewSlot({ active, batchId, infoBandText, item, onStatusChange, acti
   }, [active, onStatusChange, status])
   return <div hidden={!active}>
     {item.media_type.startsWith('image/') || (item.media_type === 'application/pdf' && item.matched_item_type_keys?.includes('铁路电子客票'))
-      ? <div className="submission-review__image-review"><img alt={`发票预览：${item.original_filename}`} onError={() => setStatus('error')} onLoad={() => setStatus('ready')} src={item.media_type === 'application/pdf' ? batchItemReadablePreviewUrl(batchId, item.id) : batchItemFileUrl(batchId, item.id)} /><div aria-label="PDF 下方信息栏" className="invoice-pdf-review__info-band"><strong>发票信息</strong><span>{infoBandText}</span></div></div>
+      ? <ScrollArea className="submission-review__image-review-scroll-area" viewportClassName="submission-review__image-review" ><img alt={`发票预览：${item.original_filename}`} onError={() => setStatus('error')} onLoad={() => setStatus('ready')} src={item.media_type === 'application/pdf' ? batchItemReadablePreviewUrl(batchId, item.id) : batchItemFileUrl(batchId, item.id)} /><div aria-label="PDF 下方信息栏" className="invoice-pdf-review__info-band"><strong>发票信息</strong><span>{infoBandText}</span></div></ScrollArea>
       : <InvoicePdfReview activeEvidenceField={active ? activeEvidenceField : undefined} onEvidenceSelect={active ? onEvidenceSelect : undefined} amountCents={item.amount_cents} category={item.classification_category} infoBandText={infoBandText} itemTypeKeys={item.matched_item_type_keys ?? EMPTY_ITEM_TYPES} onStatusChange={setStatus} readablePreviewUrl={(pageNumber) => batchItemReadablePreviewUrl(batchId, item.id, pageNumber)} taxAmountCents={item.tax_amount_cents} title={`发票预览：${item.original_filename}`} url={batchItemFileUrl(batchId, item.id)} />}
   </div>
 }

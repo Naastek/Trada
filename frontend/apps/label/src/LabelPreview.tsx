@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react'
 import { cropMarkPath, fieldText, labelContents, templatePlan, type Template } from './model'
 
@@ -24,7 +25,7 @@ export function LabelPreview({ template, onOverflow, print = false, activeIndex 
     return () => { active = false; observer?.disconnect() }
   }, [template, onOverflow, print, plan.paperWidth, plan.paperHeight])
   if (!plan.previewValid || (print && !plan.valid)) return null
-  return <div ref={root} className={print ? 'label-print-document' : 'label-preview-scroll'}><div className={print ? undefined : 'label-preview-pages'} style={print ? undefined : { zoom: fit }}>
+  const pages = <div className={print ? undefined : 'label-preview-pages'} style={print ? undefined : { zoom: fit }}>
     {Array.from({ length: plan.pages }, (_, page) => <section aria-label={`A4 第 ${page + 1} 页`} className="label-paper" key={page} style={{ width: `${plan.paperWidth}mm`, height: `${plan.paperHeight}mm`, padding: `${template.layout.margin}mm`, gridTemplateColumns: `repeat(${plan.columns}, ${plan.cardWidth}mm)`, gridAutoRows: `${plan.cardHeight}mm`, gap: `${template.layout.gap}mm` } as CSSProperties}>
       {Array.from({ length: Math.min(plan.capacity, plan.total - page * plan.capacity) }, (_, index) => {
         const sampleIndex = template.contentMode === 'different' ? page * plan.capacity + index : 0
@@ -36,5 +37,6 @@ export function LabelPreview({ template, onOverflow, print = false, activeIndex 
       })}
       {!print && template.layout.cropMarks && plan.valid && <svg className="label-crop-marks" aria-label="裁切标记" viewBox={`0 0 ${plan.paperWidth} ${plan.paperHeight}`}><path d={cropMarkPath(plan, template.layout, Math.min(plan.capacity, plan.total - page * plan.capacity))} fill="none" stroke="black" strokeWidth="0.15" /></svg>}
     </section>)}
-  </div></div>
+  </div>
+  return print ? <div ref={root} className="label-print-document">{pages}</div> : <ScrollArea className="label-preview-scroll-area" viewportClassName="label-preview-scroll" ref={root}>{pages}</ScrollArea>
 }

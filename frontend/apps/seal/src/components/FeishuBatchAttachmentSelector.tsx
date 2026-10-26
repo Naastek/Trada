@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { CheckCircle2, CircleDotDashed, FileText, FolderArchive } from 'lucide-react'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import type { FeishuBatchAttachment } from '../../shared/types'
@@ -61,7 +62,7 @@ export function FeishuBatchAttachmentSelector({
         <strong>审批附件</strong>
         <span>{ordered.length} 个文件</span>
       </div>
-      <div aria-label="飞书审批附件列表" aria-orientation="vertical" className="feishu-batch-selector__tabs" role="tablist">
+      <ScrollArea className="feishu-batch-selector__tabs-scroll-area" viewportClassName="feishu-batch-selector__tabs"  viewportProps={{ "aria-label": "飞书审批附件列表", "aria-orientation": "vertical", "role": "tablist" }}>
         {ordered.map((attachment, index) => {
           const active = attachment.case.id === activeCaseId
           const status = statusFor(attachment, activeCaseId, dirty)
@@ -91,7 +92,7 @@ export function FeishuBatchAttachmentSelector({
             </button>
           )
         })}
-      </div>
+      </ScrollArea>
     </nav>
   )
 }

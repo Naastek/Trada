@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { FloatingPopover } from '@trada/ui/floating'
@@ -389,7 +390,7 @@ export function PlanOrderComparisonPanel({
           </div>
           <span>{activeDetailRow.cell.orders.length} 笔</span>
         </div>
-        <div className="plan-order-detail-popover__table-wrap">
+        <ScrollArea className="plan-order-detail-popover__table-wrap-scroll-area" viewportClassName="plan-order-detail-popover__table-wrap table-viewport" >
           <DataTable
             ariaLabel="订单量明细表"
             empty="暂无订单明细"
@@ -418,7 +419,7 @@ export function PlanOrderComparisonPanel({
               },
             ]}
           />
-        </div>
+        </ScrollArea>
       </> : null}
     </FloatingPopover>
   )

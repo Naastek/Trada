@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pencil, Plus, Save } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
@@ -75,14 +76,14 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
     <Panel title="账号绑定管理" titleHint="账号绑定按飞书主体隔离；同一 Trada 用户可在不同飞书集成中分别绑定对应租户的飞书账号。">
       <SelectField ariaLabel="飞书主体 / 集成" label="飞书主体 / 集成" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} sortOptions={false} value={connectionId} onChange={(nextConnectionId) => { setConnectionId(nextConnectionId); onConnectionChange?.(nextConnectionId) }} />
       <div className="feishu-mappings__toolbar"><Button icon={<Plus size={15} />} variant="primary" onClick={add}>新增账号绑定</Button></div>
-      {links.length ? <div className="table-wrap table-viewport"><table>
+      {links.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table>
         <thead><tr><th>Expenses 用户</th><th>飞书用户</th><th>收款账户</th><th>更新时间</th><th>操作</th></tr></thead>
         <tbody>{links.map((link) => {
           const account = accountById.get(link.authUserId)
           const accountOption = accountOptions.find((option) => option.value === link.accountOptionId)
           return <tr key={link.authUserId}><td>{account ? accountLabel(account) : '账号已不存在或不可见'}</td><td>{link.feishuUserName || '未填写名称'}</td><td>{['textarea', 'input'].includes(accountWidgetType) ? '用户在工作台维护' : accountWidgetType === 'account' ? '当前流程控件不受 OpenAPI 支持' : accountOption?.label || link.accountOptionId || '未配置'}</td><td>{new Date(link.updatedAt).toLocaleString('zh-CN')}</td><td><Button icon={<Pencil size={14} />} onClick={() => edit(link)}>编辑</Button></td></tr>
         })}</tbody>
-      </table></div> : <EmptyState message="暂无账号绑定。" />}
+      </table></ScrollArea> : <EmptyState message="暂无账号绑定。" />}
     </Panel>
     <Modal className="feishu-mapping-modal" open={editorOpen} title={draft.authUserId && links.some((link) => link.authUserId === draft.authUserId) ? '编辑账号绑定' : '新增账号绑定'} onClose={() => { if (!saving) { setDraft(emptyDraft); setEditorOpen(false) } }}>
       <HelpTip content="该绑定仅作用于当前飞书主体；切换主体后请重新核对对应账号。" label="账号绑定背景说明" />
@@ -92,7 +93,7 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
         <Field id="feishu-mapping-user-name" label="飞书用户名称（便于识别）" value={draft.feishuUserName} onChange={(feishuUserName) => setDraft((current) => ({ ...current, feishuUserName }))} />
         {['textarea', 'input'].includes(accountWidgetType) ? <p>报销款收款账户由该用户在 Expenses 报销工作台右上角自行维护。</p> : accountWidgetType === 'account' ? <p>当前流程使用飞书 OpenAPI 不支持的原生收款账户控件；请先把审批定义改为多行文本控件并重新校验。</p> : <SelectField ariaLabel="飞书收款账户" emptyLabel="请选择飞书收款账户" label="飞书收款账户" options={accountOptions} sortOptions={false} value={draft.accountOptionId} onChange={(accountOptionId) => setDraft((current) => ({ ...current, accountOptionId }))} />}
       </FormGrid>
-      <ModalActions align="end"><Button disabled={saving || nativeAccountUnsupported || !draft.authUserId || !draft.feishuUserId.trim() || (!accountManagedByUser && !draft.accountOptionId)} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存账号绑定'}</Button><Button disabled={saving} onClick={() => { setDraft(emptyDraft); setEditorOpen(false) }}>取消</Button></ModalActions>
+      <ModalActions align="end"><Button disabled={saving || nativeAccountUnsupported || !draft.authUserId || !draft.feishuUserId.trim() || (!accountManagedByUser && !draft.accountOptionId)} icon={<Save size={15} />} variant="primary" onClick={() => void save()} loading={saving}>{'保存账号绑定'}</Button><Button disabled={saving} onClick={() => { setDraft(emptyDraft); setEditorOpen(false) }}>取消</Button></ModalActions>
     </Modal>
   </div>
 }

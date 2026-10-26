@@ -99,7 +99,7 @@ export function FolioExistingCustomerBinding({
         ) : <EmptyState title={null} message="暂无可关联的 Folio 客户。" />}
         <ModalActions align="end">
           <Button disabled={saving} onClick={close}>取消</Button>
-          <Button disabled={saving || !selectedId} variant="primary" onClick={() => void bind()}>{saving ? '正在关联…' : '确认关联'}</Button>
+          <Button disabled={saving || !selectedId} variant="primary" onClick={() => void bind()} loading={saving}>{'确认关联'}</Button>
         </ModalActions>
       </Modal>
     </>

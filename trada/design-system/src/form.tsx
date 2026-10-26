@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { ChevronLeft, ChevronRight, Upload } from 'lucide-react'
 import { ChoiceSelectField, type ChoiceSelectCreateAction, type ChoiceSelectOption } from './choiceSelect'
+import { ScrollArea } from './scrollArea'
 import { FloatingPopover } from './floating'
 
 export { CheckboxField } from './checkbox'
@@ -760,6 +761,11 @@ export function SelectField({
   )
 }
 
+/** The textarea itself owns editing, selection and scroll offsets. */
+export const TextAreaControl = forwardRef<HTMLTextAreaElement, Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'children'> & { rootClassName?: string }>(function TextAreaControl({ className, rootClassName, ...props }, ref) {
+  return <ScrollArea viewportAs="textarea" className={['trada-textarea', rootClassName].filter(Boolean).join(' ')} viewportClassName={className} viewportProps={props} ref={ref} />
+})
+
 export function TextAreaField({
   label,
   description,
@@ -798,7 +804,7 @@ export function TextAreaField({
   const isRequiredHighlight = Boolean(error) || highlight === true || highlight === 'required'
   return (
     <FieldFrame label={label} highlight={highlight} description={description} error={error} messageId={messageId}>
-      <textarea
+      <TextAreaControl
         aria-labelledby={label !== undefined ? `${messageId}-label` : undefined} aria-invalid={isRequiredHighlight || undefined} aria-describedby={describedBy}
         disabled={disabled}
         id={id}

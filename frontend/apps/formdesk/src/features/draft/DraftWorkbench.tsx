@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { observeFolioCatalog } from '../../components/observeFolioCatalog'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { ChevronDown, Copy, Download, FileText, Minus, Plus, Signature, Trash2 } from "lucide-react"
@@ -8,7 +9,7 @@ import { FloatingAction, FloatingPopover, FloatingToolbar } from "@trada/ui/floa
 import { Modal, ModalActions, Page } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState } from "@trada/ui/states"
 import { CheckboxField } from "@trada/ui/checkbox"
-import { Field as TextField, FilterGrid, SelectField } from "@trada/ui/form"
+import { Field as TextField, FilterGrid, SelectField, TextAreaControl } from "@trada/ui/form"
 import type { ToastTone } from "@trada/ui/toast"
 import { recognizeDraftFromRawInput } from "../../../shared/autoFill"
 import { applyCustomerServiceCompanyDefaults, calculateArrivalDate, createBlankDraftValues, createEmptyLineItem, DEFAULT_ARRIVAL_OFFSET_DAYS, draftRequiresContract, getDraftAttentionMissingFields, getDraftExportMissingFields, findReceiverWarehouseMatch, readArrivalOffsetDays, syncDraftFromLineItems, syncReceiverWarehouseFromMasterData, todayInputValue } from "../../../shared/draftModel"
@@ -44,7 +45,6 @@ import {
 import type { BootstrapPayload, ContractRecord, CreateRecordInputMap, DraftFormValues, DraftLineItem, ResolvedDocumentDraft, SignatureLayer, SignatureLayerState, SigningPresetKind, SigningPresetRecord } from "../../../shared/types"
 import { sortContractsByAddedDateDesc, type DocumentSide, canAccessFormDeskPermission, formatCustomerName, isSigningPresetVisibleForUser, signingKindLabel, sideLabel } from "../../workspaceModel"
 import { emptyFolioCatalog, folioSourceTable, type FolioCatalogPayload, type FolioViewResource } from "../../components/folioCatalog"
-
 import { directFolioValue, directFolioId, directFolioKind, isDirectFolioRecord, directFolioLabel, directFolioProductOptions } from "../../components/folioSelectionOptions"
 import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences } from "../../components/masterDataPreferences"
 import { formatUpstreamCompanyName, formatContractOptionLabel, pickSigningPreset } from "./draftChoicePresentation"
@@ -160,7 +160,7 @@ function RecognitionRawInputBox({
           </Button>
         )}
       </div>
-      <textarea
+      <TextAreaControl
         aria-label={ariaLabel}
         className={className}
         placeholder={placeholder}
@@ -1798,7 +1798,7 @@ export function DraftWorkbench({
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货件数`} placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(lineIndex, 'deliveryQuantity')} onChange={(event) => updateLineItem(lineIndex, 'deliveryQuantity', event.target.value)} />
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`} placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)} />
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货吨数`} placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(lineIndex, 'deliveryTonnage')} onChange={(event) => updateLineItem(lineIndex, 'deliveryTonnage', event.target.value)} />
-                          <textarea aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`} className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={1} value={item.batch} onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)} />
+                          <TextAreaControl aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`} rootClassName="line-item__batch-scroll-area" className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={1} value={item.batch} onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)} />
                           <Button variant="danger" className="cargo-row__remove" disabled={group.lineIndexes.length <= 1} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeCargoFromVehicle(group.key, lineIndex)}>删除货物</Button>
                         </div>
                       })}
@@ -1829,11 +1829,11 @@ export function DraftWorkbench({
         onClose={() => setUnrecognizedItems([])}
       >
         <p className="summary-copy">以下内容没有匹配到资料或格式，请确认后手动补全。</p>
-        <ul className="unrecognized-info-dialog__list">
+        <ScrollArea viewportClassName="unrecognized-info-dialog__viewport"><ul className="unrecognized-info-dialog__list">
           {unrecognizedItems.map((item) => (
             <li key={item}>{item}</li>
           ))}
-        </ul>
+        </ul></ScrollArea>
         <ModalActions>
           <Button variant="primary" onClick={() => setUnrecognizedItems([])}>
             知道了
@@ -1953,7 +1953,7 @@ export function DraftWorkbench({
                 </div>
               ) : null}
             </div>
-            <div className="multi-recognition-list">
+            <ScrollArea className="multi-recognition-list-scroll-area" viewportClassName="multi-recognition-list" >
               {recognitionVehicleGroups.map((group, vehicleOffset) => {
                 const vehicleIndex = vehicleOffset + 1
                 const primaryLineIndex = group.lineIndexes[0] ?? 0
@@ -1964,7 +1964,7 @@ export function DraftWorkbench({
                       <strong>第{vehicleIndex}车</strong>
                       <span>{group.isPlaceholder ? '待粘贴车辆信息' : `${group.lineIndexes.length} 条货物`}</span>
                     </div>
-                    <div className="recognition-cargo-inputs">
+                    <ScrollArea className="recognition-cargo-inputs-scroll-area" viewportClassName="recognition-cargo-inputs" >
                       {isMultiLineMode ? (
                         <>
                           <RecognitionRawInputBox
@@ -1999,7 +1999,7 @@ export function DraftWorkbench({
                       ) : (
                         <label className="recognition-cargo-input" key={`${group.key}-${primaryLineIndex}`}>
                           <span>车辆与货物</span>
-                          <textarea
+                          <TextAreaControl
                             aria-label={recognitionMode === 'single' && vehicleIndex === 1
                               ? '原文识别'
                               : `第${vehicleIndex}车原文识别`}
@@ -2011,7 +2011,7 @@ export function DraftWorkbench({
                           />
                         </label>
                       )}
-                    </div>
+                    </ScrollArea>
                     {!isReadOnly && isMultiLineMode ? (
                       <Button
                         icon={<Plus aria-hidden="true" size={14} />}
@@ -2023,7 +2023,7 @@ export function DraftWorkbench({
                   </article>
                 )
               })}
-            </div>
+            </ScrollArea>
           </section>
 
           <div className="draft-top__right">

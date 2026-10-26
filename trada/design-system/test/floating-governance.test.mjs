@@ -66,7 +66,7 @@ test('floating infrastructure has no dependency on an application lifecycle or b
   const source = await read('trada/design-system/src/floating.tsx')
   const tree = ts.createSourceFile('floating.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const imports = tree.statements.filter(ts.isImportDeclaration).map(node => node.moduleSpecifier.text)
-  assert.deepEqual(imports.filter(specifier => !['react', 'react-dom'].includes(specifier)), [])
+  assert.deepEqual(imports.filter(specifier => !['react', 'react-dom', './scrollArea'].includes(specifier)), [])
   for (const app of ['formdesk', 'stoka', 'expenses', 'richer']) {
     const appSources = sources.filter(entry => entry.app === app).map(entry => entry.source).join('\n')
     assert.match(appSources, /from ['"]@trada\/ui\/floating['"]/, `${app} source tree`)

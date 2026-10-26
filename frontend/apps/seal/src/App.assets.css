@@ -506,10 +506,13 @@
     padding: 8px calc(var(--pdf-toolbar-rail-width) + 16px) 8px 8px;
   }
 
-  .pdf-workspace-toolbar {
+  .pdf-workspace-toolbar-scroll-area {
     top: 10px;
     right: 8px;
     bottom: 10px;
+  }
+
+  .pdf-workspace-toolbar {
     gap: 6px;
     padding: 5px;
   }

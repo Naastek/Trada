@@ -170,8 +170,9 @@
   font-size: 12px;
 }
 
+.cargo-row .line-item__batch-scroll-area { grid-column: auto; }
+
 .cargo-row .line-item__batch-input {
-  grid-column: auto;
   height: var(--control-height);
   min-height: var(--control-height);
   overflow-y: auto;
@@ -222,7 +223,7 @@
 
 .line-item__section--transport .line-item__product,
 .line-item__transport-wide,
-.line-item__batch-input {
+.line-item__batch-scroll-area {
   grid-column: span 2;
 }
 

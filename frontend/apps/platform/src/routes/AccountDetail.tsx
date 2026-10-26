@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useRef, useState } from "react"
 import { evaluatePassword } from "@trada/shared/passwordPolicy"
 import type { ModuleKey } from "@trada/shared/moduleAccess"
@@ -277,7 +278,7 @@ export function AccountDetailPanel({
       title={`账号设置：${activeAccountDisplayName}（${activeAccount.username}）`}
       onClose={() => onCloseRef.current()}
     >
-      <div className="account-detail-tabs" role="tablist" aria-label="账号设置分段">
+      <ScrollArea className="account-detail-tabs-scroll-area" viewportClassName="account-detail-tabs"  viewportProps={{ "role": "tablist", "aria-label": "账号设置分段" }}>
         {DETAIL_SECTIONS.map((option, index) => <Button
           aria-selected={section === option.value}
           key={option.value}
@@ -293,8 +294,8 @@ export function AccountDetailPanel({
             onSectionChange(DETAIL_SECTIONS[next].value)
           }}
         >{option.label}</Button>)}
-      </div>
-      <div className="account-detail-dialog-body">
+      </ScrollArea>
+      <ScrollArea className="account-detail-dialog-body-scroll-area" viewportClassName="account-detail-dialog-body" >
         <div hidden={section !== 'profile'}>
           <section className="detail-section account-overview-section" aria-labelledby="account-summary-title">
             <div className="panel-heading">
@@ -459,7 +460,7 @@ export function AccountDetailPanel({
             </section>
           )}
         </div>
-      </div>
+      </ScrollArea>
       <ModalActions align="end" className="account-detail-dialog-actions">
         <Button disabled={isSavingShared || businessPermissionSaving || moduleSaving} onClick={() => onCloseRef.current()}>
           关闭
@@ -468,7 +469,7 @@ export function AccountDetailPanel({
           disabled={!canSaveAny}
           variant="primary"
           onClick={() => void submitAllChanges()}
-        >
+         loading={isSavingShared || businessPermissionSaving || moduleSaving}>
           确认保存
         </Button>
       </ModalActions>

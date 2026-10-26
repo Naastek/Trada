@@ -346,8 +346,11 @@
 .choice-select-menu {
   min-width: 150px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
+
+.choice-select-menu > .trada-search-field { min-width: 0; max-width: 100%; }
 
 .choice-select-menu__top-row {
   min-width: 0;
@@ -383,7 +386,12 @@
   gap: 2px;
   max-height: 190px;
   overflow: auto;
+  height: auto;
+  overscroll-behavior: contain;
 }
+
+.choice-select-menu__scroll { min-width: 0; }
+.choice-select-menu__empty { padding: 12px 8px; color: var(--color-text-muted); }
 
 .choice-select-option {
   min-height: 30px;
@@ -724,3 +732,7 @@
 .trada-evidence-marker:disabled { cursor: default; opacity: .6; }
 
 .field--invalid .choice-select-trigger, .file-input-control[aria-invalid="true"] { border-color: var(--color-danger); }
+
+.trada-textarea { min-width: 0; }
+:where(.trada-textarea) > textarea { display: block; resize: vertical; }
+.field--invalid > .trada-textarea > textarea { border-color: var(--color-danger); }

@@ -359,9 +359,14 @@ button {
   font-size: 13px;
 }
 
-.workspace-side-panel {
+.workspace-side-panel-scroll-area {
+  align-self: start;
   position: sticky;
   top: 12px;
+}
+
+.workspace-side-panel {
+  height: auto;
   max-height: calc(100vh - 48px);
   overflow: auto;
 }

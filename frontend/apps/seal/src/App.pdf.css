@@ -105,15 +105,19 @@
   background: #d8d2c7;
 }
 
-.pdf-workspace-toolbar {
+.pdf-workspace-toolbar-scroll-area {
   position: absolute;
   top: 12px;
   right: 12px;
   bottom: 12px;
   z-index: 18;
   width: var(--pdf-toolbar-rail-width);
+  overflow: hidden;
+}
+
+.pdf-workspace-toolbar {
+  height: 100%;
   min-height: 0;
-  max-height: calc(100% - 24px);
   display: flex;
   flex-direction: column;
   align-items: stretch;

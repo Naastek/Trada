@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState } from '@trada/ui/states'
 import { observeFolioCatalog } from '../../components/observeFolioCatalog'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -37,7 +38,6 @@ import {
 } from "../../components/folioCatalog"
 import type { BootstrapPayload, ContractRecord, CustomerAssignmentsPayload, CustomerRecord, CreateRecordInputMap, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ServiceCompanyRecord, SignatureLayer, SigningPresetInput, SigningPresetKind, SigningPresetRecord, UpstreamCompanyRecord, UserRecord, WarehouseRecord } from "../../../shared/types"
 import { type DocumentSide, signingKindLabel, type MasterDataSettingsPanel, formDeskEffectivePermissionKeys, canAccessFormDeskView, canAccessFormDeskPermission, type SettingsPanel, isSigningPresetVisibleForUser, sortContractsByAddedDateDesc, formatCustomerName, sideLabel, displayDate, settingsPanelLabels } from "../../workspaceModel"
-
 function defaultWarehouseCustomerFilter(bootstrap: BootstrapPayload): string {
   if (isAdminUser(bootstrap.currentUser)) {
     return ''
@@ -1365,7 +1365,7 @@ export function SettingsWorkspace({
           {activePanel === 'signingPresets' ? (
             renderSigningPresetCards()
           ) : (
-            <div className="table-viewport settings-table-viewport">
+            <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport settings-table-viewport" >
               <table className={`data-table settings-data-table settings-data-table--${activePanel}`}>
                 <colgroup>
                   {settingsTableColumns[activePanel].map((column) => (
@@ -1403,7 +1403,7 @@ export function SettingsWorkspace({
                   ) : renderRecords()}
                 </tbody>
               </table>
-            </div>
+            </ScrollArea>
           )}
         </section>
         {activePanel === 'signingPresets' && canWriteSigningPresets && signingEditorOpen ? (

@@ -533,6 +533,11 @@ label {
   min-width: 0;
 }
 
+.passauth-layout { height: 100dvh; min-height: 0; overflow: hidden; }
+.passauth-main-scroll-area { min-height: 0; }
+.passauth-sidebar-nav-scroll-area { flex: 1; min-height: 0; width: 100%; }
+.checkbox-grid-scroll-area { border: 0; padding: 0; margin: 0; }
+
 .account-dashboard,
 .manager-screen {
   display: grid;

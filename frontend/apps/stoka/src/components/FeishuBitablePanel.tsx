@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { HelpTip } from '@trada/ui/surfaces'
 import { useBitableMappingDraft } from '../hooks/useBitableMappingDraft'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -59,7 +60,6 @@ import { SettingsEditorRow } from './SettingsEditorRow'
 import type { Customer, Product, WarehouseRow } from '../types'
 import './feishuBitablePanel.css'
 import './feishuWorkspace.css'
-
 function mappingDetectionTableSummary(
   label: string,
   table: MappingDetectionTable,
@@ -72,7 +72,6 @@ function mappingDetectionTableSummary(
   if (!pendingProducts.length) return `${label}：已读取 ${table.recordsRead} 条记录，暂无待匹配产品`
   return `${label}：已读取 ${table.recordsRead} 条记录，${pendingProducts.length} 个产品待手动匹配`
 }
-
 function tableOptions(status: FeishuBitablePublicStatus | null, currentId: string) {
   const discovered = status?.discoveredTables ?? []
   const options = discovered.map((table) => ({
@@ -204,7 +203,7 @@ function StatusSummary({
             <strong>查看异常明细（{issues.length} 项）</strong>
             <span className="muted">{(['plans', 'orders'] as const).map((table) => `${table === 'plans' ? '计划表' : '订单表'} ${issues.filter((issue) => issue.table === table).length} 项`).join('，')}</span>
           </summary>
-          <div className="feishu-summary__issues" role="region" aria-label="同步异常明细" tabIndex={0}>
+          <ScrollArea className="feishu-summary__issues-scroll-area" viewportClassName="feishu-summary__issues"  viewportProps={{ "role": "region", "aria-label": "同步异常明细", "tabIndex": 0 }}>
             {(['plans', 'orders'] as const).map((table) => {
               const tableIssues = issues.filter((issue) => issue.table === table)
               if (!tableIssues.length) return null
@@ -222,7 +221,7 @@ function StatusSummary({
                 </section>
               )
             })}
-          </div>
+          </ScrollArea>
         </details>
       ) : null}
       {status.lastProbeError ? <ErrorState className="feishu-summary__error" title="连接探测异常" message={status.lastProbeError} /> : null}
@@ -337,6 +336,7 @@ export function FeishuBitablePanel({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [feedbackAction, setFeedbackAction] = useState('')
   const [appId, setAppId] = useState('')
   const [appSecret, setAppSecret] = useState('')
   const [bitableAppToken, setBitableAppToken] = useState('')
@@ -1386,9 +1386,9 @@ export function FeishuBitablePanel({
               || editorSaveIssues.length > 0
             }
             variant="primary"
-            onClick={() => void savePanel(panel)}
+            loading={busy && feedbackAction === 'panel'} onClick={() => { setFeedbackAction('panel'); void savePanel(panel); }}
           >
-            {busy ? '正在处理，请稍候' : panel === 'credentials'
+            {panel === 'credentials'
               ? '保存应用凭证'
               : panel === 'tables'
                 ? '保存表格'
@@ -1397,7 +1397,7 @@ export function FeishuBitablePanel({
                   : '保存订单列映射'}
           </Button>
           {panel === 'tables' ? (
-            <Button disabled={busy} icon={<Unplug size={15} />} onClick={() => void saveTablesAndProbe()}>保存并试连接</Button>
+            <Button disabled={busy} icon={<Unplug size={15} />} loading={busy && feedbackAction === 'tables'} onClick={() => { setFeedbackAction('tables'); void saveTablesAndProbe(); }}>保存并试连接</Button>
           ) : null}
         </ModalActions>
       </Stack>

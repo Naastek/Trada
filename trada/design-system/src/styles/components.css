@@ -17,7 +17,6 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  container-type: inline-size;
 }
 
 .trada-scroll-area__track {
@@ -37,7 +36,7 @@
   display: none;
 }
 
-.trada-scroll-area[data-scrollbars-visible="true"] .trada-scroll-area__track[data-scrollable="true"] {
+.trada-scroll-area[data-scrollbars-visible="true"] > .trada-scroll-area__track[data-scrollable="true"] {
   opacity: 1;
   pointer-events: auto;
 }
@@ -113,10 +112,10 @@
 }
 
 .trada-scroll-area[data-scrollbars-visible="true"]:has(
-  .trada-scroll-area__track--vertical[data-scrollable="true"]
+  > .trada-scroll-area__track--vertical[data-scrollable="true"]
 ):has(
-  .trada-scroll-area__track--horizontal[data-scrollable="true"]
-) .trada-scroll-area__corner {
+  > .trada-scroll-area__track--horizontal[data-scrollable="true"]
+) > .trada-scroll-area__corner {
   opacity: 1;
 }
 
@@ -852,7 +851,7 @@
   z-index: var(--trada-z-modal);
   display: grid;
   place-items: center;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 20px;
   background: color-mix(in srgb, var(--color-brand-strong) 36%, transparent);
 }
@@ -865,13 +864,15 @@
   --modal-body-gap: 16px;
   width: min(880px, 100%);
   max-height: calc(100dvh - 40px);
-  overflow: auto;
-  padding: 16px;
+  overflow: hidden;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-surface);
   box-shadow: var(--shadow-floating);
 }
+
+.modal-panel__scroll { height: 100%; }
+.modal-panel__viewport { height: auto; max-height: calc(100dvh - 42px); padding: 16px; overscroll-behavior: contain; }
 
 .modal-panel .stack,
 .modal-panel .stack.stack--compact {
@@ -891,7 +892,7 @@
   max-width: 100%;
 }
 
-.modal-panel > .modal-actions {
+.modal-panel__viewport > .modal-actions {
   margin-top: var(--modal-body-gap);
   padding-top: var(--modal-body-gap);
   border-top: 1px solid var(--color-border-subtle);
@@ -1007,3 +1008,8 @@
     width: calc(100vw - 24px);
   }
 }
+
+.segmented-control-scroll-area { min-width: 0; max-width: 100%; }
+.trada-table-scroll-area > .trada-scroll-area__viewport { height: auto; }
+.trada-pre-viewport { height: auto; max-height: 320px; }
+.trada-pre-viewport > pre { max-height: none; overflow: visible; }

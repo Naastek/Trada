@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { displayRemark } from '@trada/ui/displayRemark'
@@ -88,7 +89,7 @@ interface PassAuthSidebarProps {
 
 function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onToggle, onViewChange }: PassAuthSidebarProps) {
   return (
-    <aside className="passauth-sidebar" aria-label="PassAuth 侧边栏">
+    <ScrollArea as="aside" className="passauth-sidebar-scroll-area" viewportClassName="passauth-sidebar" aria-label="PassAuth 侧边栏">
       <div className="passauth-sidebar-top">
         <div aria-hidden={collapsed ? 'true' : undefined} className="passauth-sidebar-brand">
           <strong>PassAuth</strong>
@@ -102,7 +103,7 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
         />
       </div>
 
-      <nav className="passauth-sidebar-nav" aria-label="PassAuth 导航">
+      <ScrollArea as="nav" className="passauth-sidebar-nav-scroll-area" viewportClassName="passauth-sidebar-nav" aria-label="PassAuth 导航">
         <button
           className={`nav-item passauth-nav-item ${view === 'account' ? 'nav-item--active' : ''}`}
           type="button"
@@ -132,7 +133,7 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
           </>
         ) : null}
         <button className={`nav-item passauth-nav-item ${view === 'feishu' ? 'nav-item--active' : ''}`} type="button" onClick={() => onViewChange('feishu')}><Link2 aria-hidden="true" size={16} /><span className="passauth-nav-label">飞书集成</span></button>
-      </nav>
+      </ScrollArea>
 
       {collapsed ? null : (
         <div className="sidebar-switch-cluster">
@@ -153,7 +154,7 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
           </SidebarUserMenu>
         </div>
       </div>
-    </aside>
+    </ScrollArea>
   )
 }
 
@@ -367,7 +368,7 @@ function PassAuthWorkspace({
           onClick={() => setMobileMenuOpen((value) => !value)}
         />
         {mobileMenuOpen ? (
-          <nav aria-label="手机导航" className="mobile-menu" ref={mobileMenuRef}>
+          <ScrollArea as="nav" aria-label="手机导航" className="mobile-menu" viewportClassName="mobile-menu__viewport" ref={node => { mobileMenuRef.current = node }}>
             <button
               className={view === 'account' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
               onClick={() => changeView('account')}
@@ -415,7 +416,7 @@ function PassAuthWorkspace({
             <FeishuSettingsMobileAction />
             <ThemeSelector onSelect={() => setMobileMenuOpen(false)} />
             {previewChrome?.action}
-          </nav>
+          </ScrollArea>
         ) : null}
       </header>
       <PassAuthSidebar
@@ -427,7 +428,7 @@ function PassAuthWorkspace({
         onToggle={() => setSidebarCollapsed((current) => !current)}
         onViewChange={changeView}
       />
-      <main className="passauth-main">
+      <ScrollArea as="main" className="passauth-main-scroll-area" viewportClassName="passauth-main" >
         <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
           {view === 'permissions' && account.isPlatformAdmin ? (
             <IdManager currentAccount={account} onCurrentAccountChange={onAccountChange} onRegisterLeaveGuard={(guard) => { detailLeaveGuardRef.current = guard }} />
@@ -443,7 +444,7 @@ function PassAuthWorkspace({
             />
           )}
         </ContentRefreshTransition>
-      </main>
+      </ScrollArea>
       {logoutError && !sessionExpired ? (
         <ErrorState
           className="logout-error-banner"

@@ -20,6 +20,28 @@ describe('Calculator', () => {
     status: 200,
     json: async () => String(url).endsWith('/calculate') ? { result: { purchaseAmount: '0', revenueAmount: '0', purchasePrepaymentFinancingCost: '0', saleFinancingCost: '0', additionalCostAmount: '0', totalCostAmount: '0', profitPerUnit: '0', contractProfit: '0', marginRate: '0', costBreakdown: [] } } : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [] },
   }))) })
+  it('clears name validation when choosing another record or starting a new calculation', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => ({
+      ok: true, status: 200,
+      json: async () => String(url).endsWith('/calculate') ? { result: calculationResult }
+        : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [savedCalculation] },
+    }) as Response)
+    render(<App />)
+    const name = await screen.findByLabelText('记录名称')
+    const save = screen.getByRole('button', { name: '保存记录' })
+    await waitFor(() => expect(save).toBeEnabled())
+    fireEvent.click(save)
+    expect(name).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.click(screen.getByRole('button', { name: savedCalculation.name }))
+    expect(name).toHaveValue(savedCalculation.name)
+    expect(name).not.toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(name, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: '更新记录' }))
+    expect(name).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.click(screen.getByRole('button', { name: '新建计算' }))
+    expect(name).toHaveValue('')
+    expect(name).not.toHaveAttribute('aria-invalid', 'true')
+  })
   it('shows the profit calculator and default cost rows', async () => {
     render(<App />)
     expect(await screen.findByText('测试用户')).toBeInTheDocument()

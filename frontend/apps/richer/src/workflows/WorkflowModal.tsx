@@ -23,11 +23,9 @@ import { masterDataWorkflowKinds, settlementWorkflowKinds, type ModalKind, type 
 import { notify } from "../toast"
 import { useDeleteResolution } from "../deleteContext"
 import { dealDisplayName, labelOfExecution, labelOfDeal, errorMessage, labelOfParty, formatQuantity, formatAmount, dealBusinessPath } from "../workspaceModel";
-
 function folioAvailableRecords(catalog: FolioCatalog | undefined, kind: string) {
   return (catalog?.records ?? []).filter((row) => row.kind === kind && row.availability === "available" && row.fields["资料状态"] !== "停用");
 }
-
 function folioRecordMapped(catalog: FolioCatalog | undefined, sourceTable: RicherBindingTable, recordId: string) {
   return catalog?.mappings.some((mapping) => {
     const row = mapping as Record<string, unknown>;
@@ -119,6 +117,7 @@ function WorkflowModalContent({
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
   const lastRecognizedDraftAttachment = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [feedbackAction, setFeedbackAction] = useState("complete");
   const [inlineSaving, setInlineSaving] = useState(false);
   const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -1158,6 +1157,7 @@ function WorkflowModalContent({
     contractSaveStatus.sale === "saved_missing_attachment"
   );
   const closeWorkflow = async () => {
+    setFeedbackAction("leave");
     if (!draftEnabled) { clearFolioBinding(); if (hasSavedContract) onSaved(""); else onClose(); return; }
     if (pendingAttachmentCount && !await confirm({ title: "保存字段并离开？", message: "已保存的字段和附件会保留。尚未上传成功的本机文件无法随草稿恢复，下次需要重新选择。", confirmLabel: "保存字段并离开" })) return;
     setSaving(true);
@@ -1199,7 +1199,7 @@ function WorkflowModalContent({
                 <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("productId")(value); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); set("productId")(sourceId); }, undefined, selected); }} sortOptions={false} />
                 <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
               </FormGrid>
-              {addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}
+              {addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()} loading={inlineSaving}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}
             </fieldset>
             <fieldset className="richer-form-section">
               <legend>责任归属</legend>
@@ -1675,22 +1675,22 @@ function WorkflowModalContent({
         {error ? <ErrorState message={error} /> : null}
         <ModalActions align="end" className="richer-input-workspace__footer">
           {draftEnabled ? <Button disabled={saving || inlineSaving || inputDraft.saveState === "loading"} onClick={() => {
-            setError(""); setSaving(true);
+            setFeedbackAction("draft"); setError(""); setSaving(true);
             void inputDraft.save().then(() => notify(pendingAttachmentCount ? "字段已保存，仍有附件需要重试上传。" : "草稿已保存，可以稍后继续填写。", "success")).catch(cause => setError(errorMessage(cause))).finally(() => setSaving(false));
-          }}>保存草稿</Button> : null}
+          }} loading={saving && feedbackAction === "draft"}>保存草稿</Button> : null}
           {selection.kind === "dealEdit" ? (
-            <Button disabled={saving || inlineSaving} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeDeal()}>
+            <Button disabled={saving || inlineSaving} icon={<Trash2 size={15} />} variant="danger" onClick={() => { setFeedbackAction("delete"); void removeDeal(); }} loading={saving && feedbackAction === "delete"}>
               删除业务
             </Button>
           ) : null}
           <Button
             disabled={saving || inlineSaving || Boolean(addingTaxRate) || (selection.kind === "legalContract" && (contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved" || contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved_missing_attachment"))}
             variant="primary"
-            onClick={() => void (selection.kind === "legalContract" ? saveContractSide() : save())}
+            onClick={() => { setFeedbackAction("complete"); void (selection.kind === "legalContract" ? saveContractSide() : save()); }} loading={saving && feedbackAction === "complete"}
           >
-            {saving ? "正在保存…" : draftEnabled ? "完成录入" : selection.kind === "legalContract" && contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved" ? `${form.contractDirection === "purchase" ? "采购" : "销售"}合同已保存` : selection.kind === "legalContract" && contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved_missing_attachment" ? "合同已保存，正式合同文件待补" : selection.kind === "legalContract" ? `保存${form.contractDirection === "purchase" ? "采购" : "销售"}合同草稿` : "保存"}
+            {draftEnabled ? "完成录入" : selection.kind === "legalContract" && contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved" ? `${form.contractDirection === "purchase" ? "采购" : "销售"}合同已保存` : selection.kind === "legalContract" && contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved_missing_attachment" ? "合同已保存，正式合同文件待补" : selection.kind === "legalContract" ? `保存${form.contractDirection === "purchase" ? "采购" : "销售"}合同草稿` : "保存"}
           </Button>
-          <Button disabled={saving || inlineSaving} onClick={closeWorkflow}>
+          <Button disabled={saving || inlineSaving} onClick={() => { setFeedbackAction("leave"); void closeWorkflow(); }} loading={saving && feedbackAction === "leave"}>
             {draftEnabled ? "保存并离开" : selection.kind === "legalContract" && (contractSaveStatus.purchase !== "idle" || contractSaveStatus.sale !== "idle") ? "完成" : "取消"}
           </Button>
         </ModalActions>

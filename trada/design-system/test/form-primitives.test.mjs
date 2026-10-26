@@ -392,7 +392,8 @@ test('FileInput owns click, keyboard, drag, and paste while hiding native browse
 
 test('TextAreaField is a native textarea with blur-commit + readOnly support', () => {
   const block = source.slice(source.indexOf('export function TextAreaField'))
-  assert.match(block, /<textarea/)
+  assert.match(block, /<TextAreaControl/)
+  assert.match(source, /viewportAs="textarea"/)
   assert.match(block, /onBlur=\{onBlur\}/)
   assert.match(block, /readOnly=\{readOnly\}/)
 })

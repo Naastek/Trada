@@ -595,8 +595,6 @@
 .unrecognized-info-dialog__list {
   display: grid;
   gap: 8px;
-  max-height: 220px;
-  overflow-y: auto;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -739,3 +737,5 @@
   white-space: pre-line;
   word-break: keep-all;
 }
+
+.unrecognized-info-dialog__viewport { height: auto; max-height: 220px; }

@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Info, X } from 'lucide-react'
 import { Button, type ButtonVariant } from './controls'
 import { MotionSurface } from './motion'
 import { FloatingInteractionScope, FloatingPopover, useFloatingPresence } from './floating'
+import { ScrollArea } from './scrollArea'
 
 function classNames(values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ')
@@ -260,6 +261,7 @@ export function useDialogFocusLifecycle<T extends HTMLElement>({
   }, [initialFocusRef, open])
 
   const handleDialogKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -376,6 +378,7 @@ export function Modal({
         tabIndex={-1}
         variant="dialog"
       >
+        <ScrollArea className="modal-panel__scroll" viewportClassName="modal-panel__viewport">
         <div className="modal-heading">
           <div className="modal-heading__title">
             {visual.titleIcon}
@@ -388,6 +391,7 @@ export function Modal({
           )}
         </div>
         {visual.children}
+        </ScrollArea>
       </MotionSurface>
     </div>
     </FloatingInteractionScope>

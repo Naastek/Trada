@@ -8,6 +8,7 @@ import { FloatingPopover } from './floating'
 import { Modal } from './surfaces'
 import { PreviewChromeContext } from './previewContext'
 import { ThemeSelector } from './theme'
+import { ScrollArea } from './scrollArea'
 
 export { SidebarUserMenu, SidebarUserMenuAction } from './userMenu'
 export type { SidebarUserIdentity } from './userMenu'
@@ -361,15 +362,15 @@ export function AppShell({
           onClick={mobile.onToggleMenu}
         />
         {mobile.menuOpen ? (
-          <nav aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" ref={mobileMenuRef}>
+          <ScrollArea as="nav" aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" viewportClassName="mobile-menu__viewport" ref={node => { mobileMenuRef.current = node }}>
             <ThemeSelector onSelect={mobile.onToggleMenu} />
             {mobile.menu}
             {mobile.productActions}
             {previewChrome?.action}
-          </nav>
+          </ScrollArea>
         ) : null}
       </header>
-      <aside aria-label={sidebarLabel} className="sidebar">
+      <ScrollArea as="aside" aria-label={sidebarLabel} className="sidebar" viewportClassName="sidebar__viewport">
         <div className={brandRowClassName}>
           <div aria-hidden={collapsed && brandHiddenWhenCollapsed ? 'true' : undefined} className="brand-block">
             <strong>{brand.title}</strong>
@@ -382,7 +383,7 @@ export function AppShell({
             onToggle={onToggleCollapsed}
           />
         </div>
-        <div className="sidebar-navigation">{nav}</div>
+        <ScrollArea className="sidebar-navigation" viewportClassName="sidebar-navigation__viewport">{nav}</ScrollArea>
         {collapsed ? null : (
           <div className="sidebar-switch-cluster">
             <SidebarReleaseVersion version={version} appKey={appSwitchOptions.find((option) => option.current)?.key} />
@@ -392,8 +393,8 @@ export function AppShell({
         <div className="sidebar-end">
           <div className="sidebar-footer">{footer}</div>
         </div>
-      </aside>
-      <main className={mainClassName}>{previewChrome?.banner}{statusBanner}{children}</main>
+      </ScrollArea>
+      <ScrollArea as="main" className={mainClassName} viewportClassName="app-shell__main-viewport">{previewChrome?.banner}{statusBanner}{children}</ScrollArea>
       {overlay}
     </div>
   )

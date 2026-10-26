@@ -162,7 +162,7 @@ describe('Customer workspace preferences', () => {
     const saveButton = screen.getByRole('button', { name: '保存个人偏好' })
     await actor.click(saveButton)
     expect(saveButton).toBeDisabled()
-    expect(screen.getByRole('button', { name: '正在保存' })).toBeDisabled()
+    expect(saveButton).toHaveAttribute('aria-busy', 'true')
 
     await act(async () => { resolveSave(response({ message: '暂时无法保存' }, 500)) })
     expect(await screen.findByText('暂时无法保存')).toBeInTheDocument()

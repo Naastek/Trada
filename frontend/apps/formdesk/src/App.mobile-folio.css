@@ -160,7 +160,7 @@
   .line-item__section--delivery,
   .line-item__section--transport .line-item__product,
   .line-item__transport-wide,
-  .line-item__batch-input {
+  .line-item__batch-scroll-area {
     grid-column: 1 / -1;
   }
 
@@ -310,8 +310,12 @@
 
 .folio-record-modal {
   width: min(880px, calc(100vw - 32px));
-  max-height: min(820px, calc(100vh - 32px));
-  overflow: auto;
+  overflow: hidden;
+}
+
+.folio-record-modal .modal-panel__viewport {
+  height: auto;
+  max-height: min(820px, calc(100dvh - 42px));
 }
 
 .folio-record-modal__code {

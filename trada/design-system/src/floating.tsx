@@ -3,6 +3,7 @@ import {
   type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref, type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { ScrollArea } from './scrollArea'
 
 type Side = 'top' | 'bottom' | 'left' | 'right'
 export type FloatingPlacement = Side | `${Side}-${'start' | 'center' | 'end'}`
@@ -151,7 +152,7 @@ function topLayerId() {
 const menuItems = (node: HTMLElement) => Array.from(node.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'))
   .filter((item) => !item.matches(':disabled,[aria-disabled="true"],[hidden]') && !item.closest('[hidden],[inert]'))
 
-export interface FloatingPopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'role'> {
+export interface FloatingPopoverProps extends Omit<HTMLAttributes<HTMLElement>, 'role'> {
   open: boolean
   onClose: () => void
   anchorRef?: RefObject<HTMLElement | null>
@@ -229,7 +230,7 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
       closeRef.current()
     }
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || topLayerId() !== id) return
+      if (event.isComposing || event.key !== 'Escape' || topLayerId() !== id) return
       // A stale business popover must never intercept the session hard gate.
       if (document.querySelector('.session-expired-backdrop:not([aria-hidden="true"])')) return
       const focusWasInside = document.activeElement instanceof Node && containsLayer(id, document.activeElement)
@@ -254,7 +255,13 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
       <div ref={rootRef} className="trada-floating-layer" data-trada-floating-root={id} data-placement={position.placement}
         data-state={state} aria-hidden={!open || undefined} inert={!open || undefined}
         style={{ ...position.style, width: position.style.width ?? `min(${width}px, calc(100vw - 24px))` }}>
-        <div {...props} ref={(node) => { innerRef.current = node; if (contentRef) contentRef.current = node }}
+        <ScrollArea {...props} ref={(viewport) => {
+          const surface = viewport?.closest<HTMLDivElement>('.trada-floating-surface') ?? null
+          innerRef.current = surface
+          if (contentRef) contentRef.current = surface
+        }}
+          viewportClassName="trada-floating-surface__viewport"
+          viewportProps={{ tabIndex: role === 'tooltip' ? undefined : -1 }}
           className={`trada-floating-surface trada-floating-surface--${role} ${className}`.trim()}
           role={role} aria-label={label} tabIndex={role === 'tooltip' ? undefined : -1} style={style}
           onKeyDown={(event) => {
@@ -268,9 +275,10 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
             const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
               : event.key === 'ArrowDown' ? (current + 1) % items.length : (current <= 0 ? items.length : current) - 1
             items[next]?.focus({ preventScroll: true })
+            items[next]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
           }}>
           {open ? children : previousChildren.current}
-        </div>
+        </ScrollArea>
       </div>
       </FloatingInteractionScope>
     </ParentLayer.Provider>, document.body,
@@ -279,18 +287,7 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
 
 /** Long-lived adapters: FormDesk draft actions and Stoka planning tools; no business state lives here. */
 export function FloatingToolbar({ label, children, className = '', bare = false, align = 'end' }: { label: string; children: ReactNode; className?: string; bare?: boolean; align?: 'start' | 'end' }) {
-  const ref = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    const bar = ref.current
-    const header = bar?.closest('.app-shell')?.querySelector<HTMLElement>('.mobile-header')
-    if (!bar || !header) return
-    const update = () => bar.style.setProperty('--trada-floating-toolbar-offset', `${header.getBoundingClientRect().height}px`)
-    update()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
-    observer?.observe(header)
-    return () => observer?.disconnect()
-  }, [])
-  return <div ref={ref} className={`trada-floating-toolbar trada-floating-toolbar--${align}${bare ? ' trada-floating-toolbar--bare' : ''} ${className}`.trim()} role="group" aria-label={label}>{children}</div>
+  return <div className={`trada-floating-toolbar trada-floating-toolbar--${align}${bare ? ' trada-floating-toolbar--bare' : ''} ${className}`.trim()} role="group" aria-label={label}>{children}</div>
 }
 
 export function FloatingAction({ label, icon, active = false, className = '', ref, ...props }:

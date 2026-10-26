@@ -2,6 +2,7 @@ import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
+import ts from 'typescript'
 
 import { collectCssRules, selectorTargetsClass } from './css-test-utils.mjs'
 
@@ -21,6 +22,49 @@ async function collectFiles(dirUrl, extension) {
 function declarations(ruleBody) {
   return new Set(Array.from(ruleBody.matchAll(/(?:^|;)\s*([\w-]+)\s*:/g), match => match[1]))
 }
+
+function scrollAreas(component) {
+  const file = ts.createSourceFile('surface.tsx', component, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const result = []
+  const isArea = node => ts.isJsxElement(node) && node.openingElement.tagName.getText(file) === 'ScrollArea'
+  function visit(node) {
+    if (isArea(node)) {
+      const attrs = node.openingElement.attributes.properties.filter(ts.isJsxAttribute)
+      const root = attrs.find(attr => attr.name.getText(file) === 'className')?.initializer
+      const viewport = attrs.find(attr => attr.name.getText(file) === 'viewportClassName')?.initializer
+      const viewportClasses = []
+      function collectClasses(value) {
+        if (ts.isConditionalExpression(value) || ts.isBinaryExpression(value)) return
+        if (ts.isStringLiteralLike(value)) viewportClasses.push(...value.text.split(/\s+/))
+        if (ts.isTemplateExpression(value)) {
+          viewportClasses.push(...value.head.text.split(/\s+/), ...value.templateSpans.flatMap(span => span.literal.text.split(/\s+/)))
+        }
+        ts.forEachChild(value, collectClasses)
+      }
+      if (viewport) collectClasses(viewport)
+      let ownsTable = false
+      function inspectContent(child) {
+        if (isArea(child)) return
+        if ((ts.isJsxElement(child) && child.openingElement.tagName.getText(file) === 'table') || (ts.isJsxSelfClosingElement(child) && child.tagName.getText(file) === 'table')) ownsTable = true
+        ts.forEachChild(child, inspectContent)
+      }
+      node.children.forEach(inspectContent)
+      result.push({ rootClassName: root && ts.isStringLiteral(root) ? root.text : '', viewportClasses, ownsTable })
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return result
+}
+
+test('table geometry checks follow the owning viewport and unconditional class expressions', () => {
+  assert.equal(scrollAreas('<ScrollArea viewportClassName="table-viewport"><table /></ScrollArea>')[0].ownsTable, true)
+  assert.equal(scrollAreas('<ScrollArea><ScrollArea viewportClassName="table-viewport"><table /></ScrollArea></ScrollArea>')[0].ownsTable, false)
+  assert.ok(scrollAreas('<ScrollArea viewportClassName={["table-viewport", extra].join(" ")}><table></table></ScrollArea>')[0].viewportClasses.includes('table-viewport'))
+  assert.ok(scrollAreas('<ScrollArea viewportClassName={`table-viewport`}><table /></ScrollArea>')[0].viewportClasses.includes('table-viewport'))
+  assert.ok(scrollAreas('<ScrollArea viewportClassName={`${extra} table-viewport`}><table /></ScrollArea>')[0].viewportClasses.includes('table-viewport'))
+  assert.ok(!scrollAreas('<ScrollArea viewportClassName={flag ? "table-viewport" : "other"}><table></table></ScrollArea>')[0].viewportClasses.includes('table-viewport'))
+})
 
 test('ScrollArea owns visible scrollbar chrome and hides it after idle scrolling', async () => {
   const [component, foundation, components, packageJson] = await Promise.all([
@@ -60,13 +104,9 @@ test('ScrollArea geometry keeps bounded content inside its visible surface', asy
 
     for (const fileUrl of tsxFiles) {
       const component = await readFile(fileUrl, 'utf8')
-      for (const match of component.matchAll(/<ScrollArea\b([\s\S]*?)>([\s\S]*?)<\/ScrollArea>/g)) {
-        const [, props, body] = match
-        const rootClassName = props.match(/\bclassName="([^"]+)"/)?.[1]
-        const viewportClassName = props.match(/\bviewportClassName="([^"]+)"/)?.[1] ?? ''
-
-        if (body.includes('<table') && !viewportClassName.split(/\s+/).includes('table-viewport')) {
-          violations.push(`${appDir.name}: table ScrollArea must put shared table-viewport on viewportClassName`)
+      for (const { rootClassName, viewportClasses, ownsTable } of scrollAreas(component)) {
+        if (ownsTable && !viewportClasses.includes('table-viewport')) {
+          violations.push(`${fileUrl.pathname}: table ScrollArea must put shared table-viewport on viewportClassName`)
         }
 
         if (!rootClassName) continue
@@ -82,4 +122,10 @@ test('ScrollArea geometry keeps bounded content inside its visible surface', asy
   }
 
   assert.deepEqual(violations, [])
+})
+
+test('choice menu grid shrinks the search field to the actual dropdown viewport', async () => {
+  const css = await readFile(new URL('../src/styles/inputs.css', import.meta.url), 'utf8')
+  assert.match(css, /\.choice-select-menu \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/)
+  assert.match(css, /\.choice-select-menu > \.trada-search-field \{[^}]*min-width: 0;/)
 })

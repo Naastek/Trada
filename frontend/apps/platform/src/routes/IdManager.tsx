@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus } from "lucide-react"
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from "@trada/shared/moduleAccess"
@@ -19,7 +20,6 @@ import type { AccountDetailSection } from './AccountDetail'
 import { detailHistoryIndex, markDetailHistoryEntry, writeDetailUrl } from './passAuthHistory'
 import { ROLE_LABEL_PROJECTS, accountDisplayName, projectRoleLabelOverride, currentProjectRoleLabelText, connectionStatusLabel, formatTemporaryCredential } from './idManagerPresentation'
 import type { RoleLabelProject, RoleLabelProjectKey, RoleLabelSnapshots } from './idManagerPresentation'
-
 interface IdManagerProps {
   currentAccount: PublicAccount
   onCurrentAccountChange?: (account: AccountWithGrants) => void
@@ -697,7 +697,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
           {createdCredential ? (
             <div className="temporary-password-result create-account-result">
               <SuccessState message={createMessage} />
-              <pre>{formatTemporaryCredential(createdCredential.credential)}</pre>
+              <ScrollArea viewportClassName="trada-pre-viewport"><pre>{formatTemporaryCredential(createdCredential.credential)}</pre></ScrollArea>
               <Button onClick={() => void copyCreatedCredential()}>
                 一键复制初始密码
               </Button>
@@ -735,7 +735,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
             {createdCredential ? '完成' : '取消'}
           </Button>
           {!createdCredential ? (
-            <Button disabled={!canCreateAccount} type="submit" form="create-account-form" variant="primary">
+            <Button disabled={!canCreateAccount} loading={isCreating} type="submit" form="create-account-form" variant="primary">
               创建账号
             </Button>
           ) : null}
@@ -795,7 +795,7 @@ function LoginRecordsPanel() {
         <EmptyState title={null} message="暂无登录记录。" />
       ) : null}
       {records.length > 0 ? (
-        <div className="table-wrap table-viewport">
+        <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" >
           <table className="account-table login-records-table" aria-label="登录记录">
             <thead>
               <tr>
@@ -817,7 +817,7 @@ function LoginRecordsPanel() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollArea>
       ) : null}
     </section>
   )
@@ -922,11 +922,11 @@ function RoleLabelManagerDialog({
       <p className="summary-copy">显示备注不改变 App 开通状态或业务权限。实际角色仍单独显示。</p>
       <div className="role-label-dialog-header-actions">
         {changeCount > 0 ? <span className="summary-copy">{changeCount} 项未保存</span> : null}
-        <Button disabled={changeCount === 0 || isSaving} variant="primary" onClick={onSave}>
-          {isSaving ? '保存中' : '保存显示备注'}
+        <Button disabled={changeCount === 0 || isSaving} variant="primary" onClick={onSave} loading={isSaving}>
+          {'保存显示备注'}
         </Button>
       </div>
-      <div className="role-label-dialog-body">
+      <ScrollArea className="role-label-dialog-body-scroll-area" viewportClassName="role-label-dialog-body" >
         <ModuleRoleLabelMatrix
           accounts={accounts}
           changeCount={changeCount}
@@ -937,7 +937,7 @@ function RoleLabelManagerDialog({
           onChange={onChange}
           onSave={onSave}
         />
-      </div>
+      </ScrollArea>
       <ModalActions align="end">
         <Button onClick={onClose}>
           关闭
@@ -956,7 +956,7 @@ function ModuleRoleLabelMatrix({
 }: ModuleRoleLabelMatrixProps) {
   return (
     <section className="module-role-label-panel" aria-label="显示备注">
-      <div className="table-wrap table-viewport">
+      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" >
         <table className="account-table module-role-label-table" aria-label="所有用户显示备注">
           <thead>
             <tr>
@@ -1007,7 +1007,7 @@ function ModuleRoleLabelMatrix({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
       {message ? <p className="module-role-label-message" role="status">{message}</p> : null}
       <ToastMessage value={message} />
     </section>

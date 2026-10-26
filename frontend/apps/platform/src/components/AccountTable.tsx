@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import type { CSSProperties } from 'react'
 import { TextAction } from '@trada/ui/controls'
 import { TableActions } from '@trada/ui/layout'
@@ -66,7 +67,7 @@ export function AccountTable({
   onSelect,
 }: AccountTableProps) {
   return (
-    <div className="table-wrap table-viewport">
+    <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" >
       <table className="trada-data-table account-table" aria-label="账号" style={ACCOUNT_TABLE_STYLE}>
         <DataTableColumnGroup columns={ACCOUNT_TABLE_COLUMNS} />
         <thead>
@@ -128,7 +129,7 @@ export function AccountTable({
                   </TableActions>
                   {temporaryPassword ? (
                     <div className="temporary-password-result">
-                      <pre>{formatCredential(temporaryPassword.credential)}</pre>
+                      <ScrollArea viewportClassName="trada-pre-viewport"><pre>{formatCredential(temporaryPassword.credential)}</pre></ScrollArea>
                       <TableActions>
                         <TextAction
                           aria-label={`复制 ${account.username} 临时密码`}
@@ -146,6 +147,6 @@ export function AccountTable({
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollArea>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { ScrollArea } from './scrollArea'
 import { Button } from './controls'
 import { Page } from './surfaces'
 
@@ -23,20 +24,9 @@ export function WorkspaceTabsPage<Value extends string>({
   title, label, options, value, onChange, actions, children,
 }: WorkspaceTabsPageProps<Value>) {
   const id = useId()
-  const barRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const selectedIndex = options.findIndex((option) => option.value === value)
 
-  useEffect(() => {
-    const bar = barRef.current
-    const header = bar?.closest('.app-shell')?.querySelector<HTMLElement>('.mobile-header')
-    if (!bar || !header) return
-    const updateOffset = () => bar.style.setProperty('--trada-workspace-tabs-offset', `${header.getBoundingClientRect().height}px`)
-    updateOffset()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateOffset)
-    observer?.observe(header)
-    return () => observer?.disconnect()
-  }, [])
 
   useEffect(() => {
     const list = listRef.current
@@ -57,8 +47,8 @@ export function WorkspaceTabsPage<Value extends string>({
 
   return (
     <Page title={title} className="trada-workspace-tabs-page">
-      <div ref={barRef} className="trada-workspace-tabs__bar" role="toolbar" aria-label={`${label}切换`}>
-        <div ref={listRef} className="trada-workspace-tabs__list" role="tablist" aria-label={label} aria-orientation="horizontal">
+      <div className="trada-workspace-tabs__bar" role="toolbar" aria-label={`${label}切换`}>
+        <ScrollArea className="trada-workspace-tabs__scroll" ref={listRef} viewportClassName="trada-workspace-tabs__list" viewportProps={{ role: 'tablist', 'aria-label': label, 'aria-orientation': 'horizontal' }}>
           {options.map((option, index) => (
             <Button
               key={option.value}
@@ -85,7 +75,7 @@ export function WorkspaceTabsPage<Value extends string>({
               {option.label}
             </Button>
           ))}
-        </div>
+        </ScrollArea>
         {actions ? <div className="trada-workspace-tabs__actions">{actions}</div> : null}
       </div>
       <div id={`${id}-panel`} className="trada-workspace-tabs__panel" role="tabpanel" aria-labelledby={selectedIndex < 0 ? undefined : `${id}-tab-${selectedIndex}`} tabIndex={0}>

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { SelectField } from '@trada/ui/form'
@@ -77,11 +78,11 @@ export function FolioVersions({ record, catalog, catalogs, records }: {
       <HelpTip label="版本记录说明" content="版本也会记录同步状态变化，不代表每次都修改了资料字段。" />
       <SelectField label="查看版本" options={ordered.map(item => ({ value: String(item.version), label: `版本 ${item.version}，${sourceLabel(item.source)}` }))} sortOptions={false} value={String(selected.version)} onChange={setSelectedVersion} />
       {selected.source === 'system-sync-status' ? <p className="folio-history__evidence">此版本记录同步状态更新。</p> : null}
-      <p>记录时间：{Number.isFinite(Date.parse(selected.createdAt)) ? new Date(selected.createdAt).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false}) : '未记录'}</p><div className="table-viewport folio-history__table-wrap"><table className="folio-history__table" aria-label="版本资料快照"><thead><tr><th scope="col">字段</th><th scope="col">版本值</th></tr></thead><tbody>
+      <p>记录时间：{Number.isFinite(Date.parse(selected.createdAt)) ? new Date(selected.createdAt).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false}) : '未记录'}</p><ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-history__table-wrap" ><table className="folio-history__table" aria-label="版本资料快照"><thead><tr><th scope="col">字段</th><th scope="col">版本值</th></tr></thead><tbody>
         <tr><th scope="row">编号</th><td>{codeText(selected.code === null && selected.availability === undefined ? undefined : selected.code)}</td></tr>
         <tr><th scope="row">可用状态</th><td>{availabilityText(selected.availability)}</td></tr>
         {catalog.fields.map(field => <tr key={field.name}><th scope="row">{field.name}</th><td>{Object.hasOwn(selected.fields, field.name) ? valueText(selected.fields[field.name], true, field.name, catalog, catalogs, records) : '当时字段未记录'}</td></tr>)}
-      </tbody></table></div>
+      </tbody></table></ScrollArea>
     </div> : null}
   </section>
 }

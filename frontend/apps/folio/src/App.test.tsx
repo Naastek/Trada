@@ -429,7 +429,8 @@ describe('Folio runtime', () => {
     renderFolio()
     const bar = await screen.findByRole('group', { name: '同步状态' })
     expect(bar.closest('.workspace')).toBeNull()
-    expect(bar.parentElement).toHaveClass('main-content')
+    expect(bar.parentElement).toHaveClass('app-shell__main-viewport')
+    expect(bar.parentElement?.parentElement).toHaveClass('main-content')
   })
   it('refreshes synced records and assigned codes from bootstrap without changing the URL', async () => {
     const syncedRecord = { ...record, code: 'GRP-009', fields: { ...record.fields, '集团名称': '同步后集团' }, version: 2 }
@@ -637,6 +638,8 @@ describe('Folio runtime', () => {
     window.history.replaceState(null, '', '/trada/folio/?view=groups&embed=1')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ message: '登录已失效' }, 401) : json({ record }))
     renderFolio(); await screen.findByText('华东集团')
+    expect(screen.getByRole('main')).toHaveClass('trada-scroll-area', 'folio-embedded')
+    expect(screen.getByText('华东集团').closest('.folio-embedded__viewport')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
     fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '嵌入会话失效' } })
     fireEvent.click(screen.getByRole('button', { name: '保存资料' }))

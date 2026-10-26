@@ -7,20 +7,34 @@
     "sourceRefresh": {
       "date": "2026-10-26",
       "scope": [
-        "frontend/apps/buttercheck/src/App.tsx",
-        "frontend/apps/expenses/src/components/InvoicePdfReview.tsx",
-        "frontend/apps/expenses/src/components/SubmissionReviewModal.tsx",
-        "frontend/apps/expenses/src/components/SubmissionReviewPreview.tsx",
+        "frontend/apps/buttercheck/src/AttachmentOverview.tsx",
+        "frontend/apps/expenses/src/App.tsx",
+        "frontend/apps/expenses/src/components/AuditLog.tsx",
+        "frontend/apps/expenses/src/components/FeishuIdentityMappingsPage.tsx",
+        "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
+        "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
         "frontend/apps/folio/src/App.tsx",
-        "frontend/apps/folio/src/FolioCatalogTable.test.tsx",
-        "frontend/apps/folio/src/FolioCatalogTable.tsx",
+        "frontend/apps/folio/src/FolioChangeList.tsx",
         "frontend/apps/folio/src/FolioContactsPage.tsx",
-        "frontend/apps/richer/src/MasterDataWorkflowModal.tsx",
-        "frontend/apps/richer/src/VerifiedProfitReview.tsx",
-        "frontend/apps/richer/src/views/ContractsView.tsx"
+        "frontend/apps/folio/src/FolioTasksPage.tsx",
+        "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
+        "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+        "frontend/apps/platform/src/components/AccountTable.tsx",
+        "frontend/apps/platform/src/routes/IdManager.tsx",
+        "frontend/apps/richer/src/BusinessDealRecords.tsx",
+        "frontend/apps/richer/src/views/BusinessMapView.tsx",
+        "frontend/apps/richer/src/views/ContractsView.tsx",
+        "frontend/apps/seal/src/App.tsx",
+        "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
+        "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
+        "frontend/apps/stoka/src/components/PlanOrderComparisonPanel.tsx",
+        "frontend/apps/stoka/src/pages/analytics/ResultPage.tsx",
+        "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
+        "frontend/apps/stoka/src/pages/system/CustomerWorkspacePreferences.tsx",
+        "frontend/apps/stoka/src/pages/system/FeishuInventorySettings.tsx"
       ],
-      "basis": "Exact pre/post save-retry AST labels and table anchors unchanged; source fingerprints and positions refreshed. Automated static evidence only.",
-      "runtimeEvidence": "Static refresh only; existing runtime evidence remains unchanged.",
+      "basis": "Exact pre/post AST column keys, labels, source kinds, order and table anchors preserved. Only source hashes and source positions refreshed for shared scrolling and busy feedback integration.",
+      "runtimeEvidence": "Static source refresh only; runtime evidence unchanged.",
       "author": "Codex"
     }
   },
@@ -62,7 +76,7 @@
       "surface": "table",
       "listGroup": "account-directory",
       "bindingCount": 6,
-      "bindingDigest": "26e0fe1788f4ee1fdcbd1b3447ad4b006700d6fec16977213a8dc27ea2ff0714",
+      "bindingDigest": "ee54e33ab474e07b9799ae84a871c598cdf5d0f9014a971bcca62b5406450412",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -73,7 +87,7 @@
         {
           "source": "frontend/apps/platform/src/components/AccountTable.tsx",
           "kind": "th-position",
-          "group": "table@2213",
+          "group": "table@2315",
           "anchor": "<table className=\"trada-data-table account-table\" aria-label=\"账号\" style={ACCOUNT_TABLE_STYLE}>"
         }
       ]
@@ -90,13 +104,13 @@
         {
           "source": "frontend/apps/platform/src/routes/IdManager.tsx",
           "kind": "th-position",
-          "group": "table@33710",
+          "group": "table@33896",
           "anchor": "<table className=\"account-table login-records-table\" aria-label=\"登录记录\">"
         },
         {
           "source": "frontend/apps/platform/src/routes/IdManager.tsx",
           "kind": "th-position",
-          "group": "table@38643",
+          "group": "table@38958",
           "anchor": "<table className=\"account-table module-role-label-table\" aria-label=\"所有用户显示备注\">"
         }
       ]
@@ -133,13 +147,13 @@
         {
           "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
           "kind": "th-position",
-          "group": "table@17322",
+          "group": "table@17395",
           "anchor": "<table className=\"paper-table pickup-sheet__table\">"
         },
         {
           "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
           "kind": "th-position",
-          "group": "table@45269",
+          "group": "table@45342",
           "anchor": "<table className=\"paper-table delivery-sheet__detail\">"
         }
       ]
@@ -276,7 +290,7 @@
       "listGroup": "asset-directory",
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "400cf7f7c3f17bbc5b1d74f317309c26fbec5f17cfd7438eb359cad09804cc1c",
+      "exceptionDigest": "6746656a44a2548546f87dfe70a2fee2c2838686e07c70bb83041f167e756d3a",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
@@ -538,26 +552,26 @@
       "surface": "table",
       "listGroup": null,
       "bindingCount": 39,
-      "bindingDigest": "1c5fde54319fc150b0059ba87ffbaea365e2a3072daf963aaf00fe64cee3b0c2",
+      "bindingDigest": "964b1632473ec63115c8a2ee4783e7a6cc38c0ee6ee6685662c1c96f19f0bd02",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
           "kind": "keyTitle",
-          "group": "array@62594",
+          "group": "array@62938",
           "anchor": "[ { key: 'recordId', title: '飞书记录', width: 'identity', render: (row) => String(row.recordId) }, { key: 'date', title: '日"
         },
         {
           "source": "frontend/apps/stoka/src/components/PlanOrderComparisonPanel.tsx",
           "kind": "keyTitle",
-          "group": "array@12802",
+          "group": "array@12945",
           "anchor": "[ { key: 'outboundDate', title: '提货日期', width: 'date', render: (row) => displayDate(String((row as unknown as PlanOrderC"
         },
         {
           "source": "frontend/apps/stoka/src/components/PlanOrderComparisonPanel.tsx",
           "kind": "keyTitle",
-          "group": "array@15479",
+          "group": "array@15629",
           "anchor": "[ { key: 'period', title: '周期', width: 'date', render: (row) => { const current = row as unknown as ComparisonTableRow r"
         },
         {
@@ -627,19 +641,19 @@
         {
           "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
           "kind": "keyTitle",
-          "group": "array@62594",
+          "group": "array@62938",
           "anchor": "[ { key: 'recordId', title: '飞书记录', width: 'identity', render: (row) => String(row.recordId) }, { key: 'date', title: '日"
         },
         {
           "source": "frontend/apps/stoka/src/pages/system/CustomerWorkspacePreferences.tsx",
           "kind": "keyTitle",
-          "group": "array@18028",
+          "group": "array@18026",
           "anchor": "[ { key: 'user', title: '用户', width: 'identity', render: (raw) => { const row = raw as CustomerDirectoryTableRow; return"
         },
         {
           "source": "frontend/apps/stoka/src/pages/system/FeishuInventorySettings.tsx",
           "kind": "keyTitle",
-          "group": "array@14699",
+          "group": "array@14698",
           "anchor": "[ { key: 'source', title: '来源仓库', width: 'content', render: (raw) => (raw as unknown as { source: string }).source }, { "
         },
         {
@@ -716,7 +730,7 @@
       "listGroup": "document-work",
       "bindingCount": 8,
       "bindingDigest": "8186227437775a5ebf42fa9f2d62a6b946b9dcf6598befbb1923e811695230e5",
-      "exceptionDigest": "0b74f0216b46d8187f4da585388dc3ec46c557dcac020f45d9667350204200f3",
+      "exceptionDigest": "4e055216ff60397f115e64a48a2abe359c0d2cda1ad5c19e20a10949fe00c17c",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/seal/src/App.tsx",
@@ -726,7 +740,7 @@
         {
           "source": "frontend/apps/seal/src/App.tsx",
           "kind": "th-position",
-          "group": "table@117032",
+          "group": "table@117269",
           "anchor": "<table className=\"archive-table\">"
         }
       ]
@@ -747,7 +761,7 @@
         {
           "source": "frontend/apps/seal/src/App.tsx",
           "kind": "th-position",
-          "group": "table@120483",
+          "group": "table@120779",
           "anchor": "<table className=\"archive-table\">"
         }
       ]
@@ -773,26 +787,26 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 12,
-      "bindingDigest": "a30afa43b324fa3b37258be72f6323c670098b67fc08f92eb4ad2f126bb4e4ab",
+      "bindingDigest": "a61f4d60fde7db21795a2487623e5c820e505b4c7d980c54c3c81399b31daa8d",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
           "kind": "th-position",
-          "group": "table@33955",
+          "group": "table@34057",
           "anchor": "<table className=\"archive-table feishu-mapping-table\">"
         },
         {
           "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
           "kind": "th-position",
-          "group": "table@37911",
+          "group": "table@38072",
           "anchor": "<table className=\"archive-table feishu-mapping-table\">"
         },
         {
           "source": "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
           "kind": "th-position",
-          "group": "table@43349",
+          "group": "table@43569",
           "anchor": "<table className=\"archive-table feishu-mapping-table\">"
         }
       ]
@@ -832,14 +846,14 @@
       "surface": "table",
       "listGroup": null,
       "bindingCount": 6,
-      "bindingDigest": "41ff32d54fd5a07d927df0c765b355b86fb4a8c4a6350c2cfa59d2188224f3da",
+      "bindingDigest": "aad775824e9129f86d300080140471298a881342fb6174593cce342eb4882b74",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/expenses/src/components/FeishuIntegrationPage.tsx",
           "kind": "th-position",
-          "group": "table@25492",
+          "group": "table@25594",
           "anchor": "<table>"
         }
       ]
@@ -849,7 +863,7 @@
       "surface": "table",
       "listGroup": "approval-inbox",
       "bindingCount": 5,
-      "bindingDigest": "ddc4120dab5267e8aa5b9a8c36fcd528a01604135fc6b7e09fd34ec962cf7f23",
+      "bindingDigest": "f5dcde479ff0729889d6d191f02c635ee46d89be86d22d2c5688df62ed7a3cd7",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -860,7 +874,7 @@
         {
           "source": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
           "kind": "th-position",
-          "group": "table@2076",
+          "group": "table@2178",
           "anchor": "<table className=\"feishu-approval-table\">"
         }
       ]
@@ -870,20 +884,20 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 6,
-      "bindingDigest": "07dfd55cbf9886c66cbf17a514fd8b302d55ea9e09a4164688b6c9d6d01f57aa",
+      "bindingDigest": "3b5cdaf991fb3979c7eddae00ff91e5064ba674cddc2424d666a6babfab00d75",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/expenses/src/App.tsx",
           "kind": "th-position",
-          "group": "table@29900",
+          "group": "table@30100",
           "anchor": "<table>"
         },
         {
           "source": "frontend/apps/expenses/src/App.tsx",
           "kind": "th-position",
-          "group": "table@30269",
+          "group": "table@30469",
           "anchor": "<table>"
         }
       ]
@@ -903,7 +917,7 @@
       "surface": "table",
       "listGroup": "audit-log",
       "bindingCount": 5,
-      "bindingDigest": "c45a9f42764bedcd1bfc180d17ae5970561543044952e04e50bbe93581eddd79",
+      "bindingDigest": "ef965cd1c0d1be93c5eb25cfd14da5c8eb411504c1a5f0ead5095248e28c4977",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -914,7 +928,7 @@
         {
           "source": "frontend/apps/expenses/src/components/AuditLog.tsx",
           "kind": "th-position",
-          "group": "table@3881",
+          "group": "table@3983",
           "anchor": "<table>"
         }
       ]
@@ -934,7 +948,7 @@
       "surface": "table",
       "listGroup": "identity-mapping",
       "bindingCount": 5,
-      "bindingDigest": "f8c90397ea914df03b47d0565c99465fdda71618b66d0a7e625bbdf6d7dcdc4b",
+      "bindingDigest": "2643d94579ee433eed29a1b96cccb23387c6c475968f2e22c82465fb3f3f3544",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -945,7 +959,7 @@
         {
           "source": "frontend/apps/expenses/src/components/FeishuIdentityMappingsPage.tsx",
           "kind": "th-position",
-          "group": "table@5939",
+          "group": "table@6041",
           "anchor": "<table>"
         }
       ]
@@ -1041,7 +1055,7 @@
       "surface": "cards",
       "listGroup": null,
       "bindingCount": 39,
-      "bindingDigest": "e41f596a7f1b8bf23bba7552cfd2bde2ca831ed998e9a8b5b4a6c941a5a7a205",
+      "bindingDigest": "cf95c36bee919402b50ccb62c67ea6665fa8132f0356809de2385b885ac794c0",
       "exceptionDigest": "907ebd04bee7a24f5ae8697f45421e9fbca1af08716bf19d84f9bec72e6eb644",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
@@ -1060,19 +1074,19 @@
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@12651",
+          "group": "table@12693",
           "anchor": "<DealTable label=\"当前业务对账期\">"
         },
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@18564",
+          "group": "table@18606",
           "anchor": "<DealTable label=\"当前业务关联资料\">"
         },
         {
           "source": "frontend/apps/richer/src/views/BusinessMapView.tsx",
           "kind": "th-position",
-          "group": "table@18211",
+          "group": "table@18261",
           "anchor": "<Table label=\"范围内具体业务\" className=\"richer-scope-table\">"
         },
         {
@@ -1084,7 +1098,7 @@
         {
           "source": "frontend/apps/richer/src/views/ContractsView.tsx",
           "kind": "th-position",
-          "group": "table@11587",
+          "group": "table@11710",
           "anchor": "<Table label=\"背靠背关系其他成本\">"
         }
       ]
@@ -1094,7 +1108,7 @@
       "surface": "cards",
       "listGroup": null,
       "bindingCount": 38,
-      "bindingDigest": "898187034d5108b0c90ceff870d4a28921b833bab727ce9646c2135926ec57fa",
+      "bindingDigest": "67b62be72b8155c92916ab67345ae4c28c012e21db07f0d87929a7f2841537da",
       "exceptionDigest": "907ebd04bee7a24f5ae8697f45421e9fbca1af08716bf19d84f9bec72e6eb644",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
@@ -1113,19 +1127,19 @@
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@12651",
+          "group": "table@12693",
           "anchor": "<DealTable label=\"当前业务对账期\">"
         },
         {
           "source": "frontend/apps/richer/src/BusinessDealRecords.tsx",
           "kind": "th-position",
-          "group": "table@18564",
+          "group": "table@18606",
           "anchor": "<DealTable label=\"当前业务关联资料\">"
         },
         {
           "source": "frontend/apps/richer/src/views/BusinessMapView.tsx",
           "kind": "th-position",
-          "group": "table@18211",
+          "group": "table@18261",
           "anchor": "<Table label=\"范围内具体业务\" className=\"richer-scope-table\">"
         },
         {
@@ -1137,7 +1151,7 @@
         {
           "source": "frontend/apps/richer/src/views/ContractsView.tsx",
           "kind": "th-position",
-          "group": "table@11587",
+          "group": "table@11710",
           "anchor": "<Table label=\"背靠背关系其他成本\">"
         }
       ]
@@ -1147,7 +1161,7 @@
       "surface": "table",
       "listGroup": "contract-ledger",
       "bindingCount": 26,
-      "bindingDigest": "cc835c0f7d1ab45ec876e55c2fdf9d4a0c9c849d6171e32d0e65c7e64ad0208f",
+      "bindingDigest": "dd7b1ed195d7dea5ddefcb4291692afd0a6b12a7927130b61e06af4ce3aaca05",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -1182,7 +1196,7 @@
         {
           "source": "frontend/apps/richer/src/views/ContractsView.tsx",
           "kind": "th-position",
-          "group": "table@37947",
+          "group": "table@38070",
           "anchor": "<Table className=\"richer-contract-table\" label={deal ? \"当前业务合同\" : \"合同台账\"}>"
         }
       ]
@@ -1373,7 +1387,7 @@
       "bindingCount": 50,
       "bindingDigest": "4e9c20d5a75fb8e56d84a9af2f6281f30f6ee4bdb6e70d56ecb6876e19f62633",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "403bc9ac951b110d23c9e268a669c666d26d97d7e4d7b9bc67f0e8c98bd3947f",
+      "dynamicDigest": "d57c1d50e361d6da445640222211e3e18b8d5545178bf39f1ed01b426cc9726e",
       "renderPath": {
         "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
         "element": "table"
@@ -1386,7 +1400,7 @@
       "listGroup": null,
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "210dc50710b81234adfe43bd7d659dc2b03c58811b68c0b3d1358186b2204961",
+      "exceptionDigest": "77e38bcf84b343e98ca8a5bfb634c8a041e97fbca5870ffa0c0944611db5974f",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": []
     },
@@ -1395,7 +1409,7 @@
       "surface": "table",
       "listGroup": "master-data",
       "bindingCount": 5,
-      "bindingDigest": "e8469f82d1f93fbd70c0e880adcc9cd3d7f0c1aef34e0e3777d7f9ce2fd01fe9",
+      "bindingDigest": "422d61df5b35fd44118bb8337b40bcd2314e0f3e49da97307c596a1ab660dac0",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -1406,7 +1420,7 @@
         {
           "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
           "kind": "th-position",
-          "group": "table@7115",
+          "group": "table@7217",
           "anchor": "<table className=\"folio-table folio-contacts__table\">"
         }
       ]
@@ -1416,7 +1430,7 @@
       "surface": "cards",
       "listGroup": "audit-log",
       "bindingCount": 3,
-      "bindingDigest": "79f929ced3fc6715b8fa7cfda3cd20fed76c7b3baa41bf4dd3df639eda136c70",
+      "bindingDigest": "7fe1ac7ba0e793b015c547a89d396f50231c213e5e0c1d12b17adcb7a06947f2",
       "exceptionDigest": "d7395b214e7be8eb71df7f1461e27a8d3ec94695d7d4c8077dce2b3878027297",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -1429,7 +1443,7 @@
         {
           "source": "frontend/apps/folio/src/FolioChangeList.tsx",
           "kind": "th-position",
-          "group": "table@5183",
+          "group": "table@5285",
           "anchor": "<table className=\"folio-history__table\" aria-label=\"字段修改对照\">"
         }
       ]
@@ -1439,8 +1453,8 @@
       "surface": "cards",
       "listGroup": "task-inbox",
       "bindingCount": 5,
-      "bindingDigest": "6051439544185555538c9cdee994f3282685286e9b050c2077920838d44b16d3",
-      "exceptionDigest": "4d66eff174d728c131f42347276102049000fde86f6ed2da6bf51ee130165bda",
+      "bindingDigest": "41fb99e85ddd60ccc4aeb33bf588ae6122b7dd74a52b076f833915b021ca219d",
+      "exceptionDigest": "c965b38a57e481e39b581fb244aec0b1ada5911724357154815bfa2160bd9236",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/folio/src/FolioTasksPage.tsx",
@@ -1452,7 +1466,7 @@
         {
           "source": "frontend/apps/folio/src/FolioTasksPage.tsx",
           "kind": "th-position",
-          "group": "table@14348",
+          "group": "table@14450",
           "anchor": "<table className=\"folio-history__table\" aria-label=\"冲突值对照\">"
         }
       ]
@@ -1484,7 +1498,7 @@
       "bindingCount": 50,
       "bindingDigest": "4e9c20d5a75fb8e56d84a9af2f6281f30f6ee4bdb6e70d56ecb6876e19f62633",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "403bc9ac951b110d23c9e268a669c666d26d97d7e4d7b9bc67f0e8c98bd3947f",
+      "dynamicDigest": "d57c1d50e361d6da445640222211e3e18b8d5545178bf39f1ed01b426cc9726e",
       "renderPath": {
         "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
         "element": "table"
@@ -1496,14 +1510,14 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 5,
-      "bindingDigest": "685a47061faf85cea8c1c2b550b0e7bf1eae2f42112225dec28439bb9930fab2",
+      "bindingDigest": "ac80e073ea24506a71b3a16ec621c18dcbd3b1959c64f0ef18b635e6459cc280",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/buttercheck/src/AttachmentOverview.tsx",
           "kind": "th-position",
-          "group": "table@776",
+          "group": "table@935",
           "anchor": "<table className=\"data-table butter-attachment-table\" aria-label=\"附件与关联\">"
         }
       ]

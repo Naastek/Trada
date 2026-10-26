@@ -44,7 +44,7 @@ test('TableEmptyState is centered on a shared subtle table-body surface', async 
   ])
 
   assert.match(foundation, /--trada-table-empty-state-min-height:\s*144px/)
-  assert.match(css, /\.trada-scroll-area__viewport\s*\{[^}]*container-type:\s*inline-size/s)
+  assert.doesNotMatch(css, /\.trada-scroll-area__viewport\s*\{[^}]*container-type:\s*inline-size/s)
   assert.match(css, /\.table-viewport\s*\{[^}]*container-type:\s*inline-size/s)
   assert.match(css, /\.trada-table-empty-state:hover\s*>\s*\.trada-table-empty-state__cell[^{]*\{[^}]*background:\s*var\(--color-surface-alt\)/s)
   assert.match(css, /\.trada-table-empty-state__content\s*\{[^}]*min-height:\s*var\(--trada-table-empty-state-min-height\)/s)

@@ -55,6 +55,7 @@ export function SettlementWorkflowModal({ boot, selection, onClose, onSaved, onD
   }));
   const [confirmedAmounts, setConfirmedAmounts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [feedbackAction, setFeedbackAction] = useState("complete");
   const [error, setError] = useState("");
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
   const context = workflowDraftContext(selection, form);
@@ -103,7 +104,7 @@ export function SettlementWorkflowModal({ boot, selection, onClose, onSaved, onD
       {selection.kind === "reopen" ? <TextAreaField label="重开原因" required value={form.reason} onChange={set("reason")} /> : null}
       {selection.kind === "adjustment" ? <FormGrid><Field label="执行记录" required value={form.executionId} onChange={set("executionId")} /><Field label="调整金额" required inputMode="decimal" value={form.amount} onChange={set("amount")} /><TextAreaField label="调整原因" required value={form.reason} onChange={set("reason")} /></FormGrid> : null}
       {error ? <ErrorState message={error} /> : null}
-      <ModalActions align="end">{draftEnabled ? <Button disabled={saving || inputDraft.saveState === "loading"} onClick={() => void inputDraft.save().catch((cause) => setError(errorMessage(cause)))}>保存草稿</Button> : null}<Button disabled={saving} variant="primary" onClick={() => void save()}>{saving ? "正在保存…" : draftEnabled ? "完成录入" : "保存"}</Button><Button disabled={saving} onClick={() => void close()}>{draftEnabled ? "保存并离开" : "取消"}</Button></ModalActions>
+      <ModalActions align="end">{draftEnabled ? <Button disabled={saving || inputDraft.saveState === "loading"} onClick={() => void inputDraft.save().catch((cause) => setError(errorMessage(cause)))} loading={inputDraft.saveState === "loading" && !saving}>保存草稿</Button> : null}<Button disabled={saving} variant="primary" onClick={() => { setFeedbackAction("complete"); void save(); }} loading={saving && feedbackAction === "complete"}>{draftEnabled ? "完成录入" : "保存"}</Button><Button disabled={saving} onClick={() => { setFeedbackAction("leave"); void close(); }} loading={saving && feedbackAction === "leave"}>{draftEnabled ? "保存并离开" : "取消"}</Button></ModalActions>
     </Stack>
   </Modal>{confirmDialog}</>;
 }

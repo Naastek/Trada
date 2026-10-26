@@ -32,7 +32,7 @@ export function PlanPublicationNotice({ notice, onAcknowledged, onChanged }: {
         {notice.items.map((plan) => <li key={plan.planId}><span>{plan.customerName}，{plan.productName}，{plan.start.slice(0, 10)}—{plan.end.slice(0, 10)}</span><strong>{Number(plan.amplificationPct).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%</strong></li>)}
       </ul></ScrollArea> : null}
       {error ? <ErrorState message={error} /> : null}
-      <ModalActions align="end"><Button disabled={saving} variant="primary" onClick={() => void acknowledge()}>{saving ? '正在确认…' : '知道了'}</Button></ModalActions>
+      <ModalActions align="end"><Button disabled={saving} variant="primary" onClick={() => void acknowledge()} loading={saving}>{'知道了'}</Button></ModalActions>
     </> : null}
   </Modal>
 }

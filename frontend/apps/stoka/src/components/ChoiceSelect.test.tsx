@@ -1,11 +1,97 @@
 // @vitest-environment jsdom
 import { useState } from 'react'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { ChoiceSelectField } from '@trada/ui/choiceSelect'
+import { ChoiceSelectField, ChoiceSelectMenu } from '@trada/ui/choiceSelect'
+import { Modal } from '@trada/ui/surfaces'
 
 describe('ChoiceSelectField', () => {
+  it('navigates the directly rendered table filter menu with the same keyboard contract', async () => {
+    const user = userEvent.setup()
+    render(<ChoiceSelectMenu label="仓库" selectedValues={[]} onSelectedValuesChange={() => undefined} options={Array.from({ length: 20 }, (_, index) => ({ value: String(index), label: `仓库 ${index}` }))} sortOptions={false} />)
+    await user.click(screen.getByRole('searchbox', { name: '搜索仓库' }))
+    await user.keyboard('{ArrowDown}{End}')
+    expect(screen.getByRole('option', { name: '仓库 19' })).toHaveFocus()
+    await user.keyboard('{Home}')
+    expect(screen.getByRole('button', { name: '全部' })).toHaveFocus()
+  })
+
+  it('keeps search clear and option navigation reachable by keyboard', async () => {
+    const user = userEvent.setup()
+    render(<><ChoiceSelectField label="客户" selectedValues={[]} onSelectedValuesChange={() => undefined} options={Array.from({ length: 12 }, (_, index) => ({ value: String(index), label: `客户 ${index}` }))} /><input aria-label="下一字段" /></>)
+    await user.click(screen.getByRole('combobox', { name: '选择客户' }))
+    await user.type(screen.getByRole('searchbox', { name: '搜索客户' }), '客户')
+    await user.tab()
+    expect(screen.getByRole('button', { name: '清除搜索客户' })).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: '全部' })).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(screen.getByRole('button', { name: '清除搜索客户' })).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(screen.getByRole('searchbox', { name: '搜索客户' })).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    await user.tab()
+    expect(screen.getByRole('textbox', { name: '下一字段' })).toHaveFocus()
+  })
+
+  it('retains search after refreshed options shrink and does not close a parent dialog during composition', async () => {
+    const user = userEvent.setup()
+    const options = Array.from({ length: 12 }, (_, index) => ({ value: String(index), label: `客户 ${index}` }))
+    function Host({ rows }: { rows: typeof options }) {
+      const [open, setOpen] = useState(true)
+      return <Modal open={open} title="编辑客户" onClose={() => setOpen(false)}><ChoiceSelectField label="客户" selectedValues={[]} onSelectedValuesChange={() => undefined} options={rows} /></Modal>
+    }
+    const view = render(<Host rows={options} />)
+    await user.click(screen.getByRole('combobox', { name: '选择客户' }))
+    await user.type(screen.getByRole('searchbox', { name: '搜索客户' }), '不存在')
+    view.rerender(<Host rows={options.slice(0, 2)} />)
+    const search = screen.getByRole('searchbox', { name: '搜索客户' })
+    fireEvent.keyDown(search, { key: 'Escape', isComposing: true })
+    expect(screen.getByRole('dialog', { name: '编辑客户' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '客户选择器' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '清除搜索客户' }))
+    expect(search).toHaveFocus()
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+  })
+
+  it('searches long option lists without changing the business order or hidden selections', async () => {
+    const user = userEvent.setup()
+    const options = Array.from({ length: 12 }, (_, index) => ({ value: String(index), label: `客户 ${index + 1}` }))
+    function Host() {
+      const [selectedValues, setSelectedValues] = useState(['0', '11'])
+      return <ChoiceSelectField label="客户" selectedValues={selectedValues} onSelectedValuesChange={setSelectedValues} options={options} allowMultiSelect sortOptions={false} />
+    }
+    render(<Host />)
+    await user.click(screen.getByRole('combobox', { name: '选择客户' }))
+    const search = screen.getByRole('searchbox', { name: '搜索客户' })
+    expect(search).toHaveFocus()
+    await user.type(search, '客户 2')
+    expect(screen.queryByRole('checkbox', { name: '选择客户 客户 1' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: '选择客户 客户 2' }))
+    expect(screen.getByRole('combobox', { name: '选择客户' })).toHaveTextContent('已选 3 项')
+    await user.click(screen.getByRole('button', { name: '清除搜索客户' }))
+    const checks = screen.getAllByRole('checkbox')
+    expect(checks.map(item => item.textContent)).toEqual(options.map(item => item.label))
+    expect(screen.getByRole('checkbox', { name: '选择客户 客户 1' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('checkbox', { name: '选择客户 客户 12' })).toHaveAttribute('aria-checked', 'true')
+    expect(document.querySelector('.choice-select-menu__options')).toHaveClass('trada-scroll-area__viewport')
+  })
+
+  it('keeps search editing keys and provides a truthful empty result', async () => {
+    const user = userEvent.setup()
+    render(<ChoiceSelectField label="品名" selectedValues={[]} onSelectedValuesChange={() => undefined} options={Array.from({ length: 10 }, (_, index) => ({ value: String(index), label: `品名 ${index}` }))} />)
+    await user.click(screen.getByRole('combobox', { name: '选择品名' }))
+    const search = screen.getByRole('searchbox', { name: '搜索品名' })
+    await user.type(search, '不存在')
+    await user.keyboard('{Home}{End}')
+    expect(search).toHaveFocus()
+    expect(screen.getByRole('status')).toHaveTextContent('没有匹配选项')
+    expect(screen.queryByRole('option')).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('combobox', { name: '选择品名' })).toHaveFocus()
+  })
+
   it('starts as a single-select menu and enables multi-select from the first row action', async () => {
     const user = userEvent.setup()
 

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, Check, ChevronDown, ChevronRight, RefreshCw, UserRound } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
@@ -290,7 +291,7 @@ export function FolioTasksPage({
         {open ? <div className="folio-task__details">
           <dl><div><dt>负责人</dt><dd>{task.assignee?.displayName || '未分配'}</dd></div><div><dt>创建时间</dt><dd>{timeLabel(task.createdAt)}</dd></div>{task.resolvedAt ? <div><dt>解决时间</dt><dd>{timeLabel(task.resolvedAt)}</dd></div> : null}</dl>
           {task.recordId ? <TextAction onClick={() => onOpenRecord(task.recordId!)}>查看关联资料</TextAction> : null}
-          {taskComparison ? <section className="folio-task__comparison"><h2>冲突值对照</h2><div className="table-viewport folio-history__table-wrap"><table className="folio-history__table" aria-label="冲突值对照"><thead><tr><th scope="col">字段</th><th scope="col">原始值</th><th scope="col">Folio 值</th><th scope="col">{task.type === 'feishu_conflict' ? '飞书值' : '来源值'}</th></tr></thead><tbody><tr><th scope="row">{taskComparison.fieldLabel}</th>{taskComparison.rows.map(row => <td key={row.label}>{row.known ? comparisonValue(row.value, task, task.underlying!.fieldName!, boot.catalogs, boot.records) : '未取得'}</td>)}</tr></tbody></table></div>{!taskComparison.complete ? <p className="inline-error">未取得完整的冲突值，暂不能裁决。</p> : null}</section> : task.status !== 'resolved' ? <p className="inline-error">未取得可核对的冲突值，暂不能裁决。</p> : null}
+          {taskComparison ? <section className="folio-task__comparison"><h2>冲突值对照</h2><ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-history__table-wrap" ><table className="folio-history__table" aria-label="冲突值对照"><thead><tr><th scope="col">字段</th><th scope="col">原始值</th><th scope="col">Folio 值</th><th scope="col">{task.type === 'feishu_conflict' ? '飞书值' : '来源值'}</th></tr></thead><tbody><tr><th scope="row">{taskComparison.fieldLabel}</th>{taskComparison.rows.map(row => <td key={row.label}>{row.known ? comparisonValue(row.value, task, task.underlying!.fieldName!, boot.catalogs, boot.records) : '未取得'}</td>)}</tr></tbody></table></ScrollArea>{!taskComparison.complete ? <p className="inline-error">未取得完整的冲突值，暂不能裁决。</p> : null}</section> : task.status !== 'resolved' ? <p className="inline-error">未取得可核对的冲突值，暂不能裁决。</p> : null}
           <section className="folio-task__events"><h2>流转记录</h2><ol>{task.events.map(event => <li key={event.id}><strong>{actionLabel(event.action)}</strong><span>{eventActorLabel(event.actor)}，{timeLabel(event.createdAt)}</span>{eventDetails(event) ? <span>{eventDetails(event)}</span> : null}{event.note ? <p>{event.note}</p> : null}</li>)}</ol></section>
           {readErrors[task.id] ? <p className="inline-error">{readErrors[task.id]} <TextAction onClick={() => markRead(task)}>重试</TextAction></p> : null}
           {task.status !== 'resolved' ? <div className="folio-task__actions">
@@ -305,7 +306,7 @@ export function FolioTasksPage({
       <SelectField label="处理人" options={[{ value: '', label: '请选择' }, ...assignees.flatMap(item => item.displayName ? [{ value: item.id, label: item.displayName }] : [])]} sortOptions={false} value={assigneeId} onChange={setAssigneeId} />
       <Field label="备注" placeholder="可选，说明转交原因" value={note} onChange={setNote} />
       {dialogError ? <p className="inline-error">{dialogError}</p> : null}
-      <ModalActions align="end"><Button disabled={Boolean(pendingAction)} onClick={closeAssignment}>取消</Button><Button disabled={Boolean(pendingAction) || !assigneeId} icon={<Check size={15} />} variant="primary" onClick={() => void submitAssignment()}>{pendingAction ? '正在保存…' : dialog.action === 'assign' ? '确认分配' : '确认转交'}</Button></ModalActions>
+      <ModalActions align="end"><Button disabled={Boolean(pendingAction)} onClick={closeAssignment}>取消</Button><Button disabled={Boolean(pendingAction) || !assigneeId} icon={<Check size={15} />} variant="primary" onClick={() => void submitAssignment()} loading={Boolean(pendingAction)}>{dialog.action === 'assign' ? '确认分配' : '确认转交'}</Button></ModalActions>
     </Modal> : null}
   </Page>
 }

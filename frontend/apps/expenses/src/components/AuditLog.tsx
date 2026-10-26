@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useMemo, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { Field, SearchField, SelectField } from '@trada/ui/form'
@@ -68,6 +69,6 @@ export function AuditLog({ entries, onOpenCategory }: { entries: AuditEntry[]; o
       <Field label="结束日期" type="date" value={endDate} onChange={setEndDate} />
       {(query || action || category || startDate || endDate) ? <Button onClick={() => { setQuery(''); setAction(''); setCategory(''); setStartDate(''); setEndDate('') }}>清除筛选</Button> : null}
     </div>
-    {filtered.length ? <div className="table-wrap table-viewport"><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类或项目</th><th>摘要</th></tr></thead><tbody>{filtered.map((entry) => <tr key={entry.id}><td>{formatDisplayDateTime(entry.when)}</td><td>{entry.who.displayName || entry.who.authUserId}</td><td>{actionLabel(entry.action)}</td><td>{entry.categoryName && NAVIGABLE_CATEGORY_ACTIONS.has(entry.action) ? <button className="audit-category-link" type="button" onClick={() => onOpenCategory(entry.categoryName!)}>{entry.categoryName}</button> : entry.categoryName ?? '-'}</td><td title={displaySummary(entry)}>{displaySummary(entry)}</td></tr>)}</tbody></table></div> : <EmptyState message={entries.length ? '没有符合筛选条件的变更记录。' : '暂无变更记录。'} />}
+    {filtered.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类或项目</th><th>摘要</th></tr></thead><tbody>{filtered.map((entry) => <tr key={entry.id}><td>{formatDisplayDateTime(entry.when)}</td><td>{entry.who.displayName || entry.who.authUserId}</td><td>{actionLabel(entry.action)}</td><td>{entry.categoryName && NAVIGABLE_CATEGORY_ACTIONS.has(entry.action) ? <button className="audit-category-link" type="button" onClick={() => onOpenCategory(entry.categoryName!)}>{entry.categoryName}</button> : entry.categoryName ?? '-'}</td><td title={displaySummary(entry)}>{displaySummary(entry)}</td></tr>)}</tbody></table></ScrollArea> : <EmptyState message={entries.length ? '没有符合筛选条件的变更记录。' : '暂无变更记录。'} />}
   </div>
 }

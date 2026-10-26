@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { ChevronDown, Plus } from 'lucide-react'
 import { Checkbox } from './checkbox'
 import { FloatingPopover } from './floating'
+import { ScrollArea } from './scrollArea'
+import { SearchField } from './searchField'
 
 export type ChoiceSelectOption = {
   value: string
@@ -122,12 +124,18 @@ export function ChoiceSelectMenu({
   createAction,
 }: ChoiceSelectMenuProps) {
   const [multiSelect, setMultiSelect] = useState(defaultMultiSelect)
+  const [query, setQuery] = useState('')
+  const [searchAvailable, setSearchAvailable] = useState(options.length > 8)
+  useEffect(() => {
+    if (options.length > 8) setSearchAvailable(true)
+  }, [options.length])
   const visibleOptions = useMemo(
     () => sortOptions ? options.slice().sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN')) : options.slice(),
     [options, sortOptions],
   )
   const selectedValueSet = useMemo(() => new Set(selectedValues), [selectedValues])
   const singleSelectedValue = selectedValues[0] ?? ''
+  const matchingOptions = visibleOptions.filter(option => option.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
 
   function selectSingle(value: string) {
     onSelectedValuesChange(value ? [value] : [])
@@ -142,8 +150,26 @@ export function ChoiceSelectMenu({
     )
   }
 
+  function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return
+    if (event.target instanceof HTMLInputElement && !['ArrowDown', 'ArrowUp'].includes(event.key)) return
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !event.currentTarget) return
+    const options = visibleChoiceMenuItems(event.currentTarget)
+    if (options.length === 0) return
+
+    event.preventDefault()
+    event.stopPropagation()
+    const activeIndex = options.indexOf(document.activeElement as HTMLElement)
+    const nextIndex = event.key === 'Home' ? 0
+      : event.key === 'End' ? options.length - 1
+        : event.key === 'ArrowUp' ? activeIndex <= 0 ? options.length - 1 : activeIndex - 1
+          : activeIndex < 0 || activeIndex === options.length - 1 ? 0 : activeIndex + 1
+    options[nextIndex]?.focus({ preventScroll: true })
+    options[nextIndex]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }
+
   return (
-    <div className={wrapOptionLabels ? 'choice-select-menu choice-select-menu--wrap-labels' : 'choice-select-menu'} role="group" aria-label={`${label}选项`}>
+    <div className={wrapOptionLabels ? 'choice-select-menu choice-select-menu--wrap-labels' : 'choice-select-menu'} role="group" aria-label={`${label}选项`} onKeyDown={handleMenuKeyDown}>
       <div className="choice-select-menu__top-row">
         <button
           aria-pressed={selectedValues.length === 0}
@@ -167,9 +193,15 @@ export function ChoiceSelectMenu({
         ) : null}
       </div>
 
+      {searchAvailable ? <SearchField ariaLabel={`搜索${label}`} placeholder={`搜索${label}`} value={query} onValueChange={setQuery} clearable size="compact" /> : null}
+      <ScrollArea
+        className="choice-select-menu__scroll"
+        viewportClassName={multiSelect ? 'choice-select-menu__options choice-select-menu__options--multi' : 'choice-select-menu__options table-filter-options'}
+        viewportProps={{ role: multiSelect ? undefined : 'listbox', 'aria-label': label }}
+      >
       {multiSelect ? (
-        <div className="choice-select-menu__options choice-select-menu__options--multi">
-          {visibleOptions.map((option) => (
+        <>
+          {matchingOptions.map((option) => (
             <Checkbox
               ariaLabel={`选择${label} ${option.label}`}
               checked={selectedValueSet.has(option.value)}
@@ -182,10 +214,10 @@ export function ChoiceSelectMenu({
               <span>{option.label}</span>
             </Checkbox>
           ))}
-        </div>
+        </>
       ) : (
-        <div className="choice-select-menu__options table-filter-options" role="listbox" aria-label={label}>
-          {visibleOptions.map((option) => (
+        <>
+          {matchingOptions.map((option) => (
             <button
               aria-selected={singleSelectedValue === option.value}
               className={optionClassName(singleSelectedValue === option.value)}
@@ -200,8 +232,10 @@ export function ChoiceSelectMenu({
               {option.label}
             </button>
           ))}
-        </div>
+        </>
       )}
+      {matchingOptions.length === 0 ? <span className="choice-select-menu__empty" role="status">没有匹配选项</span> : null}
+      </ScrollArea>
 
       {createAction ? (
         <button
@@ -345,10 +379,13 @@ export function ChoiceSelectControl({
     const focusableOptions = visibleChoiceMenuItems(popover)
     const selectedOption = selectedCandidate && focusableOptions.includes(selectedCandidate) ? selectedCandidate : null
     const firstOption = focusableOptions[0]
-    ;(selectedOption ?? firstOption)?.focus({ preventScroll: true })
+    const search = popover.querySelector<HTMLInputElement>('input[type="search"]')
+    ;(search ?? selectedOption ?? firstOption)?.focus({ preventScroll: true })
+    selectedOption?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [disabled, open])
 
   function handlePopoverKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -361,6 +398,18 @@ export function ChoiceSelectControl({
       event.stopPropagation()
       const trigger = triggerRef.current
       const popover = popoverRef.current
+      const search = popover?.querySelector<HTMLInputElement>('input[type="search"]')
+      const clear = popover?.querySelector<HTMLButtonElement>('.trada-search-field__clear')
+      // Search and its clear action remain reachable; arrows navigate options,
+      // and Tab from an option still leaves the picker for the next form field.
+      if (search && ((!event.shiftKey && event.target === search) || event.target === clear || (event.shiftKey && event.target !== search))) {
+        const target = event.shiftKey
+          ? event.target === clear ? search : clear ?? search
+          : event.target === search && clear ? clear : visibleChoiceMenuItems(popover!)[0]
+        target?.focus({ preventScroll: true })
+        target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+        return
+      }
       closePopover(false)
       if (trigger) {
         focusAdjacentDocumentControl(trigger, popover, event.shiftKey)
@@ -368,24 +417,6 @@ export function ChoiceSelectControl({
       return
     }
 
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !popoverRef.current) return
-    const options = visibleChoiceMenuItems(popoverRef.current)
-    if (options.length === 0) return
-
-    event.preventDefault()
-    event.stopPropagation()
-    const activeIndex = options.indexOf(document.activeElement as HTMLElement)
-    let nextIndex: number
-    if (event.key === 'Home') {
-      nextIndex = 0
-    } else if (event.key === 'End') {
-      nextIndex = options.length - 1
-    } else if (event.key === 'ArrowUp') {
-      nextIndex = activeIndex <= 0 ? options.length - 1 : activeIndex - 1
-    } else {
-      nextIndex = activeIndex < 0 || activeIndex === options.length - 1 ? 0 : activeIndex + 1
-    }
-    options[nextIndex]?.focus({ preventScroll: true })
   }
 
   const resolvedRootClassName = [rootClassName, wrapOptionLabels ? 'choice-select--wrap-labels' : undefined].filter(Boolean).join(' ')

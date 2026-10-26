@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { type ModuleKey } from "@trada/shared/moduleAccess"
 import { getTradaApp } from "@trada/shared/appManifest"
@@ -14,7 +15,6 @@ import { MODULE_OPTIONS, moduleDefaultRoleLabel } from "./accountPermissionModel
 import { STOKA_ROLE_OPTIONS, FORMDESK_ROLE_OPTIONS, SEAL_ROLE_OPTIONS, RICHER_ROLE_OPTIONS, stokaLocalStatusLabel, richerLocalStatusLabel, richerRoleLabel, stokaRoleLabel, formDeskRoleLabel, sealRoleLabel, stokaRoleDescription } from "./businessPermissionPresentation"
 import { DerivedRoleModuleCard, ModuleUnavailableState } from "./businessPermissionStatus"
 import { canEditBusinessModule, moduleAccessFollowUp, moduleAccessPillClass, moduleAccessPillLabel, moduleAccessReason, moduleData, moduleDataScopeSummary } from "./businessPermissionAccess"
-
 const RICHER_BRAND = getTradaApp('richer').label
 const FOLIO_BRAND = getTradaApp('folio').label
 const BUTTERCHECK_BRAND = getTradaApp('buttercheck').label
@@ -1164,7 +1164,7 @@ export function BusinessPermissionPanel({
                 {formDeskProfile ? (
                   <section className="role-permission-summary" aria-labelledby="formdesk-customer-list-title">
                     <h4 id="formdesk-customer-list-title">客户权限</h4>
-                    <div className="checkbox-grid">
+                    <ScrollArea className="checkbox-grid-scroll-area" viewportClassName="checkbox-grid" >
                       {(formDeskPermissions?.customers ?? []).map((customer) => (
                         <Checkbox
                             ariaLabel={customer.name}
@@ -1180,7 +1180,7 @@ export function BusinessPermissionPanel({
                           </span>
                         </Checkbox>
                       ))}
-                    </div>
+                    </ScrollArea>
                   </section>
                 ) : (
                   <p className="summary-copy">这个账号的 FormDesk 模块资料正在初始化，页面权限仍可查看。</p>
@@ -1204,7 +1204,7 @@ export function BusinessPermissionPanel({
                   <Button
                     disabled={formDeskLocked || formDeskConfirmation !== account.username || isSavingFormDesk}
                     onClick={() => void saveFormDeskCustomerAccess()}
-                  >
+                   loading={isSavingFormDesk}>
                     保存 FormDesk
                   </Button>
                 </div>
@@ -1268,7 +1268,7 @@ export function BusinessPermissionPanel({
                 <section className="role-permission-summary" aria-labelledby="stoka-customer-scope-title">
                   <h4 id="stoka-customer-scope-title">Stoka 客户范围</h4>
                   {stokaCustomerScope ? (
-                    <fieldset className="checkbox-grid checkbox-grid--fieldset" aria-label="Stoka 客户范围">
+                    <ScrollArea as="fieldset" className="checkbox-grid-scroll-area" viewportClassName="checkbox-grid checkbox-grid--fieldset" aria-label="Stoka 客户范围">
                       {(stokaPermissions?.customers ?? []).map((customer) => (
                         <Checkbox
                             ariaLabel={`客户范围：${customer.name}`}
@@ -1281,7 +1281,7 @@ export function BusinessPermissionPanel({
                           <span>客户范围：{customer.name}</span>
                         </Checkbox>
                       ))}
-                    </fieldset>
+                    </ScrollArea>
                   ) : (
                     <EmptyState title={null} message="Stoka 暂未返回客户范围；未限制时视为全部客户。" />
                   )}
@@ -1289,7 +1289,7 @@ export function BusinessPermissionPanel({
                 <section className="role-permission-summary" aria-labelledby="stoka-default-managed-customers-title">
                   <h4 id="stoka-default-managed-customers-title">默认管理客户</h4>
                   {(stokaPermissions?.customers ?? []).length > 0 ? (
-                    <div className="checkbox-grid">
+                    <ScrollArea className="checkbox-grid-scroll-area" viewportClassName="checkbox-grid" >
                       {(stokaPermissions?.customers ?? []).map((customer) => (
                         <Checkbox
                             ariaLabel={`默认管理客户：${customer.name}`}
@@ -1302,7 +1302,7 @@ export function BusinessPermissionPanel({
                           <span>默认管理客户：{customer.name}</span>
                         </Checkbox>
                       ))}
-                    </div>
+                    </ScrollArea>
                   ) : (
                     <EmptyState title={null} message="Stoka 暂未返回客户列表。" />
                   )}
@@ -1326,7 +1326,7 @@ export function BusinessPermissionPanel({
                   <Button
                     disabled={stokaLocked || stokaConfirmation !== account.username || isSavingStoka}
                     onClick={() => void saveStokaBusinessPermissions()}
-                  >
+                   loading={isSavingStoka}>
                     保存 Stoka
                   </Button>
                 </div>
@@ -1428,7 +1428,7 @@ export function BusinessPermissionPanel({
                   <Button
                     disabled={sealLocked || sealConfirmation !== account.username || isSavingSeal}
                     onClick={() => void saveSealBusinessPermissions()}
-                  >
+                   loading={isSavingSeal}>
                     保存 Seal
                   </Button>
                 </div>
@@ -1528,7 +1528,7 @@ export function BusinessPermissionPanel({
                   <Button
                     disabled={richerLocked || richerConfirmation !== account.username || isSavingRicher}
                     onClick={() => void saveRicherBusinessPermissions()}
-                  >
+                   loading={isSavingRicher}>
                     保存管理会计
                   </Button>
                 </div>

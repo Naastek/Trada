@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { notifyFeishuIntegrationNavigation } from '../../../../integrations/feishuIdentity/navigation'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
@@ -638,7 +639,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                   <p className="muted">{feishuCompanyControl
                     ? `已读取“${feishuCompanyControl.name || feishuCompanyControl.id}”的 ${feishuCompanyOptions.length} 个公司主体选项`
                     : '当前公司主体控件没有可用飞书选项，请先选择审批字段中的公司主体控件。'}</p>
-                  <div className="archive-table-wrap table-viewport">
+                  <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>飞书公司主体</th><th>Seal 公司文件夹</th>{editing ? <th>操作</th> : null}</tr></thead>
                       <tbody>
@@ -664,7 +665,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                         })}
                       </tbody>
                     </table>
-                  </div>
+                  </ScrollArea>
                   {editing ? <Button disabled={isSaving || feishuCompanyOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuCompanyRows((current) => {
                     const option = feishuCompanyOptions.find((candidate) => !current.some((row) => row.optionId === candidate.id)) ?? feishuCompanyOptions[0]
                     return [...current, { rowId: mappingRowId(), optionId: option?.id ?? '', companyName: option?.label ?? '', folderId: assetFolders[0]?.id ?? '' }]
@@ -679,7 +680,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                         ? `已读取“${feishuStampControl.name || feishuStampControl.id}”的 ${feishuStampOptions.length} 个选项`
                         : '当前印章类型控件没有可用飞书选项，请先选择审批字段中的印章类型控件。'}</span>
                   </div>
-                  <div className="archive-table-wrap table-viewport">
+                  <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>公司主体</th><th>飞书印章选项</th><th>Seal 印章</th>{editing ? <th>操作</th> : null}</tr></thead>
                       <tbody>
@@ -703,7 +704,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                         })}
                       </tbody>
                     </table>
-                  </div>
+                  </ScrollArea>
                   {editing ? <Button disabled={isSaving || feishuCompanyRows.length === 0 || electronicStampOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuStampRows((current) => {
                     const companyOptionId = feishuCompanyRows[0]?.optionId ?? ''
                     const option = electronicStampOptions.find((candidate) => !current.some((item) => item.companyOptionId === companyOptionId && item.optionId === candidate.id)) ?? electronicStampOptions[0]
@@ -733,7 +734,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                 </CollapsiblePanel>
 
                 <CollapsiblePanel defaultOpen={editing} key={`section-6-${editing}`} title="账号绑定纠错（管理员）" titleHint="用户默认通过飞书授权页面自助绑定；这里只用于管理员纠错或特殊情况兜底。">
-                  <div className="archive-table-wrap table-viewport">
+                  <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>飞书连接</th><th>飞书用户</th><th>飞书用户 ID</th><th>Trada 用户</th>{editing ? <th>操作</th> : null}</tr></thead>
                       <tbody>
@@ -755,7 +756,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                         ) : null}
                       </tbody>
                     </table>
-                  </div>
+                  </ScrollArea>
                   {editing ? <div className="feishu-identity-form">
                     <DisplayField label="当前飞书连接" value={selectedFeishuConnection?.name ?? selectedFeishuConnectionId} />
                     <Field label="飞书用户 ID" value={feishuIdentityForm.feishuUserId} onChange={(feishuUserId) => setFeishuIdentityForm((current) => ({ ...current, feishuUserId }))} />

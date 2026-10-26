@@ -199,8 +199,8 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
           </fieldset>
           <p aria-live="polite" className={errorMessageClassName}>{error}</p>
           <div className="login-selector-actions">
-            <Button disabled={isSubmitting || !selectedDestination} icon={<ArrowRight aria-hidden="true" size={16} />} type="button" variant="primary" onClick={() => void openDestination()}>
-              <span>{isSubmitting ? '正在确认' : '打开软件'}</span>
+            <Button disabled={isSubmitting || !selectedDestination} icon={<ArrowRight aria-hidden="true" size={16} />} type="button" variant="primary" onClick={() => void openDestination()} loading={isSubmitting} loadingLabel="正在确认">
+              <span>{'打开软件'}</span>
             </Button>
             <Button disabled={isSubmitting} icon={<LogOut aria-hidden="true" size={16} />} type="button" onClick={() => void switchAccount()}>
               <span>切换账号</span>
@@ -240,8 +240,8 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
         >
           {error}
         </p>
-        <Button disabled={isSubmitting} icon={<LogIn aria-hidden="true" size={16} />} type="submit" variant="primary">
-          <span>{isSubmitting ? '登录中' : '登录'}</span>
+        <Button disabled={isSubmitting} icon={<LogIn aria-hidden="true" size={16} />} type="submit" variant="primary" loading={isSubmitting} loadingLabel="登录中">
+          <span>{'登录'}</span>
         </Button>
       </form>
     </main>

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
@@ -158,7 +159,7 @@ export default function App() {
     <span>{option.label}</span><strong>{option.description}</strong>
   </a>)}
   <MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} />}>
-    <Page title="Label 画布编辑台" className="label-page" showTitle action={<PageActions><span>{dirty ? '未保存' : ''}</span><Button icon={<Save size={15} />} disabled={busy || saveDateError || !plan.valid} onClick={() => void save()}>保存</Button><Button icon={<Printer size={15} />} variant="primary" disabled={sessionExpired || printing} onClick={() => setOutputOpen(true)}>打印 / PDF</Button></PageActions>}>
+    <Page title="Label 画布编辑台" className="label-page" showTitle action={<PageActions><span>{dirty ? '未保存' : ''}</span><Button icon={<Save size={15} />} disabled={busy || saveDateError || !plan.valid} onClick={() => void save()} loading={busy}>保存</Button><Button icon={<Printer size={15} />} variant="primary" disabled={sessionExpired || printing} onClick={() => setOutputOpen(true)}>打印 / PDF</Button></PageActions>}>
       {error && <ErrorState message={error} />}
       <section className="label-layout-toolbar" aria-label="A4 版式">
           <div className="label-layout-grid"><FormGrid onSubmit={e => e.preventDefault()}>
@@ -186,7 +187,7 @@ export default function App() {
             <span>{plan.previewValid ? `${plan.total} 张，${plan.pages} 页` : ''}</span>
           </div>
         </section>
-        <section className="label-editors" aria-label="当前样品编辑">
+        <ScrollArea as="section" className="label-editors-scroll-area" viewportClassName="label-editors" aria-label="当前样品编辑">
 
           <div className="label-modes" role="group" aria-label="标签内容模式">{([['different','每张不同'],['same','相同内容密铺']] as const).map(([mode,label]) => <Button key={mode} variant={(template.contentMode ?? 'same') === mode ? 'primary' : 'secondary'} aria-pressed={(template.contentMode ?? 'same') === mode} onClick={() => { change({...template,contentMode:mode,layout:mode === 'different' && quantityError ? {...template.layout,copies:1} : template.layout}); setActiveIndex(0) }}>{label}</Button>)}</div>
           {(template.contentMode ?? 'same') === 'same' ? <><CheckboxField label="密铺一页" checked={template.layout.fillPage} onCheckedChange={fillPage => change({...template,layout:{...template.layout,fillPage,copies:fillPage && quantityError ? 1 : template.layout.copies}})} />{!template.layout.fillPage && <Field label="打印数量" type="number" value={String(template.layout.copies)} onChange={value => change({...template,layout:{...template.layout,copies:Number(value)}})} />}</> : null}
@@ -212,7 +213,7 @@ export default function App() {
           {template.contentMode === 'different' && <section className="label-copy-section" aria-label="复制当前内容"><strong>复制当前内容</strong>
             <div className="label-batch"><Field label="新增份数" type="number" value={copyCount} onChange={setCopyCount} /><Button icon={<Copy size={14} />} disabled={!Number.isInteger(Number(copyCount)) || Number(copyCount) < 1 || allContents.length + Number(copyCount) > 50} onClick={() => addSample(true, Number(copyCount))}>批量复制当前样品</Button></div>
           </section>}
-        </section>
+        </ScrollArea>
       </div>
       <Modal title="打印 / PDF" open={outputOpen} onClose={closeOutput}>
         <Panel title="输出确认">

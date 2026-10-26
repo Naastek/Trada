@@ -1091,7 +1091,7 @@ test('modal form stacks and grids use a 16px body gap, including nested compact 
   )
   assert.match(
     components,
-    /\.modal-panel > \.modal-actions\s*\{[^}]*margin-top:\s*var\(--modal-body-gap\)/s,
+    /\.modal-panel__viewport > \.modal-actions\s*\{[^}]*margin-top:\s*var\(--modal-body-gap\)/s,
     'ModalActions must sit at least --modal-body-gap below fields',
   )
   assert.match(
@@ -1127,4 +1127,15 @@ test('operational tables do not use labeled wrapping 查看 buttons', async () =
     [],
     `Table cells must not use labeled 查看 buttons; use row click, TextAction 编辑/删除, or IconButton:${formatList(violations)}`,
   )
+})
+
+
+test('runtime App multiline editors use the shared native textarea viewport', async () => {
+  const files = await collectAppSrcFiles(name => /\.tsx$/.test(name) && !/\.(test|spec)\./.test(name))
+  const violations = []
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    for (const tag of collectJsxOpeningTags(source, 'textarea')) violations.push(`${repoPath(fileUrl)}:${tag.line}`)
+  }
+  assert.deepEqual(violations, [], `Use TextAreaField or TextAreaControl for editable native textareas:${formatList(violations)}`)
 })

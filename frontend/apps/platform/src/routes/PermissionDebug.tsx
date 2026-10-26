@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useEffect, useMemo, useState } from 'react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
@@ -434,7 +435,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                     </div>
                     <div className="module-permission-form">
                       <strong>默认管理客户</strong>
-                      <div className="checkbox-grid">
+                      <ScrollArea className="checkbox-grid-scroll-area" viewportClassName="checkbox-grid" >
                         {stokaPermissions?.customers.length ? (
                           stokaPermissions.customers.map((customer) => (
                             <Checkbox
@@ -451,7 +452,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                         ) : (
                           <EmptyState title={null} message="Stoka 暂未返回客户清单。" />
                         )}
-                      </div>
+                      </ScrollArea>
                     </div>
                     <PagePermissionDebugResult
                       moduleLabel="Stoka"

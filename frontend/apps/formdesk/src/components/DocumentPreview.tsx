@@ -1,14 +1,14 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { createContext, forwardRef, useContext, useEffect, useState } from 'react'
 import { useDocumentPreviewViewport } from './useDocumentPreviewViewport'
 import { Maximize2 } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { IconButton } from '@trada/ui/controls'
-import { DateInput } from '@trada/ui/form'
+import { DateInput, TextAreaControl } from '@trada/ui/form'
 import { LoadingState } from '@trada/ui/states'
 import { DocumentPreviewDialog } from './DocumentPreviewDialog'
 import { usePreviewReturn } from './previewReturnContext'
 import { normalizeBatchText } from '@trada/formdesk-domain/intake'
-
 import {
   DELIVERY_DOCUMENT_DETAIL_LINE_COUNT,
   DOCUMENT_DETAIL_LINE_COUNT,
@@ -142,7 +142,7 @@ function EditablePreviewValue({
 
     if (editor === 'multiline') {
       return (
-        <textarea
+        <TextAreaControl
           aria-label={`快速填写-${label}`}
           autoFocus
           className="paper-field-input paper-field-input--multiline"
@@ -1471,7 +1471,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
     return (
       <PreviewReadOnlyContext.Provider value={readOnly}>
         <div className="document-frame">
-          <div ref={viewportRef} className="document-frame__viewport document-frame__viewport--dual">
+          <ScrollArea className="document-frame__viewport-scroll-area" viewportClassName="document-frame__viewport document-frame__viewport--dual" ref={viewportRef}>
             <div
               className="document-frame__stage"
               style={{
@@ -1531,7 +1531,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                 </div>
               </div>
             </div>
-          </div>
+          </ScrollArea>
         </div>
 
         {expandedSide ? (

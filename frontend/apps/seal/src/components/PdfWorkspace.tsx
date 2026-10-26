@@ -1129,7 +1129,7 @@ export function PdfWorkspace({
                 <PanelLeftClose size={14} />
               </button>
             </div>
-            <div className="pdf-page-thumbnails__list">
+            <ScrollArea className="pdf-page-thumbnails__list-scroll-area" viewportClassName="pdf-page-thumbnails__list" >
               {pages.map((page) => (
                 <button
                   aria-current={activePageIndex === page.pageIndex ? 'page' : undefined}
@@ -1142,7 +1142,7 @@ export function PdfWorkspace({
                   {page.thumbnailUrl ? <img alt="" src={page.thumbnailUrl} /> : <span>{page.pageIndex + 1}</span>}
                 </button>
               ))}
-            </div>
+            </ScrollArea>
             <button
               className="pdf-page-thumbnails__resize"
               type="button"
@@ -1216,7 +1216,7 @@ export function PdfWorkspace({
           </div>
         </ScrollArea>
       </div>
-      <div className="pdf-workspace-toolbar" aria-label="PDF 右侧工具栏">
+      <ScrollArea className="pdf-workspace-toolbar-scroll-area" viewportClassName="pdf-workspace-toolbar"  viewportProps={{ "aria-label": "PDF 右侧工具栏" }}>
         <div className="pdf-workspace-toolbar__group" role="group" aria-label="PDF 预览缩放">
           <span className="pdf-workspace-toolbar__section-label">预览</span>
           <button
@@ -1291,7 +1291,7 @@ export function PdfWorkspace({
             </button>
           </div>
         ) : null}
-      </div>
+      </ScrollArea>
     </div>
   )
 }

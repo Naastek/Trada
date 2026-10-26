@@ -274,7 +274,7 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 
 - 同一页面内切换完整工作区内容，统一使用 `@trada/ui/workspaceTabs` 的 `WorkspaceTabsPage`；它组合共享 `Page`，不再额外嵌套页面壳层。Stoka 当前适用入口为“系统设置”的五类设置和“全盘透视”的三种视角。新增同类入口必须复用。
 - Tab 单行排列，内容区占满可用宽度；不足时仅 Tab 列表横向滚动，不挤压文字、不换成多行、不隐藏共享滚动条。选中项在切换或窗口变窄时自动进入可见范围，不改变页面纵向滚动位置。
-- Tab 栏随页面滚动吸顶。桌面贴 AppShell 主滚动区顶部，窄屏根据移动页头的实际高度贴在其下方（跟随尺寸变化）；背景不透明，层级低于移动页头及所有弹窗。页面使用共享组件自带的 `overflow: clip` 几何，不能用 `overflow: hidden/auto` 制造阻断吸顶的中间滚动容器。
+- Tab 栏相对 AppShell 的实际主 viewport 吸顶。窄屏页头占独立布局行，主 viewport 已位于页头下方，Tab 不再重复加页头高度；背景不透明，层级低于移动页头及所有弹窗。页面使用共享组件自带的 `overflow: clip` 几何，不能用 `overflow: hidden/auto` 制造阻断吸顶的中间滚动容器。
 - 选中态使用共享主按钮样式，未选中态使用次按钮；保留可见焦点，窄屏触达高度至少 44px。列表必须提供可读名称及 `tablist/tab/tabpanel` 关联；Tab 键进入当前项，左右方向键循环切换，Home/End 跳到首尾，继续 Tab 进入内容或栏内操作。多个实例的 ID 不得冲突。
 - 业务页面只向组件传入权限过滤后的非空选项、有效选中值、切换回调和内容。URL 解析、权限回退、刷新定位及保留无关 query/hash 由页面负责；组件不读写 URL，不持有业务数据或权限。系统设置使用 `section`，全盘透视使用 `subview`。表单是否保留挂载由页面决定，关闭不再活跃的确认弹窗，避免隐藏分类继续显示弹窗。
 - 同步状态等辅助内容放在 `actions` 插槽，窄屏允许整块换行；客户、时间、计划口径、状态等只改变当前数据范围的筛选继续使用对应筛选控件，不赋予工作区 Tab 语义。
@@ -577,7 +577,10 @@ try {
 - 需要自动隐藏、拖动滑块或双向位置提示的主要交互滚动面统一使用 `@trada/ui/scrollArea` 的 `ScrollArea`。内容继续使用浏览器可靠的滚动机制，但可见轨道、滑块、角落、拖动与键盘交互全部由 Trada 控件绘制；业务应用不得自行复制滚动条 JSX、监听器或计时器。Seal PDF 页面画布是首个强制接入面。
 - `ScrollArea` 在滚动、指针移动、键盘聚焦或拖动时显示控件；停止交互 800ms 后自动淡出。拖动滑块、点击轨道、方向键、Page Up/Down、Home/End 均须可用；`prefers-reduced-motion` 下取消可感知的淡入淡出。
 - 控件内部隐藏原生滚动条的规则只允许位于共享 `styles/base.css`（由 `foundation.css` 兼容加载），可见控件样式只允许位于共享 `components.css`。滚动条尺寸、轨道、滑块、悬停态和角落颜色继续只由 `--trada-scrollbar-*` token 维护。manifest 中全部运行 App 不得声明 `scrollbar-width`、`scrollbar-color` 或 `::-webkit-scrollbar`，不得局部隐藏、变细、换色或另造滚动条。
-- 尚未迁移到 `ScrollArea` 的普通滚动容器继续消费 foundation 提供的项目主题原生滚动条作为兼容回退；不得为了自动隐藏而使用透明滑块、零宽滚动条或页面本地 JavaScript。迁移必须逐个验证布局、粘性表头、滚动定位、缩放和 Modal 层级，不能只替换 CSS。
+- 壳层主区、侧栏、移动导航、通用 Modal、浮层、业务 Tab、表格和长列表统一由 `ScrollArea` 承载。绕过 AppShell 的嵌入页也必须提供受视口约束的共享主滚动区，长表不能回落到 document 原生滚动。原生多行编辑器使用 `TextAreaField`；需要保留原生事件、ref 或纸内尺寸的调用使用 `TextAreaControl`。其 viewport 就是 textarea 本体，保留选区、输入法、键盘滚动及原有 resize 约束；滑块不额外占用 Tab 停靠点。
+- 普通 viewport 不创建 inline-size 尺寸隔离，避免紧凑控件或纸张预览的固有宽度被压缩；交互表格的尺寸容器由 `.table-viewport` 显式提供。
+- 下拉选择器在超过 8 个选项时提供共享搜索，搜索只过滤显示、不改变选中值和业务排序；方向键及 Home/End 移动后，焦点项必须在可见滚动范围内。
+- foundation 的历史原生滚动条兼容样式不作为运行 App 新滚动面的实现方式；不得为了自动隐藏而使用透明滑块、零宽滚动条或页面本地 JavaScript。迁移必须逐个验证布局、粘性表头、滚动定位、缩放和 Modal 层级，不能只替换 CSS，也不能把尚未迁移的界面记为验收通过。
 - 业务组件继续按自身布局需要声明 `overflow-x`、`overflow-y`、`overflow: auto/scroll`、最大高度、overscroll 和 `scrollbar-gutter`；这些只决定滚动行为，不取得滚动条视觉所有权。任何新增或迁移滚动面都必须通过 `scrollbar-theme.test.mjs` 与 `scroll-area.test.mjs`。
 
 ### z-index 叠放阶梯（硬规则）
@@ -623,7 +626,7 @@ Seal PDF 工作区、FormDesk 文档预览等业务专用面板可以不迁移�
 
 | 场景 | 唯一入口 | 行为 |
 | --- | --- | --- |
-| 应用/工作区常用动作 | `FloatingToolbar` + `FloatingAction` | 在内容顶部集中为一组紧凑工具，滚动时吸附，移动端避开实际页头高度；不为每个功能分别设置屏幕固定坐标，不在 hover 时突然扩宽按钮 |
+| 应用/工作区常用动作 | `FloatingToolbar` + `FloatingAction` | 在内容顶部集中为一组紧凑工具，相对所属滚动视口吸顶；壳层已把移动页头排除在主视口之外时，不重复计算页头偏移；不为每个功能分别设置屏幕固定坐标，不在 hover 时突然扩宽按钮 |
 | 短说明 | `HelpTip` / `Panel.titleHint` | 共用 `FloatingPopover` 的 tooltip 模式；文字不包含交互动作；hover、focus、触屏都可查看 |
 | 带操作的摘要、筛选、选择器 | `FloatingPopover` | 锚定触发按钮，内容变化/滚动/缩放时重新测量，不够空间翻向，超高内容内部滚动 |
 | 行操作/右键菜单 | `FloatingPopover` 的 menu 模式 | 支持按钮锚点或指针坐标；方向键/Home/End跳过禁用选项，Escape关闭并回焦；菜单权限及确认由业务应用控制 |
@@ -814,3 +817,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 分类标题帮助定位软件，只显示中文：选择页桌面为左侧分类标题、右侧两列选项，窄屏标题上移；侧栏菜单使用低对比中文标题和轻分隔线，应用名及功能说明左右对齐。选项名称、说明与权限状态保持原语义，不加入演示账号或额外操作说明。
 
 共享准入：长期调用方为登录软件选择与账号业务角色选择；共同不变量是单选、禁用和键盘交互，不承载授权判断或角色业务规则。Owner 为 Design System；删除任一调用方不应改变另一调用方行为，若仅剩单一用途则重新评估共享归属。组件样例在 Stoka ComponentDemoPage。新增示例文案仅用于组件演示，不加入业务页面说明。
+
+### 本地全 App 滚动回归
+
+`trada/design-system/test/browser/scrolling-acceptance.mjs` 使用真实本地 App 与后端、已登录的隔离测试账号，不模拟 API 响应。通过 `TRADA_UI_ACCEPTANCE_BASE_URL` 指定本机入口，`TRADA_UI_ACCEPTANCE_STORAGE_STATE` 指定私有 Playwright 会话文件，`TRADA_UI_ACCEPTANCE_OUTPUT` 指定全新且被 Git 忽略的证据目录；Playwright 路径可用既有 `TRADA_PLAYWRIGHT_MODULE` 指定。带参数的页面必须通过 `TRADA_UI_ACCEPTANCE_FIXTURES` 提供真实 URL 状态、目标元素及身份参数断言；未提供的参数场景明确记为 skipped，不能计入通过。`--focus` 只运行纸内编辑焦点、窄屏吸顶和已提供的业务详情 Tab 回归，不能替代全量验收。运行 `node trada/design-system/test/browser/scrolling-acceptance.mjs`，检查全部运行 App 的桌面和窄屏页面、下拉键盘可见性、搜索清除、移动导航与原生滚动遗漏，并记录运行前后源码指纹。目录路由中需要真实对象 ID 的详情仍须准备对应样例，不能把缺少对象时的回退页面计作详情验收。

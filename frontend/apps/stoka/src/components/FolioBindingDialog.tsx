@@ -171,8 +171,8 @@ export function FolioBindingDialog({
               !folioRecordId ||
               (sourceTable === "products" && !folioSkuRecordId)
             }
-          >
-            {saving ? "正在选用…" : "选用共同资料"}
+           loading={saving}>
+            {"选用共同资料"}
           </Button>
           <Button onClick={onClose}>取消</Button>
           <Button onClick={() => goToFolioCreate(sourceTable)}>

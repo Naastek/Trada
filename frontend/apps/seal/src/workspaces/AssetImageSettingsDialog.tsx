@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useState } from 'react'
 import { RotateCw, Save } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
@@ -41,13 +42,10 @@ export function AssetImageSettingsDialog({ asset: editingImageAsset, onClose, on
               onClose={isSaving ? () => undefined : assetImageCrop.close}
             >
               {editingImageAsset ? (
-                <form
-                  className="asset-image-settings"
-                  onSubmit={(event) => {
+                <ScrollArea as="form" className="asset-image-settings-scroll-area" viewportClassName="asset-image-settings" onSubmit={(event) => {
                     event.preventDefault()
                     void assetImageCrop.save(editingImageAsset)
-                  }}
-                >
+                  }}>
                   <p className="muted">在图片上拖动裁剪框的四个角，明亮区域会被保留。裁剪会生成新版本，历史归档不受影响。</p>
                   <div className="asset-crop-preview-frame">
                     <div
@@ -150,9 +148,9 @@ export function AssetImageSettingsDialog({ asset: editingImageAsset, onClose, on
                   </div>
                   <ModalActions align="end">
                     <Button disabled={isSaving} onClick={assetImageCrop.close}>取消</Button>
-                    <Button disabled={isSaving} icon={<Save size={14} />} type="submit" variant="primary">保存图片设置</Button>
+                    <Button disabled={isSaving} icon={<Save size={14} />} type="submit" variant="primary" loading={isSaving}>保存图片设置</Button>
                   </ModalActions>
-                </form>
+                </ScrollArea>
               ) : null}
             </Modal>
   )

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { EvidenceMarker } from '@trada/ui/evidence'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PDFPageProxy } from 'pdfjs-dist'
@@ -175,7 +176,7 @@ export function InvoicePdfReview({ activeEvidenceField, onEvidenceSelect, amount
     }
   }, [activeEvidenceField, pageSet])
 
-  return <div aria-label={title} className="invoice-pdf-review" ref={containerRef} tabIndex={0}>
+  return <ScrollArea className="invoice-pdf-review-scroll-area" viewportClassName="invoice-pdf-review" ref={containerRef} viewportProps={{ "aria-label": title, "tabIndex": 0 }}>
     {error ? <ErrorState action={<Button onClick={handleRetry}>重新加载票面</Button>} message={error} /> : pages.length ? pages.map((page) => <PdfReviewPage activeEvidenceField={activeEvidenceField} onEvidenceSelect={onEvidenceSelect} active={page.page.pageNumber === activePageNumber} availableHeight={viewport.height || page.height} availableWidth={viewport.width || page.width} data={page} infoBandText={infoBandText} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onRendered={handlePageRendered} readablePreviewUrl={(pageNumber) => withRetryToken(readablePreviewUrl(pageNumber), retryRevision)} />) : <LoadingState message="正在渲染 PDF 票面与识别位置…" />}
-  </div>
+  </ScrollArea>
 }

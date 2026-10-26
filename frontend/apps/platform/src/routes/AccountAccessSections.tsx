@@ -188,7 +188,7 @@ export function AccountAccessSections({
           })}</div>
         </div>)}
         <div className="account-access-actions">
-          <Button disabled={busy || pendingKey !== null || dirtyKeys.length === 0} variant="primary" onClick={() => void save()}>保存开通</Button>
+          <Button disabled={busy || pendingKey !== null || dirtyKeys.length === 0} variant="primary" onClick={() => void save()} loading={busy && pendingKey === null}>保存开通</Button>
           <Button disabled={busy || pendingKey !== null || dirtyKeys.length === 0} onClick={() => { setDraft(saved); setResults({}); setMessage('') }}>放弃修改</Button>
           {pendingKey ? <Button disabled={busy} onClick={() => void recheck()}>重新核对</Button> : null}
         </div>

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Building2, ExternalLink, Eye, KeyRound, Link2, Pencil, Plus, Save, Search, ShieldCheck, Trash2, UsersRound, Workflow, X } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
@@ -340,7 +341,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
           <div><h3 id="feishu-connections-heading">飞书主体配置</h3></div>
           <Button icon={<Plus size={15} />} variant="primary" onClick={() => void createConnection()}>新增飞书主体</Button>
         </div>}
-        {connectionRows.length ? <div className="table-wrap table-viewport"><table>
+        {connectionRows.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table>
           <thead><tr><th>飞书主体</th><th>审批流程</th><th>App ID</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
           <tbody>{connectionRows.map((entry) => <tr className={entry.id === selectedConnectionId ? 'is-selected' : undefined} key={entry.id}>
             <td><strong>{entry.name || '未命名飞书主体'}</strong>{'unsaved' in entry && entry.unsaved ? <small>{entry.updatedAt ? '已保存草稿，未正式启用' : '未正式保存'}</small> : null}</td>
@@ -350,7 +351,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
             <td>{entry.updatedAt ? new Date(entry.updatedAt).toLocaleString('zh-CN') : '-'}</td>
             <td><div className="feishu-connections__actions"><Button icon={<Eye size={14} />} onClick={() => void selectConnection(entry.id)}>查看配置</Button>{'unsaved' in entry && entry.unsaved && entry.updatedAt ? <Button icon={<Trash2 size={14} />} variant="danger" onClick={() => void deleteDraft(entry.id, entry.name)}>删除草稿</Button> : null}{'unsaved' in entry && entry.unsaved ? null : <Button icon={<UsersRound size={14} />} onClick={() => onOpenIdentityMappings?.(entry.id)}>账号绑定管理</Button>}</div></td>
           </tr>)}</tbody>
-        </table></div> : <EmptyState message="还没有飞书主体。点击“新增飞书主体”开始配置。" />}
+        </table></ScrollArea> : <EmptyState message="还没有飞书主体。点击“新增飞书主体”开始配置。" />}
       </section>
       {selectedSummary ? <section className={`feishu-config-workspace${isEditingConnection ? ' is-editing' : ''}`} aria-labelledby="feishu-config-workspace-heading">
         <header className="feishu-config-workspace__header">
@@ -417,7 +418,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
             <div className="feishu-config-section__heading"><span>3</span><div><h3 id="feishu-categories-heading">报销类型映射</h3><p>将 Expenses 分类对应到飞书审批模板中的报销类型选项。</p></div></div>
             <div className="feishu-config-section__content"><FormGrid variant="default">{categories.map((category) => reimbursementTypeOptions.length ? <SelectField ariaLabel={category} emptyLabel="请选择飞书报销类型" key={category} label={category} options={reimbursementTypeOptions} sortOptions={false} value={draft.categoryOptions[category] ?? ''} onChange={(value) => setDraft((current) => ({ ...current, categoryOptions: { ...current.categoryOptions, [category]: value } }))} /> : <Field id={`feishu-category-${category}`} key={category} label={`${category}选项 ID（首次连接）`} value={draft.categoryOptions[category] ?? ''} onChange={(value) => setDraft((current) => ({ ...current, categoryOptions: { ...current.categoryOptions, [category]: value } }))} />)}</FormGrid></div>
           </section>
-          <div className="feishu-actions"><div><Button disabled={saving} icon={<Search size={15} />} onClick={() => void readDefinition()}>读取审批定义</Button><Button disabled={saving || !connection} icon={<ShieldCheck size={15} />} onClick={() => void verify()}>校验审批定义</Button><Button disabled={saving || !connection || !verificationTokenConfigured} icon={<ShieldCheck size={15} />} onClick={() => void subscribeEvents()}>订阅审批事件</Button><a href="https://open.feishu.cn/app" rel="noreferrer" target="_blank"><ExternalLink size={14} />打开飞书开放平台</a></div><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveConnection()}>保存加密配置</Button></div>
+          <div className="feishu-actions"><div><Button disabled={saving} icon={<Search size={15} />} onClick={() => void readDefinition()}>读取审批定义</Button><Button disabled={saving || !connection} icon={<ShieldCheck size={15} />} onClick={() => void verify()}>校验审批定义</Button><Button disabled={saving || !connection || !verificationTokenConfigured} icon={<ShieldCheck size={15} />} onClick={() => void subscribeEvents()}>订阅审批事件</Button><a href="https://open.feishu.cn/app" rel="noreferrer" target="_blank"><ExternalLink size={14} />打开飞书开放平台</a></div><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveConnection()} loading={saving}>保存加密配置</Button></div>
         </div> : null}
       </section> : null}
       {confirmDialog}

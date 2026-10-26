@@ -269,7 +269,7 @@ function PlanModelPreference({ user, onUserPreferencesChange }: {
       {saveMessage ? <p className="plan-model-preference__success" role="status">{saveMessage}</p> : null}
       <div className="plan-model-preference__actions">
         {draftModel !== savedModel && !saving ? <small aria-live="polite">有未保存的修改</small> : null}
-        <Button disabled={saving || draftModel === savedModel} icon={<Save aria-hidden="true" size={15} />} onClick={() => void save()} variant="primary">{saving ? '正在保存' : '保存默认口径'}</Button>
+        <Button disabled={saving || draftModel === savedModel} icon={<Save aria-hidden="true" size={15} />} onClick={() => void save()} variant="primary" loading={saving}>{'保存默认口径'}</Button>
       </div>
     </div>
   </Panel>
@@ -416,7 +416,7 @@ export function CustomerWorkspacePreferences({
         {saveMessage ? <p className="customer-workspace-preferences__success" role="status">{saveMessage}</p> : null}
         <div className="customer-workspace-preferences__actions">
           {dirty && !saving ? <small aria-live="polite">有未保存的修改</small> : null}
-          <Button disabled={saving || !dirty} icon={<Save aria-hidden="true" size={15} />} onClick={() => void save()} variant="primary">{saving ? '正在保存' : '保存个人偏好'}</Button>
+          <Button disabled={saving || !dirty} icon={<Save aria-hidden="true" size={15} />} onClick={() => void save()} variant="primary" loading={saving}>{'保存个人偏好'}</Button>
         </div>
       </div>
     </Panel>

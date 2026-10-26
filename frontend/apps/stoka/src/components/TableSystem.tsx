@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 /* eslint-disable react-refresh/only-export-components */
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { ChevronRight, GripVertical, ListFilter, X } from 'lucide-react'
@@ -349,19 +350,14 @@ export function DataTable({
   return (
     <div className="table-shell" ref={shellRef}>
       {controlsPosition === 'top' ? controlBar : null}
-      <div
-        className={['table-wrap', 'table-viewport', virtualConfig ? 'table-wrap--virtual' : undefined].filter(Boolean).join(' ')}
-        style={{
+      <ScrollArea className="trada-table-scroll-area" viewportClassName={['table-wrap', 'table-viewport', virtualConfig ? 'table-wrap--virtual' : undefined].filter(Boolean).join(' ')} ref={(element) => {
+          viewportRef.current = element
+          if (element) syncViewport(element)
+        }} viewportProps={{ "style": {
           '--table-viewport-width': viewportState.width > 0 ? `${viewportState.width}px` : undefined,
           '--table-virtual-height': virtualConfig ? `${virtualHeight}px` : undefined,
           '--table-virtual-row-height': virtualConfig ? `${virtualRowHeight}px` : undefined,
-        } as CSSProperties}
-        onScroll={(event) => syncViewport(event.currentTarget)}
-        ref={(element) => {
-          viewportRef.current = element
-          if (element) syncViewport(element)
-        }}
-      >
+        } as CSSProperties, "onScroll": (event) => syncViewport(event.currentTarget) }}>
         <table
           aria-colcount={visibleColumns.length}
           aria-rowcount={bodyEntries.length + 1}
@@ -563,7 +559,7 @@ export function DataTable({
             </tfoot>
           ) : null}
         </table>
-      </div>
+      </ScrollArea>
       {controlsPosition === 'bottom' ? controlBar : null}
       <FloatingPopover
           anchorRef={filterAnchorRef}
@@ -903,11 +899,11 @@ export function MatrixTable({
   wrapClassName,
 }: MatrixTableProps) {
   return (
-    <div className={`${wrapClassName} table-viewport`}>
+    <ScrollArea className="trada-table-scroll-area" viewportClassName={`${wrapClassName} table-viewport`} >
       <table aria-label={ariaLabel} className={`${tableClassName} trada-table-own-sticky-header`}>
         {children}
       </table>
-    </div>
+    </ScrollArea>
   )
 }
 

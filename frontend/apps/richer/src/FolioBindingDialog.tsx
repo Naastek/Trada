@@ -403,8 +403,8 @@ export function RicherBusinessSettingsDialog({
           }
           variant="primary"
           onClick={() => void save()}
-        >
-          {saving ? "正在保存…" : "保存业务资料"}
+         loading={saving}>
+          {"保存业务资料"}
         </Button>
         <Button disabled={saving} onClick={onClose}>
           取消

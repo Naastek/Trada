@@ -366,7 +366,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(appStyles).toContain('.signing-preset-item')
     expect(appStyles).toContain('border-bottom: 1px solid var(--color-border-subtle);')
     expect(appStyles).not.toMatch(/\.data-table,\s*\.data-table thead,\s*\.data-table tbody,[\s\S]*?display:\s*block/)
-    expect(workspaceSource).toContain('className="table-viewport settings-table-viewport"')
+    expect(workspaceSource).toContain('viewportClassName="table-viewport settings-table-viewport"')
     expect(appStyles).toContain('background: transparent;')
   })
 

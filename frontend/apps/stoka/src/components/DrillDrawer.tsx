@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { X } from 'lucide-react'
 import { MotionSurface } from '@trada/ui/motion'
 import { useDialogFocusLifecycle } from '@trada/ui/surfaces'
@@ -39,7 +40,7 @@ export function DrillDrawer({
           {header ?? <h2>{title}</h2>}
           <IconButton data-modal-initial-focus="true" icon={<X aria-hidden="true" size={16} />} label="关闭" onClick={onClose} />
         </header>
-        <div className="drill-drawer__body">{children}</div>
+        <ScrollArea className="drill-drawer__body-scroll-area" viewportClassName="drill-drawer__body" >{children}</ScrollArea>
       </MotionSurface>
     </div>
   )

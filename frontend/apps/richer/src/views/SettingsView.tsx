@@ -135,7 +135,7 @@ export function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: ()
             {error ? <ErrorState message={error} /> : null}
             <div className="richer-settings-actions">
               <Button disabled={saving || testing} onClick={() => void testConnection()}>{testing ? "正在测试…" : "测试连接"}</Button>
-              <Button disabled={saving || testing} variant="primary" onClick={() => void save()}>{saving ? "正在保存…" : "保存配置"}</Button>
+              <Button disabled={saving || testing} variant="primary" onClick={() => void save()} loading={saving}>{"保存配置"}</Button>
             </div>
           </div>
         </div>

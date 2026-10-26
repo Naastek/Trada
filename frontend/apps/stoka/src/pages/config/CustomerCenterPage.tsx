@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { HelpTip } from '@trada/ui/surfaces'
 import { FolioSourceLink } from '../../components/FolioSourceLink'
 import { goToFolioCreate } from '../../components/folioNavigation'
@@ -628,7 +629,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
         {confirmDialog}
         <div className="customer-center-content">
           <div className="customer-center-toolbar">
-            <div aria-label="当前客户" className="customer-center-customer-tabs" role="group">
+            <ScrollArea className="customer-center-customer-tabs-scroll-area" viewportClassName="customer-center-customer-tabs"  viewportProps={{ "aria-label": "当前客户", "role": "group" }}>
               {customerOptions.map((customer) => {
                 const selected = customer.id === selectedCustomerId
                 return <button
@@ -655,7 +656,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                 <span>{folioLabel(customer, '集团名称')}</span>
                 <small>Folio</small>
               </button>) : null}
-            </div>
+            </ScrollArea>
           </div>
             {selectedCustomer ? <>
               <Panel
@@ -673,8 +674,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
               {activeSection === 'supply-products' ? <Panel title="供应产品" titleHint="勾选当前客户正在供应、可录入计划的主要产品；备选产品只要同类即可在供应优先级中选择。">
                 {renderProductPool(acceptedDrafts, setAcceptedDrafts)}
                 {canManage ? <div className="customer-center-save-actions"><FormActions inline>
-                  <Button disabled={!selectedCustomerId || savingAcceptedProducts || !hasUnsavedAcceptedProducts} icon={<Check size={15} aria-hidden="true" />} variant="primary" onClick={() => void saveAcceptedProducts()}>
-                    {savingAcceptedProducts ? '正在保存…' : '保存供应产品'}
+                  <Button disabled={!selectedCustomerId || savingAcceptedProducts || !hasUnsavedAcceptedProducts} icon={<Check size={15} aria-hidden="true" />} variant="primary" onClick={() => void saveAcceptedProducts()} loading={savingAcceptedProducts}>
+                    {'保存供应产品'}
                   </Button>
                 </FormActions></div> : null}
               </Panel> : null}
@@ -685,8 +686,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                     : <div className="empty-cell">请先在“供应产品”中选择主要产品</div>}
                 </div>
                 {canManage ? <div className="customer-center-save-actions"><FormActions inline>
-                  <Button disabled={!selectedCustomerId || savingAcceptedProducts || !hasUnsavedAcceptedProducts} icon={<Check size={15} aria-hidden="true" />} variant="primary" onClick={() => void saveAcceptedProducts()}>
-                    {savingAcceptedProducts ? '正在保存…' : '保存供应优先级'}
+                  <Button disabled={!selectedCustomerId || savingAcceptedProducts || !hasUnsavedAcceptedProducts} icon={<Check size={15} aria-hidden="true" />} variant="primary" onClick={() => void saveAcceptedProducts()} loading={savingAcceptedProducts}>
+                    {'保存供应优先级'}
                   </Button>
                 </FormActions></div> : null}
               </Panel> : null}

@@ -838,8 +838,8 @@ export function ResultPage({
             ) : null}
             <ModalActions align="end">
               <Button disabled={editSubmitting} onClick={closeEditShortage}>取消</Button>
-              <Button disabled={editSubmitting || !canEditShortageWorklist} icon={<Save aria-hidden="true" size={15} />} type="submit" variant="primary">
-                {editSubmitting ? '保存中' : '保存'}
+              <Button disabled={editSubmitting || !canEditShortageWorklist} icon={<Save aria-hidden="true" size={15} />} type="submit" variant="primary" loading={editSubmitting}>
+                {'保存'}
               </Button>
             </ModalActions>
           </FormGrid>

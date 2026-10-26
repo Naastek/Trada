@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { feishuIntegrationHref } from '../../../integrations/feishuIdentity/navigation'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
 import { StampAssetList } from './components/StampAssetList'
@@ -12,7 +13,7 @@ import { SessionExpiredDialog, AccessDeniedScreen as SharedAccessDeniedScreen, P
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, ButtonLink, TextAction, TextActionLink } from '@trada/ui/controls'
 import { displayRemark } from '@trada/ui/displayRemark'
-import { FileInput, SearchField, SelectField } from '@trada/ui/form'
+import { FileInput, SearchField, SelectField, TextAreaControl } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
@@ -25,7 +26,6 @@ import { Archive, CheckCircle2, CircleAlert, CircleX, FileSignature, FileText, F
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, } from 'react'
 import { FeishuAdminWorkspace, type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
 import { FeishuSettingsBridge } from './FeishuSettingsBridge'
-
 import type { FeishuBatchFinalizeFile, FeishuBatchWorkbench, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
 import { acknowledgeFeishuImportFailure, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, dismissCompletedInboxCase, fetchBootstrap, fetchFeishuBatch, fetchFeishuImportFailures, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, retryFeishuImportFailure, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, verifyCaseStampRequirements, type BootstrapPayload } from './api/client'
 import { FeishuBatchAttachmentSelector } from './components/FeishuBatchAttachmentSelector'
@@ -2178,7 +2178,7 @@ export default function App() {
                   icon={<CheckCircle2 size={15} />}
                   variant="primary"
                   onClick={() => void finalizeCurrentCase()}
-                >
+                 loading={isSaving}>
                   正式提交并归档
                 </Button>
               ) : null}
@@ -2271,7 +2271,7 @@ export default function App() {
               />}
             </section>
 
-            <aside aria-label="操作细节" className="workspace-side-panel panel">
+            <ScrollArea as="aside" className="workspace-side-panel-scroll-area" viewportClassName="workspace-side-panel panel" aria-label="操作细节">
               {activeCase?.source === 'feishu' ? (
                 <section className="side-panel-section">
                   <div className="panel-heading"><h2>飞书审批信息</h2><HelpTip content="申请信息和附件来自已通过的飞书审批，仅供核对。" label="飞书审批信息说明" /></div>
@@ -2300,7 +2300,7 @@ export default function App() {
                   <div className="case-create-form">
                     <label>
                       用印标题与事由
-                      <textarea
+                      <TextAreaControl
                         aria-label="用印标题与事由"
                         placeholder="例如：客户年度采购协议，审批完成后需加盖合同章"
                         required
@@ -2429,7 +2429,7 @@ export default function App() {
                 </div>
                 )}
               </section>
-            </aside>
+            </ScrollArea>
             {activeCase?.source === 'feishu' && activeFeishuBatch ? (
               <section className="feishu-batch-footer" aria-label="飞书附件批量操作">
                 <div>
@@ -2438,7 +2438,7 @@ export default function App() {
                 </div>
                 <div className="feishu-batch-footer__actions">
                   {canCloseTask(activeCase) ? <Button variant="danger" disabled={isSaving} icon={<CircleX size={14} />} onClick={() => startClosingTask(activeCase)}>关闭任务</Button> : null}
-                  <Button disabled={isSaving || !layersDirty} icon={<Save size={15} />} onClick={() => void saveCurrentFeishuAttachmentFromFooter()}>
+                  <Button disabled={isSaving || !layersDirty} icon={<Save size={15} />} onClick={() => void saveCurrentFeishuAttachmentFromFooter()} loading={isSaving}>
                     保存当前附件
                   </Button>
                   <Button
@@ -2621,7 +2621,7 @@ export default function App() {
                   ))}
                 </div>
               ) : (
-              <div className="archive-table-wrap table-viewport">
+              <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
                 <table className="archive-table">
                   <thead>
                     <tr>
@@ -2663,7 +2663,7 @@ export default function App() {
                     )}
                   </tbody>
                 </table>
-              </div>
+              </ScrollArea>
               )}
             </Panel>
           </section>
@@ -2681,7 +2681,7 @@ export default function App() {
                   onValueChange={setQuery}
                 />
               </div>
-              <div className="archive-table-wrap table-viewport">
+              <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
                 <table className="archive-table">
                   <thead>
                     <tr>
@@ -2753,7 +2753,7 @@ export default function App() {
                     )}
                   </tbody>
                 </table>
-              </div>
+              </ScrollArea>
             </Panel>
           </section>
         ) : null}
@@ -2767,7 +2767,7 @@ export default function App() {
                 {!canMaintainStampLibrary ? (
                   <p className="permission-note">公共印章和印章文件夹只能由管理员添加、编辑和删除。</p>
                 ) : null}
-                <div className="asset-folder-list">
+                <ScrollArea className="asset-folder-list-scroll-area" viewportClassName="asset-folder-list" >
                   <button
                     className={selectedStampFolderId === ALL_STAMP_FOLDER_ID ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
                     type="button"
@@ -2808,7 +2808,7 @@ export default function App() {
                     <span>未分类</span>
                     <strong>{stampFolderCounts.get(UNFILED_STAMP_FOLDER_ID) ?? 0}</strong>
                   </button>
-                </div>
+                </ScrollArea>
               </Panel>
             </section>
             <section className="asset-list-panel" aria-label="印章清单">
@@ -2832,7 +2832,7 @@ export default function App() {
                           {asset.kind === 'stamp' ? (
                             <SelectField ariaLabel={`移动 ${asset.name} 到文件夹`} emptyLabel="未分类" label="文件夹" options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} sortOptions={false} value={editingAssetFolderId} onChange={setEditingAssetFolderId} />
                           ) : null}
-                          <Button disabled={isSaving} icon={<Save size={13} />} type="submit">保存</Button>
+                          <Button disabled={isSaving} icon={<Save size={13} />} type="submit" loading={isSaving}>保存</Button>
                           <Button
                             disabled={isSaving}
                             onClick={() => {
@@ -2874,7 +2874,7 @@ export default function App() {
                 </label>
                 <div className="asset-dialog-actions">
                   <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
-                  <Button disabled={isSaving} icon={editingFolderId ? <Save size={14} /> : <FolderPlus size={14} />} type="submit" variant="primary">
+                  <Button disabled={isSaving} icon={editingFolderId ? <Save size={14} /> : <FolderPlus size={14} />} type="submit" variant="primary" loading={isSaving}>
                     {editingFolderId ? '保存名称' : '创建文件夹'}
                   </Button>
                 </div>
@@ -2930,7 +2930,7 @@ export default function App() {
                 </label>
                 <div className="asset-dialog-actions">
                   <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
-                  <Button disabled={isSaving} icon={<Stamp size={14} />} type="submit" variant="primary">保存印章</Button>
+                  <Button disabled={isSaving} icon={<Stamp size={14} />} type="submit" variant="primary" loading={isSaving}>保存印章</Button>
                 </div>
               </form>
             </Modal>
@@ -3076,7 +3076,7 @@ export default function App() {
             >
               {hasPendingCreatedCase ? '保留已创建草稿并离开' : '不保存离开'}
             </Button>
-            <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraftAndLeave()}>
+            <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraftAndLeave()} loading={isSaving}>
               保存并离开
             </Button>
           </ModalActions>

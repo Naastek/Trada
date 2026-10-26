@@ -342,7 +342,7 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   // Seal's mobile header + mobile-nav wrapper are rendered by the shared AppShell; Seal supplies the
   // mobile menu content (incl. app switching) via the AppShell `mobile.menu` slot.
   assert.match(uiShell, /<header className="mobile-header"/)
-  assert.match(uiShell, /<nav aria-label=\{mobile\.navLabel \?\? '手机导航'\} className="mobile-menu"/)
+  assert.match(uiShell, /<ScrollArea as="nav" aria-label=\{mobile\.navLabel \?\? '手机导航'\} className="mobile-menu" viewportClassName="mobile-menu__viewport"/)
   assert.match(sealApp, /<AppShell/)
   assert.match(
     sealApp,
@@ -355,7 +355,7 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   assert.deepEqual(rulesTargetingClass(sealStyles, '.sidebar'), [])
   assert.match(
     platformApp,
-    /<nav aria-label="手机导航"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /<ScrollArea as="nav" aria-label="手机导航"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
   )
 })
 

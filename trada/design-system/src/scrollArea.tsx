@@ -9,7 +9,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
-  type UIEvent as ReactUIEvent,
+  type ReactElement,
+  type RefAttributes,
+  type TextareaHTMLAttributes,
 } from 'react'
 
 type ScrollAxis = 'horizontal' | 'vertical'
@@ -24,14 +26,25 @@ interface ScrollMetrics {
   trackSize: number
 }
 
-export interface ScrollAreaProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'onScroll'> {
+interface ScrollSurfaceProps extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'onScroll'> {
+  as?: 'div' | 'main' | 'nav' | 'section' | 'aside' | 'article' | 'form' | 'fieldset'
   /** Time between the last scroll interaction and hiding the controls. */
   autoHideDelay?: number
-  children: ReactNode
   /** Root class; the forwarded ref always targets the scrollable viewport. */
   className?: string
   viewportClassName?: string
+}
+
+export type ScrollAreaProps = ScrollSurfaceProps & {
+  viewportAs?: 'div'
+  children: ReactNode
   viewportProps?: Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'>
+}
+
+type TextareaScrollAreaProps = ScrollSurfaceProps & {
+  viewportAs: 'textarea'
+  children?: never
+  viewportProps?: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'children' | 'className'>
 }
 
 const MIN_THUMB_SIZE = 28
@@ -45,17 +58,20 @@ function setBooleanData(element: HTMLElement, key: string, value: boolean) {
  * keyboard scrolling, while the visible tracks and draggable thumbs are fully
  * rendered and controlled by Trada.
  */
-export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function ScrollArea({
+const ScrollAreaControl = forwardRef<HTMLElement, ScrollAreaProps | TextareaScrollAreaProps>(function ScrollAreaControl(props, forwardedRef) {
+  const {
+  as: Root = 'div',
   autoHideDelay = 800,
   children,
   className,
   viewportClassName,
   viewportProps,
+  viewportAs,
   ...rootProps
-}, forwardedRef) {
+  } = props
   const generatedId = useId()
-  const rootRef = useRef<HTMLDivElement>(null)
-  const viewportRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLElement>(null)
+  const viewportRef = useRef<HTMLElement>(null)
   const horizontalTrackRef = useRef<HTMLDivElement>(null)
   const verticalTrackRef = useRef<HTMLDivElement>(null)
   const horizontalThumbRef = useRef<HTMLDivElement>(null)
@@ -70,7 +86,7 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
   })
   const viewportId = viewportProps?.id ?? `trada-scroll-area-${generatedId.replaceAll(':', '')}`
 
-  useImperativeHandle(forwardedRef, () => viewportRef.current as HTMLDivElement, [])
+  useImperativeHandle(forwardedRef, () => viewportRef.current as HTMLElement, [])
 
   function clearHideTimer() {
     if (hideTimerRef.current !== undefined) {
@@ -134,6 +150,8 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
       metricsRef.current[axis] = metrics
       const scrollable = metrics.maxScroll > 1
       track.dataset.scrollable = scrollable ? 'true' : 'false'
+      thumb.tabIndex = scrollable && viewportAs !== 'textarea' ? 0 : -1
+      thumb.setAttribute('aria-hidden', scrollable ? 'false' : 'true')
       thumb.style.setProperty('--trada-scroll-thumb-size', `${metrics.thumbSize}px`)
       thumb.style.setProperty('--trada-scroll-thumb-offset', `${metrics.thumbOffset}px`)
       thumb.setAttribute('aria-valuemax', `${Math.round(metrics.maxScroll)}`)
@@ -161,13 +179,13 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
     observer?.observe(viewport)
     for (const child of Array.from(viewport.children)) observer?.observe(child)
 
-    const mutationObserver = new MutationObserver(() => {
+    const mutationObserver = new window.MutationObserver(() => {
       observer?.disconnect()
       observer?.observe(viewport)
       for (const child of Array.from(viewport.children)) observer?.observe(child)
       queueMetricsUpdate()
     })
-    mutationObserver.observe(viewport, { childList: true })
+    mutationObserver.observe(viewport, { childList: true, subtree: true, characterData: true })
 
     return () => {
       observer?.disconnect()
@@ -177,10 +195,12 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
     }
   }, [])
 
-  function handleScroll(event: ReactUIEvent<HTMLDivElement>) {
+  const textValue = viewportAs === 'textarea' ? props.viewportProps?.value : undefined
+  useEffect(() => { updateMetrics() }, [textValue])
+
+  function handleScroll() {
     queueMetricsUpdate()
     revealControls()
-    viewportProps?.onScroll?.(event)
   }
 
   function scrollToOffset(axis: ScrollAxis, offset: number) {
@@ -194,6 +214,7 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
 
   function handleTrackPointerDown(axis: ScrollAxis, event: ReactPointerEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget) return
+    event.preventDefault()
     const metrics = readMetrics(axis)
     if (!metrics || metrics.maxScroll <= 0) return
     const rect = event.currentTarget.getBoundingClientRect()
@@ -258,10 +279,10 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
   const rootStyle = rootProps.style as CSSProperties | undefined
 
   return (
-    <div
+    <Root
       {...rootProps}
       className={rootClassName}
-      ref={rootRef}
+      ref={(node: HTMLElement | null) => { rootRef.current = node }}
       style={rootStyle}
       onFocus={event => {
         rootProps.onFocus?.(event)
@@ -284,18 +305,26 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
         if (!draggingAxisRef.current) revealControls()
       }}
     >
-      <div
-        {...viewportProps}
+      {props.viewportAs === 'textarea' ? <textarea
+        {...props.viewportProps}
         className={mergedViewportClassName}
         id={viewportId}
-        onScroll={handleScroll}
-        ref={viewportRef}
+        onInput={event => { props.viewportProps?.onInput?.(event); queueMetricsUpdate() }}
+        onScroll={event => { handleScroll(); props.viewportProps?.onScroll?.(event) }}
+        ref={node => { viewportRef.current = node }}
+      /> : <div
+        {...props.viewportProps}
+        className={mergedViewportClassName}
+        id={viewportId}
+        onScroll={event => { handleScroll(); props.viewportProps?.onScroll?.(event) }}
+        ref={node => { viewportRef.current = node }}
       >
         {children}
-      </div>
+      </div>}
       <div
         className="trada-scroll-area__track trada-scroll-area__track--vertical"
         data-scrollable="false"
+        onClick={event => event.stopPropagation()}
         onPointerDown={event => handleTrackPointerDown('vertical', event)}
         ref={verticalTrackRef}
       >
@@ -312,12 +341,13 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
           onPointerUp={finishThumbDrag}
           ref={verticalThumbRef}
           role="scrollbar"
-          tabIndex={0}
+          tabIndex={-1}
         />
       </div>
       <div
         className="trada-scroll-area__track trada-scroll-area__track--horizontal"
         data-scrollable="false"
+        onClick={event => event.stopPropagation()}
         onPointerDown={event => handleTrackPointerDown('horizontal', event)}
         ref={horizontalTrackRef}
       >
@@ -334,10 +364,16 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
           onPointerUp={finishThumbDrag}
           ref={horizontalThumbRef}
           role="scrollbar"
-          tabIndex={0}
+          tabIndex={-1}
         />
       </div>
       <div aria-hidden="true" className="trada-scroll-area__corner" />
-    </div>
+    </Root>
   )
 })
+
+
+export const ScrollArea = ScrollAreaControl as {
+  (props: ScrollAreaProps & RefAttributes<HTMLDivElement>): ReactElement | null
+  (props: TextareaScrollAreaProps & RefAttributes<HTMLTextAreaElement>): ReactElement | null
+}

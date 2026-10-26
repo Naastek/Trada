@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useMemo, useState } from 'react'
 import { BookOpen, FileText } from 'lucide-react'
 import { SearchField } from '@trada/ui/form'
@@ -526,7 +527,7 @@ function StokaOperationGuideModal({ open, onClose }: { open: boolean; onClose: (
             </button>
           ))}
         </nav>
-        <article className="stoka-guide-content">
+        <ScrollArea as="article" className="stoka-guide-content-scroll-area" viewportClassName="stoka-guide-content" >
           {activeChapter ? (
             <>
               <header className="stoka-guide-content__header">
@@ -557,7 +558,7 @@ function StokaOperationGuideModal({ open, onClose }: { open: boolean; onClose: (
           ) : (
             <EmptyState className="stoka-guide-empty" title="没有匹配内容" message="换一个关键词，例如“库存”“船期”“抽屉”“备选产品”。" />
           )}
-        </article>
+        </ScrollArea>
       </div>
       <ModalActions align="end">
         <Button onClick={onClose}>关闭</Button>

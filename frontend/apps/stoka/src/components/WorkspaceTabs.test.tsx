@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { useState } from 'react'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -32,18 +34,19 @@ describe('shared workspace tabs', () => {
     expect(scroll).not.toHaveBeenCalled()
   })
 
-  it('tracks the actual mobile header height, including wrapping or zoom', () => {
-    const observations = new Map<Element, () => void>()
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(private callback: () => void) {}
-      observe(element: Element) { observations.set(element, this.callback) }
-      disconnect() {}
-    })
-    render(<div className="app-shell"><header className="mobile-header">导航</header><Example /></div>)
-    const header = screen.getByRole('banner')
-    vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({ height: 96 } as DOMRect)
-    observations.get(header)!()
-    expect(screen.getByRole('toolbar').style.getPropertyValue('--trada-workspace-tabs-offset')).toBe('96px')
+  it('sticks to the inner viewport below a tall mobile header', () => {
+    const style = document.createElement('style')
+    style.textContent = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/workspaceTabs.css'), 'utf8')
+    document.head.append(style)
+    try {
+      render(<div className="app-shell"><header className="mobile-header" style={{ height: 96 }}>导航</header><main><div className="app-shell__main-viewport"><Example /></div></main></div>)
+      const toolbar = screen.getByRole('toolbar')
+      expect(toolbar.closest('.app-shell__main-viewport')).not.toBeNull()
+      expect(getComputedStyle(toolbar).position).toBe('sticky')
+      expect(getComputedStyle(toolbar).top).toBe('0px')
+    } finally {
+      style.remove()
+    }
   })
 
   it('selects and focuses tabs with arrows, Home and End; Tab enters the active panel', async () => {

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
@@ -506,7 +507,7 @@ export default function App() {
         onToggleMenu: () => setMenuOpen((open) => !open),
         menu: (
           <div className="richer-mobile-menu-content">
-            <div className="richer-mobile-menu__nav">
+            <ScrollArea className="richer-mobile-menu__nav-scroll-area" viewportClassName="richer-mobile-menu__nav" >
               {navigationGroups}
               {RICHER_APP_SWITCH_OPTIONS.map((option) => (
                 <a
@@ -521,7 +522,7 @@ export default function App() {
                   <strong>{option.description}</strong>
                 </a>
               ))}
-            </div>
+            </ScrollArea>
             <div className="richer-mobile-menu__footer">
               <div className="richer-mobile-menu__user">
                 <strong>{boot.actor.displayName}</strong>

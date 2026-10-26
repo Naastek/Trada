@@ -29,7 +29,7 @@ export function ShipmentDelayControl({ row, canEdit }: { row: ShipmentRow; canEd
       <Button aria-label="减少延迟天数" icon={<Minus size={14} />} disabled={saving || days === 0} onClick={() => setDays((value) => value - 1)}><span className="sr-only">减少延迟天数</span></Button>
       <span aria-live="polite">{days} 天</span>
       <Button aria-label="增加延迟天数" icon={<Plus size={14} />} disabled={saving} onClick={() => setDays((value) => value + 1)}><span className="sr-only">增加延迟天数</span></Button>
-      <Button disabled={saving || days === saved} onClick={() => void save()}>{saving ? '保存中' : '保存'}</Button>
+      <Button disabled={saving || days === saved} onClick={() => void save()} loading={saving}>{'保存'}</Button>
     </div>
     {error ? <div role="alert">{error}</div> : null}
   </div>

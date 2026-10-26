@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { CheckboxField, Field, SelectField } from '@trada/ui/form'
@@ -34,14 +35,14 @@ export function MasterDataPreferenceControls({ resource: fixedResource, options:
           sortOptions={false} onChange={value => { setSelectedResource(value as PreferenceResource); setQuery('') }} /> : null}
         {manageUsers && resource ? <AdminPreferencePanel key={resource} resource={resource} onSaved={preferences.reload} /> : <>
         <Field label="搜索资料" value={query} onChange={setQuery} />
-        <div className="master-data-preferences-list">
+        <ScrollArea className="master-data-preferences-list-scroll-area" viewportClassName="master-data-preferences-list" >
           {filteredOptions.length === 0 ? <EmptyState title={null} message="暂无可选资料。" /> : null}
           {filteredOptions.map(option =>
             <CheckboxField key={option.keys[0]} label={option.label}
               checked={resource ? isPreferenceVisible(preferences.hiddenKeys, resource, option.keys) : true}
               disabled={preferences.saving || Boolean(preferences.error) || preferences.readOnly}
               onCheckedChange={visible => { if (resource) void preferences.setVisible(resource, option.keys, visible) }} />)}
-        </div>
+        </ScrollArea>
         </>}
       </>}
       <ModalActions><Button disabled={preferences.saving} onClick={() => setOpen(false)}>完成</Button></ModalActions>

@@ -156,7 +156,7 @@ function BusinessSettingsDialog({ target, open, onClose, onSaved }: { target: Bu
     <FormGrid onSubmit={(event) => void submit(event)}>
       {error ? <ErrorState message={error} /> : null}
       {product ? <><Field label="产品系列" required value={productFamily} onChange={setProductFamily} /><Field label="规格备注" value={specificationNotes} onChange={setSpecificationNotes} /><Field label="保质期（天）" type="number" inputMode="numeric" value={shelfLifeDays} onChange={setShelfLifeDays} /><Field label="最小生产量（吨）" type="number" inputMode="decimal" value={minProductionQty} onChange={setMinProductionQty} /></> : <><Field label="港口" required value={portName} onChange={setPortName} /><Field label="仓库类型" required value={warehouseType} onChange={setWarehouseType} /></>}
-      <FormActions><Button type="submit" variant="primary" disabled={saving || (product ? !productFamily.trim() : !portName.trim() || !warehouseType.trim())}>{saving ? '正在保存…' : '保存业务资料'}</Button><Button onClick={onClose}>取消</Button></FormActions>
+      <FormActions><Button type="submit" variant="primary" disabled={saving || (product ? !productFamily.trim() : !portName.trim() || !warehouseType.trim())} loading={saving}>{'保存业务资料'}</Button><Button onClick={onClose}>取消</Button></FormActions>
     </FormGrid>
   </Modal>
 }

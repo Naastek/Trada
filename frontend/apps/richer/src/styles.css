@@ -213,6 +213,15 @@
     box-shadow: none;
   }
 
+  .mobile-header > .mobile-menu > .mobile-menu__viewport {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    max-height: none;
+    padding: 0;
+  }
+
   .richer-mobile-menu-content {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
@@ -669,7 +678,8 @@
 .richer-deal-workspace__identity h2 { color: var(--color-heading); font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
 .richer-deal-workspace__identity p { color: var(--color-text-secondary); font-size: 12px; }
 .richer-deal-workspace__meta { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 12px; }
-.richer-deal-workspace > .richer-map-tabs { flex-wrap: nowrap; margin: 0 12px; padding: 7px 0 9px; }
+.richer-deal-workspace > .richer-map-tabs-scroll-area { margin: 0 12px; }
+.richer-deal-workspace > .richer-map-tabs-scroll-area > .richer-map-tabs { height: auto; flex-wrap: nowrap; padding: 7px 0 9px; }
 .richer-deal-workspace__body { min-width: 0; padding: 14px; }
 .richer-deal-workspace__body > .richer-map-detail { padding-top: 0; }
 .richer-business-next { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 12px; border: 1px solid var(--color-border-panel); border-left: 3px solid var(--color-brand); border-radius: 8px; background: var(--color-surface-subtle); }
@@ -757,8 +767,9 @@
   .richer-deal-workspace__identity { align-items: start; flex-direction: column; gap: 7px; }
   .richer-deal-workspace__identity h2 { font-size: 17px; }
   .richer-deal-workspace__meta { width: 100%; justify-content: space-between; }
-  .richer-deal-workspace > .richer-map-tabs { margin: 0; overflow-x: auto; padding: 6px 10px 8px; }
-  .richer-deal-workspace > .richer-map-tabs button { flex: 0 0 auto; }
+  .richer-deal-workspace > .richer-map-tabs-scroll-area { margin: 0; }
+  .richer-deal-workspace > .richer-map-tabs-scroll-area > .richer-map-tabs { overflow-x: auto; padding: 6px 10px 8px; }
+  .richer-deal-workspace > .richer-map-tabs-scroll-area > .richer-map-tabs button { flex: 0 0 auto; }
   .richer-deal-workspace__body { padding: 12px; }
   .richer-scoped-contracts__header { align-items: stretch; flex-direction: column; }
   .richer-scoped-contracts__header > button { width: 100%; justify-content: center; }

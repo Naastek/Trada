@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { Eye, Pencil } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -89,7 +90,7 @@ export function FolioCatalogTable({
         />
         <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder="搜索名称、简称或编号" size="compact" value={query} onValueChange={onQueryChange} />
       </TableToolbar>
-      <div className="table-viewport folio-table-wrap">
+      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" >
         <table className="folio-table">
           <DataTableColumnGroup columns={columns} />
           <thead>
@@ -125,7 +126,7 @@ export function FolioCatalogTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
     </>
   )
 }

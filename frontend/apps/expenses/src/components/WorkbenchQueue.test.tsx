@@ -19,7 +19,7 @@ describe('Workbench', () => {
     const categoryTabs = screen.getByRole('group', { name: '报销类别' })
     expect(categoryTabs).toHaveTextContent('交通费')
     expect(categoryTabs).toHaveTextContent('办公费')
-    const detail = screen.getByRole('complementary', { name: '发票详情' })
+    const detail = screen.getByRole('complementary', { name: '发票详情' }).querySelector<HTMLElement>('.workbench-detail')!
     expect(within(detail).getByLabelText('金额（元）*')).toHaveValue('')
     expect(within(detail).getByLabelText('金额（元）*')).toBeDisabled()
     expect(within(detail).getByLabelText('报销类目 *')).toBeDisabled()
@@ -45,7 +45,7 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [specialInvoice], exceptions: [] })
     await uploadFile()
 
-    const queue = screen.getByRole('complementary', { name: '上传队列' })
+    const queue = screen.getByRole('complementary', { name: '上传队列' }).querySelector<HTMLElement>('.workbench-queue')!
     const queueRow = within(queue).getByText(specialInvoice.original_filename).closest('.workbench-queue__row')
     const board = screen.getByRole('heading', { name: '分类审核看板' }).closest<HTMLElement>('.workbench-review')!
     const boardCard = within(board).getByText(specialInvoice.original_filename).closest('.workbench-item')
@@ -181,18 +181,18 @@ describe('Workbench', () => {
 
   it('keeps the invoice detail column mounted while its selection changes', async () => {
     renderLoaded()
-    const detail = screen.getByRole('complementary', { name: '发票详情' })
+    const detail = screen.getByRole('complementary', { name: '发票详情' }).querySelector<HTMLElement>('.workbench-detail')!
     expect(detail).toHaveTextContent('选择发票后显示预览')
 
     await uploadFile()
-    expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
+    expect(screen.getByRole('complementary', { name: '发票详情' }).querySelector('.workbench-detail')).toBe(detail)
     expect(detail).toHaveTextContent('选择发票后显示预览')
     openDetail(autoItem.original_filename)
-    expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
+    expect(screen.getByRole('complementary', { name: '发票详情' }).querySelector('.workbench-detail')).toBe(detail)
     expect(detail).toHaveTextContent(autoItem.original_filename)
 
     fireEvent.click(screen.getByRole('button', { name: '取消选择当前发票' }))
-    expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
+    expect(screen.getByRole('complementary', { name: '发票详情' }).querySelector('.workbench-detail')).toBe(detail)
     expect(detail).toHaveTextContent('选择发票后显示预览')
   })
 
@@ -233,9 +233,9 @@ describe('Workbench', () => {
     await uploadFile()
     openDetail(autoItem.original_filename)
 
-    const queue = screen.getByRole('complementary', { name: '上传队列' })
+    const queue = screen.getByRole('complementary', { name: '上传队列' }).querySelector<HTMLElement>('.workbench-queue')!
     const review = screen.getByRole('heading', { name: '分类审核看板' }).closest<HTMLElement>('.workbench-review')!
-    const detail = screen.getByRole('complementary', { name: '发票详情' })
+    const detail = screen.getByRole('complementary', { name: '发票详情' }).querySelector<HTMLElement>('.workbench-detail')!
     queue.scrollTop = 20
     detail.scrollTop = 5
     review.scrollTop = 40

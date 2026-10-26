@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useId, useRef, useState } from 'react'
 import { FloatingPopover } from '@trada/ui/floating'
 
@@ -99,7 +100,7 @@ export function SegmentedControl({
   ].filter(Boolean).join(' ')
 
   return (
-    <div className={classes} aria-label={label} aria-orientation={orientation} role={role}>
+    <ScrollArea className="segmented-control-scroll-area" viewportClassName={classes} viewportProps={{ "aria-label": label, "aria-orientation": orientation, role }}>
       {options.map((option) => {
         const descriptionId = option.description ? `${tooltipIdPrefix}-${optionDescriptionId(label, option.value)}` : undefined
 
@@ -116,6 +117,6 @@ export function SegmentedControl({
           />
         )
       })}
-    </div>
+    </ScrollArea>
   )
 }

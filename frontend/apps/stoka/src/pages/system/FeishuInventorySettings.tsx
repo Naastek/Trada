@@ -143,7 +143,7 @@ function FeishuInventoryConnectionModal({ initialSettings: incomingSettings, onC
       {discardWarning ? <ErrorState message="尚有未保存的来源链接。再次点击放弃更改才会关闭。" /> : null}
       <div className="feishu-inventory-source-field"><Field label="飞书电子表格链接" value={sourceUrl} onChange={setSourceUrl} placeholder="粘贴完整链接" required disabled={saving} /><div className="feishu-inventory-source-field__help"><HelpTip label="来源链接说明" content="保存相同链接会保留当前读取规则。更换链接会清除当前读取规则和来源状态。" /></div></div>
       {changed && initialSettings.sourceUrl ? <FormSummary tone="errors">更换来源链接后，需重新配置读取规则和映射。</FormSummary> : null}
-      <FormActions><Button icon={<Save size={15} />} variant="primary" onClick={() => void save()} disabled={!sourceUrl.trim() || saving || !initialSettings.credentialsConfigured}>{saving ? '正在保存' : '保存来源链接'}</Button><Button onClick={requestClose} disabled={saving}>{discardWarning ? '放弃更改' : '取消'}</Button></FormActions>
+      <FormActions><Button icon={<Save size={15} />} variant="primary" onClick={() => void save()} disabled={!sourceUrl.trim() || saving || !initialSettings.credentialsConfigured} loading={saving}>{'保存来源链接'}</Button><Button onClick={requestClose} disabled={saving}>{discardWarning ? '放弃更改' : '取消'}</Button></FormActions>
     </Stack>
   </Modal>
 }
@@ -248,7 +248,7 @@ function FeishuInventoryRulesModal({ data, initialSettings: incomingSettings, on
       </> : null}
       {!inspection && inspecting ? <LoadingState message="正在读取库存与在途来源表" /> : null}
       {inspection && !mappingValid ? <ErrorState message="至少保留一个参与同步的工作表，并完成其 SKU 和来源仓库映射后再保存。" /> : null}
-      <FormActions><Button icon={<RefreshCw size={15} />} onClick={() => void inspect(rules.totalRowPolicy)} disabled={saving}>重新读取</Button><Button icon={<Save size={15} />} variant="primary" onClick={() => void save()} disabled={!canSave}>{saving ? '正在保存' : '保存读取规则'}</Button><Button onClick={requestClose} disabled={saving}>{discardWarning ? '放弃更改' : '取消'}</Button></FormActions>
+      <FormActions><Button icon={<RefreshCw size={15} />} onClick={() => void inspect(rules.totalRowPolicy)} disabled={saving}>重新读取</Button><Button icon={<Save size={15} />} variant="primary" onClick={() => void save()} disabled={!canSave} loading={saving}>{'保存读取规则'}</Button><Button onClick={requestClose} disabled={saving}>{discardWarning ? '放弃更改' : '取消'}</Button></FormActions>
     </Stack></div>
   </Modal>
 }

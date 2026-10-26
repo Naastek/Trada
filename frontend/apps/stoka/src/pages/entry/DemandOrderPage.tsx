@@ -240,8 +240,8 @@ export function DemandOrderPage({
           facts={customerFacts}
           onChange={selectCustomer}
           actions={(
-            <Button disabled={!customerId || isDefaultCustomer || savingDefaultCustomer} icon={isDefaultCustomer ? <Check size={15} /> : <Save size={15} />} onClick={() => void saveDefaultCustomer()}>
-              {savingDefaultCustomer ? '正在保存' : isDefaultCustomer ? '已是默认客户' : '设为默认客户'}
+            <Button disabled={!customerId || isDefaultCustomer || savingDefaultCustomer} icon={isDefaultCustomer ? <Check size={15} /> : <Save size={15} />} onClick={() => void saveDefaultCustomer()} loading={savingDefaultCustomer}>
+              {isDefaultCustomer ? '已是默认客户' : '设为默认客户'}
             </Button>
           )}
         />

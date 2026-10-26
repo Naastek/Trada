@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import type { ReviewEvidenceField } from './InvoicePdfReview'
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -346,18 +347,18 @@ export function SubmissionReviewModal({
   if (open && (!preview || !previewMatchesConnection)) {
     const selectedConnectionName = targetLabel || '所选报销流程'
     return <Modal className="submission-review-modal" open title={reviewTitle} onClose={onClose}>
-      <div className="submission-review" ref={reviewRef}>
+      <ScrollArea className="submission-review-scroll-area" viewportClassName="submission-review" ref={reviewRef}>
         <section className="submission-review__connection" aria-label="本次审批连接">
           {connectionId ? <small role="status">{isRevision ? '沿原审批重新提交，审批连接和审批流程保持不变。' : `提交至：${selectedConnectionName}`}</small> : null}
         </section>
         {error ? <ErrorState message={error} action={onRetry ? <Button onClick={onRetry}>重新加载</Button> : undefined} /> : loadingConnection ? <LoadingState message="正在加载飞书提交信息…" /> : <p>请关闭窗口，在批次顶部选择报销流程。</p>}
         <Button onClick={onClose}>取消</Button>
-      </div>
+      </ScrollArea>
     </Modal>
   }
 
   return <Modal className="submission-review-modal" open={open && Boolean(preview)} title={reviewTitle} onClose={onClose}>
-    {preview && currentItem ? <div className="submission-review" ref={reviewRef}>
+    {preview && currentItem ? <ScrollArea className="submission-review-scroll-area" viewportClassName="submission-review" ref={reviewRef}>
       <section className="submission-review__connection" aria-label="本次审批连接">
 
         {loadingConnection ? <small role="status">正在加载所选报销流程…</small> : <div className="submission-review__connection-summary"><span>提交至：{targetLabel || preview.connectionName}</span>{companyLabel ? <span>{companyLabel}：{selectedCompany || '待选择'}</span> : null}<span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span>{isRevision ? <span>重新提交原审批{revision?.serialNumber ? `，编号 ${revision.serialNumber}` : ''}</span> : null}</div>}
@@ -473,6 +474,6 @@ export function SubmissionReviewModal({
         </div>
       </section>
 
-    </div> : null}
+    </ScrollArea> : null}
   </Modal>
 }

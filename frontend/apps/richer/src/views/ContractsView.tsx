@@ -1,3 +1,4 @@
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { TableToolbar } from '@trada/ui/table'
 import { BusinessContractPairs } from "../BusinessContractPairs"
 import { folioReferenceLabel } from '../folioReferenceLabel'
@@ -89,7 +90,7 @@ function ContractPriceCalendar({ boot, selectedLinkId, onSelectLink, onOpen }: {
       <SelectField label="背靠背关系" options={boot.contractLinks.map((item) => { const left = boot.legalContracts.find((contract) => contract.id === item.purchaseContractId); const right = boot.legalContracts.find((contract) => contract.id === item.saleContractId); return { value: item.id, label: `${left?.contractNumber ?? "采购合同"} ↔ ${right?.contractNumber ?? "销售合同"}` }; })} value={link.id} onChange={onSelectLink} sortOptions={false} />
     </div>
     <div className="richer-price-calendar__workspace">
-      <section aria-label="合同执行价格时间轴" className="richer-price-timeline">
+      <ScrollArea as="section" className="richer-price-timeline-scroll-area" viewportClassName="richer-price-timeline" aria-label="合同执行价格时间轴">
         <div className="richer-price-timeline__months" aria-hidden="true">{monthLabels.map((month) => <span key={month.date} style={{ left: `${month.left}%` }}>{month.label}</span>)}</div>
         {today >= start && today <= end ? <div className="richer-price-timeline__plot-overlay" aria-hidden="true"><div className="richer-price-timeline__today" style={{ left: `${position(today, start)}%` }}><span>今天</span></div></div> : null}
         {rows.map(({ contract, intervals }) => <div className="richer-price-track" key={contract.id}>
@@ -98,7 +99,7 @@ function ContractPriceCalendar({ boot, selectedLinkId, onSelectLink, onOpen }: {
             {intervals.length ? intervals.map((interval) => <button aria-pressed={selectedInterval?.id === interval.id} className={`richer-price-bar is-${contract.direction}`} key={interval.id} onClick={() => setSelectedIntervalId(interval.id)} style={{ left: `${position(interval.startDate, start)}%`, width: `${width(interval.startDate, interval.endDate)}%` }} type="button"><strong>{interval.pricingMode === "total_amount" ? formatAmount(interval.totalAmount, interval.currency ?? "CNY") : `${formatAmount(interval.unitPrice, interval.currency ?? "CNY")} / ${contract.quantityUnit ?? "单位"}`}</strong><span>{interval.startDate ?? start} — {interval.endDate ?? end}</span></button>) : <div className="richer-price-track__empty">尚无完成的报价或补充协议</div>}
           </div>
         </div>)}
-      </section>
+      </ScrollArea>
       <aside className="richer-price-inspector" aria-label="所选价格区间详情">
         {selectedInterval && selectedContract ? <><div className="richer-price-inspector__head"><Status tone={selectedContract.direction === "purchase" ? "warning" : "positive"}>{selectedContract.direction === "purchase" ? "采购价格" : "销售价格"}</Status><span>{selectedInterval.startDate ?? start} — {selectedInterval.endDate ?? end}</span></div><strong className="richer-price-inspector__amount">{selectedInterval.pricingMode === "total_amount" ? formatAmount(selectedInterval.totalAmount, selectedInterval.currency ?? "CNY") : `${formatAmount(selectedInterval.unitPrice, selectedInterval.currency ?? "CNY")} / ${selectedContract.quantityUnit ?? "单位"}`}</strong><dl><div><dt>执行依据</dt><dd>{selectedInterval.basisNumber}</dd></div><div><dt>计价口径</dt><dd>{selectedInterval.priceBasis === "delivered" ? "到货价" : selectedInterval.priceBasis === "ex_works" ? "出厂价" : "—"}</dd></div><div><dt>税率 / 账期</dt><dd>{selectedInterval.taxRate ?? "—"}%，{selectedInterval.paymentDays ?? "—"} 天</dd></div><div><dt>变更原因</dt><dd>{selectedInterval.changeReason || "初始执行价格"}</dd></div></dl>{selectedDocument ? <Button icon={<Paperclip size={15} />} variant="secondary" onClick={() => void downloadDocument(selectedDocument)}>查看 {selectedDocument.fileName}</Button> : <p className="richer-cell-muted">关联资料当前不可见</p>}</> : <EmptyState title="暂无完成的价格区间" message="完成合同录入，或补充已完成的报价与价格变更后显示；草稿不参与经营分析。" />}
       </aside>
