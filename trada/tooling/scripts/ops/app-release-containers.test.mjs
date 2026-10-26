@@ -170,6 +170,7 @@ networks:
         PATH: `${bin}:${process.env.PATH}`,
         DEPLOY_HELPER: path.resolve('trada/tooling/scripts/ops/deploy-app-remote.sh'),
         TEST_RELEASE_ROOT: releaseRoot,
+        release_root: path.resolve('.'),
         stoka_static_parent: '',
         stoka_project: project,
         stoka_env_file: envFile,

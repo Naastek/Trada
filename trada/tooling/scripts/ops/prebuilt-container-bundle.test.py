@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import tarfile
 import tempfile
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -74,6 +76,19 @@ class BundleTest(unittest.TestCase):
     def actual(self):
         return {'Id': 'sha256:' + 'e' * 64, 'Architecture': 'amd64', 'Os': 'linux',
                 'RootFS': {'Type': 'layers', 'Layers': self.diffs}, 'Config': copy.deepcopy(self.images['stoka']['archiveProof']['runtimeConfig'])}
+
+    def test_explicit_single_app_scope_preserves_default_dual_image_gate(self):
+        self.manifest['images'] = {'stoka': self.images['stoka']}
+        (self.dir / 'richer.image.tar.gz').unlink()
+        self.write_manifest()
+        b.validate_bundle(self.dir, SHA, self.manifest_sha, self.source, ['stoka'])
+        for apps in (None, ['richer'], ['stoka', 'richer']):
+            with self.assertRaises(ValueError):
+                if apps is None: self.verify()
+                else: b.validate_bundle(self.dir, SHA, self.manifest_sha, self.source, apps)
+        result = subprocess.run([sys.executable, str(Path(__file__).with_name('prebuilt-container-bundle.py')), '--bundle', str(self.dir), '--source-root', str(self.source), '--commit', SHA, '--manifest-sha256', self.manifest_sha, '--apps', 'stoka', '--load-app', 'richer'], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('outside requested image scope', result.stderr)
 
     def test_valid_bundle_and_cross_driver_id(self):
         self.verify()

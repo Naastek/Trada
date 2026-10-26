@@ -21,6 +21,8 @@ try_frontend_release() {
   fi
   local mode app i j root_variable workspace old_commit api_path candidate
   mode="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).mode' "$rollback_root/frontend-plan.json")"
+  if [[ -e "$release_root/.trada-images-request.json" && "$mode" != app ]]; then echo 'Prebuilt images require a selected backend App.' >&2; exit 1; fi
+  if [[ -e "$release_root/.trada-apps-request.json" && "$mode" != frontend && "$mode" != app ]]; then echo 'Prebuilt Apps require a selected frontend surface.' >&2; exit 1; fi
   if [[ "$mode" == noop ]]; then
     deployment_committed=1
     echo "TRADA_DEPLOY_RESULT noop - $confirmed_release_head"

@@ -15,6 +15,7 @@ describe('package scripts', () => {
   })
 
   it('runs tests without file parallelism for process-level server fixtures', () => {
-    expect(packageJson.scripts['test:run']).toContain('--fileParallelism=false')
+    expect(packageJson.scripts['test:run']).toBe('npm --prefix ../../../packages/formdesk-domain run build && npm run test:prepared')
+    expect(packageJson.scripts['test:prepared']).toBe('vitest run --fileParallelism=false')
   })
 })

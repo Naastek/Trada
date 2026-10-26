@@ -102,8 +102,11 @@ def normalize(raw_path, destination, app, commit, lock_sha):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-root', required=True, type=Path)
+    parser.add_argument('--apps', default='stoka,richer')
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
+    apps = args.apps.split(',')
+    bundle.require(bool(apps) and len(set(apps)) == len(apps) and set(apps) <= {'stoka','richer'}, 'Invalid image scope')
     root = args.source_root.resolve()
     bundle.require(platform.system() == 'Linux' and platform.machine() == 'x86_64', 'Native Linux amd64 producer required')
     commit = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
@@ -123,7 +126,7 @@ def main():
         run(['docker', 'pull', '--platform', 'linux/amd64', base])
         inspected = json.loads(subprocess.check_output(['docker', 'image', 'inspect', base], text=True))[0]
         receipt['resolvedBaseImages'][base] = {key: inspected.get(key) for key in ('Id', 'RepoDigests', 'Architecture', 'Os', 'RootFS')}
-    for app in ('stoka', 'richer'):
+    for app in apps:
         tag = f'trada-bundle-build-{app}:{commit}'
         run(['node', root / 'trada/tooling/scripts/release/build-container-release.mjs', '--repo-root', root, '--app', app, '--tag', tag])
         # Temporary raw export is on this producer only, never production.
@@ -136,7 +139,7 @@ def main():
     manifest = args.output / 'manifest.json'
     manifest.write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
     manifest_sha = bundle.digest(manifest)
-    bundle.validate_bundle(args.output, commit, manifest_sha, root)
+    bundle.validate_bundle(args.output, commit, manifest_sha, root, apps)
     print(json.dumps({'sourceCommit': commit, 'manifestSha256': manifest_sha, 'images': {a: {'configDigest': i['configDigest'], 'compressedBytes': i['compressedBytes']} for a, i in receipt['images'].items()}}))
     if os.getenv('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:

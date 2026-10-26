@@ -1,21 +1,21 @@
 # 按影响范围组合验证
 
-`npm run verify:affected` 根据基线提交与当前工作区的差异生成验证计划。候选归属层对业务 App、前后端、运维工具和原型分别判断，再合并检查；命中一个运维脚本不再直接等同于七应用 test、lint、build。生产部署范围由发布器另行计算，本工具不授权或执行生产切换。
+`npm run verify:affected` 使用 manifest、包消费者和具名 HTTP 边界生成并执行正式计划。生产发布范围由发布器另算，本工具不授权或执行生产切换。显式 `verify:app` 只是开发诊断，不能裁掉本轮其他变化；影子执行器仍只观察并执行 full。
 
 ## 查看与执行
 
 ```bash
-npm run verify:affected -- --dry-run
-node trada/tooling/scripts/verify-affected.mjs --base <基线提交> --json
-node trada/tooling/scripts/verify-affected.mjs --base <基线提交> --json --explain
-npm run verify:affected -- --base <基线提交>
+npm run verify:affected -- --dry-run --explain
+npm run verify:affected -- --base <实际基线>
 ```
 
-默认 JSON 只描述实际计划；显式 `--explain` 才额外返回 `candidateScope`、依赖见证和风险诊断。默认入口只判断纯文档或 full，不为全量执行预先构建候选依赖图。没有经审查的运行时闭包登记，非文档输入（含测试、工具、依赖和原型）一律 full；下表不能作为排除检查的证明。已知 HTTP/事件见证只解释义务，不是完整依赖图。纯文档沿用既有策略；显式 `verify:app` 是开发诊断检查点，输出 `releaseCoverageEstablished: false`。
+默认基线为 HEAD，包含暂存、未暂存、未跟踪与删除路径；改名按旧/新路径共同判断。提交后应明确传入本次实际基线。所选完整工作区套件的 test/lint/build 脚本必须存在；缺失、失败、取消不会变成成功。符号链接与未登记运行根不能借工作区归属放行。
 
-`--json` 隐含 dry-run，输出已解析的基线 SHA、原始变更文件、实际范围及命令数组；应用归属、检查组和候选判定原因仅在 `--explain` 中提供，不执行检查。默认基线为 `HEAD`，包含暂存、未暂存、删除及未跟踪文件；重命名按旧路径删除与新路径增加处理。提交后必须明确指定实际基线，干净工作区不代表新提交已经验证。多个任务共享工作区时，判定覆盖工作区全部变化，不按任务名或最近一个提交擅自缩小。
+App 前端只验证本 App 前端，业务后端保留双端；已登记 HTTP 生产/装配点追加实际对端。被追加的 PassAuth/Folio 套件不会再次递归扩全库。主题/飞书设置覆盖全部前端，飞书设置另含 PassAuth/Seal/Expenses 后端；document-text 只扩两个适配器，FormDesk domain 只扩 FormDesk。共享基础、PassAuth 后端直接变化和选择器本体仍 full。
 
-## 候选归属矩阵（不是当前有效执行范围）
+局部计划保留文件体量、静态架构/manifest/发布覆盖及必要文案检查。数据与权限的真实验收义务单独列明；路径选择不声称证明任意新动态 HTTP 或初始化行为，代码评审和目标实际验收仍必要。
+
+## 归属矩阵与组合规则
 
 | 输入 | 检查计划 |
 | --- | --- |
@@ -23,14 +23,14 @@ npm run verify:affected -- --base <基线提交>
 | 业务后端源码、测试、迁移或应用配置 | 对应 App 前后端 test/lint/build；迁移、数据安全与本地验收继续遵守应用契约 |
 | FormDesk domain | domain 专项及 FormDesk 两端 |
 | 共享 UI | 架构门禁、全部前端、同批变化的业务后端及存在的已登记原型 |
-| 已登记发布工具 | ops 组：架构门禁和 `test:ops:core`，与业务 App 检查取并集 |
+| 已登记发布工具 | ops 组：架构门禁和复用准备的 `test:ops:prepared`，与业务 App 检查取并集 |
 | 已登记验证工具、PR 验证工作流 | tooling 组：架构门禁（包含工具回归）、存在的已登记原型 |
 | 根测试命令 `test:ops:core`、`test:ops:frontend`、`test:ops:app` | ops 组及根配置分析 |
 | 根测试命令 `test:tooling` | tooling 组及根配置分析 |
 | npm v3 锁文件 | 比较依赖解析变化，传递到前后两版图中所有消费者；保留 tooling 门禁 |
 | 已登记原型 | 独立 Vite 构建，产物使用本次临时目录，完成或失败后清理 |
 | Markdown 文档 | diff 空白检查；规范类文档追加文案护栏；人工核对链接与命令 |
-| PassAuth 自有源码、共享 package、全局构建/安装命令、根工具链、运维配置或未知路径 | full；仍追加原型与本轮变化的独立容器 fixture |
+| PassAuth 后端、基础共享 package、全局构建/安装命令、根工具链、运维配置或未知路径 | full；仍追加原型与本轮变化的独立容器 fixture |
 
 `ops` 沿用当前完整运维测试入口，包括备份、回滚、发布编排、账号删除专项和必要构建准备；它仍可能构建 Seal 或 PassAuth 等测试前置依赖，不能将“没有跑全部 App 业务套件”理解成“只启动两个命令”。容器用例沿用原环境开关，未启用会明确 skip，不算真实 Docker 验收。
 
@@ -66,7 +66,7 @@ node trada/tooling/scripts/verification-prototypes.mjs user-guide
 
 这些做法通过现有脚本实现，未安装 Nx、Turborepo 或新增远端缓存服务。
 
-未来若要缩小范围，必须先证明具名路径的运行时生产者/消费者及独立测试入口，并覆盖新增、删除、重命名、动态 URL、内嵌 DDL 和漏选失败挑战；未证明或失效时仍 full。当前护栏不减用例、超时或 skip，也不将真实 PG/Docker 条件跳过算作通过。
+新增范围规则必须登记具名消费者，并覆盖新增、删除、重命名、动态 URL、内嵌 DDL 和未知输入负例；未知或失效的归属仍 full。所选工作区内不减少用例、超时或 skip，不将真实 PG/Docker 条件跳过算作通过。
 
 ### 固定 CI 组的补充检查
 

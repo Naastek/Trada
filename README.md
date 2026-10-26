@@ -52,9 +52,9 @@ Trada 是统一平台，包含 FormDesk、Stoka、Seal、Expenses、Richer、Cal
 - `.private/`：本地临时私有目录，不进入版本控制；服务器访问、SSH、生产 env 和共享服务器资源清单统一放在仓库外的共享服务器信息目录。
 审计报告、实施计划、执行台账和 release handoff 记录各自时点的历史证据，不定义当前开发规则。发生冲突时按 `trada/docs/development.md` 的规范层级处理。
 
-`verify:affected` 区分候选归属与有效执行范围；未证明运行时闭包的非文档变化执行 full。显式 `verify:app` 仅为开发检查点，不能证明 affected 或发布覆盖。该护栏不启用选择性 gate，也不代表提速；详见[范围验证](trada/docs/development/verification-scope.md)。
+`verify:affected` 已按 manifest、包消费者与具名 HTTP 边界执行正式局部验证：普通 App UI 只验本 App 前端，业务后端保留双端，实际协议生产者追加消费者。基础共享、PassAuth 后端、选择器自身和未知输入仍 full；静态边界、manifest/发布覆盖与文案门禁保留。显式 `verify:app` 是开发检查点，不替代本轮完整变更范围。详见[范围验证](trada/docs/development/verification-scope.md)。
 
-验证提效目前进入本地影子工具第一阶段：`npm run verify:shadow -- --base <基线> --json` 可查看风险与候选计划；执行模式仍运行原有全量门禁，尚未接入 CI，也未减少发布检查。第二小阶段新增 `verify:shadow:compare` 只读归档比较；现有归档缺同 SHA 的完整逐测试制品，仍不接入 gate。最终本地采集可用 `verify:collect -- --out <新目录>` 查看计划，获测试窗口后再加 `--run`；dirty 内容按哈希绑定而非冒称 HEAD。计时口径与证据缺口见 [影子验证](trada/docs/development/verification-shadow.md)。 完整发布回归与脚手架现共用最多两个 Node 文件进程，Stoka 内存数据库测试最多两个隔离 worker；完整清单及专用 PostgreSQL 串行边界见 [开发规范](trada/docs/development.md)，这不启用影子选择或减少门禁。
+显式影子观察器继续保留：`npm run verify:shadow -- --base <基线> --json` 可查看风险与候选计划；执行模式仍运行原有全量门禁，尚未接入 CI，也未减少发布检查。第二小阶段新增 `verify:shadow:compare` 只读归档比较；现有归档缺同 SHA 的完整逐测试制品，仍不接入 gate。最终本地采集可用 `verify:collect -- --out <新目录>` 查看计划，获测试窗口后再加 `--run`；dirty 内容按哈希绑定而非冒称 HEAD。计时口径与证据缺口见 [影子验证](trada/docs/development/verification-shadow.md)。 完整发布回归与脚手架现共用最多两个 Node 文件进程，Stoka 内存数据库测试最多两个隔离 worker；完整清单及专用 PostgreSQL 串行边界见 [开发规范](trada/docs/development.md)，这不启用影子选择或减少门禁。
 
 ## 快速开始
 
@@ -185,7 +185,7 @@ Folio 只读切换、公开静态资源权限与恢复边界见 [发布门禁](t
 
 仓库包含 `.github/workflows/verify.yml`：PR 中以最小权限按精确 PR base 执行 `verify:affected`，从不部署生产。该工作流只有推送到 GitHub 后才会运行；还需在 GitHub 配置分支保护，才会成为强制合并门禁。
 
-本阶段优先建设可信的 GitHub Actions 验证，而不是先增加构建缓存：它改善合并前反馈、交付稳定性和发布可审计性，但不直接改变生产运行时稳定性。当前未配置夜间 `verify:full`，也未引入 Turbo；完整信任模型、能力边界和 Turbo 重新评估条件见 [`trada/docs/development.md`](trada/docs/development.md#为什么先引入-github-actions)。
+GitHub Actions 对普通修改执行同一份正式范围计划；手动运行、每日北京时间 02:30、核心选择策略变化及无法确认的基线执行完整矩阵。完整矩阵保留业务与运维覆盖，并把脚手架恢复边界分到两个独立 runner。尚未引入 Turbo；信任模型、能力边界和重新评估条件见 [`trada/docs/development.md`](trada/docs/development.md#为什么先引入-github-actions)。本轮实现、测量和未验证边界见 [局部交付实施记录](docs/ops/fast-iteration-delivery-2026-10-26.md)。
 
 应用目录命令：
 

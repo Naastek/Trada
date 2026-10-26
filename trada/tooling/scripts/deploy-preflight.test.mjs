@@ -5,6 +5,7 @@ import {
   isPrimarilyChinese,
   parseEnvFile,
   parseRemoteState,
+  remoteStateScript,
   suggestDeployCommand,
   toolingOnlyState,
 } from './ops/deploy-preflight.mjs'
@@ -87,7 +88,7 @@ test('suggests a frontend release without a mode flag', () => {
   assert.equal(result.command, 'npm run deploy:production -- --confirm-production-head ' + SHA)
 })
 
-test('suggests read-model full release when production is fenced', () => {
+test('blocked scope is not bypassed by an active read-model journal', () => {
   const result = suggestDeployCommand({
     plan: { mode: 'blocked', apps: [], reasons: ['shared-runtime-changed'] },
     production: { ...production, journal: { phase: 'active', commit: SHA } },
@@ -96,12 +97,12 @@ test('suggests read-model full release when production is fenced', () => {
     baseline: SHA,
     toolingState: null,
   })
-  assert.equal(result.ready, true)
-  assert.match(result.command, /--folio-read-model$/)
-  assert.equal(result.maintenance, true)
+  assert.equal(result.ready, false)
+  assert.equal(result.command, undefined)
+  assert.match(result.hint,/blocked/)
 })
 
-test('suggests plain full release when production has no read-model journal', () => {
+test('configuration review cannot be bypassed with full release', () => {
   const result = suggestDeployCommand({
     plan: { mode: 'blocked', apps: [], reasons: ['configuration-or-root-dependency-changed'] },
     production,
@@ -110,11 +111,11 @@ test('suggests plain full release when production has no read-model journal', ()
     baseline: SHA,
     toolingState: null,
   })
-  assert.equal(result.ready, true)
-  assert.match(result.command, /--full$/)
+  assert.equal(result.ready, false)
+  assert.equal(result.command, undefined)
 })
 
-test('suggests recovery for a failed read-model commit', () => {
+test('blocked scope requires review before failed read-model recovery', () => {
   const result = suggestDeployCommand({
     plan: { mode: 'blocked', apps: [], reasons: ['shared-runtime-changed'] },
     production: { ...production, journal: { phase: 'recovery-required', commit: SHA } },
@@ -123,8 +124,8 @@ test('suggests recovery for a failed read-model commit', () => {
     baseline: SHA,
     toolingState: null,
   })
-  assert.equal(result.ready, true)
-  assert.match(result.command, /--recover-failed-commit [a-f0-9]{40}$/)
+  assert.equal(result.ready, false)
+  assert.equal(result.command, undefined)
 })
 
 test('blocks release when a commit lacks Release-Note-Zh', () => {
@@ -164,4 +165,35 @@ test('does not require production deployment for documentation-only changes', ()
   })
   assert.equal(result.ready, true)
   assert.equal(result.command, null)
+})
+
+
+test('effective source state is explicit and invalid or absent overlay evidence never becomes a full baseline',()=>{
+  const inventory={schemaVersion:1,commit:'b'.repeat(40),nginxHash:'sha256:'+ 'f'.repeat(64),files:{'frontend/apps/calculator/src/App.tsx':'100644:'+SHA}}
+  const prefix=[SHA,'/opt/trada/current','','','0','0']
+  assert.deepEqual(parseRemoteState([...prefix,JSON.stringify(inventory)].join('\t')).sourceInventory,inventory)
+  assert.equal(parseRemoteState([...prefix,'unavailable'].join('\t')).sourceInventory,null)
+  const result=suggestDeployCommand({plan:{mode:'blocked',apps:[],reasons:['production-effective-source-unavailable']},production,noteError:null,dirty:false,head:SHA})
+  assert.equal(result.ready,false)
+  assert.match(result.hint,/tools-only/)
+})
+
+test('read-only remote plan script quotes configured paths and uses the same retained-tool overlay reader',()=>{
+  const env={TRADA_DEPLOY_REMOTE_ROOT:"/opt/a'b$(bad)",TRADA_CALCULATOR_WEB_ROOT:"/var/www/c a'l$(bad)"}
+  const script=remoteStateScript(env,{includeSource:true})
+  assert.match(script,/source-inventory/)
+  assert.match(script,/tooling-release-state.mjs.* retained /)
+  assert.match(script,/frontend-source.json/)
+  assert.doesNotMatch(remoteStateScript(env),/source-inventory/)
+  assert.match(script,/a'"'"'b\$\(bad\)/)
+  assert.doesNotMatch(script,/\b(?:rm|mv|cp|systemctl|install)\b/)
+})
+
+
+test('local tooling descriptions never override the controller configuration gate',()=>{
+  for(const paths of [['package.json'],['package.json','trada/tooling/scripts/ops/deploy-preflight.mjs']]){
+    const result=suggestDeployCommand({plan:{mode:'blocked',apps:[],reasons:['configuration-or-root-dependency-changed']},production,noteError:null,dirty:false,head:SHA,toolingState:{tooling:paths.length>1,docsOnly:paths.length===1,toolsOnly:paths.length>1}})
+    assert.equal(result.ready,false)
+    assert.equal(result.command,undefined)
+  }
 })

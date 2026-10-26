@@ -52,15 +52,15 @@ npm run verify:full                 # 显式运行完整 test + lint + build
 npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" # 仅明确授权的生产发布
 ```
 
-**当前自动验证门槛**：默认入口只区分纯文档与 full；所有非文档变化仍执行 full，并保留已登记原型及发生变化的 opt-in 容器测试补充项。只有显式 `--explain` 才计算下述候选归属、依赖和风险诊断；诊断不缩小实际范围。显式 `verify:app` 仅作开发检查点，不替代 affected 或发布验证。
+**当前正式验证范围**：`verify:affected` 使用 manifest 工作区、已登记包消费者和具名 HTTP 边界，正式执行 `docs / apps / frontend / checks / full` 计划。普通 App 前端仅验证本 App 前端，业务后端保留本 App 双端；FormDesk domain、document-text、飞书身份/ingress 和工作区外前端集成按实际消费者扩大。稳定的认证消费不会递归选中所有 App。共享认证、全局基础代码、选择器自身和未知输入仍 full；迁移路径另列真实数据库、备份恢复验收义务，不把 unit 通过当作完成迁移验收。
 
-`verify:affected --explain` 的候选归属（不是当前实际执行范围）以 App manifest 的 workspace 归属为依据：纯业务前端改动只验证前端；业务后端改动继续验证该 App 的前后端，因为局部响应、权限和错误码也可能影响前端消费者，而不经过共享 contracts。`@trada/ui` 扩大到全部前端，同时仍追加本轮有改动的业务后端，不能因共享 UI 覆盖而漏验后端。FormDesk domain 同时验证 FormDesk 两端及 domain 包。共享 package、Platform/PassAuth、全局工具链及无法归属的路径保守扩大到全仓。已登记的发布工具与验证工具分别追加 ops 和 tooling 检查组，与实际业务 App 范围取并集；运维配置和未登记脚本仍保守全仓。根 `package.json` 区分测试命令与运行配置，npm v3 锁文件比较前后依赖解析及所有消费者；仅业务 App 私有依赖变化时保留该 App 范围，根工具链、共享消费者、无法解析或无法归属的依赖仍扩大。`docs/ops/*.md` 等普通运维文档不单独触发全仓，已登记原型执行独立临时构建。具体规则、失败回退和维护方式见 [范围验证](development/verification-scope.md)。显式 `verify:app` 保持指定 App 的前后端完整验证，不能覆盖同一工作区内其它未提交改动的交付结论。
+局部计划仅准备声明的必要包，保留文件体量、静态架构/manifest/发布覆盖及必要文案门禁。完整执行所选工作区套件，缺少必需脚本失败；符号链接和未登记运行根不会借工作区前缀放行。`--json` 输出实际计划，`--explain` 追加范围解释；多个任务共享工作区时仍覆盖全部变化。显式 `verify:app` 仅作双端开发检查点，不替代 affected 或发布证明。具体规则见 [范围验证](development/verification-scope.md)。
 
-验证入口必须能在只有 `npm ci` 结果的干净检出中独立运行，不能依赖工作区残留的 `dist`。因此非文档型 `verify:affected` 计划会在 App 或前端测试前执行 `build:packages`，全量验证中的 `test:packages` 也会先构建共享 package，再进入任何会加载其 package exports 的测试；`test:delete-auth` 会先构建 Platform 后端，再运行依赖其迁移产物的运维回归；`test:ops:core` 会先统一构建共享包，再分别以 `build:workspace` 编译 Seal 与 Platform，公开的 `test:delete-auth` 仍独立准备依赖；不依赖残留 dist 或跨运行缓存。生产资源重压缩检查仍只加载已编译 JavaScript。Expenses API 集成测试统一通过自己的 test server registry 显式监听 `127.0.0.1`，并在 fixture 清理前等待关闭，不能依赖 Supertest `listen(0)` 的默认地址族；否则并发进程可能在 IPv4/IPv6 上复用同一端口，使请求命中错误服务。
+验证入口必须能在只有 `npm ci` 结果的干净检出中独立运行，不能依赖工作区残留的 `dist`。因此局部 `verify:affected` 计划会先准备所选 workspace 的声明依赖，全量验证中的 `test:packages` 也会先构建共享 package，再进入任何会加载其 package exports 的测试；`test:delete-auth` 会先构建 Platform 后端，再运行依赖其迁移产物的运维回归；`test:ops:core` 会先统一构建共享包，再分别以 `build:workspace` 编译 Seal 与 Platform，公开的 `test:delete-auth` 仍独立准备依赖；不依赖残留 dist 或跨运行缓存。生产资源重压缩检查仍只加载已编译 JavaScript。Expenses API 集成测试统一通过自己的 test server registry 显式监听 `127.0.0.1`，并在 fixture 清理前等待关闭，不能依赖 Supertest `listen(0)` 的默认地址族；否则并发进程可能在 IPv4/IPv6 上复用同一端口，使请求命中错误服务。
 
 App 的 `build` 是可独立调用的完整接口，会先构建自身依赖的共享 package；根级 `build:web`、`build:api` 和 `build:workspaces` 会统一准备共享 package，再通过各 App 的 `build:workspace` 只编译当前 workspace，避免在一次聚合构建中重复编译相同依赖。`build:workspace` 有“共享依赖已经构建”的前置条件，只供根级聚合任务和受控构建工具调用，日常单 App 构建仍使用 `npm run build`。
 
-`verify:affected` 同样先准备共享依赖，再调用 App 的 `build:workspace`。共享 UI 验证通过 `verify:architecture:prepared` 复用已准备的依赖；`test:packages:prepared` 和 `verify:architecture:prepared` 是编排内部入口，检查清单仍由根 `package.json` 统一定义。完整 `build` 通过架构验证准备依赖一次。`verify:full` 先检查文件体量、准备共享包并执行 lint，再执行架构/包测试、全部前后端测试、运维回归和全部构建；lint 不再等长测试结束后才反馈。全量入口直接复用既有 prepared 架构命令，独立 `test` 和 `test:ops:core` 的准备过程保持不变。它们都保留独立运行能力；单 App 自己的 test/lint wrapper 所需的依赖准备仍保留。
+`verify:affected` 按所选工作区拓扑准备依赖，contracts/shared 联合生成只执行一次。FormDesk 和 document-text 提供内部 prepared 测试/检查入口；公开入口仍独立准备。根 `build` 只做必要共享准备、`check:architecture` 静态架构和业务构建；`verify:architecture` 保留包/工具测试的完整语义。`verify:full` 保留完整 lint/test/build/ops 清单；共享准备一次，最后的 ops:compiled 复用本轮已完成的 Seal/PassAuth 编译。CI 四个完整 lane 保留独立安装和原检查顺序，内部调用 prepared 入口。
 
 每次范围验证输出各命令及总耗时，失败时报告失败命令与已完成比例。先依据实际耗时定位瓶颈；当前没有跨会话任务结果缓存，也不会根据一次历史成功自动跳过测试。已在同轮完成且输入未变的验证，不因进入 commit 或部署阶段而人工重复。提交之后使用 `--base` 指向本次实际变更基线；默认 `HEAD` 比较的是未提交改动，干净工作区的空 diff 不能证明新提交已验证。
 
@@ -96,13 +96,15 @@ HTTP 路由测试应显式监听 `127.0.0.1` 并等待 listening，随后将 ser
 
 界面版本由 `trada/tooling/scripts/release/resolve-release-metadata.mjs` 根据 Git 提交生成，10 个运行前端通过共享 Vite 插件注入同一份构建标识。无需逐个修改 `package.json`、版本常量或快照；npm 包版本不是界面发布版本。
 
-- 从 `trada/foundation/shared/releaseVersionPolicy.json` 的固定基线开始，逐个处理主线提交，按实际文件与共享依赖识别受影响 App；未受影响 App 保留原版本及最近修改提交。`appBumpMode: independent` 生效后，测试、Markdown 文档和策略中排除的发布/运维/工具文件不触发 App 升级；真正交付给 App 的共享 UI、共享运行时代码及依赖变更仍覆盖受影响 App。
+- 从 `trada/foundation/shared/releaseVersionPolicy.json` 的固定基线开始，逐个处理主线提交。`appNotesMode: scoped` 生效后，文件和依赖只用于核对候选范围；只有为当前 App 写明功能、界面或具体使用问题变化的提交才升级该 App。其他 App 保留版本和最近修改提交。共享代码、根依赖、测试、工具或同批构建都不直接构成 App 升级理由；验证和部署范围仍按实际代码影响确定，不能按更新说明缩小。
 - 独立模式按每个 App 自己的改动决定升级级别：默认 patch；`feat:` 命中本 App 代码时增加 minor；`feat(app):` 仅给对应 App 增加 minor，同次共享支持改动给其他 App 增加 patch，避免把其它 App 的修订号清零。`!` 或 `BREAKING CHANGE:` 的重大升级同样按 App 范围处理；App scope 明确表示该 App 的破坏性变更，同提交的共享修复仍为 patch；共享接口真正破坏兼容性时，使用 `feat(shared)!` 或显式 `Release-Bump: major` 覆盖所有消费者。明确的 `Release-Bump: minor` / `major` / `patch` 可统一指定本提交受影响 App 的等级。合并提交按各 App 实际引入的提交分别取最高等级，只计算一个主线事件；平台版本按本次各 App 的最高等级递增。
-- 相同版本号不表示共用计数器：两款 App 若有相同的实际升级序列，允许同号。共享样式修复影响全部 App，因此可能一起增加 patch；单 App 后续改动只升级自己。不得为使数字不同而添加无依据的编号。
+- 相同版本号不表示共用计数器：两款 App 若有相同的实际升级序列，允许同号。共享样式修复确实改变多个 App 的界面时，为每个受影响 App 分别写说明，再各自升级；不能把整段跨 App 的提交摘要复制到各自记录中。不得为使数字不同而添加无依据的编号。
 - 各主线提交使用当时已提交的策略，独立模式只从采用该策略的新提交开始生效。既有发布编号不回退、不重算；`legacyHistoryPolicyCommit` 固定历史补号的分类依据，保留正式归档和已有提交的追溯结果。
-- 同一提交重复构建得到同一编号；同一版本由完整提交号追溯。工作区有未提交的有效变更时，本地页面显示预计修订号和“开发”，记录工作区指纹，不冒充正式发布。修改完成后重启开发服务或重新构建以刷新构建标识。
+- 同一提交重复构建得到同一编号；同一版本由完整提交号追溯。按 App 说明计版后，未提交工作区保留已提交版本并显示“开发”，记录工作区指纹；提交对应说明后才产生新编号。修改完成后重启开发服务或重新构建以刷新构建标识。
 - 原版本列表的固定历史区间按主线顺序补号：基线之前的平台记录从 `0.0.1` 递增，各 App 按自身受影响记录从 `0.0.1` 独立递增，基线记录使用既有 `1.0.0`。保留原始日期、提交号、摘要与影响 App，不改变基线之后的已有版本。补号仅用于代码追溯，不表示历史部署成功；未来提交不会改变这些编号。
-- 更新记录统一使用中文。既有记录按完整提交号维护经核对的中文说明；原 Git 标题保留在归档的 `originalSubject` 中。新提交继续使用英文祈使句标题，并在提交正文加入 `Release-Note-Zh: 中文更新说明`（多行同名字段按顺序合并）。已有中文提交标题可直接使用并去掉类型前缀。说明必须以中文为主：排除应用名及 PDF、API 等常用技术缩写后，至少包含两个汉字，汉字数不得少于英文字母数。影响版本的提交缺少中文说明时，生成器拒绝生成并提示补齐，不用笼统文案代替具体更新内容；版本递增仍按原始提交信息判断。
+- 更新记录统一使用中文。新提交使用英文祈使句标题，在正文逐 App 写 `Release-Note-Zh: [app-key] 中文更新说明`，同 App 多行按顺序合并，key 使用 manifest 技术键（账号中心为 `passauth`）。只写全局中文摘要或中文标题不满足新规则；未知 App、与改动无关的 App，以及直接修改却遗漏说明的 App，均拒绝生成。App 内部整理使用 `Release-Internal: [app-key] 中文原因`，不生成该 App 新版本；混合提交也逐 App 说明未产生用户变化的部分。只有共享或工具调整、没有直接修改 App 时，可省略内部说明的 App 标记。合并提交继承本次引入提交的逐 App 说明；合并正文只覆盖同 App 的说明，不能抹去其他 App 的变化。
+- 说明写用户能做什么、界面哪里变了、什么操作问题被修复；写进当前 App 的版本记录。比如“删除测算记录的按钮移至页头，与保存操作放在一起”，而不是“重构记录管理组件”；“修复附件上传后状态没有刷新的问题”，而不是“完善工作流与数据契约”。测试、迁移实现、备份脚本、模块边界和开发者验收过程留在工程记录，不进入用户更新说明，也不编造尚未交付的功能。说明必须以中文为主：排除应用名及常用技术缩写后，至少包含两个汉字，汉字数不得少于英文字母数。
+- 历史版本号不回退、不重算。最近版本的说明按对应 App 的实际差异人工核对，纯内部调整在该 App 的用户记录中隐藏；较早历史维持原归档。原 Git 标题保留在归档的 `originalSubject` 中，浏览器只接收当前 App 的说明，不携带其他 App 的文案或开发标题。
 - 点击桌面侧栏分隔线上方的版本号查看当前 App 记录；登录页及应用切换器显示平台版本。每个前端构建输出的 `release-metadata.json` 只包含当前构建和 App 标识，供独立核对；浏览器仅包含当前 App 最近 100 条记录并说明总数，完整历史留在发布归档和本地生成器输出中。
 - 正式发布由已确认提交内的生成器读取该提交的 Git 记录，将 `.trada-release.json` 写入临时归档。服务器的无 Git 构建必须验证归档元数据；缺失、损坏或与确认提交不一致时拒绝构建，禁止静默退回 `1.0.0`。生成后的应用切换器位于 `frontend/apps/platform/dist-selector/`，源模板保持不变。
 
@@ -110,6 +112,15 @@ HTTP 路由测试应显式监听 `127.0.0.1` 并等待 listening，随后将 ser
 
 ```bash
 node trada/tooling/scripts/release/resolve-release-metadata.mjs --include-working-tree --json
+```
+
+逐 App 更新说明示例：
+
+```text
+fix: improve record actions and upload feedback
+
+Release-Note-Zh: [calculator] 删除测算记录的按钮移至页头，与保存操作放在一起。
+Release-Note-Zh: [expenses] 修复附件上传后状态没有刷新的问题。
 ```
 
 本地构建 Stoka / Richer 容器时，从干净、已提交的检出运行隔离构建入口：
@@ -127,7 +138,7 @@ node trada/tooling/scripts/release/build-container-release.mjs --app stoka
 
 授权、前置阶段及继续条件统一见 [AGENTS](../../AGENTS.md#git--提交约定)。发布前先跑 `npm run deploy:status` 和 `npm run deploy:plan`；操作卡、常见错误和模式决策见 [发布 Quickstart](../../docs/ops/release-quickstart.md)，实际发布入口、工具前置、空间、版本证明和故障恢复见 [按范围发布](ops/scoped-release.md)。本地检查可按前述输入一致性条件复用，CI 成功不能替代生产备份、迁移门禁、线上版本与业务验收。
 
-`.github/workflows/verify.yml` 定义 PR 和 main push 验证：它以最小权限，针对精确 PR base 判定纯文档或 full，main push 无条件 full。full 由 shared、web、api、ops 四个固定 job 完成同一全量清单，最终 `verification` job 汇总结果，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
+`.github/workflows/verify.yml` 对 PR/main 使用与本地相同的正式范围计划；普通 App 变更运行独立 App 任务及必要 checks，最多 4 个 runner 并行。核心选择器/CI 策略变化、无法读取 push before、手动运行和每日北京时间 02:30 回归仍执行 full。full 保留 shared、web、api、ops 四个固定 job；脚手架恢复边界由两个独立 recovery runner 分担，最终由 `verification` 一并汇总。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
 
 ### 为什么先引入 GitHub Actions
 
@@ -145,15 +156,15 @@ GitHub Actions 提供 PR 上可追溯、可复现的范围验证。当前约定�
 
 当前 `.github/workflows/verify.yml` 的可信边界由实现和 `trada/tooling/scripts/github-actions.test.mjs` 共同锁定：
 
-- 响应 `pull_request` 和 `main` 分支的 `push`；不响应 `workflow_dispatch` 或定时任务；当前没有夜间 `verify:full`；
+- 响应 `pull_request`、`main` 分支 `push`、`workflow_dispatch` 和每日北京时间 02:30 的定时 full；
 - 顶层权限只有 `contents: read`，`actions/checkout` 与 `actions/setup-node` 固定到完整 commit SHA，checkout 设置 `persist-credentials: false`；PR 检出 `github.event.pull_request.head.sha`，main push 检出 `github.sha`，从实际提交生成版本记录；
 - 使用 Node.js `22.16.0`，依次执行 `npm ci --dry-run --ignore-scripts` 和真实 `npm ci`；PR 完整拉取历史后校验并使用 `github.event.pull_request.base.sha`，缺失、全零或不存在的 base 均失败；
-- job 级 `TRADA_FILE_SIZE_BASE` 在 PR 使用 base SHA、在 main push 使用 `event.before`；文件体量门禁读取此前基线，拒绝同一变更提高额度或新增巨文件豁免，无法解析基线时失败；
-- job 运行在 GitHub 托管的 `ubuntu-latest` runner；四个验证 job 各自检出、安装和构建依赖，不共享可写目录；验证不连接生产服务器，也不要求生产服务器主动连接 GitHub；
+- job 级 `TRADA_FILE_SIZE_BASE` 在 PR 使用 base SHA、在 main push 使用 `event.before`；文件体量门禁读取此前基线，拒绝同一变更提高额度或新增巨文件豁免，push before 无法解析时执行 full，并对完整历史中的文件体量额度做显式审计；历史不全或额度增加时失败；
+- job 运行在 GitHub 托管的 `ubuntu-latest` runner；各验证任务独立检出、安装和构建依赖，不共享可写目录；验证不连接生产服务器，也不要求生产服务器主动连接 GitHub；
 - 明确安装 `poppler-utils` 与 `fonts-liberation`，供 Seal PDF/SVG 像素对照使用；不依赖 runner 预装字体，也不放宽日期文字渲染阈值；
 - `setup-node` 的 `cache: npm` 只复用 npm 依赖下载缓存，`npm ci` 和验证仍会执行；它不是 Turbo 式任务输出缓存，不会跳过 build、lint 或 test；
-- preflight 先执行文件体量、精确基线和差异检查；纯文档 PR 执行原有文档检查，full 才启动四个固定 job。shared/web/api 各自先 lint；ops 保留完整故障矩阵，PR 追加 `verify:ci:extras -- --base "$BASE_SHA"` 中原有的原型和变更相关 opt-in 检查；main push 保持原全量清单；
-- 最终 `verification` 只有 preflight 成功且所需四个 job 全部成功才通过；文档分支仅允许四个 job 全部跳过。失败、取消、意外跳过或未知范围均失败。工作流不引用 `secrets.*`，不执行远端 SSH、rsync、scp、curl、wget 或生产部署命令；
+- preflight 独立校验事件 base 和核心策略变化，再执行文件体量检查；docs 执行原文档检查，scoped 使用正式 App/checks 计划，full 才启动四个固定 job。full 保留原完整套件、故障矩阵及 PR supplemental 检查；
+- 最终 `verification` 校验必需任务结果。scoped 结果绑定 head/base、run、命令及任务摘要；任务失败、取消、漏项、意外跳过、未知范围或产物不符均失败。只允许 GitHub matrix 本身成功时保留同 run 的已通过旧 attempt。docs/full 分支各自检查预期 job 状态。工作流不引用 `secrets.*`，不执行远端 SSH、rsync、scp、curl、wget 或生产部署命令；
 - 同一 PR 的新运行会取消旧运行，避免过期结果继续占用资源或被误当成最新证据。
 
 工作流必须先推送到 GitHub 才会运行；只有在 GitHub 将 `verification` 配置为目标分支的 required check 后，它才是不可绕过的合并门禁。`verify:affected` 只证明实际计划内的检查通过；本地 `verify:full`、端到端验收和生产发布验证仍按实际风险单独执行。
@@ -185,4 +196,18 @@ GitHub Actions 提供 PR 上可追溯、可复现的范围验证。当前约定�
 - PR Review：[PR Review Checklist](checklists/PR_REVIEW_CHECKLIST.md)
 - 回归：[Regression Checklist](checklists/REGRESSION_CHECKLIST.md)
 
-现有 `verify.yml` 的 PR 路径调用 `verify:affected`；采用该护栏后，非文档变化的自动执行范围会扩大为 full，main push 直接执行 full，不能沿用旧 App 缩减预算估计 CI。影子工具仍不启用选择性 gate。
+
+
+### 显式本轮验证报告
+
+```bash
+npm run verify:affected -- --base <full-base-SHA> --report .codex-local/verification/run-1.json
+npm run verify:affected -- --base <full-base-SHA> --reuse-report .codex-local/verification/run-1.json --report .codex-local/verification/run-2.json
+```
+
+报告路径须为仓库外目录或 `.codex-local` 中新的任务文件，不能覆盖既有报告。默认不启用复用。只有明确成功报告中的纯静态/lint和 FormDesk domain 纯测试命中精确命令、源码、生成依赖、安装摘要、Node/npm/OS/架构及环境摘要时才能复用。构建、后端业务/外部数据库、ops、迁移、备份、生产状态和健康检查仍实际执行；失败/取消报告不能复用。源文件在执行中变化会停止当前证明。报告不是生产发布覆盖证明；`--app` 仍只是聚焦诊断。
+
+Expenses 的本地 SQLite/回环 HTTP 套件使用最多两个隔离 fork worker；临时目录、数据库、端口和 mock 状态均按文件/worker 隔离并清理。Stoka 模型测试切到 Node 的对照未获得显著收益，已恢复原 jsdom；URL/window 行为覆盖保留。
+
+
+完整 CI 的 ops lane 执行 scaffold core；15 个提交边界和 4 个回滚边界按固定位置分到 `recovery` 的两个独立 runner（10 / 9 个），分别安装并使用私有可写缓存。`verification` 要求两份恢复任务成功；docs/scoped 不启动这两份任务。普通本地 `verify:full` / ops 完整文件不分片，意外继承分片环境变量会失败，不能悄悄减少覆盖。使用的 `--test-name-pattern` / `--test-skip-pattern` 均在当前 CI Node 22.16 支持，见 [Node 22.16 CLI](https://nodejs.org/download/release/v22.16.0/docs/api/cli.html#--test-skip-pattern)。

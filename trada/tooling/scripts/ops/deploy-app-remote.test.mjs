@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawnSync, execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -18,7 +18,7 @@ const frontendPlan = fileURLToPath(new URL('./frontend-release-plan.mjs', import
 const frontendBuild = fileURLToPath(new URL('./frontend-release-build.mjs', import.meta.url))
 const commit = 'a'.repeat(40)
 const candidateCommit = 'b'.repeat(40)
-const nginxSource = 'server { location = /trada/expenses { return 200; } location /trada/expenses/ { return 200; } location = /trada/calculator { return 200; } location /trada/calculator/ { return 200; } location /cogentia/ { return 200; } }\n'
+const nginxSource = 'server { location = /trada/stoka { return 200; } location /trada/stoka/ { return 200; } location = /trada/expenses { return 200; } location /trada/expenses/ { return 200; } location = /trada/calculator { return 200; } location /trada/calculator/ { return 200; } location /cogentia/ { return 200; } }\n'
 const apps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator']
 
 const hash = (value) => `sha256:${createHash('sha256').update(value).digest('hex')}`
@@ -75,9 +75,12 @@ async function writeRelease(root, releaseCommit) {
     readFile('trada/tooling/scripts/ops/tooling-release-state.mjs').then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'tooling-release-state.mjs'), contents)),
     ...['folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs'].map(file => readFile(path.join('trada/tooling/scripts/ops', file)).then(contents => writeFile(path.join(root, 'trada/tooling/scripts/ops', file), contents))),
     readFile(runtime).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-runtime.mjs'), contents)),
+    readFile('trada/tooling/scripts/verification-dependencies.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/verification-dependencies.mjs'),contents)),
+    readFile('trada/tooling/scripts/ops/release-dependency-context.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/ops/release-dependency-context.mjs'),contents)),
     readFile(appPlan).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-plan.mjs'), contents)),
     readFile(frontendPlan).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-plan.mjs'), contents)),
     readFile(frontendBuild).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-build.mjs'), contents)),
+    readFile('trada/tooling/scripts/ops/app-release-bundle.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/ops/app-release-bundle.mjs'),contents)),
     readFile(appBuild).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-build.mjs'), contents)),
     // The backup helper has dedicated coverage.  This substitute only gives the
     // controller a deterministic, non-production backup command boundary.
@@ -167,7 +170,9 @@ case "$app" in expenses) root="$TRADA_TEST_EXPENSES_ROOT" ;; calculator) root="$
 `)
 }
 
-function systemdConfig(unitDir, envFile, root, app) { return { unitDir, envFile: app === 'calculator' ? '' : envFile, project: '', staticParent: '', imageName: '', sqlitePath: path.join(root, `${app}.sqlite`), storageDir: path.join(root, app === 'expenses' ? 'expenses-files' : `${app}-data`), backupDir: '' } }
+function systemdConfig(unitDir, envFile, root, app) {
+  if(app==='stoka') return {unitDir,envFile,project:'stoka',staticParent:path.join(root,'stoka-static'),imageName:'fixture-stoka:live',sqlitePath:'',storageDir:'',backupDir:''}
+  return { unitDir, envFile: app === 'calculator' ? '' : envFile, project: '', staticParent: '', imageName: '', sqlitePath: path.join(root, `${app}.sqlite`), storageDir: path.join(root, app === 'expenses' ? 'expenses-files' : `${app}-data`), backupDir: '' } }
 
 async function createFixture({ backendApps = ['expenses'], frontendApps = [] } = {}) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'trada-app-remote-')))
@@ -199,10 +204,22 @@ async function createFixture({ backendApps = ['expenses'], frontendApps = [] } =
     const writable = ['formdesk', 'calculator'].includes(app) ? `"${config.storageDir}" /tmp` : `"${root}" "${config.storageDir}" /tmp`
     await writeFile(path.join(unitDir, `${app}.service`), `[Service]\nWorkingDirectory=${previous}\nExecStart=/usr/bin/npm --workspace ./backend/apps/${app} run start\nEnvironment="SQLITE_PATH=${config.sqlitePath}"\n${env}${storage}ReadWritePaths=${writable}\n`)
   }
+  await executable(path.join(bin,'docker'), `#!${process.execPath}
+const fs=require('node:fs'),p=require('node:path'),root=process.env.TRADA_TEST_CONTAINER_STATE,a=process.argv.slice(2),file=p.join(root,'tags.json');
+const old='sha256:'+'1'.repeat(64),next='sha256:'+'2'.repeat(64),tags=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):{};
+fs.appendFileSync(p.join(root,'docker-events.log'),a.join(' ')+'\\n');
+if(a[0]==='image'&&a[1]==='tag'){tags[a[3]]=tags[a[2]]||(a[2].startsWith('trada-stoka-candidate:')?next:a[2]);fs.writeFileSync(file,JSON.stringify(tags));}
+else if(a[0]==='image'&&a[1]==='inspect'){console.log(JSON.stringify([{Config:{Labels:{'org.opencontainers.image.revision':a[2]===old?'${commit}':'${candidateCommit}'}}}]))}
+else if(a[0]==='inspect'){console.log(JSON.stringify([{State:{Running:true},Image:fs.existsSync(p.join(root,'current-image'))?fs.readFileSync(p.join(root,'current-image'),'utf8'):old}]))}
+else if(a.includes('ps'))console.log('a'.repeat(64));
+else if(a.includes('config'))console.log('{}');
+else if(a.includes('pg_dump'))console.log('-- PostgreSQL database dump');
+else if(a.includes('up'))fs.writeFileSync(p.join(root,'current-image'),tags['fixture-stoka:live']||old);
+`)
   const expectedBackends = {}
   for (const app of backendApps) {
     const config = systemdConfig(unitDir, envFile, root, app)
-    expectedBackends[app] = captureBackend(previous, app, commit, config, (command, args) => {
+    expectedBackends[app] = captureBackend(previous, app, commit, config, app==='stoka' ? (command,args)=>execFileSync(command,args,{encoding:'utf8',env:{...process.env,PATH:bin+path.delimiter+process.env.PATH,TRADA_TEST_CONTAINER_STATE:root}}).trim() : (command, args) => {
       const joined = [command, ...args].join(' ')
       if (joined.includes(' cat -- ')) return 'FIXTURE=1'
       if (joined.includes('FragmentPath')) return path.join(unitDir, `${app}.service`)
@@ -231,6 +248,7 @@ wait_for_http_status() { printf 'health:%s\\n' "$1" >> "$TRADA_TEST_EVENTS"; [[ 
 terminate_stoka_guard_child() { :; }
 release_stoka_deploy_locks() { :; }
 acquire_stoka_deploy_locks() { :; }
+run_with_stoka_lock_watchdog() { "$@"; }
 source "$TRADA_TEST_CONTROLLER"
 try_app_release
 `)
@@ -238,6 +256,8 @@ try_app_release
     ...process.env,
     PATH: `${bin}:${process.env.PATH ?? ''}`,
     TRADA_TEST_CONTROLLER: controller,
+    TRADA_TEST_CONTAINER_STATE: root,
+    stoka_lock_pid:'',stoka_env_file: envFile,stoka_project:'stoka',stoka_static_parent:path.join(root,'stoka-static'),stoka_stable_image:'fixture-stoka:live',
     TRADA_TEST_EVENTS: events,
     TRADA_TEST_NPM_LOG: npmLog,
     TRADA_TEST_SERVICE_EVENTS: serviceEvents,
@@ -425,4 +445,39 @@ test('a failure after reopening routes preserves the committed candidate and rec
     assert.equal(inspection.status, 0, inspection.stderr)
     assert.equal(JSON.parse(inspection.stdout).committed, true)
   } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+
+test('scoped prebuilt Stoka controller imports, rechecks receipt before switch, and never falls back on failure',async()=>{
+ for(const failure of ['', 'load', 'verify']){
+  const f=await createFixture({backendApps:['stoka']})
+  try{
+   await writeFile(path.join(f.releaseRoot,'.trada-app-scope'),'stoka')
+   await mkdir(path.join(f.releaseRoot,'.trada-images'))
+   await writeFile(path.join(f.releaseRoot,'.trada-images/stoka.image.tar.gz'),'fixture archive')
+   await writeFile(path.join(f.releaseRoot,'.trada-images-request.json'),JSON.stringify({schemaVersion:1,sourceCommit:candidateCommit,manifestSha256:'f'.repeat(64)}))
+   // The real Python validator has archive/daemon regressions. This boundary
+   // fixture exercises the actual controller's request, ordering and rollback.
+   await writeFile(path.join(f.releaseRoot,'trada/tooling/scripts/ops/prebuilt-container-bundle.py'),`import json,os,pathlib,sys
+args=sys.argv[1:]
+phase='load' if '--load-app' in args else 'verify'
+root=pathlib.Path(os.environ['TRADA_TEST_CONTAINER_STATE'])
+with (root/'prebuilt-events.log').open('a') as log: log.write(phase+'\\n')
+assert args[args.index('--apps')+1]=='stoka'
+if phase=='load':
+ pathlib.Path(args[args.index('--journal')+1]).write_text('attempt')
+else:
+ assert not (pathlib.Path(args[args.index('--bundle')+1])/'stoka.image.tar.gz').exists()
+ assert pathlib.Path(args[args.index('--receipt')+1]).read_text()
+if os.environ.get('TRADA_TEST_PREBUILT_FAIL')==phase: sys.exit(81)
+print(json.dumps({'verified':True}))
+`)
+   const result=run(f,{TRADA_TEST_PREBUILT_FAIL:failure})
+   const docker=await contentsOrEmpty(path.join(f.root,'docker-events.log'))
+   const events=await contentsOrEmpty(path.join(f.root,'prebuilt-events.log'))
+   assert.doesNotMatch(docker,/^build /m)
+   if(!failure){assert.equal(result.status,0,result.stderr);assert.equal(events,'load\nverify\n');assert.match(docker,/image tag trada-stoka-candidate:test-release fixture-stoka:live/)}
+   if(failure){assert.notEqual(result.status,0);assert.doesNotMatch(docker,/image tag trada-stoka-candidate:test-release fixture-stoka:live/);assert.ok(await contentsOrEmpty(path.join(f.rollbackRoot,'stoka-prebuilt-attempt.json')))}
+  }finally{await rm(f.root,{recursive:true,force:true})}
+ }
 })

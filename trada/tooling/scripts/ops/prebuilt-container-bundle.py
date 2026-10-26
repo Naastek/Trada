@@ -134,7 +134,7 @@ def inspect_archive(path, image):
     return {'uncompressedTarBytes': total, 'layerBytes': sum(sizes[n] for n in expected_layers), 'diffIds': diffs, 'entries': len(names), 'runtimeConfig': config.get('config', {})}
 
 
-def validate_manifest(bundle, commit, manifest_sha, source):
+def validate_manifest(bundle, commit, manifest_sha, source, apps=('stoka', 'richer')):
     require(COMMIT.fullmatch(commit), 'Invalid source commit')
     manifest_path = regular(bundle / 'manifest.json')
     require(SHA.fullmatch(manifest_sha) and digest(manifest_path) == manifest_sha, 'Bundle manifest digest mismatch')
@@ -145,7 +145,7 @@ def validate_manifest(bundle, commit, manifest_sha, source):
         require(digest(regular(source / name)) == manifest['sourceInputs'][name], 'Source input digest mismatch: ' + name)
     release = small_json(source / '.trada-release.json')
     require(release.get('source', {}).get('commit') == commit and release['source'].get('dirty') is False, 'Release metadata identity mismatch')
-    require(set(manifest.get('images', {})) == {'stoka', 'richer'}, 'Both runtime images are required')
+    require(set(manifest.get('images', {})) == set(apps), 'Expected runtime image scope mismatch')
     for app, image in manifest['images'].items():
         require(image['app'] == app and image['sourceCommit'] == commit, 'App source mismatch')
         require(image['lockSha256'] == manifest['sourceInputs']['package-lock.json'], 'Lockfile digest mismatch')
@@ -154,8 +154,8 @@ def validate_manifest(bundle, commit, manifest_sha, source):
     return manifest
 
 
-def validate_bundle(bundle, commit, manifest_sha, source):
-    manifest = validate_manifest(bundle, commit, manifest_sha, source)
+def validate_bundle(bundle, commit, manifest_sha, source, apps=('stoka', 'richer')):
+    manifest = validate_manifest(bundle, commit, manifest_sha, source, apps)
     results = {}
     for app, image in manifest['images'].items():
         archive = regular(bundle / image['archive'])
@@ -280,23 +280,27 @@ def main():
     p.add_argument('--source-root', type=Path, required=True)
     p.add_argument('--commit', required=True)
     p.add_argument('--manifest-sha256', required=True)
+    p.add_argument('--apps', default='stoka,richer')
     p.add_argument('--load-app', choices=['stoka', 'richer'])
     p.add_argument('--verify-app', choices=['stoka', 'richer'])
     p.add_argument('--candidate-tag')
     p.add_argument('--receipt', type=Path)
     p.add_argument('--journal', type=Path)
     args = p.parse_args()
+    apps = args.apps.split(',')
+    require(bool(apps) and len(set(apps)) == len(apps) and set(apps) <= {'stoka', 'richer'}, 'Invalid runtime image scope')
+    require(not (args.load_app or args.verify_app) or (args.load_app or args.verify_app) in apps, 'App outside requested image scope')
     require(args.bundle.is_dir() and not args.bundle.is_symlink(), 'Unsafe bundle directory')
     require(not (args.load_app and args.verify_app), 'Choose load or verify')
     require(bool(args.load_app or args.verify_app) == bool(args.candidate_tag), 'App requires candidate tag')
     require(bool(args.verify_app) == bool(args.receipt), 'Verify requires import receipt')
     require(bool(args.load_app) == bool(args.journal), 'Load requires an exclusive attempt journal')
     if args.verify_app:
-        manifest = validate_manifest(args.bundle, args.commit, args.manifest_sha256, args.source_root)
+        manifest = validate_manifest(args.bundle, args.commit, args.manifest_sha256, args.source_root, apps)
         local_id = verify_candidate(manifest, args.verify_app, args.candidate_tag, small_json(args.receipt), args.commit, args.manifest_sha256)
         print(json.dumps({'verified': True, 'daemonImageId': local_id}))
         return
-    manifest, proof = validate_bundle(args.bundle, args.commit, args.manifest_sha256, args.source_root)
+    manifest, proof = validate_bundle(args.bundle, args.commit, args.manifest_sha256, args.source_root, apps)
     result = {'verified': True, 'sourceCommit': args.commit, 'manifestSha256': args.manifest_sha256, 'proof': proof}
     if args.load_app:
         result['loaded'] = load_image(args.bundle, manifest['images'][args.load_app], args.candidate_tag, args.journal)

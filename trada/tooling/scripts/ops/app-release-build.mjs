@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { importRequestedAppBundle } from './app-release-bundle.mjs'
 import { buildCapacity, buildConcurrency, commandRunner, runBuilds } from './frontend-release-build.mjs'
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
@@ -120,7 +121,7 @@ export function createAppBuildPlan(manifest, frontendApps, backendApps) {
   const byName = workspaceGraph(entries)
   const installWorkspaces = dependencyOrder(byName, targets.map((target) => target.workspace))
   const targetWorkspaces = new Set(targets.map((target) => target.workspace))
-  const packageBuilds = installWorkspaces.filter((workspace) => !targetWorkspaces.has(workspace) && typeof [...byName.values()].find((node) => node.workspace === workspace)?.pkg.scripts?.build === 'string')
+  const packageWorkspaces = installWorkspaces.filter((workspace) => !targetWorkspaces.has(workspace) && typeof [...byName.values()].find((node) => node.workspace === workspace)?.pkg.scripts?.build === 'string')
   return {
     frontendApps: frontend,
     backendApps: backend,
@@ -129,7 +130,7 @@ export function createAppBuildPlan(manifest, frontendApps, backendApps) {
       'ci', '--include=dev', '--include-workspace-root=false', '--prefer-offline', '--no-audit', '--no-fund',
       ...installWorkspaces.flatMap((workspace) => ['--workspace', `./${workspace}`]),
     ],
-    packageBuilds,
+    packageBuilds: [...new Set(packageWorkspaces.map(workspace=>workspace==='trada/foundation/contracts'?'trada/foundation/shared':workspace))],
     appBuilds: targets,
   }
 }
@@ -143,7 +144,8 @@ export async function buildApps(root, releasePlan) {
   const cwd = realpathSync(root)
   const manifest = readJson(resolve(cwd, 'trada/foundation/shared/src/app-manifest.json'), 'app manifest')
   if (!releasePlan || releasePlan.mode !== 'app') fail('plan must select app mode')
-  const plan = createAppBuildPlan(manifest, releasePlan.frontendApps, releasePlan.backendApps)
+  const prebuilt=importRequestedAppBundle(cwd,releasePlan)
+  const plan = createAppBuildPlan(manifest, prebuilt?[]:releasePlan.frontendApps, releasePlan.backendApps)
   const runner = commandRunner(cwd)
   const started = Date.now()
   try {

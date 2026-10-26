@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '30 18 * * *' # 02:30 Asia/Shanghai
 
 permissions:
   contents: read
@@ -17,9 +20,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
-      scope: ${{ steps.pr-scope.outputs.scope || steps.main-scope.outputs.scope }}
+      scope: ${{ steps.plan.outputs.scope }}
+      base: ${{ steps.plan.outputs.base }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+      history: ${{ steps.plan.outputs.history }}
     env:
-      TRADA_FILE_SIZE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      TRADA_FILE_SIZE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
     steps:
       # actions/checkout@v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -34,40 +40,97 @@ jobs:
           node-version: 22.16.0
           cache: npm
       - run: npm ci --dry-run --ignore-scripts
-      - run: npm run check:file-size
-      - name: Plan pull request scope
-        id: pr-scope
-        if: github.event_name == 'pull_request'
+      - name: Plan exact verification scope
+        id: plan
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          test -n "$BASE_SHA"
-          [[ ! "$BASE_SHA" =~ ^0+$ ]]
-          git cat-file -e "$BASE_SHA^{commit}"
-          git diff --check "$BASE_SHA"
-          # A PR cannot narrow this independent classifier by editing the verifier.
           node - "$BASE_SHA" "$GITHUB_OUTPUT" <<'NODE'
           const { spawnSync } = require('node:child_process')
           const { appendFileSync } = require('node:fs')
-          const result = spawnSync('git', ['diff', '--no-renames', '--name-only', '-z', '--diff-filter=ACDMRTUXB', process.argv[2]], { encoding: 'utf8' })
-          if (result.status !== 0) throw new Error(result.stderr || 'Cannot list changed files')
-          const files = result.stdout.split('\0').filter(Boolean)
-          const scope = files.every(file => file.endsWith('.md')) ? 'docs' : 'full'
-          appendFileSync(process.argv[3], `scope=${scope}\n`)
+          const base = process.argv[2]
+          const git = args => spawnSync('git', args, { encoding: 'utf8' })
+          const head = git(['rev-parse', 'HEAD']).stdout.trim()
+          let plan = { scope: 'full', base: head, jobs: [] }
+          let history = false
+          if (['pull_request', 'push'].includes(process.env.EVENT)) {
+            const valid = /^[a-f0-9]{40}$/.test(base || '') && !/^0+$/.test(base) && git(['cat-file', '-e', `${base}^{commit}`]).status === 0
+            if (!valid && process.env.EVENT === 'push') history = true
+            if (!valid && process.env.EVENT === 'pull_request') throw new Error('Invalid exact pull request base')
+            if (valid) {
+              const diff = git(['diff', '--no-renames', '--name-only', '-z', '--diff-filter=ACDMRTUXB', base])
+              if (diff.status !== 0) throw new Error(diff.stderr || 'Cannot list changed files')
+              const whitespace = git(['diff', '--check', base])
+              if (whitespace.status !== 0) throw new Error(whitespace.stdout || whitespace.stderr)
+              const files = diff.stdout.split('\0').filter(Boolean)
+              // An edited selector cannot authorize its own narrower gate.
+              const policy = files.some(file => /^\.github\/workflows\/verify\.yml$|^trada\/tooling\/scripts\/(?:verify-affected|scaffold-recovery-shard|verification-(?:ci-plan|runtime-impact|risk|groups|dependencies|workspaces|receipt))\.mjs$/.test(file))
+              if (policy) plan.base = base
+              else {
+                const selected = spawnSync(process.execPath, ['trada/tooling/scripts/verification-ci-plan.mjs', '--base', base], { encoding: 'utf8' })
+                if (selected.status !== 0) throw new Error(selected.stderr || 'Cannot establish verification scope')
+                plan = JSON.parse(selected.stdout)
+              }
+            }
+          }
+          if (!['docs', 'full', 'scoped'].includes(plan.scope)) throw new Error('Unknown CI scope')
+          if (plan.scope === 'scoped' && !plan.jobs.length) throw new Error('Empty scoped task matrix')
+          for (const [key, value] of Object.entries({ scope: plan.scope, base: plan.base, history: String(history), jobs: JSON.stringify(plan.jobs.map(job => ({ id: job.id }))) })) appendFileSync(process.argv[3], `${key}=${value}\n`)
           NODE
-      - name: Verify documentation-only pull request
-        if: github.event_name == 'pull_request' && steps.pr-scope.outputs.scope == 'docs'
+      - run: npm run check:file-size
+        if: steps.plan.outputs.history != 'true'
+      - name: Audit file-size allowance history for an unavailable push base
+        if: steps.plan.outputs.history == 'true'
+        run: node trada/tooling/scripts/check-file-size.mjs --history
+      - name: Verify documentation-only change
+        if: steps.plan.outputs.scope == 'docs'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.plan.outputs.base }}
         run: |
           set -euo pipefail
           npm ci
           npm run verify:affected -- --base "$BASE_SHA"
-      - name: Plan main push
-        id: main-scope
-        if: github.event_name == 'push'
-        run: echo 'scope=full' >> "$GITHUB_OUTPUT"
+
+  scoped:
+    needs: preflight
+    if: needs.preflight.result == 'success' && needs.preflight.outputs.scope == 'scoped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.preflight.outputs.jobs) }}
+    env:
+      BASE_SHA: ${{ needs.preflight.outputs.base }}
+      CI_TASK_ID: ${{ matrix.id }}
+      TRADA_FILE_SIZE_BASE: ${{ needs.preflight.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
+      - name: Execute required scoped task
+        run: node trada/tooling/scripts/verification-ci-plan.mjs --base "$BASE_SHA" --run "$CI_TASK_ID"
+      - name: Preserve task result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verify-task-${{ matrix.id }}
+          overwrite: true
+          path: .codex-local/ci-results/*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
 
   shared:
     needs: preflight
@@ -86,7 +149,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
-      - run: npm run verify:ci:shared
+      - name: Prepare shared packages
+        run: npm run build:packages
+      - name: Lint shared packages
+        run: npm run lint:packages
+      - name: Verify packages and architecture
+        run: npm run verify:architecture:prepared
 
   web:
     needs: preflight
@@ -105,7 +173,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
-      - run: npm run verify:ci:web
+      - name: Prepare shared packages
+        run: npm run build:packages
+      - name: Lint web apps
+        run: npm run lint:web:prepared
+      - name: Test web apps
+        run: npm run test:web:prepared
+      - name: Build web apps
+        run: npm run build:web:apps
 
   api:
     needs: preflight
@@ -124,7 +199,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
-      - run: npm run verify:ci:api
+      - name: Prepare shared packages
+        run: npm run build:packages
+      - name: Lint API apps
+        run: npm run lint:api:prepared
+      - name: Test API apps
+        run: npm run test:api:prepared
+      - name: Build API apps
+        run: npm run build:api:apps
 
   ops:
     needs: preflight
@@ -143,42 +225,132 @@ jobs:
           cache: npm
       - run: npm ci
       - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
-      - run: npm run verify:ci:ops
+      - name: Prepare shared packages
+        run: npm run build:packages
+      - name: Build Seal API
+        run: npm --workspace ./backend/apps/seal run build:workspace
+      - name: Verify Nginx topology
+        run: node docs/ops/nginx-trada-dual-app.test.mjs
+      - name: Verify Stoka compose topology
+        run: node docs/ops/stoka-compose-topology.test.mjs
+      - name: Verify Stoka static bindmount
+        run: node --test docs/ops/stoka-static-bindmount.test.mjs
+      - name: Verify Richer compose topology
+        run: node docs/ops/richer-compose-topology.test.mjs
+      - name: Test Richer backups
+        run: npm --workspace ./backend/apps/richer run test:ops
+      - name: Test compatibility retirement gates
+        run: node --test --test-concurrency=1 trada/tooling/scripts/ops/check-compat-retirement-gates.test.mjs
+      - name: Build PassAuth API
+        run: npm --workspace ./backend/apps/platform run build:workspace
+      - name: Test account deletion
+        run: node trada/tooling/scripts/ops/run-delete-auth-user-tests.mjs
+      - name: Test scaffold core
+        run: npm run test:scaffold:core
+      - name: Test release and container tools
+        run: node --test --test-concurrency=2 trada/tooling/scripts/ops/prebuilt-container-bundle.test.mjs trada/tooling/scripts/ops/tooling-release-state.test.mjs trada/tooling/scripts/ops/deploy-production.test.mjs trada/tooling/scripts/ops/container-runtime-proof.test.mjs trada/tooling/scripts/ops/full-release-containers.test.mjs trada/tooling/scripts/ops/stoka-retirement-release.test.mjs
+      - name: Test Folio and public static safeguards
+        run: node --test trada/tooling/scripts/ops/folio-production-preflight.test.mjs trada/tooling/scripts/ops/folio-catalog-v2-release.test.mjs trada/tooling/scripts/ops/folio-read-model-cutover.test.mjs trada/tooling/scripts/ops/folio-read-model-deploy.test.mjs trada/tooling/scripts/ops/folio-read-model-probe.test.mjs trada/tooling/scripts/ops/folio-runtime-fence.test.mjs trada/tooling/scripts/ops/public-static-files.test.mjs trada/tooling/scripts/ops/stoka-projection-lock.test.mjs
+      - name: Test frontend release tools
+        run: npm run test:ops:frontend
+      - name: Test app release tools
+        run: npm run test:ops:app
+      - name: Test Nginx installer
+        run: node --test --test-concurrency=1 trada/tooling/scripts/ops/install-nginx-config.test.mjs
+      - name: Test boundary checker
+        run: node --test trada/tooling/scripts/check-boundaries.test.mjs
       - name: Verify pull request supplements
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: npm run verify:ci:extras -- --base "$BASE_SHA"
 
+  recovery:
+    needs: preflight
+    if: needs.preflight.result == 'success' && needs.preflight.outputs.scope == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [0, 1]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - run: npm ci
+      - run: npm run build:packages
+      - name: Test every assigned recovery boundary
+        env:
+          TRADA_SCAFFOLD_RECOVERY_SHARD: ${{ matrix.shard }}/2
+        run: npm run test:scaffold:recovery
+
   verification:
-    needs: [preflight, shared, web, api, ops]
+    needs: [preflight, scoped, shared, web, api, ops, recovery]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: needs.preflight.outputs.scope == 'scoped'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        if: needs.preflight.outputs.scope == 'scoped'
+        with:
+          node-version: 22.16.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: needs.preflight.outputs.scope == 'scoped'
+        with:
+          pattern: verify-task-*
+          merge-multiple: true
+          path: .codex-local/ci-results
+      - name: Verify every scoped result
+        if: needs.preflight.outputs.scope == 'scoped'
+        env:
+          BASE_SHA: ${{ needs.preflight.outputs.base }}
+          TRADA_CI_MATRIX_RESULT: ${{ needs.scoped.result }}
+        run: node trada/tooling/scripts/verification-ci-plan.mjs --base "$BASE_SHA" --verify-results .codex-local/ci-results
       - name: Require every planned check
         env:
           EVENT: ${{ github.event_name }}
           SCOPE: ${{ needs.preflight.outputs.scope }}
           PREFLIGHT: ${{ needs.preflight.result }}
+          SCOPED: ${{ needs.scoped.result }}
           SHARED: ${{ needs.shared.result }}
           WEB: ${{ needs.web.result }}
           API: ${{ needs.api.result }}
           OPS: ${{ needs.ops.result }}
+          RECOVERY: ${{ needs.recovery.result }}
         run: |
           set -euo pipefail
           [[ "$PREFLIGHT" == success ]] || { echo "Preflight: $PREFLIGHT" >&2; exit 1; }
           case "$SCOPE" in
             full)
-              for result in "$SHARED" "$WEB" "$API" "$OPS"; do
+              [[ "$SCOPED" == skipped ]] || exit 1
+              for result in "$SHARED" "$WEB" "$API" "$OPS" "$RECOVERY"; do
                 [[ "$result" == success ]] || { echo "Full verification lane: $result" >&2; exit 1; }
               done
               ;;
             docs)
-              [[ "$EVENT" == pull_request ]] || { echo 'Documentation scope is valid only for PRs' >&2; exit 1; }
-              for result in "$SHARED" "$WEB" "$API" "$OPS"; do
+              [[ "$EVENT" == pull_request || "$EVENT" == push ]] || exit 1
+              [[ "$SCOPED" == skipped ]] || exit 1
+              for result in "$SHARED" "$WEB" "$API" "$OPS" "$RECOVERY"; do
                 [[ "$result" == skipped ]] || { echo "Unexpected documentation lane: $result" >&2; exit 1; }
               done
+              ;;
+            scoped)
+              [[ "$SCOPED" == success ]] || exit 1
+              for result in "$SHARED" "$WEB" "$API" "$OPS" "$RECOVERY"; do [[ "$result" == skipped ]] || exit 1; done
               ;;
             *) echo "Unexpected verification scope: $SCOPE" >&2; exit 1 ;;
           esac

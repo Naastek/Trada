@@ -122,7 +122,7 @@ test('source verification enforces the gate without adding Git to the archive bu
   assert.doesNotMatch(architecture, /checkFileSizes|check:file-size|check-file-size/)
   assert.match(pkg.scripts.test, /^npm run check:file-size && npm run verify:architecture && /)
   assert.match(pkg.scripts['verify:full'], /^npm run check:file-size && /)
-  assert.equal(pkg.scripts.build, 'npm run verify:architecture && npm run build:web:apps && npm run build:api:apps')
+  assert.equal(pkg.scripts.build, 'npm run build:packages && npm run check:architecture && npm run build:web:apps && npm run build:api:apps')
   assert.match(pkg.scripts['test:tooling'], /trada\/tooling\/scripts\/check-file-size\.test\.mjs/)
   assert.equal(pkg.scripts['check:file-size'], 'node trada/tooling/scripts/check-file-size.mjs')
 })
@@ -150,4 +150,27 @@ test('the actual architecture CLI still runs in a Gitless release tree', async t
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /Architecture verification: ok/)
   assert.match(result.stdout, /Release maintenance\/backup coverage: ok/)
+})
+
+
+test('explicit full-history audit recovers an unknown push base without admitting raised allowances',async t=>{
+  const f=await fixture(t)
+  f.commit()
+  assert.equal((await checkFileSizes({root:f.root,base:'0'.repeat(40),auditHistory:true})).ok,true)
+  await f.write(legacy,content(1201))
+  await f.write(BASELINE_PATH,JSON.stringify(baseline({[legacy]:1201})))
+  f.commit()
+  await assert.rejects(checkFileSizes({root:f.root,auditHistory:true}),/Historical file-size allowance/)
+  await f.write(legacy,content(1200))
+  await f.write(BASELINE_PATH,JSON.stringify(baseline({[legacy]:1200})))
+  f.commit()
+  await assert.rejects(checkFileSizes({root:f.root,auditHistory:true}),/Historical file-size allowance/)
+})
+
+test('history audit still rejects an uncommitted oversized exception',async t=>{
+  const f=await fixture(t)
+  f.commit()
+  await f.write(added,content(1001))
+  await f.write(BASELINE_PATH,JSON.stringify(baseline({[legacy]:1200,[added]:1001})))
+  assert.equal((await checkFileSizes({root:f.root,auditHistory:true})).ok,false)
 })

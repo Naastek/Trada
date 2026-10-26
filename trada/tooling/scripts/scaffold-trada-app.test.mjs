@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
+import { selectRecoveryCases } from './scaffold-recovery-shard.mjs'
 import { runScaffoldChild } from './scaffold-test-process.mjs'
 import { evaluateDependencyBoundaries } from './check-boundaries.mjs'
 import {
@@ -13,6 +14,9 @@ import {
   runTradaAppScaffold,
 } from './scaffold-trada-app.mjs'
 import { evaluateAppManifestArtifacts } from '../../foundation/shared/scripts/generate-app-manifest.mjs'
+
+const recoveryShard=process.env.TRADA_SCAFFOLD_RECOVERY_SHARD
+if(recoveryShard!==undefined && process.env.npm_lifecycle_event!=='test:scaffold:recovery') throw new Error('Recovery sharding requires the explicit test:scaffold:recovery entrypoint; full verification cannot be partitioned implicitly')
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 
@@ -1306,7 +1310,7 @@ test('SIGKILL at every visible commit boundary is idempotently recovered on the 
     '--api-path', validInput.apiBasePath,
     '--write',
   ]
-  await forEachWithConcurrency([
+  await forEachWithConcurrency(selectRecoveryCases([
     'transaction:before-bootstrap-publish',
     'transaction:journal-prepared',
     'journal:after-next-durable-before-commit',
@@ -1322,7 +1326,7 @@ test('SIGKILL at every visible commit boundary is idempotently recovered on the 
     'manifest-artifacts:committed',
     'transaction:checks-complete',
     'transaction:cleanup-committed',
-  ], async (boundary) => {
+  ],recoveryShard), async (boundary) => {
     const root = await createBuildFixture()
     try {
       const killed = await runScaffoldChild(argumentsFor(root), {
@@ -1366,12 +1370,12 @@ test('SIGKILL during rollback quarantine and rollback-ready cleanup is recovered
     '--api-path', validInput.apiBasePath,
     '--write',
   ]
-  await forEachWithConcurrency([
+  await forEachWithConcurrency(selectRecoveryCases([
     'rollback-artifact-0:after-quarantine-before-install',
     'rollback-frontend:after-rename-before-journal',
     'rollback-backend:after-rename-before-journal',
     'rollback:before-cleanup',
-  ], async (boundary) => {
+  ],recoveryShard), async (boundary) => {
     const root = await createBuildFixture()
     try {
       const killed = await runScaffoldChild(argumentsFor(root), {
@@ -1825,7 +1829,9 @@ test('the repository root exposes the safe scaffold command and documents the no
 
   assert.equal(rootPackage.scripts['scaffold:app'], 'node scripts/scaffold-trada-app.mjs')
   assert.match(rootPackage.scripts['test:ops'], /npm run test:ops:core/)
-  assert.match(rootPackage.scripts['test:ops:core'], /scripts\/scaffold-trada-app\.test\.mjs/)
+  assert.match(rootPackage.scripts['test:ops:core'], /npm run test:ops:prepared/)
+  assert.match(rootPackage.scripts['test:ops:prepared'], /scripts\/scaffold-trada-app\.test\.mjs/)
+  assert.match(rootPackage.scripts['test:ops:compiled'], /scripts\/scaffold-trada-app\.test\.mjs/)
   assert.doesNotMatch(await readFile(path.join(repositoryRoot, 'trada/tooling/scripts/scaffold-trada-app.mjs'), 'utf8'), /\/usr\/bin\/lockf/)
   assert.match(await readFile(path.join(repositoryRoot, 'trada/tooling/scripts/scaffold-trada-app.mjs'), 'utf8'), /fcntl\.flock/)
   assert.match(futureAppGuide, /scaffold:app/)

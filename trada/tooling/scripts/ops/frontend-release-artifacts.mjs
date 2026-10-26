@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { validateInventory } from './frontend-release-plan.mjs'
 import { planAppRelease } from './app-release-plan.mjs'
+import { loadReleaseDependencyContext, captureReleaseDependencySources, validateReleaseDependencySources } from './release-dependency-context.mjs'
 import { applyToolingState, retainedToolingRoots } from './tooling-release-state.mjs'
 import { assertRuntimeConfig, captureBackend, verifyBackendEntries, readBackends, rewriteBackendUnit } from './app-release-runtime.mjs'
 
@@ -23,10 +24,7 @@ export function atomicJson(file, value) {
   try { fsyncSync(directory) } finally { closeSync(directory) }
 }
 
-export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs) {
-  const candidate = validateInventory(readJson(path.join(candidateRoot, '.trada-source.json')))
-  const candidateIdentity = readJson(path.join(candidateRoot, '.trada-release.json'))
-  if (candidate.commit !== expectedCommit || candidateIdentity.source?.commit !== expectedCommit || candidateIdentity.source?.dirty !== false) throw new Error('Candidate source identity does not match confirmed commit')
+export function readEffectiveSourceState(runtimeRoot, stateFile, ...rootPairs) {
   let runtime
   try {
     runtime = validateInventory(readJson(path.join(runtimeRoot, '.trada-source.json')))
@@ -44,6 +42,7 @@ export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit
       if (![1, 2].includes(state.schemaVersion)) throw new Error('Unsupported frontend source state')
       if (state.runtimeCommit === runtime.commit && state.runtimeRelease === path.basename(runtimeRoot)) {
         baseline = validateInventory(state.inventory)
+        if (state.dependencySources !== undefined) validateReleaseDependencySources(baseline,state.dependencySources)
         if (!state.frontends || typeof state.frontends !== 'object' || Array.isArray(state.frontends)) throw new Error('Invalid frontend state identities')
         for (const [app, entry] of Object.entries(state.frontends)) {
           if (!isFrontendApp(app)) throw new Error('Unknown frontend state app')
@@ -60,13 +59,37 @@ export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit
   }
   try { baseline = applyToolingState(baseline, path.join(path.dirname(stateFile), 'tooling-source.json'), runtimeRoot) }
   catch { return { mode: 'blocked', apps: [], reasons: ['deployment-tooling-state-invalid'] } }
-  const plan = planAppRelease(baseline, candidate, readJson(path.join(candidateRoot, 'trada/foundation/shared/src/app-manifest.json')))
+  let checkedBackends = null
+  if (Object.keys(overlay?.backends ?? {}).length) {
+    try { checkedBackends = readBackends(runtimeRoot,overlay); verifyBackendEntries(checkedBackends,path.dirname(stateFile)) }
+    catch { return {mode:'blocked',apps:[],reasons:['backend-state-unavailable-or-drifted']} }
+  }
+  return {baseline,runtime,frontends,overlay,roots,checkedBackends}
+}
+
+export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs) {
+  const candidate = validateInventory(readJson(path.join(candidateRoot, '.trada-source.json')))
+  const candidateIdentity = readJson(path.join(candidateRoot, '.trada-release.json'))
+  if (candidate.commit !== expectedCommit || candidateIdentity.source?.commit !== expectedCommit || candidateIdentity.source?.dirty !== false) throw new Error('Candidate source identity does not match confirmed commit')
+  const source = readEffectiveSourceState(runtimeRoot,stateFile,...rootPairs)
+  if (source.mode === 'blocked') return source
+  const {baseline,runtime,frontends,overlay,roots,checkedBackends} = source
+  const manifest = readJson(path.join(candidateRoot,'trada/foundation/shared/src/app-manifest.json'))
+  const baselineRoots = [runtimeRoot]
+  // Retained immutable releases can hold the source identity of a prior partial
+  // deployment. Only exact Git blob matches are accepted by the reader.
+  for (const entry of readdirSync(path.dirname(runtimeRoot),{withFileTypes:true})) if (entry.isDirectory()) {
+    const directory = path.join(path.dirname(runtimeRoot),entry.name)
+    try { if (readJson(path.join(directory,'.trada-source.json')).commit === baseline.commit) baselineRoots.push(directory) } catch { /* Not a retained source tree. */ }
+  }
+  const dependencyContext = loadReleaseDependencyContext(baseline,candidate,manifest,{baselineRoots,candidateRoot,baselineSources:overlay?.dependencySources})
+  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext})
   let backends = {}
   if (plan.mode === 'app' || Object.keys(overlay?.backends ?? {}).length) {
     try {
-      backends = readBackends(runtimeRoot, overlay)
+      backends = checkedBackends ?? readBackends(runtimeRoot, overlay)
       if (plan.mode === 'app' && plan.backendApps.some((app) => !backends[app])) throw new Error('Missing backend baseline')
-      verifyBackendEntries(backends, path.dirname(stateFile))
+      if (!checkedBackends) verifyBackendEntries(backends, path.dirname(stateFile))
     } catch { return { mode: 'blocked', apps: [], reasons: ['backend-state-unavailable-or-drifted'] } }
   }
   if (plan.apps.includes('stoka') && (!roots.stoka || !existsSync(roots.stoka))) return { mode: 'blocked', apps: [], reasons: ['stoka-static-baseline-unavailable'] }
@@ -208,7 +231,11 @@ export function inspectPending(deployRoot) {
 
 function main(args) {
   const [command, ...values] = args
-  if (command === 'plan') console.log(JSON.stringify(selectPlan(...values)))
+  if (command === 'source-inventory') {
+    const state = readEffectiveSourceState(...values)
+    if (state.mode === 'blocked') throw new Error(state.reasons.join(', '))
+    console.log(JSON.stringify(state.baseline))
+  } else if (command === 'plan') console.log(JSON.stringify(selectPlan(...values)))
   else if (command === 'result-scope') assertAppScope(parseReleaseResult(readFileSync(values[0], 'utf8'), values[1]), values[2])
   else if (command === 'scope') assertAppScope(readJson(values[0]), readFileSync(values[1], 'utf8').trim())
   else if (command === 'inspect-pending') console.log(JSON.stringify(inspectPending(values[0]), null, 2))
@@ -256,7 +283,8 @@ function main(args) {
       if (previous.runtimeCommit === runtimeCommit && previous.runtimeRelease === runtimeRelease) { frontends = previous.frontends ?? {}; backends = previous.backends ?? {}; backendRollbacks = previous.backendRollbacks ?? {} }
     }
     for (const { app, backup, live } of surfaces) frontends[app] = { commit: inventory.commit, backup, live, artifacts: artifactInventory(live) }
-    atomicJson(file, { schemaVersion: Object.keys(backends).length ? 2 : 1, runtimeCommit, runtimeRelease, inventory, frontends, ...(Object.keys(backends).length ? { backends, backendRollbacks } : {}), lastFrontendRelease: { apps: surfaces.map(({ app }) => app), commit: inventory.commit, surfaces } })
+    const dependencySources=captureReleaseDependencySources(path.dirname(candidateFile),inventory,readJson(path.join(path.dirname(candidateFile),'trada/foundation/shared/src/app-manifest.json')))
+    atomicJson(file, { dependencySources, schemaVersion: Object.keys(backends).length ? 2 : 1, runtimeCommit, runtimeRelease, inventory, frontends, ...(Object.keys(backends).length ? { backends, backendRollbacks } : {}), lastFrontendRelease: { apps: surfaces.map(({ app }) => app), commit: inventory.commit, surfaces } })
   } else if (command === 'backend-config') {
     const [planFile, app, configFile] = values
     const plan = readJson(planFile)
@@ -297,7 +325,8 @@ function main(args) {
     const plan = readJson(planFile)
     const backendRollbacks = sameAnchor ? previous.backendRollbacks ?? {} : {}
     for (const app of plan.backendApps) backendRollbacks[app] = { root: plan.expectedBackends[app].root, rollbackRoot: path.dirname(planFile) }
-    atomicJson(file, { schemaVersion: 2, runtimeCommit, runtimeRelease, inventory, frontends, backends, backendRollbacks })
+    const dependencySources=captureReleaseDependencySources(path.dirname(candidateFile),inventory,readJson(path.join(path.dirname(candidateFile),'trada/foundation/shared/src/app-manifest.json')))
+    atomicJson(file, { dependencySources, schemaVersion: 2, runtimeCommit, runtimeRelease, inventory, frontends, backends, backendRollbacks })
   } else if (command === 'app-pending') {
     const [file, rollbackRoot, candidateRoot, state, planFile, ...entries] = values
     if (existsSync(file)) throw new Error('App release already pending')

@@ -76,7 +76,27 @@ async function previousCeilings(root, base, baseline) {
   return ceilings
 }
 
-export async function checkFileSizes({ root = fileURLToPath(new URL('../../../', import.meta.url)), base = process.env.TRADA_FILE_SIZE_BASE ?? 'HEAD' } = {}) {
+async function auditedHistoryCeilings(root) {
+  if (git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true') throw new Error('Full history is required to audit file-size allowances')
+  const commits = git(root, ['rev-list', '--full-history', 'HEAD', '--', BASELINE_PATH]).trim().split('\n').filter(Boolean)
+  for (const commit of commits) {
+    const baseline = validateBaseline(JSON.parse(git(root, ['show', `${commit}:${BASELINE_PATH}`])))
+    const parents = git(root, ['show', '-s', '--format=%P', commit]).trim().split(' ').filter(Boolean)
+    if (!parents.length && Object.keys(baseline.files).length) throw new Error('Initial oversized allowances require a prior source baseline')
+    // A merge can adopt the already audited policy from its other parent. A
+    // parent on which the gate did not exist is not a second policy baseline.
+    const policyParents = parents.filter(parent => git(root, ['ls-tree', '--name-only', parent, '--', BASELINE_PATH]).trim())
+    for (const parent of policyParents.length ? policyParents : parents) {
+      const previous = await previousCeilings(root, parent, baseline)
+      for (const [file, ceiling] of Object.entries(baseline.files)) {
+        if (!Object.hasOwn(previous, file) || ceiling > previous[file]) throw new Error(`Historical file-size allowance was added or increased: ${file}`)
+      }
+    }
+  }
+  return validateBaseline(JSON.parse(git(root, ['show', `HEAD:${BASELINE_PATH}`]))).files
+}
+
+export async function checkFileSizes({ root = fileURLToPath(new URL('../../../', import.meta.url)), base = process.env.TRADA_FILE_SIZE_BASE ?? 'HEAD', auditHistory = false } = {}) {
   const baseline = validateBaseline(JSON.parse(await readFile(path.join(root, BASELINE_PATH), 'utf8')))
   const files = [...new Set(git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'frontend', 'backend']).split('\0').filter(isSizeCheckedFile))].sort()
   const counts = {}
@@ -89,14 +109,14 @@ export async function checkFileSizes({ root = fileURLToPath(new URL('../../../',
     if (!stat.isFile()) throw new Error(`Expected a regular source file: ${file}`)
     counts[file] = countPhysicalLines(await readFile(path.join(root, file), 'utf8'))
   }
-  return evaluateFileSizes(counts, baseline, await previousCeilings(root, base, baseline))
+  return evaluateFileSizes(counts, baseline, await (auditHistory ? auditedHistoryCeilings(root) : previousCeilings(root, base, baseline)))
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2)
-    if (args.length !== 0 && (args.length !== 2 || args[0] !== '--base')) throw new Error('Usage: check-file-size.mjs [--base <commit>]')
-    const report = await checkFileSizes(args.length ? { base: args[1] } : {})
+    if (args.length !== 0 && !(args.length === 1 && args[0] === '--history') && (args.length !== 2 || args[0] !== '--base')) throw new Error('Usage: check-file-size.mjs [--base <commit> | --history]')
+    const report = await checkFileSizes(args[0] === '--history' ? { auditHistory: true } : args.length ? { base: args[1] } : {})
     console.log(`File-size check: ${report.ok ? 'ok' : 'violations found'}; ${report.scannedFiles} files, ${report.oversizedFiles} existing exceptions, new-file limit ${FILE_SIZE_LIMIT}`)
     for (const violation of report.violations) console.error(`- ${violation}`)
     if (!report.ok) process.exitCode = 1

@@ -492,10 +492,14 @@ test('boundary scanner fails closed when the app manifest is missing', async () 
   }
 })
 
-test('root build prepares shared packages and runs architecture verification before broad App work', async () => {
+test('root build checks architecture before broad App work and verification retains the test suites', async () => {
   const manifest = JSON.parse(await readFile(path.join(repoRoot, 'package.json'), 'utf8'))
   const sharedManifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/package.json'), 'utf8'))
-  assert.match(manifest.scripts?.build ?? '', /^npm run verify:architecture && /)
+  assert.equal(
+    manifest.scripts?.build,
+    'npm run build:packages && npm run check:architecture && npm run build:web:apps && npm run build:api:apps',
+  )
+  assert.equal(manifest.scripts?.['check:architecture'], 'node scripts/verify-architecture.mjs')
   assert.match(manifest.scripts?.['test:packages'] ?? '', /^npm run build:packages && /)
   assert.match(manifest.scripts?.test ?? '', /^npm run check:file-size && npm run verify:architecture && /)
   assert.equal(

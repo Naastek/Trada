@@ -247,3 +247,12 @@ fixture 在系统临时目录构造合成静态文件、版本清单和命令替
 减少同类延误优先依靠维护前验证 token、公开文件读权限、已安装 fence 兼容和许可协议；构建/下载本来已在维护前，不把它们重复计算为新收益。停旧 writer、最终一致备份、首次采集/投影、边缘门禁仍须保留。暂不承诺零停机或固定几分钟；多版本服务并行、schema 扩展/收缩、SQLite 持久状态共享和 writer 租约需要另行设计及故障演练。
 
 后续可验收目标：配置/静态权限故障在维护前拒绝；readiness 在 180 秒内成功或明确保留维护；锁丢失不得开放流量；故障后可以从 journal 确认当前身份并完成同一候选；current 已提交则清理失败不退回旧 writer。下一轮演练应记录 UTC gate enable/disable、writer drained、backup、build/download/import、first publish、projection ready、current commit 及单调耗时，按实际维护区间求并集，再据多次测量设切换/恢复时限。当前阶段计时不能精确代替停机计时。
+
+
+### 按影响交付工具更新（2026-10-26）
+
+发布预检和执行器共用有效源码组合：完整 release + 前后端 overlay + tooling overlay。`deploy:status` 保留轻量版本/锁查询；`deploy:plan` 读取并校验组合、静态字节及后端身份，不能仅按全局完整 release 推断已发布内容。旧工具无法返回有效组合时，先按同一 SHA 安装工具再重新预检；来源漂移时停止。`--offline --baseline <full-sha>` 仅是显式 Git 基线分析，不是生产状态证明。
+
+FormDesk domain 归属 FormDesk 双端；document-text 归属 Expenses/Buttercheck 后端；themePreference 和 feishuIdentity 前端集成归属全部运行前端。可解析的 App 独占依赖允许按消费者发布；根工具链/脚本/拓扑及变化的安装脚本依赖仍需专门处理。前端发布保留按 Git blob 核对的依赖源码，候选临时树清理后仍能规划下一次依赖更新。
+
+后端守卫允许新增/移除仅含类型、函数、字面量常量及可解析静态导入的声明模块；引入模块的依赖也须满足边界。已确认 Express 实例上、字面量路径和延迟 handler 的普通路由可局部发布。receiver 别名/逃逸、factory 遮蔽、动态加载、DDL、顶层 I/O、构造/初始化变化及未知注册工厂会停止并列出目标 App 的 schema/startup 审查项。`createApp` 是具名启动入口；不会以全量测试成功替代启动判断。原有目标备份、授权、schema、候选健康、原子切换和故障恢复门禁继续执行。

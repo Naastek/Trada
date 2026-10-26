@@ -5,25 +5,15 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { planAppRelease } from './app-release-plan.mjs'
-import { createInventory } from './frontend-release-plan.mjs'
+import { createInventory, validateInventory } from './frontend-release-plan.mjs'
+import { loadGitReleaseDependencyContext } from './release-dependency-context.mjs'
 import { resolveReleaseMetadata } from '../release/resolve-release-metadata.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const DEFAULT_ENV_FILE = '/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/trada/trada-deploy.env'
 const MANIFEST_PATH = 'trada/foundation/shared/src/app-manifest.json'
 const NGINX_PATH = 'docs/ops/nginx-trada-dual-app.conf'
-const FULL_REASONS = new Set([
-  'shared-runtime-changed',
-  'configuration-or-root-dependency-changed',
-  'migration-review-required',
-  'passauth-backend-changed',
-  'unknown-path-changed',
-  'nginx-config-changed',
-  'changed-symbolic-link',
-  'manifest-invalid',
-  'baseline-inventory-invalid',
-  'candidate-inventory-invalid',
-])
+
 
 function git(args, options = {}) {
   return spawnSync('git', ['-C', REPO_ROOT, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options })
@@ -51,9 +41,16 @@ export function parseEnvFile(contents) {
 export function parseRemoteState(stdout) {
   const line = String(stdout || '').trim().split(/\r?\n/).filter(Boolean).at(-1)
   if (!line) throw new Error('production state returned no data')
-  const [releaseCommit, releasePath, journalPhase, journalCommit, maintenanceGates, deployLockUsers] = line.split('\t')
+  const [releaseCommit, releasePath, journalPhase, journalCommit, maintenanceGates, deployLockUsers, effectiveSource] = line.split('\t')
   if (!/^[a-f0-9]{40}$/.test(releaseCommit || '')) throw new Error('production state returned an invalid release commit')
+  let sourceInventory = null
+  let sourceError = null
+  if (effectiveSource) {
+    try { sourceInventory = validateInventory(JSON.parse(effectiveSource)) }
+    catch { sourceError = 'production-effective-source-unavailable-or-invalid' }
+  }
   return {
+    ...(effectiveSource ? { sourceInventory, sourceError } : {}),
     releaseCommit,
     releasePath,
     journal: journalPhase ? { phase: journalPhase, commit: journalCommit || null } : null,
@@ -62,13 +59,15 @@ export function parseRemoteState(stdout) {
   }
 }
 
-export function sshRemoteState(env) {
-  const key = env.TRADA_DEPLOY_SSH_KEY
-  const remote = env.TRADA_DEPLOY_REMOTE
-  if (!key || !remote) throw new Error('deploy env file is missing TRADA_DEPLOY_REMOTE or TRADA_DEPLOY_SSH_KEY')
-  const script = [
+const shellQuote = value => "'" + String(value).replaceAll("'", "'\"'\"'") + "'"
+
+export function remoteStateScript(env, { includeSource = false } = {}) {
+  const deployRoot = join(env.TRADA_DEPLOY_REMOTE_ROOT || '/opt/trada','.trada-deploy')
+  const roots = ['passauth','formdesk','stoka','seal','expenses','richer','calculator','folio','buttercheck','label'].flatMap(key => [key,key === 'stoka' ? join(env.TRADA_STOKA_STATIC_PARENT || '/var/www/stoka','live') : env['TRADA_'+key.toUpperCase()+'_WEB_ROOT'] || '/var/www/'+key])
+  return [
     'set -euo pipefail',
-    'release_path="$(readlink -f /opt/trada/.trada-deploy/current)"',
+    'deploy_root='+shellQuote(deployRoot),
+    'release_path="$(readlink -f \"$deploy_root/current\")"',
     'release_commit="$(sudo node -e \'console.log(require(process.argv[1]).source.commit)\' "$release_path/.trada-release.json")"',
     'journal_phase=""',
     'journal_commit=""',
@@ -79,8 +78,23 @@ export function sshRemoteState(env) {
     'fi',
     'maintenance="$(sudo grep -rl TRADA_MAINTENANCE_GATE /etc/nginx/sites-enabled 2>/dev/null | wc -l | tr -d " " || true)"',
     'lock_users="$(sudo fuser /opt/trada/.trada-deploy/deploy.lock 2>/dev/null | wc -w | tr -d " " || true)"',
-    'printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$release_commit" "$release_path" "$journal_phase" "$journal_commit" "$maintenance" "$lock_users"',
+    ...(includeSource ? [
+      'source_json="unavailable"',
+      'tool_root="$release_path"',
+      'if retained="$(node "$release_path/trada/tooling/scripts/ops/tooling-release-state.mjs" retained "$deploy_root/tooling-source.json" "$release_path" 2>/dev/null)"; then',
+      '  [[ -z "$retained" ]] || tool_root="$retained"',
+      '  if inventory="$(node "$tool_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" source-inventory "$release_path" "$deploy_root/frontend-source.json" '+roots.map(shellQuote).join(' ')+' 2>/dev/null)"; then source_json="$inventory"; fi',
+      'fi',
+      'printf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" "$release_commit" "$release_path" "$journal_phase" "$journal_commit" "$maintenance" "$lock_users" "$source_json"',
+    ] : ['printf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" "$release_commit" "$release_path" "$journal_phase" "$journal_commit" "$maintenance" "$lock_users"']),
   ].join('\n')
+}
+
+export function sshRemoteState(env, options = {}) {
+  const key = env.TRADA_DEPLOY_SSH_KEY
+  const remote = env.TRADA_DEPLOY_REMOTE
+  if (!key || !remote) throw new Error('deploy env file is missing TRADA_DEPLOY_REMOTE or TRADA_DEPLOY_SSH_KEY')
+  const script = remoteStateScript(env,options)
   const result = spawnSync('ssh', [
     '-i', key,
     '-p', String(env.TRADA_DEPLOY_SSH_PORT || '22'),
@@ -90,18 +104,18 @@ export function sshRemoteState(env) {
     '-o', 'LogLevel=ERROR',
     remote,
     'sudo bash -s',
-  ], { input: script, encoding: 'utf8', timeout: 30000 })
+  ], { input: script, encoding: 'utf8', timeout: 30000, maxBuffer: 64 * 1024 * 1024 })
   if (result.error) throw new Error('production state failed: ' + result.error.message)
   if (result.status !== 0) throw new Error('production state failed (' + result.status + '): ' + String(result.stderr || result.stdout).trim())
   return parseRemoteState(result.stdout)
 }
 
-export function readProductionState({ offline = false, envFile = process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE } = {}) {
+export function readProductionState({ offline = false, includeSource = false, envFile = process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE } = {}) {
   if (offline) return { online: false, reason: 'offline' }
   if (!existsSync(envFile)) return { online: false, reason: 'env-file-missing' }
   try {
     const env = parseEnvFile(readFileSync(envFile, 'utf8'))
-    return { online: true, ...sshRemoteState(env) }
+    return { online: true, ...sshRemoteState(env,{includeSource}) }
   } catch (error) {
     return { online: false, reason: error instanceof Error ? error.message : String(error) }
   }
@@ -118,10 +132,6 @@ function packageJsonWithoutScripts(commit) {
   const value = JSON.parse(gitText(['show', commit + ':package.json']))
   delete value.scripts
   return JSON.stringify(value)
-}
-
-function changedPaths(baseline, candidate) {
-  return gitText(['diff', '--name-only', baseline + '..' + candidate]).split(/\r?\n/).filter(Boolean).sort()
 }
 
 export function toolingOnlyState(paths, baseline, candidate) {
@@ -150,10 +160,10 @@ function describeJournal(journal) {
 export function suggestDeployCommand({ plan, production, noteError, dirty, baseline, head = baseline, toolingState }) {
   if (dirty) return { ready: false, blockers: ['工作区不干净：先提交或切换到干净 worktree'], maintenance: false }
   if (noteError) return { ready: false, blockers: [noteError + '（提交正文补 Release-Note-Zh: 中文更新说明）'], hint: '在提交正文补 Release-Note-Zh: 中文更新说明', maintenance: false }
-  if (toolingState && toolingState.docsOnly) {
+  if (plan && plan.mode !== 'blocked' && toolingState && toolingState.docsOnly) {
     return { ready: true, command: null, message: '仅文档/本地工具变更，无需生产发布；提交并推送 GitHub 即可。', maintenance: false }
   }
-  if (toolingState && toolingState.toolsOnly) {
+  if (plan && plan.mode !== 'blocked' && toolingState && toolingState.toolsOnly) {
     return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --tools-only', message: '仅本地工具/发布工具变更；如需更新服务器发布工具，使用 --tools-only。', maintenance: false }
   }
   if (!plan) return { ready: false, blockers: ['无法计算发布范围（缺少生产基线）'], maintenance: false }
@@ -167,41 +177,35 @@ export function suggestDeployCommand({ plan, production, noteError, dirty, basel
   if (plan.reasons.includes('deployment-tools-update-required')) {
     return { ready: false, blockers: plan.reasons, hint: '同一 SHA 先 --tools-only，再发布业务范围。', maintenance: false }
   }
-  const needsFull = plan.reasons.some((reason) => FULL_REASONS.has(reason))
-  if (!needsFull) return { ready: false, blockers: plan.reasons, maintenance: false }
-  const journal = production && production.online ? production.journal : null
-  if (journal) {
-    if (journal.phase === 'recovery-required') {
-      return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --folio-read-model --recover-failed-commit ' + journal.commit, message: '恢复上次失败的 read-model 完整发布。', maintenance: true }
-    }
-    if (journal.phase === 'active') {
-      return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --folio-read-model', message: '完整发布 + Folio read-model prepare-next；需要维护窗口。', maintenance: true }
-    }
-    return { ready: false, blockers: ['Folio read-model journal 处于 ' + journal.phase + '，必须先核对恢复，不能直接发布'], maintenance: true }
-  }
-  return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --full', message: '完整发布；需要维护窗口。', maintenance: true }
+  if (plan.reasons.some(reason=>reason.startsWith('production-effective-source'))) return { ready: false, blockers: plan.reasons, hint: '核对生产源码状态；旧工具不支持时，先安装同一 SHA 的 --tools-only，再重新运行 deploy:plan。', maintenance: false }
+  return {ready:false,blockers:plan.reasons,hint:'先处理列出的归属、配置或迁移审查项；blocked 不能用完整发布参数绕过。',maintenance:false}
 }
 
-export function buildReport({ offline = false, envFile, baseline } = {}) {
+export function buildReport({ offline = false, envFile, baseline, command = 'plan' } = {}) {
   const head = gitText(['rev-parse', 'HEAD'])
   const branch = gitText(['rev-parse', '--abbrev-ref', 'HEAD'])
   const dirty = gitText(['status', '--porcelain']).split(/\r?\n/).filter(Boolean)
-  const production = readProductionState({ offline, envFile })
+  const production = readProductionState({ offline, envFile, includeSource: command === 'plan' && !baseline })
   const baselineCommit = baseline || (production.online ? production.releaseCommit : null)
   let plan = null
   let noteError = null
   let toolingState = null
   let changed = []
-  if (baselineCommit) {
+  if (baselineCommit && command === 'plan') {
     if (!/^[a-f0-9]{40}$/.test(baselineCommit)) throw new Error('baseline must be a full 40-character SHA')
     gitText(['cat-file', '-e', baselineCommit + '^{commit}'])
     const nginxConfig = join(REPO_ROOT, NGINX_PATH)
-    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, MANIFEST_PATH), 'utf8'))
+    const manifest = JSON.parse(gitText(['show',head+':'+MANIFEST_PATH]))
     const candidateInventory = createInventory(REPO_ROOT, head, nginxConfig)
-    const baselineInventory = createInventory(REPO_ROOT, baselineCommit, nginxConfig)
-    plan = planAppRelease(baselineInventory, candidateInventory, manifest)
-    changed = changedPaths(baselineCommit, head)
-    toolingState = toolingOnlyState(changed, baselineCommit, head)
+    const baselineInventory = baseline ? createInventory(REPO_ROOT, baselineCommit, nginxConfig) : production.sourceInventory
+    if (baselineInventory) {
+      const dependencyContext = loadGitReleaseDependencyContext(REPO_ROOT,baselineInventory,candidateInventory,manifest)
+      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext})
+      changed = [...new Set([...Object.keys(baselineInventory.files),...Object.keys(candidateInventory.files)])].filter(file=>baselineInventory.files[file]!==candidateInventory.files[file]).sort()
+      toolingState = toolingOnlyState(changed,baselineInventory.commit,head)
+    } else if (command === 'plan') {
+      plan = {mode:'blocked',apps:[],reasons:[production.sourceError || 'production-effective-source-unavailable']}
+    }
   }
   try {
     resolveReleaseMetadata({ repoRoot: REPO_ROOT, revision: 'HEAD', includeWorkingTree: false })
@@ -231,8 +235,9 @@ export function formatReport(report) {
     ? report.production.releaseCommit.slice(0, 8) + '  read-model=' + describeJournal(report.production.journal) + '  maintenanceGates=' + report.production.maintenanceGates + '  deployLockUsers=' + report.production.deployLockUsers
     : 'unavailable (' + report.production.reason + ')'))
   lines.push('baseline: ' + (report.baseline ? report.baseline.slice(0, 8) : 'unknown'))
-  if (report.toolingState && report.toolingState.docsOnly) lines.push('scope: documentation-only (no production deploy)')
-  else if (report.toolingState && report.toolingState.toolsOnly) lines.push('scope: tooling-only (local; production tools optional)')
+  if (report.production.sourceInventory) lines.push('baseline source: verified runtime + App overlays + tooling overlay')
+  if (report.plan?.mode !== 'blocked' && report.toolingState && report.toolingState.docsOnly) lines.push('scope: documentation-only (no production deploy)')
+  else if (report.plan?.mode !== 'blocked' && report.toolingState && report.toolingState.toolsOnly) lines.push('scope: tooling-only (local; production tools optional)')
   else if (report.plan) {
     lines.push('scope: ' + report.plan.mode + (report.plan.apps.length ? ' [' + report.plan.apps.join(', ') + ']' : ''))
     if (report.plan.reasons.length) lines.push('reasons: ' + report.plan.reasons.join(', '))

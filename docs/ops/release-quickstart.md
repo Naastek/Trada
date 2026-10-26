@@ -16,18 +16,20 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 
 1. 改代码，补测试。
 2. `npm run verify:affected -- --dry-run`，再执行建议的验证。
-3. 提交；影响 App 版本的提交必须带中文说明：
+3. 提交；为有功能或界面变化的 App 分别写中文说明：
 
    ```text
    fix(expenses): refresh state after upload
 
-   Release-Note-Zh: 修复报销附件上传后状态未刷新的问题。
+   Release-Note-Zh: [expenses] 修复报销附件上传后状态未刷新的问题。
    ```
 
 4. `npm run deploy:plan`；确认维护窗口。
 5. 用 plan 输出的命令部署同一提交。
 6. 线上核验健康、版本元数据和匿名门禁。
 7. `git push origin main`（或按授权只推分支）。
+
+同次改动涉及多个 App 时，每个 App 各写一行说明；只有有对应用户变化的 App 才升级。App 内部调整写 `Release-Internal: [app-key] 中文原因`，不生成该 App 新版本；只有共享或工具调整时可省略 App 标记。更新说明不改变测试、备份或部署的范围，详见[版本追溯](../../trada/docs/development.md#版本追溯)。
 
 纯文档、测试或本地工具变更通常不需要生产发布；`deploy:plan` 会明确说明。
 
@@ -47,7 +49,8 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 
 | 错误 | 原因 | 处理 |
 |---|---|---|
-| `requires a Chinese update note` | 影响 App 的提交缺少 `Release-Note-Zh:` | 在提交正文补中文说明；或为新提交补 |
+| `requires App update notes` / `missing App update notes` | 当前 App 缺少独立说明 | 补 `Release-Note-Zh: [app-key] 用户变化`；App 内部调整补 `Release-Internal: [app-key] 中文原因` |
+| `requires a Chinese update note` | 旧策略提交缺少中文说明 | 为该提交补齐经核对的中文说明 |
 | `shared-runtime-changed` / `configuration-or-root-dependency-changed` | 改了共享包或根配置 | 必须完整发布，不能 `--app` |
 | `Folio is persistently fenced` | 生产 read-model journal 存在 | 用 `--folio-read-model`；失败态用 `--recover-failed-commit` |
 | `deployment-tools-update-required` | 同一提交混合工具和业务改动 | 同一 SHA 先 `--tools-only`，再发布业务 |

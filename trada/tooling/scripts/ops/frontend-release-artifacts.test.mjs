@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, symlinkSync, realpathSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
-import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, selectPlan, validateWebRoot, validateCandidateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
+import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, selectPlan, readEffectiveSourceState, validateWebRoot, validateCandidateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
 
 const script = new URL('./frontend-release-artifacts.mjs', import.meta.url).pathname
 const manifest = JSON.parse(readFileSync(new URL('../../../foundation/shared/src/app-manifest.json', import.meta.url)))
@@ -53,8 +54,13 @@ test('continuous frontend releases validate prior app artifacts and invalidate o
     atomicJson(path.join(f.candidate, '.trada-release.json'), identity(commit(3)))
     const plan = () => selectPlan(f.runtime, f.candidate, f.state, commit(3), 'richer', f.live)
     assert.deepEqual(plan().apps, ['seal'])
+    assert.deepEqual(readEffectiveSourceState(f.runtime,f.state,'richer',f.live).baseline,overlay)
+    const effective=spawnSync(process.execPath,[script,'source-inventory',f.runtime,f.state,'richer',f.live],{encoding:'utf8'})
+    assert.equal(effective.status,0,effective.stderr)
+    assert.deepEqual(JSON.parse(effective.stdout),overlay)
     writeFileSync(path.join(f.live, 'index.html'), '<html>unexpected manual rollback</html>')
     assert.equal(plan().mode, 'blocked')
+    assert.equal(readEffectiveSourceState(f.runtime,f.state,'richer',f.live).mode,'blocked')
     // Same runtime commit, different deployment instance: the overlay is stale.
     const previous = JSON.parse(readFileSync(f.state))
     previous.runtimeRelease = 'runtime-before-redeploy'
@@ -192,4 +198,39 @@ else process.stdout.write(fs.readFileSync(path.join(process.env.TRADA_TEST_LIVE,
     assert.match(rejected.stderr, /Public artifact mismatch/)
     assert.equal(Number(readFileSync(counter, 'utf8')), 3)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('successive frontend dependency upgrades survive candidate cleanup and reject saved-source drift',()=>{
+  const f=fixture()
+  try{
+    const workspace='frontend/apps/richer'
+    const rootPackage={private:true,workspaces:['frontend/apps/*']}
+    const dependencySources=version=>({
+      'package.json':JSON.stringify(rootPackage),
+      'package-lock.json':JSON.stringify({lockfileVersion:3,packages:{'':{workspaces:rootPackage.workspaces},[workspace]:{dependencies:{chart:'1'}},'node_modules/chart':{version:String(version)}}}),
+      [workspace+'/package.json']:JSON.stringify({name:'richer',dependencies:{chart:'1'}}),
+    })
+    const gitEntry=bytes=>'100644:'+createHash('sha1').update(`blob ${Buffer.byteLength(bytes)}\0`).update(bytes).digest('hex')
+    const writeInputs=(root,version,sha)=>{
+      const source=dependencySources(version)
+      const inv=inventory(sha,Object.fromEntries(Object.entries(source).map(([file,text])=>[file,gitEntry(text)])))
+      for(const[file,text]of Object.entries(source)){mkdirSync(path.dirname(path.join(root,file)),{recursive:true});writeFileSync(path.join(root,file),text)}
+      atomicJson(path.join(root,'.trada-source.json'),inv)
+      atomicJson(path.join(root,'.trada-release.json'),identity(sha))
+      return inv
+    }
+    writeInputs(f.runtime,1,commit(1))
+    const first=writeInputs(f.candidate,2,commit(2))
+    assert.equal(selectPlan(f.runtime,f.candidate,f.state,commit(2)).mode,'frontend')
+    const state=spawnSync(process.execPath,[script,'state',f.state,path.join(f.candidate,'.trada-source.json'),commit(1),'runtime-1','richer',f.live,path.join(f.root,'backup')],{encoding:'utf8'})
+    assert.equal(state.status,0,state.stderr)
+    assert.deepEqual(readEffectiveSourceState(f.runtime,f.state,'richer',f.live).baseline,first)
+    rmSync(f.candidate,{recursive:true,force:true})
+    mkdirSync(path.join(f.candidate,'trada/foundation/shared/src'),{recursive:true})
+    atomicJson(path.join(f.candidate,'trada/foundation/shared/src/app-manifest.json'),manifest)
+    writeInputs(f.candidate,3,commit(3))
+    assert.equal(selectPlan(f.runtime,f.candidate,f.state,commit(3),'richer',f.live).mode,'frontend')
+    const saved=JSON.parse(readFileSync(f.state));saved.dependencySources['package-lock.json']='{}';atomicJson(f.state,saved)
+    assert.equal(readEffectiveSourceState(f.runtime,f.state,'richer',f.live).mode,'blocked')
+  }finally{rmSync(f.root,{recursive:true,force:true})}
 })

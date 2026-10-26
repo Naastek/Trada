@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, lstatSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { analyzeDependencyChanges } from './verification-dependencies.mjs'
 import { groupForFile, analyzeRootScripts, prototypeForFile, prototypes } from './verification-groups.mjs'
 import { resolveVerificationScope } from './verification-runtime-impact.mjs'
+import { workspacePreparation } from './verification-workspaces.mjs'
+import { createVerificationReceipt, readVerificationReceipt, reserveVerificationReport, assertVerificationReportPath } from './verification-receipt.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 
@@ -15,7 +17,6 @@ const fullVerificationRoots = [
   'backend/apps/platform/',
   'docs/ops/',
   'trada/foundation/backend-kit/',
-  'packages/document-text/',
   'trada/foundation/contracts/',
   'trada/foundation/shared/',
   'trada/tooling/scripts/ops/',
@@ -48,18 +49,9 @@ function isDocumentation(file) {
   return documentationFiles.has(file) || file.endsWith('.md')
 }
 
-// Formal verification currently has two scopes. Ownership and dependency
-// analysis remain available for diagnostics, but cannot narrow the gate until
-// the runtime dependency closure has been reviewed.
-export function classifyRequiredVerification(inputFiles) {
-  const files = [...new Set(inputFiles.map(normalizeFile).filter(Boolean))].sort()
-  const scope = files.every(isDocumentation) ? 'docs' : 'full'
-  return {
-    scope,
-    files,
-    apps: [],
-    reasons: files.length ? [scope === 'docs' ? 'documentation-only' : 'full-runtime-coverage'] : [],
-  }
+// The formal gate uses the reviewed ownership and runtime consumer rules.
+export function classifyRequiredVerification(inputFiles, manifest = loadAppManifest(), options = {}) {
+  return resolveVerificationScope(classifyChangedFiles(inputFiles, manifest, options), manifest)
 }
 
 function isRootConfiguration(file) {
@@ -78,6 +70,7 @@ export function classifyChangedFiles(inputFiles, manifest, { dependencyContext }
   const reasons = new Set()
   const groups = new Set()
   const affectedPrototypes = new Set()
+  const packageWorkspaces = new Set()
   const expandedFiles = new Set(files)
   const classifiedRootFiles = new Set()
   let hasSharedUi = false
@@ -109,7 +102,7 @@ export function classifyChangedFiles(inputFiles, manifest, { dependencyContext }
   }
 
   for (const file of [...expandedFiles].sort()) {
-    if (classifiedRootFiles.has(file)) continue
+    if (classifiedRootFiles.has(file) || isDocumentation(file)) continue
     const group = groupForFile(file)
     if (group) {
       groups.add(group)
@@ -139,16 +132,37 @@ export function classifyChangedFiles(inputFiles, manifest, { dependencyContext }
       continue
     }
 
+    const ownedPackage = [
+      ['packages/document-text/', 'packages/document-text', ['expenses', 'buttercheck']],
+      ['packages/feishu-identity/', 'packages/feishu-identity', ['passauth', 'seal', 'expenses']],
+      ['backend/integrations/feishu-ingress/', 'backend/integrations/feishu-ingress', ['passauth', 'seal', 'expenses']],
+    ].find(([prefix]) => file.startsWith(prefix))
+    if (ownedPackage) {
+      packageWorkspaces.add(ownedPackage[1])
+      for (const key of ownedPackage[2]) if (manifest.apps.some(app => app.key === key)) { apps.add(key); backendApps.add(key) }
+      reasons.add(`owned-package:${ownedPackage[1]}`)
+      continue
+    }
+    if (file.startsWith('frontend/integrations/themePreference/') || file.startsWith('frontend/integrations/feishuIdentity/')) {
+      hasSharedUi = true
+      reasons.add(`frontend-integration:${file.split('/')[2]}`)
+      if (file.startsWith('frontend/integrations/feishuIdentity/')) {
+        for (const key of ['passauth', 'seal', 'expenses']) if (manifest.apps.some(app => app.key === key)) { apps.add(key); backendApps.add(key) }
+      }
+      continue
+    }
+
     if (file.startsWith('packages/formdesk-domain/')) {
       apps.add('formdesk')
       frontendApps.add('formdesk')
       backendApps.add('formdesk')
       hasFormdeskDomain = true
+      packageWorkspaces.add('packages/formdesk-domain')
       reasons.add('formdesk-owned-domain')
       continue
     }
 
-    if (file.startsWith('frontend/apps/platform/') || file.startsWith('backend/apps/platform/')) {
+    if (file.startsWith('backend/apps/platform/')) {
       requiresFull = true
       reasons.add(`shared-or-root:${file}`)
       continue
@@ -156,6 +170,19 @@ export function classifyChangedFiles(inputFiles, manifest, { dependencyContext }
 
     const owner = workspaceOwners.find(({ workspace }) => file.startsWith(workspace))
     if (owner) {
+      const app = manifest.apps.find(app => app.key === owner.key)
+      const relative = file.slice(owner.workspace.length)
+      const roots = app[owner.side].sourceRoots ?? [owner.side === 'frontend' ? 'src' : 'server']
+      const source = roots.some(root => relative.startsWith(`${root}/`))
+      const testRoot = /^(?:tests?|__tests__|fixtures)\//.test(relative)
+      const config = /^(?:package\.json|(?:tsconfig[^/]*|vite\.config|vitest[^/]*|eslint\.config)\.[cm]?[jt]s(?:on)?|index\.html|\.env\.example)$/.test(relative)
+      const assets = owner.side === 'frontend' && relative.startsWith('public/')
+      const migration = owner.side === 'backend' && /^(?:drizzle|migrations?|seeds?)\//.test(relative)
+      if ((!source && !testRoot && !config && !assets && !migration) || /(?:^|\/)(?:Dockerfile|docker-compose[^/]*)$|\.sh$/.test(relative)) {
+        requiresFull = true
+        reasons.add(`unregistered-workspace-input:${file}`)
+        continue
+      }
       apps.add(owner.key)
       if (owner.side === 'frontend') frontendApps.add(owner.key)
       else backendApps.add(owner.key)
@@ -186,6 +213,7 @@ export function classifyChangedFiles(inputFiles, manifest, { dependencyContext }
     hasFormdeskDomain,
     groups: [...groups].sort(),
     prototypes: [...affectedPrototypes].sort(),
+    packageWorkspaces: [...packageWorkspaces].sort(),
     files,
     reasons: [...reasons].sort(),
   }
@@ -211,7 +239,7 @@ function npmRun(script, ...args) {
 }
 
 function npmWorkspace(workspace, script) {
-  return ['npm', ['--workspace', `./${workspace}`, 'run', script, '--if-present']]
+  return ['npm', ['--workspace', `./${workspace}`, 'run', script]]
 }
 
 function workspaceBuild(workspace) {
@@ -239,15 +267,15 @@ function appWorkspaceVerificationCommands(app, { frontend, backend }) {
   const commands = []
   if (frontend) {
     commands.push(
-      npmWorkspace(app.frontend.workspace, 'test:run'),
-      npmWorkspace(app.frontend.workspace, 'lint'),
+      npmWorkspace(app.frontend.workspace, app.key==='formdesk'?'test:prepared':'test:run'),
+      npmWorkspace(app.frontend.workspace, app.key==='formdesk'?'lint:prepared':'lint'),
       workspaceBuild(app.frontend.workspace),
     )
   }
   if (backend) {
     commands.push(
-      npmWorkspace(app.backend.workspace, 'test:run'),
-      npmWorkspace(app.backend.workspace, 'lint'),
+      npmWorkspace(app.backend.workspace, app.key==='formdesk'?'test:prepared':'test:run'),
+      npmWorkspace(app.backend.workspace, app.key==='formdesk'?'lint:prepared':'lint'),
       workspaceBuild(app.backend.workspace),
     )
   }
@@ -261,7 +289,7 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
   const needsArchitecture = groups.has('tooling') || groups.has('ops')
   const prototypeNames = selectedPrototypes(classification, availablePrototypes)
   const appendAdditionalChecks = () => {
-    if (groups.has('ops') && classification.scope !== 'full') commands.push(npmRun('test:ops:core'))
+    if (groups.has('ops') && classification.scope !== 'full') commands.push(npmRun('test:ops:prepared'))
     // Preserve the existing environment switches and visible skips for Docker
     // acceptance tests outside test:ops:core. Skips are not runtime proof.
     const extraOpsTests = classification.files.filter((file) => [
@@ -284,57 +312,40 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
     return appendAdditionalChecks()
   }
 
-  commands.push(npmRun('build:packages'))
-  if (needsArchitecture && classification.scope !== 'frontend') commands.push(...packageVerificationCommands())
-
-  if (classification.scope === 'frontend') {
-    const hasFormdeskDomain = classification.hasFormdeskDomain
-      ?? classification.reasons?.includes('formdesk-owned-domain')
-    commands.push(
-      ...packageVerificationCommands(),
-      npmRun('test:web'),
-      npmRun('lint:web'),
-      npmWorkspace('trada/design-system', 'build'),
-      ...manifest.apps.map((app) => workspaceBuild(app.frontend.workspace)),
-      npmRun('check:boundaries'),
-    )
-    // verify:architecture:prepared already includes this package's tests.
-    // Keep its lint gate when the shared-UI plan also changes the domain code.
-    if (hasFormdeskDomain) commands.push(npmWorkspace('packages/formdesk-domain', 'lint'))
-    const backendApps = selectedAppKeys(classification, 'backendApps')
-    for (const key of backendApps) {
-      const app = manifest.apps.find((candidate) => candidate.key === key)
-      if (!app) throw new Error(`Unknown app key in verification plan: ${key}`)
-      commands.push(...appWorkspaceVerificationCommands(app, { frontend: false, backend: true }))
-    }
-    return appendAdditionalChecks()
-  }
-
-  commands.push(npmRun('check:boundaries'))
-  // App-only plans skip test:web, which otherwise owns the cross-app copy guard.
-  commands.push(copyGuard)
-  const frontendApps = new Set(selectedAppKeys(classification, 'frontendApps'))
+  commands.push(npmRun('check:file-size'))
+  if (needsArchitecture) commands.push(npmRun('build:packages'), ...packageVerificationCommands())
+  const frontendApps = new Set(classification.scope === 'frontend'
+    ? manifest.apps.filter(app => app.runtimeEnabled !== false).map(app => app.key)
+    : selectedAppKeys(classification, 'frontendApps'))
   const backendApps = new Set(selectedAppKeys(classification, 'backendApps'))
+  for (const key of backendApps) frontendApps.add(key)
   const appKeys = [...new Set([...frontendApps, ...backendApps])].sort()
-  const hasFormdeskDomain = classification.hasFormdeskDomain
-    ?? (classification.reasons?.includes('formdesk-owned-domain') || appKeys.includes('formdesk'))
-  for (const key of appKeys) {
-    const app = manifest.apps.find((candidate) => candidate.key === key)
+  if (frontendApps.has('passauth') && classification.scope !== 'frontend') commands.push(['node', ['frontend/apps/platform/static/index.test.mjs']])
+  const targets = appKeys.flatMap(key => {
+    const app = manifest.apps.find(candidate => candidate.key === key)
     if (!app) throw new Error(`Unknown app key in verification plan: ${key}`)
-
-    if (key === 'formdesk' && hasFormdeskDomain) {
-      commands.push(
-        npmWorkspace('packages/formdesk-domain', 'test:run'),
-        npmWorkspace('packages/formdesk-domain', 'lint'),
-      )
-    }
-    commands.push(...appWorkspaceVerificationCommands(app, {
-      // App-local responses, permissions and error codes can change consumers
-      // without touching trada/foundation/contracts. Preserve bilateral verification
-      // for backend changes; only frontend-only edits omit the backend suite.
-      frontend: frontendApps.has(key) || backendApps.has(key),
-      backend: backendApps.has(key),
-    }))
+    return [...(frontendApps.has(key) ? [app.frontend.workspace] : []), ...(backendApps.has(key) ? [app.backend.workspace] : [])]
+  })
+  if (!needsArchitecture) commands.push(...workspacePreparation(targets))
+  commands.push(npmRun('check:boundaries'), copyGuard)
+  if (targets.length) commands.push(['node', ['trada/tooling/scripts/verify-architecture.mjs']])
+  const packages = new Set(classification.packageWorkspaces ?? [])
+  if (classification.hasFormdeskDomain ?? (appKeys.includes('formdesk') && !classification.frontendApps)) packages.add('packages/formdesk-domain')
+  if (classification.scope === 'frontend') {
+    packages.add('trada/design-system')
+    commands.push(['node', ['frontend/apps/platform/static/index.test.mjs']])
+  }
+  if (!targets.length && packages.size) {
+    commands.push(...workspacePreparation([...packages]))
+    for (const workspace of packages) commands.push(npmWorkspace(workspace, 'build'))
+  }
+  if (classification.files.some(file => file.startsWith('frontend/integrations/themePreference/'))) commands.push(npmRun('test:theme-integration'))
+  for (const workspace of packages) {
+    commands.push(npmWorkspace(workspace, workspace === 'trada/design-system' ? 'test' : workspace==='packages/document-text'?'test:prepared':'test:run'), npmWorkspace(workspace, 'lint'))
+  }
+  for (const key of appKeys) {
+    const app = manifest.apps.find(candidate => candidate.key === key)
+    commands.push(...appWorkspaceVerificationCommands(app, { frontend: frontendApps.has(key), backend: backendApps.has(key) }))
   }
   return appendAdditionalChecks()
 }
@@ -387,8 +398,21 @@ export function collectChangedFiles(base = 'HEAD', root = repoRoot) {
   ])]
 }
 
+export function assertVerificationPaths(files, root = repoRoot) {
+  for (const file of files) {
+    if (path.isAbsolute(file) || file.split('/').some(part => part === '..')) throw new Error(`Unsafe verification path: ${file}`)
+    let current = root
+    for (const part of file.split('/')) {
+      current = path.join(current, part)
+      let stat
+      try { stat = lstatSync(current) } catch (error) { if (error.code === 'ENOENT') break; throw error }
+      if (stat.isSymbolicLink()) throw new Error(`Verification input is a symbolic link: ${file}`)
+    }
+  }
+}
+
 function parseArguments(argv, manifest) {
-  const options = { app: null, base: 'HEAD', dryRun: false, json: false, explain: false, supplemental: false, supplementalJson: false }
+  const options = { app: null, base: 'HEAD', dryRun: false, json: false, explain: false, supplemental: false, supplementalJson: false, reportFile: null, reuseFile: null }
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === '--dry-run') {
@@ -407,6 +431,10 @@ function parseArguments(argv, manifest) {
       options.base = argv[++index]
       if (!options.base) throw new Error('--base requires a Git revision')
       if (options.base.startsWith('-')) throw new Error('--base must be a Git revision, not an option')
+    } else if (argument === '--report' || argument === '--reuse-report') {
+      const value=argv[++index]
+      if(!value || value.startsWith('-')) throw new Error(`${argument} requires a file path`)
+      options[argument==='--report'?'reportFile':'reuseFile']=value
     } else if (argument === '--app') {
       options.app = argv[++index]
       if (!options.app) throw new Error('--app requires an app key')
@@ -441,14 +469,16 @@ export function executePlan(plan, {
   spawnCommand = spawnSync,
   now = () => performance.now(),
   log = console.log,
+  receipt = null,
 } = {}) {
   const startedAt = now()
   const commands = []
 
-  for (const [command, args] of plan) {
+  for (const [index,[command,args]] of plan.entries()) {
+    const task=receipt?.before([command,args],index)
     const startedCommandAt = now()
     log(`\n> ${displayCommand([command, args])}`)
-    const result = spawnCommand(command, args, { cwd: repoRoot, stdio: 'inherit', env: process.env })
+    const result = task?.reused ? {status:0,signal:null} : spawnCommand(command, args, { cwd: repoRoot, stdio: 'inherit', env: process.env })
     const durationMs = now() - startedCommandAt
     const entry = {
       command: displayCommand([command, args]),
@@ -456,10 +486,12 @@ export function executePlan(plan, {
       status: result.status,
       signal: result.signal ?? null,
     }
+    if(task?.reused) entry.reused=true
+    receipt?.after(task,entry)
     commands.push(entry)
 
     if (result.status === 0) {
-      log(`✓ completed in ${formatDuration(durationMs)}`)
+      log(`✓ ${task?.reused?'reused matching explicit report':'completed'} in ${formatDuration(durationMs)}`)
       continue
     }
 
@@ -478,14 +510,17 @@ export function executePlan(plan, {
 function main() {
   const manifest = loadAppManifest()
   const options = parseArguments(process.argv.slice(2), manifest)
+  for(const file of [options.reportFile,options.reuseFile].filter(Boolean)) assertVerificationReportPath(repoRoot,file)
   const baseResult = spawnSync('git', ['rev-parse', '--verify', `${options.base}^{commit}`], { cwd: repoRoot, encoding: 'utf8' })
   if (baseResult.status !== 0) throw new Error(`Invalid verification base: ${options.base}`)
   // Resolve once: the diff, whitespace check, and optional diagnostics use
   // the same base even when another session advances HEAD.
   options.base = baseResult.stdout.trim()
+  const changedFiles = collectChangedFiles(options.base)
+  assertVerificationPaths(changedFiles)
   const classification = options.app
     ? createExplicitAppClassification(options.app)
-    : classifyRequiredVerification(collectChangedFiles(options.base))
+    : classifyRequiredVerification(changedFiles, manifest, { dependencyContext: loadDependencyContext(options.base) })
   const diagnostic = options.explain && !options.app
     ? resolveVerificationScope(classifyChangedFiles(classification.files, manifest, {
       dependencyContext: loadDependencyContext(options.base),
@@ -495,7 +530,8 @@ function main() {
     .filter(([, project]) => existsSync(path.join(repoRoot, project.config)))
     .map(([name]) => name)
   const plan = createVerificationPlan(classification, manifest, { base: options.base, availablePrototypes })
-  const supplementalPlan = classification.files.length ? createSupplementalPlan(plan) : []
+  const supplementalPlan = classification.files.length ? createSupplementalPlan(classification.scope === 'docs' ? plan
+    : createVerificationPlan({ ...classification, scope: 'full' }, manifest, { base: options.base, availablePrototypes })) : []
   if (options.supplementalJson) {
     console.log(JSON.stringify({
       base: options.base,
@@ -548,7 +584,10 @@ function main() {
     for (const command of selectedPlan) console.log(`- ${displayCommand(command)}`)
     return
   }
-  const report = executePlan(selectedPlan)
+  const writeReport=options.reportFile?reserveVerificationReport(options.reportFile):null
+  const receipt=(options.reportFile||options.reuseFile)?createVerificationReceipt(repoRoot,{base:options.base,reuse:options.reuseFile?readVerificationReceipt(options.reuseFile):null}):null
+  let report
+  try {report=executePlan(selectedPlan,{receipt})} finally {if(writeReport) writeReport(receipt.finish(Boolean(report?.ok)))}
   if (!report.ok) process.exitCode = report.failedCommand.status ?? 1
 }
 

@@ -3,6 +3,14 @@
 // files still require full verification until their consumers are registered.
 export const verificationGroups = {
   tooling: [
+    'trada/tooling/scripts/verification-ci-plan.mjs',
+    'trada/tooling/scripts/verification-ci-plan.test.mjs',
+    'trada/tooling/scripts/verification-workspaces.mjs',
+    'trada/tooling/scripts/scaffold-recovery-shard.mjs',
+    'trada/tooling/scripts/scaffold-recovery-shard.test.mjs',
+    'trada/tooling/scripts/verification-receipt.mjs',
+    'trada/tooling/scripts/verification-receipt.test.mjs',
+    'trada/tooling/scripts/verification-workspaces.test.mjs',
     'trada/tooling/scripts/verification-runtime-impact.mjs',
     'trada/tooling/scripts/verification-runtime-impact.test.mjs',
     'trada/tooling/scripts/verify-affected.mjs',
@@ -47,7 +55,11 @@ export const verificationGroups = {
     'trada/tooling/scripts/ops/app-release-build.test.mjs',
     'trada/tooling/scripts/ops/app-release-containers.test.mjs',
     'trada/tooling/scripts/ops/app-release-maintenance.test.mjs',
+    'trada/tooling/scripts/ops/app-release-bundle.mjs',
+    'trada/tooling/scripts/ops/app-release-bundle.test.mjs',
     'trada/tooling/scripts/ops/app-release-plan.mjs',
+    'trada/tooling/scripts/ops/release-dependency-context.mjs',
+    'trada/tooling/scripts/ops/release-dependency-context.test.mjs',
     'trada/tooling/scripts/ops/app-release-plan.test.mjs',
     'trada/tooling/scripts/ops/app-release-runtime.mjs',
     'trada/tooling/scripts/ops/app-release-runtime.test.mjs',

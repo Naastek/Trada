@@ -38,11 +38,12 @@ function nginxStatus(container, method, requestPath) {
 async function waitForStatus(container, method, requestPath, expected, label) {
   let received
   for (let attempt = 0; attempt < 30; attempt += 1) {
-    received = nginxStatus(container, method, requestPath)
+    try { received = nginxStatus(container, method, requestPath) }
+    catch (error) { received = error instanceof Error ? error.message : String(error) }
     if (received === expected) return
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
-  assert.equal(received, expected, `${label} did not reach ${expected} after Nginx reload`)
+  assert.equal(received, expected, `${label} did not reach ${expected} while waiting for Nginx`)
 }
 
 function liveConfig() {
@@ -99,6 +100,7 @@ COPY default.conf /etc/nginx/conf.d/default.conf
 `)
   docker('build', '--pull=false', '--label', ownerLabel, '-t', image, context)
   docker('run', '-d', '--network', 'none', '--label', ownerLabel, '--name', container, image)
+  await waitForStatus(container, 'GET', '/trada/expenses', 200, 'initial live config')
 
   const selected = [
     '/trada/expenses',

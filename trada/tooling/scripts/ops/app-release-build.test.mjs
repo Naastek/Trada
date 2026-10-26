@@ -15,7 +15,7 @@ test('installs and builds only selected app surfaces and their local workspace d
     'trada/foundation/contracts', 'trada/foundation/backend-kit', 'packages/document-text', 'packages/feishu-identity', 'backend/apps/expenses',
   ])
   assert.deepEqual(plan.packageBuilds, [
-    'packages/formdesk-domain', 'trada/foundation/shared', 'trada/design-system', 'trada/foundation/contracts', 'trada/foundation/backend-kit', 'packages/document-text', 'packages/feishu-identity',
+    'packages/formdesk-domain', 'trada/foundation/shared', 'trada/design-system', 'trada/foundation/backend-kit', 'packages/document-text', 'packages/feishu-identity',
   ])
   assert.deepEqual(plan.installArgs.slice(0, 7), ['ci', '--include=dev', '--include-workspace-root=false', '--prefer-offline', '--no-audit', '--no-fund', '--workspace'])
   assert.equal(plan.installArgs.includes('./backend/apps/stoka'), false)

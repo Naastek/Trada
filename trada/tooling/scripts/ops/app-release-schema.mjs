@@ -145,7 +145,127 @@ function printed(ts, sourceFile, node) {
   return ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed }).printNode(ts.EmitHint.Unspecified, node, sourceFile)
 }
 
-function startupPrinted(ts, sourceFile, node) {
+function literalInitializer(ts,node) {
+  if (!node) return false
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) || ts.isSatisfiesExpression(node)) return literalInitializer(ts,node.expression)
+  if (ts.isLiteralExpression(node) || [ts.SyntaxKind.TrueKeyword,ts.SyntaxKind.FalseKeyword,ts.SyntaxKind.NullKeyword].includes(node.kind)) return !ts.isRegularExpressionLiteral(node)
+  if (ts.isPrefixUnaryExpression(node)) return [ts.SyntaxKind.PlusToken,ts.SyntaxKind.MinusToken].includes(node.operator) && ts.isNumericLiteral(node.operand)
+  if (functionLike(ts,node)) return true
+  if (ts.isArrayLiteralExpression(node)) return node.elements.every(item=>literalInitializer(ts,item))
+  if (ts.isObjectLiteralExpression(node)) return node.properties.every(item=>ts.isPropertyAssignment(item) && !ts.isComputedPropertyName(item.name) && literalInitializer(ts,item.initializer))
+  return false
+}
+
+function unknownLoading(ts,node) {
+  let found=false
+  const visit=child=>{
+    if (ts.isCallExpression(child) && (child.expression.kind===ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(child.expression) && ['require','eval','Function'].includes(child.expression.text)))) found=true
+    if (ts.isNewExpression(child) && ts.isIdentifier(child.expression) && child.expression.text==='Function') found=true
+    ts.forEachChild(child,visit)
+  }
+  visit(node)
+  return found
+}
+
+// Only declaration-only modules can be introduced/removed automatically. Their
+// static dependencies must satisfy the same rule; external loaders stay gated.
+function pureModules(ts,sources,knownFiles) {
+  const candidates=new Set()
+  const edges=new Map()
+  for (const [file,source] of sources) {
+    const dependencies=[]
+    const safe=source.statements.every(statement=>{
+      if (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement) || ts.isEmptyStatement(statement)) return true
+      if (schemaSensitiveNode(ts,statement,declarationName(ts,statement)??'') || unknownLoading(ts,statement)) return false
+      if (ts.isFunctionDeclaration(statement)) return !hasDecorators(ts,statement)
+      if (ts.isVariableStatement(statement)) return Boolean(statement.declarationList.flags & ts.NodeFlags.Const) && statement.declarationList.declarations.every(declaration=>ts.isIdentifier(declaration.name) && literalInitializer(ts,declaration.initializer))
+      if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) {
+        if (statement.isTypeOnly || statement.importClause?.isTypeOnly) return true
+        if (!statement.moduleSpecifier) return ts.isExportDeclaration(statement)
+        if (!ts.isStringLiteral(statement.moduleSpecifier)) return false
+        const target=resolveRelativeModule(file,statement.moduleSpecifier.text,knownFiles)
+        if (!target) return false
+        dependencies.push(target)
+        return true
+      }
+      return false
+    })
+    if (safe) {candidates.add(file);edges.set(file,dependencies)}
+  }
+  let changed=true
+  while (changed) {
+    changed=false
+    for (const file of candidates) if (edges.get(file).some(target=>!candidates.has(target))) {candidates.delete(file);changed=true}
+  }
+  return candidates
+}
+
+function expressRoutes(ts,source) {
+  const factories=new Set()
+  for (const statement of source.statements) if (ts.isImportDeclaration(statement) && statement.moduleSpecifier.text==='express') {
+    if (statement.importClause?.name) factories.add(statement.importClause.name.text)
+    const bindings=statement.importClause?.namedBindings
+    if (bindings && ts.isNamedImports(bindings)) for (const item of bindings.elements) if ((item.propertyName?.text??item.name.text)==='Router') factories.add(item.name.text)
+  }
+  const shadowed=new Set()
+  const declaredNames=name=>{
+    if (ts.isIdentifier(name)) { if(factories.has(name.text)) shadowed.add(name.text); return }
+    if (name && (ts.isArrayBindingPattern(name)||ts.isObjectBindingPattern(name))) for(const item of name.elements) if(ts.isBindingElement(item)) declaredNames(item.name)
+  }
+  const findShadowing=node=>{
+    if(ts.isVariableDeclaration(node)||ts.isParameter(node)||ts.isFunctionDeclaration(node)||ts.isClassDeclaration(node)) declaredNames(node.name)
+    ts.forEachChild(node,findShadowing)
+  }
+  findShadowing(source)
+  const receivers=new Map()
+  const collect=node=>{
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isCallExpression(node.initializer) && ts.isIdentifier(node.initializer.expression) && factories.has(node.initializer.expression.text) && !shadowed.has(node.initializer.expression.text) && node.initializer.arguments.length===0) {
+      let scope=node.parent
+      while (scope && !ts.isBlock(scope) && !ts.isSourceFile(scope)) scope=scope.parent
+      if (scope) receivers.set(node,{name:node.name.text,scope})
+    }
+    ts.forEachChild(node,collect)
+  }
+  collect(source)
+  const calls=new Set()
+  const visit=node=>{
+    if (ts.isCallExpression(node) && ts.isExpressionStatement(node.parent) && (ts.isBlock(node.parent.parent)||ts.isSourceFile(node.parent.parent)) && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && ['get','post','put','patch','delete','head','options','all'].includes(node.expression.name.text) && node.arguments.length>=2 && staticText(ts,node.arguments[0])!==null && node.arguments.slice(1).every(arg=>ts.isIdentifier(arg)||functionLike(ts,arg)) && !schemaSensitiveNode(ts,node,'') && !unknownLoading(ts,node)) {
+      const name=node.expression.expression.text
+      let scope=node.parent
+      let receiver=null
+      while(scope && !receiver) {
+        for(const [declaration,entry]of receivers) if(entry.scope===scope && entry.name===name) receiver=declaration
+        // Parameters or a local declaration shadow an outer Express receiver.
+        if(!receiver && functionLike(ts,scope) && scope.parameters.some(parameter=>declarationName(ts,parameter)===name)) break
+        if(!receiver && ts.isBlock(scope) && scope.statements.some(statement=>ts.isVariableStatement(statement)&&statement.declarationList.declarations.some(declaration=>declarationName(ts,declaration)===name))) break
+        scope=scope.parent
+      }
+      if(receiver) {
+        let unsafe=false
+        const inspect=child=>{
+          if(ts.isIdentifier(child) && child.text===name && child!==receiver.name) {
+            const parent=child.parent
+            const memberRead=ts.isPropertyAccessExpression(parent) && parent.expression===child
+            const returned=ts.isReturnStatement(parent) && parent.expression===child
+            const propertyName=(ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isPropertyDeclaration(parent)) && parent.name===child
+            if(!memberRead && !returned && !propertyName) unsafe=true
+          }
+          if(ts.isBinaryExpression(child) && child.operatorToken.kind>=ts.SyntaxKind.FirstAssignment && child.operatorToken.kind<=ts.SyntaxKind.LastAssignment && (child.left.getText()===name || child.left.getText().startsWith(name+'.') || child.left.getText().startsWith(name+'['))) unsafe=true
+          if(ts.isVariableDeclaration(child) && child!==receiver && declarationName(ts,child)===name) unsafe=true
+          if(ts.isCallExpression(child) && child.arguments.some(arg=>ts.isIdentifier(arg)&&arg.text===name)) unsafe=true
+          ts.forEachChild(child,inspect)
+        }
+        inspect(receiver.parent.parent.parent)
+        if(!unsafe) calls.add(node)
+      }
+    }
+    ts.forEachChild(node,visit)
+  }
+  visit(source)
+  return calls
+}
+
+function startupPrinted(ts, sourceFile, node, routes) {
   const directlyCalled = new Set()
   const nested = new Map()
   const discover = (child, root = false) => {
@@ -160,6 +280,7 @@ function startupPrinted(ts, sourceFile, node) {
   discover(node, true)
   const transformed = ts.transform([node], [context => (root) => {
     const visit = (child, isRoot = false) => {
+      if (ts.isExpressionStatement(child) && routes.has(child.expression)) return undefined
       if (!isRoot && functionLike(ts, child)) {
         if (child.parent && ts.isCallExpression(child.parent) && !deferredCallback(ts, child.parent, child)) return ts.visitEachChild(child, (next) => visit(next), context)
         const name = declarationName(ts, child) ?? (ts.isVariableDeclaration(child.parent) ? declarationName(ts, child.parent) : null)
@@ -222,8 +343,8 @@ function schemaSensitiveNode(ts, node, displayName) {
   return sensitive
 }
 
-function sourceModel(ts, serverRoot) {
-  const files = runtimeTypeScriptFiles(serverRoot)
+function sourceModel(ts, serverRoot, changedModules = new Set(), extraRoots = []) {
+  const files = [serverRoot,...extraRoots].flatMap(root=>existsSync(root)?runtimeTypeScriptFiles(root):[])
   if (files.length === 0) fail(`no runtime TypeScript files found under ${serverRoot}`)
   const knownFiles = new Set(files)
   const sources = new Map()
@@ -253,10 +374,20 @@ function sourceModel(ts, serverRoot) {
     imports.set(file, new Map())
   }
 
+  const pure = pureModules(ts,sources,knownFiles)
+  const routes = new Map([...sources].map(([file,source])=>[file,expressRoutes(ts,source)]))
+  for (const file of changedModules) if (!pure.has(file)) fail(`runtime modules added or removed; target App startup review required: ${path.relative(serverRoot,file)}`)
+
   for (const [file, sourceFile] of sources) {
     const local = locals.get(file)
     const members = classMembers.get(file)
-    for (const [statementIndex, statement] of sourceFile.statements.entries()) {
+    let statementIndex=-1
+    for (const statement of sourceFile.statements) {
+      if (ts.isEmptyStatement(statement)) continue
+      const staticTransfer=(ts.isImportDeclaration(statement)||ts.isExportDeclaration(statement)) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)
+      const target=staticTransfer?resolveRelativeModule(file,statement.moduleSpecifier.text,knownFiles):null
+      if (staticTransfer && pure.has(target) && (ts.isImportDeclaration(statement) || changedModules.has(target))) continue
+      if (!ts.isFunctionDeclaration(statement) && !ts.isInterfaceDeclaration(statement) && !ts.isTypeAliasDeclaration(statement)) statementIndex++
       if (ts.isFunctionDeclaration(statement)) {
         const name = declarationName(ts, statement) ?? 'default'
         if (name) local.set(name, addDefinition(sourceFile, name, statement, 'function'))
@@ -266,7 +397,7 @@ function sourceModel(ts, serverRoot) {
           // A non-function initializer executes while the module loads. Keep it
           // in the startup fingerprint even when it is a seemingly inert value:
           // it can carry a configuration, alias or object with an initializer.
-          if (name) local.set(name, addDefinition(sourceFile, name, declaration, functionLike(ts, declaration.initializer) ? 'variable' : 'initializer'))
+          if (name) local.set(name, addDefinition(sourceFile, name, declaration, functionLike(ts, declaration.initializer) ? 'variable' : (changedModules.has(file) && pure.has(file) ? 'literal' : 'initializer')))
         }
       } else if (ts.isClassDeclaration(statement)) {
         const className = declarationName(ts, statement)
@@ -428,6 +559,7 @@ function sourceModel(ts, serverRoot) {
       // are the only callbacks treated as reliably delayed; unknown registrars,
       // Promise continuations and collection callbacks remain conservative.
       if (!root && functionLike(ts, node)) return
+      if (routes.get(definition.sourceFile.fileName).has(node)) return
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const expression = node.expression
         if (ts.isIdentifier(expression)) {
@@ -494,7 +626,7 @@ function sourceModel(ts, serverRoot) {
 
   const protectedKeys = new Set()
   for (const definition of definitions.values()) {
-    if (['class', 'constructor', 'module', 'initializer', 'import', 'export'].includes(definition.kind) || schemaSensitiveNode(ts, definition.node, definition.displayName)) protectedKeys.add(definition.key)
+    if (definition.displayName === 'createApp' || ['class', 'constructor', 'module', 'initializer', 'import', 'export'].includes(definition.kind) || schemaSensitiveNode(ts, definition.node, definition.displayName)) protectedKeys.add(definition.key)
   }
   for (const key of ambiguousFactoryMethods) protectedKeys.add(key)
   for (const key of ambiguousClassMethods) protectedKeys.add(key)
@@ -512,7 +644,7 @@ function sourceModel(ts, serverRoot) {
   const entries = [...protectedKeys].sort().map((key) => {
     const definition = definitions.get(key)
     const startup = ['function', 'variable', 'returned-method'].includes(definition.kind)
-    return [key, startup ? startupPrinted(ts, definition.sourceFile, definition.node) : printed(ts, definition.sourceFile, definition.node)]
+    return [key, startup ? startupPrinted(ts, definition.sourceFile, definition.node, routes.get(definition.sourceFile.fileName)) : printed(ts, definition.sourceFile, definition.node)]
   })
   return {
     entries,
@@ -529,17 +661,22 @@ export function verifyAppSchemaUnchanged(previousRoot, candidateRoot, app) {
   const previousServer = path.join(previous, workspace, 'server')
   const candidateServer = path.join(candidate, workspace, 'server')
   if (!existsSync(previousServer) || !existsSync(candidateServer)) fail(`backend source is missing for ${app}`)
-  const names = (root) => runtimeTypeScriptFiles(root).map((file) => path.relative(root, file)).sort()
-  if (JSON.stringify(names(previousServer)) !== JSON.stringify(names(candidateServer))) fail('runtime modules added or removed; startup effects require a full release')
-  const before = sourceModel(ts, previousServer)
-  const after = sourceModel(ts, candidateServer)
+  const packages={formdesk:['packages/formdesk-domain/src'],expenses:['packages/document-text/src'],buttercheck:['packages/document-text/src']}[app]??[]
+  const previousExtras=packages.map(relative=>path.join(previous,relative))
+  const candidateExtras=packages.map(relative=>path.join(candidate,relative))
+  const names=(server,extras)=>[server,...extras].flatMap(root=>existsSync(root)?runtimeTypeScriptFiles(root):[]).map(file=>path.relative(server,file))
+  const previousNames=new Set(names(previousServer,previousExtras)),candidateNames=new Set(names(candidateServer,candidateExtras))
+  const removed=new Set([...previousNames].filter(file=>!candidateNames.has(file)).map(file=>path.join(previousServer,file)))
+  const added=new Set([...candidateNames].filter(file=>!previousNames.has(file)).map(file=>path.join(candidateServer,file)))
+  const before = sourceModel(ts, previousServer,removed,previousExtras)
+  const after = sourceModel(ts, candidateServer,added,candidateExtras)
   if (before.fingerprint !== after.fingerprint) {
     const beforeMap = new Map(before.entries)
     const afterMap = new Map(after.entries)
     const changed = [...new Set([...beforeMap.keys(), ...afterMap.keys()])]
       .filter((key) => beforeMap.get(key) !== afterMap.get(key))
       .sort()
-    fail(`${app} schema/startup fingerprint changed (${changed.slice(0, 8).join(', ')}${changed.length > 8 ? ', ...' : ''}); use a full release`)
+    fail(`${app} schema/startup fingerprint changed (${changed.slice(0, 8).join(', ')}${changed.length > 8 ? ', ...' : ''}); target App schema/startup review required`)
   }
   return { app, fingerprint: after.fingerprint, protectedDefinitions: after.entries.length }
 }

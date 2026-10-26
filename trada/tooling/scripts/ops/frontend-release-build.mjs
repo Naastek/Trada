@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import { readFileSync, realpathSync } from 'node:fs'
 import { availableParallelism, freemem } from 'node:os'
 import path from 'node:path'
+import { importRequestedAppBundle } from './app-release-bundle.mjs'
 import { pathToFileURL } from 'node:url'
 
 const GiB = 1024 ** 3
@@ -96,12 +97,12 @@ export function commandRunner(cwd) {
   return {
     isCancelled: () => cancelled,
     exitCode: () => signalExitCode,
-    async run(label, command, args) {
+    async run(label, command, args, options = {}) {
       if (cancelled) throw new Error('Frontend build cancelled')
       const started = Date.now()
       console.log(`[frontend-build:${label}] start`)
       await new Promise((resolve, reject) => {
-        const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+        const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: options.env ?? process.env })
         children.add(child)
         // Keep per-App prefixes without buffering complete build output in memory.
         for (const [stream, output] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
@@ -125,7 +126,7 @@ export function commandRunner(cwd) {
   }
 }
 
-export async function buildFrontends(root, keys) {
+export async function buildFrontends(root, keys, {productionEnvironment=null}={}) {
   const cwd = realpathSync(root)
   const plan = createBuildPlan(JSON.parse(readFileSync(path.join(cwd, 'trada/foundation/shared/src/app-manifest.json'), 'utf8')), keys)
   const runner = commandRunner(cwd)
@@ -134,12 +135,13 @@ export async function buildFrontends(root, keys) {
     await runner.run('install', 'npm', plan.installArgs)
     await runner.run('shared', 'npm', ['--workspace', './trada/foundation/shared', 'run', 'build'])
     await runner.run('architecture', process.execPath, ['trada/tooling/scripts/verify-architecture.mjs'])
+    if(importRequestedAppBundle(cwd,{mode:'frontend',apps:keys})) {console.log('[frontend-build] imported verified prebuilt frontends');return}
     if (keys.includes('formdesk')) await runner.run('formdesk-domain', 'npm', ['--workspace', './packages/formdesk-domain', 'run', 'build'])
     await runner.run('ui', 'npm', ['--workspace', './trada/design-system', 'run', 'build'])
     const capacity = buildCapacity()
     const concurrency = Math.min(plan.apps.length, buildConcurrency(capacity))
     console.log(`[frontend-build] jobs=${concurrency}, cpu=${capacity.cpuCount}, availableMiB=${Math.floor(capacity.memoryBytes / 1024 ** 2)}`)
-    await runBuilds(plan.apps, concurrency, (app) => runner.run(app.key, 'npm', ['--workspace', `./${app.workspace}`, 'run', 'build:workspace']), runner.isCancelled)
+    await runBuilds(plan.apps, concurrency, (app) => runner.run(app.key, 'npm', ['--workspace', `./${app.workspace}`, 'run', 'build:workspace', ...(productionEnvironment?['--','--mode','production']:[])], {env:productionEnvironment?.(app.key)}), runner.isCancelled)
   } catch (error) {
     process.exitCode = runner.exitCode() || 1
     throw error

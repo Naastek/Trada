@@ -110,3 +110,36 @@ test('selector assets and unsafe shared, configuration, auth, unknown, and symli
   candidate.files['frontend/apps/expenses/src/link.ts'] = `120000:${'2'.repeat(40)}`
   assert.deepEqual(planAppRelease(baseline, candidate, manifest), { mode: 'blocked', apps: [], reasons: ['changed-symbolic-link'] })
 })
+
+
+test('owned domain and extraction packages target only their declared runtime adapters',()=>{
+  const cases=[['packages/formdesk-domain/src/calculation.ts',['formdesk'],['formdesk']],['packages/document-text/src/pdf.ts',[],['expenses','buttercheck']]]
+  for(const [file,front,back]of cases){
+    const result=planAppRelease(...changed(file),manifest)
+    assert.equal(result.mode,'app')
+    assert.deepEqual(result.frontendApps,front)
+    assert.deepEqual(result.backendApps,back)
+  }
+  for(const file of ['frontend/integrations/themePreference/client.ts','frontend/integrations/feishuIdentity/client.ts']){
+    assert.deepEqual(planAppRelease(...changed(file),manifest).apps,runtimeApps)
+    assert.equal(planAppRelease(...changed(file),manifest).mode,'frontend')
+  }
+  for(const file of ['trada/design-system/src/Button.test.tsx','frontend/integrations/themePreference/client.test.ts','packages/document-text/src/pdf.test.ts'])assert.equal(planAppRelease(...changed(file),manifest).mode,'noop')
+})
+
+test('private lockfile upgrades retain App scope but scripts, native lifecycle and topology remain gated',()=>{
+  const workspace='frontend/apps/calculator'
+  const basePackage={private:true,workspaces:['frontend/apps/*'],scripts:{build:'stable'}}
+  const baseLock={lockfileVersion:3,packages:{'':{workspaces:basePackage.workspaces},[workspace]:{dependencies:{chart:'1'}},'node_modules/chart':{version:'1'}}}
+  const headLock=structuredClone(baseLock);headLock.packages['node_modules/chart'].version='2'
+  const pair={before:{name:'calculator',dependencies:{chart:'1'}},after:{name:'calculator',dependencies:{chart:'1'}}}
+  const dependencyContext={basePackage,headPackage:structuredClone(basePackage),baseLock,headLock,workspacePackages:{[workspace]:pair}}
+  const inventories=changed('package-lock.json')
+  assert.deepEqual(planAppRelease(...inventories,manifest,{dependencyContext}).apps,['calculator'])
+  assert.equal(planAppRelease(...inventories,manifest,{dependencyContext}).mode,'frontend')
+  for(const mutate of [c=>c.headPackage.scripts.build='different',c=>c.headLock.packages['node_modules/chart'].hasInstallScript=true,c=>{c.baseLock.packages['node_modules/chart'].hasInstallScript=true;c.headLock.packages['node_modules/chart'].hasInstallScript=true},c=>c.headPackage.engines={node:'>=28'},c=>c.workspacePackages[workspace].after.scripts={postinstall:'exec'}]){
+    const c=structuredClone(dependencyContext);mutate(c)
+    assert.equal(planAppRelease(...inventories,manifest,{dependencyContext:c}).mode,'blocked')
+  }
+  assert.equal(planAppRelease(...inventories,manifest).mode,'blocked')
+})

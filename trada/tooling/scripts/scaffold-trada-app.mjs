@@ -272,10 +272,10 @@ const workspaceVerificationModules = [
 const aggregateScripts = [
   { names: ['build:web:apps', 'build:web'], layer: 'frontend', commandFor: (workspace, scriptName) => `npm --workspace ./${workspace} run ${scriptName.endsWith(':apps') ? 'build:workspace' : 'build'}` },
   { names: ['build:api:apps', 'build:api'], layer: 'backend', commandFor: (workspace, scriptName) => `npm --workspace ./${workspace} run ${scriptName.endsWith(':apps') ? 'build:workspace' : 'build'}` },
-  { names: ['lint:web'], layer: 'frontend', commandFor: (workspace) => `npm --workspace ./${workspace} run lint --if-present` },
-  { names: ['lint:api'], layer: 'backend', commandFor: (workspace) => `npm --workspace ./${workspace} run lint --if-present` },
-  { names: ['test:web'], layer: 'frontend', commandFor: (workspace) => `npm --workspace ./${workspace} run test:run --if-present` },
-  { names: ['test:api'], layer: 'backend', commandFor: (workspace) => `npm --workspace ./${workspace} run test:run --if-present` },
+  { names: ['lint:web:prepared','lint:web'], layer: 'frontend', commandFor: (workspace) => `npm --workspace ./${workspace} run lint --if-present` },
+  { names: ['lint:api:prepared','lint:api'], layer: 'backend', commandFor: (workspace) => `npm --workspace ./${workspace} run lint --if-present` },
+  { names: ['test:web:prepared','test:web'], layer: 'frontend', commandFor: (workspace) => `npm --workspace ./${workspace} run test:run --if-present` },
+  { names: ['test:api:prepared','test:api'], layer: 'backend', commandFor: (workspace) => `npm --workspace ./${workspace} run test:run --if-present` },
 ]
 
 const transactionPhaseRank = {

@@ -161,10 +161,29 @@ try_app_release() {
   app_build_pid=''
   [[ "$build_status" == 0 ]] || exit "$build_status"
   checkpoint app-build
+  local app_prebuilt_sha=""
+  if [[ -e "$release_root/.trada-images-request.json" ]]; then
+    [[ -f "$release_root/.trada-app-scope" && "${#app_backend_keys[@]}" == 1 && "${app_backend_keys[0]}" =~ ^(stoka|richer)$ ]] || { echo 'Prebuilt images require one explicit container App scope.' >&2; exit 1; }
+    app_prebuilt_sha="$(python3 - "$release_root/.trada-images-request.json" "$confirmed_release_head" <<'APP_PREBUILT_REQUEST'
+import json,pathlib,re,sys
+p=pathlib.Path(sys.argv[1])
+assert p.is_file() and not p.is_symlink() and p.stat().st_size <= 1024
+v=json.loads(p.read_text())
+assert set(v)=={'schemaVersion','sourceCommit','manifestSha256'} and v['schemaVersion']==1
+assert v['sourceCommit']==sys.argv[2] and re.fullmatch('[0-9a-f]{64}',v['manifestSha256'])
+print(v['manifestSha256'])
+APP_PREBUILT_REQUEST
+)"
+  fi
   for app in "${app_backend_keys[@]}"; do
     case "$app" in
       stoka|richer)
-        app_run sudo docker build --build-arg TRADA_RELEASE_COMMIT="$confirmed_release_head" --label "org.opencontainers.image.revision=$confirmed_release_head" --file "$release_root/backend/apps/$app/Dockerfile" --tag "trada-$app-candidate:$release_id" "$release_root"
+        if [[ -n "$app_prebuilt_sha" ]]; then
+          app_run sudo python3 "$release_root/trada/tooling/scripts/ops/prebuilt-container-bundle.py" --bundle "$release_root/.trada-images" --source-root "$release_root" --commit "$confirmed_release_head" --manifest-sha256 "$app_prebuilt_sha" --apps "$app" --load-app "$app" --candidate-tag "trada-$app-candidate:$release_id" --journal "$rollback_root/$app-prebuilt-attempt.json" > "$rollback_root/$app-prebuilt-receipt.json"
+          rm -- "$release_root/.trada-images/$app.image.tar.gz"
+        else
+          app_run sudo docker build --build-arg TRADA_RELEASE_COMMIT="$confirmed_release_head" --label "org.opencontainers.image.revision=$confirmed_release_head" --file "$release_root/backend/apps/$app/Dockerfile" --tag "trada-$app-candidate:$release_id" "$release_root"
+        fi
         ;;
       *)
         node "$app_helper" backend-unit "$app_plan" "$app" "$release_root" "$rollback_root/$app.candidate.service"
@@ -241,6 +260,9 @@ try_app_release() {
     case "$app" in
       stoka|richer)
         local image_variable="${app}_stable_image"
+        if [[ -n "$app_prebuilt_sha" ]]; then
+          app_guarded sudo python3 "$release_root/trada/tooling/scripts/ops/prebuilt-container-bundle.py" --bundle "$release_root/.trada-images" --source-root "$release_root" --commit "$confirmed_release_head" --manifest-sha256 "$app_prebuilt_sha" --apps "$app" --verify-app "$app" --candidate-tag "trada-$app-candidate:$release_id" --receipt "$rollback_root/$app-prebuilt-receipt.json"
+        fi
         app_guarded sudo docker image tag "${app_previous_images[$i]}" "trada-$app-rollback:$release_id"
         app_guarded sudo docker image tag "trada-$app-candidate:$release_id" "${!image_variable}"
         app_guarded app_compose "$app" "$release_root" "${!image_variable}" up -d --no-deps --no-build app

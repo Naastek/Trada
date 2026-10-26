@@ -42,11 +42,11 @@ function commandText(plan) {
   return plan.map(([command, args]) => [command, ...args].join(' '))
 }
 
-test('formal scope uses only changed paths and keeps all executable changes full', () => {
+test('formal scope uses only changed paths and selects registered App changes and retains unknown global fallback', () => {
   assert.deepEqual(classifyRequiredVerification(['README.md', 'trada/foundation/shared/README.md']).scope, 'docs')
-  assert.deepEqual(classifyRequiredVerification(['README.md', 'frontend/apps/richer/src/App.tsx']).scope, 'full')
+  assert.deepEqual(classifyRequiredVerification(['README.md', 'frontend/apps/richer/src/App.tsx']).scope, 'apps')
   assert.deepEqual(classifyRequiredVerification(['package-lock.json']).scope, 'full')
-  assert.deepEqual(classifyRequiredVerification(['docs/prototypes/user-guide/model.ts']).scope, 'full')
+  assert.deepEqual(classifyRequiredVerification(['docs/prototypes/user-guide/model.ts']).scope, 'checks')
   assert.deepEqual(classifyRequiredVerification(['.\\README.md', 'README.md']).files, ['README.md'])
 })
 
@@ -55,7 +55,7 @@ test('supplemental plan preserves extra checks without duplicating the full matr
     'docs/prototypes/user-guide/model.ts',
     'trada/tooling/scripts/ops/app-release-containers.test.mjs',
   ])
-  const plan = createVerificationPlan(formal, manifest, { availablePrototypes: ['user-guide'] })
+  const plan = createVerificationPlan({...formal,scope:'full'}, manifest, { availablePrototypes: ['user-guide'] })
   assert.deepEqual(commandText(createSupplementalPlan(plan)), [
     'node --test --test-concurrency=1 trada/tooling/scripts/ops/app-release-containers.test.mjs',
     'node trada/tooling/scripts/verification-prototypes.mjs user-guide',
@@ -78,12 +78,12 @@ test('keeps an app-owned change inside that app', () => {
   assert.deepEqual(result.frontendApps, ['richer'])
   assert.deepEqual(result.backendApps, ['richer'])
   const commands = commandText(createVerificationPlan(result, manifest))
-  assert.equal(commands[1], 'npm run build:packages')
+  assert.equal(commands[1], 'npm run check:file-size')
   assert.ok(commands.includes('npm run check:boundaries'))
   assert.ok(commands.includes('node --test trada/design-system/test/progressive-help.test.mjs'))
-  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run --if-present'))
-  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build:workspace --if-present'))
-  assert.ok(!commands.includes('npm --workspace ./backend/apps/richer run build --if-present'))
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build:workspace'))
+  assert.ok(!commands.includes('npm --workspace ./backend/apps/richer run build'))
   assert.ok(commands.every((command) => !command.includes('formdesk')))
 })
 
@@ -107,7 +107,7 @@ test('does not repeat backend validation for a frontend-only app change', () => 
   assert.deepEqual(result.frontendApps, ['richer'])
   assert.deepEqual(result.backendApps, [])
   const commands = commandText(createVerificationPlan(result, manifest))
-  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run --if-present'))
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run'))
   assert.ok(!commands.some((command) => command.includes('./backend/apps/richer')))
 })
 
@@ -118,9 +118,9 @@ test('keeps frontend consumers covered for an app-local backend contract change'
   assert.deepEqual(result.frontendApps, [])
   assert.deepEqual(result.backendApps, ['richer'])
   const commands = commandText(createVerificationPlan(result, manifest))
-  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run test:run --if-present'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run test:run'))
   for (const script of ['test:run', 'lint', 'build:workspace']) {
-    assert.ok(commands.includes(`npm --workspace ./frontend/apps/richer run ${script} --if-present`))
+    assert.ok(commands.includes(`npm --workspace ./frontend/apps/richer run ${script}`))
   }
 })
 
@@ -131,8 +131,8 @@ test('treats the FormDesk domain package as FormDesk-owned', () => {
   assert.deepEqual(result.apps, ['formdesk'])
   assert.equal(result.hasFormdeskDomain, true)
   const commands = commandText(createVerificationPlan(result, manifest))
-  assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run test:run --if-present'))
-  assert.ok(!commands.includes('npm --workspace ./packages/formdesk-domain run build --if-present'))
+  assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run test:run'))
+  assert.equal(commands.filter(command => command === 'npm --workspace ./packages/formdesk-domain run build').length, 1)
 })
 
 test('expands shared UI changes to all frontend validation', () => {
@@ -140,17 +140,17 @@ test('expands shared UI changes to all frontend validation', () => {
 
   assert.equal(result.scope, 'frontend')
   const commands = commandText(createVerificationPlan(result, manifest))
-  assert.equal(commands[1], 'npm run build:packages')
-  assert.ok(commands.includes('npm run test:web'))
-  assert.ok(commands.includes('npm run lint:web'))
-  assert.ok(commands.includes('npm --workspace ./trada/design-system run build --if-present'))
+  assert.equal(commands[1], 'npm run check:file-size')
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run'))
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run lint'))
+  assert.ok(commands.includes('npm --workspace ./trada/design-system run build'))
   for (const app of manifest.apps) {
     assert.ok(
-      commands.includes(`npm --workspace ./${app.frontend.workspace} run build:workspace --if-present`),
+      commands.includes(`npm --workspace ./${app.frontend.workspace} run build:workspace`),
       app.key,
     )
   }
-  assert.ok(commands.includes('npm run verify:architecture:prepared'))
+  assert.ok(commands.includes('node trada/tooling/scripts/verify-architecture.mjs'))
   assert.ok(!commands.includes('npm run build:web'))
   assert.ok(!commands.includes('npm run verify:architecture'))
   assert.ok(commands.every((command) => !command.includes('test:api')))
@@ -167,9 +167,9 @@ test('keeps backend validation when shared UI and a business backend change toge
   assert.deepEqual(result.frontendApps, [])
   assert.deepEqual(result.backendApps, ['richer'])
   const commands = commandText(createVerificationPlan(result, manifest))
-  assert.ok(commands.includes('npm run test:web'))
-  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run test:run --if-present'))
-  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build:workspace --if-present'))
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run test:run'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build:workspace'))
 })
 
 test('lints FormDesk domain changes within a shared UI plan without repeating its architecture test', () => {
@@ -181,9 +181,9 @@ test('lints FormDesk domain changes within a shared UI plan without repeating it
   assert.equal(result.scope, 'frontend')
   assert.equal(result.hasFormdeskDomain, true)
   const commands = commandText(createVerificationPlan(result, manifest))
-  assert.ok(commands.includes('npm run verify:architecture:prepared'))
-  assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run lint --if-present'))
-  assert.ok(!commands.includes('npm --workspace ./packages/formdesk-domain run test:run --if-present'))
+  assert.ok(commands.includes('node trada/tooling/scripts/verify-architecture.mjs'))
+  assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run lint'))
+  assert.equal(commands.filter(command => command === 'npm --workspace ./packages/formdesk-domain run test:run').length, 1)
 })
 
 test('keeps explicit app verification bilateral and old plan input fail-closed', () => {
@@ -196,8 +196,8 @@ test('keeps explicit app verification bilateral and old plan input fail-closed',
     scope: 'apps', apps: ['richer'], files: [], reasons: ['legacy-caller'],
   }]) {
     const commands = commandText(createVerificationPlan(classification, manifest))
-    assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run build:workspace --if-present'))
-    assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build:workspace --if-present'))
+    assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run build:workspace'))
+    assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build:workspace'))
   }
 })
 
@@ -207,15 +207,14 @@ test('keeps FormDesk domain checks for explicit and legacy app plans', () => {
     { scope: 'apps', apps: ['formdesk'], files: [] },
   ]) {
     const commands = commandText(createVerificationPlan(classification, manifest))
-    assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run test:run --if-present'))
-    assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run lint --if-present'))
+    assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run test:run'))
+    assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run lint'))
   }
 })
 
 test('fails closed to full verification for shared, root, platform, and unknown changes', () => {
   for (const file of [
     'trada/foundation/contracts/src/index.ts',
-    'trada/foundation/shared/README.md',
     'package-lock.json',
     'backend/apps/platform/server/auth.ts',
     'some-new-root/config.json',
@@ -411,11 +410,11 @@ test('unions business, ops, tooling, and prototype checks without unrelated App 
   assert.deepEqual(result.groups, ['ops', 'tooling'])
   assert.deepEqual(result.prototypes, ['user-guide'])
   const commands = commandText(createVerificationPlan(result, manifest))
-  assert.ok(commands.includes('npm run test:ops:core'))
-  assert.ok(commands.includes('npm run verify:architecture:prepared'))
+  assert.ok(commands.includes('npm run test:ops:prepared'))
+  assert.ok(commands.includes('node trada/tooling/scripts/verify-architecture.mjs'))
   assert.ok(commands.includes('node trada/tooling/scripts/verification-prototypes.mjs user-guide'))
-  assert.ok(commands.includes('npm --workspace ./frontend/apps/formdesk run test:run --if-present'))
-  assert.ok(commands.includes('npm --workspace ./backend/apps/formdesk run test:run --if-present'))
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/formdesk run test:prepared'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/formdesk run test:prepared'))
   assert.ok(!commands.some((command) => /verify:full|test:api|test:web|platform/.test(command)))
   assert.equal(commands.filter((command) => command === 'npm run build:packages').length, 1)
   assert.equal(commands.filter((command) => command === 'npm run verify:architecture:prepared').length, 1)
@@ -428,7 +427,7 @@ test('every registered ops/tooling file has an executable verification group', (
       assert.equal(result.scope, 'checks', file)
       const commands = commandText(createVerificationPlan(result, manifest))
       assert.ok(commands.includes('npm run verify:architecture:prepared'), file)
-      if (group === 'ops') assert.ok(commands.includes('npm run test:ops:core'), file)
+      if (group === 'ops') assert.ok(commands.includes('npm run test:ops:prepared'), file)
     }
   }
   for (const file of ['trada/tooling/scripts/ops/new-deployer.sh', 'trada/tooling/scripts/release/unknown.mjs', 'docs/prototypes/new-app/index.html']) {
@@ -443,9 +442,9 @@ test('shared UI plus ops retains all frontend and changed backend gates without 
     'trada/tooling/scripts/ops/frontend-release-build.mjs',
   ], manifest)
   const commands = commandText(createVerificationPlan(result, manifest, { availablePrototypes: ['user-guide'] }))
-  assert.ok(commands.includes('npm run test:web'))
-  assert.ok(commands.includes('npm run test:ops:core'))
-  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run test:run --if-present'))
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run'))
+  assert.ok(commands.includes('npm run test:ops:prepared'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run test:run'))
   assert.ok(commands.includes('node trada/tooling/scripts/verification-prototypes.mjs user-guide'))
   assert.equal(commands.filter((command) => command === 'npm run verify:architecture:prepared').length, 1)
 })
@@ -460,7 +459,7 @@ test('full fallback still verifies registered prototypes and explicit opt-in con
   assert.ok(commands.includes('npm run verify:full'))
   assert.ok(commands.includes('node --test --test-concurrency=1 trada/tooling/scripts/ops/app-release-containers.test.mjs'))
   assert.equal(commands.filter((command) => command === 'node trada/tooling/scripts/verification-prototypes.mjs user-guide').length, 1)
-  assert.ok(!commands.includes('npm run test:ops:core')) // already owned by verify:full
+  assert.ok(!commands.includes('npm run test:ops:prepared')) // already owned by verify:full
 })
 
 test('root test script additions select their group while lifecycle and build scripts remain full', () => {
@@ -469,7 +468,7 @@ test('root test script additions select their group while lifecycle and build sc
   const result = classifyChangedFiles(['package.json'], manifest, { dependencyContext: context })
   assert.equal(result.scope, 'checks')
   assert.deepEqual(result.groups, ['ops', 'tooling'])
-  assert.ok(commandText(createVerificationPlan(result, manifest)).includes('npm run test:ops:core'))
+  assert.ok(commandText(createVerificationPlan(result, manifest)).includes('npm run test:ops:prepared'))
   for (const name of ['build:packages', 'postinstall', 'deploy:production', 'new-script']) {
     const candidate = structuredClone(context)
     candidate.headPackage.scripts[name] = 'node something.mjs'
@@ -501,7 +500,7 @@ test('a dependency-only change reaches its owning App even when no App source ch
   assert.deepEqual(result.backendApps, [])
   assert.deepEqual(result.files, ['package-lock.json'])
   const commands = commandText(createVerificationPlan(result, manifest))
-  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run --if-present'))
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run'))
   assert.ok(!commands.some((command) => command.includes('backend/apps/richer')))
 })
 
@@ -510,7 +509,7 @@ test('real CLI JSON separates formal and diagnostic plans, resolves the base, an
   try {
     await mkdir(path.join(root, 'trada/tooling/scripts'), { recursive: true })
     await mkdir(path.join(root, 'trada/foundation/shared/src'), { recursive: true })
-    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs', 'verification-runtime-impact.mjs', 'verification-risk.mjs']) {
+    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs', 'verification-runtime-impact.mjs', 'verification-risk.mjs', 'verification-workspaces.mjs','verification-receipt.mjs']) {
       await writeFile(path.join(root, 'trada/tooling/scripts', file), await readFile(new URL(file, import.meta.url)))
     }
     await writeFile(path.join(root, 'trada/foundation/shared/src/app-manifest.json'), JSON.stringify(manifest))
@@ -529,10 +528,10 @@ test('real CLI JSON separates formal and diagnostic plans, resolves the base, an
     assert.equal(output.status, 0, output.stderr)
     const report = JSON.parse(output.stdout)
     assert.equal(report.base, sha)
-    assert.equal(report.scope, 'full')
-    assert.equal(report.candidateScope, undefined)
+    assert.equal(report.scope, 'checks')
+    assert.equal(report.candidateScope, 'checks')
     assert.deepEqual(report.files, ['package.json'])
-    assert.ok(report.commands.some(([command, args]) => command === 'npm' && args.includes('verify:full')))
+    assert.ok(report.commands.some(([command, args]) => command === 'npm' && args.includes('verify:architecture:prepared')))
     const explained = cli('--json', '--explain', '--base', sha)
     assert.equal(explained.status, 0, explained.stderr)
     const diagnostic = JSON.parse(explained.stdout)
@@ -580,7 +579,7 @@ test('real CLI JSON separates formal and diagnostic plans, resolves the base, an
 test('docs-only supplemental CLI runs the existing copy guard and otherwise has no extras', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-verifier-docs-'))
   try {
-    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs', 'verification-runtime-impact.mjs', 'verification-risk.mjs']) {
+    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs', 'verification-runtime-impact.mjs', 'verification-risk.mjs', 'verification-workspaces.mjs','verification-receipt.mjs']) {
       const target = path.join(root, 'trada/tooling/scripts', file)
       await mkdir(path.dirname(target), { recursive: true })
       await writeFile(target, await readFile(new URL(file, import.meta.url)))
@@ -620,8 +619,10 @@ test('real CLI executes only the selected workspaces and stops before lint/build
       'trada/foundation/shared/src/app-manifest.json': JSON.stringify(manifest),
       'package.json': JSON.stringify({
         name: 'verification-fixture', private: true, workspaces: ['frontend/apps/*'],
-        scripts: { 'build:packages': 'node record.mjs prepare', 'check:boundaries': 'node record.mjs boundaries', 'verify:full': 'node record.mjs full && node frontend/apps/richer/fail.mjs' },
+        scripts: { 'build:packages': 'node record.mjs prepare', 'check:boundaries': 'node record.mjs boundaries', 'check:file-size': 'node record.mjs size', 'verify:full': 'node record.mjs full && node frontend/apps/richer/fail.mjs' },
       }),
+      'backend/apps/richer/package.json': JSON.stringify({name:'richer-api-fixture',private:true,scripts:{'test:run':'node forbidden.mjs',lint:'node forbidden.mjs','build:workspace':'node forbidden.mjs'}}),
+      'trada/tooling/scripts/verify-architecture.mjs': "import {appendFileSync} from 'node:fs'; appendFileSync('executed.txt','architecture\\n');",
       'record.mjs': "import {appendFileSync} from 'node:fs'; appendFileSync('executed.txt', process.argv[2]+'\\n');",
       'frontend/apps/richer/package.json': JSON.stringify({
         name: 'richer-fixture', private: true,
@@ -632,7 +633,7 @@ test('real CLI executes only the selected workspaces and stops before lint/build
       'frontend/apps/richer/src/App.tsx': 'export const example = 1',
       'trada/design-system/test/progressive-help.test.mjs': "import test from 'node:test'; test('synthetic guard', () => {});",
     }
-    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs', 'verification-runtime-impact.mjs', 'verification-risk.mjs']) {
+    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs', 'verification-runtime-impact.mjs', 'verification-risk.mjs', 'verification-workspaces.mjs','verification-receipt.mjs']) {
       files[`trada/tooling/scripts/${file}`] = await readFile(new URL(file, import.meta.url), 'utf8')
     }
     for (const [file, contents] of Object.entries(files)) {
@@ -647,14 +648,14 @@ test('real CLI executes only the selected workspaces and stops before lint/build
     const output = spawnSync(process.execPath, ['trada/tooling/scripts/verify-affected.mjs', '--app', 'richer'], { cwd: root, encoding: 'utf8' })
     assert.equal(output.status, 17, output.stderr)
     assert.match(output.stdout, /Verification scope: apps/)
-    assert.match(output.stdout, /Verification failed: 4\/10 commands passed/)
+    assert.match(output.stdout, /Verification failed: 5\/11 commands passed/)
     assert.doesNotMatch(output.stdout, /> npm .*run (lint|build:workspace)/)
-    assert.equal(await readFile(path.join(root, 'executed.txt'), 'utf8'), 'prepare\nboundaries\n')
+    assert.equal(await readFile(path.join(root, 'executed.txt'), 'utf8'), 'size\nboundaries\narchitecture\n')
     await rm(path.join(root, 'executed.txt'))
     const effective = spawnSync(process.execPath, ['trada/tooling/scripts/verify-affected.mjs'], { cwd: root, encoding: 'utf8' })
     assert.equal(effective.status, 17, effective.stderr)
-    assert.match(effective.stdout, /Verification scope: full/)
-    assert.equal(await readFile(path.join(root, 'executed.txt'), 'utf8'), 'full\n')
+    assert.match(effective.stdout, /Verification scope: apps/)
+    assert.equal(await readFile(path.join(root, 'executed.txt'), 'utf8'), 'size\nboundaries\narchitecture\n')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

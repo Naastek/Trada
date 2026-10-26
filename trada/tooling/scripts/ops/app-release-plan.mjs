@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 import { validateInventory } from './frontend-release-plan.mjs'
+import { analyzeDependencyChanges } from '../verification-dependencies.mjs'
 import { isToolingPath } from './tooling-release-state.mjs'
 
 const BUSINESS_KIND = 'business-app'
@@ -60,6 +61,7 @@ function manifestApps(manifest) {
       frontendPrefixes: toPrefixes(entry.frontend.workspace, entry.frontend.sourceRoots, 'frontend'),
       backendPrefixes: toPrefixes(entry.backend.workspace, entry.backend.sourceRoots, 'backend'),
       backendWorkspace: entry.backend.workspace,
+      frontendWorkspace: entry.frontend.workspace,
     })
   }
   if (!apps.length) throw new Error('manifest has no runtime apps')
@@ -92,7 +94,7 @@ function orderedApps(apps, selected) {
  * `blocked` is deliberately distinct from `full`: callers must make the
  * explicit full-release decision after handling the stated safety condition.
  */
-export function planAppRelease(baselineValue, candidateValue, manifestValue) {
+export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext } = {}) {
   let baseline
   let candidate
   let apps
@@ -114,6 +116,16 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue) {
   if (baseline.nginxHash !== candidate.nginxHash) return blocked([], ['nginx-config-changed'])
 
   const paths = changedPaths(baseline, candidate)
+  const dependencyPaths = paths.some(sourcePath => sourcePath === 'package.json' || sourcePath === 'package-lock.json' || sourcePath.endsWith('/package.json'))
+  let dependencyImpact = null
+  if (dependencyPaths && dependencyContext) {
+    dependencyImpact = analyzeDependencyChanges({ ...dependencyContext, manifest: manifestValue })
+    if (!dependencyImpact.safe) return blocked([], ['configuration-or-root-dependency-changed'])
+    const stableRootScripts = JSON.stringify(dependencyContext.basePackage.scripts) === JSON.stringify(dependencyContext.headPackage.scripts)
+    const lifecycleChanged = Object.keys({...dependencyContext.baseLock.packages,...dependencyContext.headLock.packages}).some(key => (dependencyContext.baseLock.packages[key]?.hasInstallScript || dependencyContext.headLock.packages[key]?.hasInstallScript) && JSON.stringify(dependencyContext.baseLock.packages[key]) !== JSON.stringify(dependencyContext.headLock.packages[key]))
+    if (!dependencyImpact.safe || !stableRootScripts || lifecycleChanged) return blocked([], ['configuration-or-root-dependency-changed'])
+  }
+  const effectivePaths = [...new Set([...paths, ...(dependencyImpact?.safe ? dependencyImpact.files : [])])].sort()
   if (paths.length === 0) return plan('noop', [], ['no-source-changes'])
 
   const frontendApps = new Set()
@@ -121,7 +133,28 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue) {
   const reasons = new Set()
   let sharedUiSource = false
   let toolingChanged = false
-  for (const sourcePath of paths) {
+  for (const sourcePath of effectivePaths) {
+    if (dependencyImpact?.safe && (sourcePath === 'package.json' || sourcePath === 'package-lock.json')) continue
+    const packagePath = sourcePath.endsWith('/package.json')
+    if (packagePath) {
+      const workspace = sourcePath.slice(0,-'/package.json'.length)
+      const pair = dependencyContext?.workspacePackages?.[workspace]
+      const withoutDependencies = value => {
+        if (!value) return null
+        const result = {...value}
+        for (const key of ['dependencies','devDependencies','optionalDependencies','peerDependencies','peerDependenciesMeta','version','description']) delete result[key]
+        return JSON.stringify(Object.fromEntries(Object.entries(result).sort(([a],[b])=>a.localeCompare(b))))
+      }
+      if (!dependencyImpact?.safe || !pair?.before || !pair?.after || withoutDependencies(pair.before) !== withoutDependencies(pair.after)) return blocked([], ['configuration-or-root-dependency-changed'])
+      if (workspace === 'trada/design-system') { sharedUiSource = true; reasons.add('shared-ui-dependency-changed'); continue }
+      const frontendOwner = apps.find(app=>app.frontendWorkspace===workspace)
+      const backendOwner = apps.find(app=>app.backendWorkspace===workspace)
+      if (frontendOwner) { frontendApps.add(frontendOwner.key); reasons.add('app-workspace-dependency-changed'); continue }
+      if (backendOwner) {
+        if (backendOwner.kind !== BUSINESS_KIND) return blocked([backendOwner.key],['passauth-backend-changed'])
+        backendApps.add(backendOwner.key); reasons.add('app-workspace-dependency-changed'); continue
+      }
+    }
     if (baseline.files[sourcePath]?.startsWith('120000:') || candidate.files[sourcePath]?.startsWith('120000:')) {
       return blocked([], ['changed-symbolic-link'])
     }
@@ -129,15 +162,21 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue) {
       toolingChanged = true
       continue
     }
+    if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)) continue
     if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {
       return blocked(orderedApps(apps, new Set(apps.map((app) => app.key))), ['shared-ui-selector-typography-changed'])
+    }
+    if (sourcePath.startsWith('frontend/integrations/themePreference/') || sourcePath.startsWith('frontend/integrations/feishuIdentity/')) {
+      if (!SOURCE_FILE.test(sourcePath) && !TEST_FILE.test(sourcePath)) return blocked([], ['unknown-path-changed'])
+      sharedUiSource = true
+      reasons.add('shared-frontend-integration-source')
+      continue
     }
     if (sourcePath.startsWith('trada/design-system/src/')) {
       sharedUiSource = true
       reasons.add('shared-ui-frontend-source')
       continue
     }
-    if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)) continue
 
     const frontend = appForPath(sourcePath, apps, 'frontend')
     if (frontend) {
@@ -157,6 +196,17 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue) {
     const backendWorkspace = appForBackendWorkspacePath(sourcePath, apps)
     if (backendWorkspace && isMigrationOrSeedPath(sourcePath, backendWorkspace)) {
       return blocked([backendWorkspace.key], ['migration-review-required'])
+    }
+    const localPackage = [
+      ['packages/formdesk-domain/', ['formdesk'], ['formdesk']],
+      ['packages/document-text/', [], ['expenses','buttercheck']],
+    ].find(([prefix]) => sourcePath.startsWith(prefix) && (sourcePath.startsWith(prefix+'src/') || packagePath))
+    if (localPackage) {
+      if (!packagePath && !SOURCE_FILE.test(sourcePath)) return blocked([],['owned-runtime-input-review-required'])
+      for (const key of localPackage[1]) if (apps.some(app=>app.key===key)) frontendApps.add(key)
+      for (const key of localPackage[2]) if (apps.some(app=>app.key===key)) backendApps.add(key)
+      reasons.add('owned-runtime-package-source')
+      continue
     }
     if (sourcePath.startsWith('trada/foundation/') || sourcePath.startsWith('packages/')) {
       return blocked([], ['shared-runtime-changed'])

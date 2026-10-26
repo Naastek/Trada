@@ -4,16 +4,17 @@ set -euo pipefail
 # Optional artifact arguments are explicit and must remain together at the end.
 prebuilt_requested=0
 prebuilt_images_dir=""
+prebuilt_apps_dir=""
 prebuilt_manifest_sha=""
-if [[ "$#" -ge 6 && "${@: -4:1}" == --prebuilt-images && "${@: -2:1}" == --prebuilt-manifest-sha256 ]]; then
+if [[ "$#" -ge 6 && ( "${@: -4:1}" == --prebuilt-images || "${@: -4:1}" == --prebuilt-apps ) && "${@: -2:1}" == --prebuilt-manifest-sha256 ]]; then
   prebuilt_requested=1
-  prebuilt_images_dir="${@: -3:1}"
+  if [[ "${@: -4:1}" == --prebuilt-apps ]]; then prebuilt_apps_dir="${@: -3:1}"; prebuilt_requested=2; else prebuilt_images_dir="${@: -3:1}"; fi
   prebuilt_manifest_sha="${@: -1:1}"
   retained_argument_count=$(( $# - 4 ))
   set -- "${@:1:retained_argument_count}"
 fi
 
-deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | (--folio-read-model | --tools-only) [--recover-failed-commit <failed-full-sha>] | --app <app>] [--prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>]'
+deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | (--folio-read-model | --tools-only) [--recover-failed-commit <failed-full-sha>] | --app <app>] [--prebuilt-apps <frontend-bundle-directory> | --prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>]'
 
 if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) || ( "$#" -eq 5 && ( "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) && "${4:-}" == --recover-failed-commit && "${5:-}" =~ ^[a-f0-9]{40}$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
@@ -27,8 +28,12 @@ requested_app_scope=""
 if [[ "$requested_release_mode" == --app ]]; then requested_app_scope="${4:-}"; fi
 requested_recovery_commit="${5:-}"
 if [[ "$prebuilt_requested" == 1 ]]; then
-  [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model ]] || { echo 'Prebuilt images require explicit full or read-model release.' >&2; exit 2; }
+  [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model || ( "$requested_release_mode" == --app && "$requested_app_scope" =~ ^(stoka|richer)$ ) ]] || { echo 'Prebuilt images require explicit full or read-model release.' >&2; exit 2; }
   [[ "$prebuilt_manifest_sha" =~ ^[0-9a-f]{64}$ && -d "$prebuilt_images_dir" && ! -L "$prebuilt_images_dir" ]] || { echo 'Invalid prebuilt directory or trusted manifest digest.' >&2; exit 2; }
+fi
+if [[ "$prebuilt_requested" == 2 ]]; then
+  [[ "$requested_release_mode" == auto || "$requested_release_mode" == --app ]] || { echo 'Prebuilt Apps require a scoped frontend/App release.' >&2; exit 2; }
+  [[ "$prebuilt_manifest_sha" =~ ^[a-f0-9]{64}$ && -d "$prebuilt_apps_dir" && ! -L "$prebuilt_apps_dir" ]] || { echo 'Invalid prebuilt Apps bundle or trusted digest.' >&2; exit 2; }
 fi
 if [[ ! "$confirmed_head" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Production deployment confirmation must be a full 40-character lowercase commit SHA." >&2
@@ -85,11 +90,14 @@ verify_archived_deploy_file \
 
 deployment_helpers=(
   prebuilt-container-bundle.py
+  ../verification-dependencies.mjs
+  release-dependency-context.mjs
   frontend-release-plan.mjs
   frontend-release-artifacts.mjs
   frontend-release-build.mjs
   deploy-frontend-remote.sh
   app-release-plan.mjs
+  app-release-bundle.mjs
   app-release-build.mjs
   app-release-runtime.mjs
   container-runtime-proof.mjs
@@ -401,15 +409,27 @@ node "$tmpdir/trada/tooling/scripts/release/resolve-release-metadata.mjs" \
 [[ -s "$tmpdir/.trada-release.json" ]] || { echo 'Release metadata was not generated.' >&2; exit 1; }
 if [[ "$prebuilt_requested" == 1 ]]; then
   python3 "$archive_ops_root/prebuilt-container-bundle.py" --bundle "$prebuilt_images_dir" \
-    --source-root "$tmpdir" --commit "$confirmed_head" --manifest-sha256 "$prebuilt_manifest_sha"
+    --source-root "$tmpdir" --commit "$confirmed_head" --manifest-sha256 "$prebuilt_manifest_sha" --apps "${requested_app_scope:-stoka,richer}"
   [[ ! -e "$tmpdir/.trada-images" && ! -e "$tmpdir/.trada-images-request.json" ]] || { echo 'Prebuilt request paths must not be tracked source.' >&2; exit 1; }
   mkdir "$tmpdir/.trada-images"
-  cp -- "$prebuilt_images_dir/manifest.json" "$prebuilt_images_dir/stoka.image.tar.gz" "$prebuilt_images_dir/richer.image.tar.gz" "$tmpdir/.trada-images/"
+  cp -- "$prebuilt_images_dir/manifest.json" "$tmpdir/.trada-images/"
+  prebuilt_image_apps="${requested_app_scope:-stoka,richer}"
+  for prebuilt_image_app in ${prebuilt_image_apps//,/ }; do cp -- "$prebuilt_images_dir/$prebuilt_image_app.image.tar.gz" "$tmpdir/.trada-images/"; done
   python3 - "$tmpdir/.trada-images-request.json" "$confirmed_head" "$prebuilt_manifest_sha" <<'PREBUILT_REQUEST'
 import json,sys
 with open(sys.argv[1], 'x') as output:
     json.dump({'schemaVersion':1,'sourceCommit':sys.argv[2],'manifestSha256':sys.argv[3]}, output)
 PREBUILT_REQUEST
+fi
+if [[ "$prebuilt_requested" == 2 ]]; then
+  node "$archive_ops_root/app-release-bundle.mjs" validate "$prebuilt_apps_dir" "$tmpdir" "$confirmed_head" "$prebuilt_manifest_sha"
+  [[ ! -e "$tmpdir/.trada-apps" && ! -e "$tmpdir/.trada-apps-request.json" ]] || { echo 'Prebuilt Apps request paths must not be tracked.' >&2; exit 1; }
+  cp -R -- "$prebuilt_apps_dir" "$tmpdir/.trada-apps"
+  python3 - "$tmpdir/.trada-apps-request.json" "$confirmed_head" "$prebuilt_manifest_sha" <<'PREBUILT_APPS_REQUEST'
+import json,sys
+with open(sys.argv[1],'x') as output:
+    json.dump({'schemaVersion':1,'sourceCommit':sys.argv[2],'manifestSha256':sys.argv[3]},output)
+PREBUILT_APPS_REQUEST
 fi
 release_token="$(git rev-parse --short=12 "$confirmed_head")-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 

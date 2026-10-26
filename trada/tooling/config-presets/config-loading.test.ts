@@ -22,7 +22,8 @@ test('root test and architecture verification execute the tooling preset regress
   assert.match(packageJson.scripts['test:tooling'], /node --test trada\/tooling\/scripts\/verify-affected\.test\.mjs/)
   assert.match(packageJson.scripts['test:packages'], /^npm run build:packages && /)
   assert.match(packageJson.scripts['test:delete-auth'], /^npm --workspace \.\/backend\/apps\/platform run build && /)
-  const opsCommands = (packageJson.scripts['test:ops:core'] as string).split(' && ')
+  assert.equal(packageJson.scripts['test:ops:core'],'npm run build:packages && npm run test:ops:prepared')
+  const opsCommands = ['npm run build:packages',...(packageJson.scripts['test:ops:prepared'] as string).replace('npm run test:ops:compiled',packageJson.scripts['test:ops:compiled']).split(' && ')]
   const sharedBuild = 'npm run build:packages'
   const sealBuild = 'npm --workspace ./backend/apps/seal run build:workspace'
   const platformBuild = 'npm --workspace ./backend/apps/platform run build:workspace'
@@ -35,7 +36,7 @@ test('root test and architecture verification execute the tooling preset regress
   assert.ok(opsCommands.indexOf(sealBuild) < opsCommands.indexOf(boundaryTests))
   assert.ok(opsCommands.indexOf(sharedBuild) < opsCommands.indexOf(platformBuild))
   assert.ok(opsCommands.indexOf(platformBuild) < opsCommands.indexOf(deleteAuthTests))
-  assert.doesNotMatch(packageJson.scripts['test:ops:core'], /npm run test:delete-auth|run build(?:\s|$)/)
+  assert.doesNotMatch(packageJson.scripts['test:ops:prepared'], /npm run test:delete-auth|run build(?:\s|$)|build:packages/)
   assert.equal(packageJson.scripts['test:packages'], 'npm run build:packages && npm run test:packages:prepared')
   assert.match(packageJson.scripts['test:packages:prepared'], /npm run test:tooling/)
   assert.equal(packageJson.scripts['verify:architecture:prepared'], 'npm run test:packages:prepared && node scripts/verify-architecture.mjs')
@@ -50,7 +51,7 @@ test('aggregate verification preserves dependency preparation and full gate cove
     apps: Array<{ frontend: { workspace: string }; backend: { workspace: string } }>
   }
 
-  assert.equal(scripts.build, 'npm run verify:architecture && npm run build:web:apps && npm run build:api:apps')
+  assert.equal(scripts.build, 'npm run build:packages && npm run check:architecture && npm run build:web:apps && npm run build:api:apps')
   assert.equal(scripts['verify:architecture'], 'npm run test:packages && node scripts/verify-architecture.mjs')
   assert.match(scripts['test:packages'], /^npm run build:packages && /)
   assert.equal(scripts['build:web'], 'npm run build:packages && npm run build:web:apps')
@@ -67,13 +68,13 @@ test('aggregate verification preserves dependency preparation and full gate cove
     assert.deepEqual(commands.toSorted(), expected.toSorted(), `${script} must compile every registered workspace exactly once`)
   }
 
-  assert.equal(scripts.test, 'npm run check:file-size && npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core')
+  assert.equal(scripts.test, 'npm run check:file-size && npm run verify:architecture && npm run test:web:prepared && npm run test:api:prepared && npm run test:ops:prepared')
   assert.equal(scripts['test:ops'], 'npm run test:ops:core && npm run test:packages')
   assert.doesNotMatch(scripts['test:ops:core'], /test:packages/)
   assert.deepEqual(scripts['verify:full'].split(' && '), [
-    'npm run check:file-size', 'npm run build:packages', 'npm run lint',
-    'npm run verify:architecture:prepared', 'npm run test:web', 'npm run test:api',
-    'npm run test:ops:core', 'npm run build:web:apps', 'npm run build:api:apps',
+    'npm run check:file-size', 'npm run build:packages', 'npm run lint:prepared',
+    'npm run verify:architecture:prepared', 'npm run test:web:prepared', 'npm run test:api:prepared',
+    'npm run build:web:apps', 'npm run build:api:apps', 'npm run test:ops:compiled',
   ])
 })
 

@@ -343,3 +343,79 @@ test('fails closed for imported, computed and destructured factory methods at st
     finally { await rm(fixture.root, { recursive: true, force: true }) }
   }
 })
+
+test('admits new pure helper imports, moves and removals without changing startup work',async()=>{
+  const cases=[
+    ['export function business(v){return v}',"import { helper } from './helper.js'; export function business(v){return helper(v)}",{}, {'helper.ts':"export interface CalculationSchema { schemaName: 'create table label' }; export const factor = 2; export function helper(v){return v*factor}"}],
+    ["import { helper } from './old.js'; export function business(v){return helper(v)}","import { helper } from './new.js'; export function business(v){return helper(v)}",{'old.ts':'export function helper(v){return v*2}'},{'new.ts':'export function helper(v){return v*3}'}],
+    ["export { helper } from './old.js'",'export function business(v){return v}',{'old.ts':'export function helper(v){return v}'},{}],
+  ]
+  for(const [before,after,oldModules,newModules]of cases){
+    const f=await rootsWithModules(before,after,oldModules,newModules,'calculator')
+    try{assert.equal(verifyAppSchemaUnchanged(f.previous,f.candidate,'calculator').app,'calculator')}
+    finally{await rm(f.root,{recursive:true,force:true})}
+  }
+})
+
+test('admits literal Express routes with existing authorization and delayed handlers',async()=>{
+  const before="import express from 'express'; function requireActor(req){if(!req.actor)throw Error('401')}; export function createApp(){const app=express(); app.use(authenticate); return app}"
+  const after=before.replace('return app',"app.post('/api/new', (req,res)=>{requireActor(req);res.json(compute(req.body))}); return app")
+  const f=await rootsWithModules(before,"import { compute } from './helper.js';"+after,{}, {'helper.ts':'export function compute(input){return input.value*2}'},'calculator')
+  try{assert.equal(verifyAppSchemaUnchanged(f.previous,f.candidate,'calculator').app,'calculator')}
+  finally{await rm(f.root,{recursive:true,force:true})}
+})
+
+test('new runtime modules retain DDL, loading, class and top-level execution gates',async()=>{
+  const hazards=[
+    "globalThis.db.exec('create table x(id text)')",
+    "export function handler(db){db.exec('create table x(id text)')}",
+    'export function handler(db,sql){db.exec(sql)}',
+    'export namespace Hidden { export const value = run() }',
+    'export class Service { static value = run() }',
+    '@decorate export class Service {}',
+    "export function handler(){return import('./hidden.js')}",
+    'export const value = readFileSync(file)',
+  ]
+  for(const source of hazards){
+    const f=await rootsWithModules('export function run(v){return v}',"import './new.js'; export function run(v){return v}",{}, {'new.ts':source},'calculator')
+    try{assert.throws(()=>verifyAppSchemaUnchanged(f.previous,f.candidate,'calculator'),/startup review required/)}
+    finally{await rm(f.root,{recursive:true,force:true})}
+  }
+})
+
+test('route allowance cannot hide startup calls, reassigned receivers, middleware factories or dynamic SQL',async()=>{
+  const before="import express from 'express'; export function createApp(){const app=express(); return app}"
+  const changes=[
+    "app.get('/new', buildHandler());",
+    "app.get('/new', (req,res)=>db.exec(globalThis.sql));",
+    "app.get('/new', (req,res)=>db.exec('create table hidden(id text)'));",
+    "app.get('/new', (req,res)=>import('./hidden.js'));",
+    "app.get = dangerous; app.get('/new', handler);",
+    "const alias=app; alter(alias); app.get('/new', handler);",
+    'app.get(dynamicPath, handler);',
+  ]
+  for(const change of changes){
+    const f=await roots(before,before.replace('return app',change+'return app'),'calculator')
+    try{assert.throws(()=>verifyAppSchemaUnchanged(f.previous,f.candidate,'calculator'),/schema\/startup fingerprint changed/,change)}
+    finally{await rm(f.root,{recursive:true,force:true})}
+  }
+})
+
+test('new static import cannot activate previously dormant existing initialization',async()=>{
+  const f=await rootsWithModules('export function handler(){return 1}',"import './dormant.js'; export function handler(){return 1}",{'dormant.ts':'globalThis.db.exec(globalThis.sql)'},{'dormant.ts':'globalThis.db.exec(globalThis.sql)'},'calculator')
+  try{assert.throws(()=>verifyAppSchemaUnchanged(f.previous,f.candidate,'calculator'),/schema\/startup fingerprint changed/)}
+  finally{await rm(f.root,{recursive:true,force:true})}
+})
+
+
+test('Express receiver aliases and shadowed factories cannot hide immediate registration effects',async()=>{
+  for(const setup of [
+    "import express from 'express'; export function createApp(){const app=express(); const alias=app; alias.get=dangerous; return app}; createApp()",
+    "import express from 'express'; export function createApp(express){const app=express(); return app}; createApp()",
+    "import express from 'express'; export function createApp({express}){const app=express(); return app}; createApp()",
+  ]){
+    const f=await roots(setup,setup.replace('return app',"app.get('/new',handler); return app"),'calculator')
+    try{assert.throws(()=>verifyAppSchemaUnchanged(f.previous,f.candidate,'calculator'),/fingerprint changed/)}
+    finally{await rm(f.root,{recursive:true,force:true})}
+  }
+})
