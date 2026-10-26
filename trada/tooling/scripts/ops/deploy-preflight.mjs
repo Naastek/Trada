@@ -10,7 +10,8 @@ import { loadGitReleaseDependencyContext } from './release-dependency-context.mj
 import { resolveReleaseMetadata } from '../release/resolve-release-metadata.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
-const DEFAULT_ENV_FILE = '/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/trada/trada-deploy.env'
+const SERVER_INFO_DIR = process.env.TRADA_SERVER_INFO_DIR || '/Users/junyu/DevProjects/SC Server Info/tencent cloud 1'
+const DEFAULT_ENV_FILE = join(SERVER_INFO_DIR, 'trada/trada-deploy.env')
 const MANIFEST_PATH = 'trada/foundation/shared/src/app-manifest.json'
 const NGINX_PATH = 'docs/ops/nginx-trada-dual-app.conf'
 
@@ -181,7 +182,7 @@ export function suggestDeployCommand({ plan, production, noteError, dirty, basel
   return {ready:false,blockers:plan.reasons,hint:'先处理列出的归属、配置或迁移审查项；blocked 不能用完整发布参数绕过。',maintenance:false}
 }
 
-export function buildReport({ offline = false, envFile, baseline, command = 'plan' } = {}) {
+export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE, baseline, command = 'plan' } = {}) {
   const head = gitText(['rev-parse', 'HEAD'])
   const branch = gitText(['rev-parse', '--abbrev-ref', 'HEAD'])
   const dirty = gitText(['status', '--porcelain']).split(/\r?\n/).filter(Boolean)
@@ -194,7 +195,10 @@ export function buildReport({ offline = false, envFile, baseline, command = 'pla
   if (baselineCommit && command === 'plan') {
     if (!/^[a-f0-9]{40}$/.test(baselineCommit)) throw new Error('baseline must be a full 40-character SHA')
     gitText(['cat-file', '-e', baselineCommit + '^{commit}'])
-    const nginxConfig = join(REPO_ROOT, NGINX_PATH)
+    const deployEnv = !offline && existsSync(envFile) ? parseEnvFile(readFileSync(envFile, 'utf8')) : {}
+    const nginxConfig = offline ? join(REPO_ROOT, NGINX_PATH)
+      : deployEnv.TRADA_DEPLOY_NGINX_CONFIG || process.env.TRADA_DEPLOY_NGINX_CONFIG
+        || join(SERVER_INFO_DIR, 'trada/nginx-trada-dual-app.conf')
     const manifest = JSON.parse(gitText(['show',head+':'+MANIFEST_PATH]))
     const candidateInventory = createInventory(REPO_ROOT, head, nginxConfig)
     const baselineInventory = baseline ? createInventory(REPO_ROOT, baselineCommit, nginxConfig) : production.sourceInventory

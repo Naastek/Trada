@@ -95,6 +95,24 @@ test('mixed deployment tooling and business source requires an explicit tooling 
   })
 })
 
+test('Design System audit catalogs remain non-runtime while shared sources and unknown JSON retain their gates', () => {
+  const catalogs = ['trada/design-system/catalog.json', 'trada/design-system/test/catalog-v2-audit.json']
+  for (const catalog of catalogs) {
+    assert.equal(planAppRelease(...changed(catalog), manifest).mode, 'noop')
+    assert.deepEqual(planAppRelease(...changed(catalog, 'trada/design-system/src/scrollArea.tsx'), manifest), {
+      mode: 'frontend', apps: runtimeApps, reasons: ['shared-ui-frontend-source'],
+    })
+    const [baseline, candidate] = changed(catalog)
+    candidate.files[catalog] = `120000:${'2'.repeat(40)}`
+    assert.equal(planAppRelease(baseline, candidate, manifest).mode, 'blocked')
+  }
+  for (const path of ['trada/design-system/unknown.json', 'trada/design-system/test/unknown.json']) {
+    assert.deepEqual(planAppRelease(...changed(path), manifest), {
+      mode: 'blocked', apps: [], reasons: ['unknown-path-changed'],
+    })
+  }
+})
+
 test('selector assets and unsafe shared, configuration, auth, unknown, and symlink paths are blocked', () => {
   for (const [path, apps, reason] of [
     ['trada/design-system/src/styles/typography.css', runtimeApps, 'shared-ui-selector-typography-changed'],

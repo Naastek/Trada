@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 
 import {
   isPrimarilyChinese,
+  buildReport,
   parseEnvFile,
   parseRemoteState,
   remoteStateScript,
@@ -12,6 +17,17 @@ import {
 
 const SHA = 'a'.repeat(40)
 const production = { online: true, releaseCommit: SHA, journal: null, maintenanceGates: 0, deployLockUsers: 0 }
+
+test('online planning reads the launcher private Nginx input while offline planning keeps the repository template', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'trada-preflight-nginx-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const envFile = join(directory, 'deploy.env')
+  const absentConfig = join(directory, 'private-nginx.conf')
+  writeFileSync(envFile, `TRADA_DEPLOY_NGINX_CONFIG='${absentConfig}'\n`)
+  const baseline = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  assert.throws(() => buildReport({ envFile, baseline }), /Nginx config/)
+  assert.equal(buildReport({ envFile, baseline, offline: true }).plan.mode, 'noop')
+})
 
 test('parses quoted and exported deploy environment values', () => {
   const env = parseEnvFile([

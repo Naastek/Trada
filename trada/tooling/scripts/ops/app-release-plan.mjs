@@ -162,7 +162,9 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       toolingChanged = true
       continue
     }
-    if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)) continue
+    if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)
+      || sourcePath === 'trada/design-system/catalog.json'
+      || sourcePath === 'trada/design-system/test/catalog-v2-audit.json') continue
     if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {
       return blocked(orderedApps(apps, new Set(apps.map((app) => app.key))), ['shared-ui-selector-typography-changed'])
     }
