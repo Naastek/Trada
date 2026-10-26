@@ -11,7 +11,12 @@ export const PUBLIC_RELEASE_HISTORY_LIMIT = 100
 
 export function publicReleaseMetadata(metadata: ReleaseMetadata, appKey: string) {
   if (!metadata.apps[appKey]) throw new Error(`Unknown release App: ${appKey}`)
-  const history = metadata.history.filter((entry) => entry.apps.includes(appKey))
+  const history = metadata.history.flatMap((entry) => {
+    if (!entry.apps.includes(appKey) || entry.appSubjects?.[appKey] === null) return []
+    const { originalSubject: _original, appSubjects: _subjects, ...record } = entry
+    return [{ ...record, subject: entry.appSubjects?.[appKey] ?? entry.subject,
+      apps: [appKey], appVersions: { [appKey]: entry.appVersions[appKey] } }]
+  })
   return { ...metadata, history: history.slice(0, PUBLIC_RELEASE_HISTORY_LIMIT), historyTotal: history.length, integrity: 'public-view' }
 }
 

@@ -13,6 +13,7 @@ export interface ReleaseHistoryEntry {
   bump: ReleaseBump | null
   tradaVersion: string | null
   appVersions: Record<string, string>
+  appSubjects?: Partial<Record<string, string | null>>
 }
 
 export interface ReleaseMetadata {
@@ -36,6 +37,7 @@ export const RELEASE_METADATA_FILENAME: '.trada-release.json'
 export const RELEASE_METADATA_SCHEMA_VERSION: 1
 export function classifyReleasePaths(paths: string[], context: { apps: unknown[]; policy: Record<string, unknown> }): string[]
 export function inferReleaseBump(message: string): ReleaseBump
+export function validateAppReleaseNotes(message: string, paths: string[], context: { apps: unknown[]; policy: Record<string, unknown> }): Record<string, string>
 export function resolveReleaseMetadata(options?: {
   repoRoot?: string
   revision?: string

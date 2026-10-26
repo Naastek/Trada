@@ -28,6 +28,8 @@ export type ReleaseHistoryEntry = {
     bump: ReleaseBump | null;
     tradaVersion: string | null;
     appVersions: Partial<Record<RuntimeEnabledAppKey, string>>;
+    /** App-specific user-facing notes; null hides a reviewed technical-only row. */
+    appSubjects?: Partial<Record<RuntimeEnabledAppKey, string | null>>;
 };
 export type ReleaseMetadata = {
     schemaVersion: 1;

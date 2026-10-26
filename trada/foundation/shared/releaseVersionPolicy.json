@@ -4,9 +4,11 @@
   "baselineCommit": "886600e7243894437a6b2cbc080b1eba7722c09a",
   "baselineVersion": "1.0.0",
   "appBumpMode": "independent",
+  "appNotesMode": "scoped",
   "legacyHistoryPolicyCommit": "7fa84c1cea40a6bbbc84cd1004991b88d886d150",
   "allAppsPaths": [
     "frontend/integrations/feishuIdentity/",
+    "frontend/integrations/themePreference/",
     "trada/design-system/",
     "trada/foundation/shared/",
     "trada/foundation/contracts/",
@@ -24,7 +26,9 @@
     "tooling/config-presets/"
   ],
   "appPaths": {
+    "passauth": ["packages/feishu-identity/", "backend/integrations/feishu-ingress/"],
+    "seal": ["packages/feishu-identity/"],
     "formdesk": ["packages/formdesk-domain/"],
-    "expenses": ["packages/document-text/"]
+    "expenses": ["packages/document-text/", "packages/feishu-identity/"]
   }
 }

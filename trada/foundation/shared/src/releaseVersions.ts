@@ -25,6 +25,8 @@ export type ReleaseHistoryEntry = {
   bump: ReleaseBump | null
   tradaVersion: string | null
   appVersions: Partial<Record<RuntimeEnabledAppKey, string>>
+  /** App-specific user-facing notes; null hides a reviewed technical-only row. */
+  appSubjects?: Partial<Record<RuntimeEnabledAppKey, string | null>>
 }
 export type ReleaseMetadata = {
   schemaVersion: 1
@@ -127,7 +129,11 @@ export function getAppReleaseMetadata(key: string): AppReleaseMetadata {
     lastChangedCommit: RELEASE_METADATA.source.commit, lastChangedAt: RELEASE_METADATA.source.committedAt }
 }
 export function getReleaseHistory(options: { appKey?: string; limit?: number } = {}): ReleaseHistoryEntry[] {
-  const filtered = options.appKey ? RELEASE_METADATA.history.filter((entry) => entry.apps.includes(options.appKey as RuntimeEnabledAppKey)) : RELEASE_METADATA.history
+  const key = options.appKey as RuntimeEnabledAppKey | undefined
+  const filtered = key ? RELEASE_METADATA.history.flatMap((entry) => {
+    if (!entry.apps.includes(key) || entry.appSubjects?.[key] === null) return []
+    return [{ ...entry, subject: entry.appSubjects?.[key] ?? entry.subject }]
+  }) : RELEASE_METADATA.history
   if (options.limit === undefined) return [...filtered]
   if (!Number.isInteger(options.limit) || options.limit < 0) throw new Error('Release history limit must be a non-negative integer')
   return filtered.slice(0, options.limit)

@@ -92,6 +92,18 @@ function enableIndependentVersions(root: string, configuration = CURRENT_RELEASE
       'scripts/release/', 'scripts/ops/', 'tooling/config-presets/'] }))
   return commit(root, 'chore: enable independent app versions')
 }
+function enableScopedAppNotes(root: string) {
+  enableIndependentVersions(root)
+  const path = join(root, CURRENT_RELEASE_CONFIGURATION.policy)
+  const policy = JSON.parse(readFileSync(path, 'utf8'))
+  writeFileSync(path, JSON.stringify({ ...policy, appNotesMode: 'scoped' }))
+  return commit(root, 'chore: scope user-facing App releases')
+}
+function commitAppNote(root: string, subject: string, notes: string) {
+  git(root, 'add', '.')
+  git(root, 'commit', '-m', subject, '-m', notes)
+  return git(root, 'rev-parse', 'HEAD')
+}
 function migrateReleaseConfiguration(root: string) {
   const policy = JSON.parse(readFileSync(join(root, LEGACY_RELEASE_CONFIGURATION.policy), 'utf8'))
   write(root, CURRENT_RELEASE_CONFIGURATION.manifest, readFileSync(join(root, LEGACY_RELEASE_CONFIGURATION.manifest), 'utf8'))
@@ -135,6 +147,89 @@ describe('release version runtime interface', () => {
 })
 
 describe('deterministic release metadata engine', () => {
+  it('upgrades only Apps with their own notes even when a shared file changes', () => {
+    const { root } = makeRepo(); enableScopedAppNotes(root)
+    const before = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    write(root, 'trada/design-system/src/shell.tsx', 'export const shell = 1\n')
+    const revision = commitAppNote(root, 'fix: improve navigation', 'Release-Note-Zh: [stoka] 修复库存页面切换后筛选条件丢失的问题。')
+    const result = resolveReleaseMetadata({ repoRoot: root, revision, includeWorkingTree: false })
+    expect(result.apps.stoka.version).toBe('1.0.1')
+    expect(result.apps.passauth).toEqual(before.apps.passauth)
+    expect(result.history[0]).toMatchObject({ apps: ['stoka'], appSubjects: { stoka: '修复库存页面切换后筛选条件丢失的问题。' } })
+    expect(resolveReleaseMetadata({ repoRoot: root, revision, includeWorkingTree: false })).toEqual(result)
+    write(root, '.trada-release.json', serializeReleaseMetadata(result))
+    expect(loadArchivedReleaseMetadata({ repoRoot: root, expectedRevision: revision })).toEqual(result)
+  })
+  it('keeps per-App notes separate and preserves the numbered history before adoption', () => {
+    const { root } = makeRepo(); const prior = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    enableScopedAppNotes(root)
+    write(root, 'frontend/apps/stoka/App.tsx', '库存筛选\n')
+    write(root, 'frontend/apps/platform/App.tsx', '账号搜索\n')
+    const revision = commitAppNote(root, 'feat: improve workspaces', [
+      'Release-Note-Zh: [stoka] 可按仓库筛选库存。',
+      'Release-Note-Zh: [passauth] 可按姓名搜索账号。',
+    ].join('\n'))
+    const result = resolveReleaseMetadata({ repoRoot: root, revision, includeWorkingTree: false })
+    expect(result.history[0].appSubjects).toEqual({ stoka: '可按仓库筛选库存。', passauth: '可按姓名搜索账号。' })
+    expect(result.history.slice(1)).toEqual(prior.history)
+    expect(result.apps.stoka.version).toBe('1.1.0')
+    expect(result.apps.passauth.version).toBe('1.1.0')
+  })
+  it('does not upgrade any App for declared internal maintenance', () => {
+    const { root } = makeRepo(); enableScopedAppNotes(root)
+    const before = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    write(root, 'backend/apps/stoka/server.ts', 'export const internal = true\n')
+    const revision = commitAppNote(root, 'refactor(stoka): simplify storage', 'Release-Internal: [stoka] 整理存储实现，未调整用户功能或界面。')
+    const after = resolveReleaseMetadata({ repoRoot: root, revision, includeWorkingTree: false })
+    expect(after.apps).toEqual(before.apps)
+    expect(after.trada).toEqual(before.trada)
+    expect(after.history).toEqual(before.history)
+    expect(after.source.commit).toBe(revision)
+  })
+  it('rejects a global summary or a note about an unrelated App', () => {
+    const { root } = makeRepo(); enableScopedAppNotes(root)
+    write(root, 'backend/apps/stoka/server.ts', 'export const updated = true\n')
+    let revision = commitAppNote(root, 'fix(stoka): repair filter', 'Release-Note-Zh: 修复库存筛选的问题。')
+    expect(() => resolveReleaseMetadata({ repoRoot: root, revision, includeWorkingTree: false })).toThrow(/requires App update notes/)
+    git(root, 'commit', '--amend', '-m', 'fix(stoka): repair filter', '-m', 'Release-Note-Zh: [passauth] 可按姓名搜索账号。')
+    revision = git(root, 'rev-parse', 'HEAD')
+    expect(() => resolveReleaseMetadata({ repoRoot: root, revision, includeWorkingTree: false })).toThrow(/no corresponding runtime change/)
+  })
+  it('inherits separate App notes from merged commits and counts the merge once', () => {
+    const { root } = makeRepo(); enableScopedAppNotes(root)
+    git(root, 'checkout', '-b', 'feature')
+    write(root, 'backend/apps/stoka/server.ts', 'export const updated = true\n')
+    commitAppNote(root, 'feat(stoka): add filter', 'Release-Note-Zh: [stoka] 可按仓库筛选库存。')
+    git(root, 'checkout', 'main')
+    write(root, 'docs/parallel.md', '文档\n'); commit(root, 'docs: parallel change')
+    git(root, 'merge', '--no-ff', 'feature', '-m', 'Merge feature')
+    const result = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    expect(result.apps.stoka.version).toBe('1.1.0')
+    expect(result.apps.passauth.version).toBe('1.0.0')
+    expect(result.history[0].appSubjects).toEqual({ stoka: '可按仓库筛选库存。' })
+  })
+  it('keeps development changes unnumbered until their App release notes are committed', () => {
+    const { root } = makeRepo(); enableScopedAppNotes(root)
+    const before = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    write(root, 'frontend/apps/stoka/App.tsx', '库存筛选\n')
+    const development = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true })
+    expect(development.apps).toEqual(before.apps)
+    expect(development.trada).toEqual(before.trada)
+    expect(development.source.dirty).toBe(true)
+    expect(development.history[0].kind).toBe('development')
+  })
+  it('keeps inherited notes for other Apps when the merge supplies one App note', () => {
+    const { root } = makeRepo(); enableScopedAppNotes(root)
+    git(root, 'checkout', '-b', 'feature')
+    write(root, 'backend/apps/stoka/server.ts', 'export const updated = true\n')
+    write(root, 'frontend/apps/platform/App.tsx', '账号搜索\n')
+    commitAppNote(root, 'feat: improve workspaces', 'Release-Note-Zh: [stoka] 可按仓库筛选库存。\nRelease-Note-Zh: [passauth] 可按姓名搜索账号。')
+    git(root, 'checkout', 'main')
+    write(root, 'docs/parallel.md', '文档\n'); commit(root, 'docs: parallel change')
+    git(root, 'merge', '--no-ff', 'feature', '-m', 'Merge feature', '-m', 'Release-Note-Zh: [stoka] 库存列表可选择仓库。\nRelease-Internal: 整理合并记录。')
+    const result = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    expect(result.history[0].appSubjects).toEqual({ stoka: '库存列表可选择仓库。', passauth: '可按姓名搜索账号。' })
+  })
   it('runs the archived CLI through a symlinked directory and writes the confirmed metadata', () => {
     const { root } = makeRepo()
     const archive = mkdtempSync(join(tmpdir(), 'trada-release-cli-'))

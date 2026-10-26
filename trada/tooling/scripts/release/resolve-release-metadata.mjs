@@ -18,6 +18,31 @@ const LEGACY_APP_MANIFEST_PATH = 'packages/shared/src/app-manifest.json'
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const BUMP_RANK = { patch: 1, minor: 2, major: 3 }
 
+// Reviewed against the corresponding App diffs. Null hides a historical
+// technical-only bump without changing its already assigned version.
+const RECENT_APP_SUBJECTS = {
+  '1b1450fbd374348862cf0bf55c922d5ad0db6306': {
+    passauth: null, formdesk: null, stoka: null, expenses: null, richer: null,
+    calculator: null, folio: null, buttercheck: null, label: null,
+    seal: '绑定飞书账号时，身份验证未完成会提示联系管理员检查权限后重试。',
+  },
+  'dfe74aa22902a5c987283ff7ec925626e192c477': {
+    passauth: '新增“飞书集成”页面，集中管理个人账号及用印、报销、供应链连接。',
+    formdesk: '管理员可从个人菜单打开“只读模拟用户”，减少制单工作区的重复控件。',
+    stoka: '飞书接入设置移至账号中心的“飞书集成”，产品详情移除重复摘要。',
+    seal: '飞书连接设置移至账号中心，印章清单集中展示图片及编辑、替换和删除操作。',
+    expenses: '飞书报销连接和账号绑定移至账号中心，离开未保存的配置时会提示确认。',
+    richer: '精简全局台账的重复说明，合同关系说明可按需查看，对账页保留收付款核对提示。',
+    calculator: '删除测算记录的按钮移至页头，与保存操作放在一起。',
+    buttercheck: '原件预览移除重复说明，让核对内容更集中。',
+    label: '编辑不同样品时统一使用“当前样品”切换，移除重复的样品按钮和说明。',
+    folio: null,
+  },
+  'cd5a2185378cc3d20c53e2c1e8adf81312d2a0c2': {
+    folio: '新增共同资料导出，修复从业务应用打开资料后切换页面时可能跳回旧记录的问题。',
+  },
+}
+
 // Reviewed Chinese summaries for the existing version history, keyed by full commit.
 const HISTORICAL_RELEASE_NOTES_ZH = {
   "1526c69bc8562e7a9352e61d68f5c74691355f9e": "未设置 NODE_ENV 时按生产环境校验密钥，避免开发令牌兜底进入生产。",
@@ -81,6 +106,7 @@ function parsePolicy(policy) {
     typeof policy.baselineCommit !== 'string' || typeof policy.baselineVersion !== 'string' ||
     !SEMVER_PATTERN.test(policy.baselineVersion) || !Array.isArray(policy.allAppsPaths) ||
     (policy.appBumpMode !== undefined && policy.appBumpMode !== 'independent') ||
+    (policy.appNotesMode !== undefined && policy.appNotesMode !== 'scoped') ||
     (policy.legacyHistoryPolicyCommit !== undefined && !/^[0-9a-f]{40}$/.test(policy.legacyHistoryPolicyCommit)) ||
     (policy.ignoredPaths !== undefined && !Array.isArray(policy.ignoredPaths)) || !isObject(policy.appPaths)) {
     fail(`${POLICY_PATH} does not match schema version 1`)
@@ -284,6 +310,56 @@ function isPrimarilyChinese(subject) {
   const latinCount = (prose.match(/[A-Za-z]/g) ?? []).length
   return hanCount >= 2 && hanCount >= latinCount
 }
+
+/** User-facing notes declare App releases; path classification is only evidence. */
+export function validateAppReleaseNotes(message, paths, { apps, policy }) {
+  const appSubjects = {}
+  const knownKeys = apps.map((app) => app.key)
+  for (const note of releaseNoteTexts({ message })) {
+    const match = /^\[([^\]]+)\]\s*(.+)$/.exec(note)
+    if (!match) continue // Retain global engineering summaries in the Git archive only.
+    const [, key, subject] = match
+    if (!knownKeys.includes(key)) fail(`unknown release App [${key}]`)
+    if (!isPrimarilyChinese(subject)) fail(`Release-Note-Zh: [${key}] requires a Chinese App update note`)
+    appSubjects[key] = appSubjects[key] ? `${appSubjects[key]}；${subject}` : subject
+  }
+  const internal = [...message.matchAll(/^Release-Internal:[ \t]*(.+)$/gm)].map((match) => match[1].trim())
+  if (internal.some((reason) => !isPrimarilyChinese(reason))) fail('Release-Internal requires a Chinese reason')
+  const internalApps = internal.flatMap((reason) => {
+    const key = /^\[([^\]]+)\]/.exec(reason)?.[1]
+    if (key && !knownKeys.includes(key)) fail(`unknown internal App [${key}]`)
+    return key ? [key] : []
+  })
+  const affected = classifyReleasePaths(paths, { apps, policy })
+  for (const key of Object.keys(appSubjects)) {
+    if (!affected.includes(key)) fail(`App [${key}] has an update note but no corresponding runtime change`)
+  }
+  if (!Object.keys(appSubjects).length && !internal.length) {
+    fail('requires App update notes: Release-Note-Zh: [app-key] 用户可见的变化；App 内部调整使用 Release-Internal: [app-key] 中文原因')
+  }
+  const direct = classifyReleasePaths(paths, { apps, policy: { ...policy, allAppsPaths: [] } })
+  const missing = direct.filter((key) => !appSubjects[key] && !internalApps.includes(key))
+  if (missing.length) fail(`missing App update notes for ${missing.join(', ')}; explain internal-only changes with Release-Internal: [app-key] 中文原因`)
+  return appSubjects
+}
+
+function scopedAppSubjects(repoRoot, details, paths, context) {
+  let message = details.message
+  const parents = gitText(repoRoot, ['rev-list', '--parents', '-n', '1', details.commit]).split(/\s+/)
+  if (parents.length > 2) {
+    const overridden = new Set(releaseNoteTexts(details).map((note) => /^\[([^\]]+)\]/.exec(note)?.[1]).filter(Boolean))
+    const candidates = classifyReleasePaths(paths, context)
+    const introduced = gitText(repoRoot, ['rev-list', '--reverse', details.commit, `^${parents[1]}`])
+      .split(/\r?\n/).filter((commit) => commit && commit !== details.commit)
+    const inherited = introduced.flatMap((commit) => commitDetails(repoRoot, commit).message.split(/\r?\n/).filter((line) => {
+      if (/^Release-Internal:/.test(line)) return true
+      const key = /^Release-Note-Zh:[ \t]*\[([^\]]+)\]/.exec(line)?.[1]
+      return key && !overridden.has(key) && (candidates.includes(key) || !context.apps.some((app) => app.key === key))
+    }))
+    message = [...inherited, message].join('\n')
+  }
+  return validateAppReleaseNotes(message, paths, context)
+}
 function inheritedMergeReleaseSubject(repoRoot, details) {
   const parents = gitText(repoRoot, ['rev-list', '--parents', '-n', '1', details.commit]).split(/\s+/)
   if (parents.length <= 2) return null
@@ -315,11 +391,14 @@ function chineseReleaseSubject(details, repoRoot) {
   }
   return subject
 }
-function historyEntry({ kind, details, apps, bump, tradaVersion, appVersions, repoRoot }) {
+function historyEntry({ kind, details, apps, bump, tradaVersion, appVersions, repoRoot, appSubjects }) {
+  const scopedSubjects = appSubjects ?? RECENT_APP_SUBJECTS[details?.commit]
   return { kind, commit: details?.commit ?? null, shortCommit: details?.commit?.slice(0, 8) ?? null,
-    committedAt: details?.committedAt ?? null, subject: chineseReleaseSubject(details, repoRoot),
+    committedAt: details?.committedAt ?? null,
+    subject: appSubjects ? Object.entries(appSubjects).map(([key, note]) => `${key}：${note}`).join('；') : chineseReleaseSubject(details, repoRoot),
     originalSubject: details?.subject ?? null,
-    apps, bump, tradaVersion, appVersions }
+    apps, bump, tradaVersion, appVersions,
+    ...(scopedSubjects ? { appSubjects: scopedSubjects } : {}) }
 }
 function validateGitBaseline(repoRoot, policy, targetCommit) {
   for (const [label, commit] of [['legacy history start', policy.legacyHistoryAfterCommit], ['version baseline', policy.baselineCommit]]) {
@@ -388,7 +467,11 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
       appMetadata[app.key] = { version: targetPolicy.baselineVersion,
         lastChangedCommit: details.commit, lastChangedAt: details.committedAt }
     }
-    const affectedApps = classifyReleasePaths(changedPathsForCommit(repoRoot, commit), { apps: commitApps, policy: commitPolicy })
+    const paths = changedPathsForCommit(repoRoot, commit)
+    const candidates = classifyReleasePaths(paths, { apps: commitApps, policy: commitPolicy })
+    const appSubjects = commitPolicy.appNotesMode === 'scoped' && candidates.length
+      ? scopedAppSubjects(repoRoot, details, paths, { apps: commitApps, policy: commitPolicy }) : undefined
+    const affectedApps = appSubjects ? candidates.filter((key) => appSubjects[key]) : candidates
     if (affectedApps.length === 0) continue
     const legacyBump = commitPolicy.appBumpMode === 'independent' ? null : mainlineCommitBump(repoRoot, details)
     const appBumps = commitPolicy.appBumpMode === 'independent'
@@ -403,7 +486,7 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
       appMetadata[key] = { version: versions[key], lastChangedCommit: details.commit, lastChangedAt: details.committedAt }
     }
     history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps, bump,
-      tradaVersion, appVersions: changedVersions, repoRoot }))
+      tradaVersion, appVersions: changedVersions, repoRoot, appSubjects }))
   }
   if (lockedLegacyPolicyCommit && targetPolicy.legacyHistoryPolicyCommit !== lockedLegacyPolicyCommit) {
     fail('legacy history policy cannot change after it has been pinned')
@@ -419,10 +502,11 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
     }
     const affectedApps = classifyReleasePaths(worktree.paths, { apps: targetApps, policy: targetPolicy })
     if (affectedApps.length > 0) {
-      tradaVersion = bumpVersion(tradaVersion, 'patch')
+      const previewBump = targetPolicy.appNotesMode !== 'scoped'
+      if (previewBump) tradaVersion = bumpVersion(tradaVersion, 'patch')
       const changedVersions = {}
       for (const key of affectedApps) {
-        versions[key] = bumpVersion(versions[key], 'patch')
+        if (previewBump) versions[key] = bumpVersion(versions[key], 'patch')
         changedVersions[key] = versions[key]
         appMetadata[key] = { ...appMetadata[key], version: versions[key] }
       }

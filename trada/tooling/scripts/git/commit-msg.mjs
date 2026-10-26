@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
+import { validateAppReleaseNotes } from '../release/resolve-release-metadata.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const RUNTIME_PATH = /^(?:frontend\/apps\/[^/]+\/|frontend\/integrations\/|backend\/apps\/[^/]+\/|backend\/integrations\/feishu-ingress\/|trada\/design-system\/|trada\/foundation\/(?:shared|contracts|backend-kit)\/|packages\/(?:document-text|formdesk-domain|feishu-identity)\/|package\.json$|package-lock\.json$)/
@@ -31,9 +32,13 @@ export function isPrimarilyChinese(subject) {
   return han >= 2 && han >= latin
 }
 
-export function validateCommitMessage(message, paths, { merge = false } = {}) {
+export function validateCommitMessage(message, paths, { merge = false, releaseContext } = {}) {
   if (merge) return null
   if (!requiresReleaseNote(paths)) return null
+  if (releaseContext?.policy.appNotesMode === 'scoped') {
+    try { validateAppReleaseNotes(message, paths, releaseContext); return null }
+    catch (error) { return error instanceof Error ? error.message : String(error) }
+  }
   const notes = releaseNotes(message)
   if (notes.some((note) => isPrimarilyChinese(note))) return null
   const subject = String(message).split(/\r?\n/, 1)[0].replace(/^\w+(?:\([^)]*\))?!?:\s*/, '')
@@ -42,7 +47,7 @@ export function validateCommitMessage(message, paths, { merge = false } = {}) {
 }
 
 function stagedPaths() {
-  return git(['diff', '--cached', '--name-only', '--diff-filter=ACMR']).split(/\r?\n/).filter(Boolean)
+  return git(['diff', '--cached', '--name-only', '--diff-filter=ACMRD']).split(/\r?\n/).filter(Boolean)
 }
 
 function isMergeCommit() {
@@ -53,14 +58,18 @@ function main(argv) {
   const messageFile = argv[0]
   if (!messageFile) throw new Error('commit message file path is required')
   const message = readFileSync(messageFile, 'utf8')
-  const error = validateCommitMessage(message, stagedPaths(), { merge: isMergeCommit() })
+  const releaseContext = {
+    policy: JSON.parse(git(['show', ':trada/foundation/shared/releaseVersionPolicy.json'])),
+    apps: JSON.parse(git(['show', ':trada/foundation/shared/src/app-manifest.json'])).apps.filter((app) => app.runtimeEnabled),
+  }
+  const error = validateCommitMessage(message, stagedPaths(), { merge: isMergeCommit(), releaseContext })
   if (error) {
     process.stderr.write(error + '\n')
-    process.stderr.write('示例：\n\nfix(expenses): refresh state after upload\n\nRelease-Note-Zh: 修复报销附件上传后状态未刷新的问题。\n')
+    process.stderr.write('示例：\n\nfix(expenses): refresh state after upload\n\nRelease-Note-Zh: [expenses] 修复报销附件上传后状态未刷新的问题。\n')
     process.exitCode = 1
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try { main(process.argv.slice(2)) } catch (error) { process.stderr.write((error instanceof Error ? error.message : String(error)) + '\n'); process.exitCode = 1 }
 }

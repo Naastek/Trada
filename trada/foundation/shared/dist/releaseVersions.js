@@ -83,7 +83,12 @@ export function getAppReleaseMetadata(key) {
         lastChangedCommit: RELEASE_METADATA.source.commit, lastChangedAt: RELEASE_METADATA.source.committedAt };
 }
 export function getReleaseHistory(options = {}) {
-    const filtered = options.appKey ? RELEASE_METADATA.history.filter((entry) => entry.apps.includes(options.appKey)) : RELEASE_METADATA.history;
+    const key = options.appKey;
+    const filtered = key ? RELEASE_METADATA.history.flatMap((entry) => {
+        if (!entry.apps.includes(key) || entry.appSubjects?.[key] === null)
+            return [];
+        return [{ ...entry, subject: entry.appSubjects?.[key] ?? entry.subject }];
+    }) : RELEASE_METADATA.history;
     if (options.limit === undefined)
         return [...filtered];
     if (!Number.isInteger(options.limit) || options.limit < 0)
