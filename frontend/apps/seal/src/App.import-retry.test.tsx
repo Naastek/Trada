@@ -8,6 +8,27 @@ const data = (): BootstrapPayload => ({currentUser:{authUserId:'operator',userna
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}})
 beforeEach(()=>window.history.replaceState({},'', '/?view=drafts'))
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks()})
+it('warns when the initial approval notice list is incomplete',async()=>{
+ const payload=data();payload.feishuImportFailures=[];payload.feishuImportFailuresIncomplete=true
+ vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>String(input).includes('/import-failures')?json({failures:[]}):json(payload)));render(<App />)
+ expect(await screen.findByRole('alert')).toHaveTextContent('审批通知暂未更新，请稍后检查状态。')
+ fireEvent.click(screen.getByRole('button',{name:'查看已隐藏通知'}))
+ await waitFor(()=>expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+})
+it('clears a failed notice refresh only after receiving a complete result',async()=>{
+ const payload=data()
+ vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>String(input).includes('/import-failures')?json({message:'暂不可用'},503):json(payload)))
+ render(<App />);await screen.findByRole('button',{name:'检查状态'})
+ fireEvent(window,new Event('focus'))
+ expect(await screen.findByRole('alert')).toHaveTextContent('审批通知暂未更新')
+ payload.feishuImportFailuresIncomplete=true
+ fireEvent.click(screen.getByRole('button',{name:'检查状态'}))
+ await waitFor(()=>expect(screen.getByRole('button',{name:'检查状态'})).toBeEnabled())
+ expect(screen.getByRole('alert')).toHaveTextContent('审批通知暂未更新')
+ payload.feishuImportFailuresIncomplete=false
+ fireEvent.click(screen.getByRole('button',{name:'检查状态'}))
+ await waitFor(()=>expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+})
 it.each(['acknowledge', 'retry', 'check', 'history'])('discards an older poll after %s updates the notification feed', async (action) => {
  let resolvePoll!: (response: Response) => void
  let feedRead = false

@@ -7,7 +7,7 @@ import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 import { createFeishuApiClient, FeishuApprovalImporter } from './feishuIntegration.js'
 import { createFeishuStore } from './feishuStore.js'
 import { createRasterPreviewPdfRenderer } from './previewPdf.js'
-import { fetchPassAuthSealUsers } from './passauthUsers.js'
+import { fetchPassAuthSealUsers, verifyLegacySealRecipient } from './passauthUsers.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
@@ -36,8 +36,9 @@ const feishuImporter = new FeishuApprovalImporter(
   pdfConverter,
   previewPdfRenderer,
   identityBridge,
+  identityBridge && config.platformAuthVerifyUrl ? input => verifyLegacySealRecipient({...input,internalToken:config.internalPlatformToken,platformAuthVerifyUrl:config.platformAuthVerifyUrl!}) : undefined,
 )
-await feishuImporter.subscribeAll()
+// Existing Feishu subscriptions are retained; startup must not change the provider configuration.
 setImmediate(() => {
   void feishuImporter.resumeQueuedEvents().catch((error: unknown) => {
     console.error('Seal 飞书待处理事件恢复失败', { message: error instanceof Error ? error.message : '未知错误' })

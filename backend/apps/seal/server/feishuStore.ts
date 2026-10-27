@@ -56,7 +56,7 @@ interface EventRow {
 }
 
 interface ImportFailureRow {
-  acknowledged: number
+  acknowledged: number; canonical_failure: number; connection_id: string
   outcome_code: string
   outcome_detail_json: string
   event_id: string
@@ -294,11 +294,13 @@ export function createFeishuStore(
 
   const credentialDao = new SealCredentialDao(db, { encrypt: encryptSecret, decrypt: decryptSecret })
   credentialDao.install()
-  const {findLink,findApplicantLink,sharedLinkAllowed}=createSealFeishuApplicantLookup({db,credentialDao,
+  const {findLink,noticeRecipient,legacyOfflineNotice,findApplicantLink,sharedLinkAllowed,legacyApplicantCandidate,hasVerifiedApplicant,rememberApplicant}=createSealFeishuApplicantLookup({db,credentialDao,
     projectionState:()=>({ready:sharedProjectionReady,validated:sharedIdentityValidated}),
     connection:getConnectionConfig,mapLink:mapSealFeishuLink})
 
-  const canonicalOps=createSealCanonicalStore(db,credentialDao,()=>store)
+  const canonicalOps=createSealCanonicalStore(db,credentialDao,()=>store,{canRecover:actor=>isAdmin(actor) && activeActor(actor),mapEvent:row=>mapEvent(row as EventRow),
+    audit:(actor,id,instance)=>recordAudit('',actor,'feishu_verified_event_retry_requested',{idempotencyKey:id,instanceCode:instance}),
+  })
 
   function mapConnectionConfig(row: ConnectionConfigRow): StoredFeishuConnection {
     return {
@@ -350,19 +352,16 @@ export function createFeishuStore(
   }
 
   function findBatch(connectionId: string, instanceCode: string) {
-    const row = db.prepare(
-      `select * from seal_feishu_approval_batches
-       where connection_id = ? and instance_code = ?`,
-    ).get(connectionId.trim(), instanceCode.trim()) as BatchRow | undefined
+    const row = db.prepare('select * from seal_feishu_approval_batches where connection_id = ? and instance_code = ?')
+      .get(connectionId.trim(), instanceCode.trim()) as BatchRow | undefined
     return row ? mapBatch(row) : null
   }
 
   function recordAudit(caseId: string, actor: SealActor, action: string, detail: Record<string, unknown>) {
-    db.prepare(
-      `insert into seal_audit_logs(
+    db.prepare(`insert into seal_audit_logs(
          id, case_id, actor_auth_user_id, actor_username, actor_display_name, action, detail_json, created_at
-       ) values(?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(createId('audit'), caseId, actor.authUserId, actor.username, actor.displayName, action, JSON.stringify(detail), nowIso())
+       ) values(?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(createId('audit'), caseId, actor.authUserId, actor.username, actor.displayName, action, JSON.stringify(detail), nowIso())
   }
 
   function findEvent(connectionId: string, instanceCode: string) {
@@ -373,14 +372,12 @@ export function createFeishuStore(
     return row ? mapEvent(row) : null
   }
   const store: FeishuStore = {
-    credentialForNew(connectionId, purpose) {
-      return credentialDao.isVersioned(connectionId) ? credentialDao.forNew(connectionId,purpose) : null
-    },
-    credentialForInstance(source, purpose) {
-      return credentialDao.isVersioned(source.connectionId) ? credentialDao.forInstance(source,purpose) : null
-    },
+    credentialForNew(connectionId, purpose) { return credentialDao.isVersioned(connectionId) ? credentialDao.forNew(connectionId,purpose) : null },
+    credentialForInstance(source, purpose) { return credentialDao.isVersioned(source.connectionId) ? credentialDao.forInstance(source,purpose) : null },
     instanceOwner(source) { return credentialDao.owner(source) },
     legacyWebhookCredential(connectionId) { return credentialDao.legacyWebhook(connectionId) },
+    hasVerifiedApplicant,
+    legacyApplicantCandidate,
     canonicalTenantName(connectionId) { return credentialDao.canonicalTenantName(connectionId) },
     claimUnknownEvent(event, nativeGetInstance) { return credentialDao.claimUnknownFromNative(event,nativeGetInstance) },
     ...canonicalOps,
@@ -734,15 +731,8 @@ export function createFeishuStore(
         throw error
       }
     },
-    rememberApplicant(connectionId, instanceCode, applicantFeishuUserId) {
-      const event = findEvent(connectionId, instanceCode)
-      if (event?.applicantFeishuUserId && event.applicantFeishuUserId !== applicantFeishuUserId) {
-        throw new HttpError(409, '飞书审批申请人已变更，无法重新导入')
-      }
-      db.prepare("update seal_feishu_events set applicant_feishu_user_id = ? where connection_id = ? and instance_code = ? and applicant_feishu_user_id = ''")
-        .run(applicantFeishuUserId, connectionId, instanceCode)
-    },
-    retryImportFailure(failureId, expectedUpdatedAt, actor) {
+    rememberApplicant, legacyOfflineNotice,
+    retryImportFailure(failureId, expectedUpdatedAt, actor, verifiedApplicant) {
       if (!expectedUpdatedAt.trim()) throw new HttpError(400, '请刷新失败通知后重试')
       db.exec('begin immediate')
       try {
@@ -751,7 +741,7 @@ export function createFeishuStore(
           where events.id = ? or batches.id = ?`).get(failureId, failureId) as EventRow | undefined
         if (!row || !activeActor(actor)) throw new HttpError(404, '未找到可重试的飞书导入失败通知')
         const batch = findBatch(row.connection_id, row.instance_code)
-        const applicant = row.applicant_feishu_user_id || batch?.applicantFeishuUserId || ''
+        const applicant = row.applicant_feishu_user_id || batch?.applicantFeishuUserId || verifiedApplicant || ''
         const link = applicant ? findLink(row.connection_id, applicant) : null
         if (!isAdmin(actor) && (!link || link.authUserId !== actor.authUserId || !repository.hasPermission(actor, 'page.drafts'))) {
           throw new HttpError(404, '未找到可重试的飞书导入失败通知')
@@ -763,21 +753,23 @@ export function createFeishuStore(
           return { ...mapEvent(row), status: alreadyImported ? 'complete' : mapEvent(row).status, retryCount: count }
         }
         const canonicalFailure=Boolean(db.prepare('select 1 from seal_feishu_verified_event_inbox where queue_event_id=? limit 1').get(row.id))
+        if (verifiedApplicant && (!isAdmin(actor) || (!canonicalFailure && (row.status !== 'terminal' || row.error_message !== 'legacy app event after cutover; blocked')) ||
+          row.applicant_feishu_user_id || batch?.applicantFeishuUserId)) throw new HttpError(409, '原审批恢复条件已变化，请刷新后重试')
         if (row.status !== 'terminal' && row.error_message !== '合同文件仅支持 PDF、Word 文档' && !canonicalFailure) {
           db.exec('commit')
           return { ...mapEvent(row), retryCount: count }
         }
-        if (!link || !eligibleRecipient(link.authUserId)) throw new HttpError(409, '请先绑定有用印权限的有效用户，再重新导入')
+        if ((!link || !eligibleRecipient(link.authUserId)) && !(canonicalFailure && isAdmin(actor))) throw new HttpError(409, '请先绑定有用印权限的有效用户，再重新导入')
         const config = getConnectionConfig(row.connection_id)
         if (config && !config.enabled) throw new HttpError(409, '飞书连接已停用')
         recordAudit('', actor, 'feishu_import_retry_requested', {
           eventId: row.id, failureId, connectionId: row.connection_id, instanceCode: row.instance_code,
-          applicantFeishuUserId: applicant, operatorAuthUserId: link.authUserId,
+          applicantFeishuUserId: applicant, operatorAuthUserId: link?.authUserId ?? '',
           previousStatus: row.status, previousAttempts: row.attempts, previousError: row.error_message,
           previousUpdatedAt: row.updated_at, previousBatch: batch, retryCount: count + 1,
         })
         const timestamp = new Date(Math.max(Date.now(), Date.parse(row.updated_at) + 1)).toISOString()
-        db.prepare("update seal_feishu_events set status = 'pending', attempts = 0, updated_at = ? where id = ?").run(timestamp, row.id)
+        db.prepare("update seal_feishu_events set applicant_feishu_user_id = ?, status = 'pending', attempts = 0, updated_at = ? where id = ?").run(applicant, timestamp, row.id)
         db.exec('commit')
         return { ...findEvent(row.connection_id, row.instance_code)!, retryCount: count + 1 }
       } catch (error) {
@@ -836,7 +828,8 @@ export function createFeishuStore(
       const rows = db.prepare(
         `select
            coalesce(batches.id, events.id) as failure_id,
-           events.id as event_id, events.status, events.outcome_code, events.outcome_detail_json,
+           events.id as event_id, events.connection_id, events.status, events.outcome_code, events.outcome_detail_json,
+           exists (select 1 from seal_feishu_verified_event_inbox i where i.queue_event_id=events.id) as canonical_failure,
            exists (select 1 from seal_feishu_import_failure_acknowledgements ack
              where ack.batch_id = coalesce(batches.id, events.id)
                and ack.auth_user_id = ? and ack.acknowledged_at >= events.updated_at) as acknowledged,
@@ -867,6 +860,7 @@ export function createFeishuStore(
              events.status = 'terminal'
              or (events.status = 'complete' and events.outcome_code = 'offline_only')
              or (events.status in ('pending', 'processing', 'failed') and exists (select 1 from seal_audit_logs a where a.action = 'feishu_import_retry_requested' and json_extract(a.detail_json, '$.eventId') = events.id))
+             or (events.status = 'failed' and exists (select 1 from seal_feishu_verified_event_inbox i where i.queue_event_id=events.id))
              or (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')
            )
            and (
@@ -878,7 +872,7 @@ export function createFeishuStore(
              end = ?
            )
            and not exists (select 1 from seal_cases c where c.feishu_connection_id = events.connection_id and c.feishu_instance_code = events.instance_code)
-           and (? = 1 or (events.status <> 'terminal' and events.outcome_code <> 'offline_only' and not (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')) or not exists (
+           and (? = 1 or (events.status <> 'terminal' and events.outcome_code <> 'offline_only' and not (events.status = 'failed' and (events.error_message = '合同文件仅支持 PDF、Word 文档' or exists (select 1 from seal_feishu_verified_event_inbox i where i.queue_event_id=events.id)))) or not exists (
              select 1 from seal_feishu_import_failure_acknowledgements acknowledgements
              where acknowledgements.batch_id = coalesce(batches.id, events.id)
                and acknowledgements.auth_user_id = ?
@@ -886,7 +880,7 @@ export function createFeishuStore(
            ))
          order by events.updated_at desc`,
       ).all(actor.authUserId, admin, actor.authUserId, options?.includeAcknowledged === true ? 1 : 0, actor.authUserId) as unknown as ImportFailureRow[]
-      return rows.map((row): FeishuImportFailure => ({
+      return rows.filter(row=>admin || (row.error_message!=='飞书应用之间的审批来源证据冲突' && (noticeRecipient(row.connection_id,row.applicant_feishu_user_id,actor.authUserId) || (options?.legacyOfflineCandidates && legacyOfflineNotice(row.failure_id,actor.authUserId))))).map((row): FeishuImportFailure => ({
         id: row.failure_id,
         acknowledged: Boolean(row.acknowledged),
         instanceCode: row.instance_code,
@@ -902,13 +896,14 @@ export function createFeishuStore(
         updatedAt: row.updated_at,
         status: row.status === 'pending' ? 'queued' : row.status,
         retryCount: retryCount(row.event_id),
-        canRetry: activeActor(actor) && (isAdmin(actor) || repository.hasPermission(actor, 'page.drafts')) && (row.status === 'terminal' || (row.status === 'failed' && row.error_message === '合同文件仅支持 PDF、Word 文档')) && eligibleRecipient(row.operator_auth_user_id),
+        canRetry: activeActor(actor) && (isAdmin(actor) || repository.hasPermission(actor, 'page.drafts')) && (row.status === 'terminal' || (row.status === 'failed' && (Boolean(row.canonical_failure) || row.error_message === '合同文件仅支持 PDF、Word 文档'))) &&
+          (eligibleRecipient(row.operator_auth_user_id) || (isAdmin(actor) && (Boolean(row.canonical_failure) || (!row.applicant_feishu_user_id && row.error_message === 'legacy app event after cutover; blocked')))),
       }))
     },
-    acknowledgeImportFailure(failureId, actor) {
+    acknowledgeImportFailure(failureId, actor, verifiedLegacyOffline) {
       const admin = isAdmin(actor) ? 1 : 0
       const failure = db.prepare(
-        `select coalesce(batches.id, events.id) as id, events.updated_at
+        `select coalesce(batches.id, events.id) as id, events.updated_at, events.connection_id, events.error_message, coalesce(nullif(batches.applicant_feishu_user_id, ''), events.applicant_feishu_user_id, '') applicant
          from seal_feishu_events events
          left join seal_feishu_approval_batches batches
            on batches.connection_id = events.connection_id
@@ -921,6 +916,7 @@ export function createFeishuStore(
              events.status = 'terminal'
              or (events.status = 'complete' and events.outcome_code = 'offline_only')
              or (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')
+             or (events.status = 'failed' and exists (select 1 from seal_feishu_verified_event_inbox i where i.queue_event_id=events.id))
            )
            and (
              ? = 1
@@ -930,8 +926,8 @@ export function createFeishuStore(
                else coalesce(nullif(batches.operator_auth_user_id, ''), '')
              end = ?
            )`,
-      ).get(failureId, admin, actor.authUserId) as { id: string; updated_at: string } | undefined
-      if (!failure) throw new HttpError(404, '未找到可确认的飞书审批通知')
+      ).get(failureId, admin, actor.authUserId) as { id: string; updated_at: string; connection_id:string; applicant:string; error_message:string } | undefined
+      if (!failure || (!admin && (failure.error_message==='飞书应用之间的审批来源证据冲突' || (!noticeRecipient(failure.connection_id,failure.applicant,actor.authUserId) && !(verifiedLegacyOffline && legacyOfflineNotice(failureId,actor.authUserId)))))) throw new HttpError(404, '未找到可确认的飞书审批通知')
 
       db.prepare(
         `insert into seal_feishu_import_failure_acknowledgements(batch_id, auth_user_id, acknowledged_at)
@@ -1009,12 +1005,12 @@ export function createFeishuStore(
     },
     recordUnboundApprovalIfNeeded(input) {
       const applicantFeishuUserId = input.applicantFeishuUserId.trim()
-      if (applicantFeishuUserId && findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,applicantFeishuUserId)) return false
+      if (applicantFeishuUserId && findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,applicantFeishuUserId,input.legacyApplicantProof)) return false
       const errorMessage = '飞书申请人尚未绑定 Trada 用户；未接收附件，仅保留审批文字记录'
       const timestamp = nowIso()
       db.exec('begin immediate')
       try {
-        if (applicantFeishuUserId && findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,applicantFeishuUserId)) {
+        if (applicantFeishuUserId && findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,applicantFeishuUserId,input.legacyApplicantProof)) {
           db.exec('commit')
           return false
         }
@@ -1057,6 +1053,7 @@ export function createFeishuStore(
       }
     },
     async importApproval(input) {
+      await Promise.all([input.validateLegacyRecipient?.(), input.validateSharedRecipient?.()])
       const existingBatch = findBatch(input.connectionId, input.instanceCode)
       if (existingBatch?.status === 'imported') {
         const rows = db.prepare('select id from seal_cases where feishu_batch_id = ? order by created_at').all(existingBatch.id) as Array<{ id: string }>
@@ -1067,7 +1064,7 @@ export function createFeishuStore(
         }
         return { batch: existingBatch, cases }
       }
-      const link = findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,input.applicantFeishuUserId)
+      const link = findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,input.applicantFeishuUserId,input.legacyApplicantProof)
       if (!link) throw new HttpError(409, '飞书申请人尚未绑定 Trada 用户')
       const profile = repository.getProfileByAuthUserId(link.authUserId)
       if (!profile || profile.status !== 'active') throw new HttpError(409, '飞书申请人对应的 Seal 用户已停用')
@@ -1082,7 +1079,7 @@ export function createFeishuStore(
       if (!companyFolderId) throw new HttpError(400, '飞书审批公司主体尚未映射到 Seal 印章文件夹')
       const validateImport = () => {
         input.validateCurrentSource?.()
-        if (findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,input.applicantFeishuUserId)?.authUserId !== profile.authUserId || !eligibleRecipient(profile.authUserId)) throw new HttpError(409, '飞书申请人的绑定或用印权限已变更，请重试')
+        if (findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,input.applicantFeishuUserId,input.legacyApplicantProof)?.authUserId !== profile.authUserId || !eligibleRecipient(profile.authUserId)) throw new HttpError(409, '飞书申请人的绑定或用印权限已变更，请重试')
         for (const assetId of allowedAssetIds) {
           const row = db.prepare(
             `select 1 from seal_asset_versions
@@ -1161,6 +1158,7 @@ export function createFeishuStore(
           await mkdir(dirname(pending.previewPath), { recursive: true })
           await writeFile(pending.previewPath, await input.previewPdfRenderer(await readFile(normalized.path)))
         }
+        await Promise.all([input.validateLegacyRecipient?.(), input.validateSharedRecipient?.()])
         const timestamp = nowIso()
         db.exec('begin immediate')
         try {
@@ -1203,8 +1201,9 @@ export function createFeishuStore(
               companyName: input.companyName, allowedStampAssetIds: allowedAssetIds,
               ...(input.stampApprovalProof ? { feishuStampApproval: input.stampApprovalProof } : {}),
               offlineStampOptionIds: input.offlineStampOptionIds ?? [],
-              assignment: 'identity_link',
+              assignment: input.legacyApplicantProof ? 'verified_legacy_identity_link' : 'identity_link',
               applicantFeishuUserId: input.applicantFeishuUserId,
+              ...(input.legacyApplicantProof ? { legacyCredentialVersionId: input.legacyApplicantProof.credentialVersionId } : {}),
             })
           }
           db.prepare(

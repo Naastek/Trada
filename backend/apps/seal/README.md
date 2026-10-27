@@ -101,8 +101,8 @@ isolated data. Start it again to recreate the examples.
    receive all tenant callbacks at
    `/api/integrations/feishu/:connectionId/events`.
 2. Do not configure an event encryption key for this HTTP callback. Seal
-   validates the Feishu Verification Token. The backend subscribes to each
-   configured approval definition during startup.
+   validates the Feishu Verification Token. Startup preserves the existing
+   Feishu subscriptions without modifying the provider configuration.
 3. Add the exact OAuth callback URL from the connection to the Feishu app's
    security settings. A Seal user opens the stamp library and binds each
    tenant separately.

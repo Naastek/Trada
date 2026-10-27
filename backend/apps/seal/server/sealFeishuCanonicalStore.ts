@@ -3,14 +3,17 @@ import type { DatabaseSync } from 'node:sqlite'
 import { HttpError } from './httpError.js'
 import type { FeishuStore, QueuedFeishuEvent, VerifiedSealInboxItem } from './feishuStoreContracts.js'
 import type { SealCredentialDao } from './sealFeishuCredentialDao.js'
+import type { SealActor } from './repository.js'
 
 type CanonicalOps = Pick<FeishuStore, 'canonicalEventTargets' | 'canonicalPromotionPlan' | 'promoteCanonical' |
   'queueVerifiedEvent' | 'verifiedInboxItem' | 'listPendingVerifiedInbox' | 'claimVerifiedInbox' |
-  'dispatchVerifiedInbox' | 'markVerifiedInboxError'>
+  'dispatchVerifiedInbox' | 'markVerifiedInboxError' | 'hasVerifiedReceipt' | 'cutoverFailureRecovery' |
+  'listBlockedVerifiedFailures' | 'retryBlockedVerifiedFailure' | 'acknowledgeBlockedVerifiedFailure'>
 
 const nowIso = () => new Date().toISOString()
 
-export function createSealCanonicalStore(db: DatabaseSync, credentialDao: SealCredentialDao, getStore: () => FeishuStore): CanonicalOps {
+export function createSealCanonicalStore(db: DatabaseSync, credentialDao: SealCredentialDao, getStore: () => FeishuStore,
+  recovery: {canRecover(actor:SealActor):boolean;mapEvent(row:unknown):QueuedFeishuEvent; audit(actor:SealActor,id:string,instance:string):void}): CanonicalOps {
   db.exec(`create table if not exists seal_feishu_verified_event_inbox (
     idempotency_key text primary key, event_id text not null, connection_id text not null,
     app_id text not null, tenant_key text not null, approval_code text not null,
@@ -36,6 +39,63 @@ export function createSealCanonicalStore(db: DatabaseSync, credentialDao: SealCr
   }
 
   const ops: CanonicalOps = {
+    listBlockedVerifiedFailures(actor, options) {
+      if (!recovery.canRecover(actor)) return []
+      const rows=db.prepare(`select i.*, exists (select 1 from seal_feishu_import_failure_acknowledgements a
+        where a.batch_id=i.idempotency_key and a.auth_user_id=? and a.acknowledged_at>=i.updated_at) acknowledged,
+        (select count(*) from seal_audit_logs a where a.action='feishu_verified_event_retry_requested'
+          and json_extract(a.detail_json,'$.idempotencyKey')=i.idempotency_key) retry_count
+        from seal_feishu_verified_event_inbox i where i.status='blocked' and i.queue_event_id=''
+          and i.last_error in ('owner_lookup_retry','owner_evidence_blocked','instance_owned_by_legacy_app')
+          and not exists (select 1 from seal_feishu_events e where e.connection_id=i.connection_id and e.instance_code=i.instance_code)
+        order by i.updated_at desc`)
+        .all(actor.authUserId) as Array<{idempotency_key:string;instance_code:string;applicant_feishu_user_id:string;attempts:number;updated_at:string;acknowledged:number;retry_count:number}>
+      return rows.filter(row=>options?.includeAcknowledged || !row.acknowledged).map(row=>({id:row.idempotency_key,
+        instanceCode:row.instance_code,applicantFeishuUserId:row.applicant_feishu_user_id,operatorAuthUserId:'',tradaUsername:'',
+        feishuUserName:'',companyName:'',sealReason:'',attempts:row.attempts,errorMessage:'飞书审批接收失败，请检查后重试',
+        updatedAt:row.updated_at,status:'failed' as const,retryCount:row.retry_count,canRetry:true,acknowledged:Boolean(row.acknowledged)}))
+    },
+    retryBlockedVerifiedFailure(failureId, expectedUpdatedAt, actor) {
+      if (!recovery.canRecover(actor)) return null
+      db.exec('begin immediate')
+      try {
+        const item=ops.listBlockedVerifiedFailures(actor,{includeAcknowledged:true}).find(row=>row.id===failureId)
+        if (!item) { db.exec('commit'); return null }
+        if (!expectedUpdatedAt.trim() || item.updatedAt!==expectedUpdatedAt) throw new HttpError(409,'失败通知已变化，请刷新后重试')
+        const updatedAt=new Date(Math.max(Date.now(),Date.parse(item.updatedAt)+1)).toISOString()
+        db.prepare("update seal_feishu_verified_event_inbox set status='pending_owner',attempts=0,last_error='',updated_at=? where idempotency_key=?")
+          .run(updatedAt,failureId)
+        recovery.audit(actor,failureId,item.instanceCode)
+        db.exec('commit')
+        return {failureId,status:'queued',attempts:0,retryCount:item.retryCount+1,updatedAt}
+      } catch(error) { db.exec('rollback'); throw error }
+    },
+    acknowledgeBlockedVerifiedFailure(failureId, actor) {
+      const item=ops.listBlockedVerifiedFailures(actor,{includeAcknowledged:true}).find(row=>row.id===failureId)
+      if (!item) return null
+      db.prepare(`insert into seal_feishu_import_failure_acknowledgements(batch_id,auth_user_id,acknowledged_at) values(?,?,?)
+        on conflict(batch_id,auth_user_id) do update set acknowledged_at=excluded.acknowledged_at`)
+        .run(failureId,actor.authUserId,new Date(Math.max(Date.now(),Date.parse(item.updatedAt))).toISOString())
+      return {acknowledgedFailureId:failureId}
+    },
+    hasVerifiedReceipt(source, appId) {
+      return Boolean(db.prepare(`select 1 from seal_feishu_verified_event_inbox where connection_id=? and tenant_key=?
+        and approval_code=? and instance_code=? and app_id=? and upper(event_status)='APPROVED' limit 1`)
+        .get(source.connectionId,source.tenantKey,source.approvalCode,source.instanceCode,appId))
+    },
+    cutoverFailureRecovery(failureId, expectedUpdatedAt, actor) {
+      if (!recovery.canRecover(actor) || !expectedUpdatedAt.trim()) return null
+      const row = db.prepare(`select events.* from seal_feishu_events events
+        left join seal_feishu_approval_batches batches on batches.connection_id = events.connection_id and batches.instance_code = events.instance_code
+        where (events.id = ? or batches.id = ?) and events.updated_at = ?
+          and ((events.status = 'terminal' and events.error_message = 'legacy app event after cutover; blocked')
+            or (events.status in ('failed','terminal') and exists (select 1 from seal_feishu_verified_event_inbox i where i.queue_event_id=events.id)))
+          and events.applicant_feishu_user_id = '' and coalesce(batches.applicant_feishu_user_id, '') = ''
+          and coalesce(batches.status, '') <> 'imported'
+          and not exists (select 1 from seal_cases c where c.feishu_connection_id = events.connection_id and c.feishu_instance_code = events.instance_code)`)
+        .get(failureId, failureId, expectedUpdatedAt)
+      return row ? recovery.mapEvent(row) : null
+    },
     canonicalEventTargets() {
       const configs = db.prepare('select id,name,updated_at,enabled from seal_feishu_connections order by id').all() as Array<{id:string;updated_at:string;enabled:number}>
       return configs.flatMap((row) => {
@@ -96,19 +156,20 @@ export function createSealCanonicalStore(db: DatabaseSync, credentialDao: SealCr
         if (existing && (existing.event_id!==input.eventId || existing.connection_id!==input.connectionId || existing.app_id!==input.appId ||
           existing.tenant_key!==input.tenantKey || existing.approval_code!==input.approvalCode || existing.instance_code!==input.instanceCode ||
           existing.config_revision!==input.configRevision || existing.payload_sha256!==digest)) throw new HttpError(409,'飞书事件幂等键冲突')
-        if (existing?.status==='queued' || existing?.status==='blocked' || existing?.status==='processing') {
+        if (existing?.status==='queued' || existing?.status==='blocked' || existing?.status==='processing' || existing?.status==='ignored') {
           db.exec('commit')
           return null
         }
-        const applicant=input.event.user_id ?? input.event.open_id
+        const applicant=input.event.user_id
+        const eventStatus=typeof input.event.status==='string'?input.event.status.trim().toUpperCase():''
         if (!existing) db.prepare(`insert into seal_feishu_verified_event_inbox(
           idempotency_key,event_id,connection_id,app_id,tenant_key,approval_code,instance_code,config_revision,
-          payload_sha256,applicant_feishu_user_id,event_status,received_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+          payload_sha256,applicant_feishu_user_id,event_status,status,received_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
           input.idempotencyKey,input.eventId,input.connectionId,input.appId,input.tenantKey,input.approvalCode,
           input.instanceCode,input.configRevision,digest,typeof applicant==='string'?applicant.trim():'',
-          typeof input.event.status==='string'?input.event.status.trim():'',nowIso(),nowIso())
+          eventStatus,eventStatus==='APPROVED'?'pending_owner':'ignored',nowIso(),nowIso())
         let queued:QueuedFeishuEvent|null=null
-        if (credentialDao.owner({connectionId:input.connectionId,tenantKey:input.tenantKey,approvalCode:input.approvalCode,instanceCode:input.instanceCode}))
+        if (eventStatus==='APPROVED' && credentialDao.owner({connectionId:input.connectionId,tenantKey:input.tenantKey,approvalCode:input.approvalCode,instanceCode:input.instanceCode}))
           queued=ops.dispatchVerifiedInbox(input.idempotencyKey)
         db.exec('commit')
         return queued
@@ -139,14 +200,14 @@ export function createSealCanonicalStore(db: DatabaseSync, credentialDao: SealCr
         const owner=credentialDao.owner({connectionId:row.connection_id,tenantKey:row.tenant_key,
           approvalCode:row.approval_code,instanceCode:row.instance_code})
         if (!owner || owner.connectionId!==row.connection_id) throw new HttpError(409,'飞书实例归属尚未验证')
-        if (owner.ownerAppId!==row.app_id) {
+        const existingEvent=db.prepare('select id,status from seal_feishu_events where connection_id=? and instance_code=?')
+          .get(row.connection_id,row.instance_code) as {id:string;status:string}|undefined
+        if (owner.ownerAppId!==row.app_id && existingEvent) {
           db.prepare("update seal_feishu_verified_event_inbox set status='blocked',last_error='instance_owned_by_legacy_app',updated_at=? where idempotency_key=?")
             .run(nowIso(),idempotencyKey)
           if (!nested) db.exec('commit')
           return null
         }
-        const existingEvent=db.prepare('select id,status from seal_feishu_events where connection_id=? and instance_code=?')
-          .get(row.connection_id,row.instance_code) as {id:string;status:string}|undefined
         if (existingEvent) {
           const blocked=existingEvent.status==='failed' || existingEvent.status==='terminal'
           db.prepare('update seal_feishu_verified_event_inbox set queue_event_id=?,status=?,last_error=?,updated_at=? where idempotency_key=?')
@@ -155,7 +216,7 @@ export function createSealCanonicalStore(db: DatabaseSync, credentialDao: SealCr
           return null
         }
         const queued=getStore().queueEvent({connectionId:row.connection_id,approvalCode:row.approval_code,
-          instanceCode:row.instance_code,applicantFeishuUserId:row.applicant_feishu_user_id})
+          instanceCode:row.instance_code,applicantFeishuUserId:owner.ownerAppId===row.app_id?row.applicant_feishu_user_id:''})
         db.prepare("update seal_feishu_verified_event_inbox set queue_event_id=?,status='queued',last_error='',updated_at=? where idempotency_key=?")
           .run(queued.id,nowIso(),idempotencyKey)
         if (!nested) db.exec('commit')

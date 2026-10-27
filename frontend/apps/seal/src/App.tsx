@@ -559,7 +559,8 @@ export default function App() {
     if (!background) setIsLoading(true)
     setError('')
     try {
-      setBootstrap(await fetchBootstrap())
+      const next = await fetchBootstrap(); setBootstrap(next)
+      if (!next.feishuImportFailuresIncomplete) setNoticeRefreshError('')
       setNeedsLogin(false)
     } catch (loadError) {
       const message = requestErrorMessage(loadError, 'Seal 加载失败')
@@ -589,7 +590,7 @@ export default function App() {
       try {
         const result = await fetchFeishuImportFailures(showHiddenImportFailures)
         if (!disposed && epoch === noticeReadEpochRef.current) {
-          setBootstrap(current => current?.currentUser.authUserId === currentAuthUserId ? { ...current, feishuImportFailures: result.failures } : current)
+          setBootstrap(current => current?.currentUser.authUserId === currentAuthUserId ? { ...current, feishuImportFailures: result.failures, feishuImportFailuresIncomplete: false } : current)
           setNoticeRefreshError('')
         }
       } catch {
@@ -813,8 +814,8 @@ export default function App() {
     const includeAcknowledged = !showHiddenImportFailures
     try {
       const result = await fetchFeishuImportFailures(includeAcknowledged)
-      setBootstrap((current) => current ? { ...current, feishuImportFailures: result.failures } : current)
-      setShowHiddenImportFailures(includeAcknowledged)
+      setBootstrap((current) => current ? { ...current, feishuImportFailures: result.failures, feishuImportFailuresIncomplete: false } : current)
+      setNoticeRefreshError(''); setShowHiddenImportFailures(includeAcknowledged)
     } catch (historyError) {
       setImportFailureHistoryError(requestErrorMessage(historyError, '读取失败记录失败'))
     } finally {
@@ -822,7 +823,6 @@ export default function App() {
       setImportFailureAction(null)
     }
   }
-
   async function actOnImportFailure(failure: FeishuImportFailure, kind: 'retry' | 'check') {
     if (importFailureActionRef.current || (kind === 'retry' && !failure.canRetry)) return
     importFailureActionRef.current = true
@@ -832,7 +832,8 @@ export default function App() {
     try {
       if (kind === 'check') {
         const [next, history] = await Promise.all([fetchBootstrap(), showHiddenImportFailures ? fetchFeishuImportFailures(true) : Promise.resolve(null)])
-        setBootstrap(history ? { ...next, feishuImportFailures: history.failures } : next)
+        setBootstrap(history ? { ...next, feishuImportFailures: history.failures, feishuImportFailuresIncomplete: false } : next)
+        if (history || !next.feishuImportFailuresIncomplete) setNoticeRefreshError('')
       } else {
         const result = await retryFeishuImportFailure(failure.id, failure.updatedAt)
         setBootstrap((current) => current ? {
@@ -852,7 +853,6 @@ export default function App() {
       setImportFailureAction(null)
     }
   }
-
   async function acknowledgeImportFailure(failureId: string) {
     if (!failureId || importFailureActionRef.current) return
     importFailureActionRef.current = true
@@ -2479,7 +2479,7 @@ export default function App() {
                 {importFailureAction?.id === 'history' ? '正在读取…' : showHiddenImportFailures ? '只看未隐藏通知' : '查看已隐藏通知'}
               </Button>
               {importFailureHistoryError ? <p role="alert">{importFailureHistoryError}</p> : null}
-              {noticeRefreshError ? <p role="alert">{noticeRefreshError}</p> : null}
+              {noticeRefreshError || bootstrap?.feishuImportFailuresIncomplete ? <p role="alert">{noticeRefreshError || '审批通知暂未更新，请稍后检查状态。'}</p> : null}
             </div>
             {visibleFeishuImportFailures.length > 0 ? (
               <div className="feishu-import-failures">

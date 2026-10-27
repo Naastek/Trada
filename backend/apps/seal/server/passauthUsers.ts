@@ -8,6 +8,26 @@ export interface PassAuthSealUser {
   isPlatformAdmin: boolean
 }
 
+export async function verifyLegacySealRecipient(input: {
+  internalToken: string
+  platformAuthVerifyUrl: string
+  tenantKey: string
+  userId: string
+  authUserId: string
+  fetchImpl?: typeof fetch
+}): Promise<boolean> {
+  const endpoint = new URL('/internal/passauth/feishu-identities/seal/legacy-event', input.platformAuthVerifyUrl)
+  const response = await (input.fetchImpl ?? fetch)(endpoint, {
+    method: 'POST', signal: AbortSignal.timeout(5_000),
+    headers: { 'content-type': 'application/json', [INTERNAL_PLATFORM_TOKEN_HEADER]: input.internalToken },
+    body: JSON.stringify({tenantKey:input.tenantKey,userId:input.userId,authUserId:input.authUserId}),
+  }).catch(() => { throw new HttpError(503, '暂时无法核验飞书申请人的账号状态') })
+  if (!response.ok) throw new HttpError(503, '飞书申请人的账号状态核验失败')
+  const body = await response.json() as { eligible?: unknown }
+  if (typeof body.eligible !== 'boolean') throw new HttpError(503, '飞书申请人的账号状态响应无效')
+  return body.eligible
+}
+
 interface PassAuthAccountPayload {
   id?: unknown
   username?: unknown

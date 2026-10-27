@@ -114,6 +114,7 @@ export interface BootstrapPayload {
   feishuIdentityLinks?: FeishuIdentityLink[]
   feishuBindings?: FeishuBindingStatus[]
   feishuImportFailures?: FeishuImportFailure[]
+  feishuImportFailuresIncomplete?: boolean
   manualCaseCreationEnabled?: boolean
 }
 

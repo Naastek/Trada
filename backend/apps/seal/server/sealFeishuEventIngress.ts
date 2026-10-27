@@ -37,8 +37,11 @@ export function queueLegacyEvent(store:FeishuStore,connection:FeishuConnectionCo
   if (status!=='APPROVED' || approvalCode!==connection.approvalCode || !instanceCode) return null
   const legacy=store.legacyWebhookCredential(connection.id)
   const owner=legacy?store.instanceOwner({connectionId:connection.id,tenantKey:legacy.tenantKey,approvalCode,instanceCode}):null
-  if (owner && owner.ownerAppId!==legacy?.appId) throw new HttpError(409,'旧飞书事件不属于原应用实例')
-  return store.queueEvent({connectionId:connection.id,approvalCode,instanceCode,applicantFeishuUserId:textValue(event.user_id||event.open_id)})
+  if (owner && owner.ownerAppId!==legacy?.appId) {
+    if (store.hasVerifiedReceipt({connectionId:connection.id,tenantKey:legacy!.tenantKey,approvalCode,instanceCode},owner.ownerAppId)) return null
+    throw new HttpError(409,'旧飞书事件不属于原应用实例')
+  }
+  return store.queueEvent({connectionId:connection.id,approvalCode,instanceCode,applicantFeishuUserId:textValue(event.user_id)})
 }
 
 export function queueVerifiedEvent(store:FeishuStore,input:VerifiedSealEvent) {
@@ -55,7 +58,8 @@ export function queueVerifiedEvent(store:FeishuStore,input:VerifiedSealEvent) {
     throw new HttpError(409,'飞书事件实例或审批定义不匹配')
   if (textValue(input.event.app_id) && textValue(input.event.app_id)!==input.appId) throw new HttpError(409,'飞书事件应用不匹配')
   if (textValue(input.event.tenant_key) && textValue(input.event.tenant_key)!==input.tenantKey) throw new HttpError(409,'飞书事件租户不匹配')
-  if (textValue(input.event.status).toUpperCase()!=='APPROVED') throw new HttpError(409,'Seal 只接收已通过的用印审批')
+  if (!['PENDING','APPROVED','REJECTED','CANCELED','DELETED'].includes(textValue(input.event.status).toUpperCase()))
+    throw new HttpError(409,'飞书审批状态无效')
   const queued=store.queueVerifiedEvent(input)
   return {queued,durable:true as const,eventId:input.eventId,idempotencyKey:input.idempotencyKey,configRevision:input.configRevision}
 }
@@ -66,9 +70,9 @@ type WorkerContext={store:FeishuStore;api:FeishuApiClient;connection(id:string):
 function nativeInstanceEvidence(native:FeishuApprovalInstance) {
   const raw=native.start_time
   const milliseconds=typeof raw==='number'?raw:typeof raw==='string' && /^\d+$/.test(raw)?Number(raw):NaN
-  const createdAtMs=Number.isSafeInteger(milliseconds) && milliseconds>0?milliseconds:null
+  const createdAtMs=Number.isSafeInteger(milliseconds) && milliseconds>=1_000_000_000_000?milliseconds:null
   return {instanceCode:textValue(native.instance_code),approvalCode:textValue(native.approval_code),
-    createdAtMs,applicantUserId:textValue(native.user_id||native.open_id)}
+    createdAtMs,applicantUserId:textValue(native.user_id)}
 }
 async function claimUnknown(ctx:WorkerContext, source:{connectionId:string;tenantKey:string;approvalCode:string;instanceCode:string;verifiedEventAppId:string}) {
   return ctx.store.claimUnknownEvent(source,async(credential,code)=>{
@@ -95,14 +99,12 @@ export async function processPendingVerifiedEvent(ctx:WorkerContext,idempotencyK
 }
 
 export async function claimLegacyEventOwner(ctx:WorkerContext,event:QueuedFeishuEvent) {
+  const active=ctx.store.credentialForNew(event.connectionId,'definition')
+  if (active && ctx.store.instanceOwner({connectionId:event.connectionId,tenantKey:active.tenantKey,approvalCode:event.approvalCode,instanceCode:event.instanceCode})) return
   const legacy=ctx.store.legacyWebhookCredential(event.connectionId)
   if (!legacy) return
   const source={connectionId:event.connectionId,tenantKey:legacy.tenantKey,approvalCode:event.approvalCode,instanceCode:event.instanceCode}
   const owner=ctx.store.instanceOwner(source)
-  if (owner) {
-    if (owner.ownerAppId!==legacy.appId) throw new HttpError(409,'旧飞书事件不属于原应用实例')
-    return
-  }
-  const claimed=await claimUnknown(ctx,{...source,verifiedEventAppId:legacy.appId})
-  if (claimed.ownerAppId!==legacy.appId) throw new HttpError(409,'旧飞书事件不属于原应用实例')
+  if (owner) return
+  await claimUnknown(ctx,{...source,verifiedEventAppId:legacy.appId})
 }

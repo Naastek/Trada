@@ -94,4 +94,20 @@ export function registerFeishuIdentityRoutes(
     const allowed = account?.status === 'active' && !account.mustChangePassword && identityModules(account).includes('seal')
     response.set('Cache-Control', 'no-store').json(shared ? { ...shared, status: allowed ? shared.status : 'revoked' } : null)
   })
+
+  app.post('/internal/passauth/feishu-identities/seal/legacy-event', (request, response) => {
+    access.internal(request)
+    if (access.hasPreviewCookie(request)) throw access.error(403, '只读模拟中不能解析飞书任务身份')
+    const { tenantKey, userId, authUserId } = request.body ?? {}
+    if (![tenantKey, userId, authUserId].every(value => typeof value === 'string' && value.trim()))
+      throw access.error(400, '缺少飞书任务身份信息')
+    const identity = identityStore()
+    const account = repository.getAccountById(authUserId)
+    const own = identity.get(authUserId, tenantKey)
+    const claimed = identity.findByUserId(tenantKey, userId)
+    const eligible = account?.status === 'active' && !account.mustChangePassword && identityModules(account).includes('seal') &&
+      (!own || (own.status === 'active' && own.userId === userId)) &&
+      (!claimed || (claimed.status === 'active' && claimed.authUserId === authUserId))
+    response.set('Cache-Control', 'no-store').json({ eligible: Boolean(eligible) })
+  })
 }

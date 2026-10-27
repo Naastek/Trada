@@ -72,6 +72,20 @@ export interface ImportFeishuApprovalInput {
   pdfConverter: (buffer: Buffer, fileName: string, mimeType?: string) => Promise<Buffer>
   previewPdfRenderer: (pdfBytes: Buffer) => Promise<Buffer>
   validateCurrentSource?: () => void
+  validateLegacyRecipient?: () => Promise<void>
+  validateSharedRecipient?: () => Promise<void>
+  legacyApplicantProof?: LegacyApplicantProof
+}
+
+export interface LegacyApplicantProof {
+  connectionId: string
+  instanceCode: string
+  tenantKey: string
+  userId: string
+  authUserId: string
+  linkId: string
+  linkUpdatedAt: string
+  credentialVersionId: string
 }
 
 export interface RecordUnboundFeishuApprovalInput {
@@ -81,6 +95,7 @@ export interface RecordUnboundFeishuApprovalInput {
   applicantFeishuUserId: string
   companyName: string
   sealReason: string
+  legacyApplicantProof?: LegacyApplicantProof
 }
 
 export interface StampVerificationContext {
@@ -99,6 +114,7 @@ export interface FeishuStore {
   credentialForNew(connectionId: string, purpose: 'create' | 'oauth' | 'definition'): ProviderCredential | null
   credentialForInstance(source: InstanceSource, purpose: 'instance' | 'attachment' | 'batch-task' | 'event'): ProviderCredential | null
   instanceOwner(source: InstanceSource): Owner | null
+  hasVerifiedReceipt(source: InstanceSource, appId: string): boolean
   legacyWebhookCredential(connectionId: string): ProviderCredential | null
   canonicalTenantName(connectionId: string): string
   canonicalEventTargets(): Array<{ connectionId: string; appId: string; tenantKey: string; approvalCode: string; mode: 'receive'; configRevision: string }>
@@ -113,6 +129,8 @@ export interface FeishuStore {
   promoteCanonical(input: CanonicalSealPromotionInput): { connectionId: string; canonicalAppId: string; backfilledInstances: number }
   applySharedIdentity(connection:IdentityConnection, identity:SharedIdentity|null, actor:SealActor): void
   invalidateSharedIdentity(connection:IdentityConnection, userId:string): void
+  hasVerifiedApplicant(connectionId: string, approvalCode: string, instanceCode: string, userId: string): boolean
+  legacyApplicantCandidate(connectionId: string, instanceCode: string, userId: string): LegacyApplicantProof | null
   close(): void
   stampVerificationContext(caseId: string, actor: SealActor): StampVerificationContext
   confirmStampRequirements(context: StampVerificationContext, selection: StampVerificationSelection, actor: SealActor): { case: SealCaseRecord; cases: SealCaseRecord[] }
@@ -139,9 +157,14 @@ export interface FeishuStore {
   }, actor: SealActor): FeishuConnectionMapping
   recordUnboundApprovalIfNeeded(input: RecordUnboundFeishuApprovalInput): boolean
   importApproval(input: ImportFeishuApprovalInput): Promise<{ batch: FeishuApprovalBatch; cases: SealCaseRecord[] }>
-  listTerminalImportFailures(actor: SealActor, options?: { includeAcknowledged?: boolean }): FeishuImportFailure[]
-  acknowledgeImportFailure(batchId: string, actor: SealActor): { acknowledgedFailureId: string }
-  retryImportFailure(failureId: string, expectedUpdatedAt: string, actor: SealActor): QueuedFeishuEvent & { retryCount: number }
+  listTerminalImportFailures(actor: SealActor, options?: { includeAcknowledged?: boolean; legacyOfflineCandidates?: boolean }): FeishuImportFailure[]
+  legacyOfflineNotice(failureId: string, authUserId: string): {tenantKey:string;userId:string;authUserId:string} | null
+  listBlockedVerifiedFailures(actor: SealActor, options?: { includeAcknowledged?: boolean }): FeishuImportFailure[]
+  retryBlockedVerifiedFailure(failureId: string, expectedUpdatedAt: string, actor: SealActor): { failureId: string; status: 'queued'; attempts: number; retryCount: number; updatedAt: string } | null
+  acknowledgeBlockedVerifiedFailure(failureId: string, actor: SealActor): { acknowledgedFailureId: string } | null
+  acknowledgeImportFailure(batchId: string, actor: SealActor, verifiedLegacyOffline?: boolean): { acknowledgedFailureId: string }
+  cutoverFailureRecovery(failureId: string, expectedUpdatedAt: string, actor: SealActor): QueuedFeishuEvent | null
+  retryImportFailure(failureId: string, expectedUpdatedAt: string, actor: SealActor, verifiedApplicant?: string): QueuedFeishuEvent & { retryCount: number }
   rememberApplicant(connectionId: string, instanceCode: string, applicantFeishuUserId: string): void
   queueEvent(input: QueueFeishuEventInput): QueuedFeishuEvent
   listRetryableEvents(): QueuedFeishuEvent[]
@@ -189,7 +212,7 @@ export interface VerifiedSealInboxItem {
   instanceCode: string
   applicantFeishuUserId: string
   eventStatus: string
-  status: 'pending_owner' | 'processing' | 'queued' | 'retry' | 'blocked'
+  status: 'pending_owner' | 'processing' | 'queued' | 'retry' | 'blocked' | 'ignored'
   attempts: number
 }
 

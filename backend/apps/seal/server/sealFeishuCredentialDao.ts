@@ -25,7 +25,7 @@ export function sealSecretCodec(secret: string): SecretCodec {
 
 type Kind = 'legacy' | 'canonical'
 type Purpose = 'create' | 'oauth' | 'definition' | 'instance' | 'attachment' | 'batch-task' | 'event'
-type EvidenceKind = 'legacy-reader-context' | 'created-by-canonical' | 'native-created-before-cutover' | 'native-created-after-cutover'
+type EvidenceKind = 'legacy-reader-context' | 'created-by-canonical' | 'native-created-before-cutover' | 'native-created-after-cutover' | 'native-verified-legacy-event'
 type VersionRow = {
   id: string; connection_id: string; version_no: number; kind: Kind; app_id: string;
   app_secret_ciphertext: string; verification_token_ciphertext: string;
@@ -318,10 +318,19 @@ export class SealCredentialDao {
     const before = native.createdAtMs < selected.cutover_at_ms - boundaryGuardMs
     const after = native.createdAtMs > selected.cutover_at_ms + boundaryGuardMs
     if (!before && !after) throw new Error('instance in cutover boundary; blocked')
-    if (after && event.verifiedEventAppId !== active.app_id) throw new Error('legacy app event after cutover; blocked')
-    const appId = before ? legacy.app_id : active.app_id
-    return this.transaction(() => this.claim(event, appId, before ? 'native-created-before-cutover' : 'native-created-after-cutover',
-      `${event.verifiedEventAppId}:${native.createdAtMs}`))
+    const legacyEvent = event.verifiedEventAppId === legacy.app_id
+    const appId = before || legacyEvent ? legacy.app_id : active.app_id
+    const evidenceKind = before ? 'native-created-before-cutover' : legacyEvent ? 'native-verified-legacy-event' : 'native-created-after-cutover'
+    const evidenceSuffix = `:${native.createdAtMs}:${createHash('sha256').update(native.applicantUserId).digest('hex')}`
+    return this.transaction(() => {
+      const existing = this.owner(event)
+      if (existing) {
+        if (existing.connectionId !== event.connectionId) throw new Error('logical connection conflict')
+        if (!existing.evidenceRef.endsWith(evidenceSuffix)) throw new Error('concurrent native evidence conflict')
+        return existing
+      }
+      return this.claim(event, appId, evidenceKind, `${event.verifiedEventAppId}${evidenceSuffix}`)
+    })
   }
 
   /** Only a new, already-pinned canonical create response may call this. */

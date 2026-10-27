@@ -74,6 +74,50 @@ describe('authenticated global Feishu identity boundary',()=>{
     repository.setModuleGrant(userId,'seal',false)
     expect((await request(app).post(route).set('x-trada-internal-token',token).send({connection:seal,userId:'tenant-user'}).expect(200)).body.status).toBe('revoked')
   })
+  it('verifies a legacy Seal recipient without creating shared identity and blocks revoked or conflicting identities',async()=>{
+    const {app}=await session()
+    const route='/internal/passauth/feishu-identities/seal/legacy-event'
+    const input={tenantKey:'tenant-a',userId:'tenant-user',authUserId:userId}
+    await request(app).post(route).send(input).expect(401)
+    expect((await request(app).post(route).set('x-trada-internal-token',token).send(input).expect(200)).body).toEqual({eligible:true})
+    expect(identity.list(userId)).toEqual([])
+    identity.record(userId,proof as never)
+    expect((await request(app).post(route).set('x-trada-internal-token',token).send(input).expect(200)).body).toEqual({eligible:true})
+    identity.revoke(userId,'tenant-a',1)
+    expect((await request(app).post(route).set('x-trada-internal-token',token).send(input).expect(200)).body).toEqual({eligible:false})
+    repository.setModuleGrant(userId,'seal',false)
+    expect((await request(app).post(route).set('x-trada-internal-token',token).send(input).expect(200)).body).toEqual({eligible:false})
+  })
+  it('rejects a legacy recipient when the shared identity or account state conflicts',async()=>{
+    const {app}=await session()
+    const route='/internal/passauth/feishu-identities/seal/legacy-event'
+    const input={tenantKey:'tenant-a',userId:'tenant-user',authUserId:userId}
+    identity.record(userId,{...proof,userId:'different-user'} as never)
+    expect((await request(app).post(route).set('x-trada-internal-token',token).send(input).expect(200)).body).toEqual({eligible:false})
+    const db=new DatabaseSync(join(directory,'account.sqlite'))
+    db.prepare('update shared_accounts set must_change_password=1 where id=?').run(userId)
+    db.close()
+    expect((await request(app).post(route).set('x-trada-internal-token',token).send({...input,tenantKey:'tenant-b'}).expect(200)).body).toEqual({eligible:false})
+  })
+  it.each(['disabled','password-change','missing-grant','claimed-by-another'])('independently rejects a legacy recipient for %s',async reason=>{
+    const {app}=await session()
+    const route='/internal/passauth/feishu-identities/seal/legacy-event'
+    const input={tenantKey:'tenant-a',userId:'tenant-user',authUserId:userId}
+    const check=()=>request(app).post(route).set('x-trada-internal-token',token).send(input).expect(200)
+    expect((await check()).body).toEqual({eligible:true})
+    if (reason==='missing-grant') repository.setModuleGrant(userId,'seal',false)
+    if (reason==='claimed-by-another') {
+      const other=repository.createAccount({username:'other',displayName:'Other',passwordHash:hashPassword('synthetic-password')}).id
+      identity.record(other,proof as never)
+    }
+    if (reason==='disabled' || reason==='password-change') {
+      const db=new DatabaseSync(join(directory,'account.sqlite'))
+      if (reason==='disabled') db.prepare("update shared_accounts set status='disabled' where id=?").run(userId)
+      if (reason==='password-change') db.prepare('update shared_accounts set must_change_password=1 where id=?').run(userId)
+      db.close()
+    }
+    expect((await check()).body).toEqual({eligible:false})
+  })
   it('does not initialize a global identity feature by default',async()=>{
     const {agent}=await session(false)
     expect((await agent.get('/api/passauth/feishu-identities').expect(200)).body).toEqual({enabled:false,connections:[],identities:[]})

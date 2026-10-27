@@ -450,8 +450,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   registerSealFeishuIdentityRoutes(app,repository,options.feishuImporter)
 
   app.get('/api/bootstrap', async (request, response) => {
-    const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])
-    const canTransferCases = repository.hasPermission(actor, 'page.drafts') && repository.hasPermission(actor, 'case.update')
+    const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage']), canTransferCases = repository.hasPermission(actor, 'page.drafts') && repository.hasPermission(actor, 'case.update')
+    let feishuImportFailuresIncomplete=false; const feishuImportFailures=options.feishuImporter ? await options.feishuImporter.listTerminalImportFailures(actor,{allowPartial:true,onPartial:()=>{feishuImportFailuresIncomplete=true}}) : []
     response.json({
       currentUser: actor,
       assetFolders: repository.hasPermission(actor, 'asset.read') ? repository.listAssetFolders(actor) : [],
@@ -468,7 +468,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       feishuIdentityLinks: options.feishuImporter && !(request as AuthenticatedRequest).readonlyPreview ? options.feishuImporter.listIdentityLinks(actor) : [],
       feishuBindings: options.feishuImporter && !(request as AuthenticatedRequest).readonlyPreview ? options.feishuImporter.bindingStatuses(actor) : [],
       ...((request as AuthenticatedRequest).readonlyPreview ? { restrictedContent: ['私人签名', '个人绑定偏好'] } : {}),
-      feishuImportFailures: options.feishuImporter ? options.feishuImporter.listTerminalImportFailures(actor) : [],
+      feishuImportFailures, feishuImportFailuresIncomplete,
       manualCaseCreationEnabled: options.allowManualCases !== false,
     })
   })
@@ -487,24 +487,24 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     })
   })
 
-  app.get('/api/feishu/import-failures', (request, response) => {
+  app.get('/api/feishu/import-failures', async (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.drafts', 'page.feishu.manage'])
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
-    response.json({ failures: options.feishuImporter.listTerminalImportFailures(actor, { includeAcknowledged: request.query.includeAcknowledged === 'true' }) })
+    response.json({ failures: await options.feishuImporter.listTerminalImportFailures(actor, { includeAcknowledged: request.query.includeAcknowledged === 'true' }) })
   })
 
-  app.post('/api/feishu/import-failures/:batchId/retry', (request, response) => {
+  app.post('/api/feishu/import-failures/:batchId/retry', async (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.drafts', 'page.feishu.manage'])
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     const body = isPlainObject(request.body) ? request.body : {}
-    const result = options.feishuImporter.retryImportFailure(stringParam(request, 'batchId'), trimmedString(body.expectedUpdatedAt), actor)
+    const result = await options.feishuImporter.retryImportFailure(stringParam(request, 'batchId'), trimmedString(body.expectedUpdatedAt), actor)
     response.status(result.status === 'queued' || result.status === 'processing' ? 202 : 200).json(result)
   })
 
-  app.post('/api/feishu/import-failures/:batchId/acknowledge', (request, response) => {
+  app.post('/api/feishu/import-failures/:batchId/acknowledge', async (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
-    response.json(options.feishuImporter.acknowledgeImportFailure(stringParam(request, 'batchId'), actor))
+    response.json(await options.feishuImporter.acknowledgeImportFailure(stringParam(request, 'batchId'), actor))
   })
 
   app.put('/api/feishu/identity-links', (request, response) => {

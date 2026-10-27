@@ -11,6 +11,9 @@ import type { ProviderCredential } from './sealFeishuCredentialDao.js'
 import type { CanonicalSealPromotionInput, VerifiedSealEvent } from './feishuStoreContracts.js'
 import { verifyLegacyEvent, queueLegacyEvent, queueVerifiedEvent, processPendingVerifiedEvent, claimLegacyEventOwner } from './sealFeishuEventIngress.js'
 import { sealFeishuAuthorizeUrl, parseSealFeishuBindingState } from './sealFeishuOAuthState.js'
+import { prepareLegacyApplicantEvidence, verifyCutoverRecoveryApplicant, verifyOwnedNativeEvidence } from './sealFeishuLegacyIdentity.js'
+import { resolveSharedApplicant } from './sealFeishuIdentityResolution.js'
+import { listFeishuNotices, acknowledgeFeishuNotice } from './sealFeishuNoticeAccess.js'
 
 export type { FeishuConnectionConfig, FeishuApiClient } from './feishuIntegrationTypes.js'
 
@@ -364,6 +367,7 @@ export class FeishuApprovalImporter {
     private readonly pdfConverter: PdfConverter,
     private readonly previewPdfRenderer: PreviewPdfRenderer,
     private readonly identityBridge?: IdentityBridge,
+    private readonly verifyLegacyRecipient?: (input: {tenantKey:string;userId:string;authUserId:string}) => Promise<boolean>,
   ) {
     const configuredById = new Map(configuredConnections.map((connection) => [connection.id, connection]))
     for (const stored of store.listConnectionConfigs()) {
@@ -392,9 +396,7 @@ export class FeishuApprovalImporter {
     })
   }
 
-  publicConnections() {
-    return this.connections.filter((connection) => connection.enabled !== false).map(({ id, name }) => ({ id, name }))
-  }
+  publicConnections() { return this.connections.filter((connection) => connection.enabled !== false).map(({ id, name }) => ({ id, name })) }
 
   async subscribeAll() {
     for (const connection of this.connections.filter((item) => item.enabled !== false)) {
@@ -423,15 +425,22 @@ export class FeishuApprovalImporter {
     }
   }
 
-  listTerminalImportFailures(actor: SealActor, options?: { includeAcknowledged?: boolean }) {
-    return this.store.listTerminalImportFailures(actor, options)
+  async listTerminalImportFailures(actor: SealActor, options?: { includeAcknowledged?: boolean; allowPartial?: boolean; onPartial?:()=>void }) {
+    return listFeishuNotices(this.store,actor,this.verifyLegacyRecipient,options)
   }
 
-  retryImportFailure(failureId: string, expectedUpdatedAt: string, actor: SealActor) {
-    const event = this.store.retryImportFailure(failureId, expectedUpdatedAt, actor)
-    if (event.status === 'pending') {
-      void this.processQueuedEvent(event).catch(() => { /* Failure is persisted for the inbox. */ })
-    }
+  async retryImportFailure(failureId: string, expectedUpdatedAt: string, actor: SealActor) {
+    const blocked=this.store.retryBlockedVerifiedFailure(failureId,expectedUpdatedAt,actor)
+    if (blocked) { void this.processPendingVerifiedEvent(failureId).catch(()=>undefined); return blocked }
+    const recovery = this.store.cutoverFailureRecovery(failureId, expectedUpdatedAt, actor)
+    const verifiedApplicant = await verifyCutoverRecoveryApplicant({recovery,api:this.api,legacyConnection:id=>{
+      if (!recovery) return this.legacyWebhookConnection(id)
+      const active=this.activeConnection(id)
+      const owner=active.tenantKey && this.store.instanceOwner({connectionId:id,tenantKey:active.tenantKey,approvalCode:recovery.approvalCode,instanceCode:recovery.instanceCode})
+      return owner ? this.instanceConnection(id,recovery.approvalCode,recovery.instanceCode,'instance') : this.legacyWebhookConnection(id)
+    }})
+    const event = this.store.retryImportFailure(failureId, expectedUpdatedAt, actor, verifiedApplicant)
+    if (event.status === 'pending') void this.processQueuedEvent(event).catch(() => { /* Failure is persisted for the inbox. */ })
     return { failureId, status: event.status === 'pending' ? 'queued' : event.status, attempts: event.attempts, retryCount: event.retryCount, updatedAt: event.updatedAt }
   }
 
@@ -439,8 +448,8 @@ export class FeishuApprovalImporter {
     return this.api.getApprovalDefinitionOptions(this.activeConnection(connectionId))
   }
 
-  acknowledgeImportFailure(batchId: string, actor: SealActor) {
-    return this.store.acknowledgeImportFailure(batchId, actor)
+  async acknowledgeImportFailure(batchId: string, actor: SealActor) {
+    return acknowledgeFeishuNotice(this.store,batchId,actor,this.verifyLegacyRecipient)
   }
 
   listIdentityLinks(actor: SealActor) {
@@ -821,19 +830,12 @@ export class FeishuApprovalImporter {
     validateCurrentSource()
     if (textValue(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, '飞书审批尚未通过')
     if (instance.approval_code !== connection.approvalCode) throw new HttpError(409, '飞书审批定义不匹配')
+    await verifyOwnedNativeEvidence({store:this.store,api:this.api,connection,active:this.activeConnection(connection.id),instanceCode,instance,validateCurrentSource})
     const applicantFeishuUserId = textValue(instance.user_id || instance.open_id)
-    if (this.identityBridge?.resolveEvent && connection.tenantKey && textValue(instance.user_id) &&
-        connection.appId===this.activeConnection(connection.id).appId) {
-      const c=this.sharedIdentityConnections().find(c=>c.connectionId===connection.id)!
-      const shared=await this.identityBridge.resolveEvent(c,textValue(instance.user_id))
-      if (shared) {
-        const profile=this.repository.getProfileByAuthUserId(shared.authUserId)
-        this.store.applySharedIdentity(c,shared,{authUserId:shared.authUserId,username:profile?.username??'',displayName:profile?.displayName??''})
-      } else this.store.invalidateSharedIdentity(c,textValue(instance.user_id))
-      validateCurrentSource()
-    }
     if (fallbackApplicant && applicantFeishuUserId !== fallbackApplicant) throw new HttpError(409, '飞书审批申请人已变更，无法重新导入')
     if (!requireDefinition) this.store.rememberApplicant(connection.id, instanceCode, applicantFeishuUserId)
+    const validateSharedRecipient=await resolveSharedApplicant({bridge:this.identityBridge,connection,active:this.activeConnection(connection.id),
+      identityConnection:()=>this.sharedIdentityConnections().find(c=>c.connectionId===connection.id)!,userId:textValue(instance.user_id),store:this.store,repository:this.repository,validateCurrentSource})
     const widgets = formWidgets(instance)
     const companyOptionIds = optionIds(widgetValue(widgets, connection.fields.company))
     if (companyOptionIds.length !== 1) throw new HttpError(409, '每个飞书用印审批必须且只能选择一个公司主体')
@@ -923,11 +925,13 @@ export class FeishuApprovalImporter {
       selectedElectronicOptions: electronicStampMappings.map(({ optionId, mapping }) => ({ optionId, assetId: mapping!.assetId })),
     } : undefined
     if (stampApprovalProof && stampRequirements({ feishuStampApproval: stampApprovalProof }, allowedStampAssetIds).stampRequirementStatus !== 'verified') throw new HttpError(409, '无法核验审批用章映射，请检查所选印章配置')
+    const legacyEvidence = await prepareLegacyApplicantEvidence({connection,active:this.activeConnection(connection.id),instance,instanceCode,
+      store:this.store,api:this.api,legacyConnection:()=>this.legacyWebhookConnection(connection.id),validateCurrentSource,verifyLegacyRecipient:this.verifyLegacyRecipient})
     return {
       connectionId: connection.id, approvalCode: connection.approvalCode, instanceCode, applicantFeishuUserId,
       companyName: company.companyName, companyFolderId: company.folderId ?? '',
       title: connection.fields.title ? textValue(widgetValue(widgets, connection.fields.title)) : `飞书用印审批 ${instanceCode}`,
-      sealReason, allowedStampAssetIds, offlineStampOptionIds, stampApprovalProof, validateCurrentSource,
+      sealReason, allowedStampAssetIds, offlineStampOptionIds, stampApprovalProof, ...legacyEvidence, validateCurrentSource, validateSharedRecipient,
       attachmentValues: namedAttachmentValues(widgets.find((widget) => widget.id === connection.fields.attachments)),
     }
   }

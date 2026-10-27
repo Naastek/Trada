@@ -15,7 +15,7 @@
     "backend/apps/richer/server/businessRepository.ts": 1800,
     "backend/apps/richer/server/postgresBusinessRepository.ts": 3087,
     "backend/apps/seal/server/createApp.ts": 1112,
-    "backend/apps/seal/server/feishuStore.ts": 1245,
+    "backend/apps/seal/server/feishuStore.ts": 1244,
     "backend/apps/seal/server/repositoryRuntime.ts": 2378,
     "backend/apps/stoka/server/modules/backup/backupRoutes.ts": 1701,
     "backend/apps/stoka/server/modules/backup/backupService.ts": 1389,
