@@ -10,13 +10,13 @@
 2. 目标应用 README 与领域文档：应用行为和领域不变量。
 3. `trada/docs/ui/trada-ui-design-system.md`：所有当前和未来 Trada 前端的 UI 唯一规范。
 4. `trada/design-system/README.md`：`@trada/ui` 的包边界、公开入口和维护方式。
-5. `docs/checklists/`：Review 与回归执行清单，不定义新规则。
+5. `trada/docs/checklists/`：Review 与回归执行清单，不定义新规则；旧 `docs/checklists/` 保留兼容入口。
 
 审计报告、实施计划、执行台账和 release handoff 只记录历史证据，不能覆盖上述当前规范。
 
 ## 标准工作流
 
-1. **Grounding**：先按 `AGENTS.md` 的环境与任务隔离规则固定工作树，再读取根 README、目标应用 README/package.json、相关领域文档、测试和当前实现；用 `git status --short` 保留用户已有改动。
+1. **Grounding**：按 `AGENTS.md` 和当前任务约定核对工作区与已有服务，复用没有冲突的主工作区，再读取根 README、目标应用 README/package.json、相关领域文档、测试和当前实现；用 `git status --short` 核对并保留用户已有改动。
 2. **Scope**：明确目标应用、共享层、数据边界、权限边界以及是否需要前端入口。不要因文件相似就上移共享模块。
 3. **Implement**：保持改动小而聚焦；复用现有目录、命名、错误处理和测试方式。共享 UI 变更先确认授权，并检查全部 runtime-enabled 前端。
 4. **Verify**：先跑聚焦测试，再按影响范围跑 lint、build、架构与边界门禁。环境限制与产品回归要分开记录。
@@ -85,6 +85,17 @@ Stoka API 使用显式 `forks` 和 `isolate: true`，内存数据库回归最多
 HTTP 路由测试应显式监听 `127.0.0.1` 并等待 listening，随后将 server 交给 Supertest。不要让 Supertest 对 Express 函数隐式 `listen(0)` 后再连接 IPv4：在部分系统上，IPv6 通配监听可与另一 IPv4 服务共用端口，请求会命中不同服务。Richer、Folio、Label、Calculator 和 Buttercheck 的原隐式监听测试统一使用 `trada/tooling/test-fixtures/http-server.mjs` 的逐文件登记器；已有显式 IPv4 server 保留原所有权。登记器等待启动完成，按 app 复用监听，并等待全部关闭尝试完成后再释放数据库、目录或全局替身；关闭失败保留所有权供清理重试，不能用请求重试掩盖传输问题。返回 Supertest Test 的 fluent helper 保持同步，先 await server 再构造请求链，避免 thenable 被提前执行。
 
 仅修改验证工具或测试 fixture 时，验收对象是实际 CLI 计划、故障退出与隔离测试，不需要为未修改的业务 App 新建示例数据或启动服务。业务服务、数据库、上传目录与生产环境不属于这些测试的清理范围。
+
+Expenses 的本地 SQLite/回环 HTTP 套件使用最多两个隔离 fork worker；临时目录、数据库、端口和 mock 状态均按文件/worker 隔离并清理。Stoka 模型测试切到 Node 的对照未获得显著收益，已恢复原 jsdom；URL/window 行为覆盖保留。
+
+### 显式本轮验证报告
+
+```bash
+npm run verify:affected -- --base <full-base-SHA> --report .codex-local/verification/run-1.json
+npm run verify:affected -- --base <full-base-SHA> --reuse-report .codex-local/verification/run-1.json --report .codex-local/verification/run-2.json
+```
+
+报告路径须为仓库外目录或 `.codex-local` 中新的任务文件，不能覆盖既有报告。默认不启用复用。只有明确成功报告中的纯静态/lint 和 FormDesk domain 纯测试命中精确命令、源码、生成依赖、安装摘要、Node/npm/OS/架构及环境摘要时才能复用。构建、后端业务/外部数据库、ops、迁移、备份、生产状态和健康检查仍实际执行；失败/取消报告不能复用。源文件在执行中变化会停止当前证明。报告不是生产发布覆盖证明；`--app` 仍只是聚焦诊断。
 
 ### 文件体量与依赖安装门禁
 
@@ -167,13 +178,15 @@ GitHub Actions 提供 PR 上可追溯、可复现的范围验证。当前约定�
 - 最终 `verification` 校验必需任务结果。scoped 结果绑定 head/base、run、命令及任务摘要；任务失败、取消、漏项、意外跳过、未知范围或产物不符均失败。只允许 GitHub matrix 本身成功时保留同 run 的已通过旧 attempt。docs/full 分支各自检查预期 job 状态。工作流不引用 `secrets.*`，不执行远端 SSH、rsync、scp、curl、wget 或生产部署命令；
 - 同一 PR 的新运行会取消旧运行，避免过期结果继续占用资源或被误当成最新证据。
 
-工作流必须先推送到 GitHub 才会运行；只有在 GitHub 将 `verification` 配置为目标分支的 required check 后，它才是不可绕过的合并门禁。`verify:affected` 只证明实际计划内的检查通过；本地 `verify:full`、端到端验收和生产发布验证仍按实际风险单独执行。
+工作流按上述事件触发，实际执行结果须读回对应提交的 Verify；只有在 GitHub 将 `verification` 配置为目标分支的 required check 后，它才是不可绕过的合并门禁。`verify:affected` 只证明实际计划内的检查通过；本地 `verify:full`、端到端验收和生产发布验证仍按实际风险单独执行。
+
+完整 CI 的 ops lane 执行 scaffold core；15 个提交边界和 4 个回滚边界按固定位置分到 `recovery` 的两个独立 runner（10 / 9 个），分别安装并使用私有可写缓存。`verification` 要求两份恢复任务成功；docs/scoped 不启动这两份任务。普通本地 `verify:full` / ops 完整文件不分片，意外继承分片环境变量会失败，不能悄悄减少覆盖。使用的 `--test-name-pattern` / `--test-skip-pattern` 均在当前 CI Node 22.16 支持，见 [Node 22.16 CLI](https://nodejs.org/download/release/v22.16.0/docs/api/cli.html#--test-skip-pattern)。
 
 ### 为什么暂缓 Turbo
 
 当前没有引入 Turbo/Turborepo。Turbo 主要优化任务调度和缓存速度，不能替代 `verify:affected` 的风险判定、GitHub required check 或生产发布门禁；缓存配置错误还可能跳过应执行的验证，形成假通过。
 
-先观察至少 1–2 周真实 CI 的总耗时、各步骤瓶颈、失败率和 flake 数据。只有量化证据表明重复的纯任务占主要耗时，并能证明缓存命中仍执行全部必要门禁时，才重新评估 Turbo。候选缓存范围只包括输入、输出和环境边界明确且确定性的纯 build、lint 或 unit test；数据库/迁移、App manifest 生成与完整性、架构和目录边界、运维、备份、部署及生产验收不得被缓存或绕过。若可信热缓存不能带来显著且稳定的耗时下降，就不引入。
+先观察至少 1-2 周真实 CI 的总耗时、各步骤瓶颈、失败率和 flake 数据。只有量化证据表明重复的纯任务占主要耗时，并能证明缓存命中仍执行全部必要门禁时，才重新评估 Turbo。候选缓存范围只包括输入、输出和环境边界明确且确定性的纯 build、lint 或 unit test；数据库/迁移、App manifest 生成与完整性、架构和目录边界、运维、备份、部署及生产验收不得被缓存或绕过。若可信热缓存不能带来显著且稳定的耗时下降，就不引入。
 
 ## Definition of Done
 
@@ -195,19 +208,3 @@ GitHub Actions 提供 PR 上可追溯、可复现的范围验证。当前约定�
 - Richer 规则：[Richer Rules](../../docs/domain/richer-rules.md)
 - PR Review：[PR Review Checklist](checklists/PR_REVIEW_CHECKLIST.md)
 - 回归：[Regression Checklist](checklists/REGRESSION_CHECKLIST.md)
-
-
-
-### 显式本轮验证报告
-
-```bash
-npm run verify:affected -- --base <full-base-SHA> --report .codex-local/verification/run-1.json
-npm run verify:affected -- --base <full-base-SHA> --reuse-report .codex-local/verification/run-1.json --report .codex-local/verification/run-2.json
-```
-
-报告路径须为仓库外目录或 `.codex-local` 中新的任务文件，不能覆盖既有报告。默认不启用复用。只有明确成功报告中的纯静态/lint和 FormDesk domain 纯测试命中精确命令、源码、生成依赖、安装摘要、Node/npm/OS/架构及环境摘要时才能复用。构建、后端业务/外部数据库、ops、迁移、备份、生产状态和健康检查仍实际执行；失败/取消报告不能复用。源文件在执行中变化会停止当前证明。报告不是生产发布覆盖证明；`--app` 仍只是聚焦诊断。
-
-Expenses 的本地 SQLite/回环 HTTP 套件使用最多两个隔离 fork worker；临时目录、数据库、端口和 mock 状态均按文件/worker 隔离并清理。Stoka 模型测试切到 Node 的对照未获得显著收益，已恢复原 jsdom；URL/window 行为覆盖保留。
-
-
-完整 CI 的 ops lane 执行 scaffold core；15 个提交边界和 4 个回滚边界按固定位置分到 `recovery` 的两个独立 runner（10 / 9 个），分别安装并使用私有可写缓存。`verification` 要求两份恢复任务成功；docs/scoped 不启动这两份任务。普通本地 `verify:full` / ops 完整文件不分片，意外继承分片环境变量会失败，不能悄悄减少覆盖。使用的 `--test-name-pattern` / `--test-skip-pattern` 均在当前 CI Node 22.16 支持，见 [Node 22.16 CLI](https://nodejs.org/download/release/v22.16.0/docs/api/cli.html#--test-skip-pattern)。

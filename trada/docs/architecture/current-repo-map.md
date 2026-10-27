@@ -13,9 +13,8 @@ Trada is an npm workspaces monorepo with ten runtime-enabled frontend/backend ap
 | Expenses | `frontend/apps/expenses` | `backend/apps/expenses` | SQLite and app-local files; invoice review, rules, reimbursement batches, Feishu expense approval, exports |
 | Richer | `frontend/apps/richer` | `backend/apps/richer` | Independent PostgreSQL and app-local files; Trade Deals, executions, freight, settlement evidence, profit projections, Richer profiles and audit |
 | Calculator | `frontend/apps/calculator` | `backend/apps/calculator` | Independent SQLite; saved profitability calculations scoped to the authenticated account |
-
 | Folio | `frontend/apps/folio` | `backend/apps/folio` | Independent SQLite; shared master data, projections and audit history |
-| ButterCheck | `frontend/apps/buttercheck` | `backend/apps/buttercheck` | Authenticated session memory only; delivery evidence and reconciliation, no persistent archive |
+| Buttercheck | `frontend/apps/buttercheck` | `backend/apps/buttercheck` | Authenticated session memory only; delivery evidence and reconciliation, no persistent archive |
 | Label | `frontend/apps/label` | `backend/apps/label` | Independent SQLite; account-isolated food sample-label templates and server-side Folio catalog reads |
 
 Fapiao is retired. It is not a workspace, manifest entry, technical key, grantable App, runtime service, or public route. Historical references are limited to retired-path guards, audit evidence, and fail-closed checkpoint validation.
@@ -28,7 +27,7 @@ Root scripts group the workspaces through `build:web`, `build:api`, `lint:web`, 
 ### `frontend/apps/platform`
 
 - Entry points: `src/main.tsx`, `src/App.tsx`, `src/api.ts`, and the static `/trada/` switching shell under `static/`.
-- Owns: shared login, forced password change, account center, module grants, module business-permission forwarding UI, and App switching.
+- Owns: shared login, forced password change, account center, module grants, module business-permission forwarding UI, and App switching. The global personal Feishu settings entry uses `frontend/integrations/feishuIdentity` and explicit App/identity APIs.
 - Must not own: module business data, module business-permission persistence, or server-only secrets.
 
 ### `frontend/apps/formdesk`
@@ -68,7 +67,27 @@ Root scripts group the workspaces through `build:web`, `build:api`, `lint:web`, 
 - Owns: calculation inputs, result presentation, and the current account's saved calculations.
 - Receives authoritative calculation results from its own backend.
 
+### `frontend/apps/folio`
+
+- Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
+- Owns: master-data lists, search/filter URL state, details, local selections, source and sync status, and permission presentation.
+- The backend runtime mode determines which mutations are available. A frontend build does not activate read-model mode or retire the legacy writer.
+
+### `frontend/apps/buttercheck`
+
+- Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
+- Owns: temporary evidence intake, automatic comparison, original evidence navigation, and session workspace state.
+- Must not persist source material, recognition results, or business archives in browser storage.
+
+### `frontend/apps/label`
+
+- Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
+- Owns: sample-label editing, account-scoped template selection/save, and A4 print presentation.
+- Uses its backend for Folio catalog reads; Folio service credentials never reach the browser.
+
 All browser code reads only public `VITE_*` variables and reaches its backend through the app-local API adapter. App-specific pages and business components remain inside the owning workspace.
+
+`frontend/integrations/themePreference` and `frontend/integrations/feishuIdentity` provide cross-App integration adapters outside the individual App workspaces. They use explicit HTTP contracts and shared UI; they do not move business permissions or persistence into the design system.
 
 ## 3. Backend Apps
 
@@ -77,6 +96,7 @@ All browser code reads only public `VITE_*` variables and reaches its backend th
 - Entry points: `server/index.ts`, `server/createApp.ts`, `server/env.ts`, `server/auth/*`, `server/db/*`, `server/moduleAdminClient.ts`, and migration helpers.
 - Runtime data: PassAuth SQLite, shared accounts, sessions, login state, App grants, bootstrap markers, and account-operation state.
 - Must not persist FormDesk, Stoka, Seal, or Expenses business permissions or business records.
+- Optionally hosts the separate Feishu identity SQLite through `@trada/feishu-identity`, and callback admission through `@trada/feishu-ingress`. The identity store is distinct from the PassAuth account database; both integrations require explicit runtime configuration.
 
 ### `backend/apps/formdesk`
 
@@ -94,13 +114,14 @@ All browser code reads only public `VITE_*` variables and reaches its backend th
 
 - Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, PDF conversion/rendering modules, permission modules, and Feishu integration/store modules.
 - Runtime data: Seal SQLite, uploaded contracts, previews, stamp/signature asset versions, archived PDFs, Feishu connections/mappings, search data, and audit logs.
-- Seal Feishu credentials, mappings, approvals, and files remain isolated from Expenses and PassAuth.
+- Seal owns its connection configuration, versioned credentials, mappings, approvals, durable event inbox, and files. Canonical organization credentials and shared personal identity use explicit integration contracts; legacy credentials and approval ownership remain available under Seal's historical access rules.
 
 ### `backend/apps/expenses`
 
 - Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, rule/OCR/PDF modules, and Feishu integration modules.
 - Runtime data: Expenses SQLite, uploads, previews, rule backups, reimbursement batches, exports, receipt accounts, Feishu connections/mappings, approval state, and audit logs.
 - Expenses has no module-local user profile or role table; effective administrator/user status derives from PassAuth, while business data remains Expenses-owned.
+- Shared Feishu identity does not move connection defaults, receipt accounts, approval definitions, credential history, or reimbursement ownership out of Expenses.
 
 ### `backend/apps/richer`
 
@@ -114,6 +135,25 @@ All browser code reads only public `VITE_*` variables and reaches its backend th
 - Entry points: `server/index.ts`, `server/createApp.ts`, `server/calculation.ts`, and `server/repository.ts`.
 - Runtime data: independent SQLite saved calculations, isolated by PassAuth `authUserId`.
 - Owns calculation validation and results; it has no module-local profile or business role table.
+
+### `backend/apps/folio`
+
+- Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, `server/readModelRuntime.ts`, and `server/readModelLifecycle.ts`.
+- Runtime data: independent SQLite master records, source bindings, revisions, sync/collection batches, projection state, contacts, and audit.
+- Source default is `legacy`; `FOLIO_RUNTIME_MODE=read-model` requires a configured source, an identified clean release, a persistent cutover permit, and configured consumer projections. The read-model assembly does not construct the legacy writer.
+- Serves business consumers and Label through explicit internal HTTP contracts; it does not open other Apps' databases. Current production mode requires separate runtime evidence.
+
+### `backend/apps/buttercheck`
+
+- Entry points: `server/index.ts`, `server/createApp.ts`, and `server/repository.ts`.
+- Runtime data: bounded, authenticated-session memory for tasks, source documents, recognition jobs, and evidence. Logout, expiry, or restart clears the workspace.
+- Uses `@trada/document-text` for generic extraction. Buttercheck owns field parsing, comparison, generation/revision checks, and session isolation; it has no persistent business database.
+
+### `backend/apps/label`
+
+- Entry points: `server/index.ts`, `server/createApp.ts`, and `server/repository.ts`.
+- Runtime data: independent SQLite templates and versions scoped to `authUserId`, including administrator-owned templates.
+- Reads Folio's `/internal/label/catalog` using a server-only token. It owns template validation and optimistic concurrency, and has no module-local profile.
 
 ## 4. Shared, Domain, and Integration Packages
 
@@ -141,6 +181,10 @@ Owns the business-neutral server-side seam for Chinese OCR and generic PDF/image
 
 Owns pure FormDesk raw-input parsing used by the FormDesk frontend and backend adapters. It is FormDesk-specific, excludes I/O and framework/runtime code, and is not a cross-App package.
 
+### `packages/feishu-identity`
+
+Owns verified personal organization identity, source proofs, and versioned revocation in a separate SQLite store. PassAuth hosts its authenticated API; PassAuth, Seal, and Expenses are package consumers. Identity is keyed by verified `tenant_key + user_id`, not organization names or an untyped `open_id`. OAuth callbacks and credentials remain with the source App; grants, business roles, approval definitions, receipt accounts, and business history remain App-owned. Runtime enablement and first initialization are separate operations. See the [package contract](../../../packages/feishu-identity/README.md) and [enablement procedure](../../../docs/ops/feishu-identity-enablement.md).
+
 ### `backend/integrations/feishu-ingress`
 
 Owns the Feishu callback admission boundary: request verification, bounded decoding, fixed destination discovery, and delivery to the owning App over an explicit HTTP contract. PassAuth is its sole package consumer and HTTP host. The integration owns no account, session, business-permission, or business database; it does not import App storage or the Feishu identity store. A workspace build or source registration does not enable production ingress.
@@ -159,6 +203,7 @@ backend/apps/buttercheck -> packages/document-text
 backend/apps/* -> trada/foundation/shared
 backend/apps/* -> trada/foundation/contracts (only established wire contracts)
 backend/apps/formdesk -> packages/formdesk-domain
+backend/apps/platform, backend/apps/seal, backend/apps/expenses -> packages/feishu-identity
 backend/apps/platform -> backend/integrations/feishu-ingress (HTTP host only)
 
 trada/design-system -> React, CSS, and pure shared metadata only
@@ -167,6 +212,7 @@ packages/document-text -> PDF/image parsing and local OCR runtime libraries only
 trada/foundation/contracts -> schema/type-only dependencies
 trada/foundation/shared -> pure TypeScript utilities only
 packages/formdesk-domain -> pure FormDesk domain logic only
+packages/feishu-identity -> Node.js built-ins including node:sqlite; no App imports
 backend/integrations/feishu-ingress -> trada/foundation/shared + Express; no App or identity storage
 ```
 
@@ -177,8 +223,8 @@ Cross-App imports at the frontend or backend App layer are forbidden. The strict
 - Frontend env templates contain only public `VITE_*` keys; backend env templates contain server-only placeholders.
 - `.env.production`, databases, backups, uploads, generated exports, and credentials must not be committed.
 - Public production routes live under `/trada/`; root `/api/*` and old site-root App routes are retired.
-- 环境、阶段授权和交付终点见 [AGENTS](../../../AGENTS.md#git--提交约定)；实际发布、版本核对与恢复见 [按范围发布](../ops/scoped-release.md)。源码/manifest 接入不代表已完成生产上线。
-- `.github/workflows/verify.yml` 为 PR 定义了最小权限的 `verify:affected` 检查（精确 PR base，永不部署）。它须先推送到 GitHub 才会运行，且仍需在 GitHub 配置分支保护后才是强制合并门禁。
+- Environment, stage authorization, and delivery endpoints follow [AGENTS](../../../AGENTS.md#git--提交约定); release execution, version checks, and recovery follow the [scoped-release procedure](../ops/scoped-release.md). Source or manifest registration is not evidence of production activation.
+- `.github/workflows/verify.yml` responds to PRs, main pushes, manual dispatch, and a daily 02:30 Asia/Shanghai schedule. It uses exact event baselines for scoped verification, retains full fallback and recovery jobs, and never deploys. Actual run state and required-check configuration need independent GitHub evidence.
 - Server addresses, credentials, occupied shared resources, and production env values live only in the external shared server-information directory referenced by `AGENTS.md`.
 
 ## 7. Current Structural Constraints

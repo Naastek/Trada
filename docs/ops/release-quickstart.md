@@ -2,17 +2,30 @@
 
 本页是提交、推送和生产发布的单页操作卡。规则来源仍是 [AGENTS.md](../../AGENTS.md)；范围与回滚细节见 [按范围发布与中断恢复](scoped-release.md)，效率问题见 [AI 开发效率审计](ai-development-efficiency.md)。
 
-## 先跑三条只读命令
+## 仅整理文档并推送
+
+先核对 `git status --short --branch`，只纳入本次获授权的改动。运行 `npm run verify:affected -- --dry-run`，确认计划后执行 `npm run verify:affected`；文档另检查链接、路径与命令，规范类文档补相关治理测试。完成检查后按授权提交并推送：
 
 ```bash
-npm run setup:hooks      # 每个 clone 一次：安装 commit-msg 钩子
+git add <本次文档路径>
+git commit -m "docs: align project documentation with current implementation"
+git push origin main
+```
+
+以上命令中的路径按实际 diff 填写，分支按当前授权核对。提交后若需复验，显式传入 `--base <本次实际基线>`；干净工作区的空 diff 不构成新提交的验证证据。纯文档提交没有 App 用户行为变化，不编造 `Release-Note-Zh`，也不触发生产发布。推送后读回远端 SHA 与对应 Verify 状态；CI 未实际执行或失败时如实记录。
+
+## 生产发布前先查状态
+
+每个 clone 可先运行一次 `npm run setup:hooks` 安装 commit-msg 钩子；该命令会修改本地 Git 配置。获得生产发布授权后，依次运行两条只读命令：
+
+```bash
 npm run deploy:status    # 当前生产版本、read-model journal、维护门、部署锁
 npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条命令
 ```
 
 `deploy:plan` 会给出可直接执行的命令。不要绕过它给出的 `blocked` 原因。
 
-## 交付链
+## 包含生产发布的交付链
 
 1. 改代码，补测试。
 2. `npm run verify:affected -- --dry-run`，再执行建议的验证。
@@ -24,7 +37,7 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
    Release-Note-Zh: [expenses] 修复报销附件上传后状态未刷新的问题。
    ```
 
-4. `npm run deploy:plan`；确认维护窗口。
+4. 依次运行 `npm run deploy:status`、`npm run deploy:plan`；确认维护窗口。
 5. 用 plan 输出的命令部署同一提交。
 6. 线上核验健康、版本元数据和匿名门禁。
 7. `git push origin main`（或按授权只推分支）。
@@ -32,6 +45,8 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 同次改动涉及多个 App 时，每个 App 各写一行说明；只有有对应用户变化的 App 才升级。App 内部调整写 `Release-Internal: [app-key] 中文原因`，不生成该 App 新版本；只有共享或工具调整时可省略 App 标记。更新说明不改变测试、备份或部署的范围，详见[版本追溯](../../trada/docs/development.md#版本追溯)。
 
 纯文档、测试或本地工具变更通常不需要生产发布；`deploy:plan` 会明确说明。
+
+线上计划使用与正式 launcher 相同的仓库外私有 Nginx 配置，离线检查使用仓库模板；缺少私有配置时先处理阻塞。已登记运行 App 工作区根部的 `README.md` 属于伴随文档；嵌套 Markdown、未知路径和符号链接仍保留审查门禁，不能推断任意 App 目录下的文档都可放行。
 
 ## 发布模式决策树
 

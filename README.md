@@ -1,267 +1,106 @@
 # Trada
 
-Trada 是统一平台，包含 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、为了黄油！（Buttercheck）、Label 和 PassAuth；这些平台内应用共用 platform/auth host，分别维护业务边界。Richer（管理会计）是独立的管理会计前后端应用；Calculator 是按用户隔离保存的盈利测算工具。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
+Trada 是 npm workspaces monorepo，包含 PassAuth 和 9 个业务 App，共用登录与应用切换，各自维护业务数据、权限和运行时。技术栈为 TypeScript、React、Vite、Express 和 Drizzle，要求 Node.js `>=22.16.0`。
+
+应用身份、生命周期、源码根、后端端口和公开路径以 [App manifest](trada/foundation/shared/src/app-manifest.json) 为准。Fapiao 已退役，旧路由只保留 404 门禁与负向回归。
+
+当前代码与近期改动见 [2026-10-27 项目状态核对](docs/development/2026-10-27-project-status.md)。该记录区分仓库实现、本地验证、GitHub CI 和生产状态；线上版本仍须独立核对。
 
 ## 应用组成
 
-- `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览、提货单/送货单 PDF 导出，以及当前账号的 FormDesk 签名维护。
-- `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台默认进入全盘透视主驾驶舱，内部二级视角包含总览、矩阵和供需明细表；总览同时展开本周、下周、本月和下月，只展开缺口与待确认项，已满足项汇总显示；缺口明细保留原补货队列的处置能力与独立权限；SKU 时间线保留库存走势图表能力，作为各视角的下钻入口；独立计划分析按原始 100% 计划进行客户、SKU、仓库和月份的多维对比，区分达成率与已结束月份准确率；数据录入覆盖库存与在途、计划与订单；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
-- `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统。负责 OA 审批截图留档、PDF/Word/PNG/JPEG 合同上传、PDF 预览内盖章/签名/日期/骑缝章编辑、正式归档、搜索和 PDF 导出。图片合同会先规范化为单页 PDF。
-- `frontend/apps/expenses/`、`backend/apps/expenses/`：独立的 Expenses 报销工具，拥有自己的规则、工作台、SQLite、上传目录、路由和 App grant；后续发票与报销业务只在这里演进。
-- `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计 App。独立拥有业务中心、采购与销售条款、执行、运费、结算、利润投影、PostgreSQL、文件、权限、审计和备份，并通过统一软件切换器进入。
-- `frontend/apps/calculator/`、`backend/apps/calculator/`：Calculator 盈利测算 App。按明确计价单位计算采购、销售、采购预付款资金成本、销售回款资金成本、运费、仓储费和其他成本，并用独立 SQLite 按 PassAuth 用户保存命名记录。
-- `frontend/apps/folio/`、`backend/apps/folio/`：Folio 资料中心。独立保存客户集团、主体、关系、产品、规格与地点，通过稳定来源身份向业务应用投影共同字段，当前兼容模式与飞书多维表格双向同步，普通资料编辑不需要审批；单向读模型候选及切换边界见下文。
-- `frontend/apps/label/`、`backend/apps/label/`：Label 样品标签工具。模板按 PassAuth 用户隔离保存，主体和联系人仅从 Folio 读取，支持 A4 标签编辑与打印。
-- `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
-- `trada/foundation/shared/`：App manifest、模块授权模型、运行时端口拓扑、浏览器导航与传输等跨应用安全共享代码。
-- `trada/foundation/contracts/`：跨包稳定的纯 TypeScript 请求/响应 DTO 与 schema。
-- `trada/foundation/backend-kit/`：经共享准入验证的后端传输不变量，例如 PassAuth 校验请求和内部 token 校验；不承载 App 业务。
-- `packages/document-text/`：Expenses 与 Buttercheck 使用的服务器端中文 OCR 和通用 PDF/图片文字提取实现；不包含发票分类或任何 App 业务规则。Richer 合同识别不使用该 OCR 包。
-- `packages/formdesk-domain/`：FormDesk 前后端共同使用的纯原文解析领域逻辑，不是跨 App 共享包。
-- `trada/design-system/`：跨应用共享的 AppShell、布局、表单、表格、状态、弹窗、会话保护、主题和设计 token。
+| App | 职责 | 持久化 | 源码 |
+| --- | --- | --- | --- |
+| PassAuth | 登录、会话、账号中心、App grant 与业务权限转发 | 独立 SQLite；业务权限留在各 App | [前端](frontend/apps/platform/) / [后端](backend/apps/platform/) |
+| FormDesk | 制单、客户资料、双 A4 预览、提货单与送货单 PDF、个人签名 | 独立 SQLite 与 App 文件 | [前端](frontend/apps/formdesk/) / [后端](backend/apps/formdesk/) |
+| Stoka | 全盘透视、供需匹配、计划与订单、库存与在途、发运、角色与备份 | 独立 PostgreSQL | [前端](frontend/apps/stoka/) / [后端](backend/apps/stoka/) |
+| Seal | 飞书审批接收、合同预览、电子章与签名、用印归档和搜索 | 独立 SQLite 与 App 文件 | [前端](frontend/apps/seal/) / [后端](backend/apps/seal/) |
+| Expenses | 发票识别与复核、报销批次、规则、飞书审批、导出与审计 | 独立 SQLite 与 App 文件 | [前端](frontend/apps/expenses/) / [后端](backend/apps/expenses/) |
+| Richer | 管理会计、采购与销售条款、执行、运费、结算与利润投影 | 独立 PostgreSQL 与 App 文件 | [前端](frontend/apps/richer/) / [后端](backend/apps/richer/) |
+| Calculator | 盈利测算与按账号保存的命名记录 | 独立 SQLite | [前端](frontend/apps/calculator/) / [后端](backend/apps/calculator/) |
+| Folio | 共同资料、来源映射、历史版本、校验与业务 App 投影 | 独立 SQLite | [前端](frontend/apps/folio/) / [后端](backend/apps/folio/) |
+| Buttercheck（为了黄油！） | 临时送货资料识别、证据查看与核对 | 已认证会话内存；退出、过期或重启后清除 | [前端](frontend/apps/buttercheck/) / [后端](backend/apps/buttercheck/) |
+| Label | 样品标签模板、Folio 主体与联系人只读目录、A4 编辑与打印 | 独立 SQLite，模板按账号隔离 | [前端](frontend/apps/label/) / [后端](backend/apps/label/) |
 
-`trada/foundation/shared/src/app-manifest.json` 是当前 App 技术键、生命周期、工作区、端口、公开路径和 grantability 的机器可读单一来源。新增、退役或调整 App 时必须同步生成产物并通过架构验证。
+普通账号通过 PassAuth `module_grants` 显式开通业务 App，新账号默认不开通。平台管理员可访问全部 App，并在各 App 内按管理员生效；账号、会话和强制改密门禁仍然适用。FormDesk、Stoka、Seal、Richer 保留本地业务 profile；Expenses、Calculator、Folio、Buttercheck、Label 从 PassAuth 派生身份，不创建本地 profile。
 
-为了黄油！（Buttercheck）位于 `frontend/apps/buttercheck/` 和 `backend/apps/buttercheck/`，负责临时送货资料核对；原件与结果仅保存在已认证会话内存中，退出或过期清除，不留档。普通账号需单独开通模块授权。
+共同资料的实施目标是飞书原生录入、Folio 只读采集与发布、各 App 消费。源码同时保留默认 `legacy` 与受持久许可约束的 `read-model` 模式，不能从源码默认值推断生产所用模式。联系人与 App 本地配置按现有契约保留；Expenses 的报销审批和附件写入仍是业务例外。详见 [单向主档契约](docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md)。
 
-## 规范与文档入口
+## 文档导航
 
-共同资料正分阶段收敛到飞书原生录入、Folio 校验后的统一读模型及各 App 消费。当前服务仍保留旧双向同步，新增只读采集基础不代表已切换生产；联系人不随此次准备自动退役；Expenses 报销审批与相关业务附件按已确认的业务例外继续写入飞书，不扩大为共同基础资料回写。实现范围和切换门槛见 [单向主档契约](docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md)。
+| 要做的事 | 入口 |
+| --- | --- |
+| 了解当前代码状态、近期整合与未验证项 | [项目状态核对](docs/development/2026-10-27-project-status.md) |
+| 开发、验证、完成交付 | [开发规范](trada/docs/development.md)、[Agent 硬约束](AGENTS.md) |
+| 查找全部当前规范 | [文档索引](trada/docs/README.md) |
+| 理解目录、依赖和运行边界 | [仓库地图](trada/docs/architecture/current-repo-map.md)、[公共层](trada/README.md) |
+| 认证、账号中心、跨 App 身份 | [认证边界](trada/docs/architecture/auth-boundaries.md) |
+| UI、表单、表格、状态与新 App 接入 | [UI 唯一规范](trada/docs/ui/trada-ui-design-system.md)、[UI 包契约](trada/design-system/README.md) |
+| Stoka 业务与操作 | [领域规则](docs/domain/stoka-rules.md)、[用户说明](docs/user/stoka-user-guide.md) |
+| Richer 财务与合同 | [领域规则](docs/domain/richer-rules.md) |
+| 飞书身份、事件与组织应用统一 | [身份包](packages/feishu-identity/README.md)、[事件入口](backend/integrations/feishu-ingress/README.md)、[受控启用](docs/ops/feishu-unification-cutover.md) |
+| 提交、推送与生产发布 | [发布 Quickstart](docs/ops/release-quickstart.md)、[范围发布与恢复](trada/docs/ops/scoped-release.md) |
+| 生产运维与备份 | [运维入口](trada/docs/ops/online-dual-app-runbook.md)、[备份维护](trada/docs/ops/backup-maintenance.md) |
+| 查阅 UI 计划、审计和验收证据 | [UI 文档索引](docs/ui/README.md) |
 
+当前规范在 `trada/docs/` 维护，已迁移规范在根 `docs/` 留下兼容入口；领域、产品、部署配置和带日期的执行证据仍由原目录持有。历史记录只描述其时点，不替代当前代码、规范或新一轮验收。
 
-公共层统一入口为 [trada/README.md](trada/README.md)，当前公共规范索引为 [trada/docs/README.md](trada/docs/README.md)。`trada/` 集中 foundation、design-system、tooling 和 docs；应用源码与 App 专属支持包仍由各自目录拥有。旧 `scripts/` 仅保留 CLI/模块转发，已迁移规范的旧地址仅保留永久链接入口。
+## 本地开发
 
-- `trada/docs/development.md`：日常开发流程、规范层级、验证矩阵和完成标准。
-- `AGENTS.md`：coding agent 的仓库硬约束、数据安全、授权与交付规则。
-- `trada/docs/architecture/auth-boundaries.md`：统一认证、账号中心、账号迁移和跨模块身份边界。
-- `trada/docs/architecture/current-repo-map.md`：当前工作区、运行时和共享包职责地图。
-- `trada/docs/architecture/app-manifest-governance.md`：App manifest、生命周期和新 App 接入治理。
-- `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
-- `docs/domain/richer-rules.md`：Richer 管理会计的经营毛利、最大现金占用、合同/对账、特殊单和试点规则。
-- `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
-- `trada/docs/ui/trada-ui-design-system.md`：运行中应用及未来新软件的 UI 唯一规范与例外登记。
-- `docs/ui/README.md`：UI 当前规范、checklist 与历史证据的分层索引。
-- `docs/product/BACKEND_FRONTEND_COVERAGE_AUDIT.md`、`docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`：后端能力→前端入口覆盖审计与治理策略。
-- `trada/docs/checklists/`：PR Review、Regression、API→UI Coverage 检查清单。
-- `docs/codex/CODEX_UI_AND_FRONTEND_COVERAGE_AGENT_TASKS.md`：UI 统一化与覆盖类工程任务的 Codex 分发任务包。
-- `trada/docs/ops/online-dual-app-runbook.md`：线上 Trada 应用验证方式和共享服务器信息目录入口；具体服务器资料不保存在仓库中。
-- [备份维护与保留](trada/docs/ops/backup-maintenance.md)：每日覆盖、清单配对、保留判定和仓库外运维记录。
-- [2026-09-29 冗余清理与性能记录](docs/development/2026-09-29-stoka-cleanup-performance.md)：本地 Stoka 修复、测量边界和已安装维护工具的独立状态。
-- `trada/tooling/scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
-- `.codex-local/`：本地 Codex 备份和会话记录，不进入版本控制。
-- `.private/`：本地临时私有目录，不进入版本控制；服务器访问、SSH、生产 env 和共享服务器资源清单统一放在仓库外的共享服务器信息目录。
-审计报告、实施计划、执行台账和 release handoff 记录各自时点的历史证据，不定义当前开发规则。发生冲突时按 `trada/docs/development.md` 的规范层级处理。
+先按 [AGENTS.md](AGENTS.md) 和当前任务约定核对现有改动与服务，复用没有冲突的主工作区。本地配置参考各后端 `.env.example`，数据源须明确为安全的 development/test 环境。Stoka、Richer 需要各自独立的 PostgreSQL；受保护 App 需要 PassAuth。账号初始化和 App grant 按 [PassAuth 后端说明](backend/apps/platform/README.md) 准备。
 
-`verify:affected` 已按 manifest、包消费者与具名 HTTP 边界执行正式局部验证：普通 App UI 只验本 App 前端，业务后端保留双端，实际协议生产者追加消费者。基础共享、PassAuth 后端、选择器自身和未知输入仍 full；静态边界、manifest/发布覆盖与文案门禁保留。显式 `verify:app` 是开发检查点，不替代本轮完整变更范围。详见[范围验证](trada/docs/development/verification-scope.md)。
-
-显式影子观察器继续保留：`npm run verify:shadow -- --base <基线> --json` 可查看风险与候选计划；执行模式仍运行原有全量门禁，尚未接入 CI，也未减少发布检查。第二小阶段新增 `verify:shadow:compare` 只读归档比较；现有归档缺同 SHA 的完整逐测试制品，仍不接入 gate。最终本地采集可用 `verify:collect -- --out <新目录>` 查看计划，获测试窗口后再加 `--run`；dirty 内容按哈希绑定而非冒称 HEAD。计时口径与证据缺口见 [影子验证](trada/docs/development/verification-shadow.md)。 完整发布回归与脚手架现共用最多两个 Node 文件进程，Stoka 内存数据库测试最多两个隔离 worker；完整清单及专用 PostgreSQL 串行边界见 [开发规范](trada/docs/development.md)，这不启用影子选择或减少门禁。
-
-## 快速开始
-
-先按 [AGENTS](AGENTS.md#环境与任务隔离) 固定任务环境并检查已有服务；本地配置使用各后端 `.env.example`，数据源须确认是任务专用开发库。Stoka/Richer 需要本地 PostgreSQL，受认证保护的应用还需要 PassAuth。以下命令不初始化生产配置或授权。
-
-在根目录安装依赖：
+在根目录安装锁定依赖，再按需启动：
 
 ```bash
-npm install
-```
-
-运行 FormDesk：
-
-```bash
-npm run dev:formdesk
-```
-
-- 前端：http://127.0.0.1:5174
-- 后端：http://127.0.0.1:8791
-
-运行 Stoka：
-
-```bash
-npm run dev:stoka
-```
-
-- 前端：http://127.0.0.1:5175
-- 后端默认端口来自 `backend/apps/stoka/server/env.ts`，未配置时为 `3000`
-
-运行 PassAuth：
-
-```bash
+npm ci
 npm run dev:platform
-```
-
-- 前端：http://127.0.0.1:5173
-- 后端：http://127.0.0.1:5176
-
-运行 Seal：
-
-```bash
-npm run dev:seal
-```
-
-- 前端：http://127.0.0.1:5177
-- 后端：http://127.0.0.1:8792
-
-运行 Expenses：
-
-```bash
+# 另一个终端启动所需业务 App，例如：
 npm run dev:expenses
 ```
 
-- 前端：http://127.0.0.1:5179
-- 后端：http://127.0.0.1:8794
+| App | 根目录启动命令 | 前端默认地址 | 后端默认端口 |
+| --- | --- | --- | --- |
+| PassAuth | `npm run dev:platform` | http://127.0.0.1:5173 | `5176` |
+| FormDesk | `npm run dev:formdesk` | http://127.0.0.1:5174 | `8791` |
+| Stoka | `npm run dev:stoka` | http://127.0.0.1:5175 | `3000` |
+| Seal | `npm run dev:seal` | http://127.0.0.1:5177 | `8792` |
+| Expenses | `npm run dev:expenses` | http://127.0.0.1:5179 | `8794` |
+| Richer | `npm run dev:richer` | http://127.0.0.1:5180 | `8795` |
+| Calculator | `npm run dev:calculator` | http://127.0.0.1:5181 | `8796` |
+| Folio | `npm run dev:folio` | http://127.0.0.1:5182 | `8797` |
+| Buttercheck | `npm run dev:buttercheck` | http://127.0.0.1:5183 | `8798` |
+| Label | `npm run dev:label` | http://127.0.0.1:5184 | `8799` |
 
-运行 Richer：
+前端默认端口来自各 App 的 `package.json` 或 Vite 配置；最终地址以启动输出为准。后端默认端口由 manifest 与各 App 运行配置约定，可被开发环境覆盖。生产公开入口统一在 `/trada/` 下，API 前缀以 manifest 为准；本地 Vite 负责相应代理。
 
-```bash
-npm run dev:richer
-```
+验收后按 [本地可验收交付](AGENTS.md#本地可验收交付) 停止本任务启动的服务，保留需要复用的数据与备份。不要停止其他任务的服务或清理归属不明的资源。
 
-- 前端：http://127.0.0.1:5180
-- 后端：http://127.0.0.1:8795
-
-运行 Calculator：
-
-```bash
-npm run dev:calculator
-```
-
-- 前端：http://127.0.0.1:5181
-- 后端：http://127.0.0.1:8796
-
-运行 Folio：
+## 验证与交付
 
 ```bash
-npm run dev:folio
+npm run verify:affected -- --dry-run  # 先核对本轮完整改动的范围
+npm run verify:affected              # 执行正式范围计划
+npm run verify:app -- expenses       # 单 App 双端开发检查点
+npm run check:boundaries             # 严格目录与依赖边界
+npm run verify:architecture          # manifest、包与工具架构门禁
+npm run verify:full                  # 显式完整检查
 ```
 
-- 前端：http://127.0.0.1:5182/trada/folio/
-- 后端：http://127.0.0.1:8797
+`verify:affected` 按 manifest、包消费者和具名 HTTP 边界组合检查。普通 App 前端只检查本前端，业务后端保留双端；协议生产者追加实际消费者。基础共享、PassAuth 后端、核心选择策略和未知归属仍扩大为 full。显式 `verify:app` 不替代本轮范围证明。文档改动检查路径、链接与差异，规范类文档补治理检查。详见 [范围验证](trada/docs/development/verification-scope.md)。
 
-运行为了黄油！（Buttercheck）：
+提交后的复核使用 `--base <本次实际基线>`，不能用干净工作区的空 diff 证明新提交已验证。同轮输入未变的证据复用、完整验证矩阵、数据库及浏览器验收要求见 [开发规范](trada/docs/development.md)。`verify:shadow` 与影子比较仍是显式观察工具，其状态见 [影子验证](trada/docs/development/verification-shadow.md)。
 
-```bash
-npm run dev:buttercheck
-```
+提交、推送和部署按用户授权分别执行。仅文档或工程固化可以完成检查后提交并推送；涉及生产时，先读取仓库外服务器资料，再依次运行 `npm run deploy:status` 和 `npm run deploy:plan`，按计划执行，不绕过 `blocked`。App 用户变化须逐 App 写中文 `Release-Note-Zh`；内部调整使用 `Release-Internal`，规则见 [版本追溯](trada/docs/development.md#版本追溯)。
 
-- 前端：http://127.0.0.1:5183/trada/buttercheck/
-- 后端：http://127.0.0.1:8798
+[GitHub Verify](.github/workflows/verify.yml) 响应 PR、`main` push、手动运行及每日北京时间 02:30。普通变化使用正式范围计划，手动、定时、核心策略变化及无法确认的 push 基线使用完整矩阵。工作流不部署生产；配置 required check 后才构成合并门禁。CI 能否实际执行须读取对应提交的运行结果，不能根据工作流文件推断。
 
-运行 Label：
+局部交付的实施与测量见 [2026-10-26 实施记录](docs/ops/fast-iteration-delivery-2026-10-26.md)；当前仓库已包含相关提交，其历史测试次数不代表本次重新执行。
 
-```bash
-npm run dev:label
-```
+## 架构与安全边界
 
-- 前端：http://127.0.0.1:5184/trada/label/
-- 后端：http://127.0.0.1:8799/api/health
+`frontend/apps/<app>/` 与 `backend/apps/<app>/` 拥有各自业务、数据、文件、权限、审计和备份。跨 App 只通过明确 HTTP 契约，禁止直接导入其他 App 的内部实现或访问其数据库。
 
-`frontend/apps/platform/static/` 保留 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label 和 PassAuth 入口，未登录时进入统一登录页。普通账号的所有 App 都通过 PassAuth `module_grants` 显式开通；新普通账号和新接入 App 默认不开通，由平台管理员逐账号勾选。平台管理员始终可访问全部 App，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响。Expenses、Calculator、Buttercheck 和 Label 不创建模块本地 profile，角色直接由 PassAuth 派生；Richer 的业务角色和启停状态由 Richer 本地 profile 管理。普通用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
+[公共层](trada/README.md) 集中 `trada/foundation/`、`trada/design-system/`、`trada/tooling/` 和当前规范。FormDesk 专属解析留在 `packages/formdesk-domain/`；通用文字提取留在 `packages/document-text/`，由 Expenses 与 Buttercheck 消费；飞书个人身份留在独立的 `packages/feishu-identity/` SQLite，由 PassAuth 托管接口。身份共享不改变 App grant、业务权限、审批和收款配置的归属。
 
-## 常用命令
+真实密码、token、密钥、证书、生产连接串、真实 `.env`、数据库、备份、上传、日志、`.private/` 与 `.codex-local/` 不进入 Git。`.env.example` 可作为占位模板；`.env.production` 必须逐项确认没有敏感值。服务器资料只保存在 [AGENTS 指定的仓库外目录](AGENTS.md#安全和私密信息)，不要复制到项目文档或提交中。
 
-根目录命令：
-
-```bash
-npm run setup:hooks              # 每个 clone 一次：安装 commit-msg 钩子
-npm run deploy:status            # 只读：生产版本 / read-model / 维护门 / 锁
-npm run deploy:plan              # 只读：范围 + blocked 原因 + 建议命令
-npm run verify:affected -- --dry-run
-npm run verify:affected
-npm run verify:architecture
-npm run check:boundaries
-npm run build
-npm run lint
-npm run test
-```
-
-`npm run build` 和 `npm run test` 都会执行架构门禁；架构敏感改动仍应先单独运行 `npm run verify:architecture`，以便更快定位 manifest、生成产物或依赖边界问题。
-
-环境、授权和交付终点以 [AGENTS](AGENTS.md#git--提交约定) 为准。发布前先跑 `npm run deploy:status` 和 `npm run deploy:plan`；操作卡、范围判定、维护窗口和回滚见 [发布 Quickstart](docs/ops/release-quickstart.md) 与 [按范围发布](trada/docs/ops/scoped-release.md)。本页列出的启动/验证命令不会自动提交或发布。
-
-源码存在、测试通过、生产上线是不同状态。运行应用清单只说明当前候选接入范围；Seal 多电子章、Expenses 重提和 Folio 单向读模型等整合改动的证据与未验项见 [2026-10-09 文档核对](docs/development/2026-10-09-documentation-alignment.md)。生产版本须按发布规程独立核对，不从本地 README 推断。
-
-Folio 只读切换、公开静态资源权限与恢复边界见 [发布门禁](trada/docs/ops/scoped-release.md#folio-只读切换的发布门禁)。部署工具修改通过测试和 GitHub 推送后仍不代表已安装到生产；工程收尾不得为纯工具固化重新开启维护。 交付收据分别列出 GitHub main、已安装发布工具和各应用实际运行 SHA，以及其间的工具/构建/测试/文档差异；允许已验证的工程固化先于下一次业务发布集成，不能据此宣称线上与 main 完全一致。
-
-仓库包含 `.github/workflows/verify.yml`：PR 中以最小权限按精确 PR base 执行 `verify:affected`，从不部署生产。该工作流只有推送到 GitHub 后才会运行；还需在 GitHub 配置分支保护，才会成为强制合并门禁。
-
-GitHub Actions 对普通修改执行同一份正式范围计划；手动运行、每日北京时间 02:30、核心选择策略变化及无法确认的基线执行完整矩阵。完整矩阵保留业务与运维覆盖，并把脚手架恢复边界分到两个独立 runner。尚未引入 Turbo；信任模型、能力边界和重新评估条件见 [`trada/docs/development.md`](trada/docs/development.md#为什么先引入-github-actions)。本轮实现、测量和未验证边界见 [局部交付实施记录](docs/ops/fast-iteration-delivery-2026-10-26.md)。
-
-应用目录命令：
-
-```bash
-npm run dev
-npm run build
-npm run lint
-npm run test:run
-```
-
-Stoka 数据库命令：
-
-```bash
-npm run db:generate
-npm run db:migrate
-npm run db:seed
-```
-
-## 边界规则
-
-FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck 和 Label 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票、采销业务、执行、结算、利润、保存的测算、Folio 资料、Label 模板、审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `trada/foundation/shared/`。
-
-共享 platform/auth 只能持久化账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。账号创建、显示名、账号类型、账号状态、密码修改或重置统一在 PassAuth 完成。PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka/Seal 的内部管理 API 来查询和初始化模块 profile；FormDesk/Stoka 的业务权限转发仍由各自应用存储、校验和审计，Seal 的用印权限、资产、归档和搜索也只属于 Seal。
-
-FormDesk 不提供本地账号创建、密码修改或客户权限管理页面，只保留当前账号的签名维护、角色和客户权限查看。Stoka 不提供本地账号管理页面；Stoka 角色、状态和权限修改通过 PassAuth 转发到 Stoka 内部管理 API。
-
-`trada/foundation/shared/`、`trada/foundation/contracts/`、`trada/foundation/backend-kit/`、`packages/document-text/` 和 `trada/design-system/` 只放各自边界允许的共享不变量，不能放应用专属业务资料、业务权限、数据库凭据或生产配置。`packages/document-text/` 只接受字节、MIME 和页数限制并返回文字与提取证据；Expenses 的发票完整性/铁路票据规则和 Richer 的合同字段/权限规则必须留在各自 adapter。FormDesk 专属的纯领域解析只放在 `packages/formdesk-domain/`，不能因此被误认为跨 App 共享规则。
-
-更完整的认证和账号迁移规则见 `trada/docs/architecture/auth-boundaries.md`。
-
-Stoka 的 SKU 独立计算、产品客户绑定、港口大仓直拆、历史模板保留、操作日志和备份恢复规则见 `docs/domain/stoka-rules.md`。
-
-Richer 的经营毛利、最大现金占用、合同/对账和特殊单规则见 `docs/domain/richer-rules.md`。
-
-## 验证
-
-文档改动至少检查路径和链接是否真实存在。
-
-单应用代码改动优先在应用目录运行：
-
-```bash
-npm run test:run
-npm run lint
-npm run build
-```
-
-跨应用、共享包或 platform/auth 改动优先在根目录运行：
-
-```bash
-npm run verify:architecture
-npm run check:boundaries
-npm run test
-npm run lint
-npm run build
-```
-
-认证、账号中心或模块切换改动还需要验证登录、切换 FormDesk/Stoka/Seal/Expenses、普通用户权限、账号禁用和退出流程。
-
-## 配置和安全
-
-可以提交 `.env.example` 作为模板。不要提交真实密码、token、private key、证书、生产数据库连接串、生产 `.env`、SQLite/Postgres 数据文件、备份文件或原始 Codex 会话日志。
-
-如果仓库中出现 `.env.production`，提交前必须确认它只包含占位符或非敏感模板值。
-
-服务器访问上下文只保存在仓库外的共享服务器信息目录：
-
-```text
-/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md
-```
-
-不要把 SSH 密码、私钥、服务器地址细节、其他项目占用资源或生产凭据复制到 README、应用目录或提交记录里。需要部署、排查线上问题、调整 Nginx 或规划新模块前，先读取共享服务器信息目录。
-
-线上 Trada 公开入口统一位于 `/trada/` 下，例如 `/trada/login`、`/trada/formdesk/`、`/trada/stoka/`、`/trada/seal/`、`/trada/expenses/` 和对应 `/trada/*/api/*`，避免和同服务器其它项目冲突。已退役的 `/trada/fapiao/*` 与 `/trada/fapiaorule/*` 均返回 404，不重定向到 Expenses。
-
-同一台服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径以共享服务器信息目录为准。Trada 部署脚本和 Nginx 改动不得在未核对该目录的情况下复用或改写这些资源。
-
-## Agent 说明
-
-使用 coding agent 修改本仓库前，请先阅读 `AGENTS.md`。该文件记录了项目边界、常用命令、验证要求和敏感信息处理规则。`CLAUDE.md` 是 Claude Code 的入口文件，内容指向 `AGENTS.md`。
+使用 coding agent 前阅读 [AGENTS.md](AGENTS.md)；[CLAUDE.md](CLAUDE.md) 指向同一份仓库约束。
