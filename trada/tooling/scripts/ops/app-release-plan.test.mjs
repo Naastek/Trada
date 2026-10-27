@@ -88,6 +88,40 @@ test('docs and tests alone produce noop, while release tooling has its own mode'
   }
 })
 
+test('registered App workspace READMEs are documentation and compose with frontend changes', () => {
+  for (const app of manifest.apps.filter(app => app.runtimeEnabled)) {
+    for (const workspace of [app.frontend.workspace, app.backend.workspace]) {
+      const readme = `${workspace}/README.md`
+      assert.deepEqual(planAppRelease(...changed(readme), manifest), {
+        mode: 'noop', apps: [], reasons: ['documentation-or-test-only-changes'],
+      })
+      assert.deepEqual(planAppRelease(...changed(readme, 'frontend/apps/expenses/src/App.tsx'), manifest), {
+        mode: 'frontend', apps: ['expenses'], reasons: ['business-frontend-source'],
+      })
+    }
+  }
+})
+
+test('workspace README classification preserves unknown-path and symbolic-link gates', () => {
+  for (const path of ['frontend/apps/expenses/unknown.md', 'frontend/apps/expenses/docs/README.md', 'frontend/apps/unknown/README.md', 'backend/apps/unknown/README.md']) {
+    assert.deepEqual(planAppRelease(...changed(path), manifest), {
+      mode: 'blocked', apps: [], reasons: ['unknown-path-changed'],
+    })
+  }
+  for (const app of manifest.apps.filter(app => app.runtimeEnabled)) {
+    for (const workspace of [app.frontend.workspace, app.backend.workspace]) {
+      for (const side of [0, 1]) {
+        const path = `${workspace}/README.md`
+        const pair = changed(path)
+        pair[side].files[path] = `120000:${'2'.repeat(40)}`
+        assert.deepEqual(planAppRelease(...pair, manifest), {
+          mode: 'blocked', apps: [], reasons: ['changed-symbolic-link'],
+        })
+      }
+    }
+  }
+})
+
 test('mixed deployment tooling and business source requires an explicit tooling update release', () => {
   const [baseline, candidate] = changed('scripts/ops/app-release-plan.mjs', 'frontend/apps/expenses/src/App.tsx')
   assert.deepEqual(planAppRelease(baseline, candidate, manifest), {
