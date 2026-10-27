@@ -132,7 +132,8 @@ describe('Workbench', () => {
 
     expect(screen.getByLabelText('本次待导入发票')).toHaveTextContent('交通发票.pdf')
     expect(screen.getByLabelText('本次待导入发票')).not.toHaveTextContent(attachmentNames[0]!)
-    expect(screen.getByText('还不能提交飞书审批')).toBeInTheDocument()
+    expect(screen.getByRole('note', { name: '提交前待完成事项' })).toHaveTextContent('上传 1 个已选择的发票')
+    expect(screen.queryByText('还不能提交飞书审批')).not.toBeInTheDocument()
 
     await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledWith(batch.id, itineraryFiles))
     expect(api.uploadBatchItems).not.toHaveBeenCalled()

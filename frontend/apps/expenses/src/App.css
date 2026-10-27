@@ -292,6 +292,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-overview .workbench-export-actions { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 0; }
 .workbench-export-actions__primary, .workbench-export-actions__utility { display: flex; justify-content: flex-end; gap: 6px; }
 .workbench-export-actions__utility .button { min-height: 28px; padding-block: 4px; font-size: 12px; }
+.workbench-submit-status { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-width: 0; max-width: 520px; color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
+.workbench-submit-status > span { min-width: 0; overflow-wrap: anywhere; }
 .workbench-export-blocker { grid-column: 1 / -1; display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; padding: 0; border: 0; background: transparent; color: #9b6417; font: inherit; font-size: 12px; cursor: pointer; }
 .workbench-export-blocker:hover { text-decoration: underline; }
 .workbench-import-files { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--color-brand) 16%, var(--color-divider)); font-size: 12px; }

@@ -77,15 +77,19 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' }))
     await waitFor(() => expect(api.downloadBatchExport).toHaveBeenCalledWith(batch.id, 'xlsx'))
     const summary = screen.getByRole('group', { name: '批次摘要' })
-    expect(within(summary).getByText('还不能提交飞书审批')).toBeInTheDocument()
-    fireEvent.click(within(summary).getByRole('button', { name: '当前批次说明' }))
-    expect(await screen.findByRole('tooltip', { name: '当前批次说明' })).toHaveTextContent('等待当前保存、上传或导出操作完成')
+    expect(within(summary).queryByText('还不能提交飞书审批')).not.toBeInTheDocument()
+    expect(summary.querySelector('[data-summary-id="batch-readiness"]')).toBeNull()
+    const requirements = screen.getByRole('note', { name: '提交前待完成事项' })
+    expect(requirements).toHaveTextContent('等待当前保存、上传或导出操作完成')
+    expect(requirements.closest('.workbench-export-actions')).not.toBeNull()
+    expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toHaveAttribute('aria-describedby', requirements.id)
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     expect(screen.getByLabelText('金额（元）*')).toBeDisabled()
     expect(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` })).toBeDisabled()
 
     finishDownload(new Blob(['export']))
     await waitFor(() => expect(uploadInput()).toBeEnabled())
+    expect(screen.queryByRole('note', { name: '提交前待完成事项' })).not.toBeInTheDocument()
   })
 
   it('keeps export disabled until a pending reorder is committed', async () => {

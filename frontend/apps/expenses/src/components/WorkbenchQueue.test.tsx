@@ -27,7 +27,7 @@ describe('Workbench', () => {
     expect(within(detail).getByLabelText('备注')).toHaveValue('')
     expect(screen.queryByText('未提交批次')).not.toBeInTheDocument()
     expect(within(screen.getByRole('group', { name: '批次摘要' })).queryByRole('button', { name: /全部展开|收起摘要/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('group', { name: '批次摘要' }).querySelectorAll('[data-summary-id]')).toHaveLength(5)
+    expect(screen.getByRole('group', { name: '批次摘要' }).querySelectorAll('[data-summary-id]')).toHaveLength(4)
     expect(within(screen.getByRole('complementary', { name: '上传队列' })).getByRole('heading', { name: '本批次文件' })).toBeInTheDocument()
   })
 
@@ -130,7 +130,8 @@ describe('Workbench', () => {
     renderLoaded()
 
     expect(screen.getByText('新报销批次')).toBeInTheDocument()
-    expect(screen.getByText('等待添加发票')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeDisabled()
+    expect(screen.queryByRole('note', { name: '提交前待完成事项' })).not.toBeInTheDocument()
     expect(screen.queryByText('上传后自动识别、查重并分类。')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '发票' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '其他附件' })).toBeInTheDocument()
@@ -346,9 +347,9 @@ describe('Workbench', () => {
     expect(screen.queryByText('导入第一批文件')).not.toBeInTheDocument()
     expect(screen.getByText('正在恢复已有批次')).toBeInTheDocument()
     const summary = screen.getByRole('group', { name: '批次摘要' })
-    expect(summary.querySelector('[data-summary-id="batch-readiness"]')).toHaveAttribute('data-summary-state', 'loading')
+    expect(summary.querySelector('[data-summary-id="invoice-count"]')).toHaveAttribute('data-summary-state', 'loading')
     expect(summary.querySelector('[data-summary-id="reimbursement-total"]')).toHaveAttribute('data-summary-state', 'loading')
-    expect(within(summary).getAllByText('读取中')).toHaveLength(5)
+    expect(within(summary).getAllByText('读取中')).toHaveLength(4)
 
     rendered.rerender(<Workbench activeBatchId={nextBatch.id} categories={['交通费']} onActiveBatchChange={vi.fn()} />)
     await waitFor(() => expect(api.fetchBatch).toHaveBeenCalledWith(nextBatch.id))
@@ -494,8 +495,8 @@ describe('Workbench', () => {
 
     await screen.findByText(/删除后刷新失败；当前批次操作保持禁用。/)
     const summary = screen.getByRole('group', { name: '批次摘要' })
-    expect(summary.querySelector('[data-summary-id="batch-readiness"]')).toHaveAttribute('data-summary-state', 'error')
-    expect(within(summary).getAllByText('读取失败')).toHaveLength(5)
+    expect(summary.querySelector('[data-summary-id="invoice-count"]')).toHaveAttribute('data-summary-state', 'error')
+    expect(within(summary).getAllByText('读取失败')).toHaveLength(4)
     expect(within(summary).queryByText('0 张')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     expect(uploadFrame()).toHaveAttribute('aria-disabled', 'true')
