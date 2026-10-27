@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+reviewed_full_receipt=""
+if [[ "$#" -ge 2 && "${@: -2:1}" == --reviewed-full ]]; then
+  reviewed_full_receipt="${@: -1:1}"
+  retained_argument_count=$(( $# - 2 ))
+  set -- "${@:1:retained_argument_count}"
+fi
+
 # Optional artifact arguments are explicit and must remain together at the end.
 prebuilt_requested=0
 prebuilt_images_dir=""
@@ -27,6 +34,9 @@ requested_release_mode="${3:-auto}"
 requested_app_scope=""
 if [[ "$requested_release_mode" == --app ]]; then requested_app_scope="${4:-}"; fi
 requested_recovery_commit="${5:-}"
+if [[ -n "$reviewed_full_receipt" ]]; then
+  [[ ( "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model ) && -z "$requested_recovery_commit" && "$prebuilt_requested" == 0 && -f "$reviewed_full_receipt" && ! -L "$reviewed_full_receipt" ]] || { echo 'Reviewed full release requires a regular receipt and an explicit full or read-model mode.' >&2; exit 2; }
+fi
 if [[ "$prebuilt_requested" == 1 ]]; then
   [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model || ( "$requested_release_mode" == --app && "$requested_app_scope" =~ ^(stoka|richer)$ ) ]] || { echo 'Prebuilt images require explicit full or read-model release.' >&2; exit 2; }
   [[ "$prebuilt_manifest_sha" =~ ^[0-9a-f]{64}$ && -d "$prebuilt_images_dir" && ! -L "$prebuilt_images_dir" ]] || { echo 'Invalid prebuilt directory or trusted manifest digest.' >&2; exit 2; }
@@ -97,6 +107,7 @@ deployment_helpers=(
   frontend-release-build.mjs
   deploy-frontend-remote.sh
   app-release-plan.mjs
+  reviewed-full-receipt.mjs
   app-release-bundle.mjs
   app-release-build.mjs
   app-release-runtime.mjs
@@ -399,6 +410,10 @@ node "$tmpdir/trada/tooling/scripts/ops/frontend-release-plan.mjs" inventory \
   "$repo_root" "$confirmed_head" "$nginx_config" "$tmpdir/.trada-source.json"
 [[ -s "$tmpdir/.trada-source.json" ]] || { echo 'Source inventory was not generated.' >&2; exit 1; }
 if [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model ]]; then : > "$tmpdir/.trada-force-full"; fi
+if [[ -n "$reviewed_full_receipt" ]]; then
+  [[ ! -e "$tmpdir/.trada-reviewed-full.json" ]] || { echo 'Reviewed receipt path must not be tracked source.' >&2; exit 1; }
+  cp -- "$reviewed_full_receipt" "$tmpdir/.trada-reviewed-full.json"
+fi
 if [[ "$requested_release_mode" == --folio-read-model ]]; then : > "$tmpdir/.trada-folio-read-model"; fi
 if [[ -n "$requested_recovery_commit" ]]; then printf '%s\n' "$requested_recovery_commit" > "$tmpdir/.trada-folio-read-model-recovery"; fi
 if [[ "$requested_release_mode" == --tools-only ]]; then : > "$tmpdir/.trada-tools-only"; fi

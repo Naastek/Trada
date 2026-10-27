@@ -25,6 +25,7 @@ const deploymentHelpers = [
   'frontend-release-build.mjs',
   'deploy-frontend-remote.sh',
   'app-release-plan.mjs',
+  'reviewed-full-receipt.mjs',
   'app-release-build.mjs',
   'app-release-runtime.mjs',
   'container-runtime-proof.mjs',

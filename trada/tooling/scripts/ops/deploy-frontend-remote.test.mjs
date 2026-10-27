@@ -6,6 +6,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { createReviewedReceipt } from './reviewed-full-receipt.mjs'
 
 const controller = fileURLToPath(new URL('./deploy-frontend-remote.sh', import.meta.url))
 const artifacts = fileURLToPath(new URL('./frontend-release-artifacts.mjs', import.meta.url))
@@ -65,7 +66,7 @@ async function writeRelease(releaseRoot, inventory) {
   await mkdir(path.join(releaseRoot, 'trada', 'foundation', 'shared', 'src'), { recursive: true })
   await Promise.all([
     readFile('trada/tooling/scripts/verification-dependencies.mjs').then(contents=>writeFile(path.join(releaseRoot,'trada/tooling/scripts/verification-dependencies.mjs'),contents)),
-    ...['app-release-bundle.mjs','release-dependency-context.mjs','app-release-plan.mjs', 'app-release-runtime.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'tooling-release-state.mjs'].map((file) => readFile(path.join('trada/tooling/scripts/ops', file)).then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/ops', file), contents))),
+    ...['app-release-bundle.mjs','release-dependency-context.mjs','app-release-plan.mjs', 'reviewed-full-receipt.mjs', 'app-release-runtime.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'tooling-release-state.mjs'].map((file) => readFile(path.join('trada/tooling/scripts/ops', file)).then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/ops', file), contents))),
     writeFile(path.join(releaseRoot, '.trada-source.json'), `${JSON.stringify(inventory)}\n`),
     writeFile(path.join(releaseRoot, '.trada-release.json'), `${JSON.stringify({ source: { commit: inventory.commit, dirty: false } })}\n`),
     writeFile(path.join(releaseRoot, 'trada', 'foundation', 'shared', 'src', 'app-manifest.json'), `${JSON.stringify(manifest())}\n`),
@@ -340,6 +341,58 @@ test('an explicit full marker remains a handoff to the full controller without f
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }
+})
+
+test('explicit full does not bypass blocked source scopes without a receipt', async () => {
+  for (const [file,reason] of [
+    ['backend/apps/platform/server/feishuIdentityRoutes.ts','passauth-backend-changed'],
+    ['backend/apps/seal/server/db/migrate.ts','migration-review-required'],
+    ['unowned/config.json','unknown-path-changed'],
+  ]) {
+    const fixture=await createFixture()
+    try {
+      await writeFile(path.join(fixture.releaseRoot,'.trada-force-full'),'')
+      const sourcePath=path.join(fixture.releaseRoot,'.trada-source.json')
+      const source=JSON.parse(await readFile(sourcePath,'utf8'))
+      source.files[file]=`100644:${'3'.repeat(40)}`
+      await writeFile(sourcePath,JSON.stringify(source))
+      const result=runFixture(fixture)
+      assert.notEqual(result.status,0,file)
+      assert.match(result.stderr,new RegExp(reason),file)
+      assert.equal(await contentsOrEmpty(fixture.npmLog),'')
+      assert.match(await staticLabel(fixture.webRoots.richer),/richer baseline/)
+    } finally { await rm(fixture.root,{recursive:true,force:true}) }
+  }
+})
+
+test('reviewed full checks real candidate bytes and live Nginx before handoff without requiring a tooling overlay', async () => {
+  const fixture=await createFixture()
+  try {
+    const file='backend/apps/platform/server/feishuIdentityRoutes.ts'
+    const candidatePath=path.join(fixture.releaseRoot,'.trada-source.json')
+    const baseline=JSON.parse(await readFile(path.join(fixture.previous,'.trada-source.json'),'utf8'))
+    const candidate=JSON.parse(await readFile(candidatePath,'utf8'))
+    baseline.files[file]=`100644:${'1'.repeat(40)}`
+    candidate.files[file]=`100644:${'2'.repeat(40)}`
+    for (const name of Object.keys(candidate.files)) {
+      const bytes=Buffer.from(`fixture ${name}\n`)
+      await mkdir(path.dirname(path.join(fixture.releaseRoot,name)),{recursive:true})
+      await writeFile(path.join(fixture.releaseRoot,name),bytes)
+      candidate.files[name]=`100644:${createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')}`
+    }
+    await writeFile(path.join(fixture.previous,'.trada-source.json'),JSON.stringify(baseline))
+    await writeFile(candidatePath,JSON.stringify(candidate))
+    await writeFile(path.join(fixture.releaseRoot,'.trada-reviewed-full.json'),JSON.stringify(createReviewedReceipt(runtimeCommit,baseline,candidate,[])))
+    await writeFile(path.join(fixture.releaseRoot,'.trada-force-full'),'')
+    assert.equal(runFixture(fixture).status,0)
+    await writeFile(path.join(fixture.releaseRoot,file),'tampered')
+    assert.match(runFixture(fixture).stderr,/Candidate file differs/)
+    await writeFile(path.join(fixture.releaseRoot,file),`fixture ${file}\n`)
+    await writeFile(fixture.environment.nginx_site,'drift')
+    assert.match(runFixture(fixture).stderr,/Live Nginx differs/)
+    assert.equal(await contentsOrEmpty(fixture.npmLog),'')
+    assert.match(await staticLabel(fixture.webRoots.richer),/richer baseline/)
+  } finally { await rm(fixture.root,{recursive:true,force:true}) }
 })
 
 test('single-app release swaps only the selected static tree and preserves the backend current release', async () => {

@@ -54,7 +54,8 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 |---|---|
 | 只改单个 App 的前端或后端工作区 | 自动计划；单 App 可用 `--app <app>` |
 | 只改多个 App 工作区 | 自动 `app` 批次 |
-| 改了 `trada/foundation/shared/`、根 `package.json`、迁移、Nginx、未知路径 | 完整发布；生产有 read-model journal 时用 `--folio-read-model` |
+| 改了 `trada/foundation/shared/`、根 `package.json`、迁移、Nginx、未知路径 | `blocked`；先完成针对性方案，不用完整发布绕过 |
+| 经独立审查的 PassAuth 普通后端变更 | 按[审查记录流程](../../trada/docs/ops/scoped-release.md#审查后的-passauth-完整发布)生成可执行计划 |
 | 只改发布工具 | `--tools-only`（是否需要安装到服务器由发布人确认） |
 | 上次 read-model 发布失败 | `--folio-read-model --recover-failed-commit <失败 SHA>` |
 
@@ -66,7 +67,7 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 |---|---|---|
 | `requires App update notes` / `missing App update notes` | 当前 App 缺少独立说明 | 补 `Release-Note-Zh: [app-key] 用户变化`；App 内部调整补 `Release-Internal: [app-key] 中文原因` |
 | `requires a Chinese update note` | 旧策略提交缺少中文说明 | 为该提交补齐经核对的中文说明 |
-| `shared-runtime-changed` / `configuration-or-root-dependency-changed` | 改了共享包或根配置 | 必须完整发布，不能 `--app` |
+| `shared-runtime-changed` / `configuration-or-root-dependency-changed` | 改了共享包或根配置 | 先制定并验证专门方案；不能用 `--full` 绕过 |
 | `Folio is persistently fenced` | 生产 read-model journal 存在 | 用 `--folio-read-model`；失败态用 `--recover-failed-commit` |
 | `deployment-tools-update-required` | 同一提交混合工具和业务改动 | 同一 SHA 先 `--tools-only`，再发布业务 |
 | `migration-review-required` | 改了迁移/seed | 单独发布计划、备份和恢复演练 |

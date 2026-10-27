@@ -699,7 +699,7 @@ async function writeCommittedDeployGitFixture(binDir) {
     ...[
       'prebuilt-container-bundle.py',
       'frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh',
-      'app-release-bundle.mjs', 'release-dependency-context.mjs', '../verification-dependencies.mjs', 'app-release-plan.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'app-release-schema.mjs', 'tooling-release-state.mjs',
+      'app-release-bundle.mjs', 'release-dependency-context.mjs', '../verification-dependencies.mjs', 'app-release-plan.mjs', 'reviewed-full-receipt.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'app-release-schema.mjs', 'tooling-release-state.mjs',
       'container-runtime-proof.mjs',
       'create-app-maintenance-nginx.mjs', 'deploy-app-remote.sh', 'stoka-retirement-release.mjs',
       'verify-release-coverage.mjs', 'release-coverage.json',

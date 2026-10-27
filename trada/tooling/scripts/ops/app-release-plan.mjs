@@ -94,7 +94,7 @@ function orderedApps(apps, selected) {
  * `blocked` is deliberately distinct from `full`: callers must make the
  * explicit full-release decision after handling the stated safety condition.
  */
-export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext } = {}) {
+export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, reviewedPassauthFull = false, reviewedNonruntimePaths = [] } = {}) {
   let baseline
   let candidate
   let apps
@@ -133,6 +133,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   const reasons = new Set()
   let sharedUiSource = false
   let toolingChanged = false
+  let reviewedFull = false
   for (const sourcePath of effectivePaths) {
     if (dependencyImpact?.safe && (sourcePath === 'package.json' || sourcePath === 'package-lock.json')) continue
     const packagePath = sourcePath.endsWith('/package.json')
@@ -162,6 +163,9 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       toolingChanged = true
       continue
     }
+    if (reviewedPassauthFull && reviewedNonruntimePaths.includes(sourcePath)
+      && (sourcePath === 'trada/README.md' || sourcePath === 'trada/tooling/file-size-baseline.json'
+        || /^packages\/[^/]+\/README\.md$/.test(sourcePath))) continue
     if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)
       || apps.some(app => sourcePath === `${app.frontendWorkspace}/README.md` || sourcePath === `${app.backendWorkspace}/README.md`)
       || sourcePath === 'trada/design-system/catalog.json'
@@ -189,9 +193,15 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     }
     const backend = appForPath(sourcePath, apps, 'backend')
     if (backend) {
-      if (backend.kind !== BUSINESS_KIND) return blocked([backend.key], ['passauth-backend-changed'])
       if (!SOURCE_FILE.test(sourcePath)) return blocked([backend.key], ['unknown-backend-source-changed'])
       if (isMigrationOrSeedPath(sourcePath, backend)) return blocked([backend.key], ['migration-review-required'])
+      if (backend.kind !== BUSINESS_KIND) {
+        if (!reviewedPassauthFull) return blocked([backend.key], ['passauth-backend-changed'])
+        reviewedFull = true
+        backendApps.add(backend.key)
+        reasons.add('passauth-backend-changed')
+        continue
+      }
       backendApps.add(backend.key)
       reasons.add('business-backend-source')
       continue
@@ -226,6 +236,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   const ordered = orderedApps(apps, selected)
   if (toolingChanged && ordered.length > 0) return blocked(ordered, ['deployment-tools-update-required'])
   if (toolingChanged) return plan('tooling', [], ['deployment-tools-changed'])
+  if (reviewedFull) return plan('full', ordered, reasons)
   if (ordered.length === 0) return plan('noop', [], ['documentation-or-test-only-changes'])
   if (backendApps.size === 0) return plan('frontend', ordered, reasons)
   return plan('app', ordered, reasons, {

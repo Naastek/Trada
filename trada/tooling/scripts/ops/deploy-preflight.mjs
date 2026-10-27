@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -8,6 +8,7 @@ import { planAppRelease } from './app-release-plan.mjs'
 import { createInventory, validateInventory } from './frontend-release-plan.mjs'
 import { loadGitReleaseDependencyContext } from './release-dependency-context.mjs'
 import { resolveReleaseMetadata } from '../release/resolve-release-metadata.mjs'
+import { createReviewedReceipt, readReviewedReceipt, validateReviewedReceipt } from './reviewed-full-receipt.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const SERVER_INFO_DIR = process.env.TRADA_SERVER_INFO_DIR || '/Users/junyu/DevProjects/SC Server Info/tencent cloud 1'
@@ -158,7 +159,7 @@ function describeJournal(journal) {
   return journal.phase + (journal.commit ? ' @ ' + journal.commit.slice(0, 8) : '')
 }
 
-export function suggestDeployCommand({ plan, production, noteError, dirty, baseline, head = baseline, toolingState }) {
+export function suggestDeployCommand({ plan, production, noteError, dirty, baseline, head = baseline, toolingState, reviewedFull }) {
   if (dirty) return { ready: false, blockers: ['工作区不干净：先提交或切换到干净 worktree'], maintenance: false }
   if (noteError) return { ready: false, blockers: [noteError + '（提交正文补 Release-Note-Zh: 中文更新说明）'], hint: '在提交正文补 Release-Note-Zh: 中文更新说明', maintenance: false }
   if (plan && plan.mode !== 'blocked' && toolingState && toolingState.docsOnly) {
@@ -168,6 +169,12 @@ export function suggestDeployCommand({ plan, production, noteError, dirty, basel
     return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --tools-only', message: '仅本地工具/发布工具变更；如需更新服务器发布工具，使用 --tools-only。', maintenance: false }
   }
   if (!plan) return { ready: false, blockers: ['无法计算发布范围（缺少生产基线）'], maintenance: false }
+  if (reviewedFull && plan.mode === 'blocked' && plan.reasons.length === 1 && plan.reasons[0] === 'deployment-tools-update-required') {
+    return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --tools-only', message: '先安装并核验同一提交的发布工具，再重新审查生产源码并生成新的审查记录。', maintenance: false }
+  }
+  if (reviewedFull && plan.mode === 'full') {
+    return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + (production.journal ? ' --folio-read-model' : ' --full') + ' --reviewed-full ' + reviewedFull, message: '完整发布前将在服务器部署锁内重新核对审查记录和生产状态。', maintenance: true }
+  }
   if (plan.mode === 'noop') return { ready: true, command: null, message: '无运行代码变化，无需生产发布。', maintenance: false }
   if (plan.mode === 'tooling') return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --tools-only', message: '仅发布工具变更。', maintenance: false }
   if (plan.mode === 'frontend') return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head, message: '前端范围发布；发布前仍需 verify:affected。', maintenance: false }
@@ -182,7 +189,7 @@ export function suggestDeployCommand({ plan, production, noteError, dirty, basel
   return {ready:false,blockers:plan.reasons,hint:'先处理列出的归属、配置或迁移审查项；blocked 不能用完整发布参数绕过。',maintenance:false}
 }
 
-export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE, baseline, command = 'plan' } = {}) {
+export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE, baseline, command = 'plan', reviewedFull } = {}) {
   const head = gitText(['rev-parse', 'HEAD'])
   const branch = gitText(['rev-parse', '--abbrev-ref', 'HEAD'])
   const dirty = gitText(['status', '--porcelain']).split(/\r?\n/).filter(Boolean)
@@ -192,6 +199,10 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
   let noteError = null
   let toolingState = null
   let changed = []
+  if (reviewedFull && (command !== 'plan' || offline || baseline || !production.online || !production.sourceInventory || production.maintenanceGates !== 0 || production.deployLockUsers !== 0 || (production.journal && (production.journal.phase !== 'active' || production.journal.commit !== production.releaseCommit)))) {
+    throw new Error('Reviewed full release requires online, idle production with a valid active journal and effective source inventory')
+  }
+  if (reviewedFull && (!/^\/[A-Za-z0-9_./-]+$/.test(reviewedFull) || resolve(reviewedFull) !== reviewedFull)) throw new Error('Reviewed receipt must use an absolute normalized path')
   if (baselineCommit && command === 'plan') {
     if (!/^[a-f0-9]{40}$/.test(baselineCommit)) throw new Error('baseline must be a full 40-character SHA')
     gitText(['cat-file', '-e', baselineCommit + '^{commit}'])
@@ -204,7 +215,8 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
     const baselineInventory = baseline ? createInventory(REPO_ROOT, baselineCommit, nginxConfig) : production.sourceInventory
     if (baselineInventory) {
       const dependencyContext = loadGitReleaseDependencyContext(REPO_ROOT,baselineInventory,candidateInventory,manifest)
-      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext})
+      const reviewedNonruntimePaths = reviewedFull ? validateReviewedReceipt(readReviewedReceipt(reviewedFull),production.releaseCommit,baselineInventory,candidateInventory) : []
+      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,reviewedPassauthFull:!!reviewedFull,reviewedNonruntimePaths})
       changed = [...new Set([...Object.keys(baselineInventory.files),...Object.keys(candidateInventory.files)])].filter(file=>baselineInventory.files[file]!==candidateInventory.files[file]).sort()
       toolingState = toolingOnlyState(changed,baselineInventory.commit,head)
     } else if (command === 'plan') {
@@ -216,7 +228,7 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
   } catch (error) {
     noteError = error instanceof Error ? error.message : String(error)
   }
-  const suggestion = suggestDeployCommand({ plan, production, noteError, dirty: dirty.length > 0, baseline: baselineCommit || '<production-sha>', head, toolingState })
+  const suggestion = suggestDeployCommand({ plan, production, noteError, dirty: dirty.length > 0, baseline: baselineCommit || '<production-sha>', head, toolingState, reviewedFull })
   return { head, branch, dirty, production, baseline: baselineCommit, plan, changed, noteError, toolingState, suggestion }
 }
 
@@ -259,13 +271,16 @@ export function formatReport(report) {
 
 function parseArgs(argv) {
   const [command, ...rest] = argv
-  const options = { command, offline: false, json: false, baseline: null, envFile: process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE }
+  const options = { command, offline: false, json: false, baseline: null, envFile: process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE, reviewedInputs: [] }
   for (let index = 0; index < rest.length; index += 1) {
     const argument = rest[index]
     if (argument === '--offline') options.offline = true
     else if (argument === '--json') options.json = true
     else if (argument === '--baseline' && rest[index + 1]) options.baseline = rest[++index]
     else if (argument === '--env-file' && rest[index + 1]) options.envFile = rest[++index]
+    else if (argument === '--reviewed-full' && rest[index + 1]) options.reviewedFull = rest[++index]
+    else if (argument === '--prepare-reviewed-full' && rest[index + 1]) options.prepareReviewedFull = rest[++index]
+    else if (argument === '--reviewed-input' && rest[index + 1]) options.reviewedInputs.push(rest[++index])
     else throw new Error('unknown argument ' + argument)
   }
   return options
@@ -278,6 +293,21 @@ function main() {
     process.exitCode = 2
     return
   }
+  if (options.prepareReviewedFull) {
+    if (options.command !== 'plan' || options.offline || options.baseline || options.reviewedFull || options.json || !/^\/[A-Za-z0-9_./-]+$/.test(options.prepareReviewedFull) || resolve(options.prepareReviewedFull) !== options.prepareReviewedFull) throw new Error('Review receipt preparation requires an absolute normalized output path and an online production plan')
+    if (gitText(['status','--porcelain'])) throw new Error('Review receipt preparation requires a clean working tree')
+    const production = readProductionState({ envFile: options.envFile, includeSource: true })
+    if (!production.online || !production.sourceInventory || production.maintenanceGates !== 0 || production.deployLockUsers !== 0 || (production.journal && (production.journal.phase !== 'active' || production.journal.commit !== production.releaseCommit))) throw new Error('Review receipt preparation requires online, idle production and a valid active journal')
+    const head = gitText(['rev-parse','HEAD'])
+    resolveReleaseMetadata({ repoRoot: REPO_ROOT, revision: 'HEAD', includeWorkingTree: false })
+    const deployEnv = parseEnvFile(readFileSync(options.envFile,'utf8'))
+    const nginxConfig = deployEnv.TRADA_DEPLOY_NGINX_CONFIG || process.env.TRADA_DEPLOY_NGINX_CONFIG || join(SERVER_INFO_DIR,'trada/nginx-trada-dual-app.conf')
+    const receipt = createReviewedReceipt(production.releaseCommit,production.sourceInventory,createInventory(REPO_ROOT,head,nginxConfig),options.reviewedInputs)
+    writeFileSync(options.prepareReviewedFull,JSON.stringify(receipt,null,2)+'\n',{flag:'wx',mode:0o600})
+    process.stdout.write('Reviewed release receipt written: '+options.prepareReviewedFull+'\nCandidate: '+head+'\nRuntime: '+production.releaseCommit+'\nExplicit non-runtime inputs: '+receipt.inputs.map(input=>input.path).join(', ')+'\n')
+    return
+  }
+  if (options.reviewedInputs.length) throw new Error('--reviewed-input is valid only with --prepare-reviewed-full')
   const report = buildReport(options)
   if (options.json) process.stdout.write(JSON.stringify(report, null, 2) + '\n')
   else process.stdout.write((options.command === 'status' ? formatStatus(report) : formatReport(report)) + '\n')

@@ -4,6 +4,7 @@ import test from 'node:test'
 
 // Keep tooling-state regressions in the standard test:ops:app entrypoint.
 import './tooling-release-state.test.mjs'
+import './reviewed-full-release.test.mjs'
 
 import { planAppRelease } from './app-release-plan.mjs'
 

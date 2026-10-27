@@ -38,17 +38,30 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 | 当前按应用发布链路支持的业务 App 的普通后端源码变化，可附带实际前端变化；启动/结构 guard 与运行基线均通过 | `app` |
 | 仅发布工具或其受控 wrapper/测试变化 | `tooling`；必须显式 `--tools-only` |
 | 工具与业务源码混合 | `blocked`：先以同一 SHA 显式 `--tools-only`，再运行业务发布 |
-| selector 排版/字体、PassAuth 后端、共享运行时、Nginx/配置/根依赖、迁移/seed、schema guard、符号链接、未知路径、基线或叠加状态无法证明一致 | `blocked`：复核后显式 `--full` 或另行制定迁移/恢复计划 |
+| selector 排版/字体、PassAuth 后端、共享运行时、Nginx/配置/根依赖、迁移/seed、schema guard、符号链接、未知路径、基线或叠加状态无法证明一致 | `blocked`：处理各自原因；PassAuth 普通源码可走下方审查流程 |
 | 显式 `--full` | 完整 |
 | 上次切换留下 `frontend-pending`、`app-pending` 或 `stoka-retirement-pending.json` | 拒绝所有发布模式，先恢复 |
 
-范围判定不降低验证强度：按应用后端仍需 schema guard、目标备份、维护、身份、健康和授权验证；前端仍需构建、文件哈希、版本与匿名门禁验证。`blocked` 不是完整发布的别名，必须由维护者在已知原因和备份/回滚条件下显式决定。迁移和 seed 尚未支持自动按 App 发布，任何此类候选必须有单独的执行、备份、恢复和验证计划。Folio 没有白名单或例外。Stoka 继续通过原后端容器和 Nginx 路由提供只读挂载的宿主机静态文件。应用切换器的独立 selector 复制共享排版与字体，因此这些源文件不能局部切换。纯文档或测试不构成发布；无需上线时不要调用部署命令。
+范围判定不降低验证强度：按应用后端仍需 schema guard、目标备份、维护、身份、健康和授权验证；前端仍需构建、文件哈希、版本与匿名门禁验证。`blocked` 不是完整发布的别名；普通完整发布在锁内也会检查范围。迁移和 seed 尚未支持自动按 App 发布，任何此类候选必须有单独的执行、备份、恢复和验证计划。Folio 没有白名单或例外。Stoka 继续通过原后端容器和 Nginx 路由提供只读挂载的宿主机静态文件。应用切换器的独立 selector 复制共享排版与字体，因此这些源文件不能局部切换。纯文档或测试不构成发布；无需上线时不要调用部署命令。
+
+## 审查后的 PassAuth 完整发布
+
+仅适用于已授权、通过独立评审与完整验证的 PassAuth 普通后端源码变更。先审查生产有效源码到候选提交的**全部**差异、启动行为、数据兼容、备份和回滚；审查记录只绑定输入，本身不代替评审。迁移、共享运行时、配置、未知路径、符号链接及其他阻塞仍分别处理，不能纳入文档白名单。
+
+在干净且已提交的工作区，先查 `npm run deploy:status`。对实际审查过、且不参与运行的特定文件，逐个提供 `--reviewed-input`（只支持 `trada/README.md`、`packages/<包>/README.md`、`trada/tooling/file-size-baseline.json`）：
+
+```bash
+npm run deploy:plan -- --prepare-reviewed-full /private/tmp/trada-review-before.json --reviewed-input trada/README.md
+npm run deploy:plan -- --reviewed-full /private/tmp/trada-review-before.json
+```
+
+路径仅为示例；没有此类差异时不传 `--reviewed-input`。如果计划要求先更新工具，执行计划输出的同 SHA `--tools-only`，等待独立工具证明；随后重新读取生产状态、复核有效源码，使用新路径重新生成记录，再运行 `deploy:plan -- --reviewed-full <新记录>`。只有计划明确 ready 才执行其完整发布命令。记录文件含完整候选、运行版本、有效源码和所审查非运行文件的摘要，服务器在部署锁内再次核对并校验已上传候选文件字节及在线 Nginx；漂移即停止。上传规则排除的示例环境文件不会送往服务器，排除的生成目录由生产构建从已校验源码重建。两阶段均保留原维护、备份覆盖和失败恢复门禁，失败时保留证据并按相应恢复流程处理。
 
 `--tools-only` 仅把已验证的发布工具状态叠加到当前完整运行基线；它不构建或替换业务静态文件、不读写业务数据库、不迁移、不重启服务或容器，也不修改 Nginx。它保存当前和上一份工具状态及不可变源码根；launcher 在收到结果后通过独立 SSH 再次核验工具 SHA、运行基线和文件字节。需要回退时，取得同一部署锁，使用该不可变源码根内的 `tooling-release-state.mjs rollback <deployRoot> <runtimeRoot> <当前工具完整SHA>`；SHA 不符或旧状态无法验证时拒绝回退。
 
 尚未建立后端运行身份或 Stoka 静态拓扑基线时，需要专门初始化计划；已有可信基线的部署可先发布工具，再直接按应用发布，无需为工具升级重复完整发布。先在仓库外私有部署配置中设置绝对路径 `TRADA_STOKA_STATIC_PARENT`，其父目录必须已存在，目标应为专用、空的目录或尚未创建的路径，不能与其它静态目录、业务数据或项目资源重叠。发布器创建 `.trada-stoka-static` 所有权标记，非空且无有效标记的目录会被拒绝。`live` 子目录保存当前静态文件，稳定父目录只读挂入容器 `/app/frontend-static`，容器读取 `/app/frontend-static/live`；不要直接绑定会被更名的 `live` 子目录。Compose 使用 long syntax 和 `create_host_path:false`，避免配置错误时自动创建任意路径。
 
-首次完整发布会记录 `.trada-static-topology.json`；后续修改静态父目录参数会被拒绝，须另行受控迁移，不能借发布命令隐式迁移。完整发布保留旧镜像和旧静态树，既支持首次从内置静态文件迁移失败的回滚，也支持之后已挂载容器的回滚。后续按**已上线源码组合到候选完整提交**比较全部路径及删除项，既不只看最后一个 commit，也不使用本地未提交 diff 代替生产基线。部分发布后再次发布另一个 App，仍检查所有此前部分发布 App 的实际静态版本与文件哈希；漂移时输出 `blocked`，由维护者复核后显式选择恢复或 `--full`。
+首次完整发布会记录 `.trada-static-topology.json`；后续修改静态父目录参数会被拒绝，须另行受控迁移，不能借发布命令隐式迁移。完整发布保留旧镜像和旧静态树，既支持首次从内置静态文件迁移失败的回滚，也支持之后已挂载容器的回滚。后续按**已上线源码组合到候选完整提交**比较全部路径及删除项，既不只看最后一个 commit，也不使用本地未提交 diff 代替生产基线。部分发布后再次发布另一个 App，仍检查所有此前部分发布 App 的实际静态版本与文件哈希；漂移时输出 `blocked`，先核实并恢复可信基线，不能用 `--full` 绕过。
 
 ## 按应用前后端模式
 
