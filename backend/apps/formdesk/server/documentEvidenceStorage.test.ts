@@ -207,10 +207,17 @@ describe('document evidence repository', () => {
     repository.recordDocumentExportFile(file)
     const restoredPath = join(directory, 'restored.sqlite')
     // Same online SQLite backup primitive used by create-deploy-backups.mjs.
-    const copying = backup(db, restoredPath, { rate: 1 })
     const concurrent = evidence('evidence-backup-concurrent-01')
-    repository.createDocumentExportEvidence(concurrent, allow)
-    await copying
+    let concurrentWritten = false
+    // Node 22.16 may reject a busy first step before progress is initialized
+    // (nodejs/node#66760). Write while an already-started backup still has pages.
+    await backup(db, restoredPath, { rate: 1, progress: ({ remainingPages }) => {
+      if (!concurrentWritten && remainingPages > 0) {
+        concurrentWritten = true
+        repository.createDocumentExportEvidence(concurrent, allow)
+      }
+    } })
+    expect(concurrentWritten).toBe(true)
     const restored = open(false, restoredPath)
     extraRepositories.push(restored)
     for (const input of [legacy, current]) expect(restored.getDocumentExportEvidence(input.exportId, access(input))).toEqual(input)
