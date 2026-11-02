@@ -245,9 +245,12 @@ folio_primary_initialize() {
 folio_read_model_verify_ready() {
   [[ "$folio_read_model_requested" == 1 ]] || return 0
   sudo node "$folio_read_model_guard" advance --journal "$folio_read_model_journal" --expected initializing --phase validating
-  # Independent wall-clock budget; ordinary HTTP health retries remain unchanged.
+  local readiness_seconds
+  readiness_seconds="$(sudo node --input-type=module -e 'import{readFileSync}from"node:fs";const j=JSON.parse(readFileSync(process.argv[1],"utf8"));console.log(j.runtimeMode==="primary"&&j.primaryBackupInitialized!==true?600:180)' "$folio_read_model_journal")" || return 1
+  # First primary publication includes sequential external write/readback for the full archive.
+  # Later upgrades and read-model publication retain their ordinary 180-second budget.
   # The helper keeps credentials in process memory, not argv or curl diagnostics.
-  if sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-probe.mjs" wait "$folio_env_file" 180; then
+  if sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-probe.mjs" wait "$folio_env_file" "$readiness_seconds"; then
     sudo node "$folio_read_model_guard" advance --journal "$folio_read_model_journal" --expected validating --phase active
     checkpoint folio-read-model-ready
     return 0

@@ -60,7 +60,7 @@ folio_v2_cutover=0
 systemctl() { printf '%s\\n' "systemctl:$*" >> ${quote(path.join(root, 'events'))}; if [[ "$1" == is-active ]]; then return 1; fi; if [[ "$1" == stop && "\${TEST_STOP_FAIL:-}" == 1 ]]; then return 92; fi; }
 sudo() {
  if [[ "$1" == node && "$2" == */folio-read-model-probe.mjs ]]; then
-  [[ "\${3:-}" != wait || "\${5:-}" == 180 ]] || return 93
+  [[ "\${3:-}" != wait || "\${5:-}" == "${primary && primary !== 'upgrade' ? 600 : 180}" ]] || return 93
   [[ "\${TEST_READY:-true}" == true ]] || return 1
   printf '{"ready":true}\\n'
  elif [[ "$1" == node && ( "\${3:-}" == secure-directory || "\${3:-}" == install-fence ) ]]; then
