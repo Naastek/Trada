@@ -21,9 +21,9 @@ if [[ "$#" -ge 6 && ( "${@: -4:1}" == --prebuilt-images || "${@: -4:1}" == --pre
   set -- "${@:1:retained_argument_count}"
 fi
 
-deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | (--folio-read-model | --tools-only) [--recover-failed-commit <failed-full-sha>] | --app <app>] [--prebuilt-apps <frontend-bundle-directory> | --prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>]'
+deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | (--folio-read-model | --folio-primary | --tools-only) [--recover-failed-commit <failed-full-sha>] | --app <app>] [--prebuilt-apps <frontend-bundle-directory> | --prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>]'
 
-if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) || ( "$#" -eq 5 && ( "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) && "${4:-}" == --recover-failed-commit && "${5:-}" =~ ^[a-f0-9]{40}$ ) ) ]]; then
+if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --folio-read-model || "${3:-}" == --folio-primary || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) || ( "$#" -eq 5 && ( "${3:-}" == --folio-read-model || "${3:-}" == --folio-primary || "${3:-}" == --tools-only ) && "${4:-}" == --recover-failed-commit && "${5:-}" =~ ^[a-f0-9]{40}$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
   echo "$deploy_usage" >&2
   exit 2
@@ -35,7 +35,11 @@ requested_app_scope=""
 if [[ "$requested_release_mode" == --app ]]; then requested_app_scope="${4:-}"; fi
 requested_recovery_commit="${5:-}"
 if [[ -n "$reviewed_full_receipt" ]]; then
-  [[ ( "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model ) && -z "$requested_recovery_commit" && "$prebuilt_requested" == 0 && -f "$reviewed_full_receipt" && ! -L "$reviewed_full_receipt" ]] || { echo 'Reviewed full release requires a regular receipt and an explicit full or read-model mode.' >&2; exit 2; }
+  [[ ( "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model || "$requested_release_mode" == --folio-primary ) && -z "$requested_recovery_commit" && "$prebuilt_requested" == 0 && -f "$reviewed_full_receipt" && ! -L "$reviewed_full_receipt" ]] || { echo 'Reviewed full release requires a regular receipt and an explicit full or read-model mode.' >&2; exit 2; }
+fi
+if [[ "$requested_release_mode" == --folio-primary && -z "$requested_recovery_commit" ]]; then
+  [[ -n "$reviewed_full_receipt" ]] || { echo 'Primary cutover requires its reviewed full receipt.' >&2; exit 2; }
+  node --input-type=module -e 'import{readFileSync}from"node:fs";const r=JSON.parse(readFileSync(process.argv[1],"utf8"));if(r.schemaVersion!==2||r.purpose!=="folio-primary")process.exit(1)' "$reviewed_full_receipt" || { echo 'Primary cutover receipt purpose mismatch.' >&2; exit 2; }
 fi
 if [[ "$prebuilt_requested" == 1 ]]; then
   [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model || ( "$requested_release_mode" == --app && "$requested_app_scope" =~ ^(stoka|richer)$ ) ]] || { echo 'Prebuilt images require explicit full or read-model release.' >&2; exit 2; }
@@ -409,12 +413,13 @@ cp "$nginx_config" "$tmpdir/docs/ops/nginx-trada-dual-app.conf"
 node "$tmpdir/trada/tooling/scripts/ops/frontend-release-plan.mjs" inventory \
   "$repo_root" "$confirmed_head" "$nginx_config" "$tmpdir/.trada-source.json"
 [[ -s "$tmpdir/.trada-source.json" ]] || { echo 'Source inventory was not generated.' >&2; exit 1; }
-if [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model ]]; then : > "$tmpdir/.trada-force-full"; fi
+if [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model || "$requested_release_mode" == --folio-primary ]]; then : > "$tmpdir/.trada-force-full"; fi
 if [[ -n "$reviewed_full_receipt" ]]; then
   [[ ! -e "$tmpdir/.trada-reviewed-full.json" ]] || { echo 'Reviewed receipt path must not be tracked source.' >&2; exit 1; }
   cp -- "$reviewed_full_receipt" "$tmpdir/.trada-reviewed-full.json"
 fi
-if [[ "$requested_release_mode" == --folio-read-model ]]; then : > "$tmpdir/.trada-folio-read-model"; fi
+if [[ "$requested_release_mode" == --folio-read-model || "$requested_release_mode" == --folio-primary ]]; then : > "$tmpdir/.trada-folio-read-model"; fi
+if [[ "$requested_release_mode" == --folio-primary ]]; then : > "$tmpdir/.trada-folio-primary"; fi
 if [[ -n "$requested_recovery_commit" ]]; then printf '%s\n' "$requested_recovery_commit" > "$tmpdir/.trada-folio-read-model-recovery"; fi
 if [[ "$requested_release_mode" == --tools-only ]]; then : > "$tmpdir/.trada-tools-only"; fi
 if [[ -n "$requested_app_scope" ]]; then printf '%s\n' "$requested_app_scope" > "$tmpdir/.trada-app-scope"; fi

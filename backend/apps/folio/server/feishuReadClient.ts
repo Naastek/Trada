@@ -32,6 +32,10 @@ export function createFeishuReadTransport(destination: Destination, fetcher: typ
   }
 }
 
+export function feishuSourceIdentity(config: Destination) {
+  return createHash('sha256').update(JSON.stringify([config.appToken, ...FOLIO_KINDS.map(kind => [kind, config.tables[kind].tableId])])).digest('hex')
+}
+
 export function createFeishuReadClient(config: FeishuConfig, fetcher: typeof fetch = fetch) {
   // Snapshot caller-owned configuration: later mutation cannot redirect reads.
   const owned = structuredClone(config)
@@ -44,7 +48,7 @@ export function createFeishuReadClient(config: FeishuConfig, fetcher: typeof fet
   const client = createFeishuClient(owned, createFeishuReadTransport(owned, fetcher))
   // Do not spread the full client or expose its config (which contains secrets).
   return Object.freeze({
-    sourceIdentity: createHash('sha256').update(JSON.stringify([owned.appToken, ...FOLIO_KINDS.map(kind => [kind, owned.tables[kind].tableId])])).digest('hex'),
+    sourceIdentity: feishuSourceIdentity(owned),
     tables: owned.tables,
     listFields: (kind: FeishuKind) => client.listFields(kind),
     listRecords: (kind: FeishuKind) => client.listRecords(kind),

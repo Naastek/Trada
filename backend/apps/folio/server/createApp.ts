@@ -27,7 +27,7 @@ export interface FolioAccountDirectoryEntry { id: string; displayName: string; i
 export interface ChangeInboxRecovery { failures(): unknown; retry(eventId: string, actionIndex: number, actorAuthUserId: string): { retried: boolean } }
 
 export interface FolioReadModelService { mode?: 'isolated' | 'production'; getStatus(): unknown; run(): Promise<unknown>; retryProjection(): Promise<unknown> }
-export interface CreateAppOptions extends AuthOptions { maintenancePaused?: boolean; changeInbox?: ChangeInboxRecovery; readModel?: FolioReadModelService; sync?: FolioSyncService; projection?: FolioProjectionService; consumerRouter?: express.Router; versionRouter?: express.Router; feishuEventRouter?: express.Router; labelToken?: string; taskAssignees?: () => Promise<FolioAccountDirectoryEntry[]>; actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]> }
+export interface CreateAppOptions extends AuthOptions { assertRuntime?: () => void; maintenancePaused?: boolean; changeInbox?: ChangeInboxRecovery; readModel?: FolioReadModelService; sync?: FolioSyncService; projection?: FolioProjectionService; consumerRouter?: express.Router; versionRouter?: express.Router; feishuEventRouter?: express.Router; labelToken?: string; taskAssignees?: () => Promise<FolioAccountDirectoryEntry[]>; actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]> }
 function version(value: unknown, label = '版本号') { if (!Number.isInteger(value) || Number(value) < 1) throw new HttpError(400, `${label}无效`); return Number(value) }
 function kind(value: string) { if (!isRecordKind(value)) throw new HttpError(404, '资料类别不存在'); return value }
 function editableKind(value: string) { if (!isActiveRecordKind(value)) throw new HttpError(404, '资料类别不存在'); return value }
@@ -42,6 +42,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const app = express()
   app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() }); app.disable('x-powered-by')
   app.get('/api/health', (_request, response) => response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled, ...(options.maintenancePaused ? { maintenancePaused: true } : {}) }))
+  if (options.assertRuntime) app.use((_request, _response, next) => { try { options.assertRuntime!(); next() } catch { next(new HttpError(503, '资料中心维护中，请稍后重试')) } })
   if (options.maintenancePaused) app.use((request, response, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) { next(); return }
     response.status(503).json({ message: '资料中心维护中，请稍后重试' })

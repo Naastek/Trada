@@ -20,21 +20,30 @@ export function inventoryDigest(value) {
   return sha(JSON.stringify({ schemaVersion: inventory.schemaVersion, commit: inventory.commit, nginxHash: inventory.nginxHash, files: Object.fromEntries(Object.entries(inventory.files).sort(([a], [b]) => a.localeCompare(b))) }))
 }
 
-export function createReviewedReceipt(runtimeCommit, baselineValue, candidateValue, reviewedPaths) {
+function createReceipt(runtimeCommit, baselineValue, candidateValue, reviewedPaths, primary = false) {
   const baseline = validateInventory(baselineValue)
   const candidate = validateInventory(candidateValue)
   if (!/^[a-f0-9]{40}$/.test(runtimeCommit) || !Array.isArray(reviewedPaths) || new Set(reviewedPaths).size !== reviewedPaths.length) throw new Error('Invalid reviewed release identity')
   const inputs = reviewedPaths.slice().sort().map(path => {
-    if (!allowed(path) || baseline.files[path] === candidate.files[path]) throw new Error(`Invalid reviewed non-runtime path: ${path}`)
+    if (!(primary ? ['backend/apps/folio/.env.example', 'trada/tooling/file-size-baseline.json'].includes(path) : allowed(path)) || baseline.files[path] === candidate.files[path]) throw new Error(`Invalid reviewed non-runtime path: ${path}`)
     if (baseline.files[path]?.startsWith('120000:') || candidate.files[path]?.startsWith('120000:')) throw new Error(`Reviewed path is a symbolic link: ${path}`)
     return { path, before: baseline.files[path] ?? null, after: candidate.files[path] ?? null }
   })
-  return { schemaVersion: 1, runtimeCommit, candidateCommit: candidate.commit, effectiveSourceSha256: inventoryDigest(baseline), candidateSourceSha256: inventoryDigest(candidate), inputs }
+  return { schemaVersion: primary ? 2 : 1, ...(primary ? { purpose: 'folio-primary' } : {}), runtimeCommit, candidateCommit: candidate.commit, effectiveSourceSha256: inventoryDigest(baseline), candidateSourceSha256: inventoryDigest(candidate), inputs }
+}
+
+export function createReviewedReceipt(runtimeCommit, baseline, candidate, reviewedPaths) {
+  return createReceipt(runtimeCommit, baseline, candidate, reviewedPaths)
+}
+export function createPrimaryReviewedReceipt(runtimeCommit, baseline, candidate, reviewedPaths) {
+  return createReceipt(runtimeCommit, baseline, candidate, reviewedPaths, true)
 }
 
 export function validateReviewedReceipt(receipt, runtimeCommit, baseline, candidate) {
-  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || Object.keys(receipt).sort().join(',') !== 'candidateCommit,candidateSourceSha256,effectiveSourceSha256,inputs,runtimeCommit,schemaVersion' || receipt.schemaVersion !== 1 || !Array.isArray(receipt.inputs)) throw new Error('Invalid reviewed release receipt')
-  const expected = createReviewedReceipt(runtimeCommit, baseline, candidate, receipt.inputs.map(input => input?.path))
+  const primary = receipt?.schemaVersion === 2 && receipt?.purpose === 'folio-primary'
+  const keys = primary ? 'candidateCommit,candidateSourceSha256,effectiveSourceSha256,inputs,purpose,runtimeCommit,schemaVersion' : 'candidateCommit,candidateSourceSha256,effectiveSourceSha256,inputs,runtimeCommit,schemaVersion'
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || Object.keys(receipt).sort().join(',') !== keys || (!primary && receipt.schemaVersion !== 1) || !Array.isArray(receipt.inputs)) throw new Error('Invalid reviewed release receipt')
+  const expected = createReceipt(runtimeCommit, baseline, candidate, receipt.inputs.map(input => input?.path), primary)
   if (JSON.stringify(receipt) !== JSON.stringify(expected)) throw new Error('Reviewed release receipt does not match current production and candidate')
   return expected.inputs.map(input => input.path)
 }

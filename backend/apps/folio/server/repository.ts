@@ -2,6 +2,7 @@ import { assertReadModelPermit, type ReadModelStartupPermit } from './readModelP
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { createPrimaryStore, type PrimaryStore } from './primaryStore.js'
+import { assertPrimaryPermit } from './readModelPermit.js'
 
 import { getCatalog, normalizeFields, type AttachmentValue, type CatalogFields, type RecordKind } from './catalog.js'
 import { HttpError } from './httpError.js'
@@ -161,12 +162,12 @@ function changedFields(before: Partial<CatalogFields>, after: Partial<CatalogFie
   return result
 }
 
-export function createRepository(sqlitePath: string, options: { readModel?: 'isolated'; primary?: boolean } | { readModel: 'production'; permit: ReadModelStartupPermit; primary?: never } = {}): Repository {
+export function createRepository(sqlitePath: string, options: { readModel?: 'isolated'; primary?: boolean; primaryPermit?: ReadModelStartupPermit } | { readModel: 'production'; permit: ReadModelStartupPermit; primary?: never; primaryPermit?: never } = {}): Repository {
   if (options.readModel !== undefined && options.readModel !== 'isolated' && options.readModel !== 'production') throw new Error('Unknown read-model mode')
   if (options.readModel === 'isolated' && ['production', 'staging'].includes(process.env.NODE_ENV ?? '')) throw new Error('隔离读取模型禁止在生产或预发环境启用')
-  if (options.readModel === 'production') assertReadModelPermit(options.permit, { sqlitePath })
+  if (options.readModel === 'production') assertReadModelPermit(options.permit, { sqlitePath }); if (options.primaryPermit) assertPrimaryPermit(options.primaryPermit, { sqlitePath }); else if (options.primary && ['production', 'staging'].includes(process.env.NODE_ENV ?? '')) throw new Error('Primary startup permit required')
   const db = new DatabaseSync(sqlitePath)
-  if (!options.readModel && db.prepare("select 1 from sqlite_master where type='table' and name='folio_read_model_batches'").get()) {
+  if (!options.readModel && !(options.primary && options.primaryPermit) && db.prepare("select 1 from sqlite_master where type='table' and name='folio_read_model_batches'").get()) {
     db.close()
     throw new Error('此资料库已启用读取模型，必须显式使用有许可的 production 或隔离验收模式打开')
   }

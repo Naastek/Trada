@@ -9,7 +9,7 @@ import { prepare, advance, recovery } from './folio-read-model-cutover.mjs'
 import { captureBackend, verifyBackendEntries, readBackends } from './app-release-runtime.mjs'
 import { recoveryCompatibility } from './folio-runtime-fence.mjs'
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
-function fixture(t) {
+function fixture(t, mode = 'read-model') {
  const temp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'folio-fence-runtime-')));t.after(()=>fs.rmSync(temp,{recursive:true,force:true}))
  const deploy=path.join(temp,'deploy'),root=path.join(deploy,'releases/candidate'),previous=path.join(deploy,'releases/previous'),state=path.join(temp,'fence'),unitDir=path.join(temp,'units'),commit='a'.repeat(40),source='b'.repeat(64)
  const save=(p,s)=>{fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,s)}
@@ -23,8 +23,9 @@ function fixture(t) {
  const journal=path.join(state,'pending.json'),installed=path.join(state,'guard.mjs'),env=path.join(state,'runtime.env'),drop=path.join(unitDir,'trada-folio.service.d/90-read-model-fence.conf'),unit=path.join(unitDir,'trada-folio.service')
  prepare(journal,{releasePath:root,previousRelease:previous,sqlitePath:config.sqlitePath,commit,sourceIdentity:source,backupDigest:hash(fs.readFileSync(backup))})
  advance(journal,'prepared','initializing');advance(journal,'initializing','validating');advance(journal,'validating','active')
- save(installed,guard);save(env,`FOLIO_RUNTIME_MODE=read-model\nFOLIO_BACKGROUND_MODE=active\nFOLIO_READ_MODEL_JOURNAL=${journal}\n`)
- save(drop,`[Service]\nEnvironmentFile=${env}\nExecStartPre=/usr/bin/node ${installed} assert-start --journal ${journal} --mode read-model --database ${config.sqlitePath} --source ${source}\n`)
+ if(mode==='primary')save(journal,JSON.stringify({...JSON.parse(fs.readFileSync(journal,'utf8')),runtimeMode:mode}))
+ save(installed,guard);save(env,`FOLIO_RUNTIME_MODE=${mode}\nFOLIO_BACKGROUND_MODE=active\nFOLIO_READ_MODEL_JOURNAL=${journal}\n`)
+ save(drop,`[Service]\nEnvironmentFile=${env}\nExecStartPre=/usr/bin/node ${installed} assert-start --journal ${journal} --mode ${mode} --database ${config.sqlitePath} --source ${source}\n`)
  save(unit,['[Service]',`WorkingDirectory=${root}`,'ExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start','User=ubuntu','Group=ubuntu','UMask=0077','Environment=NODE_ENV=production','Environment=HOST=127.0.0.1','Environment=PORT=8797','Environment=PLATFORM_AUTH_MODE=required','Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176','Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session','NoNewPrivileges=true','PrivateTmp=true','ProtectSystem=full',`EnvironmentFile=${config.envFile}`,`Environment="SQLITE_PATH=${config.sqlitePath}"`,`ReadWritePaths="${config.storageDir}" /tmp`,''].join('\n'))
  const live={drop,source,cwd:root,active:'active',env:'private-fixture-value'}
  const run=(cmd,args)=>{
@@ -121,4 +122,13 @@ test('Linux non-owner reads root-only fence through the real privileged CLI', {
   assert.ok(!error.stdout.toString().includes('private-fixture-never-printed'))
   return true
  })
+})
+
+test('primary runtime fence is captured and verified using its durable mode', t => {
+ const f=fixture(t,'primary')
+ const captured=f.capture()
+ assert.ok(captured.readModelFence)
+ verifyBackendEntries({folio:captured},f.deploy,f.run,f.options)
+ f.save(f.env,fs.readFileSync(f.env,'utf8').replace('FOLIO_RUNTIME_MODE=primary','FOLIO_RUNTIME_MODE=read-model'))
+ assert.throws(()=>f.capture(),/runtime environment drift/)
 })

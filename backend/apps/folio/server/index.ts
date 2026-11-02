@@ -1,3 +1,4 @@
+import { feishuSourceIdentity } from './feishuReadClient.js'
 import { fileURLToPath } from 'node:url'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
@@ -37,10 +38,17 @@ const runtimeMode = parseRuntimeMode(process.env.FOLIO_RUNTIME_MODE)
 const intervalMs = Number(process.env.FOLIO_SYNC_INTERVAL_MS ?? 60_000)
 if (!Number.isInteger(intervalMs) || intervalMs < 15_000 || intervalMs > 3_600_000) throw new Error('FOLIO_SYNC_INTERVAL_MS must be between 15000 and 3600000')
 if (runtimeMode === 'primary') {
-  // Existing read-model databases remain protected. Production cutover is a separate authorized operation.
-  if (['production', 'staging'].includes(process.env.NODE_ENV ?? '')) throw new Error('Folio primary 生产切换尚需完成资料和附件核对；禁止直接切换运行开关')
+  const config = loadFeishuConfig(process.env)
+  const startup = ['production', 'staging'].includes(process.env.NODE_ENV ?? '') ? (() => {
+    const releasePath = resolve(dirname(fileURLToPath(import.meta.url)), import.meta.url.endsWith('.ts') ? '../../../..' : '../../../../..')
+    const metadata = JSON.parse(readFileSync(resolve(releasePath, '.trada-release.json'), 'utf8'))
+    if (!config || metadata.source?.dirty !== false) throw new Error('Primary requires an identified release and configured backup')
+    const journalPath = process.env.FOLIO_READ_MODEL_JOURNAL?.trim() ?? ''
+    const sourceIdentity = feishuSourceIdentity(config)
+    return { journalPath, releasePath, commit: metadata.source.commit as string, sqlitePath, sourceIdentity, probeToken: process.env.TRADA_INTERNAL_TOKEN?.trim() ?? '' }
+  })() : undefined
   const accountDirectory = platformAuthVerifyUrl ? createTaskAssigneeDirectory({ platformBaseUrl: platformAuthVerifyUrl, internalToken: process.env.TRADA_INTERNAL_TOKEN }) : undefined
-  const runtime = createPrimaryRuntime({ sqlitePath, config: loadFeishuConfig(process.env), projectionConfig: loadProjectionConfig(process.env), paused: backgroundMode === 'paused', intervalMs, auth: { ...(accountDirectory ? { taskAssignees: accountDirectory, actorDirectory: accountDirectory } : {}), labelToken, platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session' } })
+  const runtime = createPrimaryRuntime({ sqlitePath, config, startup, projectionConfig: loadProjectionConfig(process.env), paused: backgroundMode === 'paused', intervalMs, auth: { ...(accountDirectory ? { taskAssignees: accountDirectory, actorDirectory: accountDirectory } : {}), labelToken, platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session' } })
   const server = runtime.app.listen(port, host, () => { console.log(`Folio API listening on http://${host}:${port}`); runtime.start() })
   let closing = false
   const shutdown = () => { if (closing) return; closing = true; runtime.pause(); server.close(() => { void runtime.stop().then(() => process.exit(0), () => process.exit(1)) }) }

@@ -94,7 +94,7 @@ function orderedApps(apps, selected) {
  * `blocked` is deliberately distinct from `full`: callers must make the
  * explicit full-release decision after handling the stated safety condition.
  */
-export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, reviewedPassauthFull = false, reviewedNonruntimePaths = [] } = {}) {
+export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, reviewedPassauthFull = false, reviewedPrimaryFull = false, reviewedNonruntimePaths = [] } = {}) {
   let baseline
   let candidate
   let apps
@@ -163,9 +163,10 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       toolingChanged = true
       continue
     }
-    if (reviewedPassauthFull && reviewedNonruntimePaths.includes(sourcePath)
-      && (sourcePath === 'trada/README.md' || sourcePath === 'trada/tooling/file-size-baseline.json'
-        || /^packages\/[^/]+\/README\.md$/.test(sourcePath))) continue
+    if (reviewedNonruntimePaths.includes(sourcePath) && (
+      reviewedPassauthFull && (sourcePath === 'trada/README.md' || sourcePath === 'trada/tooling/file-size-baseline.json' || /^packages\/[^/]+\/README\.md$/.test(sourcePath))
+      || reviewedPrimaryFull && ['backend/apps/folio/.env.example', 'trada/tooling/file-size-baseline.json'].includes(sourcePath)
+    )) continue
     if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)
       || apps.some(app => sourcePath === `${app.frontendWorkspace}/README.md` || sourcePath === `${app.backendWorkspace}/README.md`)
       || sourcePath === 'trada/design-system/catalog.json'
@@ -236,6 +237,11 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   const ordered = orderedApps(apps, selected)
   if (toolingChanged && ordered.length > 0) return blocked(ordered, ['deployment-tools-update-required'])
   if (toolingChanged) return plan('tooling', [], ['deployment-tools-changed'])
+  if (reviewedPrimaryFull) {
+    if (!candidate.files['backend/apps/folio/server/primaryRuntime.ts']) return blocked(ordered, ['folio-primary-runtime-missing'])
+    reasons.add('folio-primary-reviewed-cutover')
+    return plan('full', ordered, reasons)
+  }
   if (reviewedFull) return plan('full', ordered, reasons)
   if (ordered.length === 0) return plan('noop', [], ['documentation-or-test-only-changes'])
   if (backendApps.size === 0) return plan('frontend', ordered, reasons)

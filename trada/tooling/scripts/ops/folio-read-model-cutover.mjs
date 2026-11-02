@@ -23,6 +23,7 @@ export function readJournal(file) {
     if (after.dev !== stat.dev || after.ino !== stat.ino || after.isSymbolicLink()) throw new Error('Journal changed while reading')
   } finally { fs.closeSync(fd) }
   if (j.schemaVersion !== 1 || !phases.includes(j.phase) || !/^[a-f0-9]{40}$/.test(j.commit) || !hex.test(j.sourceIdentity) || !hex.test(j.backupDigest) || !Array.isArray(j.history) || !j.history.length) throw new Error('Invalid cutover journal')
+  if (j.runtimeMode !== undefined && !['read-model', 'primary'].includes(j.runtimeMode)) throw new Error('Invalid cutover runtime mode')
   if (j.history[0]?.phase !== 'prepared' || j.history.at(-1)?.phase !== j.phase) throw new Error('Invalid phase history')
   for (let i = 1; i < j.history.length; i++) if (!transitions[j.history[i - 1].phase]?.includes(j.history[i].phase)) throw new Error('Invalid phase history')
   for (const key of ['releasePath', 'previousRelease', 'sqlitePath']) if (canonicalPath(j[key]) !== j[key]) throw new Error('Journal path identity changed')
@@ -72,6 +73,20 @@ export function prepareNext(file, binding, expectedCommit) {
     persist(file, j); return j
   })
 }
+export function preparePrimary(file, binding, expectedCommit) {
+  return locked(file, () => {
+    const j = readJournal(file)
+    if (j.phase !== 'active' || j.commit !== expectedCommit || (j.runtimeMode ?? 'read-model') !== 'read-model') throw new Error('Primary cutover requires matching active read-model')
+    const release = releaseIdentity(binding.releasePath)
+    if (release.commit !== binding.commit || binding.commit === j.commit || release.root === j.releasePath || !hex.test(binding.backupDigest) || binding.sourceIdentity !== j.sourceIdentity || canonicalPath(binding.sqlitePath) !== j.sqlitePath) throw new Error('Primary cutover binding mismatch')
+    const previousBinding = { commit: j.commit, releasePath: j.releasePath, sqlitePath: j.sqlitePath, sourceIdentity: j.sourceIdentity, backupDigest: j.backupDigest, runtimeMode: 'read-model' }
+    j.previousBindings = [...(j.previousBindings ?? []), previousBinding]
+    j.previousRelease = j.releasePath; j.releasePath = release.root; j.commit = binding.commit; j.backupDigest = binding.backupDigest
+    j.primaryRetained = canonicalPath(binding.retainedPath ?? path.join(path.dirname(file), `primary-original-${binding.commit}`))
+    j.runtimeMode = 'primary'; j.phase = 'prepared'; j.history.push({ phase: 'prepared', at: new Date().toISOString(), previousBinding })
+    persist(file, j); return j
+  })
+}
 export function prepareFailedCommit(file, binding, expectedCommit) {
   return locked(file, () => {
     const j = readJournal(file)
@@ -110,6 +125,7 @@ export function advance(file, expected, next) {
     if (j.phase !== expected) throw new Error('Cutover phase changed')
     const allowed = transitions
     if (next === 'prepared' || !allowed[j.phase].includes(next)) throw new Error('Invalid phase transition')
+    if (next === 'active' && j.runtimeMode === 'primary') j.primaryBackupInitialized = true
     j.phase = next; j.history.push({ phase: next, at: new Date().toISOString() }); persist(file, j); return j
   })
 }
@@ -120,13 +136,14 @@ export function releaseIdentity(release) {
   return { root, commit: metadata.source.commit }
 }
 export function assertStart(file, binding) {
-  if (binding.mode !== 'legacy' && binding.mode !== 'read-model') throw new Error('Invalid runtime mode')
+  if (binding.mode !== 'legacy' && binding.mode !== 'read-model' && binding.mode !== 'primary') throw new Error('Invalid runtime mode')
   if (!present(file)) { if (binding.mode === 'legacy') return; throw new Error('Read-model journal missing') }
   const j = readJournal(file)
   if (binding.mode === 'legacy') {
     if (j.phase !== 'prepared' || j.history.some(entry => entry.phase !== 'prepared')) throw new Error('Legacy writer is fenced')
     return
   }
+  if (binding.mode !== (j.runtimeMode ?? 'read-model')) throw new Error('Runtime mode differs from durable cutover')
   if (!['initializing', 'validating', 'active'].includes(j.phase)) throw new Error('Read-model startup not permitted')
   const actual = releaseIdentity(binding.releasePath)
   if (actual.commit !== j.commit || actual.root !== j.releasePath) throw new Error('Actual release identity mismatch')
@@ -178,8 +195,9 @@ export function installFence(options, trust = { root: '/', uid: 0, gid: 0 }) {
   return locked(journal, () => {
     const j = readJournal(journal)
     if (j.sqlitePath !== canonicalPath(database) || j.sourceIdentity !== source) throw new Error('Fence binding mismatch')
-    const environment = `FOLIO_RUNTIME_MODE=read-model\nFOLIO_BACKGROUND_MODE=active\nFOLIO_READ_MODEL_JOURNAL=${journal}\n`
-    const drop = `[Service]\nEnvironmentFile=${runtimeEnv}\nExecStartPre=/usr/bin/node ${guard} assert-start --journal ${journal} --mode read-model --database ${database} --source ${source}\n`
+    const mode = j.runtimeMode ?? 'read-model'
+    const environment = `FOLIO_RUNTIME_MODE=${mode}\nFOLIO_BACKGROUND_MODE=active\nFOLIO_READ_MODEL_JOURNAL=${journal}\n`
+    const drop = `[Service]\nEnvironmentFile=${runtimeEnv}\nExecStartPre=/usr/bin/node ${guard} assert-start --journal ${journal} --mode ${mode} --database ${database} --source ${source}\n`
     // Install the enforcing drop-in last; the caller reloads systemd before initialization.
     installFile(guard, fs.readFileSync(fileURLToPath(import.meta.url)), trust)
     installFile(runtimeEnv, environment, trust)
@@ -189,13 +207,14 @@ export function installFence(options, trust = { root: '/', uid: 0, gid: 0 }) {
 function main(args) {
   const [command, ...rest] = args; const options = {}
   for (let i = 0; i < rest.length; i += 2) { if (!rest[i].startsWith('--') || !rest[i + 1] || options[rest[i].slice(2)]) throw new Error('Invalid arguments'); options[rest[i].slice(2)] = rest[i + 1] }
-  const accepted = { 'secure-directory': ['directory'], 'install-fence': ['journal', 'guard', 'drop-in', 'runtime-env', 'database', 'source'], prepare: ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup'], 'prepare-next': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], 'prepare-failed-commit': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], recovery: ['journal'], inspect: ['journal'], 'inspect-recovery': ['journal'], verify: ['journal'], advance: ['journal', 'expected', 'phase'], 'assert-start': ['journal', 'mode', 'database', 'source', 'release', 'commit'] }
+  const accepted = { 'secure-directory': ['directory'], 'install-fence': ['journal', 'guard', 'drop-in', 'runtime-env', 'database', 'source'], prepare: ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup'], 'prepare-primary': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit', 'retained'], 'prepare-next': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], 'prepare-failed-commit': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], recovery: ['journal'], inspect: ['journal'], 'inspect-recovery': ['journal'], verify: ['journal'], advance: ['journal', 'expected', 'phase'], 'assert-start': ['journal', 'mode', 'database', 'source', 'release', 'commit'] }
   if (!accepted[command] || Object.keys(options).some(key => !accepted[command].includes(key))) throw new Error('Unsupported command or option')
   const file = options.journal
-  const binding = { commit: options.commit, releasePath: options.release, previousRelease: options.previous, sqlitePath: options.database, sourceIdentity: options.source, backupDigest: options.backup, mode: options.mode }
+  const binding = { commit: options.commit, releasePath: options.release, previousRelease: options.previous, sqlitePath: options.database, sourceIdentity: options.source, backupDigest: options.backup, mode: options.mode, retainedPath: options.retained }
   if (command === 'secure-directory') { if (process.getuid?.() !== 0) throw new Error('Root installation required'); secureDirectory(options.directory) }
   else if (command === 'install-fence') { if (process.getuid?.() !== 0) throw new Error('Root installation required'); installFence({ journal: file, guard: options.guard, dropIn: options['drop-in'], runtimeEnv: options['runtime-env'], database: options.database, source: options.source }) }
   else if (command === 'prepare') prepare(file, binding)
+  else if (command === 'prepare-primary') preparePrimary(file, binding, options['expected-commit'])
   else if (command === 'prepare-next') prepareNext(file, binding, options['expected-commit'])
   else if (command === 'prepare-failed-commit') prepareFailedCommit(file, binding, options['expected-commit'])
   else if (command === 'recovery') recovery(file)
@@ -204,7 +223,7 @@ function main(args) {
   else if (command === 'advance') advance(file, options.expected, options.phase)
   else if (command === 'assert-start') {
     binding.releasePath = process.cwd()
-    if (binding.mode === 'read-model') binding.commit = releaseIdentity(binding.releasePath).commit
+    if (binding.mode === 'read-model' || binding.mode === 'primary') binding.commit = releaseIdentity(binding.releasePath).commit
     assertStart(file, binding)
   }
   else if (command === 'verify') readJournal(file)

@@ -23,7 +23,7 @@ Trada 是 npm workspaces monorepo，包含 PassAuth 和 9 个业务 App，共用
 
 普通账号通过 PassAuth `module_grants` 显式开通业务 App，新账号默认不开通。平台管理员可访问全部 App，并在各 App 内按管理员生效；账号、会话和强制改密门禁仍然适用。FormDesk、Stoka、Seal、Richer 保留本地业务 profile；Expenses、Calculator、Folio、Buttercheck、Label 从 PassAuth 派生身份，不创建本地 profile。
 
-共同资料已确定在 Folio 新增、编辑，业务 App 取用，飞书只接收单向备份。新增 primary 装配当前限本地实现与验收；生产原 read-model 保护保持，正式切换需另行核对资料、附件和映射。联系人与各 App 本地业务职责保留。详见 [正式资料与单向备份契约](docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。
+共同资料已确定在 Folio 新增、编辑，业务 App 取用，飞书只接收单向备份。primary 装配支持本地验收及受持久许可约束的正式切换；原 read-model 历史保留，正式切换须核对资料、附件和映射并走专用发布入口。联系人与各 App 本地业务职责保留。详见 [正式资料与单向备份契约](docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。
 
 ## 文档导航
 

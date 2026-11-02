@@ -1872,6 +1872,7 @@ acquire_identity_lifecycle_lock
 feishu_identity_state="$(preflight_feishu_identity_storage)"
 preflight_passauth_production_env
 folio_read_model_probe_preflight
+folio_primary_backup_preflight
 preflight_expenses_production_env
 preflight_richer_production_env
 sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge env must exist before deployment' >&2; exit 1; }
@@ -2611,6 +2612,7 @@ run_with_stoka_lock_watchdog verify_postgres_runtime
 assert_stoka_deploy_locks_held
 checkpoint consumers-healthy
 folio_read_model_allow_projections
+run_with_stoka_lock_watchdog folio_primary_initialize
 run_with_stoka_lock_watchdog sudo systemctl restart trada-folio
 run_with_stoka_lock_watchdog wait_for_systemd trada-folio
 run_with_stoka_lock_watchdog wait_for_http_status folio http://127.0.0.1:8797/api/bootstrap '401'

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { verifyReadModelStartup, assertReadModelPermit, type ReadModelStartupPermit } from './readModelPermit.js'
+import { verifyPrimaryStartup, assertPrimaryPermit, verifyReadModelStartup, assertReadModelPermit, type ReadModelStartupPermit } from './readModelPermit.js'
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 function fixture() {
@@ -84,4 +84,22 @@ it.each(['read-model-first-table', 'repository-index'])('preserves records and h
      expect(resumed.readModel?.latest()).toBeNull()
    } finally { resumed.close() }
  }
+})
+
+it('opens retained read-model history only with a primary permit and preserves existing identities', () => {
+ const { input, journal, save } = fixture()
+ const initial = createRepository(input.sqlitePath)
+ const record = initial.createRecord({ kind: 'groups', code: 'FG-OLD', fields: { 集团名称: '保留集团', 集团类型: null, 简称: null, 资料状态: '使用中' }, actorAuthUserId: 'admin' })
+ initial.close()
+ const db = new DatabaseSync(input.sqlitePath); db.exec('create table folio_read_model_batches(id text primary key)'); db.close()
+ Object.assign(journal, { runtimeMode: 'primary' }); save()
+ expect(() => verifyReadModelStartup(input)).toThrow('runtime mode mismatch')
+ expect(() => createRepository(input.sqlitePath, { primary: true })).toThrow('许可')
+ const permit = verifyPrimaryStartup(input)
+ expect(() => assertReadModelPermit(permit, input)).toThrow('permit required')
+ const primary = createRepository(input.sqlitePath, { primary: true, primaryPermit: permit })
+ expect(primary.getRecord('groups', record.id)).toMatchObject({ id: record.id, code: record.code, version: record.version, fields: record.fields })
+ primary.close()
+ journal.phase = 'recovery-required'; save()
+ expect(() => assertPrimaryPermit(permit, input)).toThrow('not permitted')
 })

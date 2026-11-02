@@ -7,7 +7,9 @@ export type FeishuKind = typeof FOLIO_KINDS[number]
 export interface FeishuTableConfig { tableId: string; codeFieldId: string; fields: Record<string, string> }
 export interface FeishuConfig { appId: string; appSecret: string; appToken: string; tables: Record<FeishuKind, FeishuTableConfig>; backupContacts?: FeishuTableConfig }
 export interface ExternalRecord { record_id: string; fields: Record<string, unknown>; last_modified_by?: { id?: string }; last_modified_time?: number }
-export interface ExternalField { field_id: string; field_name: string; type: number; property?: { multiple?: boolean } }
+export interface ExternalField { field_id: string; field_name: string; type: number; property?: { multiple?: boolean; table_id?: string; options?: Array<{ name: string; id?: string; color?: number }> } }
+export interface FeishuFieldInput { field_name: string; type: number; property?: ExternalField['property'] }
+export interface ExternalTable { table_id: string; name: string }
 export interface UploadedAttachment { fileToken: string; name: string; size: number; type: string }
 export interface FeishuOperatorId { openId?: string; userId?: string; unionId?: string }
 export interface ResolvedFeishuUser extends FeishuOperatorId { name: string | null }
@@ -76,12 +78,14 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
     }
     try { return object(body.data) } catch { throw new FeishuError(writing ? '飞书写入回执不完整，请核对结果' : '飞书读取回执不完整', Boolean(writing)) }
   }
-  const tablePath = (kind: FeishuKind | 'contacts') => `bitable/v1/apps/${encodeURIComponent(config.appToken)}/tables/${encodeURIComponent((kind === 'contacts' ? config.backupContacts! : config.tables[kind]).tableId)}`
+  const tablesPath = `bitable/v1/apps/${encodeURIComponent(config.appToken)}/tables`
+  const tableIdPath = (tableId: string) => `${tablesPath}/${encodeURIComponent(identifier(tableId, 'tbl'))}`
+  const tablePath = (kind: FeishuKind | 'contacts') => tableIdPath((kind === 'contacts' ? config.backupContacts! : config.tables[kind]).tableId)
   const getRecord = async (kind: FeishuKind | 'contacts', id: string) => object((await request(`${tablePath(kind)}/records/${encodeURIComponent(id)}`)).record) as unknown as ExternalRecord
-  async function listAll<T>(path: string): Promise<T[]> {
+  async function listAll<T>(path: string, pageSize = 500): Promise<T[]> {
     const result: T[] = []; const seen = new Set<string>(); let page = ''
     for (let index = 0; index < 100; index++) {
-      const data = await request(`${path}?page_size=500${page ? `&page_token=${encodeURIComponent(page)}` : ''}`)
+      const data = await request(`${path}?page_size=${pageSize}${page ? `&page_token=${encodeURIComponent(page)}` : ''}`)
       if (!Array.isArray(data.items) || typeof data.has_more !== 'boolean') throw new FeishuError('飞书分页结果不完整，本次同步已停止')
       result.push(...data.items as T[])
       if (!data.has_more) return result
@@ -92,6 +96,25 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
   }
   return {
     config,
+    // Schema writes are only used by the explicitly invoked primary cutover setup.
+    listTables: () => listAll<ExternalTable>(tablesPath, 100),
+    listTableFields: (tableId: string) => listAll<ExternalField>(`${tableIdPath(tableId)}/fields`),
+    async tableHasRecords(tableId: string) {
+      const data = await request(`${tableIdPath(tableId)}/records?page_size=1`)
+      if (!Array.isArray(data.items) || typeof data.has_more !== 'boolean' || !data.items.length && data.has_more) throw new FeishuError('飞书记录清单不完整，请核对')
+      return data.items.length > 0
+    },
+    async createTable(name: string) {
+      const data = await request(tablesPath, { method: 'POST', body: JSON.stringify({ table: { name, default_view_name: '备份资料', fields: [{ field_name: 'Folio ID', type: 1 }] } }) })
+      if (typeof data.table_id !== 'string' || !/^tbl[A-Za-z0-9_-]{3,120}$/.test(data.table_id)) throw new FeishuError('飞书建表回执不完整，请核对结果', true)
+      return data.table_id
+    },
+    async createTableField(tableId: string, field: FeishuFieldInput) {
+      const data = await request(`${tableIdPath(tableId)}/fields`, { method: 'POST', body: JSON.stringify(field) })
+      const result = object(data.field)
+      if (typeof result.field_id !== 'string') throw new FeishuError('飞书字段新增回执不完整，请核对结果', true)
+      return result as unknown as ExternalField
+    },
     listFields: (kind: FeishuKind | 'contacts') => listAll<ExternalField>(`${tablePath(kind)}/fields`),
     listRecords: (kind: FeishuKind | 'contacts') => listAll<ExternalRecord>(`${tablePath(kind)}/records`),
     getRecord,

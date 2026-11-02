@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { readJournal } from './folio-read-model-cutover.mjs'
+import { prepare, advance, readJournal } from './folio-read-model-cutover.mjs'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`
-function fixture() {
+function fixture(primary = false) {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'folio-deploy-')))
   const release = path.join(root, 'release'), previous = path.join(root, 'previous'), state = path.join(root, 'state')
   for (const dir of [release, previous, state, path.join(root, 'units'), path.join(root, 'backup'), path.join(root, 'bin'), path.join(release, 'backend/apps/folio/dist-server/server'), path.join(release, 'trada/tooling/scripts/ops')]) mkdirSync(dir, { recursive: true })
@@ -27,6 +27,22 @@ function fixture() {
 const [command,...args]=process.argv.slice(2); const o={};for(let i=0;i<args.length;i+=2)o[args[i].slice(2)]=args[i+1];
 const trust={root:${JSON.stringify(root)},uid:process.getuid(),gid:process.getgid()};
 if(command==='secure-directory')secureDirectory(o.directory,trust);else {if(process.env.TEST_INSTALL_FAIL==='1')process.exit(91);installFence({journal:o.journal,guard:o.guard,dropIn:o['drop-in'],runtimeEnv:o['runtime-env'],database:o.database,source:o.source},trust)};`)
+  if (primary) {
+    writeFileSync(path.join(previous, '.trada-release.json'), JSON.stringify({ source: { commit: 'd'.repeat(40), dirty: false } }))
+    const oldRelease = primary === 'recovery' ? path.join(root,'failed') : previous
+    mkdirSync(oldRelease,{recursive:true}); writeFileSync(path.join(oldRelease,'.trada-release.json'),JSON.stringify({source:{commit:'d'.repeat(40),dirty:false}}))
+    prepare(path.join(state, 'pending.json'), { releasePath: oldRelease, previousRelease: primary === 'recovery' ? previous : release, sqlitePath: path.join(root, 'folio.sqlite'), commit: 'd'.repeat(40), sourceIdentity: 'b'.repeat(64), backupDigest: 'c'.repeat(64) })
+    advance(path.join(state, 'pending.json'), 'prepared', 'initializing'); advance(path.join(state, 'pending.json'), 'initializing', 'validating'); advance(path.join(state, 'pending.json'), 'validating', 'active')
+    if (primary === 'upgrade' || primary === 'recovery') {
+      const journalPath=path.join(state,'pending.json');const j=readJournal(journalPath)
+      j.runtimeMode='primary';j.primaryRetained=path.join(root,'backup/folio-primary-original')
+      if(primary==='upgrade')j.primaryBackupInitialized=true
+      else {j.phase='recovery-required';j.history.push({phase:'recovery-required'})}
+      writeFileSync(journalPath,JSON.stringify(j))
+    }
+    writeFileSync(path.join(state, 'primary-approved.json'), '[]')
+    writeFileSync(path.join(release, 'backend/apps/folio/dist-server/server/primaryCutover.js'), `import{appendFileSync,readFileSync}from'node:fs';const mode=process.argv[2];const j=JSON.parse(readFileSync(process.env.FOLIO_READ_MODEL_JOURNAL,'utf8'));if(j.runtimeMode!=='primary'||j.phase!=='initializing')process.exit(94);appendFileSync(${JSON.stringify(path.join(root,'events'))},'primary:'+mode+':'+j.phase+'\\n');if(mode==='backup-configuration'&&process.env.TEST_PRIMARY_FAIL==='1')process.exit(95);`)
+  }
   const script = `set -euo pipefail
 export PATH=${quote(path.join(root, 'bin'))}:$PATH
 release_root=${quote(release)}
@@ -57,7 +73,11 @@ require_systemd_unquoted_path() { [[ "$2" != *' '* ]]; }
 source ${quote(path.join(here, 'folio-read-model-deploy.sh'))}
 folio_read_model_requested=1
 folio_read_model_fenced=1
+folio_primary_requested=${primary ? 1 : 0}
+folio_read_model_recovery_expected=${primary === 'recovery' ? quote('d'.repeat(40)) : "''"}
 folio_read_model_prepare
+printf 'consumers-healthy\\n' >> ${quote(path.join(root, 'events'))}
+folio_primary_initialize
 `
   return { root, release, state, script, journal: path.join(state, 'pending.json'), run(tail = '', env = {}) { return spawnSync('bash', ['-c', script + tail], { encoding: 'utf8', env: { ...process.env, ...env } }) }, close() { rmSync(root, { recursive: true, force: true }) } }
 }
@@ -119,4 +139,43 @@ test('full controller arms persistent-cutover failure handling outside its guard
   assert.match(source, /if \[\[ "\$status" != 0 && "\$folio_read_model_fenced" == 1 && "\$deployment_committed" != 1 \]\]; then\n    folio_read_model_preserve_failure/)
   assert.match(source, /Read-model candidate and rollback evidence retained/)
   assert.ok(source.indexOf('run_with_stoka_lock_watchdog folio_read_model_verify_ready') < source.lastIndexOf('run_with_stoka_lock_watchdog install_final_nginx'))
+})
+
+test('primary full preparation preserves the old binding, promotes before readiness, and never restores read-model', () => {
+ const f=fixture(true)
+ try {
+  const r=f.run('folio_read_model_verify_ready\n');assert.equal(r.status,0,r.stderr)
+  const journal=readJournal(f.journal);assert.equal(journal.runtimeMode,'primary');assert.equal(journal.phase,'active');assert.equal(journal.previousBindings[0].commit,'d'.repeat(40))
+  const events=readFileSync(path.join(f.root,'events'),'utf8')
+  assert.ok(events.indexOf('daemon-reload')<events.indexOf('primary:database:initializing'))
+  assert.ok(events.indexOf('consumers-healthy')<events.indexOf('primary:database:initializing'))
+  assert.ok(events.indexOf('primary:backup-configuration:initializing')<events.indexOf('checkpoint:folio-read-model-ready'))
+  assert.match(readFileSync(path.join(f.state,'runtime.env'),'utf8'),/FOLIO_RUNTIME_MODE=primary/)
+ } finally {f.close()}
+})
+test('failed primary preparation retains the primary fence and never reports readiness',()=>{
+ const f=fixture(true)
+ try {
+  const r=f.run('',{TEST_PRIMARY_FAIL:'1'});assert.notEqual(r.status,0)
+  assert.equal(readJournal(f.journal).runtimeMode,'primary');assert.equal(readJournal(f.journal).phase,'initializing')
+  assert.doesNotMatch(readFileSync(path.join(f.root,'events'),'utf8'),/checkpoint:folio-read-model-ready/)
+ } finally {f.close()}
+})
+
+for(const mode of ['upgrade','recovery'])test(`primary ${mode} is initialized before restart without a startup deadlock`,()=>{
+ const f=fixture(mode)
+ try {
+  const r=f.run('folio_read_model_verify_ready\n');assert.equal(r.status,0,r.stderr)
+  assert.equal(readJournal(f.journal).runtimeMode,'primary');assert.equal(readJournal(f.journal).phase,'active')
+  const events=readFileSync(path.join(f.root,'events'),'utf8')
+  assert.match(events,/primary:database-ready:initializing/)
+  if(mode==='upgrade')assert.doesNotMatch(events,/primary:database:initializing|primary:backup-configuration:initializing/)
+  else assert.match(events,/primary:backup-configuration:initializing/)
+ }finally{f.close()}
+})
+test('full controller performs primary data writes only after the exact failed-candidate topology exists',()=>{
+ const source=readFileSync(path.join(here,'deploy-production-remote.sh'),'utf8')
+ const initialize=source.indexOf('run_with_stoka_lock_watchdog folio_primary_initialize')
+ assert.ok(source.indexOf('checkpoint consumers-healthy')<initialize)
+ assert.ok(initialize<source.indexOf('run_with_stoka_lock_watchdog sudo systemctl restart trada-folio'))
 })

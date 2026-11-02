@@ -1,5 +1,7 @@
 # Sourced only by the confirmed full-release controller. No action on source.
 folio_read_model_requested=0
+folio_primary_requested=0
+folio_primary_transition=0
 folio_read_model_fenced=0
 folio_read_model_state_dir="${TRADA_FOLIO_CUTOVER_DIR:-/var/lib/trada-folio-cutover}"
 folio_read_model_journal="$folio_read_model_state_dir/pending.json"
@@ -11,6 +13,13 @@ folio_read_model_failed_release=""
 folio_read_model_preflight() {
   [[ "$folio_read_model_state_dir" == /* ]] || return 1
   require_systemd_unquoted_path TRADA_FOLIO_CUTOVER_DIR "$folio_read_model_state_dir"
+  if [[ -f "$release_root/.trada-folio-primary" ]]; then
+    folio_primary_requested=1
+    if [[ ! -f "$release_root/.trada-folio-read-model-recovery" ]]; then
+      [[ -f "$release_root/.trada-reviewed-full.json" ]] || return 1
+      node --input-type=module -e 'import{readFileSync}from"node:fs";const r=JSON.parse(readFileSync(process.argv[1],"utf8"));if(r.schemaVersion!==2||r.purpose!=="folio-primary")process.exit(1)' "$release_root/.trada-reviewed-full.json" || return 1
+    fi
+  fi
   if [[ -f "$release_root/.trada-folio-read-model" ]]; then
     [[ -f "$release_root/.trada-force-full" && "$folio_v2_cutover" != 1 ]] || {
       echo 'Read-model cutover requires an explicit full release, separate from catalog-v2 cutover.' >&2; return 1;
@@ -131,6 +140,16 @@ folio_read_model_probe_preflight() {
   sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-probe.mjs" preflight "$passauth_env_file" "$folio_env_file"
 }
 
+# Additive backup schema can be prepared while the old read-model still serves
+# traffic. A missing Feishu structure permission must not create downtime.
+folio_primary_backup_preflight() {
+  [[ "$folio_primary_requested" == 1 ]] || return 0
+  local initialized
+  initialized="$(sudo node --input-type=module -e 'import{readFileSync}from"node:fs";console.log(JSON.parse(readFileSync(process.argv[1],"utf8")).primaryBackupInitialized===true?"yes":"no")' "$folio_read_model_journal")"
+  [[ "$initialized" != yes ]] || return 0
+  sudo bash -c 'set -euo pipefail; set -a; source "$1"; set +a; cd "$2"; node backend/apps/folio/dist-server/server/primaryCutover.js backup-configuration "$3"' primary-backup-preflight "$folio_env_file" "$release_root" "$rollback_root/folio-primary-configuration"
+}
+
 verify_stoka_projection_locks() {
   local operation="$1" marker
   [[ "$stoka_lock_input_fd" == 8 ]] || return 1
@@ -179,6 +198,16 @@ folio_read_model_prepare() {
     prepare_command=prepare-next
     prepare_args+=(--expected-commit "$existing_commit")
   fi
+  if [[ "$folio_primary_requested" == 1 && -z "$folio_read_model_recovery_expected" ]]; then
+    local runtime_mode
+    runtime_mode="$(sudo node --input-type=module -e 'import{readFileSync}from"node:fs";console.log(JSON.parse(readFileSync(process.argv[1],"utf8")).runtimeMode??"read-model")' "$folio_read_model_journal")"
+    if [[ "$runtime_mode" == read-model ]]; then
+      sudo test -s "$folio_read_model_state_dir/primary-approved.json" || { echo 'Approved primary identities are missing.' >&2; return 1; }
+      prepare_command=prepare-primary
+      prepare_args+=(--retained "$quiesced_backup_root/folio-primary-original")
+      folio_primary_transition=1
+    fi
+  fi
   sudo node "$candidate_guard" "$prepare_command" "${prepare_args[@]}"
   # Prepared denies all read-model startup until the independent fence is durable.
   sudo node "$candidate_guard" install-fence --journal "$folio_read_model_journal" \
@@ -188,6 +217,29 @@ folio_read_model_prepare() {
   sudo systemctl daemon-reload
   sudo node "$folio_read_model_guard" advance --journal "$folio_read_model_journal" --expected prepared --phase initializing
   checkpoint folio-read-model-fenced
+}
+
+
+# All web, unit and container identities have already switched and passed health
+# checks when this runs. Preparation failures can use the existing exact failed-
+# candidate recovery path instead of inventing a pre-swap topology exception.
+folio_primary_initialize() {
+  [[ "$folio_read_model_requested" == 1 ]] || return 0
+  local runtime_mode
+  runtime_mode="$(sudo node --input-type=module -e 'import{readFileSync}from"node:fs";console.log(JSON.parse(readFileSync(process.argv[1],"utf8")).runtimeMode??"read-model")' "$folio_read_model_journal")"
+  [[ "$runtime_mode" == primary ]] || return 0
+  local retained initialized
+  retained="$(sudo node --input-type=module -e 'import{readFileSync}from"node:fs";console.log(JSON.parse(readFileSync(process.argv[1],"utf8")).primaryRetained)' "$folio_read_model_journal")"
+  initialized="$(sudo node --input-type=module -e 'import{readFileSync}from"node:fs";console.log(JSON.parse(readFileSync(process.argv[1],"utf8")).primaryBackupInitialized===true?"yes":"no")' "$folio_read_model_journal")"
+  sudo bash -c 'set -euo pipefail; set -a; source "$1"; source "$2/runtime.env"; set +a; cd "$3"
+    export FOLIO_PRIMARY_APPROVED_SCOPE="$2/primary-approved.json"
+    if [[ "$6" != yes ]]; then
+      node backend/apps/folio/dist-server/server/primaryCutover.js database "$5"
+      node backend/apps/folio/dist-server/server/primaryCutover.js backup-configuration "$5"
+    fi
+    node backend/apps/folio/dist-server/server/primaryCutover.js database-ready "$4"
+  ' primary-initialize "$folio_env_file" "$folio_read_model_state_dir" "$release_root" "$folio_sqlite_path" "$retained" "$initialized"
+  sudo node "$folio_read_model_guard" advance --journal "$folio_read_model_journal" --expected initializing --phase validating
 }
 
 folio_read_model_verify_ready() {

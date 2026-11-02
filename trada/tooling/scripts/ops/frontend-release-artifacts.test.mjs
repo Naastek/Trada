@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, selectPlan, selectReviewedFullPlan, readEffectiveSourceState, validateWebRoot, validateCandidateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
-import { createReviewedReceipt } from './reviewed-full-receipt.mjs'
+import { createReviewedReceipt, createPrimaryReviewedReceipt } from './reviewed-full-receipt.mjs'
 import { commitToolingState, proveToolingState } from './tooling-release-state.mjs'
 
 const script = new URL('./frontend-release-artifacts.mjs', import.meta.url).pathname
@@ -315,4 +315,33 @@ test('successive frontend dependency upgrades survive candidate cleanup and reje
     const saved=JSON.parse(readFileSync(f.state));saved.dependencySources['package-lock.json']='{}';atomicJson(f.state,saved)
     assert.equal(readEffectiveSourceState(f.runtime,f.state,'richer',f.live).mode,'blocked')
   }finally{rmSync(f.root,{recursive:true,force:true})}
+})
+
+
+test('server primary reviewed plan matches local admission and verifies the same candidate bytes', () => {
+  const f = fixture()
+  try {
+    const runtime = 'backend/apps/folio/server/primaryRuntime.ts'
+    const env = 'backend/apps/folio/.env.example'
+    const size = 'trada/tooling/file-size-baseline.json'
+    const baseline = inventory(commit(1), {})
+    const candidate = inventory(commit(2), {})
+    baseline.files = { [runtime]: `100644:${commit(1)}`, [env]: `100644:${commit(1)}`, [size]: `100644:${commit(1)}` }
+    candidate.files = {}
+    for (const file of [runtime, env, size]) {
+      const bytes = Buffer.from(`primary candidate ${file}\n`)
+      const absolute = path.join(f.candidate, file)
+      mkdirSync(path.dirname(absolute), { recursive: true })
+      writeFileSync(absolute, bytes)
+      candidate.files[file] = `100644:${createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')}`
+    }
+    atomicJson(path.join(f.runtime, '.trada-source.json'), baseline)
+    atomicJson(path.join(f.candidate, '.trada-source.json'), candidate)
+    const receipt = path.join(f.root, 'primary-review.json')
+    atomicJson(receipt, createPrimaryReviewedReceipt(commit(1), baseline, candidate, [env, size]))
+    const review = () => selectReviewedFullPlan(f.runtime, f.candidate, f.state, commit(2), receipt)
+    assert.equal(review().mode, 'full')
+    writeFileSync(path.join(f.candidate, runtime), 'unexpected primary runtime')
+    assert.throws(review, /Candidate file differs/)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
 })

@@ -63,7 +63,7 @@ App 身份、源码根、端口、路径和生命周期以 `trada/foundation/sha
 - `trada/tooling/scripts/ops/`：发布、备份、回滚和兼容门禁工具。
 - `.codex-local/`、`.private/`：本地私有目录，不进入版本控制。
 
-共同资料以 Folio 为正式来源：在 Folio 新增/编辑 → 各 App 选用，飞书只接收单向备份。primary 模式当前限本地实现与验收；生产仍保留原 read-model 保护，禁止直接切换开关或恢复旧 writer。边界见 [正式资料与单向备份契约](docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。
+共同资料以 Folio 为正式来源：在 Folio 新增/编辑 → 各 App 选用，飞书只接收单向备份。primary 提供受持久许可约束的正式切换入口；生产切换必须使用 primary 专用审查记录及正式发布计划，不得直接切换开关、删除历史台账或恢复旧 writer。边界见 [正式资料与单向备份契约](docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。
 
 ## 命令入口
 
@@ -85,7 +85,7 @@ npm run deploy:production -- --confirm-production-head <full-HEAD-sha> [mode]
 - 交付链：整合已完成改动 → 自动测试 → 必要验收 → 提交 → 部署同一提交 → 线上验证 → push。只纳入归属明确且获授权的改动。
 - 提交信息用英文祈使句；影响 App 版本的提交在正文写 `Release-Note-Zh: 中文更新说明`。格式和示例见 [版本追溯](trada/docs/development.md#版本追溯) 与 [发布 Quickstart](docs/ops/release-quickstart.md)。
 - 发布前必须跑 `npm run deploy:status` 和 `npm run deploy:plan`。plan 报 `blocked` 时先处理原因，不要用 `--full` 或 `--folio-read-model` 绕过判断。
-- 生产存在 Folio read-model journal（通常为 `active`）时，完整发布必须用 `--folio-read-model`；失败态用 `--recover-failed-commit <sha>`。不要删除 journal、维护门、部署锁或 pending 标记。
+- 生产存在 Folio 持久 journal（通常为 `active`）时，完整发布按计划使用 `--folio-read-model` 或 `--folio-primary`；失败态用 `--recover-failed-commit <sha>`。不要删除 journal、维护门、部署锁或 pending 标记。
 - 不自行 pull、创建 PR、强推或删除分支；远端操作只在授权范围内执行。
 - 发布失败保留维护、备份、候选和证据，不把部分完成说成成功。
 
@@ -200,5 +200,6 @@ npm run deploy:production -- --confirm-production-head <full-HEAD-sha> [mode]
 
 - [发布 Quickstart](docs/ops/release-quickstart.md)：状态、计划、模式决策树、常见错误。
 - [按范围发布与中断恢复](trada/docs/ops/scoped-release.md)：范围规则、维护门、备份、回滚。
+- [Folio 正式资料切换](docs/ops/folio-primary-cutover.md)。
 - [Folio read-model 切换](docs/ops/folio-read-model-cutover.md) 与 [启动屏障](docs/ops/folio-read-model-guard.md)。
 - [备份维护与保留](trada/docs/ops/backup-maintenance.md)。

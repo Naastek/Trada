@@ -33,13 +33,14 @@ export function captureFolioFence(root, commit, config, unitContents, property, 
   check(journal.phase === 'active', 'journal is not active')
   check(typeof readSourceIdentity === 'function' && readSourceIdentity() === journal.sourceIdentity, 'configured source identity drift')
   check(hash(guardText) === hash(readFileSync(path.join(root, 'trada/tooling/scripts/ops/folio-read-model-cutover.mjs'))), 'installed guard differs from running release')
-  check(runtimeText === `FOLIO_RUNTIME_MODE=read-model\nFOLIO_BACKGROUND_MODE=active\nFOLIO_READ_MODEL_JOURNAL=${journalFile}\n`, 'runtime environment drift')
-  check(dropText === `[Service]\nEnvironmentFile=${runtimeEnv}\nExecStartPre=/usr/bin/node ${installedGuard} assert-start --journal ${journalFile} --mode read-model --database ${config.sqlitePath} --source ${journal.sourceIdentity}\n`, 'drop-in directives drift')
+  const mode = journal.runtimeMode ?? 'read-model'
+  check(runtimeText === `FOLIO_RUNTIME_MODE=${mode}\nFOLIO_BACKGROUND_MODE=active\nFOLIO_READ_MODEL_JOURNAL=${journalFile}\n`, 'runtime environment drift')
+  check(dropText === `[Service]\nEnvironmentFile=${runtimeEnv}\nExecStartPre=/usr/bin/node ${installedGuard} assert-start --journal ${journalFile} --mode ${mode} --database ${config.sqlitePath} --source ${journal.sourceIdentity}\n`, 'drop-in directives drift')
   const deployRoot = path.dirname(path.dirname(root))
   check(path.dirname(root) === path.join(deployRoot, 'releases') && path.dirname(journal.previousRelease) === path.dirname(root) && journal.previousRelease !== root, 'release relationship drift')
   const backupManifest = path.join(deployRoot, 'backups', path.basename(root) + '-quiesced', 'backup-manifest.json')
   check(journal.backupDigest === hash(readFileSync(backupManifest)), 'backup binding drift')
-  assertStart(journalFile, { mode: 'read-model', releasePath: root, commit, sqlitePath: config.sqlitePath, sourceIdentity: journal.sourceIdentity })
+  assertStart(journalFile, { mode, releasePath: root, commit, sqlitePath: config.sqlitePath, sourceIdentity: journal.sourceIdentity })
   for (const line of ['User=ubuntu', 'Group=ubuntu', 'UMask=0077', 'Environment=NODE_ENV=production', 'Environment=HOST=127.0.0.1', 'Environment=PORT=8797', 'Environment=PLATFORM_AUTH_MODE=required', 'Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176', 'Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session', 'NoNewPrivileges=true', 'PrivateTmp=true', 'ProtectSystem=full', `WorkingDirectory=${root}`, 'ExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start']) directive(unitContents, line)
   check(property('ExecStart').includes('/usr/bin/npm') && property('ExecStart').includes('--workspace ./backend/apps/folio run start'), 'loaded executable drift')
   return { schemaVersion: 1, dropInPaths: [drop], guardPath: installedGuard, guardHash: hash(guardText), runtimeEnvPath: runtimeEnv, runtimeEnvHash: hash(runtimeText), dropInHash: hash(dropText), journalPath: journalFile,

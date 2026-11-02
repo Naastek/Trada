@@ -3,7 +3,7 @@ import { normalizeFields } from './catalog.js'
 import { createRepository } from './repository.js'
 import { createPrimaryService } from './primaryService.js'
 import { createFeishuClient } from './feishuClient.js'
-import { primaryBackupFixture } from '../scripts/fixtures/primary.js'
+import { primaryBackupFixture } from './tests/fixtures/primary.js'
 
 it('writes only Folio values, repairs changed/deleted copies, and never imports remote-only rows', async () => {
   const repository = createRepository(':memory:', { primary: true })

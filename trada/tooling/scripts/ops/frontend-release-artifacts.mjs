@@ -84,9 +84,10 @@ function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, revie
     try { if (readJson(path.join(directory,'.trada-source.json')).commit === baseline.commit) baselineRoots.push(directory) } catch { /* Not a retained source tree. */ }
   }
   const dependencyContext = loadReleaseDependencyContext(baseline,candidate,manifest,{baselineRoots,candidateRoot,baselineSources:overlay?.dependencySources})
-  const reviewedNonruntimePaths = reviewedReceipt ? validateReviewedReceipt(readReviewedReceipt(reviewedReceipt),runtime.commit,baseline,candidate) : []
-  if (reviewedReceipt) verifyCandidateFiles(candidateRoot,candidate)
-  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext,reviewedPassauthFull:!!reviewedReceipt,reviewedNonruntimePaths})
+  const receipt = reviewedReceipt ? readReviewedReceipt(reviewedReceipt) : null
+  const reviewedNonruntimePaths = receipt ? validateReviewedReceipt(receipt,runtime.commit,baseline,candidate) : []
+  if (receipt) verifyCandidateFiles(candidateRoot,candidate)
+  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull:receipt?.purpose === 'folio-primary',reviewedNonruntimePaths})
   let backends = {}
   if (plan.mode === 'app' || Object.keys(overlay?.backends ?? {}).length) {
     try {

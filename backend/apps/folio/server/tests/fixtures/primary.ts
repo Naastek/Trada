@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { getCatalog } from '../../server/catalog.js'
-import { FOLIO_KINDS, type FeishuConfig, type ExternalRecord } from '../../server/feishuClient.js'
+import { getCatalog } from '../../catalog.js'
+import { FOLIO_KINDS, type FeishuConfig, type ExternalRecord } from '../../feishuClient.js'
 
 /** Synthetic Feishu HTTP, shared by offline acceptance and transport regressions. */
 export function primaryBackupFixture() {

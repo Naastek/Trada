@@ -1,7 +1,7 @@
 import { constants, openSync, closeSync, fstatSync, lstatSync, readFileSync, realpathSync, existsSync } from 'node:fs'
 import { dirname, basename, join, isAbsolute } from 'node:path'
 
-export interface ReadModelStartupInput { journalPath: string; releasePath: string; commit: string; sqlitePath: string; sourceIdentity: string }
+export interface ReadModelStartupInput { journalPath: string; releasePath: string; commit: string; sqlitePath: string; sourceIdentity: string; runtimeMode?: 'read-model' | 'primary' }
 declare const permitBrand: unique symbol
 export type ReadModelStartupPermit = Readonly<ReadModelStartupInput> & { readonly [permitBrand]: true }
 const issued = new WeakSet<object>()
@@ -19,6 +19,7 @@ function verify(input: ReadModelStartupInput) {
     const after = lstatSync(input.journalPath)
     if (after.dev !== stat.dev || after.ino !== stat.ino || after.isSymbolicLink()) throw new Error('Read-model journal changed')
   } finally { closeSync(fd) }
+  if ((j.runtimeMode ?? 'read-model') !== (input.runtimeMode ?? 'read-model')) throw new Error('Folio runtime mode mismatch')
   const release = canonical(input.releasePath)
   const metadata = JSON.parse(readFileSync(join(release, '.trada-release.json'), 'utf8'))
   if (metadata.source?.dirty !== false || metadata.source?.commit !== input.commit || !/^[a-f0-9]{40}$/.test(input.commit)) throw new Error('Read-model release identity mismatch')
@@ -34,7 +35,18 @@ export function verifyReadModelStartup(input: ReadModelStartupInput): ReadModelS
   issued.add(permit); return permit
 }
 export function assertReadModelPermit(permit: ReadModelStartupPermit, context: { sqlitePath: string; sourceIdentity?: string }): void {
-  if (!permit || !issued.has(permit)) throw new Error('Read-model startup permit required')
+  if (!permit || permit.runtimeMode === 'primary' || !issued.has(permit)) throw new Error('Read-model startup permit required')
   verify(permit)
   if (canonical(context.sqlitePath) !== canonical(permit.sqlitePath) || context.sourceIdentity !== undefined && context.sourceIdentity !== permit.sourceIdentity) throw new Error('Read-model permit context mismatch')
+}
+
+export function verifyPrimaryStartup(input: ReadModelStartupInput, initializing = false): ReadModelStartupPermit {
+  const permit = verifyReadModelStartup({ ...input, runtimeMode: 'primary' })
+  if (!initializing && JSON.parse(readFileSync(input.journalPath, 'utf8')).phase === 'initializing') throw new Error('Primary database initialization is not complete')
+  return permit
+}
+export function assertPrimaryPermit(permit: ReadModelStartupPermit, context: { sqlitePath: string }): void {
+  if (!permit || permit.runtimeMode !== 'primary' || !issued.has(permit)) throw new Error('Primary startup permit required')
+  verify(permit)
+  if (canonical(context.sqlitePath) !== canonical(permit.sqlitePath)) throw new Error('Primary permit context mismatch')
 }

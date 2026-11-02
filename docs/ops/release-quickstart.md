@@ -57,6 +57,7 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 | 改了 `trada/foundation/shared/`、根 `package.json`、迁移、Nginx、未知路径 | `blocked`；先完成针对性方案，不用完整发布绕过 |
 | 经独立审查的 PassAuth 普通后端变更 | 按[审查记录流程](../../trada/docs/ops/scoped-release.md#审查后的-passauth-完整发布)生成可执行计划 |
 | 只改发布工具 | `--tools-only`（是否需要安装到服务器由发布人确认） |
+| Folio 正式资料模式切换 | 先按[专用流程](folio-primary-cutover.md)生成 primary 审查记录，再执行计划给出的 `--folio-primary` 命令 |
 | 上次 read-model 发布失败 | `--folio-read-model --recover-failed-commit <失败 SHA>` |
 
 完整发布和 read-model 发布都会进入维护门，全部 Trada 应用短时返回 503。
