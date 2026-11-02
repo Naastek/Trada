@@ -23,12 +23,12 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-function setup(pauseFirstFields = false) {
+function setup(pauseFirstFields = false, primaryBackupInitialized = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'folio-primary-production-')))
   const releasePath = join(root, 'release'); mkdirSync(releasePath)
   const startup = { journalPath: join(root, 'journal.json'), releasePath, sqlitePath: join(root, 'primary.sqlite'), commit: 'a'.repeat(40), sourceIdentity: 'b'.repeat(64), runtimeMode: 'primary' as const, probeToken: 'synthetic-primary-probe-'.repeat(3) }
   writeFileSync(join(releasePath, '.trada-release.json'), JSON.stringify({ source: { commit: startup.commit, dirty: false } }))
-  const journal = { schemaVersion: 1, ...startup, backupDigest: 'c'.repeat(64), phase: 'validating', history: [{ phase: 'prepared' }, { phase: 'initializing' }, { phase: 'validating' }] }
+  const journal = { schemaVersion: 1, ...startup, primaryBackupInitialized, backupDigest: 'c'.repeat(64), phase: 'validating', history: [{ phase: 'prepared' }, { phase: 'initializing' }, { phase: 'validating' }] }
   writeFileSync(startup.journalPath, JSON.stringify(journal), { mode: 0o600 })
   const backup = primaryBackupFixture()
   const consumer = createSyntheticProjectionConsumer()
@@ -91,4 +91,21 @@ it('stops backup and consumer writes after a permit is revoked during an in-flig
   expect(f.revokedConsumerWrites).toEqual([])
   expect(f.backup.records.get('groups')).toHaveLength(0)
   expect(f.consumer.state.fields.name).toBe('已许可集团')
+})
+
+it.each([false, true])('keeps first backup gating=%s while allowing initialized upgrades during background backup', async initialized => {
+  const f = setup(true, initialized)
+  f.context.server = f.runtime.app.listen(0, '127.0.0.1'); await once(f.context.server, 'listening')
+  const running = f.runtime.service.run()
+  await f.firstFields
+  expect(f.runtime.service.status().running).toBe(true)
+  const probe = () => request(f.context.server!).get('/internal/read-model/status').set('x-trada-internal-token', f.startup.probeToken).expect(200)
+  expect((await probe()).body.ready).toBe(initialized)
+  // A new unprojected edit must still hold the gate even on an initialized upgrade.
+  const current = f.runtime.repository.getRecord('groups', f.group.id)
+  f.runtime.repository.updateRecord({ kind: 'groups', id: current.id, expectedVersion: current.version, fields: { ...current.fields, 集团名称: '待投影的新名称' }, actorAuthUserId: 'synthetic-admin' })
+  expect((await probe()).body.ready).toBe(false)
+  f.release(); await running
+  await f.runtime.service.project()
+  expect((await probe()).body.ready).toBe(true)
 })
