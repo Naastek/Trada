@@ -38,6 +38,21 @@ describe('Feishu client response safety', () => {
     expect(fetcher).toHaveBeenCalledTimes(3)
   })
 
+  it('accepts the observed zero-record Feishu response for listing and empty backup-table detection', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(token())
+      .mockImplementation(async () => json({ code: 0, data: { items: null, total: 0, has_more: false } }))
+    const client = createFeishuClient({ ...config, backupContacts: { tableId: 'tbl_contacts', codeFieldId: 'fld_code', fields: {} } }, fetcher)
+    await expect(client.listRecords('contacts')).resolves.toEqual([])
+    await expect(client.tableHasRecords('tbl_contacts')).resolves.toBe(false)
+  })
+
+  it.each([{ items: null, total: 1, has_more: false }, { items: null, total: 0, has_more: true }, { total: 0, has_more: false }])('still rejects incomplete empty-looking pagination: %j', async data => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(token()).mockImplementation(async () => json({ code: 0, data }))
+    const client = createFeishuClient(config, fetcher)
+    await expect(client.listRecords('groups')).rejects.toThrow('分页')
+    await expect(client.tableHasRecords('tbl_groups')).rejects.toThrow()
+  })
+
   it('classifies a successful create with missing record ID as uncertain', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(token())

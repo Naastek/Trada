@@ -21,6 +21,12 @@ function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new FeishuError('飞书返回的数据格式不正确')
   return value as Record<string, unknown>
 }
+function pageItems(data: Record<string, unknown>): unknown[] {
+  // Feishu returns null for a confirmed empty table (observed on contacts).
+  if (data.items === null && data.total === 0 && data.has_more === false) return []
+  if (!Array.isArray(data.items) || typeof data.has_more !== 'boolean') throw new FeishuError('飞书分页结果不完整，本次同步已停止')
+  return data.items
+}
 function identifier(value: unknown, prefix: string) {
   if (typeof value !== 'string' || !new RegExp(`^${prefix}[A-Za-z0-9_-]{3,120}$`).test(value)) throw new FeishuError('飞书连接配置不完整')
   return value
@@ -86,8 +92,7 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
     const result: T[] = []; const seen = new Set<string>(); let page = ''
     for (let index = 0; index < 100; index++) {
       const data = await request(`${path}?page_size=${pageSize}${page ? `&page_token=${encodeURIComponent(page)}` : ''}`)
-      if (!Array.isArray(data.items) || typeof data.has_more !== 'boolean') throw new FeishuError('飞书分页结果不完整，本次同步已停止')
-      result.push(...data.items as T[])
+      result.push(...pageItems(data) as T[])
       if (!data.has_more) return result
       if (typeof data.page_token !== 'string' || !data.page_token || seen.has(data.page_token)) throw new FeishuError('飞书分页结果重复，本次同步已停止')
       page = data.page_token; seen.add(page)
@@ -101,8 +106,9 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
     listTableFields: (tableId: string) => listAll<ExternalField>(`${tableIdPath(tableId)}/fields`),
     async tableHasRecords(tableId: string) {
       const data = await request(`${tableIdPath(tableId)}/records?page_size=1`)
-      if (!Array.isArray(data.items) || typeof data.has_more !== 'boolean' || !data.items.length && data.has_more) throw new FeishuError('飞书记录清单不完整，请核对')
-      return data.items.length > 0
+      const items = pageItems(data)
+      if (!items.length && data.has_more) throw new FeishuError('飞书记录清单不完整，请核对')
+      return items.length > 0
     },
     async createTable(name: string) {
       const data = await request(tablesPath, { method: 'POST', body: JSON.stringify({ table: { name, default_view_name: '备份资料', fields: [{ field_name: 'Folio ID', type: 1 }] } }) })
