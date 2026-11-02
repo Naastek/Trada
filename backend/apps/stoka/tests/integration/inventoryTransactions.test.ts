@@ -58,7 +58,7 @@ function createAuditFailingPool() {
       return queryResult([inventoryRow] as T[])
     }
     if (normalized === 'select availability from folio_source_availability where source_table=$1 and source_id=$2' ||
-        normalized === 'select status from folio_source_bindings where source_table=$1 and source_id=$2') {
+        normalized === 'select status,field_bindings from folio_source_bindings where source_table=$1 and source_id=$2') {
       return queryResult<T>()
     }
     if (normalized.startsWith('select 1 from warehouses where id = $1')) {
@@ -158,7 +158,7 @@ function createConcurrentNewPairPool() {
       return queryResult<T>()
     }
     if (normalized === 'select availability from folio_source_availability where source_table=$1 and source_id=$2' ||
-        normalized === 'select status from folio_source_bindings where source_table=$1 and source_id=$2') {
+        normalized === 'select status,field_bindings from folio_source_bindings where source_table=$1 and source_id=$2') {
       return queryResult<T>()
     }
     if (normalized.startsWith('select 1 from warehouses where id = $1')) {

@@ -83,7 +83,7 @@ function centsToMoney(value: bigint) {
 function CustomerComparisonChart({ rows }: { rows: PortfolioHealthRow[] }) {
   const grouped = new Map<string, { customer: string; currency: Currency; revenue: bigint; margin: bigint }>();
   for (const row of rows) {
-    const customer = row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团";
+    const customer = row.customerGroupName ?? row.customerName ?? "历史业务未绑定往来集团";
     const key = `${customer}|${row.currency}`;
     const current = grouped.get(key) ?? { customer, currency: row.currency, revenue: 0n, margin: 0n };
     current.revenue += moneyToCents(row.revenueAmount);
@@ -102,7 +102,7 @@ function CustomerComparisonChart({ rows }: { rows: PortfolioHealthRow[] }) {
   if (!comparisonRows.length) return <EmptyState title="暂无客户经营对比" message="暂无已登记订单的数据。" />;
   return (
     <figure className="richer-customer-chart" aria-label="客户经营毛利对比">
-      <figcaption className="sr-only">按客户集团和币种比较经营毛利</figcaption>
+      <figcaption className="sr-only">按往来集团和币种比较经营毛利</figcaption>
       <div className="richer-customer-chart__legend"><span><i className="is-positive" />正毛利</span><span><i className="is-negative" />负毛利</span></div>
       <ol>
         {comparisonRows.map((row) => {
@@ -270,7 +270,7 @@ export function Reports({
       <Panel
         title={reporting.scope === "owner" ? "我的经营结果" : "经营结果"}
         titleHint="先看结果与需处理业务；详细构成按需展开。"
-        actions={<div className="richer-analysis-tools"><ChoiceSelectControl label="客户集团" allLabel="全部客户集团" options={customerOptions} selectedValues={filters.customerGroupId ? [filters.customerGroupId] : []} onSelectedValuesChange={(values) => setFilters((current) => ({ ...current, customerGroupId: values[0] ?? "" }))} sortOptions={false} /><ChoiceSelectControl label="月份" allLabel="全部月份" options={monthOptions} selectedValues={filters.month ? [filters.month] : []} onSelectedValuesChange={(values) => setFilters((current) => ({ ...current, month: values[0] ?? "" }))} sortOptions={false} /><ChoiceSelectControl label="产品" allLabel="全部产品" options={productOptions} selectedValues={filters.productId ? [filters.productId] : []} onSelectedValuesChange={(values) => setFilters((current) => ({ ...current, productId: values[0] ?? "" }))} sortOptions={false} />{activeFilterLabels.length ? <TextAction onClick={() => setFilters({ customerGroupId: "", productId: "", month: "" })}>重置筛选</TextAction> : null}</div>}
+        actions={<div className="richer-analysis-tools"><ChoiceSelectControl label="往来集团" allLabel="全部往来集团" options={customerOptions} selectedValues={filters.customerGroupId ? [filters.customerGroupId] : []} onSelectedValuesChange={(values) => setFilters((current) => ({ ...current, customerGroupId: values[0] ?? "" }))} sortOptions={false} /><ChoiceSelectControl label="月份" allLabel="全部月份" options={monthOptions} selectedValues={filters.month ? [filters.month] : []} onSelectedValuesChange={(values) => setFilters((current) => ({ ...current, month: values[0] ?? "" }))} sortOptions={false} /><ChoiceSelectControl label="产品" allLabel="全部产品" options={productOptions} selectedValues={filters.productId ? [filters.productId] : []} onSelectedValuesChange={(values) => setFilters((current) => ({ ...current, productId: values[0] ?? "" }))} sortOptions={false} />{activeFilterLabels.length ? <TextAction onClick={() => setFilters({ customerGroupId: "", productId: "", month: "" })}>重置筛选</TextAction> : null}</div>}
       >
         {pending ? <LoadingState message="正在更新经营分析…" /> : null}
         {loadError ? <ErrorState message={loadError} action={<Button onClick={() => setRetryNonce((value) => value + 1)}>重试</Button>} /> : null}

@@ -45,9 +45,9 @@ export const navGroups: NavGroup[] = [
   {
     label: '配置系统',
     items: [
-      { id: 'customer_workbench', label: '客户管理', icon: Users, roles: ['admin', 'planner'], permissionKey: 'config.customer_workbench.read' },
-      { id: 'products', label: '产品管理', icon: Package, roles: ['admin', 'planner'], permissionKey: 'config.master_data.read' },
-      { id: 'warehouses', label: '仓库管理', icon: Boxes, roles: ['admin', 'planner'], permissionKey: 'config.master_data.read' },
+      { id: 'customer_workbench', label: '往来集团', icon: Users, roles: ['admin', 'planner'], permissionKey: 'config.customer_workbench.read' },
+      { id: 'products', label: '产品', icon: Package, roles: ['admin', 'planner'], permissionKey: 'config.master_data.read' },
+      { id: 'warehouses', label: '仓库', icon: Boxes, roles: ['admin', 'planner'], permissionKey: 'config.master_data.read' },
       { id: 'settings', label: '系统设置', icon: Cog, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_china', 'upstream_singapore'], permissionKey: 'system.settings.read' },
       { id: 'logs', label: '操作日志', icon: FileClock, roles: ['admin', 'planner'], permissionKey: 'system.operation_logs.read' },
     ],

@@ -102,9 +102,9 @@ describe('CustomerCenterPage', () => {
   it('keeps customer selection in direct top tabs and retires shared customer mutations', () => {
     render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.getByRole('group', { name: '当前客户' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '当前往来集团' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '塔斯汀1 SKU' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.queryByRole('combobox', { name: '当前客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '当前往来集团' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /编辑客户|删除客户|新增客户/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '选用共同客户' })).not.toBeInTheDocument()
   })
@@ -121,14 +121,14 @@ describe('CustomerCenterPage', () => {
     const user = userEvent.setup()
     render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
 
-    const folioCustomer = await screen.findByRole('button', { name: '选用 Folio 客户 共同客户' })
-    expect(within(screen.getByRole('group', { name: '当前客户' })).getByRole('button', { name: '选用 Folio 客户 共同客户' })).toBe(folioCustomer)
+    const folioCustomer = await screen.findByRole('button', { name: '选用 Folio 往来集团 共同客户' })
+    expect(within(screen.getByRole('group', { name: '当前往来集团' })).getByRole('button', { name: '选用 Folio 往来集团 共同客户' })).toBe(folioCustomer)
     await user.click(folioCustomer)
 
     await waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/folio-bindings', {
       sourceTable: 'customers', folioRecordId: 'folio-customer',
     }))
-    expect(screen.queryByRole('dialog', { name: '选用 Folio 客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '选用 Folio 往来集团' })).not.toBeInTheDocument()
   })
 
   it('keeps the Folio customer selector available when product catalog access is denied', async () => {
@@ -142,7 +142,7 @@ describe('CustomerCenterPage', () => {
 
     render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
 
-    expect(await screen.findByRole('button', { name: '选用 Folio 客户 共同客户' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '选用 Folio 往来集团 共同客户' })).toBeInTheDocument()
     expect(screen.queryByText('Folio 共同产品')).not.toBeInTheDocument()
   })
 

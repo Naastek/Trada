@@ -65,7 +65,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   }
   if (completedResourceType === "other_cost") return business(boot.otherCosts.find((row) => row.id === completedResourceId)?.dealId, "orders", "其他成本记录");
   if (completedResourceType === "settlement_period") return business(boot.settlementPeriods.find((row) => row.id === completedResourceId)?.dealId, "settlements", "对账记录");
-  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "masterData", section: "parties", label: "往来单位资料" };
+  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "masterData", section: "parties", label: "往来主体资料" };
   return null;
 }
 

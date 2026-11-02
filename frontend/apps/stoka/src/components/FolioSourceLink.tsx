@@ -10,6 +10,6 @@ export function FolioSourceLink({ table, sourceId, kind, label = '共同资料',
   if (status !== 'mapped') return null
   const search = new URLSearchParams({ sourceApp: 'stoka', sourceTable: table, sourceId })
   if (kind) search.set('sourceKind', kind)
-  const origin = import.meta.env.DEV ? (import.meta.env.VITE_FOLIO_WEB_ORIGIN || 'http://127.0.0.1:5173') : window.location.origin
+  const origin = import.meta.env.DEV ? (import.meta.env.VITE_FOLIO_WEB_ORIGIN || 'http://127.0.0.1:5182') : window.location.origin
   return <TextActionLink href={`${origin}/trada/folio/?${search}`} target="_blank" rel="noopener noreferrer" icon={<ExternalLink size={13} aria-hidden="true" />}>{label}</TextActionLink>
 }

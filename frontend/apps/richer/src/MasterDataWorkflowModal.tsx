@@ -36,7 +36,7 @@ export function MasterDataWorkflowModal({ boot, selection, onClose, onSaved }: P
     if (saving) return;
     setNameTouched(true);
     setGroupTouched(true);
-    if (customerGroupMissing) { document.getElementById(formId)?.querySelector<HTMLElement>('[aria-label="选择客户集团"]')?.focus(); return; }
+    if (customerGroupMissing) { document.getElementById(formId)?.querySelector<HTMLElement>('[aria-label="选择往来集团"]')?.focus(); return; }
     if (!name.trim()) { document.getElementById(`${formId}-name`)?.focus(); return; }
     setSaving(true); setError("");
     try {
@@ -46,7 +46,7 @@ export function MasterDataWorkflowModal({ boot, selection, onClose, onSaved }: P
       } else if (isPortfolio) {
         if (selection.kind === "businessPortfolioEdit" && portfolio) await richerApi.updateBusinessPortfolio(portfolio.id, { name: name.trim(), status: status as "active" | "archived" });
         else {
-          if (!customerGroupId) throw new Error("请选择客户集团。");
+          if (!customerGroupId) throw new Error("请选择往来集团。");
           await richerApi.createBusinessPortfolio({ customerGroupId, name: name.trim() });
         }
       } else throw new Error("共同资料请前往 Folio 管理。");
@@ -59,8 +59,8 @@ export function MasterDataWorkflowModal({ boot, selection, onClose, onSaved }: P
   return <Modal open title={title} closeOnEscape={!saving} hideCloseButton={saving} onClose={onClose}>
     <Stack compact>
       <FormGrid id={formId} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        {isPortfolio && selection.customerGroup ? <DisplayField label="客户集团" value={selection.customerGroup.name} /> : null}
-        {isPortfolio && !portfolio && !selection.customerGroup ? <SelectField disabled={saving} ariaLabel="选择客户集团" error={groupTouched && customerGroupMissing ? "请选择客户集团。" : undefined} label="客户集团" required value={customerGroupId} onChange={setCustomerGroupId} options={boot.customerGroups.filter((row) => row.status === "active").map((row) => ({ value: row.id, label: row.name }))} /> : null}
+        {isPortfolio && selection.customerGroup ? <DisplayField label="往来集团" value={selection.customerGroup.name} /> : null}
+        {isPortfolio && !portfolio && !selection.customerGroup ? <SelectField disabled={saving} ariaLabel="选择往来集团" error={groupTouched && customerGroupMissing ? "请选择往来集团。" : undefined} label="往来集团" required value={customerGroupId} onChange={setCustomerGroupId} options={boot.customerGroups.filter((row) => row.status === "active").map((row) => ({ value: row.id, label: row.name }))} /> : null}
         <Field id={`${formId}-name`} disabled={saving} label={isCategory ? "品类名称" : "业务组名称"} required error={nameTouched && !name.trim() ? "请填写名称。" : undefined} onBlur={() => setNameTouched(true)} value={name} onChange={setName} />
         {selection.kind === "categoryEdit" ? <SelectField disabled={saving} label="状态" value={status} onChange={(value) => setStatus(value as "active" | "inactive")} options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} sortOptions={false} /> : null}
         {selection.kind === "businessPortfolioEdit" ? <SelectField disabled={saving} label="状态" value={status} onChange={(value) => setStatus(value as "active" | "archived")} options={[{ value: "active", label: "进行中" }, { value: "archived", label: "已归档" }]} sortOptions={false} /> : null}

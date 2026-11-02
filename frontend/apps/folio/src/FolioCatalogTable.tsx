@@ -68,6 +68,7 @@ export function FolioCatalogTable({
     if (catalog.key === 'skus') return SKU_HEADERS[key] ?? key
     if (key === 'code') return '编号'
     if (key === 'sync') return '同步状态'
+    if (key === '往来角色') return '标签'
     return key
   }
   function activateRow(event: KeyboardEvent<HTMLTableRowElement>, record: FolioRecord) {

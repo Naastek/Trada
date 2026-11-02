@@ -617,7 +617,7 @@ it('can bind a Folio selection again after temporary typing', async () => {
   await renderEditor()
   fireEvent.change(screen.getByLabelText('公司'), {target:{value:'临时公司'}})
   fireEvent.click(screen.getByRole('combobox',{name:'选择公司资料'}))
-  fireEvent.click(await screen.findByRole('option',{name:'资料公司'}))
+  fireEvent.click(await screen.findByRole('option',{name:'待补号，资料公司'}))
   expect(screen.getByRole('textbox', {name:'公司'})).toHaveValue('资料公司')
   fireEvent.click(screen.getByRole('button',{name:'保存'}))
   await waitFor(() => expect(api.save).toHaveBeenCalled())

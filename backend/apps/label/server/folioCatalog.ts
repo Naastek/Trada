@@ -1,6 +1,6 @@
 import { HttpError } from './httpError.js'
 
-export interface FolioEntity { id: string; version: number; name: string; usage: string[] }
+export interface FolioEntity { id: string; version: number; code?: string | null; name: string; usage: string[] }
 export interface FolioContact { id: string; version: number; name: string; phone: string; entityId: string; entityVersion: number }
 export interface FolioCatalog { entities: FolioEntity[]; contacts: FolioContact[] }
 export interface FolioCatalogOptions { baseUrl?: string; token?: string; fetcher?: typeof fetch }
@@ -23,7 +23,7 @@ function parseCatalog(input: unknown): FolioCatalog {
   const entities: FolioEntity[] = data.entities.map((item) => {
     const entity = object(item)
     if (!Array.isArray(entity.usage) || entity.usage.length > 20) throw new Error('invalid entity usage')
-    return { id: text(entity.id, 100), version: version(entity.version), name: text(entity.name), usage: entity.usage.map((value: unknown) => text(value, 100)) }
+    return { id: text(entity.id, 100), version: version(entity.version), code: entity.code == null || typeof entity.code === 'string' && !entity.code.trim() ? null : text(entity.code, 100), name: text(entity.name), usage: entity.usage.map((value: unknown) => text(value, 100)) }
   })
   const entityIds = new Set(entities.map((entity) => entity.id))
   if (entityIds.size !== entities.length) throw new Error('duplicate entity')

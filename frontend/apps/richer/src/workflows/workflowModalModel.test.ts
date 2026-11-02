@@ -52,8 +52,8 @@ describe("workflow modal pure model", () => {
   });
 
   it("keeps purchase and sale recognition labels and payment guidance distinct", () => {
-    expect(contractRecognitionFieldLabel("counterpartyName", "purchase")).toBe("供应商往来单位");
-    expect(contractRecognitionFieldLabel("counterpartyName", "sale")).toBe("客户往来单位");
+    expect(contractRecognitionFieldLabel("counterpartyName", "purchase")).toBe("供应商往来主体");
+    expect(contractRecognitionFieldLabel("counterpartyName", "sale")).toBe("客户往来主体");
     expect(contractRecognitionFieldLabel("paymentDays", "purchase")).toBe("付款账期");
     expect(contractRecognitionFieldLabel("paymentDays", "sale")).toBe("回款账期");
     expect(paymentTermsLabel("purchase")).toBe("付款账期（天）");

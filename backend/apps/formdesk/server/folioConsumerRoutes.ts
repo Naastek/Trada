@@ -220,8 +220,9 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
       response.json(folioCatalogForUser(repository, type, user, data))
     } catch (error) { next(error) }
   })
-  router.post('/folio-bindings/:resource', async (request, response, next) => {
+  router.post(['/folio-bindings/:resource', '/folio-existing-bindings/:resource'], async (request, response, next) => {
     try {
+      const existingFlow = request.path.startsWith('/folio-existing-bindings/')
       const type = resource(request.params.resource)
       const user = await options.authorize(request, type, true)
       // Activating a newly bound customer also grants its creator access in
@@ -242,11 +243,11 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
         throw new HttpError(403, '制单主体需由管理员接入，避免扩大主体使用权限')
       }
       const body = plain(request.body)
-      if (Object.keys(body).some((key) => !['folioRecordId', 'skuId', 'recordVersion', 'skuVersion', 'settings', 'sourceRecordId'].includes(key))) {
+      if (Object.keys(body).some((key) => !['folioRecordId', 'skuId', 'recordVersion', 'skuVersion', 'settings', 'sourceRecordId', ...(existingFlow ? ['expectedSource', 'recordVersions'] : [])].includes(key))) {
         throw new HttpError(400, '资料配置包含未知字段')
       }
       const sourceRecordId = body.sourceRecordId === undefined ? '' : optionalText(body.sourceRecordId)
-      if (sourceRecordId && type !== 'customers') {
+      if (sourceRecordId && !existingFlow && type !== 'customers') {
         throw new HttpError(400, '当前仅支持关联已有 FormDesk 客户')
       }
       if (sourceRecordId && body.settings !== undefined && Object.keys(plain(body.settings)).length > 0) {
@@ -260,11 +261,14 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
         throw new HttpError(409, '请选择用途匹配的可用 Folio 资料')
       }
       if (body.recordVersion !== selected.version) throw new HttpError(409, '共同资料已变化，请刷新后重试')
-      const existingCustomer = sourceRecordId
+      if (existingFlow && (!sourceRecordId || user.role !== 'admin')) throw new HttpError(403, '请选择旧资料并由管理员核对关联')
+      const existingRecord = existingFlow ? repository.getFolioSourceRecord(type, sourceRecordId) as unknown as Record<string, unknown> | null : null
+      if (existingFlow && !existingRecord) throw new HttpError(404, '旧资料不存在')
+      const existingCustomer = sourceRecordId && type === 'customers'
         ? repository.getFolioSourceRecord('customers', sourceRecordId)
         : null
-      if (sourceRecordId && !existingCustomer) throw new HttpError(404, 'FormDesk 客户不存在')
-      const settings = existingCustomer
+      if (sourceRecordId && !existingFlow && !existingCustomer) throw new HttpError(404, 'FormDesk 客户不存在')
+      const settings = existingFlow && type === 'warehouses' ? { customerId: existingRecord!.customerId } : existingCustomer
         ? {
             pickupServiceCompanyId: existingCustomer.pickupServiceCompanyId,
             deliveryServiceCompanyId: existingCustomer.deliveryServiceCompanyId,
@@ -339,17 +343,23 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
         mapping.sourceSystem === 'formdesk' &&
         mapping.sourceTable === sourceTable(type) &&
         mapping.sourceRecordId === sourceRecordId &&
-        mapping.recordId !== identity
+        (existingFlow ? !Object.hasOwn(recordVersions, mapping.recordId) : mapping.recordId !== identity)
       ))) throw new HttpError(409, '该 FormDesk 客户已关联其他 Folio 资料')
+      if (existingFlow) {
+        const confirmed = plain(body.recordVersions)
+        if (Object.keys(confirmed).length !== Object.keys(recordVersions).length || Object.entries(recordVersions).some(([id, value]) => confirmed[id] !== value)) throw new HttpError(409, 'Folio 资料已变化，请刷新后重新核对')
+      }
       const normalizedFieldRecords = Object.fromEntries(Object.entries(fieldBindings).map(([name, binding]) => [name, binding.recordId]))
-      const provision = sourceRecordId
-        ? repository.provisionExistingFolioCustomer(sourceRecordId, identity, payload as CreateRecordInputMap['customers'], normalizedFieldRecords, user)
+      const provision = existingFlow
+        ? repository.provisionExistingFolioRecord(type, sourceRecordId, identity, fields, plain(body.expectedSource), normalizedFieldRecords, user)
+        : sourceRecordId
+        ? repository.provisionExistingFolioRecord('customers', sourceRecordId, identity, fields, existingCustomer as unknown as Record<string, unknown>, normalizedFieldRecords, user)
         : repository.provisionFolioRecord(type, identity, payload as unknown as CreateRecordInputMap[typeof type], normalizedFieldRecords, user)
       const receipt = plain(await callFolioConsumer(options, 'bindings', { sourceTable: sourceTable(type), sourceRecordId: provision.record.id, fields, fieldBindings, recordVersions }))
       if (receipt.registered !== true || receipt.sourceSystem !== 'formdesk' || receipt.sourceTable !== sourceTable(type) || receipt.sourceRecordId !== provision.record.id) {
         throw new HttpError(503, 'Folio 资料登记结果待核对，请重试')
       }
-      repository.activateFolioRecord(type, provision.record.id, user)
+      repository.activateFolioRecord(type, provision.record.id, user, existingFlow ? fields : undefined)
       const visible = repository.listRecords(type, user).find((item) => item.id === provision.record.id)
       if (!visible) throw new HttpError(403, '资料已接入，请联系管理员开通使用权限')
       response.status(provision.created ? 201 : 200).json({ record: visible })

@@ -47,7 +47,7 @@ describe("FolioBindingDialog", () => {
         id: "folio-group-1",
         kind: "groups",
         availability: "available",
-        fields: { 集团名称: "华南客户集团", 往来角色: ["客户"] },
+        fields: { 集团名称: "华南往来集团", 往来角色: ["客户"] },
         version: 1,
       }],
       mappings: [],
@@ -69,7 +69,7 @@ describe("FolioBindingDialog", () => {
     );
     const select = await screen.findByRole("combobox", { name: "选择Folio 资料" });
     fireEvent.click(select);
-    fireEvent.click(screen.getByRole("option", { name: "华南客户集团" }));
+    fireEvent.click(screen.getByRole("option", { name: "待补号，华南往来集团" }));
     fireEvent.click(screen.getByRole("button", { name: "选用并继续" }));
     await waitFor(() => expect(bind).toHaveBeenCalledWith({
       sourceTable: "customer_groups",
@@ -106,7 +106,7 @@ describe("FolioBindingDialog", () => {
     );
     const select = await screen.findByRole("combobox", { name: "选择Folio 资料" });
     fireEvent.click(select);
-    fireEvent.click(screen.getByRole("option", { name: "华东供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "待补号，华东供应商" }));
     fireEvent.click(screen.getByRole("button", { name: "选用并继续" }));
     await waitFor(() => expect(bind).toHaveBeenCalledWith({
       sourceTable: "parties",
@@ -118,7 +118,7 @@ describe("FolioBindingDialog", () => {
 
   it("keeps the Folio dialog open and non-dismissible while a binding is pending", async () => {
     vi.spyOn(richerApi, "folioCatalog").mockResolvedValue({
-      records: [{ id: "folio-group-pending", kind: "groups", availability: "available", fields: { 集团名称: "待登记客户集团", 往来角色: ["客户"] }, version: 1 }],
+      records: [{ id: "folio-group-pending", kind: "groups", availability: "available", fields: { 集团名称: "待登记往来集团", 往来角色: ["客户"] }, version: 1 }],
       mappings: [],
     });
     let resolveBinding!: (value: { sourceTable: string; sourceId: string; status: "active" }) => void;
@@ -127,13 +127,13 @@ describe("FolioBindingDialog", () => {
     render(<FolioBindingDialog boot={boot} table="customer_groups" onClose={onClose} onSaved={vi.fn(async () => undefined)} />);
 
     fireEvent.click(await screen.findByRole("combobox", { name: "选择Folio 资料" }));
-    fireEvent.click(screen.getByRole("option", { name: "待登记客户集团" }));
+    fireEvent.click(screen.getByRole("option", { name: "待补号，待登记往来集团" }));
     fireEvent.click(screen.getByRole("button", { name: "选用并继续" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "正在选用…" })).toBeDisabled());
     expect(screen.queryByRole("button", { name: "关闭弹窗" })).not.toBeInTheDocument();
-    fireEvent.keyDown(screen.getByRole("dialog", { name: "从 Folio 选用客户集团" }), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "从 Folio 选用往来集团" }), { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog", { name: "从 Folio 选用客户集团" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "从 Folio 选用往来集团" })).toBeInTheDocument();
 
     resolveBinding({ sourceTable: "customer_groups", sourceId: "richer-group-pending", status: "active" });
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
@@ -170,10 +170,10 @@ describe("FolioBindingDialog", () => {
     await screen.findByRole("combobox", { name: "选择Folio 资料" });
     fireEvent.click(screen.getByRole("combobox", { name: "选择Folio 资料" }));
     expect(
-      screen.getByRole("option", { name: "可选产品" }),
+      screen.getByRole("option", { name: "待补号，可选产品" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("option", { name: "停用产品" }),
+      screen.queryByRole("option", { name: "待补号，停用产品" }),
     ).not.toBeInTheDocument();
   });
 
@@ -226,7 +226,7 @@ describe("FolioBindingDialog", () => {
       name: "承运商",
       taxId: null,
       customerGroupId: "group-1",
-      customerGroupName: "原客户集团",
+      customerGroupName: "原往来集团",
       roles: ["customer", "carrier"] as PartyRole[],
       contactName: "王经理",
       contactPhone: "13800000000",
@@ -240,7 +240,7 @@ describe("FolioBindingDialog", () => {
           {
             ...boot,
             customerGroups: [
-              { id: "group-1", name: "原客户集团", status: "active" },
+              { id: "group-1", name: "原往来集团", status: "active" },
             ],
           } as Bootstrap
         }
@@ -253,7 +253,7 @@ describe("FolioBindingDialog", () => {
     fireEvent.click(
       screen.getByRole("checkbox", { name: "选择往来角色 客户" }),
     );
-    fireEvent.click(screen.getByRole("combobox", { name: "选择归属客户集团" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "选择归属往来集团" }));
     fireEvent.click(screen.getByRole("option", { name: "不归组" }));
     fireEvent.change(screen.getByRole("textbox", { name: "联系人" }), {
       target: { value: "" },

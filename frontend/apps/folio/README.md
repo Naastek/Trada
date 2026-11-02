@@ -1,5 +1,7 @@
 # Folio 资料中心前端
 
+当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 模式已增加本地装配、持久发送任务和填写/编辑入口；生产 read-model 保护仍保留，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
+
 Folio 使用共享 AppShell、Page、表格、表单和会话保护。兼容模式下，往来集团、主体、产品、产品规格和仓库资料提供查看、新增、编辑、修改记录、附件、引用影响及同步冲突处理；普通编辑直接保存，无修改申请或审批流程。历史集团主体关系仅保留读取与追溯，不作为日常维护类别。manifest 已开启运行与模块授权，生产发布结果另由部署记录证明。
 
 由 bootstrap 模式声明驱动的主档只读页面隐藏主档保存、上传、恢复和反向裁决，提供只读采集、应用投影重试与共同资料 JSON 导出；联系人暂留本地维护。运行模式与原生录入链接须按 [单向主档契约](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md) 独立验收，不以源码存在作为已上线证据。

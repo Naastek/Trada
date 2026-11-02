@@ -1,3 +1,4 @@
+import { stageExistingBinding, activateExistingBinding } from './folioExistingBinding.js'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
@@ -112,6 +113,30 @@ export function createFolioBindingRoutes(options: {
     return actor
   }
   router.get('/folio-catalog', async (request: RicherAuthenticatedRequest, response, next) => { try { const sourceTable = table(request.query.sourceTable); authorize(request, sourceTable); await requireFolioGrant(request); response.json((await catalog()).payload) } catch (error) { next(error) } })
+  router.post('/folio-existing-bindings', async (request: RicherAuthenticatedRequest, response, next) => {
+    try {
+      const sourceTable = table(request.body?.sourceTable); const actor = authorize(request, sourceTable)
+      if (!canManageMasterData(actor)) throw new HttpError(403, '没有旧资料关联权限')
+      await requireFolioGrant(request)
+      const body = object(request.body, '关联请求'); const sourceId = text(body.sourceRecordId, '旧资料')!
+      if (body.configuration !== undefined) throw new HttpError(400, '请在业务资料入口修改本地配置')
+      const current = await catalog(); const binding = fieldsFor(sourceTable, current.records, body)
+      if (current.mappings.some(mapping => mapping.sourceTable === sourceTable && (mapping.recordId === binding.folioRecordId && mapping.sourceRecordId !== sourceId || mapping.sourceRecordId === sourceId && typeof mapping.recordId === 'string' && !Object.hasOwn(binding.recordVersions, mapping.recordId)))) throw new HttpError(409, '旧资料或所选 Folio 档案已有其他关联，请先核对')
+      const transaction = async <T>(action: (client: PoolClient) => Promise<T>) => {
+        const client = await options.pool.connect()
+        try { await client.query('begin'); const result = await action(client); await client.query('commit'); return result }
+        catch (error) { await client.query('rollback'); throw error }
+        finally { client.release() }
+      }
+      const stage = await transaction(client => stageExistingBinding(client, sourceTable, sourceId, binding, body, actor.authUserId))
+      if (!stage.active) {
+        const receipt = object(await folioRequest(baseUrl, options.token, '/internal/consumers/richer/bindings', { method: 'POST', body: JSON.stringify({ sourceTable, sourceRecordId: sourceId, fields: binding.fields, fieldBindings: binding.fieldBindings, recordLinks: binding.recordLinks ?? [], recordVersions: binding.recordVersions }) }), 'Folio 关联回执')
+        if (receipt.registered !== true || receipt.sourceSystem !== 'richer' || receipt.sourceTable !== sourceTable || receipt.sourceRecordId !== sourceId) throw new HttpError(503, '关联结果待核对，旧资料仍可使用，请重试')
+        await transaction(client => activateExistingBinding(client, sourceTable, sourceId, stage.fingerprint))
+      }
+      response.json({ sourceId, sourceTable, status: 'active' })
+    } catch (error) { next(error) }
+  })
   router.post('/folio-bindings', async (request: RicherAuthenticatedRequest, response, next) => {
     try {
       const sourceTable = table(request.body?.sourceTable); const actor = authorize(request, sourceTable); await requireFolioGrant(request)
@@ -140,7 +165,7 @@ export function createFolioBindingRoutes(options: {
         else {
           if (sourceTable === 'parties' && partyRoles(binding.configuration.roles).includes('customer')) {
             const customerGroupId = text(binding.configuration.customerGroupId, '客户集团')!
-            const validGroup = await client.query("select 1 from customer_groups where id=$1 and status='active' and not exists(select 1 from folio_source_bindings where source_table='customer_groups' and source_id=$1 and status='pending') and not exists(select 1 from folio_source_availability where source_table='customer_groups' and source_id=$1 and availability='archived') for update", [customerGroupId])
+            const validGroup = await client.query("select 1 from customer_groups where id=$1 and status='active' and not exists(select 1 from folio_source_bindings where source_table='customer_groups' and source_id=$1 and status='pending' and coalesce(field_bindings->>'origin','')<>'existing') and not exists(select 1 from folio_source_availability where source_table='customer_groups' and source_id=$1 and availability='archived') for update", [customerGroupId])
             if (!validGroup.rowCount) throw new HttpError(409, '客户往来单位必须选择可用的 Folio 客户集团')
           }
           const source = await createSource(options.repositoryForTransaction(client), sourceTable, binding.fields, binding.configuration, actor); sourceId = source.id; created = true

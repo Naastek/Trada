@@ -71,7 +71,7 @@ function BusinessLedgerLayout({
   const rows = boot.deals.filter(
     (row) =>
       !deferredQuery ||
-      `${row.code} ${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"} ${row.productName ?? ""} ${row.category} ${labelOfOwner(boot, row.ownerAuthUserId)}`
+      `${row.code} ${row.customerGroupName ?? row.customerName ?? "历史业务未绑定往来集团"} ${row.productName ?? ""} ${row.category} ${labelOfOwner(boot, row.ownerAuthUserId)}`
         .toLowerCase()
         .includes(deferredQuery),
   );

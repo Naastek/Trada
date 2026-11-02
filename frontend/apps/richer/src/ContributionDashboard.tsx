@@ -11,7 +11,7 @@ import { ContributionComparison } from './ContributionComparison'
 
 const CURRENCIES: Currency[] = ['CNY', 'USD', 'HKD', 'EUR']
 const DIMENSIONS = [
-  { value: 'customer_group', label: '客户集团' },
+  { value: 'customer_group', label: '往来集团' },
   { value: 'business_portfolio', label: '业务组' },
   { value: 'trade_deal', label: '具体业务' },
 ] as const
@@ -104,7 +104,7 @@ export function ContributionDashboard({ boot, onOpenDeal }: { boot: Bootstrap; o
         <Field label="业务月份" type="month" value={filters.month} onChange={month => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) updateFilters({ month }) }} />
         <SelectField label="币种" value={filters.currency ?? 'CNY'} onChange={value => updateFilters({ currency: value as Currency })} options={CURRENCIES.map(value => ({ value, label: value }))} sortOptions={false} />
         <SelectField label="比较层级" value={filters.dimension} onChange={value => updateFilters({ dimension: value as ContributionFilters['dimension'] })} options={[...DIMENSIONS]} sortOptions={false} />
-        <SelectField label="客户集团" emptyLabel="全部可见集团" value={filters.customerGroupId ?? ''} onChange={value => updateFilters({ customerGroupId: value || undefined, businessPortfolioId: undefined })} options={[{ value: '', label: '全部可见集团' }, ...groups.map(row => ({ value: row.id, label: row.name }))]} />
+        <SelectField label="往来集团" emptyLabel="全部可见集团" value={filters.customerGroupId ?? ''} onChange={value => updateFilters({ customerGroupId: value || undefined, businessPortfolioId: undefined })} options={[{ value: '', label: '全部可见集团' }, ...groups.map(row => ({ value: row.id, label: row.name }))]} />
         <SelectField label="业务组" emptyLabel="全部可见业务组" value={filters.businessPortfolioId ?? ''} onChange={value => updateFilters({ businessPortfolioId: value || undefined })} options={[{ value: '', label: '全部可见业务组' }, ...portfolios.map(row => ({ value: row.id, label: row.name }))]} />
       </FormGrid>
       <PageActions>

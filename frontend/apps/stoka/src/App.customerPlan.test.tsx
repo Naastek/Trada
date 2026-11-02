@@ -90,7 +90,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '往来集团' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText('土维艺起酥油')).toBeChecked())
     expect(screen.queryByLabelText('紫维艺起酥油')).not.toBeInTheDocument()
     expect(screen.queryByText('绑定产品')).not.toBeInTheDocument()
@@ -158,7 +158,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '往来集团' })).toBeInTheDocument()
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/api/customer-plan-split-templates'))).toBe(false)
     expect(screen.queryByRole('row', { name: /默认模板/ })).not.toBeInTheDocument()
   })
@@ -506,8 +506,8 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
-    const customerSelector = await screen.findByRole('group', { name: '当前客户' })
+    expect(await screen.findByRole('heading', { name: '往来集团' })).toBeInTheDocument()
+    const customerSelector = await screen.findByRole('group', { name: '当前往来集团' })
     const selectedCustomerTab = await screen.findByRole('button', { name: /^塔斯汀\d+ SKU$/ })
     const selectedCustomerHeading = await screen.findByRole('heading', { name: '塔斯汀' })
     const selectedProductsHeading = await screen.findByRole('heading', { name: '供应产品' })
@@ -520,7 +520,7 @@ describe('App account management', () => {
     expect(screen.queryByText(/启用 DC/)).not.toBeInTheDocument()
     expect(customerSelector).toBeInTheDocument()
     expect(selectedCustomerTab).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.queryByRole('combobox', { name: '当前客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '当前往来集团' })).not.toBeInTheDocument()
     expect(selectedCustomerHeading).toBeInTheDocument()
     expect(selectedProductsHeading).toBeInTheDocument()
 

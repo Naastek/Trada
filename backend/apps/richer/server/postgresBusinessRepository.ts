@@ -737,7 +737,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   private async assertFolioSourceAvailable(client: Queryable, sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products', sourceId: string) {
     const [availability, pending] = await Promise.all([
       client.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', [sourceTable, sourceId]),
-      client.query('select 1 from folio_source_bindings where source_table=$1 and source_id=$2 and status=$3', [sourceTable, sourceId, 'pending']),
+      client.query("select 1 from folio_source_bindings where source_table=$1 and source_id=$2 and status=$3 and coalesce(field_bindings->>'origin','')<>'existing'", [sourceTable, sourceId, 'pending']),
     ])
     if (availability.rows[0]?.availability === 'archived') throw new HttpError(409, '该共同资料已在 Folio 归档，不能用于新业务')
     if (pending.rowCount) throw new HttpError(409, '该共同资料正在登记 Folio，完成前不能用于新业务')

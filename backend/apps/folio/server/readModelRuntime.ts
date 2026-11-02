@@ -12,9 +12,9 @@ import { createSourceSnapshotRoutes } from './sourceSnapshotRoutes.js'
 import { createVersionRoutes } from './versionRoutes.js'
 import { createRepository } from './repository.js'
 
-export function parseRuntimeMode(value: string | undefined): 'legacy' | 'read-model' {
+export function parseRuntimeMode(value: string | undefined): 'legacy' | 'read-model' | 'primary' {
   const mode = value?.trim() || 'legacy'
-  if (mode !== 'legacy' && mode !== 'read-model') throw new Error('FOLIO_RUNTIME_MODE must be legacy or read-model')
+  if (mode !== 'legacy' && mode !== 'read-model' && mode !== 'primary') throw new Error('FOLIO_RUNTIME_MODE must be legacy, read-model or primary')
   return mode
 }
 type Auth = Pick<CreateAppOptions, 'authOverride' | 'platformAuthMode' | 'platformAuthVerifyUrl' | 'platformSessionCookieName' | 'labelToken' | 'taskAssignees' | 'actorDirectory'>

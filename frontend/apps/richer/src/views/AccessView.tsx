@@ -40,7 +40,7 @@ function labelOfAuditTarget(boot: Bootstrap, targetType: string, targetId: strin
   if (targetType === "category") return boot.categories.find((row) => row.id === targetId)?.name ?? "品类已不可见";
   if (targetType === "product") return boot.products.find((row) => row.id === targetId)?.name ?? "产品已不可见";
   if (targetType === "business_portfolio") return boot.businessPortfolios.find((row) => row.id === targetId)?.name ?? "业务组已不可见";
-  if (targetType === "customer_group") return boot.customerGroups.find((row) => row.id === targetId)?.name ?? "客户集团已不可见";
+  if (targetType === "customer_group") return boot.customerGroups.find((row) => row.id === targetId)?.name ?? "往来集团已不可见";
   if (targetType === "reporting_projection") return "经营报表投影";
   if (targetType === "system_setting") return "系统设置";
   if (targetType === "richer_profile") return labelOfOwner(boot, targetId);
@@ -72,21 +72,21 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
     "settlement.adjustment_added": "新增结算调整",
     "document.created": "上传资料",
     "document.versioned": "更新资料版本",
-    "party.created": "创建往来单位",
-    "party.updated": "更新往来单位",
-    "party.deleted": "删除往来单位",
-    "customer_group.created": "创建客户集团",
-    "customer_group.updated": "更新客户集团",
-    "customer_group.deleted": "删除客户集团",
+    "party.created": "创建往来主体",
+    "party.updated": "更新往来主体",
+    "party.deleted": "删除往来主体",
+    "customer_group.created": "创建往来集团",
+    "customer_group.updated": "更新往来集团",
+    "customer_group.deleted": "删除往来集团",
     "business_portfolio.created": "创建业务组",
     "business_portfolio.updated": "更新业务组",
     "business_portfolio.deleted": "删除业务组",
     "customer_title.created": "创建客户抬头",
     "customer_title.updated": "更新客户抬头",
     "customer_title.deleted": "删除客户抬头",
-    "own_entity.created": "创建自有主体",
-    "own_entity.updated": "更新自有主体",
-    "own_entity.deleted": "删除自有主体",
+    "own_entity.created": "创建我方主体",
+    "own_entity.updated": "更新我方主体",
+    "own_entity.deleted": "删除我方主体",
     "category.created": "创建品类",
     "category.updated": "更新品类",
     "category.deleted": "删除品类",
@@ -119,13 +119,13 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
     other_cost: "其他成本",
     contract_amount_item: "合同附加金额",
     document: "业务资料",
-    party: "往来单位",
+    party: "往来主体",
     customer_title: "客户抬头",
-    own_entity: "自有主体",
+    own_entity: "我方主体",
     category: "品类",
     product: "产品",
     business_portfolio: "业务组",
-    customer_group: "客户集团",
+    customer_group: "往来集团",
     reporting_projection: "经营报表投影",
     system_setting: "系统设置",
     richer_profile: "Richer 用户资料",

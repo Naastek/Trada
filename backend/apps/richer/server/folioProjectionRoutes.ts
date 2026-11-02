@@ -82,7 +82,7 @@ export function createFolioProjectionRoutes(options: {
         const fields = rawFields && typeof rawFields === 'object' && !Array.isArray(rawFields) ? rawFields as Record<string, { recordId?: unknown; fieldName?: unknown }> : {}
         const registeredBinding = dynamic.rows[0] ? { status: dynamic.rows[0].status, folioRecordId: dynamic.rows[0].folio_record_id,
           fieldRecords: dynamicBindings(metadata, collection), fieldNames: Object.fromEntries(Object.entries(fields).map(([name, binding]) => [name, binding?.fieldName])), recordLinks } : undefined
-        response.json({ app: 'richer', collection, sourceId, fields: Object.fromEntries(Object.entries(columns[collection]).map(([name, column]) => [name, row[column]])), recordLinks, ...(registeredBinding ? { registeredBinding } : {}) })
+        response.json({ app: 'richer', collection, sourceId, fields: metadata && typeof metadata === 'object' && (metadata as Record<string, unknown>).origin === 'existing' && dynamic.rows[0]?.status === 'pending' ? (metadata as Record<string, unknown>).pendingFields : Object.fromEntries(Object.entries(columns[collection]).map(([name, column]) => [name, row[column]])), recordLinks, ...(registeredBinding ? { registeredBinding } : {}) })
       } finally { client.release() }
     } catch (error) { next(error) }
   })
@@ -171,7 +171,7 @@ export function createFolioProjectionRoutes(options: {
       const fieldRecords = body.fieldRecords as Record<string, unknown>
       const client = await options.pool.connect()
       try {
-        const dynamic = await client.query<{ field_bindings: unknown }>('select field_bindings from folio_source_bindings where source_table=$1 and source_id=$2', [collection, sourceId])
+        const dynamic = await client.query<{ field_bindings: unknown }>("select field_bindings from folio_source_bindings where source_table=$1 and source_id=$2 and (status<>'pending' or coalesce(field_bindings->>'origin','')<>'existing')", [collection, sourceId])
         const bindings = dynamicBindings(dynamic.rows[0]?.field_bindings, collection) ?? managed.get(collection)?.get(sourceId)
         if (!bindings || Object.keys(fieldRecords).length !== Object.keys(bindings).length || Object.entries(bindings).some(([field, recordId]) => fieldRecords[field] !== recordId)) throw new HttpError(409, 'Folio 字段绑定不匹配')
         await client.query(`insert into folio_source_availability(source_table, source_id, availability, updated_at) values($1,$2,$3,now()) on conflict(source_table, source_id) do update set availability=excluded.availability, updated_at=now()`, [collection, sourceId, body.availability])

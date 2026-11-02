@@ -56,7 +56,7 @@ export function contractTypeLabel(type: ContractRecord['contractType']): string 
 
 export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> = {
   customers: [
-    { label: '编号', kind: 'code', nowrap: true },
+    { label: 'Folio 资料编号', kind: 'code', nowrap: true },
     { label: '集团名称', kind: 'name' },
     { label: '集团类型', kind: 'type', nowrap: true },
     { label: '简称', kind: 'short-name' },
@@ -68,7 +68,7 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   serviceCompanies: [
-    { label: '编号', kind: 'code', nowrap: true },
+    { label: 'Folio 资料编号', kind: 'code', nowrap: true },
     { label: '全名', kind: 'name' },
     { label: '简称', kind: 'short-name' },
     { label: '主体用途', kind: 'roles' },
@@ -80,7 +80,7 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   upstreamCompanies: [
-    { label: '编号', kind: 'code', nowrap: true },
+    { label: 'Folio 资料编号', kind: 'code', nowrap: true },
     { label: '全名', kind: 'name' },
     { label: '简称', kind: 'short-name' },
     { label: '主体用途', kind: 'roles' },
@@ -91,7 +91,7 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   products: [
-    { label: '编号', kind: 'code', nowrap: true },
+    { label: 'Folio 资料编号', kind: 'code', nowrap: true },
     { label: '产品名称', kind: 'name' },
     { label: '品牌', kind: 'alias' },
     { label: '规格名称', kind: 'spec' },
@@ -108,7 +108,7 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   warehouses: [
-    { label: '编号', kind: 'code', nowrap: true },
+    { label: 'Folio 资料编号', kind: 'code', nowrap: true },
     { label: '仓库名称', kind: 'name' },
     { label: '所属集团', kind: 'group' },
     { label: '所在地区', kind: 'region' },
@@ -122,18 +122,18 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
 }
 
 export const settingsTableEmptyCopy: Record<MasterDataSettingsPanel, { title: string; message: string }> = {
-  customers: { title: '暂无客户', message: '新增客户后会显示在这里。' },
-  serviceCompanies: { title: '暂无主体', message: '新增主体后会显示在这里。' },
-  upstreamCompanies: { title: '暂无上游公司', message: '新增上游公司后会显示在这里。' },
+  customers: { title: '暂无往来集团', message: '从 Folio 选用后会显示在这里。' },
+  serviceCompanies: { title: '暂无我方主体', message: '从 Folio 选用后会显示在这里。' },
+  upstreamCompanies: { title: '暂无上游主体', message: '从 Folio 选用后会显示在这里。' },
   products: { title: '暂无产品', message: '新增产品后会显示在这里。' },
   contracts: { title: '暂无合同', message: '新增合同后会显示在这里。' },
   warehouses: { title: '暂无仓库', message: '新增仓库后会显示在这里。' },
 }
 
 export function recordActionLabel(resource: MasterDataSettingsPanel): string {
-  if (resource === 'customers') return '客户'
-  if (resource === 'serviceCompanies') return '主体'
-  if (resource === 'upstreamCompanies') return '上游公司'
+  if (resource === 'customers') return '往来集团'
+  if (resource === 'serviceCompanies') return '我方主体'
+  if (resource === 'upstreamCompanies') return '上游主体'
   if (resource === 'products') return '产品'
   if (resource === 'warehouses') return '仓库'
   return '合同'

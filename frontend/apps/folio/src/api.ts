@@ -12,10 +12,11 @@ export type DeletionNotice = { id: string; recordId: string; kind: string; code:
 export type SyncConflict = { id: string; recordId: string; fieldName: string; localValue: unknown; externalValue: unknown; baselineValue: unknown; version: number; status: 'open' | 'resolved' }
 export type UncertainRecord = { record: FolioRecord; candidates: Array<{ externalId: string; code: string | null; fields: Record<string, unknown> }> }
 export type MissingRecord = { record: FolioRecord; references: Array<{ id: string; kind: string; code: string | null; label: string }>; sourceMappings: Array<{ sourceSystem: string; sourceTable: string; sourceRecordId: string }> }
-export type SyncState = { deletionEvents?: { configured: boolean; encrypted: boolean; subscribed: boolean; checkedAt: string | null; error: string | null }; configured: boolean; running: boolean; lastRun: { status: string; finishedAt: string; error?: string | null } | null; counts: { pending?: number; synced?: number; conflict?: number; error?: number; missing?: number; uncertain?: number }; conflicts: SyncConflict[]; projection?: ProjectionStatus; uncertainRecords?: UncertainRecord[]; missingRecords?: MissingRecord[] }
+export type DeliveryJob = { recordId: string; kind: string; version: number; target: 'backup' | 'projection'; state: 'pending' | 'succeeded' | 'failed'; error: string | null; finishedAt: string | null }
+export type SyncState = { primary?: { deliveries: DeliveryJob[]; backupConfigured: boolean }; deletionEvents?: { configured: boolean; encrypted: boolean; subscribed: boolean; checkedAt: string | null; error: string | null }; configured: boolean; running: boolean; lastRun: { status: string; finishedAt: string; error?: string | null } | null; counts: { pending?: number; synced?: number; conflict?: number; error?: number; missing?: number; uncertain?: number }; conflicts: SyncConflict[]; projection?: ProjectionStatus; uncertainRecords?: UncertainRecord[]; missingRecords?: MissingRecord[] }
 export type ProjectionConflict = { sourceSystem: 'formdesk' | 'stoka' | 'richer'; sourceTable: string; sourceRecordId: string; fieldName: string; expected: string | null; current: string | null; desired: string | null; reason: string; version: number; baselineVersion: number; recordId: string; recordKind: string; recordVersion: number; createdAt: string }
 export type ProjectionStatus = { configured: boolean; running: boolean; lastRun: { id: string; status: string; error: string | null; createdAt: string; finishedAt: string | null } | null; conflicts: ProjectionConflict[] }
-export type Bootstrap = { masterDataMode?: 'read-model' | 'read-model-preview'; actor: Actor; catalogs: Catalog[]; records: FolioRecord[]; sync: SyncState }
+export type Bootstrap = { masterDataMode?: 'primary' | 'read-model' | 'read-model-preview'; actor: Actor; catalogs: Catalog[]; records: FolioRecord[]; sync: SyncState }
 export type RecordRevision = { recordId: string; code?: string | null; availability?: 'available' | 'archived'; version: number; fields: Record<string, unknown>; externalId: string | null; source: string; actorAuthUserId: string; createdAt: string }
 export type HistoryChange = {
   id: string
@@ -51,15 +52,49 @@ async function request<T>(path: string, init: RequestInit = {}) {
 
 export { request as folioRequest }
 
+const createRequests = new Map<string, { payload: string; key: string }>()
+async function createOnce<T>(path: string, input: unknown): Promise<T & { recovered?: boolean }> {
+  const payload = JSON.stringify(input)
+  const previous = createRequests.get(path)
+  const param = `folioRequest-${path.split('/').at(-1)}`
+  const params = new URLSearchParams(window.location.search)
+  const persistedKey = params.get(param)
+  const clearKey = () => { const current = new URLSearchParams(window.location.search); current.delete(param); window.history.replaceState(window.history.state, '', `${window.location.pathname}?${current}${window.location.hash}`) }
+  if (!previous && persistedKey) {
+    try {
+      const saved = await request<{ result: T }>(`/requests/${encodeURIComponent(persistedKey)}`)
+      clearKey()
+      return { ...saved.result, recovered: true }
+    } catch (error) { if (!(error instanceof ApiError && error.status === 404)) throw error }
+  }
+  // An unknown outcome remains the same logical create, even if the draft changed.
+  // Recover the original receipt first; the editor then saves changes as an update.
+  const recovering = Boolean(previous && previous.payload !== payload)
+  const body = previous?.payload ?? payload
+  const key = previous?.key ?? persistedKey ?? crypto.randomUUID()
+  params.set(param, key)
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params}${window.location.hash}`)
+  createRequests.set(path, { payload: body, key })
+  try {
+    const result = await request<T>(path, { method: 'POST', body, headers: { 'x-folio-request-id': key } })
+    createRequests.delete(path); clearKey()
+    return { ...result, ...(recovering ? { recovered: true } : {}) }
+  } catch (error) {
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) { createRequests.delete(path); clearKey() }
+    throw error
+  }
+}
 export const folioApi = {
   bootstrap: () => request<Bootstrap>('/bootstrap'),
   contacts: () => request<{ contacts: FolioContact[] }>('/contacts'),
   contactRevisions: (id: string) => request<{ revisions: ContactRevision[] }>(`/contacts/${encodeURIComponent(id)}/revisions`),
-  createContact: (input: Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'status'>) => request<{ contact: FolioContact }>('/contacts', { method: 'POST', body: JSON.stringify(input) }),
+  createContact: (input: Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'status'>) => createOnce<{ contact: FolioContact }>('/contacts', input),
   updateContact: (id: string, version: number, input: Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'status'>, confirmDeactivate = false) => request<{ contact: FolioContact }>(`/contacts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ ...input, version, ...(confirmDeactivate ? { confirmDeactivate: true } : {}) }) }),
   source: (app: string, table: string, id: string, kind?: string | null) => request<{ record: FolioRecord; managedFields: string[] }>(`/source?${new URLSearchParams({ app, table, id, ...(kind ? { kind } : {}) })}`),
-  create: (kind: string, fields: Record<string, unknown>) => request<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/records/${encodeURIComponent(kind)}`, { method: 'POST', body: JSON.stringify({ fields }) }),
+  create: (kind: string, fields: Record<string, unknown>) => createOnce<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/records/${encodeURIComponent(kind)}`, { fields }),
+  assignCode: (kind: string, id: string, version: number) => request<{ record: FolioRecord }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/assign-code`, { method: 'POST', body: JSON.stringify({ version }) }),
   update: (kind: string, id: string, fields: Record<string, unknown>, version: number, confirmDeactivate = false) => request<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ fields, version, ...(confirmDeactivate ? { confirmDeactivate: true } : {}) }) }),
+  record: (kind: string, id: string) => request<{ record: FolioRecord }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),
   impact: (kind: string, id: string) => request<{ references: Array<{ id: string; kind: string; code: string | null; label: string }> }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/impact`),
   sync: () => request<SyncState>('/sync'),
   projection: () => request<ProjectionStatus>('/projection'),

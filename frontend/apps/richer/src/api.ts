@@ -83,7 +83,7 @@ export type EvidenceFilePayload = { fileName: string; mimeType: string; base64: 
 
 export type Bootstrap = { customerTitles?: CustomerTitleReference[]; actor: Actor; capabilities: Capabilities; contractRecognition: { provider: 'qwen'; model: string } | null; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; customerGroups: CustomerGroup[]; businessPortfolios: BusinessPortfolio[]; businessPortfoliosSupported: boolean; parties: Party[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; contractLinks: ContractLink[]; otherCosts: OtherCostItem[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
 
-export type FolioCatalogRecord = { id: string; kind: string; availability: 'available' | 'archived'; fields: Record<string, unknown>; version: number }
+export type FolioCatalogRecord = { code?: string | null; id: string; kind: string; availability: 'available' | 'archived'; fields: Record<string, unknown>; version: number }
 export type FolioCatalog = { records: FolioCatalogRecord[]; mappings: unknown[] }
 
 export class ApiError extends Error {

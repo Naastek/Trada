@@ -34,9 +34,9 @@ export const folioCreateKind: Record<FolioViewResource, 'groups' | 'entities' | 
 }
 
 export const folioViewLabels: Record<FolioViewResource, string> = {
-  customers: '客户',
-  serviceCompanies: '主体',
-  upstreamCompanies: '上游',
+  customers: '往来集团',
+  serviceCompanies: '我方主体',
+  upstreamCompanies: '上游主体',
   products: '产品',
   warehouses: '仓库',
 }
@@ -48,7 +48,7 @@ export function folioSourceTable(resource: FolioViewResource): string {
 }
 
 export function folioOrigin(): string {
-  return import.meta.env.DEV ? (import.meta.env.VITE_FOLIO_WEB_ORIGIN || 'http://127.0.0.1:5173') : window.location.origin
+  return import.meta.env.DEV ? (import.meta.env.VITE_FOLIO_WEB_ORIGIN || 'http://127.0.0.1:5182') : window.location.origin
 }
 
 export function folioWorkspaceHref(search: URLSearchParams): string {
@@ -73,9 +73,9 @@ export function folioDisplay(value: unknown, fallback = ''): string {
 }
 
 export function folioCodeLabel(record: FolioCatalogRecord | undefined, unmapped = false): string {
-  if (unmapped) return '待关联'
+  if (unmapped) return '/'
   if (!record) return '/'
-  return record.code?.trim() || '待编号'
+  return record.code?.trim() || '待补号'
 }
 
 export function folioGroupName(records: FolioCatalogRecord[], ids: unknown): string {

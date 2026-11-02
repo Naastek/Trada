@@ -122,7 +122,7 @@ describe('Label API', () => {
   })
 
   it('reads the narrow Folio catalog using a server-side token', async () => {
-    const catalog = { entities: [{ id: 'entity-1', version: 2, name: '示例主体', usage: ['公司'] }], contacts: [{ id: 'contact-1', version: 1, name: '测试员', phone: '13800000000', entityId: 'entity-1', entityVersion: 2 }] }
+    const catalog = { entities: [{ id: 'entity-1', version: 2, code: 'FOL-E-000001', name: '示例主体', usage: ['公司'] }], contacts: [{ id: 'contact-1', version: 1, name: '测试员', phone: '13800000000', entityId: 'entity-1', entityVersion: 2 }] }
     const fetcher = vi.fn(async () => new Response(JSON.stringify(catalog), { status: 200 }))
     const app = createApp(repository(), { authOverride: actor, folio: { baseUrl: 'http://127.0.0.1:8797', token: 'private-test-token', fetcher } })
     await request(await httpServers.listen(app)).get('/api/catalog').expect(200, catalog)

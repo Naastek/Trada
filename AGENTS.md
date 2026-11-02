@@ -63,7 +63,7 @@ App 身份、源码根、端口、路径和生命周期以 `trada/foundation/sha
 - `trada/tooling/scripts/ops/`：发布、备份、回滚和兼容门禁工具。
 - `.codex-local/`、`.private/`：本地私有目录，不进入版本控制。
 
-共同资料单向化（飞书原生录入 → Folio 只读采集/校验/发布 → 各 App 消费）仍是实施目标，当前旧双向 `sync.run` 尚未退役。边界见 [单向主档契约](docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md)。
+共同资料以 Folio 为正式来源：在 Folio 新增/编辑 → 各 App 选用，飞书只接收单向备份。primary 模式当前限本地实现与验收；生产仍保留原 read-model 保护，禁止直接切换开关或恢复旧 writer。边界见 [正式资料与单向备份契约](docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。
 
 ## 命令入口
 

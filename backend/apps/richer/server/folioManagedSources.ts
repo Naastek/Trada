@@ -1,3 +1,4 @@
+import { isExistingPending } from './folioExistingBinding.js'
 import { readFileSync } from 'node:fs'
 import type { RequestHandler } from 'express'
 import type { Pool, PoolClient } from 'pg'
@@ -74,7 +75,7 @@ export function createFolioManagedSourceGuard(options: {
           "select status,field_bindings from folio_source_bindings where source_table=$1 and source_id=$2 and status in ('pending','active')",
           [collection, sourceId],
         )
-        const row = result.rows[0]
+        const row = isExistingPending(result.rows[0]) ? undefined : result.rows[0]
         const bindings = row && dynamicBindings(row.field_bindings, collection)
         if (row && bindings) dynamic = { status: row.status, bindings }
       } finally { dynamicClient.release() }

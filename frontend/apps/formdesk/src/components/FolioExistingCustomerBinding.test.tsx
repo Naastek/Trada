@@ -30,7 +30,7 @@ describe('FolioExistingCustomerBinding', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '关联 Folio' }))
     expect(screen.getByText(/不会根据名称自动匹配/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('combobox', { name: 'Folio 客户' }))
+    await userEvent.click(screen.getByRole('combobox', { name: 'Folio 往来集团' }))
     expect(screen.queryByRole('option', { name: /供应商/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('option', { name: /其他客户/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('option', { name: 'GRP-007，已核对客户' }))
@@ -65,7 +65,7 @@ describe('FolioExistingCustomerBinding', () => {
     />)
 
     await userEvent.click(screen.getByRole('button', { name: '关联 Folio' }))
-    await userEvent.click(screen.getByRole('combobox', { name: 'Folio 客户' }))
+    await userEvent.click(screen.getByRole('combobox', { name: 'Folio 往来集团' }))
     expect(screen.queryByRole('option', { name: 'GRP-001，共同客户一' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('option', { name: 'GRP-002，共同客户二' }))
     await userEvent.click(screen.getByRole('button', { name: '确认关联' }))
@@ -81,7 +81,7 @@ describe('FolioExistingCustomerBinding', () => {
       onToast={onToast}
     />)
     await userEvent.click(screen.getByRole('button', { name: '关联 Folio' }))
-    await userEvent.click(screen.getByRole('combobox', { name: 'Folio 客户' }))
+    await userEvent.click(screen.getByRole('combobox', { name: 'Folio 往来集团' }))
     expect(screen.queryByRole('option', { name: 'GRP-002，共同客户二' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('option', { name: 'GRP-001，共同客户一' }))
     await userEvent.click(screen.getByRole('button', { name: '确认关联' }))

@@ -1,3 +1,5 @@
+import { stageExistingBinding, activateExistingBinding } from './folioExistingBinding.js'
+import { withTransaction } from '../calculation/autoCalculation.js'
 import { isDeepStrictEqual } from 'node:util'
 import { createId } from '../../shared/ids.js'
 import { HttpError } from '../../shared/errors.js'
@@ -5,7 +7,7 @@ import { authenticatePassAuthModuleRequest } from '@trada/backend-kit/passauthRe
 import type { PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared/moduleAccess'
 import { localHttpOrigin } from '@trada/shared/runtimeTopology'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
-import { getEffectivePermissionKeys, requireAuth } from '../auth/permissions.js'
+import { assertCanAccessCustomer, getEffectivePermissionKeys, requireAuth } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { createCustomer, createProduct, createWarehouse } from './masterDataService.js'
 import { productWeightFromMeasure } from '../shared/productPackaging.js'
@@ -148,6 +150,23 @@ export function createFolioBindingRoutes(options: {
   }
   router.get('/folio-catalog', requireAuth, async (request, response, next) => {
     try { const table = sourceTable(request.query.sourceTable); await authorize(request, table); await requireFolioGrant(request); response.json((await catalog()).body) } catch (error) { next(error) }
+  })
+  router.post('/folio-existing-bindings', requireAuth, async (request, response, next) => {
+    try {
+      const table = sourceTable(request.body?.sourceTable); await authorize(request, table); await requireFolioGrant(request)
+      const body = object(request.body, '关联请求'); const sourceId = text(body.sourceRecordId, '旧资料')
+      if (table === 'customers') await assertCanAccessCustomer(request.pool, request.currentUser, sourceId)
+      if (body.configuration !== undefined) throw new HttpError(400, '请在业务资料入口修改本地配置')
+      const current = await catalog(); const binding = bindingFor(table, current.records, body)
+      if (current.mappings.some(mapping => mapping.sourceTable === table && (mapping.recordId === binding.folioRecordId && mapping.sourceRecordId !== sourceId || mapping.sourceRecordId === sourceId && typeof mapping.recordId === 'string' && !Object.hasOwn(binding.recordVersions, mapping.recordId)))) throw new HttpError(409, '旧资料或所选 Folio 档案已有其他关联，请先核对')
+      const stage = await withTransaction(request.pool, client => stageExistingBinding(client, table, sourceId, binding, body, request.platformAuth!.accountId))
+      if (!stage.active) {
+        const receipt = object(await folioRequest(baseUrl, options.token, '/internal/consumers/stoka/bindings', { method: 'POST', body: JSON.stringify({ sourceTable: table, sourceRecordId: sourceId, fields: binding.fields, fieldBindings: binding.fieldBindings, recordLinks: binding.recordLinks ?? [], recordVersions: binding.recordVersions }) }), 'Folio 关联回执')
+        if (receipt.registered !== true || receipt.sourceSystem !== 'stoka' || receipt.sourceTable !== table || receipt.sourceRecordId !== sourceId) throw new HttpError(503, '关联结果待核对，旧资料仍可使用，请重试')
+        await withTransaction(request.pool, client => activateExistingBinding(client, table, sourceId, stage.fingerprint))
+      }
+      response.json({ sourceId, sourceTable: table, status: 'active' })
+    } catch (error) { next(error) }
   })
   router.post('/folio-bindings', requireAuth, async (request, response, next) => {
     try {

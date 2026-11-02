@@ -66,7 +66,7 @@ export function createFolioProjectionRoutes(token: string | undefined, managedPa
       const fields = rawFields && typeof rawFields === 'object' && !Array.isArray(rawFields) ? rawFields as Record<string, { recordId?: unknown; fieldName?: unknown }> : {}
       const registeredBinding = dynamic.rows[0] ? { status: dynamic.rows[0].status, folioRecordId: dynamic.rows[0].folio_record_id,
         fieldRecords: dynamicBindings(metadata, collection), fieldNames: Object.fromEntries(Object.entries(fields).map(([name, binding]) => [name, binding?.fieldName])), recordLinks } : undefined
-      response.json({ app: 'stoka', collection, sourceId, fields: Object.fromEntries(Object.entries(columns[collection]).map(([name, column]) => [name, row[column]])), recordLinks, ...(registeredBinding ? { registeredBinding } : {}) })
+      response.json({ app: 'stoka', collection, sourceId, fields: metadata && typeof metadata === 'object' && (metadata as Record<string, unknown>).origin === 'existing' && dynamic.rows[0]?.status === 'pending' ? (metadata as Record<string, unknown>).pendingFields : Object.fromEntries(Object.entries(columns[collection]).map(([name, column]) => [name, row[column]])), recordLinks, ...(registeredBinding ? { registeredBinding } : {}) })
     } catch (error) { next(error) }
   })
   router.put('/projections/:collection/:sourceId', async (request, response, next) => {
@@ -110,7 +110,7 @@ export function createFolioProjectionRoutes(token: string | undefined, managedPa
       const sourceId = String(request.params.sourceId ?? '').trim()
       const body = request.body && typeof request.body === 'object' && !Array.isArray(request.body) ? request.body as Record<string, unknown> : null
       if (!sourceId || !body || body.app !== 'stoka' || !['available', 'archived'].includes(String(body.availability)) || !body.fieldRecords || typeof body.fieldRecords !== 'object' || Array.isArray(body.fieldRecords)) throw new HttpError(400, 'Folio 可用状态请求无效')
-      const dynamic = await request.pool.query<{ field_bindings: unknown }>('select field_bindings from folio_source_bindings where source_table=$1 and source_id=$2', [collection, sourceId])
+      const dynamic = await request.pool.query<{ field_bindings: unknown }>("select field_bindings from folio_source_bindings where source_table=$1 and source_id=$2 and (status<>'pending' or coalesce(field_bindings->>'origin','')<>'existing')", [collection, sourceId])
       const bindings = dynamicBindings(dynamic.rows[0]?.field_bindings, collection) ?? managed.get(collection)?.get(sourceId)
       const fieldRecords = body.fieldRecords as Record<string, unknown>
       if (!bindings || Object.keys(fieldRecords).length !== Object.keys(bindings).length || Object.entries(bindings).some(([field, recordId]) => fieldRecords[field] !== recordId)) throw new HttpError(409, 'Folio 字段绑定不匹配')

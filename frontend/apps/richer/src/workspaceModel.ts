@@ -118,7 +118,7 @@ export function labelOfOwnEntity(entities: OwnEntity[], id: string | null) {
 
 export function labelOfDeal(deals: TradeDeal[], id: string) {
   const row = deals.find((deal) => deal.id === id);
-  return row ? `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"}，${row.category}，${row.productName ?? "历史品名"}` : "—";
+  return row ? `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定往来集团"}，${row.category}，${row.productName ?? "历史品名"}` : "—";
 }
 
 function controlledRecordNumber(id: string, peerIds: string[]) {
@@ -154,7 +154,7 @@ export function labelOfSettlementPeriod(periods: SettlementPeriod[], id: string)
 }
 
 export function dealDisplayName(row: TradeDeal) {
-  return `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"}，${row.category}，${row.productName ?? "历史业务未关联品名"}`;
+  return `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定往来集团"}，${row.category}，${row.productName ?? "历史业务未关联品名"}`;
 }
 
 export function dealBusinessPath(boot: Bootstrap, deal: TradeDeal) {
@@ -167,7 +167,7 @@ export function businessPortfolioFilterOptions(boot: Bootstrap) {
   const groupsById = new Map(boot.customerGroups.map((group) => [group.id, group.name]));
   return boot.businessPortfolios.map((portfolio) => ({
     value: portfolio.id,
-    label: `${groupsById.get(portfolio.customerGroupId) ?? "未归类客户集团"} / ${portfolio.name}`,
+    label: `${groupsById.get(portfolio.customerGroupId) ?? "未归类往来集团"} / ${portfolio.name}`,
   }));
 }
 

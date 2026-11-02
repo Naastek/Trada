@@ -86,6 +86,7 @@ export function FolioContactsPage({ boot, onDirtyChange, onSaved }: { boot: Boot
     try {
       const result = selected ? await folioApi.updateContact(selected.id, selected.version, draft, confirmDeactivate) : await folioApi.createContact(draft)
       setContacts((current) => [result.contact, ...(current ?? []).filter((item) => item.id !== result.contact.id)])
+      if ('recovered' in result && result.recovered) { setSelected(result.contact); setError('上次新增已保存。当前填写内容已保留，请再次保存以更新联系人。'); return }
       setSelected(result.contact); setDraft({ entityId: result.contact.entityId, name: result.contact.name, phone: result.contact.phone, status: result.contact.status }); setDirty(false); setOpen(false); updateRecordLocation(null)
       onSaved()
     } catch (cause) { setError(cause instanceof ApiError ? cause.message : '联系人保存失败，请重试。') }

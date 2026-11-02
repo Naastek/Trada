@@ -64,9 +64,9 @@ describe('SettingsWorkspace preview mode', () => {
       </MasterDataPreferencesContext.Provider>,
     )
 
-    expect(screen.getByRole('button', { name: '查看客户资料' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '编辑客户自定义 示例客户' })).toBeDisabled()
-    expect(await screen.findByText('待关联')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看往来集团资料' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '编辑往来集团自定义 示例客户' })).toBeDisabled()
+    expect(await screen.findByText('未关联 Folio')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('checkbox', { name: '普通用户' })).toBeDisabled())
   })
 })

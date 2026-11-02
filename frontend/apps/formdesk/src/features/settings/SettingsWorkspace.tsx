@@ -1,3 +1,4 @@
+import { TextActionLink } from '@trada/ui/controls'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState } from '@trada/ui/states'
 import { observeFolioCatalog } from '../../components/observeFolioCatalog'
@@ -22,18 +23,19 @@ import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences } fr
 import { preferenceOptions } from "../../components/preferenceOptions"
 import { FolioSourceLink } from "../../components/FolioSourceLink"
 import { FolioMasterDataActions } from "../../components/FolioMasterDataActions"
-import { FolioExistingCustomerBinding } from "../../components/FolioExistingCustomerBinding"
+import { FolioExistingBinding } from "../../components/FolioExistingBinding"
 import { type DataTableColumn, contractTypeLabel, recordActionLabel, settingsTableColumns, settingsTableEmptyCopy, tableCellClassName, tableColumnClassName } from './settingsTablePresentation'
 import { createBlankSigningPreviewDraft, createEmptySigningPresetForm, createSigningPresetPreviewLayers, signingPresetOwnerLabel, signingPresetToForm } from './signingPresetPreviewModel'
 import { filterAndSortSettingsRecords, type SettingsTableSort } from "./settingsTableControls"
 import {
   folioCodeLabel,
   folioCreateKind,
+  folioWorkspaceHref,
   folioDisplay,
   folioGroupName,
   folioRecordForLocalId,
-  parseFolioCatalog,
   type FolioCatalogPayload,
+  type FolioCatalogRecord,
   type FolioViewResource,
 } from "../../components/folioCatalog"
 import type { BootstrapPayload, ContractRecord, CustomerAssignmentsPayload, CustomerRecord, CreateRecordInputMap, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ServiceCompanyRecord, SignatureLayer, SigningPresetInput, SigningPresetKind, SigningPresetRecord, UpstreamCompanyRecord, UserRecord, WarehouseRecord } from "../../../shared/types"
@@ -232,6 +234,14 @@ export function SettingsWorkspace({
       setFolioCatalogError(requestErrorMessage(error, 'Folio 资料更新失败，正在重试。'))
     })
   }, [activePanel, bootstrap, onToast])
+
+  function displayFolioCode(record: FolioCatalogRecord | undefined, unmapped = false) {
+    if (record?.code?.trim()) return record.code.trim()
+    if (folioCatalogError) return '编号读取失败'
+    if (!folioCatalog) return '读取中…'
+    if (!record && !unmapped) return '关联待核对'
+    return folioCodeLabel(record, unmapped)
+  }
 
   function folioOverlay(resource: FolioViewResource, localId: string) {
     return folioRecordForLocalId(folioCatalog, localId, folioCreateKind[resource])
@@ -644,7 +654,7 @@ export function SettingsWorkspace({
       const pickup = bootstrap.masterData.serviceCompanies.find((company) => company.id === customer.pickupServiceCompanyId)
       const delivery = bootstrap.masterData.serviceCompanies.find((company) => company.id === customer.deliveryServiceCompanyId)
       const values: Record<string, string> = {
-        '编号': folioCodeLabel(folio, isFolioSourceUnmapped(customer.id)),
+        'Folio 资料编号': displayFolioCode(folio, isFolioSourceUnmapped(customer.id)),
         '集团名称': folioDisplay(folio?.fields['集团名称'], customer.name),
         '集团类型': folioDisplay(folio?.fields['集团类型']),
         '简称': folioDisplay(folio?.fields['简称'], customer.shortName),
@@ -661,7 +671,7 @@ export function SettingsWorkspace({
       const company = record as ServiceCompanyRecord | UpstreamCompanyRecord
       const folio = folioOverlay(resource, company.id)
       const values: Record<string, string> = {
-        '编号': folioCodeLabel(folio, isFolioSourceUnmapped(company.id)),
+        'Folio 资料编号': displayFolioCode(folio, isFolioSourceUnmapped(company.id)),
         '全名': folioDisplay(folio?.fields['全名'], company.name),
         '简称': folioDisplay(folio?.fields['简称'], company.shortName),
         '主体用途': folioDisplay(folio?.fields['主体用途']),
@@ -688,7 +698,7 @@ export function SettingsWorkspace({
       const product = sku ? folioCatalog?.records.find((item) => item.id === parentId) : folio
       const favoriteProductIds = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
       const values: Record<string, string> = {
-        '编号': folioCodeLabel(sku ?? product, isFolioSourceUnmapped(productRecord.id)),
+        'Folio 资料编号': displayFolioCode(sku ?? product, isFolioSourceUnmapped(productRecord.id)),
         '产品名称': folioDisplay(product?.fields['产品名称'], productRecord.officialName),
         '品牌': folioDisplay(product?.fields['品牌']),
         '规格名称': folioDisplay((sku ?? product)?.fields['规格名称'], productRecord.specification),
@@ -703,7 +713,7 @@ export function SettingsWorkspace({
       const customer = bootstrap.masterData.customers.find((item) => item.id === warehouse.customerId)
       const folio = folioOverlay('warehouses', warehouse.id)
       const values: Record<string, string> = {
-        '编号': folioCodeLabel(folio, isFolioSourceUnmapped(warehouse.id)),
+        'Folio 资料编号': displayFolioCode(folio, isFolioSourceUnmapped(warehouse.id)),
         '仓库名称': folioDisplay(folio?.fields['仓库名称'], warehouse.warehouseName || warehouse.destinationName),
         '所属集团': folioDisplay(folioGroupName(folioCatalog?.records ?? [], folio?.fields['所属集团'])),
         '所在地区': folioDisplay(folio?.fields['所在地区']),
@@ -784,24 +794,10 @@ export function SettingsWorkspace({
       const canEditSettings = hasLocalSettings && canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
       return (
         <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
-          <div className="data-table__actions">
+          <div className="data-table__actions">{folioCatalog?.pendingBindings?.some(row => row.sourceRecordId === record.id) ? <span>关联待完成</span> : isFolioSourceUnmapped(record.id) ? <span>未关联 Folio</span> : null}
+            {(() => { const master = folioOverlay(resource, record.id); return master && !master.code?.trim() && !isFolioSourceUnmapped(record.id) ? <TextActionLink href={folioWorkspaceHref(new URLSearchParams({ view: master.kind, record: master.id }))} target="_blank" rel="noopener noreferrer">待补号，去 Folio 处理</TextActionLink> : null })()}
             <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} />
-            {resource === 'customers' && isAdminUser(bootstrap.currentUser) && canWriteMasterDataPanel(bootstrap.currentUser, resource) && isFolioSourceUnmapped(record.id) && folioCatalog ? (
-              <FolioExistingCustomerBinding
-                catalog={folioCatalog}
-                customer={record as CustomerRecord}
-                disabled={previewReadOnly}
-                onBound={async () => {
-                  const [nextBootstrap, nextCatalog] = await Promise.all([
-                    requestJson<BootstrapPayload>('/api/bootstrap'),
-                    requestJson<unknown>('/api/folio-catalog?resource=customers', { cache: 'no-store' }),
-                  ])
-                  onBootstrapChange(nextBootstrap)
-                  setFolioCatalog(parseFolioCatalog(nextCatalog))
-                }}
-                onToast={onToast}
-              />
-            ) : null}
+            {isAdminUser(bootstrap.currentUser) && canWriteMasterDataPanel(bootstrap.currentUser, resource) && (isFolioSourceUnmapped(record.id) || folioCatalog?.pendingBindings?.some(row => row.sourceRecordId === record.id)) && folioCatalog ? <FolioExistingBinding resource={resource} record={record as unknown as { id: string } & Record<string, unknown>} bootstrap={bootstrap} disabled={previewReadOnly} onSaved={onBootstrapChange} /> : null}
             {canEditSettings ? (
               <button
                 aria-label={`编辑${actionLabel}自定义 ${label}`}
@@ -1152,7 +1148,7 @@ export function SettingsWorkspace({
         return (
           <Fragment key={record.id}>
             <tr>
-              <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio, isFolioSourceUnmapped(record.id))}</td>
+              <td className={tableCellClassName(columns[0])} data-label="Folio 资料编号">{displayFolioCode(folio, isFolioSourceUnmapped(record.id))}</td>
               <td className={tableCellClassName(columns[1])} data-label="集团名称">{folioDisplay(folio?.fields['集团名称'], record.name)}</td>
               <td className={tableCellClassName(columns[2])} data-label="集团类型">{folioDisplay(folio?.fields['集团类型'])}</td>
               <td className={tableCellClassName(columns[3])} data-label="简称">{folioDisplay(folio?.fields['简称'], record.shortName)}</td>
@@ -1177,7 +1173,7 @@ export function SettingsWorkspace({
         return (
         <Fragment key={record.id}>
           <tr>
-            <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio, isFolioSourceUnmapped(record.id))}</td>
+            <td className={tableCellClassName(columns[0])} data-label="Folio 资料编号">{displayFolioCode(folio, isFolioSourceUnmapped(record.id))}</td>
             <td className={tableCellClassName(columns[1])} data-label="全名">{folioDisplay(folio?.fields['全名'], record.name)}</td>
             <td className={tableCellClassName(columns[2])} data-label="简称">{folioDisplay(folio?.fields['简称'], record.shortName)}</td>
             <td className={tableCellClassName(columns[3])} data-label="主体用途">{folioDisplay(folio?.fields['主体用途'])}</td>
@@ -1202,7 +1198,7 @@ export function SettingsWorkspace({
         return (
         <Fragment key={record.id}>
           <tr>
-            <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio, isFolioSourceUnmapped(record.id))}</td>
+            <td className={tableCellClassName(columns[0])} data-label="Folio 资料编号">{displayFolioCode(folio, isFolioSourceUnmapped(record.id))}</td>
             <td className={tableCellClassName(columns[1])} data-label="全名">{folioDisplay(folio?.fields['全名'], record.name)}</td>
             <td className={tableCellClassName(columns[2])} data-label="简称">{folioDisplay(folio?.fields['简称'], record.shortName)}</td>
             <td className={tableCellClassName(columns[3])} data-label="主体用途">{folioDisplay(folio?.fields['主体用途'])}</td>
@@ -1238,7 +1234,7 @@ export function SettingsWorkspace({
         return (
           <Fragment key={record.id}>
             <tr>
-              <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(sku ?? product, isFolioSourceUnmapped(record.id))}</td>
+              <td className={tableCellClassName(columns[0])} data-label="Folio 资料编号">{displayFolioCode(sku ?? product, isFolioSourceUnmapped(record.id))}</td>
               <td className={tableCellClassName(columns[1])} data-label="产品名称">{productName}</td>
               <td className={tableCellClassName(columns[2])} data-label="品牌">{brand}</td>
               <td className={tableCellClassName(columns[3])} data-label="规格名称">{specification}</td>
@@ -1263,7 +1259,7 @@ export function SettingsWorkspace({
         return (
           <Fragment key={record.id}>
             <tr>
-              <td className={tableCellClassName(columns[0])} data-label="编号">{folioCodeLabel(folio, isFolioSourceUnmapped(record.id))}</td>
+              <td className={tableCellClassName(columns[0])} data-label="Folio 资料编号">{displayFolioCode(folio, isFolioSourceUnmapped(record.id))}</td>
               <td className={tableCellClassName(columns[1])} data-label="仓库名称">{warehouseName}</td>
               <td className={tableCellClassName(columns[2])} data-label="所属集团">{folioDisplay(folioGroupName(folioCatalog?.records ?? [], folio?.fields['所属集团']))}</td>
               <td className={tableCellClassName(columns[3])} data-label="所在地区">{folioDisplay(folio?.fields['所在地区'])}</td>
@@ -1356,7 +1352,7 @@ export function SettingsWorkspace({
               </div>
               <div className="settings-table-toolbar__actions">
                 {activePanel !== 'contracts' ? (
-                  <FolioMasterDataActions disabled={previewReadOnly} resource={activePanel} />
+                  <FolioMasterDataActions disabled={previewReadOnly} resource={activePanel} selection={!previewReadOnly && canWriteActivePanel && (!(['customers', 'serviceCompanies'].includes(activePanel)) || isAdminUser(bootstrap.currentUser)) ? { bootstrap, onSaved: onBootstrapChange } : undefined} />
                 ) : null}
                 <MasterDataPreferenceControls resource={activePanel} options={preferenceOptions(activePanel, bootstrap.masterData, folioCatalog)} />
               </div>

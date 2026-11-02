@@ -35,6 +35,7 @@ export type FolioRecord = FolioCatalogRecord & {
 }
 
 export type FolioBootstrap = {
+  masterDataMode?: string
   actor: { canEdit: boolean }
   catalogs: FolioCatalog[]
   records: FolioRecord[]

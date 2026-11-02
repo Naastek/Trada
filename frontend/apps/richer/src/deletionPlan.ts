@@ -3,7 +3,7 @@ import type { Bootstrap } from './api'
 export type DeleteKind = 'contractLinks' | 'customerTitles' | 'entities' | 'customerGroups' | 'parties' | 'categories' | 'products' | 'portfolios' | 'deals' | 'contracts'
 export type DeleteTarget = { kind: DeleteKind; id: string; name: string }
 export type DeleteReference = { key: string; name: string; label: string; target?: DeleteTarget; dealId?: string; tab?: 'overview' | 'contracts' | 'orders' | 'settlements' | 'documents'; documentId?: string }
-export const deleteLabels: Record<DeleteKind, string> = { contractLinks: '背靠背关系', customerTitles: '历史客户抬头', entities: '自有主体', customerGroups: '客户集团', parties: '往来单位', categories: '品类', products: '产品', portfolios: '业务组', deals: '业务', contracts: '合同' }
+export const deleteLabels: Record<DeleteKind, string> = { contractLinks: '背靠背关系', customerTitles: '历史客户抬头', entities: '我方主体', customerGroups: '往来集团', parties: '往来主体', categories: '品类', products: '产品', portfolios: '业务组', deals: '业务', contracts: '合同' }
 
 // This is a navigation aid over the actor-scoped snapshot. DELETE remains the
 // authoritative reference/permission check, including hidden and historical data.

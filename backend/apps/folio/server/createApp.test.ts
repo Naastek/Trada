@@ -55,7 +55,7 @@ describe('Folio HTTP 边界', () => {
     expect(impact.body.references).toEqual([{ id: contact.id, kind: 'contacts', code: null, label: '联系人乙' }])
     await request(server).put(`/api/records/entities/${entity.id}`).send({ fields: { ...entity.fields, 资料状态: '停用' }, version: entity.version }).expect(409)
     const catalog = await request(labelServer).get('/internal/label/catalog').set('x-folio-service-token', 'local-label-service-token').expect(200)
-    expect(catalog.body).toEqual({ entities: [{ id: entity.id, version: entity.version, name: '样品主体甲', usage: ['我方主体'] }], contacts: [{ id: contact.id, version: updated.body.contact.version, name: '联系人乙', phone: '13800000000', entityId: entity.id, entityVersion: entity.version }] })
+    expect(catalog.body).toEqual({ entities: [{ id: entity.id, version: entity.version, code: entity.code, name: '样品主体甲', usage: ['我方主体'] }], contacts: [{ id: contact.id, version: updated.body.contact.version, name: '联系人乙', phone: '13800000000', entityId: entity.id, entityVersion: entity.version }] })
     expect(JSON.stringify(catalog.body)).not.toContain('private-tax')
     await request(server).put(`/api/contacts/${contact.id}`).send({ ...updated.body.contact, status: '停用', version: updated.body.contact.version }).expect(409)
     await request(server).put(`/api/contacts/${contact.id}`).send({ ...updated.body.contact, status: '停用', version: updated.body.contact.version, confirmDeactivate: true }).expect(200)

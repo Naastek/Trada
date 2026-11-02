@@ -1,5 +1,7 @@
 # Folio 资料中心后端
 
+当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 模式已增加本地装配、持久发送任务和填写/编辑入口；生产 read-model 保护仍保留，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
+
 Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体关系、来源映射、飞书同步基线、冲突、任务、附件登记与最小审计元数据。它不访问或写入 FormDesk、Stoka、Richer 的业务数据库。
 
 接口契约见 [FOLIO_RUNTIME_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_RUNTIME_CONTRACT.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。兼容模式下具备 Folio grant 的账号可维护资料；来源投影冲突仍只允许平台管理员处理。

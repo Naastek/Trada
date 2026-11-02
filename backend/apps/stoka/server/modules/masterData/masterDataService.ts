@@ -1,3 +1,4 @@
+import { assertNoBlockingBinding } from './folioExistingBinding.js'
 import { badRequest, HttpError, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
@@ -275,8 +276,7 @@ async function purgeLegacySoftDeletedOperationalRows(pool: Queryable): Promise<v
 export async function assertProductActive(pool: Queryable, productId: string): Promise<void> {
   const availability = await pool.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', ['products', productId])
   if (availability.rows[0]?.availability === 'archived') badRequest('该产品已在 Folio 归档，不能用于新业务')
-  const binding = await pool.query<{ status: string }>('select status from folio_source_bindings where source_table=$1 and source_id=$2', ['products', productId])
-  if (binding.rows[0]?.status === 'pending') badRequest('该产品正在登记 Folio 资料，完成前不能用于业务')
+  await assertNoBlockingBinding(pool, 'products', productId, '该产品正在登记 Folio 资料，完成前不能用于业务')
   const result = await pool.query<{box_weight_kg: unknown}>("select box_weight_kg from products where id = $1 and status = 'active' for share", [productId])
   if (result.rowCount === 0) {
     const pending = await pool.query("select id from pending_product_specifications where id = $1 and lifecycle = 'pending'", [productId])
@@ -299,8 +299,7 @@ export async function assertProductCatalogIntegrity(pool: Queryable): Promise<vo
 export async function assertWarehouseActive(pool: Queryable, warehouseId: string): Promise<void> {
   const availability = await pool.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', ['warehouses', warehouseId])
   if (availability.rows[0]?.availability === 'archived') badRequest('该仓库已在 Folio 归档，不能用于新业务')
-  const binding = await pool.query<{ status: string }>('select status from folio_source_bindings where source_table=$1 and source_id=$2', ['warehouses', warehouseId])
-  if (binding.rows[0]?.status === 'pending') badRequest('该仓库正在登记 Folio 资料，完成前不能用于业务')
+  await assertNoBlockingBinding(pool, 'warehouses', warehouseId, '该仓库正在登记 Folio 资料，完成前不能用于业务')
   const result = await pool.query("select 1 from warehouses where id = $1 and status = 'active'", [warehouseId])
   if (result.rowCount === 0) {
     badRequest('仓库已停用')
@@ -314,8 +313,7 @@ export async function assertCustomerProductBinding(
 ): Promise<void> {
   const availability = await pool.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', ['customers', customerId])
   if (availability.rows[0]?.availability === 'archived') badRequest('该客户已在 Folio 归档，不能用于新业务')
-  const binding = await pool.query<{ status: string }>('select status from folio_source_bindings where source_table=$1 and source_id=$2', ['customers', customerId])
-  if (binding.rows[0]?.status === 'pending') badRequest('该客户正在登记 Folio 资料，完成前不能用于业务')
+  await assertNoBlockingBinding(pool, 'customers', customerId, '该客户正在登记 Folio 资料，完成前不能用于业务')
   const result = await pool.query(
     `select 1
 	     from product_customer_bindings pcb

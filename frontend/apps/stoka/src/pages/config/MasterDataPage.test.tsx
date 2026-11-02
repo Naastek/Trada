@@ -87,10 +87,10 @@ describe("MasterDataPage", () => {
     const source = screen.getByRole("combobox", { name: "选择Folio 资料" });
     await user.click(source);
     expect(
-      await screen.findByRole("option", { name: "可选产品" }),
+      await screen.findByRole("option", { name: "待补号，可选产品" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("option", { name: "停用产品" }),
+      screen.queryByRole("option", { name: "待补号，停用产品" }),
     ).not.toBeInTheDocument();
   });
 
@@ -109,9 +109,9 @@ describe("MasterDataPage", () => {
 
     await user.click(screen.getByRole('button', { name: '选用共同资料' }))
     await user.click(screen.getByRole('combobox', { name: '选择Folio 资料' }))
-    await user.click(await screen.findByRole('option', { name: '共同产品' }))
+    await user.click(await screen.findByRole('option', { name: '待补号，共同产品' }))
     await user.click(screen.getByRole('combobox', { name: '选择Folio 产品规格' }))
-    await user.click(await screen.findByRole('option', { name: '10 kg/箱' }))
+    await user.click(await screen.findByRole('option', { name: '待补号，10 kg/箱' }))
     await user.click(within(screen.getByRole('dialog', { name: '选用 Folio 产品规格' })).getByRole('button', { name: '选用共同资料' }))
 
     expect(postJson).toHaveBeenCalledWith('/api/folio-bindings', {

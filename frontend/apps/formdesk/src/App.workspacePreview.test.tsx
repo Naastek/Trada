@@ -214,18 +214,18 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(beforeUnloadEvent.defaultPrevented).toBe(true)
     expect(window.confirm).not.toHaveBeenCalled()
 
-    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    await userEvent.click(screen.getByRole('button', { name: '往来集团' }))
 
     const firstDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
     expect(window.confirm).not.toHaveBeenCalled()
     await userEvent.click(within(firstDialog).getByRole('button', { name: '取消' }))
     expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    await userEvent.click(screen.getByRole('button', { name: '往来集团' }))
     const secondDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
     await userEvent.click(within(secondDialog).getByRole('button', { name: '放弃并继续' }))
 
-    expect(await screen.findByRole('heading', { name: '客户' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '往来集团' })).toBeInTheDocument()
     expect(window.confirm).not.toHaveBeenCalled()
   })
 
@@ -378,13 +378,13 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
 
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
-    expect(within(mobileNavigation).getByRole('button', { name: '客户' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '往来集团' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '签章' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '账号' })).toBeInTheDocument()
 
-    await userEvent.click(within(mobileNavigation).getByRole('button', { name: '客户' }))
+    await userEvent.click(within(mobileNavigation).getByRole('button', { name: '往来集团' }))
 
-    expect(screen.getByRole('heading', { name: '客户' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '往来集团' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
   })
 

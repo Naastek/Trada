@@ -68,9 +68,9 @@ export function isSigningPresetVisibleForUser(preset: SigningPresetRecord, user:
 }
 
 export const settingsPanelLabels: Record<SettingsPanel, string> = {
-  customers: '客户',
-  serviceCompanies: '主体',
-  upstreamCompanies: '上游',
+  customers: '往来集团',
+  serviceCompanies: '我方主体',
+  upstreamCompanies: '上游主体',
   products: '产品',
   contracts: '合同',
   warehouses: '仓库',

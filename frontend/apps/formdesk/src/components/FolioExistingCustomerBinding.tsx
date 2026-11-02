@@ -81,22 +81,22 @@ export function FolioExistingCustomerBinding({
   return (
     <>
       <Button disabled={disabled} onClick={() => setOpen(true)}>关联 Folio</Button>
-      <Modal open={open} title="关联已有 Folio 客户" onClose={close}>
-        <p>FormDesk 客户：{customer.name}</p>
-        <p className="muted">请选择已经核对的 Folio 客户。系统只按所选资料的稳定 ID 关联，不会根据名称自动匹配，也不会新建资料。</p>
+      <Modal open={open} title="关联已有 Folio 往来集团" onClose={close}>
+        <p>FormDesk 往来集团：{customer.name}</p>
+        <p className="muted">请选择已经核对的 Folio 往来集团。系统只按所选资料的稳定 ID 关联，不会根据名称自动匹配，也不会新建资料。</p>
         <p className="muted">关联后，集团名称和简称采用 Folio 当前值；默认抬头与客户权限保持不变。</p>
         {candidates.length ? (
           <SelectField
-            ariaLabel="Folio 客户"
+            ariaLabel="Folio 往来集团"
             disabled={saving}
             emptyLabel="请选择"
-            label="Folio 客户"
+            label="Folio 往来集团"
             options={candidates}
             sortOptions={false}
             value={selectedId}
             onChange={setSelectedId}
           />
-        ) : <EmptyState title={null} message="暂无可关联的 Folio 客户。" />}
+        ) : <EmptyState title={null} message="暂无可关联的 Folio 往来集团。" />}
         <ModalActions align="end">
           <Button disabled={saving} onClick={close}>取消</Button>
           <Button disabled={saving || !selectedId} variant="primary" onClick={() => void bind()} loading={saving}>{'确认关联'}</Button>

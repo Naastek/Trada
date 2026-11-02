@@ -1,0 +1,135 @@
+import { isDeepStrictEqual } from 'node:util'
+import { getCatalog, type AttachmentValue } from './catalog.js'
+import { externalLinks, textCell } from './feishuCodec.js'
+import { FeishuError, type ExternalField, type ExternalRecord, type FeishuClient } from './feishuClient.js'
+import type { Repository } from './repository.js'
+import type { ProjectionStatus, ProjectionSummary } from './projectionService.js'
+
+const idField = 'Folio ID'
+const codeField = 'Folio编号'
+const versionField = 'Folio版本'
+const availabilityField = 'Folio状态'
+const contactFields = [{ name: '所属主体', type: 'link', target: 'entities' }, { name: '姓名', type: 'text' }, { name: '联系电话', type: 'text' }, { name: '资料状态', type: 'select' }] as const
+const kinds = ['groups', 'entities', 'products', 'skus', 'locations', 'contacts'] as const
+type Kind = typeof kinds[number]
+type Projection = { run(): Promise<ProjectionSummary>; status(): ProjectionStatus }
+const scalar = (value: unknown) => value === undefined || value === null ? null : textCell(value)
+
+/** Outbound only. Remote reads verify backup receipts; they never update master data. */
+export function createPrimaryService(repository: Repository, client: FeishuClient | null, projection?: Projection) {
+  const store = repository.primary
+  if (!store || repository.readModel) throw new Error('Folio 正式资料服务要求独立的正式资料库')
+  let inFlight: Promise<unknown> | null = null
+  function status() {
+    const deliveries = store!.jobs()
+    return { configured: Boolean(client), running: Boolean(inFlight), conflicts: [], counts: {},
+      primary: { deliveries, backupConfigured: Boolean(client?.config.backupContacts) },
+      ...(projection ? { projection: projection.status() } : {}),
+    }
+  }
+  async function project() {
+    const jobs = store!.jobs().filter(job => job.target === 'projection' && job.state !== 'succeeded')
+    if (!jobs.length) return { status: 'succeeded', errors: 0, conflicts: 0 }
+    try {
+      const result = await projection?.run()
+      const success = result?.status === 'succeeded'
+      for (const job of jobs) store!.finish(job.recordId, 'projection', job.version, success ? 'succeeded' : 'failed', success ? null : projection ? '应用同步未完成，请重试' : '应用同步尚未配置')
+      return result ?? { status: 'unconfigured', errors: 0, conflicts: 0 }
+    } catch { for (const job of jobs) store!.finish(job.recordId, 'projection', job.version, 'failed', '应用同步失败，请重试'); return { status: 'failed', errors: 1, conflicts: 0 } }
+  }
+  function assertSchema(kind: Kind, fields: ExternalField[]) {
+    const required = [{ name: idField, type: 1 }, { name: codeField, type: 1 }, { name: versionField, type: 2 }, { name: availabilityField, type: 1 }]
+    const definitions = kind === 'contacts' ? contactFields : getCatalog(kind).fields
+    const types: Record<string, number[]> = { text: [1], number: [2], select: [3], multiSelect: [4], link: [18, 21], attachment: [17], date: [5] }
+    if (required.some(item => !fields.some(field => field.field_name === item.name && field.type === item.type)) || definitions.some(item => !fields.some(field => field.field_name === item.name && types[item.type].includes(field.type)))) throw new FeishuError('飞书备份表结构不完整，请核对备份字段配置')
+  }
+  async function backup() {
+    const jobs = store!.jobs().filter(job => job.target === 'backup')
+    if (!jobs.length) return
+    try {
+      if (!client?.config.backupContacts) throw new FeishuError('飞书备份尚未完整配置')
+      // Validate every destination before the first external mutation.
+      const snapshots = new Map<Kind, ExternalRecord[]>()
+      for (const kind of kinds) {
+        assertSchema(kind, await client.listFields(kind))
+        const rows = await client.listRecords(kind)
+        if (rows.some(row => !row.record_id || !row.fields) || new Set(rows.map(row => row.record_id)).size !== rows.length) throw new FeishuError('飞书备份分页不完整')
+        const identities = rows.flatMap(row => { const id = scalar(row.fields[idField]); return id ? [id] : [] })
+        if (new Set(identities).size !== identities.length) throw new FeishuError('飞书存在重复的 Folio 备份身份，请核对')
+        snapshots.set(kind, rows)
+      }
+      for (const kind of kinds) for (const job of jobs.filter(item => item.kind === kind)) {
+        try {
+          const record = kind === 'contacts' ? repository.getContact(job.recordId) : repository.getSyncRecord(kind, job.recordId)
+          const snapshotVersion = record.version
+          const receipt = store!.receipt(record.id, 'externalId' in record ? record.externalId : null)
+          const rows = snapshots.get(kind)!
+          const marked = rows.find(row => scalar(row.fields[idField]) === record.id)
+          let prior = marked ?? rows.find(row => row.record_id === receipt.externalId)
+          if (prior && scalar(prior.fields[idField]) !== null && scalar(prior.fields[idField]) !== record.id) throw new FeishuError('备份记录已属于其他 Folio 资料')
+          if (!prior && receipt.externalId) {
+            const checked = await client.getRecordIfExists(kind, receipt.externalId)
+            if (checked) {
+              if (scalar(checked.fields[idField]) !== null && scalar(checked.fields[idField]) !== record.id) throw new FeishuError('备份记录已属于其他 Folio 资料')
+              prior = checked
+            } else store!.remoteDeleted(record.id)
+          }
+          const currentReceipt = store!.receipt(record.id)
+          const definitions = kind === 'contacts' ? contactFields : getCatalog(kind).fields
+          const values: Record<string, unknown> = kind === 'contacts' && 'entityId' in record ? { 所属主体: [record.entityId], 姓名: record.name, 联系电话: record.phone, 资料状态: record.status } : 'fields' in record ? record.fields : {}
+          const encoded: Record<string, unknown> = { [idField]: record.id, [codeField]: 'code' in record ? record.code : null, [versionField]: snapshotVersion, [availabilityField]: 'availability' in record ? record.availability : 'available' }
+          for (const field of definitions) {
+            const value = values[field.name]
+            if (field.type === 'link') encoded[field.name] = (value as string[]).map(id => {
+              const parentJob = store!.jobs().find(item => item.recordId === id && item.target === 'backup')
+              const parentReceipt = store!.receipt(id)
+              if (!parentReceipt.externalId || parentJob?.state !== 'succeeded' || parentReceipt.version !== parentJob.version) throw new FeishuError('关联资料备份未完成，请先重试关联资料')
+              return parentReceipt.externalId
+            })
+            else if (field.type === 'attachment') {
+              encoded[field.name] = []
+              for (const file of value as AttachmentValue[]) {
+                const local = store!.download(file.fileToken)
+                let token = local.remoteToken
+                if (!token) { token = (await client.uploadAttachment({ data: local.data, name: local.name, type: local.type })).fileToken; store!.bindFile(file.fileToken, token) }
+                ;(encoded[field.name] as unknown[]).push({ file_token: token })
+              }
+            } else encoded[field.name] = value
+          }
+          if (!prior && currentReceipt.createAttempted) throw new FeishuError('飞书新增结果待核对，已暂停重复创建')
+          if (!prior) store!.markCreate(record.id, true)
+          let written: ExternalRecord
+          try { written = prior ? await client.updateRecord(kind, prior.record_id, encoded) : await client.createRecord(kind, encoded, currentReceipt.operationId) }
+          catch (error) { if (!prior && error instanceof FeishuError && !error.uncertain) store!.markCreate(record.id, false); throw error }
+          // Persist identity before readback. A missing response is recovered by the stable marker on the next run.
+          store!.bind(record.id, written.record_id, 0)
+          const readback = await client.getRecord(kind, written.record_id)
+          if (scalar(readback.fields[idField]) !== record.id || Number(readback.fields[versionField]) !== snapshotVersion || scalar(readback.fields[codeField]) !== encoded[codeField] || scalar(readback.fields[availabilityField]) !== encoded[availabilityField]) throw new FeishuError('飞书备份结果未通过核对')
+          for (const field of definitions) {
+            const remote = readback.fields[field.name]
+            const expected = encoded[field.name]
+            const actual = field.type === 'link' ? externalLinks(remote) : field.type === 'attachment' ? (remote as Array<{ file_token: string }> ?? []).map(file => file.file_token).sort() : field.type === 'multiSelect' ? [...(remote as string[] ?? [])].sort() : field.type === 'number' ? remote == null ? null : Number(remote) : scalar(remote)
+            const wanted = field.type === 'link' ? [...expected as string[]].sort() : field.type === 'attachment' ? (expected as Array<{ file_token: string }>).map(file => file.file_token).sort() : field.type === 'multiSelect' ? [...expected as string[]].sort() : expected
+            if (!isDeepStrictEqual(actual, wanted)) throw new FeishuError('飞书备份字段未通过核对')
+          }
+          store!.bind(record.id, written.record_id, snapshotVersion)
+          store!.finish(record.id, 'backup', snapshotVersion, 'succeeded')
+        } catch (error) { store!.finish(job.recordId, 'backup', job.version, 'failed', error instanceof FeishuError && error.message === '飞书新增结果待核对，已暂停重复创建' ? error.message : '飞书备份未完成，请核对配置并重试') }
+      }
+    } catch (error) {
+      const message = error instanceof FeishuError ? error.message : '飞书备份失败，请重试'
+      for (const job of jobs) store!.finish(job.recordId, 'backup', job.version, 'failed', message)
+    }
+  }
+  return {
+    status,
+    project,
+    run() {
+      if (!inFlight) inFlight = (async () => { await project(); await backup(); return status() })().finally(() => { inFlight = null })
+      return inFlight.then(() => status())
+    },
+    uploadAttachment: async (input: Parameters<typeof store.upload>[0]) => store.upload(input),
+    downloadAttachment: async (token: string) => store.download(token),
+    async stop() { await inFlight },
+  }
+}

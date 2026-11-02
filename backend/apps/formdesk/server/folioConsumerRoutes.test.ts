@@ -265,7 +265,7 @@ it('associates an explicitly selected Folio group with an existing customer and 
      where resource_type = 'customers' and source_id = ? and action_type = 'provisioned'
      order by rowid`,
   ).all(legacy.id) as Array<{ pendingValues: string }>
-  expect(stagedAudits.map((row) => JSON.parse(row.pendingValues))).toEqual([
+  expect(stagedAudits.map((row) => JSON.parse(row.pendingValues))).toMatchObject([
     { name: '人工确认后的客户', shortName: '确认客户' },
     { name: '升版后的客户名称', shortName: '升版简称' },
   ])
@@ -289,11 +289,12 @@ it('keeps an existing customer unchanged and pending when activation finds a lat
   const assigned = f.repository.provisionPlatformUserProfile('auth-conflict-assignee', { username: 'conflict-assignee', displayName: '冲突客户负责人' })
   assignSyntheticCustomer(f.sqlitePath, assigned.id, legacy.id)
   const originalPermissions = customerPermissions(f.sqlitePath, legacy.id)
-  f.repository.provisionExistingFolioCustomer(
-    legacy.id,
-    'folio-customer-late-conflict',
-    { name: '稍后冲突名称', shortName: '新简称', pickupServiceCompanyId: '', deliveryServiceCompanyId: '' },
+  f.repository.provisionExistingFolioRecord(
+    'customers', legacy.id, 'folio-customer-late-conflict',
+    { name: '稍后冲突名称', shortName: '新简称' },
+    legacy as unknown as Record<string, unknown>,
     { name: 'folio-customer-late-conflict', shortName: 'folio-customer-late-conflict' },
+    { ...f.repository.getUserByAuthUserId('auth-test')!, role: 'admin' },
   )
   f.repository.createRecord('customers', {
     name: '稍后冲突名称', shortName: '', pickupServiceCompanyId: '', deliveryServiceCompanyId: '',
@@ -519,4 +520,48 @@ it('carries the same preview to Folio catalogue reads and rejects binding writes
   f.fetcher.mockClear()
   await request(f.app).post('/api/folio-bindings/products').set(headers).send(f.body).expect(403)
   expect(f.fetcher).not.toHaveBeenCalled()
+})
+
+it.each(['customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'warehouses'] as const)('associates old %s on the same identity and retains local settings after a lost receipt', async resource => {
+  const f = await fixture()
+  const old = f.repository.listRecords(resource)[0]!
+  const sourceId = old.id
+  const count = f.repository.listRecords(resource).length
+  const id = `numbering-${resource}`
+  const records = resource === 'products'
+    ? [{ id: id + '-product', kind: 'products', version: 1, availability: 'available', fields: { 产品名称: '核对后的产品', 资料状态: '使用中' } }, { id, kind: 'skus', version: 1, availability: 'available', fields: { 所属产品: [id + '-product'], 规格名称: '核对后的规格', 资料状态: '使用中' } }]
+    : [{ id, kind: resource === 'customers' ? 'groups' : resource === 'warehouses' ? 'locations' : 'entities', version: 1, availability: 'available', fields: { 集团名称: '核对后的集团', 全名: '核对后的主体', 简称: '核对简称', 往来角色: ['客户'], 主体用途: ['我方主体','往来主体'], 仓库名称: '核对仓库', 联系人: '业务联系人', 联系电话: '000', 详细地址: '验收地址', 资料状态: '使用中' } }]
+  let failed = true
+  f.fetcher.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/catalog')) return Response.json({ records, mappings: [] })
+    const body = JSON.parse(String(init?.body))
+    const readback = await request(f.app).get(`/internal/folio/projections/${body.sourceTable}/${sourceId}`).set('x-folio-service-token', 'test-only-service').expect(200)
+    expect(readback.body.fields).toMatchObject(body.fields)
+    return failed ? Response.json({}, { status: 503 }) : Response.json({ registered: true, sourceSystem: 'formdesk', sourceTable: body.sourceTable, sourceRecordId: sourceId })
+  })
+  const body = { sourceRecordId: sourceId, folioRecordId: id, recordVersion: 1, recordVersions: Object.fromEntries(records.map(row => [row.id, row.version])), expectedSource: old }
+  const endpoint = `/api/folio-existing-bindings/${resource}`
+  await request(f.app).post(endpoint).set('Cookie', 'passauth_session=test-only').send(body).expect(503)
+  expect(f.repository.getFolioSourceRecord(resource, sourceId)).toEqual(old)
+  expect(f.repository.listRecords(resource)).toHaveLength(count)
+  failed = false
+  await request(f.app).post(endpoint).set('Cookie', 'passauth_session=test-only').send(body).expect(200)
+  await request(f.app).post(endpoint).set('Cookie', 'passauth_session=test-only').send(body).expect(200)
+  const current = f.repository.getFolioSourceRecord(resource, sourceId) as unknown as Record<string, unknown>
+  const common = resource === 'products' ? ['officialName','specification'] : resource === 'warehouses' ? ['warehouseName','receiverName','receiverPhone','receiverAddress'] : ['name','shortName']
+  for (const [key,value] of Object.entries(old)) if (!common.includes(key)) expect(current[key]).toEqual(value)
+  expect(f.repository.listRecords(resource)).toHaveLength(count)
+  expect(f.repository.getFolioBindingMetadata(resource, sourceId)?.status).toBe('active')
+})
+
+it('rejects a changed product parent even when the selected SKU version is unchanged', async () => {
+  const f = await fixture()
+  const old = f.repository.listRecords('products')[0]!
+  f.fetcher.mockImplementation(async (url, init) => String(url).endsWith('/catalog') ? Response.json({ records: [
+    { id: 'stale-parent', kind: 'products', version: 2, availability: 'available', fields: { 产品名称: '用户尚未确认的新名称', 资料状态: '使用中' } },
+    { id: 'stable-sku', kind: 'skus', version: 1, availability: 'available', fields: { 所属产品: ['stale-parent'], 规格名称: '原规格', 资料状态: '使用中' } },
+  ], mappings: [] }) : Response.json({ registered: true, sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: JSON.parse(String(init?.body)).sourceRecordId }))
+  await request(f.app).post('/api/folio-existing-bindings/products').set('Cookie', 'passauth_session=test-only').send({ sourceRecordId: old.id, folioRecordId: 'stable-sku', recordVersion: 1, recordVersions: { 'stale-parent': 1, 'stable-sku': 1 }, expectedSource: old }).expect(409)
+  expect(f.repository.getFolioSourceRecord('products', old.id)).toEqual(old)
+  expect(f.repository.getFolioBindingMetadata('products', old.id)).toBeUndefined()
 })

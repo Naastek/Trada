@@ -284,7 +284,7 @@ export function FolioRecordModal({
   }, [kind, open, sourceId, sourceMapped, table])
 
   const catalog = useMemo(() => bootstrap?.catalogs.find((item) => item.key === record?.kind) ?? null, [bootstrap, record?.kind])
-  const canEdit = Boolean(bootstrap?.actor.canEdit)
+  const canEdit = Boolean(bootstrap?.actor.canEdit && !bootstrap.masterDataMode?.startsWith('read-model'))
   const disabled = saving || uploading || !canEdit
 
   function changeField(name: string, value: unknown) {

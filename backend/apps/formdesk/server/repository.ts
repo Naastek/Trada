@@ -1068,7 +1068,7 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     updateProductSettings: runtime.updateProductSettings.bind(runtime),
     updateWarehouseSettings: runtime.updateWarehouseSettings.bind(runtime),
     provisionFolioRecord: runtime.provisionFolioRecord.bind(runtime),
-    provisionExistingFolioCustomer: runtime.provisionExistingFolioCustomer.bind(runtime),
+    provisionExistingFolioRecord: runtime.provisionExistingFolioRecord.bind(runtime),
     findFolioBindingSource: runtime.findFolioBindingSource.bind(runtime),
     getFolioBindings: runtime.getFolioBindings.bind(runtime),
     getFolioBindingMetadata: runtime.getFolioBindingMetadata.bind(runtime),

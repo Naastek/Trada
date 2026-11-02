@@ -108,8 +108,8 @@ describe('Richer management accounting workspace', () => {
     mockApi(); render(<App />)
     const tree = await screen.findByRole('complementary', { name: '业务地图树导航' })
     expect(screen.getByRole('region', { name: '集团与业务组详情' })).toHaveTextContent('全部业务概览')
-    fireEvent.click(within(tree).getByRole('button', { name: '广州客户集团' }))
-    expect(screen.getByRole('region', { name: '集团与业务组详情' })).toHaveTextContent('广州客户集团')
+    fireEvent.click(within(tree).getByRole('button', { name: '广州往来集团' }))
+    expect(screen.getByRole('region', { name: '集团与业务组详情' })).toHaveTextContent('广州往来集团')
     fireEvent.click(within(tree).getByRole('button', { name: '华南现货' }))
     expect(screen.getByRole('region', { name: '集团与业务组详情' })).toHaveTextContent('预计利润 ¥300.00')
     expect(screen.getByRole('table', { name: '范围内具体业务' })).toHaveTextContent('林可')
@@ -126,7 +126,7 @@ describe('Richer management accounting workspace', () => {
   it('keeps scope evidence separated by currency and leaves incomplete profit unknown', async () => {
     window.history.replaceState({}, '', '/trada/richer/?view=business&businessPortfolio=bp-1&customerGroup=cg-1')
     const usd = { ...reportingSummary.portfolio[0]!, currency: 'USD', quantityUnit: '箱', contributionMarginAmount: '25.00' }
-    const incomplete = { dealId: deal.id, code: deal.code, category: deal.category, productId: deal.productId, productName: deal.productName, customerGroupId: 'cg-1', customerGroupName: '广州客户集团', ownerAuthUserId: actor.authUserId, currency: 'EUR', quantityUnit: '袋', purchaseQuantity: '1', saleQuantity: '1', revenueAmount: null, purchaseCostAmount: null, directCostAmount: '0.00', contributionMarginAmount: null, marginRate: null, health: null, coverage: 'partial', notes: [], warnings: ['缺少销售价格证据'], cashOccupation: reportingSummary.portfolio[0]!.cashOccupation }
+    const incomplete = { dealId: deal.id, code: deal.code, category: deal.category, productId: deal.productId, productName: deal.productName, customerGroupId: 'cg-1', customerGroupName: '广州往来集团', ownerAuthUserId: actor.authUserId, currency: 'EUR', quantityUnit: '袋', purchaseQuantity: '1', saleQuantity: '1', revenueAmount: null, purchaseCostAmount: null, directCostAmount: '0.00', contributionMarginAmount: null, marginRate: null, health: null, coverage: 'partial', notes: [], warnings: ['缺少销售价格证据'], cashOccupation: reportingSummary.portfolio[0]!.cashOccupation }
     mockApi({ [`${API}/reporting/summary`]: { summary: { ...reportingSummary, portfolio: [...reportingSummary.portfolio, usd], fullCyclePortfolio: [incomplete] } } })
     render(<App />)
     const scope = await screen.findByRole('region', { name: '集团与业务组详情' })
@@ -143,7 +143,7 @@ describe('Richer management accounting workspace', () => {
 
   it('restores a portfolio detail with evidence after reload and keeps empty customer groups selectable', async () => {
     window.history.replaceState({}, '', '/trada/richer/?view=business&businessPortfolio=bp-1&customerGroup=cg-1')
-    mockApi({ [`${API}/customer-groups`]: { customerGroups: [{ id: 'cg-1', name: '广州客户集团', status: 'active', createdAt: '', updatedAt: '' }, { id: 'cg-empty', name: '暂无业务集团', status: 'active', createdAt: '', updatedAt: '' }] } })
+    mockApi({ [`${API}/customer-groups`]: { customerGroups: [{ id: 'cg-1', name: '广州往来集团', status: 'active', createdAt: '', updatedAt: '' }, { id: 'cg-empty', name: '暂无业务集团', status: 'active', createdAt: '', updatedAt: '' }] } })
     const first = render(<App />)
     expect(await screen.findByRole('region', { name: '集团与业务组详情' })).toHaveTextContent('华南现货')
     first.unmount(); render(<App />)
@@ -157,7 +157,7 @@ describe('Richer management accounting workspace', () => {
   it('opens a specific business from the operating summary without opening its action menu', async () => {
     mockApi(); render(<App />); await screen.findByText('预估经营毛利'); openBusinessLedger()
     const row = getBusinessAnalysisRow()
-    fireEvent.click(within(row).getByRole('button', { name: /广州客户集团/ }))
+    fireEvent.click(within(row).getByRole('button', { name: /广州往来集团/ }))
     expect(await screen.findByRole('heading', { name: 'TD-001', level: 2 })).toBeInTheDocument()
     expect(screen.getByRole('complementary', { name: '业务地图树导航' })).toBeInTheDocument()
     expect(screen.queryByRole('menu', { name: '业务 TD-001 操作' })).not.toBeInTheDocument()
@@ -168,7 +168,7 @@ describe('Richer management accounting workspace', () => {
     setViewport(640)
     window.history.replaceState({}, '', '/trada/richer/?view=business')
     mockApi(); render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '广州客户集团' }))
+    fireEvent.click(await screen.findByRole('button', { name: '广州往来集团' }))
     expect(within(screen.getByRole('region', { name: '集团与业务组详情' })).getByRole('group', { name: '业务范围摘要' })).toHaveTextContent('经营结果待核对')
     fireEvent.click(screen.getByRole('button', { name: '华南现货' }))
     expect(screen.getByRole('region', { name: '集团与业务组详情' })).toHaveTextContent('预计利润 ¥300.00')
@@ -215,7 +215,7 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByRole('checkbox', { name: '只看合同未就绪' })).toBeChecked()
     expect(screen.getByRole('button', { name: '全部业务概览' })).toBeInTheDocument()
     expect(screen.queryByText('闭环缺口')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /广州客户集团 展开/ }))
+    fireEvent.click(screen.getByRole('button', { name: /广州往来集团 展开/ }))
     fireEvent.click(screen.getByRole('button', { name: /华南现货 展开/ }))
     expect(screen.getByRole('region', { name: '集团与业务组详情' })).toHaveTextContent('合同待就绪1 笔')
   })
@@ -381,7 +381,7 @@ describe('Richer management accounting workspace', () => {
     expect(screen.queryByRole('button', { name: '新增销售合同' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
     const createDialog = await screen.findByRole('dialog', { name: '新增一份合同' })
-    expect(within(createDialog).getByLabelText('关联业务')).toHaveTextContent('广州客户集团，铜精矿，标准铜精矿')
+    expect(within(createDialog).getByLabelText('关联业务')).toHaveTextContent('广州往来集团，铜精矿，标准铜精矿')
     expect(within(createDialog).getByRole('tab', { name: /新增采购合同/ })).toHaveAttribute('aria-selected', 'true')
     fireEvent.click(within(createDialog).getByRole('tab', { name: /新增销售合同/ }))
     await waitFor(() => expect(within(screen.getByRole('dialog', { name: '新增一份合同' })).getByRole('tab', { name: /新增销售合同/ })).toHaveAttribute('aria-selected', 'true'))
@@ -623,7 +623,7 @@ describe('Richer management accounting workspace', () => {
     mockApi({ [`${API}/trade-deals`]: { tradeDeals: [activeGapDeal, actionOnlyDeal, closedGapDeal] } })
     render(<App />)
     await screen.findByRole('heading', { name: '业务地图', level: 2 })
-    fireEvent.click(screen.getByRole('button', { name: /广州客户集团 展开/ }))
+    fireEvent.click(screen.getByRole('button', { name: /广州往来集团 展开/ }))
     fireEvent.click(screen.getByRole('button', { name: /华南现货 展开/ }))
     expect(within(screen.getByRole('complementary', { name: '业务地图树导航' })).getByRole('button', { name: /TD-ACTIVE-GAP/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /TD-ACTION-ONLY/ })).not.toBeInTheDocument()
@@ -710,7 +710,7 @@ describe('Richer management accounting workspace', () => {
     await screen.findByRole('heading', { name: 'TD-001', level: 2 })
     fireEvent.click(screen.getByRole('button', { name: '录入运费' }))
     const dialog = screen.getByRole('dialog', { name: '录入运费单' })
-    expect(within(dialog).getByLabelText('关联业务')).toHaveTextContent('广州客户集团 / 华南现货 / TD-001')
+    expect(within(dialog).getByLabelText('关联业务')).toHaveTextContent('广州往来集团 / 华南现货 / TD-001')
     expect(within(dialog).getByRole('checkbox', { name: /EX-001/ })).toBeInTheDocument()
     expect(within(dialog).queryByRole('checkbox', { name: /EX-OUTSIDE/ })).not.toBeInTheDocument()
   })

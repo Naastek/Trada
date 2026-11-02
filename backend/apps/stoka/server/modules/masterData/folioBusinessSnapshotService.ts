@@ -1,3 +1,4 @@
+import { isExistingPending } from './folioExistingBinding.js'
 import { HttpError } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { Queryable } from '../../shared/types.js'
@@ -59,6 +60,7 @@ async function resolveSnapshot(client: Queryable, input: SnapshotInput, previous
     `select source_table, source_id, folio_record_id, status, field_bindings from folio_source_bindings
      where ${sources.map((_, index) => `(source_table=$${index * 2 + 1} and source_id=$${index * 2 + 2})`).join(' or ')}`, sources.flatMap(source => [source.sourceTable, source.sourceRecordId]),
   ) : { rows: [] }
+  bindings.rows = bindings.rows.filter(row => !isExistingPending(row))
   if (bindings.rows.some(row => row.status !== 'active')) throw new HttpError(409, '共同资料尚未完成登记，不能保存业务事实')
   const staticManaged = loadFolioManagedSources(process.env.FOLIO_MANAGED_SOURCES_PATH)
   const managedSources = sources.filter(source => bindings.rows.some(row => row.source_table === source.sourceTable && row.source_id === source.sourceRecordId) || staticManaged.get(source.sourceTable)?.has(source.sourceRecordId))

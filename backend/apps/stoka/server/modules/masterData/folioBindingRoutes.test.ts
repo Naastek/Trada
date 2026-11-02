@@ -160,3 +160,26 @@ it.each([
     try { await cleanupTestServers() } finally { await pool.end() }
   }
 })
+
+it('denies a scoped planner associating another customer before any catalog or mapping write', async () => {
+  const pool = await createTestPool(true)
+  try {
+    const user = (await pool.query<{ id: string; username: string; display_name: string }>("select id,username,display_name from users where role='planner' limit 1")).rows[0]!
+    const customers = (await pool.query<{ id: string; customer_name: string }>('select id,customer_name from customers limit 2')).rows
+    expect(customers).toHaveLength(2)
+    await pool.query('delete from user_customer_scopes where user_id=$1', [user.id])
+    await pool.query('insert into user_customer_scopes(id,user_id,customer_id) values($1,$2,$3)', ['numbering-test-scope', user.id, customers[0]!.id])
+    const outside = customers[1]!
+    const remote = vi.fn(async (url: string) => Response.json(url.endsWith('/catalog') ? { records: [{ id: 'scope-group', kind: 'groups', version: 1, availability: 'available', fields: { 集团名称: '不应覆盖的集团', 往来角色: ['客户'] } }], mappings: [] } : { registered: true, sourceSystem: 'stoka', sourceTable: 'customers', sourceRecordId: outside.id }))
+    vi.stubGlobal('fetch', remote)
+    const app = express(); app.use(express.json())
+    app.use((req, _res, next) => { req.pool = pool; req.currentUser = { id: user.id, username: user.username, displayName: user.display_name, role: 'planner' }; req.platformAuth = { accountId: 'scope-account', sessionFingerprint: 'scope-session' }; next() })
+    app.use('/api', createFolioBindingRoutes({ token: 'scope-service', baseUrl: 'http://host.docker.internal/trada/folio', platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: 'scope-account', username: 'planner', moduleKey: 'folio', isPlatformAdmin: false }) }))
+    app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
+    const server = await createListeningTestServer(app)
+    await request(server).post('/api/folio-existing-bindings').set('Cookie', 'passauth_session=scope-session').send({ sourceTable: 'customers', sourceRecordId: outside.id, folioRecordId: 'scope-group', expectedSource: { customerName: outside.customer_name }, recordVersions: { 'scope-group': 1 } }).expect(403)
+    expect(remote).not.toHaveBeenCalled()
+    expect((await pool.query('select customer_name from customers where id=$1', [outside.id])).rows[0]?.customer_name).toBe(outside.customer_name)
+    expect((await pool.query('select * from folio_source_bindings where source_table=$1 and source_id=$2', ['customers', outside.id])).rows).toHaveLength(0)
+  } finally { try { await cleanupTestServers() } finally { await pool.end() } }
+})

@@ -558,7 +558,7 @@ function WorkflowModalContent({
       const refreshed = await richerApi.parties();
       const party = refreshed.find((row) => row.id === sourceId);
       if (!party || roles.some((role) => !party.roles.includes(role)) || (customerGroupId && party.customerGroupId !== customerGroupId)) {
-        throw new ApiError("该 Folio 资料已接入的往来单位不符合当前业务角色或客户集团，请先核对 Richer 业务资料。", 409);
+        throw new ApiError("该 Folio 资料已接入的往来主体不符合当前业务角色或往来集团，请先核对 Richer 业务资料。", 409);
       }
       setParties(refreshed);
       set("contractPartyId")(sourceId);
@@ -751,7 +751,7 @@ function WorkflowModalContent({
     setRecognitionAppliedFields((current) => new Set(current).add(fieldName));
     notify(`已填入${CONTRACT_RECOGNITION_FIELD_LABELS[fieldName]}`, "success");
   };
-  const recognitionPartyLabel = form.contractDirection === "purchase" ? "供应商往来单位" : "客户往来单位";
+  const recognitionPartyLabel = form.contractDirection === "purchase" ? "供应商往来主体" : "客户往来主体";
   const recognizedIdentitySuggestions = contractRecognition ? [
     { key: "first" as const, name: recognitionFieldValues.ownEntityName ?? contractRecognition.fields.ownEntityName.value, taxId: recognitionFieldValues.ownEntityTaxId ?? contractRecognition.fields.ownEntityTaxId.value, sourceText: contractRecognition.fields.ownEntityName.sourceText, confidence: contractRecognition.fields.ownEntityName.confidence },
     { key: "second" as const, name: recognitionFieldValues.counterpartyName ?? contractRecognition.fields.counterpartyName.value, taxId: recognitionFieldValues.counterpartyTaxId ?? contractRecognition.fields.counterpartyTaxId.value, sourceText: contractRecognition.fields.counterpartyName.sourceText, confidence: contractRecognition.fields.counterpartyName.confidence },
@@ -780,7 +780,7 @@ function WorkflowModalContent({
     if (selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document)) {
       setShowContractValidation(true);
       validatedContractProductIds();
-      if (!draftContext.dealId || !required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError("请补齐合同编号、我方签约主体和往来单位；未完成时可保存草稿。", 400);
+      if (!draftContext.dealId || !required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError("请补齐合同编号、我方签约主体和往来主体；未完成时可保存草稿。", 400);
       if (form.commercialTermsMode !== "framework" && (!required("currency", "quantity", "quantityUnit", "taxBasis", "taxRate", "priceBasis", "paymentDays", "start", "end") || !required(form.pricingMode === "total_amount" ? "totalAmount" : "unitPrice"))) throw new ApiError("请补齐报价和履行条款，或选择框架合同；未完成时可保存草稿。", 400);
       if (selection.kind === "legalContract" && !currentDraftAttachments.length) throw new ApiError("请上传合同文件；文件还没准备好时可以先保存草稿。", 400);
     }
@@ -806,7 +806,7 @@ function WorkflowModalContent({
       const isFrameworkContract = form.commercialTermsMode === "framework";
       const productIds = validatedContractProductIds();
       if (!contractFile) throw new ApiError("请先上传合同文件。", 400);
-      if (!dealId || !required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写合同编号、我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来单位"}。`, 400);
+      if (!dealId || !required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写合同编号、我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
       if (!isFrameworkContract && (!required("currency", "quantity", "quantityUnit", "taxBasis", "taxRate", "priceBasis", "paymentDays", "start", "end") || !required(form.pricingMode === "total_amount" ? "totalAmount" : "unitPrice"))) throw new ApiError("请填写高亮的报价和履行条款，或改为框架合同。", 400);
       setSaving(true);
       setContractSaveStatus((current) => ({ ...current, [direction]: "saving" }));
@@ -905,7 +905,7 @@ function WorkflowModalContent({
       if (draftEnabled) { await submitWorkflowDraft(); return; }
       if (selection.kind === "deal") {
         if (!required("customerGroupId", "productId") || (boot.businessPortfoliosSupported && !required("businessPortfolioId")) || (boot.capabilities.assignDealOwners && !required("ownerAuthUserId")))
-          throw new ApiError("请选择客户集团、业务组、品名和业务负责人。", 400);
+          throw new ApiError("请选择往来集团、业务组、品名和业务负责人。", 400);
         await richerApi.createDeal({
           customerGroupId: form.customerGroupId,
           ...(form.businessPortfolioId ? { businessPortfolioId: form.businessPortfolioId } : {}),
@@ -931,7 +931,7 @@ function WorkflowModalContent({
         const dealId = selection.deal?.id || form.dealId;
         const isFrameworkContract = form.commercialTermsMode === "framework";
         const productIds = validatedContractProductIds();
-        if (!dealId || !required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写合同编号、我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来单位"}。`, 400);
+        if (!dealId || !required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写合同编号、我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
         if (!isFrameworkContract && (!required("currency", "quantity", "quantityUnit", "taxBasis", "taxRate", "priceBasis", "paymentDays", "start", "end") || !required(form.pricingMode === "total_amount" ? "totalAmount" : "unitPrice"))) throw new ApiError("请填写高亮的报价和履行条款，或改为框架合同。", 400);
         await richerApi.createLegalContract({
           dealId,
@@ -958,7 +958,7 @@ function WorkflowModalContent({
         if (editingDraft) {
           const isFrameworkContract = selection.contract.contractStructure === "framework";
           const productIds = validatedContractProductIds();
-          if (!required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写合同编号、我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来单位"}。`, 400);
+          if (!required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写合同编号、我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
           if (!isFrameworkContract && (!required("currency", "quantity", "quantityUnit", "taxBasis", "taxRate", "priceBasis", "paymentDays", "start", "end") || !required(form.pricingMode === "total_amount" ? "totalAmount" : "unitPrice"))) throw new ApiError("请填写高亮的报价和履行条款。", 400);
           await richerApi.updateDraftLegalContract(selection.contract.id, {
             contractNumber: form.contractNumber,
@@ -1119,10 +1119,10 @@ function WorkflowModalContent({
     }
   };
   const title: Record<Exclude<ModalKind, null>, string> = {
-    party: "新增往来单位",
-    partyEdit: "编辑往来单位",
-    customerGroup: "新增客户集团",
-    customerGroupEdit: "编辑客户集团",
+    party: "新增往来主体",
+    partyEdit: "编辑往来主体",
+    customerGroup: "新增往来集团",
+    customerGroupEdit: "编辑往来集团",
     businessPortfolio: "新建业务组",
     businessPortfolioEdit: "编辑业务组",
     ownEntity: "新增主体",
@@ -1192,9 +1192,9 @@ function WorkflowModalContent({
           <div className="richer-deal-form-sections">
             <fieldset className="richer-form-section">
               <legend>客户与产品</legend>
-              <p className="richer-guidance">{selection.kind === "dealEdit" && !selection.deal?.customerGroupId ? "历史业务未绑定集团；管理员或财务可补绑，编码不变。" : selection.kind === "dealEdit" ? "业务可在同一客户集团的进行中业务组之间调整；销售合同可选择集团内往来单位。" : "保存后生成业务编号；签约主体在销售合同中选择。"}</p>
+              <p className="richer-guidance">{selection.kind === "dealEdit" && !selection.deal?.customerGroupId ? "历史业务未绑定集团；管理员或财务可补绑，编码不变。" : selection.kind === "dealEdit" ? "业务可在同一往来集团的进行中业务组之间调整；销售合同可选择集团内往来主体。" : "保存后生成业务编号；签约主体在销售合同中选择。"}</p>
               <FormGrid>
-                {selection.businessPortfolio ? <DisplayField label="客户集团" value={folioReferenceLabel(draftFolioReferences, 'customer_groups', selection.businessPortfolio?.customerGroupId ?? null) ?? customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "已绑定客户集团"} hint="从业务组内新建，不可修改" /> : selection.deal?.customerGroupId ? <DisplayField label="客户集团" value={selection.deal.customerGroupName ?? "已绑定客户集团"} hint="业务组必须属于该集团" /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("customerGroupId")(value); set("businessPortfolioId")(""); return; } void bindFolioDirect("customer_groups", selected, {}, async (sourceId) => { setCustomerGroups(await richerApi.customerGroups()); set("customerGroupId")(sourceId); set("businessPortfolioId")(""); }); }} />}
+                {selection.businessPortfolio ? <DisplayField label="往来集团" value={folioReferenceLabel(draftFolioReferences, 'customer_groups', selection.businessPortfolio?.customerGroupId ?? null) ?? customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "已绑定往来集团"} hint="从业务组内新建，不可修改" /> : selection.deal?.customerGroupId ? <DisplayField label="往来集团" value={selection.deal.customerGroupName ?? "已绑定往来集团"} hint="业务组必须属于该集团" /> : <SelectField label="往来集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("customerGroupId")(value); set("businessPortfolioId")(""); return; } void bindFolioDirect("customer_groups", selected, {}, async (sourceId) => { setCustomerGroups(await richerApi.customerGroups()); set("customerGroupId")(sourceId); set("businessPortfolioId")(""); }); }} />}
                 {boot.businessPortfoliosSupported ? selection.businessPortfolio ? <DisplayField label="业务组" value={selection.businessPortfolio.name} hint="具体业务将归入当前业务组" /> : <SelectField label="业务组" required options={businessPortfolioOptions} value={form.businessPortfolioId} onChange={set("businessPortfolioId")} sortOptions={false} /> : null}
                 <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("productId")(value); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); set("productId")(sourceId); }, undefined, selected); }} sortOptions={false} />
                 <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
@@ -1233,7 +1233,7 @@ function WorkflowModalContent({
               <legend>业务归属</legend>
               <FormGrid>
               {selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="从经营汇总发起，关联业务不可修改" /> : <SelectField label="关联业务" required options={dealOptions} value={sharedContractDealId} onChange={(value) => { const dealProductId = boot.deals.find((deal) => deal.id === value)?.productId ?? ""; recognitionRequestId.current += 1; setSharedContractDealId(value); setContractProductIds({ purchase: [dealProductId], sale: [dealProductId] }); setRecognizing(false); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value }, sale: { ...current.sale, dealId: value, contractPartyId: "" } })); setForm((current) => ({ ...current, dealId: value, contractPartyId: current.contractDirection === "sale" ? "" : current.contractPartyId })); }} />}
-                {selectedContractDeal ? <DisplayField label="客户集团" value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定客户集团"} /> : null}
+                {selectedContractDeal ? <DisplayField label="往来集团" value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定往来集团"} /> : null}
               </FormGrid>
             </fieldset>
             {contractProductEditor}
@@ -1280,7 +1280,7 @@ function WorkflowModalContent({
                               <SelectField ariaLabel={`选择${name} 对应${targetLabel}资料`} emptyLabel={`请选择${targetLabel}资料`} label={`对应${targetLabel}`} options={recordOptions} value={selectedId} onChange={(value) => setRecognitionIdentitySelections((current) => ({ ...current, [suggestion.key]: value }))} sortOptions={false} wrapOptionLabels />
                               <div className="richer-ai-recognition__identity-actions">
                                 <Button aria-label={`确认将${name}填入${targetLabel}`} disabled={!selectedId || confirmedId === selectedId} variant="primary" onClick={() => confirmRecognizedIdentity(suggestion.key)}>{confirmedId === selectedId && selectedId ? "已确认填入" : "确认填入"}</Button>
-                                {suggestion.name && (target === "ownEntity" ? boot.capabilities.manageMasterData : boot.capabilities.createParties) ? <Button onClick={() => beginRecognizedIdentityCreate(suggestion.key, suggestion, target)}>{target === "party" ? form.contractDirection === "sale" ? "去 Folio 新增客户" : "去 Folio 新增往来单位" : "去 Folio 新增主体"}</Button> : null}
+                                {suggestion.name && (target === "ownEntity" ? boot.capabilities.manageMasterData : boot.capabilities.createParties) ? <Button onClick={() => beginRecognizedIdentityCreate(suggestion.key, suggestion, target)}>{target === "party" ? form.contractDirection === "sale" ? "去 Folio 新增客户" : "去 Folio 新增往来主体" : "去 Folio 新增主体"}</Button> : null}
                               </div>
                             </div>
                           </div>;
@@ -1315,7 +1315,7 @@ function WorkflowModalContent({
               </div>
             </fieldset>
             <div className="richer-contract-sections">
-            <fieldset className="richer-form-section"><legend>签约信息</legend><div className="richer-contract-subsection"><h3>签约双方</h3><FormGrid><SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptionsWithFrozen} value={form.ownEntityId} onChange={chooseOwnEntity} />{form.contractDirection === "purchase" ? <SelectField label="供应商往来单位" required highlight={missingContractField("contractPartyId")} options={supplierOptionsWithFolio} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["supplier"])} /> : <SelectField label="客户往来单位" required highlight={missingContractField("contractPartyId")} emptyLabel={customerPartyOptions.length ? "请选择集团下往来单位" : "集团下暂无可用往来单位"} options={customerPartyOptions} value={form.contractPartyId} onChange={(value) => { if (!selectedContractDeal?.customerGroupId) { setError("当前业务未绑定客户集团，不能为客户往来单位确定归属。"); return; } chooseParty(value, ["customer"], selectedContractDeal.customerGroupId); }} wrapOptionLabels />}</FormGrid></div>
+            <fieldset className="richer-form-section"><legend>签约信息</legend><div className="richer-contract-subsection"><h3>签约双方</h3><FormGrid><SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptionsWithFrozen} value={form.ownEntityId} onChange={chooseOwnEntity} />{form.contractDirection === "purchase" ? <SelectField label="供应商往来主体" required highlight={missingContractField("contractPartyId")} options={supplierOptionsWithFolio} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["supplier"])} /> : <SelectField label="客户往来主体" required highlight={missingContractField("contractPartyId")} emptyLabel={customerPartyOptions.length ? "请选择集团下往来主体" : "集团下暂无可用往来主体"} options={customerPartyOptions} value={form.contractPartyId} onChange={(value) => { if (!selectedContractDeal?.customerGroupId) { setError("当前业务未绑定往来集团，不能为客户往来主体确定归属。"); return; } chooseParty(value, ["customer"], selectedContractDeal.customerGroupId); }} wrapOptionLabels />}</FormGrid></div>
             <div className="richer-contract-subsection"><h3>合同基本信息</h3><FormGrid><Field label="合同编号" required highlight={missingContractField("contractNumber")} value={form.contractNumber} onChange={set("contractNumber")} /><Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} /><Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} /><Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} /></FormGrid></div></fieldset>
             <fieldset className="richer-form-section"><legend>商业条款</legend><SelectField label="合同结构" options={CONTRACT_STRUCTURE_OPTIONS} value={form.commercialTermsMode} onChange={set("commercialTermsMode")} sortOptions={false} wrapOptionLabels />{form.commercialTermsMode === "framework" ? <p className="richer-guidance">补充报价或协议并形成修订后，方可启用和登记订单。</p> : <><FormGrid><SelectField label="币种" required highlight={missingContractField("currency")} options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} /><Field label="合同数量" required highlight={missingContractField("quantity")} inputMode="decimal" value={form.quantity} onChange={set("quantity")} /><SelectField label="数量单位" required highlight={missingContractField("quantityUnit")} options={quantityUnitOptions} value={form.quantityUnit} onChange={set("quantityUnit")} sortOptions={false} createAction={{ label: "新增数量单位", onSelect: () => setAddingQuantityUnit(true) }} /><SelectField label="计价方式" required options={[{ value: "unit_price", label: "按单价计价" }, { value: "total_amount", label: "仅约定合同总价" }]} value={form.pricingMode} onChange={set("pricingMode")} sortOptions={false} />{form.pricingMode === "total_amount" ? <Field label="合同总价" required highlight={missingContractField("totalAmount")} inputMode="decimal" value={form.totalAmount} onChange={set("totalAmount")} /> : <Field label="合同单价" required highlight={missingContractField("unitPrice")} inputMode="decimal" value={form.unitPrice} onChange={set("unitPrice")} />}<SelectField label="当前报价是否含税" required highlight={missingContractField("taxBasis")} options={TAX_OPTIONS} value={form.taxBasis} onChange={set("taxBasis")} sortOptions={false} /><SelectField label="增值税率" required highlight={missingContractField("taxRate")} options={taxRateOptions(form.taxRate)} value={form.taxRate} onChange={set("taxRate")} sortOptions={false} createAction={{ label: "新增增值税率", onSelect: () => setAddingTaxRate(form.contractDirection as "purchase" | "sale") }} /><SelectField label="报价交付方式" required highlight={missingContractField("priceBasis")} options={PRICE_OPTIONS} value={form.priceBasis} onChange={set("priceBasis")} sortOptions={false} /></FormGrid>{inlineQuantityUnitEditor}<p className="richer-guidance">总价按履行数量分摊；不反算合同单价。到货价不另计运费；出厂价如由本公司承担运输，应另行登记运费。</p></>}</fieldset>
             {form.commercialTermsMode === "priced" ? <fieldset className="richer-form-section"><legend>履行与账期</legend><div className="richer-contract-subsection"><FormGrid><Field label={paymentTermsLabel(form.contractDirection as "purchase" | "sale")} required highlight={missingContractField("paymentDays")} inputMode="numeric" value={form.paymentDays} onChange={set("paymentDays")} /><Field label="履行开始日期" required highlight={missingContractField("start")} type="date" value={form.start} onChange={set("start")} /><Field label="履行结束日期" required highlight={missingContractField("end")} type="date" value={form.end} onChange={set("end")} /></FormGrid><p className="richer-guidance">{paymentTermsHelp(form.contractDirection as "purchase" | "sale")} 运输、仓储等其他成本请在合同建立背靠背关系后单独追加。</p></div></fieldset> : null}
@@ -1332,7 +1332,7 @@ function WorkflowModalContent({
                 <DisplayField label="合同方向" value={selection.contract.direction === "purchase" ? "采购合同" : "销售合同"} />
                 <DisplayField label="合同结构" value={selection.contract.contractStructure === "framework" ? "框架合同" : "完整合同"} />
                 <SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptionsWithFrozen} value={form.ownEntityId} onChange={chooseOwnEntity} />
-                {form.contractDirection === "purchase" ? <SelectField label="供应商往来单位" required highlight={missingContractField("contractPartyId")} options={supplierOptionsWithFolio} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["supplier"])} /> : <SelectField label="客户往来单位" required highlight={missingContractField("contractPartyId")} options={customerPartyOptions} value={form.contractPartyId} onChange={(value) => { if (!selectedContractDeal?.customerGroupId) { setError("当前业务未绑定客户集团，不能为客户往来单位确定归属。"); return; } chooseParty(value, ["customer"], selectedContractDeal.customerGroupId); }} wrapOptionLabels />}
+                {form.contractDirection === "purchase" ? <SelectField label="供应商往来主体" required highlight={missingContractField("contractPartyId")} options={supplierOptionsWithFolio} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["supplier"])} /> : <SelectField label="客户往来主体" required highlight={missingContractField("contractPartyId")} options={customerPartyOptions} value={form.contractPartyId} onChange={(value) => { if (!selectedContractDeal?.customerGroupId) { setError("当前业务未绑定往来集团，不能为客户往来主体确定归属。"); return; } chooseParty(value, ["customer"], selectedContractDeal.customerGroupId); }} wrapOptionLabels />}
                 <Field label="合同编号" required highlight={missingContractField("contractNumber")} value={form.contractNumber} onChange={set("contractNumber")} />
                 <Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} />
                 <Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} />
@@ -1585,7 +1585,7 @@ function WorkflowModalContent({
                 required
                 options={carrierOptionsWithFolio}
                 value={form.carrierPartyId}
-                onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("carrierPartyId")(value); return; } void bindFolioDirect("parties", selected, { roles: ["carrier"] }, async (sourceId) => { const refreshed = await richerApi.parties(); const party = refreshed.find((row) => row.id === sourceId); if (!party?.roles.includes("carrier")) throw new ApiError("该 Folio 资料已接入的往来单位不是物流商，请先核对 Richer 业务资料。", 409); setParties(refreshed); set("carrierPartyId")(sourceId); }); }}
+                onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("carrierPartyId")(value); return; } void bindFolioDirect("parties", selected, { roles: ["carrier"] }, async (sourceId) => { const refreshed = await richerApi.parties(); const party = refreshed.find((row) => row.id === sourceId); if (!party?.roles.includes("carrier")) throw new ApiError("该 Folio 资料已接入的往来主体不是物流商，请先核对 Richer 业务资料。", 409); setParties(refreshed); set("carrierPartyId")(sourceId); }); }}
               />
               <Field
                 label="运费单号"
@@ -1640,7 +1640,7 @@ function WorkflowModalContent({
             <SelectField
               label="关联类型"
               options={[
-                { value: "party", label: "往来单位" },
+                { value: "party", label: "往来主体" },
                 { value: "trade_deal", label: "业务" },
                 { value: "execution", label: "执行记录" },
                 { value: "settlement_period", label: "结算期间" },

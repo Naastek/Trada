@@ -15,13 +15,14 @@ import {
   type PartyRole,
   type Product,
   richerApi,
+  request,
 } from "./api";
 import { openFolioCreate, type RicherBindingTable } from "./folioNavigation";
 
 const labels: Record<RicherBindingTable, string> = {
-  customer_groups: "客户集团",
-  own_entities: "自有主体",
-  parties: "往来单位",
+  customer_groups: "往来集团",
+  own_entities: "我方主体",
+  parties: "往来主体",
   products: "产品",
 };
 const folioKinds: Record<RicherBindingTable, string> = {
@@ -31,7 +32,7 @@ const folioKinds: Record<RicherBindingTable, string> = {
   products: "products",
 };
 function recordLabel(row: FolioCatalogRecord) {
-  return String(
+  return `${row.code?.trim() || '待补号'}，` + String(
     row.fields[
       row.kind === "groups"
         ? "集团名称"
@@ -40,7 +41,7 @@ function recordLabel(row: FolioCatalogRecord) {
         : row.kind === "skus"
         ? "规格名称"
         : "全名"
-    ] ?? row.id,
+    ] ?? '未命名资料',
   );
 }
 function folioError(reason: unknown, fallback: string) {
@@ -59,6 +60,7 @@ export function FolioBindingDialog({
   onBound,
   fixedConfiguration,
   initialSelection,
+  existing,
 }: {
   boot: Bootstrap;
   table: RicherBindingTable | null;
@@ -67,7 +69,10 @@ export function FolioBindingDialog({
   onBound?: (sourceId: string) => Promise<void> | void;
   fixedConfiguration?: { roles?: PartyRole[]; customerGroupId?: string };
   initialSelection?: { folioRecordId: string; folioSkuRecordId?: string };
+  existing?: { sourceId: string; name: string; fields: Record<string, string | null> };
 }) {
+  const [completedId, setCompletedId] = useState('');
+  const [refresh, setRefresh] = useState(0);
   const [catalog, setCatalog] = useState<FolioCatalog | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -79,8 +84,6 @@ export function FolioBindingDialog({
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   useEffect(() => {
-    if (!table) return;
-    setError("");
     setFolioRecordId(initialSelection?.folioRecordId ?? "");
     setFolioSkuRecordId(initialSelection?.folioSkuRecordId ?? "");
     setCategoryId("");
@@ -88,13 +91,19 @@ export function FolioBindingDialog({
     setRoles(fixedConfiguration?.roles ?? []);
     setContactName("");
     setContactPhone("");
+  }, [table, fixedConfiguration?.customerGroupId, fixedConfiguration?.roles, initialSelection?.folioRecordId, initialSelection?.folioSkuRecordId]);
+  useEffect(() => {
+    if (!table) return;
+    let active = true;
+    setCatalog(null);
+    setError("");
     void richerApi
       .folioCatalog(table)
-      .then(setCatalog)
-      .catch((reason: unknown) =>
-        setError(folioError(reason, "Folio 资料目录加载失败")),
-      );
-  }, [table, fixedConfiguration?.customerGroupId, fixedConfiguration?.roles, initialSelection?.folioRecordId, initialSelection?.folioSkuRecordId]);
+      .then(value => { if (active) setCatalog(value); })
+      .catch((reason: unknown) => { if (active) setError(folioError(reason, "Folio 资料目录加载失败")); });
+    return () => { active = false; };
+  }, [refresh, table, fixedConfiguration?.customerGroupId, fixedConfiguration?.roles, initialSelection?.folioRecordId, initialSelection?.folioSkuRecordId]);
+  useEffect(() => { setCompletedId('') }, [table, existing?.sourceId]);
   const records = useMemo(
     () =>
       (catalog?.records ?? []).filter(
@@ -104,7 +113,7 @@ export function FolioBindingDialog({
     [catalog],
   );
   const primary = records.filter(
-    (row) => row.kind === (table ? folioKinds[table] : ""),
+    (row) => row.kind === (table ? folioKinds[table] : "") && (table !== "customer_groups" || Array.isArray(row.fields["往来角色"]) && row.fields["往来角色"].includes("客户")) && (!["own_entities", "parties"].includes(table ?? "") || Array.isArray(row.fields["主体用途"]) && row.fields["主体用途"].includes(table === "own_entities" ? "我方主体" : "往来主体")),
   );
   const skus = records.filter(
     (row) =>
@@ -129,17 +138,17 @@ export function FolioBindingDialog({
               contactPhone: contactPhone || undefined,
             }
           : {};
-      const binding = await richerApi.createFolioBinding({
-        sourceTable: table,
-        folioRecordId,
-        ...(table === "products" ? { folioSkuRecordId } : {}),
-        configuration,
-      });
+      const versions = Object.fromEntries(records.filter(row => row.id === folioRecordId || table === 'products' && row.id === folioSkuRecordId).map(row => [row.id, row.version]));
+      const binding = completedId ? { sourceId: completedId } : existing
+        ? await request<{ sourceId: string }>('/folio-existing-bindings', { method: 'POST', body: JSON.stringify({ sourceTable: table, sourceRecordId: existing.sourceId, expectedSource: existing.fields, recordVersions: versions, folioRecordId, ...(table === 'products' ? { folioSkuRecordId } : {}) }) })
+        : await richerApi.createFolioBinding({ sourceTable: table, folioRecordId, ...(table === 'products' ? { folioSkuRecordId } : {}), configuration });
+      setCompletedId(binding.sourceId);
+      window.dispatchEvent(new Event('folio-source-binding-changed'));
       await onBound?.(binding.sourceId);
       await onSaved();
       onClose();
     } catch (reason) {
-      setError(folioError(reason, "业务资料配置失败"));
+      setError(completedId ? "已关联，列表刷新失败，请重试刷新。" : folioError(reason, "业务资料配置失败"));
     } finally {
       setSaving(false);
     }
@@ -148,7 +157,7 @@ export function FolioBindingDialog({
   return (
     <Modal
       open
-      title={`从 Folio 选用${labels[table]}`}
+      title={`${existing ? '关联已有资料，' : '从 Folio 选用'}${labels[table]}`}
       closeOnEscape={!saving}
       hideCloseButton={saving}
       onClose={() => { if (!saving) onClose(); }}
@@ -156,13 +165,14 @@ export function FolioBindingDialog({
       <p>
         请选择可用资料。首次选用会自动接入 Richer；共同字段仍由 Folio 管理。
       </p>
+      {existing ? <p>当前资料：{existing.name}。确认后公共字段采用所选 Folio 档案，业务编号、业务配置及历史记录保留。</p> : null}
       {error ? <ErrorState message={error} /> : null}
       <div className="richer-form-grid">
         {initialSelection ? <p>已从当前业务选择 Folio 资料。</p> : <SelectField
           label="Folio 资料"
           required
           value={folioRecordId}
-          onChange={setFolioRecordId}
+          onChange={value => { setFolioRecordId(value); setFolioSkuRecordId(""); }}
           options={primary.map((row) => ({
             value: row.id,
             label: recordLabel(row),
@@ -180,7 +190,7 @@ export function FolioBindingDialog({
                 label: recordLabel(row),
               }))}
             /> : null}
-            <SelectField
+            {!existing ? <SelectField
               label="Richer 品类"
               required
               value={categoryId}
@@ -188,7 +198,7 @@ export function FolioBindingDialog({
               options={boot.categories
                 .filter((row) => row.status === "active")
                 .map((row) => ({ value: row.id, label: row.name }))}
-            />
+            /> : null}
           </>
         ) : null}
         {table === "parties" && !fixedConfiguration?.roles ? (
@@ -204,7 +214,7 @@ export function FolioBindingDialog({
               ]}
             />
             <SelectField
-              label="归属客户集团"
+              label="归属往来集团"
               value={customerGroupId}
               onChange={setCustomerGroupId}
               options={[
@@ -228,17 +238,18 @@ export function FolioBindingDialog({
         ) : null}
       </div>
       <ModalActions align="end">
+        <Button disabled={saving} onClick={() => setRefresh(value => value + 1)}>刷新资料</Button>
         <Button
           disabled={
             saving ||
-            !folioRecordId ||
-            (table === "products" && (!folioSkuRecordId || !categoryId)) ||
-            (table === "parties" && roles.length === 0)
+            !primary.some(row => row.id === folioRecordId) ||
+            (table === "products" && (!skus.some(row => row.id === folioSkuRecordId) || !existing && !categoryId)) ||
+            (table === "parties" && !existing && roles.length === 0)
           }
           variant="primary"
           onClick={() => void save()}
         >
-          {saving ? "正在选用…" : "选用并继续"}
+          {saving ? existing ? "正在关联…" : "正在选用…" : completedId ? "重试刷新" : existing ? "确认关联" : "选用并继续"}
         </Button>
         <Button disabled={saving} onClick={() => openFolioCreate(table)}>
           去 Folio 新增
@@ -358,7 +369,7 @@ export function RicherBusinessSettingsDialog({
               ]}
             />
             <SelectField
-              label="归属客户集团"
+              label="归属往来集团"
               value={customerGroupId}
               onChange={setCustomerGroupId}
               options={[

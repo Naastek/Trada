@@ -18,8 +18,8 @@ const masterData = {
     { id: 'qa-shanghai', name: '上海 QA 主体', shortName: null, taxId: null, status: 'active', createdAt: '', updatedAt: '' },
     { id: 'qa-beijing', name: '北京 QA 主体', shortName: null, taxId: null, status: 'active', createdAt: '', updatedAt: '' },
   ],
-  customerGroups: [{ id: 'qa-group', name: 'QA 客户集团', status: 'active', createdAt: '', updatedAt: '' }],
-  parties: [{ id: 'qa-party', name: 'QA 往来单位', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }],
+  customerGroups: [{ id: 'qa-group', name: 'QA 往来集团', status: 'active', createdAt: '', updatedAt: '' }],
+  parties: [{ id: 'qa-party', name: 'QA 往来主体', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }],
   categories: [{ id: 'qa-category', name: 'QA 品类', status: 'active' }],
   products: [
     { id: 'qa-copper', code: 'QA-CU', name: 'QA 铜产品', categoryId: 'qa-category', specification: null, status: 'active', createdAt: '', updatedAt: '' },
@@ -63,14 +63,14 @@ function Example({ initialSection = 'products' }: { initialSection?: MasterDataS
 beforeEach(() => {
   opened.mockClear()
   window.history.replaceState(null, '', '/trada/richer/?view=masterData&subview=products&masterSearch.products=%E9%93%9C&masterSearch.entities=%E4%B8%8A%E6%B5%B7&source=qa#records')
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ record: { id: 'qa-source' }, managedFields: [] }), { headers: { 'content-type': 'application/json' } })))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ record: { id: 'qa-source', code: 'FOL-QA-001' }, managedFields: [] }), { headers: { 'content-type': 'application/json' } })))
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('Richer master-data search recovery', () => {
   it('persists each section search independently and restores it after switching and remounting', async () => {
     const first = render(<Example />)
-    const products = screen.getByRole('searchbox', { name: '搜索产品信息' })
+    const products = screen.getByRole('searchbox', { name: '搜索产品' })
     expect(products).toHaveValue('铜')
     expect(screen.getByText('QA 铜产品')).toBeInTheDocument()
     expect(screen.queryByText('QA 铝产品')).not.toBeInTheDocument()
@@ -79,33 +79,33 @@ describe('Richer master-data search recovery', () => {
     expect(new URLSearchParams(window.location.search).get('masterSearch.products')).toBe('铝')
     expect(new URLSearchParams(window.location.search).get('masterSearch.entities')).toBe('上海')
 
-    fireEvent.click(screen.getByRole('tab', { name: /自有主体/ }))
-    const entities = screen.getByRole('searchbox', { name: '搜索自有主体' })
+    fireEvent.click(screen.getByRole('tab', { name: /我方主体/ }))
+    const entities = screen.getByRole('searchbox', { name: '搜索我方主体' })
     expect(entities).toHaveValue('上海')
     fireEvent.change(entities, { target: { value: '北京' } })
     await waitFor(() => expect(screen.getByText('北京 QA 主体')).toBeInTheDocument())
     expect(new URLSearchParams(window.location.search).get('masterSearch.entities')).toBe('北京')
     expect(new URLSearchParams(window.location.search).get('masterSearch.products')).toBe('铝')
-    fireEvent.click(screen.getByRole('tab', { name: /产品信息/ }))
-    expect(screen.getByRole('searchbox', { name: '搜索产品信息' })).toHaveValue('铝')
+    fireEvent.click(screen.getByRole('tab', { name: /产品/ }))
+    expect(screen.getByRole('searchbox', { name: '搜索产品' })).toHaveValue('铝')
 
     first.unmount()
     render(<Example />)
-    expect(screen.getByRole('searchbox', { name: '搜索产品信息' })).toHaveValue('铝')
+    expect(screen.getByRole('searchbox', { name: '搜索产品' })).toHaveValue('铝')
     expect(new URLSearchParams(window.location.search).get('source')).toBe('qa')
     expect(window.location.hash).toBe('#records')
-    await screen.findByRole('link', { name: '在 Folio 管理' })
+    await screen.findAllByRole('link', { name: 'FOL-QA-001' })
   })
 
   it('clears only the active section query, retaining navigation and other searches and restoring focus', async () => {
     render(<Example />)
-    const search = screen.getByRole('searchbox', { name: '搜索产品信息' })
-    const clear = screen.getByRole('button', { name: '清除搜索产品信息' })
+    const search = screen.getByRole('searchbox', { name: '搜索产品' })
+    const clear = screen.getByRole('button', { name: '清除搜索产品' })
     clear.focus()
     fireEvent.click(clear)
     expect(search).toHaveValue('')
     expect(search).toHaveFocus()
-    expect(screen.queryByRole('button', { name: '清除搜索产品信息' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '清除搜索产品' })).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('QA 铝产品')).toBeInTheDocument())
     expect(screen.getByText('QA 铜产品')).toBeInTheDocument()
     const params = new URLSearchParams(window.location.search)
@@ -116,15 +116,15 @@ describe('Richer master-data search recovery', () => {
     expect(params.get('source')).toBe('qa')
     expect(window.location.pathname).toBe('/trada/richer/')
     expect(window.location.hash).toBe('#records')
-    expect(screen.getByRole('tab', { name: /产品信息/ })).toHaveAttribute('aria-selected', 'true')
-    fireEvent.click(screen.getByRole('tab', { name: /自有主体/ }))
-    expect(screen.getByRole('searchbox', { name: '搜索自有主体' })).toHaveValue('上海')
-    await screen.findByRole('link', { name: '在 Folio 管理' })
+    expect(screen.getByRole('tab', { name: /产品/ })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('tab', { name: /我方主体/ }))
+    expect(screen.getByRole('searchbox', { name: '搜索我方主体' })).toHaveValue('上海')
+    await screen.findAllByRole('link', { name: 'FOL-QA-001' })
   })
 
   it('keeps all master-data sections free of write actions when capabilities deny writes', async () => {
     render(<Example />)
-    for (const label of ['产品信息', '自有主体', '客户集团', '往来单位', '品类']) {
+    for (const label of ['产品', '我方主体', '往来集团', '往来主体', '品类']) {
       fireEvent.click(screen.getByRole('tab', { name: new RegExp(label) }))
       expect(screen.queryByRole('button', { name: /从 Folio 选用|去 Folio 新增|新增品类|编辑业务资料|^编辑$/ })).not.toBeInTheDocument()
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

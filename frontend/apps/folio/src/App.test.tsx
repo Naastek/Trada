@@ -24,6 +24,80 @@ function renderFolio(strict = false) {
 
 describe('Folio runtime', () => {
   beforeEach(() => { window.history.replaceState(null, '', '/trada/folio/?view=groups'); vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : json({ record })) ) })
+  it('fills the original missing number while preserving an unsaved draft and uses the new version on save', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
+    const missing = { ...record, code: null }
+    const numbered = { ...missing, code: 'FOL-G-000009', version: 2 }
+    const updates: Array<Record<string, unknown>> = []
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/bootstrap')) return json({ ...boot, masterDataMode: 'primary', records: [missing] })
+      if (String(url).endsWith('/assign-code')) return json({ record: numbered })
+      if (init?.method === 'PUT') { const body = JSON.parse(String(init.body)); updates.push(body); return json({ record: { ...numbered, fields: body.fields, version: 3 } }) }
+      if (String(url).endsWith('/sync')) return json(boot.sync)
+      return json({ record: numbered })
+    })
+    renderFolio()
+    const editor = await screen.findByRole('dialog', { name: '编辑往来集团' })
+    fireEvent.change(within(editor).getByRole('textbox', { name: '集团名称' }), { target: { value: '未保存的草稿' } })
+    fireEvent.click(within(editor).getByRole('button', { name: '补齐资料编号' }))
+    await within(editor).findByText('FOL-G-000009')
+    expect(within(editor).getByRole('textbox', { name: '集团名称' })).toHaveValue('未保存的草稿')
+    expect(within(editor).queryByRole('button', { name: '补齐资料编号' })).not.toBeInTheDocument()
+    fireEvent.click(within(editor).getByRole('button', { name: '保存资料' }))
+    await waitFor(() => expect(updates).toEqual([expect.objectContaining({ version: 2, fields: expect.objectContaining({ 集团名称: '未保存的草稿' }) })]))
+  })
+  it('uses one group directory and saves customer and supplier as simultaneous tags', async () => {
+    const tagged = { ...record, fields: { ...record.fields, 往来角色: ['客户', '供应商'] } }
+    let saved: Record<string, unknown> | undefined
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).includes('/bootstrap')) return json({ ...boot, masterDataMode: 'primary', records: [tagged] })
+      if (init?.method === 'PUT') { saved = JSON.parse(String(init.body)).fields; return json({ record: { ...tagged, fields: saved, version: 2 } }) }
+      return json({ record: tagged })
+    })
+    renderFolio()
+    const row = (await screen.findByText('华东集团')).closest('tr')!
+    expect(within(row).getByText('客户')).toHaveClass('split-detail-chip')
+    expect(within(row).getByText('供应商')).toHaveClass('split-detail-chip')
+    expect(screen.getByRole('button', { name: '新增往来集团' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /新增客户|新增供应商/ })).not.toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: '编辑' }))
+    const dialog = await screen.findByRole('dialog', { name: '编辑往来集团' })
+    expect(within(dialog).getByRole('combobox', { name: '选择标签' })).toHaveTextContent('已选 2 项')
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存资料' }))
+    await waitFor(() => expect(saved?.['往来角色']).toEqual(['客户', '供应商']))
+  })
+  it('discards a late conflict lookup after switching from record A to record B', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
+    const other = { ...record, id: 'group-2', fields: { ...record.fields, 集团名称: '另一客户' } }
+    let resolveLookup!: (response: Response) => void
+    const lookup = new Promise<Response>(resolve => { resolveLookup = resolve })
+    const writes: string[] = []
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const path = String(url)
+      if (path.endsWith('/bootstrap')) return json({ ...boot, records: [record, other] })
+      if (path.endsWith('/records/groups/group-1') && init?.method === 'PUT') { writes.push('A'); return json({ message: '资料已更新' }, 409) }
+      if (path.endsWith('/records/groups/group-1')) return lookup
+      if (path.endsWith('/records/groups/group-2') && init?.method === 'PUT') { writes.push('B'); return json({ record: { ...other, fields: JSON.parse(String(init.body)).fields, version: 2 } }) }
+      return json({ record })
+    })
+    renderFolio()
+    const editor = await screen.findByRole('dialog', { name: '编辑往来集团' })
+    fireEvent.change(within(editor).getByRole('textbox', { name: '集团名称' }), { target: { value: 'A的输入' } })
+    fireEvent.click(within(editor).getByRole('button', { name: '保存资料' }))
+    await within(editor).findByText('资料已更新')
+    fireEvent.click(within(editor).getByRole('button', { name: '取消' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^放弃修改$/ }))
+    await waitFor(() => expect(editor).not.toBeInTheDocument())
+    const row = screen.getByText('另一客户').closest('tr')!
+    fireEvent.click(within(row).getByRole('button', { name: '编辑' }))
+    await screen.findByRole('dialog', { name: '编辑往来集团' })
+    await act(async () => { resolveLookup(json({ record: { ...record, version: 2, fields: { ...record.fields, 集团名称: 'A的新版本' } } })); await lookup })
+    expect(screen.queryByRole('button', { name: '以最新版本为基础保存当前填写' })).not.toBeInTheDocument()
+    const next = screen.getByRole('dialog', { name: '编辑往来集团' })
+    fireEvent.change(within(next).getByRole('textbox', { name: '集团名称' }), { target: { value: 'B的输入' } })
+    fireEvent.click(within(next).getByRole('button', { name: '保存资料' }))
+    await waitFor(() => expect(writes).toEqual(['A', 'B']))
+  })
   it('clears a failed save after retry succeeds without losing the draft', async () => {
     window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
     const read = vi.mocked(fetch).getMockImplementation()!
@@ -271,7 +345,7 @@ describe('Folio runtime', () => {
     fireEvent.change(input, { target: { files: [new File(['ok'], 'license.pdf', { type: 'application/pdf' })] } })
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith('/trada/folio/api/attachments', expect.objectContaining({ method: 'POST' })))
   })
-  it('submits an optional catalog select as null rather than an empty string', async () => {
+  it('defaults new records to the explicit usable status', async () => {
     renderFolio(); await screen.findByText('华东集团')
     fireEvent.click(screen.getByRole('button', { name: '新建往来集团' }))
     fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '空选项集团' } })
@@ -279,7 +353,7 @@ describe('Folio runtime', () => {
     await waitFor(() => {
       const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/records/groups') && init?.method === 'POST')
       expect(request).toBeTruthy()
-      expect(JSON.parse(String(request?.[1]?.body)).fields['资料状态']).toBeNull()
+      expect(JSON.parse(String(request?.[1]?.body)).fields['资料状态']).toBe('使用中')
     })
   })
   it('redirects a legacy membership URL to the first active catalog and preserves unrelated state', async () => {

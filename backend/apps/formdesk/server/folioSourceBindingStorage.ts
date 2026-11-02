@@ -122,100 +122,39 @@ export function readFolioBindingMetadata(
   }
 }
 
-interface StageExistingCustomerBindingInput {
-  sourceId: string
-  folioRecordId: string
-  creatorUserId: string
-  fieldRecords: Record<string, string>
-  pendingValues: { name: string; shortName: string }
-  timestamp: string
-  duplicateCustomerMessage: string
-}
+export const existingFolioColumns = {
+  customers: { table: 'customers', fields: { name: 'name', shortName: 'short_name' } },
+  serviceCompanies: { table: 'service_companies', fields: { name: 'name', shortName: 'short_name' } },
+  upstreamCompanies: { table: 'upstream_companies', fields: { name: 'name', shortName: 'short_name' } },
+  products: { table: 'products', fields: { officialName: 'official_name', specification: 'specification' } },
+  warehouses: { table: 'warehouses', fields: { warehouseName: 'warehouse_name', receiverName: 'receiver_name', receiverPhone: 'receiver_phone', receiverAddress: 'receiver_address' } },
+} as const
 
-/** Persists the requested association without changing the existing customer row. */
-export function stageExistingCustomerBinding(db: DatabaseSync, input: StageExistingCustomerBindingInput): boolean {
+export function stageExistingFolioBinding(db: DatabaseSync, input: {
+  resource: FolioManagedMasterDataResource; sourceId: string; folioRecordId: string; actorId: string;
+  fields: Record<string, string>; expectedSource: Record<string, unknown>; fieldRecords: Record<string, string>; timestamp: string;
+}) {
   db.exec('begin immediate')
   try {
-    const bySource = db.prepare(
-      `select folio_record_id as folioRecordId, creator_user_id as creatorUserId,
-              binding_origin as bindingOrigin, field_records_json as fieldRecords,
-              pending_values_json as pendingValues, status
-       from folio_source_bindings
-       where resource_type = 'customers' and source_id = ?`,
-    ).get(input.sourceId) as StoredBindingRow | undefined
-    if (bySource) {
-      if (bySource.folioRecordId !== input.folioRecordId) {
-        throw new HttpError(409, '该 FormDesk 客户已关联其他 Folio 资料')
-      }
-      if (bySource.bindingOrigin !== 'existing') {
-        throw new HttpError(409, '该客户已由其他 Folio 接入流程占用')
-      }
-      if (bySource.status === 'pending' && bySource.creatorUserId && input.creatorUserId && bySource.creatorUserId !== input.creatorUserId) {
-        throw new HttpError(403, '该客户关联正在由其他用户处理')
-      }
-      if (!sameStringRecord(parseStringRecord(bySource.fieldRecords, 'Folio 资料绑定不完整，请重新核对'), input.fieldRecords)) {
-        throw new HttpError(409, 'Folio 资料已选择不同字段绑定，请刷新后重试')
-      }
-      if (bySource.status === 'active') {
-        db.exec('commit')
-        return false
-      }
-
-      const duplicate = db.prepare(
-        `select id from customers where name = ? and id <> ? limit 1`,
-      ).get(input.pendingValues.name, input.sourceId)
-      if (duplicate) throw new HttpError(409, input.duplicateCustomerMessage)
-      const previousValues = parseStringRecord(bySource.pendingValues, 'Folio 资料绑定不完整，请重新核对')
-      if (sameStringRecord(previousValues, input.pendingValues)) {
-        db.exec('commit')
-        return false
-      }
-      db.prepare(
-        `update folio_source_bindings
-         set pending_values_json = ?, updated_at = ?
-         where resource_type = 'customers' and source_id = ? and status = 'pending'`,
-      ).run(JSON.stringify(input.pendingValues), input.timestamp, input.sourceId)
-      db.prepare(
-        `insert into folio_source_binding_audit_logs(
-           id, resource_type, source_id, folio_record_id, actor_user_id,
-           action_type, field_records_json, pending_values_json, created_at
-         ) values(?, 'customers', ?, ?, ?, 'provisioned', ?, ?, ?)`,
-      ).run(`FSBA-${randomUUID()}`, input.sourceId, input.folioRecordId, input.creatorUserId, JSON.stringify(input.fieldRecords), JSON.stringify(input.pendingValues), input.timestamp)
-      db.exec('commit')
-      return true
-    }
-
-    const byFolio = db.prepare(
-      `select source_id as sourceId
-       from folio_source_bindings
-       where resource_type = 'customers' and folio_record_id = ?`,
-    ).get(input.folioRecordId) as { sourceId: string } | undefined
-    if (byFolio) throw new HttpError(409, '该 Folio 资料已关联其他 FormDesk 客户')
-    const duplicate = db.prepare(
-      `select id from customers where name = ? and id <> ? limit 1`,
-    ).get(input.pendingValues.name, input.sourceId)
-    if (duplicate) throw new HttpError(409, input.duplicateCustomerMessage)
-    db.prepare(
-      `insert into folio_source_bindings(
-         resource_type, source_id, folio_record_id, creator_user_id, binding_origin,
-         field_records_json, pending_values_json, status, created_at, activated_at, updated_at
-       ) values('customers', ?, ?, ?, 'existing', ?, ?, 'pending', ?, null, ?)`,
-    ).run(input.sourceId, input.folioRecordId, input.creatorUserId, JSON.stringify(input.fieldRecords), JSON.stringify(input.pendingValues), input.timestamp, input.timestamp)
-    db.prepare(
-      `insert into folio_source_binding_audit_logs(
-         id, resource_type, source_id, folio_record_id, actor_user_id,
-         action_type, field_records_json, pending_values_json, created_at
-       ) values(?, 'customers', ?, ?, ?, 'provisioned', ?, ?, ?)`,
-    ).run(`FSBA-${randomUUID()}`, input.sourceId, input.folioRecordId, input.creatorUserId, JSON.stringify(input.fieldRecords), JSON.stringify(input.pendingValues), input.timestamp)
-    db.exec('commit')
-  } catch (error) {
-    db.exec('rollback')
-    if (error instanceof Error && error.message.includes('UNIQUE')) {
-      throw new HttpError(409, '所选 Folio 资料或客户已有关联，请刷新后核对')
-    }
-    throw error
-  }
-  return true
+    const config = existingFolioColumns[input.resource]; const columns = config.fields as Record<string, string>
+    const prior = readFolioBindingMetadata(db, input.resource, input.sourceId)
+    if (prior?.folioRecordId && prior.folioRecordId !== input.folioRecordId) throw new HttpError(409, '旧资料已关联其他 Folio 档案')
+    if (prior?.status === 'active') { db.exec('commit'); return false }
+    const owner = db.prepare('select creator_user_id from folio_source_bindings where resource_type=? and source_id=?').get(input.resource, input.sourceId) as { creator_user_id: string } | undefined
+    if (prior && (prior.bindingOrigin !== 'existing' || owner?.creator_user_id !== input.actorId)) throw new HttpError(409, '关联正在由其他操作处理')
+    const target = db.prepare('select source_id from folio_source_bindings where resource_type=? and folio_record_id=?').get(input.resource, input.folioRecordId) as { source_id: string } | undefined
+    if (target && target.source_id !== input.sourceId) throw new HttpError(409, '所选 Folio 档案已关联其他旧资料')
+    const current = db.prepare(`select * from ${config.table} where id=?`).get(input.sourceId) as Record<string, unknown> | undefined
+    if (!current) throw new HttpError(404, '旧资料不存在')
+    const names = Object.keys(input.fields)
+    if (!names.length || names.some(name => !Object.hasOwn(columns, name) || !Object.hasOwn(input.expectedSource, name) || String(input.expectedSource[name] ?? '') !== String(current[columns[name]!] ?? ''))) throw new HttpError(409, '旧资料已变化，请刷新后重新核对')
+    const pendingValues = { ...input.fields, __expected: JSON.stringify(Object.fromEntries(names.map(name => [columns[name]!, String(current[columns[name]!] ?? '')]))) }
+    if (input.resource === 'customers' && db.prepare('select id from customers where name=? and id<>?').get(input.fields.name!, input.sourceId)) throw new HttpError(409, '采用的集团名称已被其他资料使用，请先核对')
+    if (prior) db.prepare("update folio_source_bindings set pending_values_json=?,field_records_json=?,updated_at=? where resource_type=? and source_id=? and status='pending'").run(JSON.stringify(pendingValues), JSON.stringify(input.fieldRecords), input.timestamp, input.resource, input.sourceId)
+    else db.prepare("insert into folio_source_bindings(resource_type,source_id,folio_record_id,creator_user_id,binding_origin,field_records_json,pending_values_json,status,created_at,updated_at) values(?,?,?,?,'existing',?,?,'pending',?,?)").run(input.resource, input.sourceId, input.folioRecordId, input.actorId, JSON.stringify(input.fieldRecords), JSON.stringify(pendingValues), input.timestamp, input.timestamp)
+    db.prepare("insert into folio_source_binding_audit_logs(id,resource_type,source_id,folio_record_id,actor_user_id,action_type,field_records_json,pending_values_json,created_at) values(?,?,?,?,?,'provisioned',?,?,?)").run(`FSBA-${randomUUID()}`, input.resource, input.sourceId, input.folioRecordId, input.actorId, JSON.stringify(input.fieldRecords), JSON.stringify(pendingValues), input.timestamp)
+    db.exec('commit'); return true
+  } catch (error) { db.exec('rollback'); throw error }
 }
 
 interface ActivateFolioSourceBindingInput {
@@ -224,6 +163,7 @@ interface ActivateFolioSourceBindingInput {
   actorUserId: string
   timestamp: string
   duplicateCustomerMessage: string
+  expectedValues?: Record<string, string>
 }
 
 /** Applies staged existing-customer fields and activates the binding atomically. */
@@ -242,18 +182,20 @@ export function activateFolioSourceBinding(db: DatabaseSync, input: ActivateFoli
     ).get(input.resource, input.sourceId) as StoredBindingRow | undefined
     if (!binding || binding.status !== 'pending') throw new HttpError(404, 'Folio 资料绑定不存在')
 
-    if (input.resource === 'customers' && binding.bindingOrigin === 'existing') {
+    if (binding.bindingOrigin === 'existing') {
       const pending = parseStringRecord(binding.pendingValues, 'Folio 资料绑定不完整，请重新核对')
-      const name = pending.name?.trim()
-      if (!name || typeof pending.shortName !== 'string') throw new HttpError(409, 'Folio 资料绑定不完整，请重新核对')
-      const duplicate = db.prepare(
-        `select id from customers where name = ? and id <> ? limit 1`,
-      ).get(name, input.sourceId)
-      if (duplicate) throw new HttpError(409, input.duplicateCustomerMessage)
-      const customer = db.prepare(
-        `update customers set name = ?, short_name = ? where id = ?`,
-      ).run(name, pending.shortName.trim(), input.sourceId)
-      if (Number(customer.changes) === 0) throw new HttpError(404, '客户不存在')
+      if (input.expectedValues && !sameStringRecord(Object.fromEntries(Object.entries(pending).filter(([key]) => key !== '__expected')), input.expectedValues)) throw new HttpError(409, '关联请求已变化，请刷新后重新核对')
+      const config = existingFolioColumns[input.resource]; const columns = config.fields as Record<string, string>
+      const current = db.prepare(`select * from ${config.table} where id=?`).get(input.sourceId) as Record<string, unknown> | undefined
+      if (!current) throw new HttpError(404, '旧资料不存在')
+      if (pending.__expected) {
+        const expected = parseStringRecord(pending.__expected, '关联核对信息不完整，请重新核对')
+        if (Object.entries(expected).some(([column, value]) => String(current[column] ?? '') !== value)) throw new HttpError(409, '旧资料在关联期间已变化，未覆盖原资料，请重新核对')
+      }
+      const entries = Object.entries(pending).filter(([name]) => name !== '__expected')
+      if (!entries.length || entries.some(([name]) => !Object.hasOwn(columns, name))) throw new HttpError(409, '关联资料字段无效')
+      if (input.resource === 'customers' && db.prepare('select id from customers where name=? and id<>?').get(pending.name!, input.sourceId)) throw new HttpError(409, input.duplicateCustomerMessage)
+      db.prepare(`update ${config.table} set ${entries.map(([name]) => `${columns[name]}=?`).join(',')} where id=?`).run(...entries.map(([, value]) => value), input.sourceId)
     }
 
     const activated = db.prepare(

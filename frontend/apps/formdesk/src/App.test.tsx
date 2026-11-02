@@ -67,7 +67,7 @@ describe('App', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '客户' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '往来集团' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '制单台' })).not.toBeInTheDocument()
   })
 
@@ -82,9 +82,9 @@ describe('App', () => {
   })
 
   it.each([
-    ['customers', '客户', 'customer-fresh', '鲜生活冷链有限公司'],
-    ['serviceCompanies', '主体', 'service-giverny', '吉维尼（上海）实业发展有限公司'],
-    ['upstreamCompanies', '上游', 'upstream-xingshuangyao', '星双耀食品供应链有限公司'],
+    ['customers', '往来集团', 'customer-fresh', '鲜生活冷链有限公司'],
+    ['serviceCompanies', '我方主体', 'service-giverny', '吉维尼（上海）实业发展有限公司'],
+    ['upstreamCompanies', '上游主体', 'upstream-xingshuangyao', '星双耀食品供应链有限公司'],
     ['products', '产品', 'product-butter', '维艺起酥油'],
     ['contracts', '合同', 'contract-upstream', 'UP-2026-001'],
     ['warehouses', '仓库', 'warehouse-xuzhou', '徐州'],
@@ -119,7 +119,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     selectChoice(screen.getByRole('combobox', { name: '客户' }), 'customer-tastient')
-    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    await userEvent.click(screen.getByRole('button', { name: '往来集团' }))
     await userEvent.click(screen.getByRole('button', { name: '放弃并继续' }))
     await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: '塔斯汀餐饮管理有限公司' }))
@@ -140,7 +140,7 @@ describe('App', () => {
       ? new Response(JSON.stringify(limited)) : base(input, init))
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    expect(screen.queryByRole('button', { name: '客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '往来集团' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '显示偏好' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '显示全部资料' })).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '资料变更通知' })).not.toBeInTheDocument()
@@ -353,7 +353,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /编辑产品/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /删除产品/ })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    await userEvent.click(screen.getByRole('button', { name: '往来集团' }))
     expect(screen.queryByRole('checkbox', { name: '李子钊' })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '签章' }))
@@ -431,7 +431,7 @@ describe('App', () => {
     vi.mocked(fetch).mockImplementation(async () => (
       new Response(JSON.stringify({ message: '请先登录' }), { status: 401 })
     ))
-    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    await userEvent.click(screen.getByRole('button', { name: '往来集团' }))
 
     const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
     expect(within(dialog).getByText('登录已过期')).toBeInTheDocument()
@@ -459,10 +459,10 @@ describe('App', () => {
       expect(dialog).toHaveTextContent('登录已过期，可能因超过 1 小时没有操作或已在其他标签页退出')
 
       const requestCountBeforeClick = vi.mocked(fetch).mock.calls.length
-      fireEvent.click(screen.getByRole('button', { name: '客户' }))
+      fireEvent.click(screen.getByRole('button', { name: '往来集团' }))
 
       expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
-      expect(screen.queryByRole('heading', { name: '客户' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: '往来集团' })).not.toBeInTheDocument()
       expect(vi.mocked(fetch).mock.calls).toHaveLength(requestCountBeforeClick)
     } finally {
       vi.useRealTimers()

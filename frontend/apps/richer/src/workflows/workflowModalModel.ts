@@ -31,7 +31,7 @@ export const CONTRACT_RECOGNITION_FIELD_LABELS: Record<keyof ContractRecognition
   orderReference: "订单参考号",
   ownEntityName: "我方签约主体",
   ownEntityTaxId: "我方税号",
-  counterpartyName: "签约往来单位",
+  counterpartyName: "签约往来主体",
   counterpartyTaxId: "相对方税号",
   signedDate: "签署日期",
   effectiveDate: "生效日期",
@@ -147,7 +147,7 @@ export const RECOGNITION_INPUT_LABELS: Record<NonNullable<ContractRecognition["i
 };
 
 export function contractRecognitionFieldLabel(name: keyof ContractRecognition["fields"], direction: "purchase" | "sale") {
-  if (name === "counterpartyName") return direction === "purchase" ? "供应商往来单位" : "客户往来单位";
+  if (name === "counterpartyName") return direction === "purchase" ? "供应商往来主体" : "客户往来主体";
   if (name === "counterpartyTaxId") return direction === "purchase" ? "供应商税号" : "客户税号";
   if (name === "paymentDays") return direction === "purchase" ? "付款账期" : "回款账期";
   return CONTRACT_RECOGNITION_FIELD_LABELS[name];

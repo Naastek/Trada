@@ -6,7 +6,7 @@ import { HttpError } from './httpError.js'
 import { insertDocumentEvidence, readDocumentEvidence } from './documentEvidenceStorage.js'
 import { todayInputValue } from '../shared/draftModel.js'
 import { emptyMasterDataPreferenceHiddenKeys, masterDataPreferenceResources } from './repositoryPreferenceModel.js'
-import { activateFolioSourceBinding, readFolioBindingMetadata, stageExistingCustomerBinding, type FolioBindingMetadata } from './folioSourceBindingStorage.js'
+import { activateFolioSourceBinding, readFolioBindingMetadata, stageExistingFolioBinding, type FolioBindingMetadata } from './folioSourceBindingStorage.js'
 import type { Repository, InitialPasswordProvider, CustomerPermissionAuditActor, CustomerPermissionAuditLog, DocumentExportEvidence, DocumentEvidenceAccess, DocumentExportFileEvidence, PermissionAuditActor, FormDeskPermissionAuditLog } from './repository.js'
 import { nowIso, createId, hashToken, hashPassword, verifyPassword, usesLegacyWeakInitialPassword, DATA_VERSION_METADATA_KEY, BOOTSTRAP_FINGERPRINT_METADATA_KEY, createBootstrapDataFingerprint } from './repository.js'
 
@@ -1680,31 +1680,14 @@ getFolioSourceRecord<K extends FolioManagedMasterDataResource>(
     return this.rawMasterDataRecord(resource, sourceId)
   }
 
-provisionExistingFolioCustomer(
-    sourceId: string,
-    folioRecordId: string,
-    payload: CreateRecordInputMap['customers'],
-    fieldRecords: Record<string, string>,
-    user?: UserRecord,
-  ): { record: MasterDataSet['customers'][number]; created: false } {
-    const normalizedSourceId = validateName(sourceId, 'FormDesk 客户 ID 不能为空')
-    const normalizedFolioRecordId = validateName(folioRecordId, 'Folio 资料 ID 不能为空')
-    const normalizedFieldRecords = this.normalizeFolioFieldRecords(fieldRecords)
-    this.assertExistingRecordAccess('customers', normalizedSourceId, user)
-    const customerName = validateName(payload.name, '客户名称不能为空')
-    const staged = stageExistingCustomerBinding(this.db, {
-      sourceId: normalizedSourceId,
-      folioRecordId: normalizedFolioRecordId,
-      creatorUserId: user?.id ?? '',
-      fieldRecords: normalizedFieldRecords,
-      pendingValues: { name: customerName, shortName: payload.shortName?.trim() ?? '' },
-      timestamp: nowIso(),
-      duplicateCustomerMessage: this.duplicateCustomerMessage(),
-    })
-    const record = this.rawMasterDataRecord('customers', normalizedSourceId)
-    if (!record) throw new HttpError(500, '客户关联准备失败')
-    if (staged) this.bumpDataVersion()
-    return { record, created: false }
+provisionExistingFolioRecord<K extends FolioManagedMasterDataResource>(resource: K, sourceId: string, folioRecordId: string, fields: Record<string, string>, expectedSource: Record<string, unknown>, fieldRecords: Record<string, string>, user: UserRecord) {
+    this.assertExistingRecordAccess(resource, sourceId, user)
+    if (user.role !== 'admin') throw new HttpError(403, '旧资料需由管理员核对关联')
+    const changed = stageExistingFolioBinding(this.db, { resource, sourceId, folioRecordId, fields, expectedSource, fieldRecords: this.normalizeFolioFieldRecords(fieldRecords), actorId: user.id, timestamp: nowIso() })
+    if (changed) this.bumpDataVersion()
+    const record = this.rawMasterDataRecord(resource, sourceId)
+    if (!record) throw new HttpError(404, '旧资料不存在')
+    return { record, created: false as const }
   }
 
 provisionFolioRecord<K extends FolioManagedMasterDataResource>(
@@ -1867,13 +1850,14 @@ getFolioBindingMetadata(resource: FolioManagedMasterDataResource, sourceId: stri
     return readFolioBindingMetadata(this.db, resource, sourceId)
 }
 
-activateFolioRecord(resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord): void {
+activateFolioRecord(resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord, expectedValues?: Record<string, string>): void {
     const activated = activateFolioSourceBinding(this.db, {
       resource,
       sourceId,
       actorUserId: actor?.id ?? '',
       timestamp: nowIso(),
       duplicateCustomerMessage: this.duplicateCustomerMessage(),
+      expectedValues,
     })
     if (activated) this.bumpDataVersion()
   }

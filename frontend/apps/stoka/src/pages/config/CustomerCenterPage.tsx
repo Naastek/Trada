@@ -1,6 +1,7 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { HelpTip } from '@trada/ui/surfaces'
-import { FolioSourceLink } from '../../components/FolioSourceLink'
+import { FolioNumber } from '../../components/FolioNumber'
+import { FolioBindingDialog } from '../../components/FolioBindingDialog'
 import { goToFolioCreate } from '../../components/folioNavigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
@@ -30,6 +31,7 @@ type AcceptedProductDraft = {
 }
 
 type FolioRecord = {
+  code?: string | null
   id: string
   kind: string
   availability: string
@@ -102,7 +104,7 @@ function isUsableFolioRecord(record: FolioRecord) {
 
 function folioLabel(record: FolioRecord, field: string) {
   const value = record.fields[field]
-  return typeof value === 'string' && value.trim() ? value.trim() : record.id
+  return typeof value === 'string' && value.trim() ? value.trim() : '未命名资料'
 }
 
 function catalogMappedRecordIds(catalog: FolioCatalog | null, sourceTable: 'customers' | 'products') {
@@ -114,6 +116,7 @@ function catalogMappedRecordIds(catalog: FolioCatalog | null, sourceTable: 'cust
 const supplyPriorityHelp = '备选产品配置仅保留为参考。当前库存预测和缺口计算按各产品独立计算，不自动替代。'
 
 export function CustomerCenterPage({ data, reload, title = '客户中心', canManage = true }: { data: AppData; reload: () => Promise<void>; title?: string; canManage?: boolean }) {
+  const [associateCustomer, setAssociateCustomer] = useState(false)
   const [selectedCustomerId, setSelectedCustomerId] = useState(() => {
     const requestedCustomerId = readCustomerId()
     return data.customers.some((row) => row.id === requestedCustomerId) ? requestedCustomerId : data.customers[0]?.id ?? ''
@@ -611,6 +614,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
   }
 
   return (
+    <><FolioBindingDialog sourceTable="customers" open={associateCustomer} existing={selectedCustomer ? { sourceId: selectedCustomer.id, name: selectedCustomer.customer_name, fields: { customerName: selectedCustomer.customer_name } } : undefined} onClose={() => setAssociateCustomer(false)} onSaved={reload} />
     <WorkspaceTabsPage
       title={title}
       label="客户配置"
@@ -629,7 +633,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
         {confirmDialog}
         <div className="customer-center-content">
           <div className="customer-center-toolbar">
-            <ScrollArea className="customer-center-customer-tabs-scroll-area" viewportClassName="customer-center-customer-tabs"  viewportProps={{ "aria-label": "当前客户", "role": "group" }}>
+            <ScrollArea className="customer-center-customer-tabs-scroll-area" viewportClassName="customer-center-customer-tabs"  viewportProps={{ "aria-label": "当前往来集团", "role": "group" }}>
               {customerOptions.map((customer) => {
                 const selected = customer.id === selectedCustomerId
                 return <button
@@ -645,7 +649,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                 </button>
               })}
               {canManage ? folioCustomerCandidates.map((customer) => <button
-                aria-label={`选用 Folio 客户 ${folioLabel(customer, '集团名称')}`}
+                aria-label={`选用 Folio 往来集团 ${folioLabel(customer, '集团名称')}`}
                 aria-pressed={false}
                 className="customer-center-customer-tab"
                 disabled={Boolean(bindingFolioRecordId)}
@@ -654,7 +658,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                 onClick={() => void selectFolioCustomer(customer)}
               >
                 <span>{folioLabel(customer, '集团名称')}</span>
-                <small>Folio</small>
+                <small>{customer.code?.trim() || '待补号'}</small>
               </button>) : null}
             </ScrollArea>
           </div>
@@ -662,10 +666,9 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
               <Panel
                 title={selectedCustomer.customer_name}
                 titleHint="当前客户的配置会保存在客户维度，不会影响其他客户。"
-                actions={canManage ? <TableActions>
-                  <FolioSourceLink table="customers" sourceId={selectedCustomer.id} label="在 Folio 管理" />
-                </TableActions> : undefined}
+
               >
+                <div>Folio 资料编号：<FolioNumber table="customers" sourceId={selectedCustomer.id} onAssociate={canManage ? () => setAssociateCustomer(true) : undefined} /></div>
                 <div className="customer-management-summary" aria-label={`${selectedCustomer.customer_name} 配置摘要`}>
                   <span><small>供应产品</small><strong>{selectedBindings.length}</strong></span>
                   <span><small>备选产品</small><strong>{acceptedDrafts.reduce((sum, draft) => sum + draft.substituteProductIds.length, 0)}</strong></span>
@@ -694,7 +697,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
             </> : <EmptyState title="还没有客户" message="请在 Folio 新增资料，或在上方直接选用共同客户。" />}
         </div>
       </Stack>
-    </WorkspaceTabsPage>
+    </WorkspaceTabsPage></>
   )
 }
 

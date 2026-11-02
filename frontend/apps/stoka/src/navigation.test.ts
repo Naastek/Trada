@@ -218,9 +218,9 @@ describe('Stoka navigation', () => {
     const configGroup = navGroups.find((group) => group.label === '配置系统')
 
     expect(configGroup?.items.map((item) => item.label)).toEqual([
-      '客户管理',
-      '产品管理',
-      '仓库管理',
+      '往来集团',
+      '产品',
+      '仓库',
       '系统设置',
       '操作日志',
     ])
