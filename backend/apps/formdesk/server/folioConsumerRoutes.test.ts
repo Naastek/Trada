@@ -161,7 +161,7 @@ it('reports an existing FormDesk customer without a stable Folio mapping as unma
   expect(catalog.body.bindings).toEqual([])
 })
 
-it('associates an explicitly selected Folio group with an existing customer and safely resumes registration', async () => {
+it('associates an explicitly selected Folio entity with an existing customer and safely resumes registration', async () => {
   const f = await fixture()
   const legacy = f.repository.createRecord('customers', {
     name: '合成历史客户',
@@ -175,11 +175,11 @@ it('associates an explicitly selected Folio group with an existing customer and 
   expect(originalPermissions).toEqual([{ userId: assigned.id, customerId: legacy.id }])
   let group = {
     id: 'folio-existing-customer',
-    kind: 'groups',
+    kind: 'entities',
     version: 4,
     availability: 'available',
     code: 'GRP-004',
-    fields: { 集团名称: '人工确认后的客户', 简称: '确认客户', 往来角色: ['客户'], 资料状态: '使用中' },
+    fields: { 全名: '人工确认后的客户', 简称: '确认客户', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '使用中' },
   }
   let registrationFails = true
   let externallyMapped = false
@@ -221,7 +221,7 @@ it('associates an explicitly selected Folio group with an existing customer and 
     status: 'pending',
     folioRecordId: group.id,
     fieldRecords: { name: group.id, shortName: group.id },
-    fieldNames: { name: '集团名称', shortName: '简称' },
+    fieldNames: { name: '全名', shortName: '简称' },
     recordLinks: [],
   })
 
@@ -229,7 +229,7 @@ it('associates an explicitly selected Folio group with an existing customer and 
     ...group,
     version: 5,
     code: 'GRP-005',
-    fields: { ...group.fields, 集团名称: '升版后的客户名称', 简称: '升版简称' },
+    fields: { ...group.fields, 全名: '升版后的客户名称', 简称: '升版简称' },
   }
   const pendingCatalog = await request(f.app).get('/api/folio-catalog?resource=customers').set('Cookie', 'passauth_session=test-only').expect(200)
   expect(pendingCatalog.body.unmappedSourceIds).toContain(legacy.id)
@@ -312,8 +312,8 @@ it('keeps an existing customer unchanged and pending when activation finds a lat
 it('still grants the creator access when activating a newly created Folio customer', async () => {
   const f = await fixture()
   const group = {
-    id: 'folio-new-customer', kind: 'groups', version: 1, availability: 'available',
-    fields: { 集团名称: '合成新客户', 简称: '新客户', 往来角色: ['客户'], 资料状态: '使用中' },
+    id: 'folio-new-customer', kind: 'entities', version: 1, availability: 'available',
+    fields: { 全名: '合成新客户', 简称: '新客户', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '使用中' },
   }
   f.fetcher.mockImplementation(async (url, init) => {
     if (String(url).endsWith('/catalog')) return new Response(JSON.stringify({ records: [group], mappings: [] }))
@@ -339,10 +339,10 @@ it('rejects associating an existing customer when Folio already maps either iden
   })
   const group = {
     id: 'folio-customer-already-used',
-    kind: 'groups',
+    kind: 'entities',
     version: 2,
     availability: 'available',
-    fields: { 集团名称: '已由别处使用', 往来角色: ['客户'], 资料状态: '使用中' },
+    fields: { 全名: '已由别处使用', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '使用中' },
   }
   f.fetcher.mockResolvedValue(new Response(JSON.stringify({
     records: [group],
@@ -430,15 +430,15 @@ it('keeps sibling SKUs independently selectable and reuses the exact SKU binding
   expect(f.repository.getFolioBindings('products', first.body.record.id)).toEqual({ officialName: product.id, specification: skuB.id })
 })
 
-it('binds FormDesk customers to Folio groups named 集团名称 and returns catalog bindings', async () => {
+it('binds FormDesk customers to Folio entities named 全名 and returns catalog bindings', async () => {
   const f = await fixture()
   const group = {
     id: 'folio-group-test',
-    kind: 'groups',
+    kind: 'entities',
     version: 1,
     availability: 'available',
-    code: 'G-0001',
-    fields: { 集团名称: '合成客户集团', 简称: '合成', 往来角色: ['客户'], 资料状态: '使用中' },
+    code: 'FE-0001',
+    fields: { 全名: '合成客户集团', 简称: '合成', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '使用中' },
   }
   f.fetcher.mockImplementation(async (url, init) => {
     if (String(url).endsWith('/catalog')) return new Response(JSON.stringify({ records: [group], mappings: [] }))
@@ -453,7 +453,7 @@ it('binds FormDesk customers to Folio groups named 集团名称 and returns cata
   expect(created.body.record).toMatchObject({ name: '合成客户集团', shortName: '合成' })
   const registration = JSON.parse(String(f.fetcher.mock.calls.find(([url]) => String(url).endsWith('/bindings'))![1]?.body))
   expect(registration.fieldBindings).toEqual({
-    name: { recordId: 'folio-group-test', fieldName: '集团名称' },
+    name: { recordId: 'folio-group-test', fieldName: '全名' },
     shortName: { recordId: 'folio-group-test', fieldName: '简称' },
   })
   f.fetcher.mockImplementation(async (url) => {
@@ -467,10 +467,10 @@ it('binds FormDesk customers to Folio groups named 集团名称 and returns cata
   })
   const catalog = await request(f.app).get('/api/folio-catalog?resource=customers').set('Cookie', 'passauth_session=test-only').expect(200)
   expect(catalog.body.bindings).toEqual([{ folioRecordId: group.id, sourceRecordId: created.body.record.id }])
-  expect(catalog.body.records[0]).toMatchObject({ id: group.id, code: 'G-0001', kind: 'groups' })
+  expect(catalog.body.records[0]).toMatchObject({ id: group.id, code: 'FE-0001', kind: 'entities' })
 })
 
-it('rejects supplier-only groups and counterparty entities as FormDesk customers', async () => {
+it('rejects supplier-only groups and untagged counterparty entities as FormDesk customers', async () => {
   const f = await fixture()
   f.fetcher.mockImplementation(async () => new Response(JSON.stringify({
     records: [
@@ -530,7 +530,7 @@ it.each(['customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'ware
   const id = `numbering-${resource}`
   const records = resource === 'products'
     ? [{ id: id + '-product', kind: 'products', version: 1, availability: 'available', fields: { 产品名称: '核对后的产品', 资料状态: '使用中' } }, { id, kind: 'skus', version: 1, availability: 'available', fields: { 所属产品: [id + '-product'], 规格名称: '核对后的规格', 资料状态: '使用中' } }]
-    : [{ id, kind: resource === 'customers' ? 'groups' : resource === 'warehouses' ? 'locations' : 'entities', version: 1, availability: 'available', fields: { 集团名称: '核对后的集团', 全名: '核对后的主体', 简称: '核对简称', 往来角色: ['客户'], 主体用途: ['我方主体','往来主体'], 仓库名称: '核对仓库', 联系人: '业务联系人', 联系电话: '000', 详细地址: '验收地址', 资料状态: '使用中' } }]
+    : [{ id, kind: resource === 'warehouses' ? 'locations' : 'entities', version: 1, availability: 'available', fields: { 集团名称: '核对后的集团', 全名: '核对后的主体', 简称: '核对简称', 往来角色: ['客户','供应商'], 主体用途: ['我方主体','往来主体'], 仓库名称: '核对仓库', 联系人: '业务联系人', 联系电话: '000', 详细地址: '验收地址', 资料状态: '使用中' } }]
   let failed = true
   f.fetcher.mockImplementation(async (url, init) => {
     if (String(url).endsWith('/catalog')) return Response.json({ records, mappings: [] })
@@ -564,4 +564,59 @@ it('rejects a changed product parent even when the selected SKU version is uncha
   await request(f.app).post('/api/folio-existing-bindings/products').set('Cookie', 'passauth_session=test-only').send({ sourceRecordId: old.id, folioRecordId: 'stable-sku', recordVersion: 1, recordVersions: { 'stale-parent': 1, 'stable-sku': 1 }, expectedSource: old }).expect(409)
   expect(f.repository.getFolioSourceRecord('products', old.id)).toEqual(old)
   expect(f.repository.getFolioBindingMetadata('products', old.id)).toBeUndefined()
+})
+
+it('selects a customer-tagged counterparty entity using its full legal name', async () => {
+  const f = await fixture()
+  const entity = { id: 'new-customer-entity', kind: 'entities', version: 3, availability: 'available', code: 'FE-TEST', fields: { 全名: '应选用的法律主体全名', 集团名称: '不能采用的集团名称', 简称: '主体简称', 主体用途: ['往来主体'], 往来角色: ['客户', '供应商'], 资料状态: '使用中' } }
+  f.fetcher.mockImplementation(async (url, init) => String(url).endsWith('/catalog')
+    ? Response.json({ records: [entity], mappings: [] })
+    : Response.json({ registered: true, sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: JSON.parse(String(init?.body)).sourceRecordId }))
+  await request(f.app).post('/api/folio-bindings/customers').set('Cookie', 'passauth_session=test-only').send({ folioRecordId: entity.id, recordVersion: entity.version - 1 }).expect(409)
+  const selected = await request(f.app).post('/api/folio-bindings/customers').set('Cookie', 'passauth_session=test-only').send({ folioRecordId: entity.id, recordVersion: entity.version }).expect(201)
+  expect(selected.body.record).toMatchObject({ name: entity.fields.全名, shortName: entity.fields.简称 })
+  const registration = JSON.parse(String(f.fetcher.mock.calls.find(([url]) => String(url).endsWith('/bindings'))![1]?.body))
+  expect(registration.fieldBindings.name).toEqual({ recordId: entity.id, fieldName: '全名' })
+})
+
+it('rejects groups, missing customer role, wrong purpose and inactive entities at direct customer selection', async () => {
+  const f = await fixture()
+  const base = { id: 'candidate', kind: 'entities', version: 1, availability: 'available', fields: { 全名: '主体', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '使用中' } }
+  const rejected = [
+    { ...base, id: 'group-customer', kind: 'groups', fields: { 集团名称: '集团', 往来角色: ['客户'], 资料状态: '使用中' } },
+    { ...base, id: 'no-role', fields: { ...base.fields, 往来角色: [] } },
+    { ...base, id: 'supplier-only', fields: { ...base.fields, 往来角色: ['供应商'] } },
+    { ...base, id: 'own-only', fields: { ...base.fields, 主体用途: ['我方主体'] } },
+    { ...base, id: 'inactive', fields: { ...base.fields, 资料状态: '停用' } },
+  ]
+  f.fetcher.mockImplementation(async () => Response.json({ records: rejected, mappings: [] }))
+  for (const record of rejected) await request(f.app).post('/api/folio-bindings/customers').set('Cookie', 'passauth_session=test-only').send({ folioRecordId: record.id, recordVersion: record.version }).expect(409)
+  expect(f.fetcher.mock.calls.every(([url]) => String(url).endsWith('/catalog'))).toBe(true)
+})
+
+it('requires the supplier entity role for upstream selection while retaining own-entity purpose selection', async () => {
+  const f = await fixture()
+  const entity = { id: 'supplier-entity', kind: 'entities', version: 1, availability: 'available', fields: { 全名: '供应商主体', 简称: '', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '使用中' } }
+  f.fetcher.mockImplementation(async (url, init) => String(url).endsWith('/catalog') ? Response.json({ records: [entity], mappings: [] }) : Response.json({ registered: true, sourceSystem: 'formdesk', sourceTable: 'upstream_companies', sourceRecordId: JSON.parse(String(init?.body)).sourceRecordId }))
+  await request(f.app).post('/api/folio-bindings/upstreamCompanies').set('Cookie', 'passauth_session=test-only').send({ folioRecordId: entity.id, recordVersion: 1 }).expect(409)
+  entity.fields.往来角色 = ['供应商']
+  const selected = await request(f.app).post('/api/folio-bindings/upstreamCompanies').set('Cookie', 'passauth_session=test-only').send({ folioRecordId: entity.id, recordVersion: 1 }).expect(201)
+  expect(selected.body.record.name).toBe('供应商主体')
+})
+
+it('keeps existing group mappings and untagged entities readable without rewriting warehouse relationships or rebinding', async () => {
+  const f = await fixture()
+  const sources = f.repository.listRecords('customers')
+  const groupSource = sources[0]!, entitySource = sources[1]!
+  const warehouses = f.repository.listRecords('warehouses')
+  const group = { id: 'legacy-group', kind: 'groups', version: 2, availability: 'available', code: 'FG-OLD', fields: { 集团名称: '历史集团', 往来角色: ['客户'], 资料状态: '使用中' } }
+  const entity = { id: 'legacy-fe', kind: 'entities', version: 3, availability: 'available', code: 'FE-OLD', fields: { 全名: '历史无标签主体', 主体用途: ['往来主体'], 资料状态: '使用中' } }
+  const selectable = { ...entity, id: 'eligible-fe', fields: { ...entity.fields, 全名: '可选客户主体', 往来角色: ['客户'] } }
+  const mappings = [{ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: groupSource.id, recordId: group.id }, { sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: entitySource.id, recordId: entity.id }]
+  f.fetcher.mockImplementation(async () => Response.json({ records: [group, entity, selectable, { ...group, id: 'unbound-group' }, { ...entity, id: 'unbound-fe' }], mappings }))
+  const catalog = await request(f.app).get('/api/folio-catalog?resource=customers').set('Cookie', 'passauth_session=test-only').expect(200)
+  expect(catalog.body.records.map((record: { id: string }) => record.id)).toEqual([group.id, entity.id, selectable.id])
+  await request(f.app).post('/api/folio-existing-bindings/customers').set('Cookie', 'passauth_session=test-only').send({ sourceRecordId: groupSource.id, folioRecordId: selectable.id, recordVersion: 3, recordVersions: { [selectable.id]: 3 }, expectedSource: groupSource }).expect(409)
+  expect(f.repository.listRecords('warehouses')).toEqual(warehouses)
+  expect(f.repository.listRecords('customers')).toEqual(sources)
 })

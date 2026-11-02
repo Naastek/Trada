@@ -10,7 +10,7 @@ function fixture() {
   const types: Record<string, number> = { text: 1, number: 2, select: 3, multiSelect: 4, link: 18, attachment: 17, date: 5 }
   let nextField = 0
   const field = (input: FeishuFieldInput): ExternalField => ({ ...structuredClone(input), field_id: `fld_generated_${++nextField}` })
-  for (const kind of FOLIO_KINDS) definitions.set(`tbl_${kind}`, getCatalog(kind).fields.map(item => field({ field_name: item.name, type: types[item.type], ...(item.type === 'link' ? { property: { table_id: `tbl_${item.target}`, multiple: !item.single } } : {}) })))
+  for (const kind of FOLIO_KINDS) definitions.set(`tbl_${kind}`, getCatalog(kind).fields.map(item => field({ field_name: item.name, type: types[item.type], ...(item.type === 'link' ? { property: { table_id: `tbl_${item.target}`, multiple: !item.single } } : item.options ? { property: { options: item.options.map(name => ({ name })) } } : {}) })))
   const mutations: Array<{ path: string; body: Record<string, unknown> }> = []
   let loseCreate = false
   let occupied = false
@@ -102,4 +102,14 @@ it('does not adopt an unconfigured contact table that already contains records',
   mock.occupyContactTable()
   await expect(preparePrimaryBackupSchema(mock.config, mock.fetcher)).rejects.toThrow('已有记录')
   expect(mock.mutations).toHaveLength(0)
+})
+
+it('adds the missing entity relationship tags field with both options and leaves business rows untouched', async () => {
+  const mock = fixture()
+  mock.definitions.set('tbl_entities', mock.definitions.get('tbl_entities')!.filter(field => field.field_name !== '往来角色'))
+  const result = await preparePrimaryBackupSchema(mock.config, mock.fetcher)
+  expect(mock.definitions.get('tbl_entities')!.find(field => field.field_name === '往来角色')).toMatchObject({ type: 4, property: { options: [{ name: '客户' }, { name: '供应商' }] } })
+  expect(result.configuration.tables.entities.fields['往来角色']).toEqual(expect.any(String))
+  expect(result.createdFields).toHaveLength(28)
+  expect(mock.mutations.every(write => !write.path.endsWith('/records'))).toBe(true)
 })

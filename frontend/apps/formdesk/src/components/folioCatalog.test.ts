@@ -22,7 +22,7 @@ describe('folioCatalog', () => {
 
   it('maps FormDesk views onto Folio kinds, not Richer', () => {
     expect(folioCreateKind).toEqual({
-      customers: 'groups',
+      customers: 'entities',
       serviceCompanies: 'entities',
       upstreamCompanies: 'entities',
       products: 'products',

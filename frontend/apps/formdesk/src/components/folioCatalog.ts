@@ -26,7 +26,7 @@ export type FolioCatalogPayload = {
 }
 
 export const folioCreateKind: Record<FolioViewResource, 'groups' | 'entities' | 'products' | 'locations'> = {
-  customers: 'groups',
+  customers: 'entities',
   serviceCompanies: 'entities',
   upstreamCompanies: 'entities',
   products: 'products',
@@ -34,11 +34,23 @@ export const folioCreateKind: Record<FolioViewResource, 'groups' | 'entities' | 
 }
 
 export const folioViewLabels: Record<FolioViewResource, string> = {
-  customers: '往来集团',
+  customers: '往来主体',
   serviceCompanies: '我方主体',
   upstreamCompanies: '上游主体',
   products: '产品',
   warehouses: '仓库',
+}
+
+export function folioPurposeMatches(resource: FolioViewResource, record: FolioCatalogRecord): boolean {
+  if (!['customers', 'serviceCompanies', 'upstreamCompanies'].includes(resource)) return true
+  if (record.kind !== 'entities' || !Array.isArray(record.fields['主体用途'])) return false
+  if (!record.fields['主体用途'].includes(resource === 'serviceCompanies' ? '我方主体' : '往来主体')) return false
+  return resource === 'serviceCompanies' || Array.isArray(record.fields['往来角色']) && record.fields['往来角色'].includes(resource === 'customers' ? '客户' : '供应商')
+}
+
+export function folioCreateSearch(resource: FolioViewResource): URLSearchParams {
+  return new URLSearchParams({ view: folioCreateKind[resource], action: 'create',
+    ...(resource === 'customers' ? { usage: '往来主体', role: '客户' } : resource === 'serviceCompanies' ? { usage: '我方主体' } : resource === 'upstreamCompanies' ? { usage: '往来主体', role: '供应商' } : {}) })
 }
 
 export function folioSourceTable(resource: FolioViewResource): string {

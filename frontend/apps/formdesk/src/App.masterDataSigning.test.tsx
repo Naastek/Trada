@@ -386,7 +386,7 @@ function SigningPreviewHarness() {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '往来集团' }))
+    await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
 
     const tastientRow = (await screen.findByText('塔斯汀餐饮管理有限公司')).closest('tr')
     expect(tastientRow).not.toBeNull()
@@ -421,12 +421,12 @@ function SigningPreviewHarness() {
   it('does not offer local deletion for Folio-managed customer records', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '往来集团' }))
+    await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
     expect(screen.queryByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '查看往来集团资料' })).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=groups'))
-    expect(screen.queryByRole('button', { name: '选用 Folio 往来集团' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看往来主体资料' })).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=entities'))
+    expect(screen.queryByRole('button', { name: '选用 Folio 往来主体' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '在 Folio 新建客户' })).not.toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '集团名称' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '主体名称' })).toBeInTheDocument()
     expect((await screen.findAllByRole('link', { name: '在 Folio 查看共同资料' })).length).toBeGreaterThan(0)
   })
   it('uses the shared confirmation Modal and preserves signing assets when deletion fails', async () => {

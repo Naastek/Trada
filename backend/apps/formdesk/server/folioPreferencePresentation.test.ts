@@ -20,8 +20,8 @@ describe('Folio preference option presentation', () => {
   })
 
   it('chooses the resource-specific name and exact fallback', () => {
-    expect(folioPreferenceLabel('customers', { fields: { 集团名称: '  集团  ', 简称: '简称' } })).toBe('集团（共同资料）')
-    expect(folioPreferenceLabel('customers', { fields: { 集团名称: '', 简称: '客户简称' } })).toBe('客户简称（共同资料）')
+    expect(folioPreferenceLabel('customers', { fields: { 全名: '  主体  ', 集团名称: '不可采用', 简称: '简称' } })).toBe('主体（共同资料）')
+    expect(folioPreferenceLabel('customers', { fields: { 全名: '', 简称: '客户简称' } })).toBe('客户简称（共同资料）')
     expect(folioPreferenceLabel('products', { fields: { 产品名称: ' 产品 ' } })).toBe('产品（共同资料）')
     expect(folioPreferenceLabel('warehouses', { fields: { 仓库名称: ' 仓库 ' } })).toBe('仓库（共同资料）')
     expect(folioPreferenceLabel('serviceCompanies', { fields: { 简称: '', 全名: '主体全名' } })).toBe('主体全名（共同资料）')

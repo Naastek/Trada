@@ -1,0 +1,68 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ToastProvider } from '@trada/ui/toast'
+import App from './App'
+
+const entityCatalog = { key: 'entities', label: '主体', nameField: '全名', fields: [
+  { name: '全名', type: 'text', required: true },
+  { name: '主体用途', type: 'multiSelect', options: ['我方主体', '往来主体'] },
+  { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商'] },
+  { name: '资料状态', type: 'select', options: ['使用中', '停用'] },
+] }
+const sync = { configured: true, running: false, conflicts: [], counts: {}, primary: { deliveries: [], backupConfigured: true } }
+beforeEach(() => window.history.replaceState(null, '', '/trada/folio/'))
+afterEach(() => vi.unstubAllGlobals())
+function setupFetch() {
+  const records: Array<Record<string, unknown>> = []
+  const writes: Array<Record<string, unknown>> = []
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    if (url.endsWith('/bootstrap')) return Response.json({ masterDataMode: 'primary', actor: { authUserId: 'entity-admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true }, catalogs: [entityCatalog], records, sync })
+    if (url.endsWith('/auth/preferences/theme')) return Response.json({ theme: 'turquoise', revision: 0 })
+    if (url.endsWith('/sync')) return Response.json(sync)
+    if (url.endsWith('/records/entities') && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>; writes.push(body)
+      const record = { id: 'entity-created', kind: 'entities', code: 'FE-NEW-001', fields: body.fields, version: 1, availability: 'available', syncStatus: 'pending', readonlyFields: [], createdAt: '', updatedAt: '' }
+      records.push(record); return Response.json({ record })
+    }
+    return Response.json({ counts: { pending: 0, unread: 0 }, conflicts: [], revisions: [], changes: [], references: [] })
+  }))
+  return { records, writes }
+}
+function renderFolio() { return render(<ToastProvider eventName="folio:toast"><App /></ToastProvider>) }
+
+it.each(['客户', '供应商'])('prefills the entity usage and %s tag from FormDesk, saves both tags, and restores them on reload', async role => {
+  window.history.replaceState(null, '', `/trada/folio/?view=entities&action=create&usage=${encodeURIComponent('往来主体')}&role=${encodeURIComponent(role)}`)
+  const mock = setupFetch()
+  const first = renderFolio()
+  const editor = await screen.findByRole('dialog', { name: '新建主体' })
+  expect(within(editor).getByRole('combobox', { name: '选择主体用途' })).toHaveTextContent('往来主体')
+  const tags = within(editor).getByRole('combobox', { name: '选择标签' })
+  expect(tags).toHaveTextContent(role)
+  fireEvent.change(within(editor).getByRole('textbox', { name: '全名' }), { target: { value: '可兼任的往来主体' } })
+  fireEvent.click(tags)
+  fireEvent.click(await screen.findByRole('button', { name: '启用标签多选' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: `选择标签 ${role === '客户' ? '供应商' : '客户'}` }))
+  fireEvent.click(tags)
+  fireEvent.click(within(editor).getByRole('button', { name: '保存资料' }))
+  await waitFor(() => expect(mock.writes).toHaveLength(1))
+  expect(mock.writes[0].fields).toMatchObject({ 全名: '可兼任的往来主体', 主体用途: ['往来主体'], 往来角色: expect.arrayContaining(['客户', '供应商']) })
+  await waitFor(() => expect(window.location.search).toContain('record=entity-created'))
+  first.unmount()
+  renderFolio()
+  const restored = await screen.findByRole('dialog', { name: '编辑主体' })
+  expect(within(restored).getByRole('combobox', { name: '选择标签' })).toHaveTextContent('已选 2 项')
+  expect(within(restored).getByRole('combobox', { name: '选择主体用途' })).toHaveTextContent('往来主体')
+})
+
+it('ignores URL role and usage values outside their separate allowlists', async () => {
+  window.history.replaceState(null, '', '/trada/folio/?view=entities&action=create&usage=供应商&role=我方主体')
+  const mock = setupFetch(); renderFolio()
+  const editor = await screen.findByRole('dialog', { name: '新建主体' })
+  expect(within(editor).getByRole('combobox', { name: '选择标签' })).toHaveTextContent('未选择')
+  expect(within(editor).getByRole('combobox', { name: '选择主体用途' })).toHaveTextContent('未选择')
+  fireEvent.change(within(editor).getByRole('textbox', { name: '全名' }), { target: { value: '不推断角色的主体' } })
+  fireEvent.click(within(editor).getByRole('button', { name: '保存资料' }))
+  await waitFor(() => expect(mock.writes).toHaveLength(1))
+  expect(mock.writes[0].fields).toMatchObject({ 主体用途: [], 往来角色: [] })
+})

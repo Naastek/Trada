@@ -42,13 +42,13 @@ describe('App', () => {
 
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '往来集团' }))
+    await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
 
-    expect(screen.getByRole('columnheader', { name: '集团名称' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '主体名称' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Folio 资料编号' })).toBeInTheDocument()
     const emptyCell = container.querySelector('.trada-table-empty-state__cell')
     expect(emptyCell).toHaveAttribute('colspan', '10')
-    expect(emptyCell).toHaveTextContent('暂无往来集团')
+    expect(emptyCell).toHaveTextContent('暂无往来主体')
     expect(emptyCell).toHaveTextContent('从 Folio 选用后会显示在这里。')
   })
 

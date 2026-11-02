@@ -7,7 +7,7 @@ import type { BootstrapPayload } from '../../shared/types'
 import { requestErrorMessage, requestJson } from '../api/client'
 import { observeFolioCatalog } from './observeFolioCatalog'
 import { directFolioId, directFolioProductOptions } from './folioSelectionOptions'
-import { folioCreateKind, folioFieldText, folioViewLabels, folioWorkspaceHref, type FolioCatalogPayload, type FolioViewResource } from './folioCatalog'
+import { folioCreateSearch, folioPurposeMatches, folioCreateKind, folioFieldText, folioViewLabels, folioWorkspaceHref, type FolioCatalogPayload, type FolioViewResource } from './folioCatalog'
 
 export function FolioSelectionDialog({ resource, bootstrap, onClose, onSaved, existing }: {
   existing?: { sourceId: string; name: string; fields: Record<string, unknown> };
@@ -27,9 +27,8 @@ export function FolioSelectionDialog({ resource, bootstrap, onClose, onSaved, ex
     const selectableCatalog = { ...catalog, boundRecordIds: catalog.boundRecordIds.filter(id => !selfPending.has(id)) }
     if (resource === 'products') return directFolioProductOptions(selectableCatalog).map(option => ({ ...option, value: directFolioId('products', option.value)! }))
     return catalog.records.filter(record => record.kind === folioCreateKind[resource] && record.availability === 'available' && record.fields['资料状态'] !== '停用' && !selectableCatalog.boundRecordIds.includes(record.id)
-      && (resource !== 'customers' || Array.isArray(record.fields['往来角色']) && record.fields['往来角色'].includes('客户'))
-      && (!['serviceCompanies', 'upstreamCompanies'].includes(resource) || Array.isArray(record.fields['主体用途']) && record.fields['主体用途'].includes(resource === 'serviceCompanies' ? '我方主体' : '往来主体')))
-      .map(record => ({ value: record.id, label: `${record.code || '待补号'}，${folioFieldText(record, resource === 'customers' ? '集团名称' : resource === 'warehouses' ? '仓库名称' : '全名')}` }))
+      && folioPurposeMatches(resource, record))
+      .map(record => ({ value: record.id, label: `${record.code || '待补号'}，${folioFieldText(record, resource === 'warehouses' ? '仓库名称' : '全名')}` }))
   }, [catalog, resource, existing?.sourceId])
   const selected = catalog?.records.find(record => record.id === selectedId)
   const submit = async () => {
@@ -43,7 +42,7 @@ export function FolioSelectionDialog({ resource, bootstrap, onClose, onSaved, ex
     } catch (cause) { setError(committed ? '资料已选用，但列表刷新失败，请重试刷新列表。' : requestErrorMessage(cause, '资料选用未完成，请核对后重试。')) }
     finally { setSaving(false) }
   }
-  const createSearch = new URLSearchParams({ view: folioCreateKind[resource], action: 'create', ...(resource === 'customers' ? { role: '客户' } : resource === 'serviceCompanies' ? { usage: '我方主体' } : resource === 'upstreamCompanies' ? { usage: '往来主体' } : {}) })
+  const createSearch = folioCreateSearch(resource)
   return <Modal open title={`${existing ? '关联已有' : '添加'}${folioViewLabels[resource]}`} onClose={() => { if (!saving) onClose() }} hideCloseButton={saving} closeOnEscape={!saving}>
     {existing ? <p>当前资料：{existing.name}。确认后公共字段采用所选 Folio 档案，原业务编号、业务配置及历史记录保留。</p> : null}
     {error ? <ErrorState message={error} action={<Button disabled={saving} onClick={() => setRefresh(value => value + 1)}>重试加载</Button>} /> : null}

@@ -13,8 +13,11 @@ const sharedFields = {
 } as const
 type Collection = keyof typeof sharedFields
 
-export function loadFolioManagedSources(path: string | undefined) {
-  const result = new Map<string, Map<string, Record<string, string>>>()
+export type FolioManagedSources = Map<string, Map<string, Record<string, string>>>
+
+export function loadFolioManagedSources(path: string | FolioManagedSources | undefined) {
+  if (path instanceof Map) return path
+  const result: FolioManagedSources = new Map()
   if (!path) return result
   const file: unknown = JSON.parse(readFileSync(path, 'utf8'))
   const value: unknown = file && typeof file === 'object' && !Array.isArray(file) && Object.hasOwn(file, 'formdesk') ? (file as Record<string, unknown>).formdesk : file
@@ -35,7 +38,7 @@ export function loadFolioManagedSources(path: string | undefined) {
   return result
 }
 /** Guards existing public writes. Folio's separate internal route is unaffected. */
-export function createFolioManagedSourceGuard(repository: Repository, path: string | undefined): RequestHandler {
+export function createFolioManagedSourceGuard(repository: Repository, path: string | FolioManagedSources | undefined): RequestHandler {
   const managed = loadFolioManagedSources(path)
   return (request, _response, next) => {
     try {

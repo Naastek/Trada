@@ -54,7 +54,7 @@ import {
 } from './folioConsumerRoutes.js'
 import { createDocumentFolioSnapshotResolver } from './documentFolioSnapshots.js'
 import { createFolioDocumentSnapshotClient } from './folioDocumentSnapshots.js'
-import { createFolioManagedSourceGuard } from './folioManagedSources.js'
+import { createFolioManagedSourceGuard, loadFolioManagedSources } from './folioManagedSources.js'
 import { folioPreferenceFieldText, folioPreferenceLabel } from './folioPreferencePresentation.js'
 
 type AuthenticatedRequest = express.Request & {
@@ -488,11 +488,7 @@ function completeUserMasterDataPreferenceOptions(
       return
     }
 
-    const expectedKind = resource === 'customers'
-      ? 'groups'
-      : resource === 'warehouses'
-        ? 'locations'
-        : 'entities'
+    const expectedKind = resource === 'warehouses' ? 'locations' : 'entities'
     view.records
       .filter((record) => record.kind === expectedKind && !boundIds.has(record.id))
       .forEach((record) => options[resource].push({
@@ -605,6 +601,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   )
   const renderPdf = options.renderPdf ?? renderDocumentPdf
   const listAssignableUsers = options.listAssignableUsers
+  const folioManagedSources = loadFolioManagedSources(options.folioManagedSourcesPath)
   const folioDocumentSnapshots = createDocumentFolioSnapshotResolver(
     repository,
     createFolioDocumentSnapshotClient({
@@ -612,6 +609,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       token: options.folioServiceToken,
       fetcher: options.folioFetch,
     }),
+    folioManagedSources.get('customers'),
   )
   const folioConnection = {
     baseUrl: options.folioApiBaseUrl,
@@ -643,7 +641,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
-  app.use('/internal/folio', createFolioProjectionRoutes(repository, options.folioServiceToken, options.folioManagedSourcesPath))
+  app.use('/internal/folio', createFolioProjectionRoutes(repository, options.folioServiceToken, folioManagedSources))
   app.use('/internal', createModuleAdminRoutes(repository, internalPlatformToken))
   app.use('/api', (request, response, next) => {
     if (isRetiredApiPath(request.path)) {
@@ -1167,7 +1165,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       }
       next()
     } catch (error) { next(error) }
-  }, createFolioManagedSourceGuard(repository, options.folioManagedSourcesPath))
+  }, createFolioManagedSourceGuard(repository, folioManagedSources))
 
   app.get('/api/master-data/:resource', (request, response) => {
     const authRequest = request as AuthenticatedRequest
@@ -1369,7 +1367,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         signatureLayers = evidence.signatureLayers
         serviceCompanyLabels = evidence.serviceCompanyLabels
       } else {
-        const snapshots = await folioDocumentSnapshots.resolve(payload.draft, dataAccessUser, payload.folioSnapshots)
+        const snapshots = await folioDocumentSnapshots.resolve(payload.draft, dataAccessUser, payload.folioSnapshots, { allowLegacyGroupReferences: false })
         const bootstrap = {
           currentUser,
           masterData: snapshots.masterData,

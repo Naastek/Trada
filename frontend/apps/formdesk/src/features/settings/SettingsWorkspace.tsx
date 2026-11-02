@@ -1,3 +1,4 @@
+import { FolioCustomerIdentityStatus, FolioLegacyCustomerReview } from '../../components/FolioCustomerIdentityStatus'
 import { TextActionLink } from '@trada/ui/controls'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState } from '@trada/ui/states'
@@ -642,7 +643,6 @@ export function SettingsWorkspace({
       </Checkbox>
     )
   }
-
   function tableColumnValue(
     resource: MasterDataSettingsPanel,
     record: MasterDataSet[MasterDataSettingsPanel][number],
@@ -655,10 +655,10 @@ export function SettingsWorkspace({
       const delivery = bootstrap.masterData.serviceCompanies.find((company) => company.id === customer.deliveryServiceCompanyId)
       const values: Record<string, string> = {
         'Folio 资料编号': displayFolioCode(folio, isFolioSourceUnmapped(customer.id)),
-        '集团名称': folioDisplay(folio?.fields['集团名称'], customer.name),
-        '集团类型': folioDisplay(folio?.fields['集团类型']),
+        '主体名称': folioDisplay(folio?.fields['全名'], customer.name),
+        '主体用途': folioDisplay(folio?.kind === 'entities' ? folio.fields['主体用途'] : undefined),
         '简称': folioDisplay(folio?.fields['简称'], customer.shortName),
-        '往来角色': folioDisplay(folio?.fields['往来角色']),
+        '往来角色': folioDisplay(folio?.kind === 'entities' ? folio.fields['往来角色'] : undefined),
         '资料状态': folioDisplay(folio?.fields['资料状态']),
         '默认提货抬头': pickup?.name ?? '/',
         '默认送货抬头': delivery?.name ?? '/',
@@ -742,7 +742,7 @@ export function SettingsWorkspace({
     const records = (resource === 'warehouses' ? filteredWarehouses : visibleRecords(resource)) as readonly MasterDataSet[MasterDataSettingsPanel][number][]
     const columns = settingsTableColumns[resource].filter((column) => column.kind !== 'actions')
     return filterAndSortSettingsRecords({
-      records,
+      records: resource === 'customers' ? records.filter(record => folioOverlay('customers', record.id)?.kind !== 'groups') : records,
       query: tableQuery,
       sort: tableSort,
       searchText: (record) => columns.map((column) => tableColumnValue(resource, record, column)).join(' '),
@@ -780,7 +780,6 @@ export function SettingsWorkspace({
       direction: current?.column === column && current.direction === 'ascending' ? 'descending' : 'ascending',
     }))
   }
-
   function renderRecordActions(
     resource: MasterDataSettingsPanel,
     record: MasterDataSet[MasterDataSettingsPanel][number],
@@ -796,6 +795,7 @@ export function SettingsWorkspace({
         <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
           <div className="data-table__actions">{folioCatalog?.pendingBindings?.some(row => row.sourceRecordId === record.id) ? <span>关联待完成</span> : isFolioSourceUnmapped(record.id) ? <span>未关联 Folio</span> : null}
             {(() => { const master = folioOverlay(resource, record.id); return master && !master.code?.trim() && !isFolioSourceUnmapped(record.id) ? <TextActionLink href={folioWorkspaceHref(new URLSearchParams({ view: master.kind, record: master.id }))} target="_blank" rel="noopener noreferrer">待补号，去 Folio 处理</TextActionLink> : null })()}
+            {resource === 'customers' ? <FolioCustomerIdentityStatus record={folioOverlay(resource, record.id)} disabled={previewReadOnly} /> : null}
             <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} />
             {isAdminUser(bootstrap.currentUser) && canWriteMasterDataPanel(bootstrap.currentUser, resource) && (isFolioSourceUnmapped(record.id) || folioCatalog?.pendingBindings?.some(row => row.sourceRecordId === record.id)) && folioCatalog ? <FolioExistingBinding resource={resource} record={record as unknown as { id: string } & Record<string, unknown>} bootstrap={bootstrap} disabled={previewReadOnly} onSaved={onBootstrapChange} /> : null}
             {canEditSettings ? (
@@ -1149,10 +1149,10 @@ export function SettingsWorkspace({
           <Fragment key={record.id}>
             <tr>
               <td className={tableCellClassName(columns[0])} data-label="Folio 资料编号">{displayFolioCode(folio, isFolioSourceUnmapped(record.id))}</td>
-              <td className={tableCellClassName(columns[1])} data-label="集团名称">{folioDisplay(folio?.fields['集团名称'], record.name)}</td>
-              <td className={tableCellClassName(columns[2])} data-label="集团类型">{folioDisplay(folio?.fields['集团类型'])}</td>
+              <td className={tableCellClassName(columns[1])} data-label="主体名称">{folioDisplay(folio?.fields['全名'], record.name)}</td>
+              <td className={tableCellClassName(columns[2])} data-label="主体用途">{folioDisplay(folio?.kind === 'entities' ? folio.fields['主体用途'] : undefined)}</td>
               <td className={tableCellClassName(columns[3])} data-label="简称">{folioDisplay(folio?.fields['简称'], record.shortName)}</td>
-              <td className={tableCellClassName(columns[4])} data-label="往来角色">{folioDisplay(folio?.fields['往来角色'])}</td>
+              <td className={tableCellClassName(columns[4])} data-label="往来角色">{folioDisplay(folio?.kind === 'entities' ? folio.fields['往来角色'] : undefined)}</td>
               <td className={tableCellClassName(columns[5])} data-label="资料状态">{folioDisplay(folio?.fields['资料状态'])}</td>
               <td className={tableCellClassName(columns[6])} data-label="默认提货抬头">{pickupServiceCompany?.name ?? '/'}</td>
               <td className={tableCellClassName(columns[7])} data-label="默认送货抬头">{deliveryServiceCompany?.name ?? '/'}</td>
@@ -1296,10 +1296,10 @@ export function SettingsWorkspace({
       )
     })
   }
-
   return (
     <Page title={settingsPanelLabels[activePanel]}>
       {folioCatalogError ? <ErrorState message={folioCatalogError} /> : null}
+      {activePanel === 'customers' ? <FolioLegacyCustomerReview customers={visibleRecords('customers')} catalog={folioCatalog} disabled={previewReadOnly} /> : null}
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
         {activePanel === 'contracts' && !isEditingCurrentPanel && canWriteActivePanel ? (
           <section className="panel settings-create-panel">

@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import request from 'supertest'
 import { createRepository, type Repository } from './repository'
-import type { DraftFormValues } from '../shared/types'
+import { resolveDocument } from '../shared/documentResolver'
+import type { DraftFormValues, FolioDocumentSnapshotReference } from '../shared/types'
 import { describe, expect, it, vi } from 'vitest'
 import { adminUsername, initialPasswordFor, attachmentFilename, buildExportDraft, registerCreateAppTestFixture } from '../tests/fixtures/createAppTestFixture'
 import type { PdfRenderer } from '../tests/fixtures/createAppTestFixture'
@@ -249,8 +250,8 @@ describe('createApp', () => {
       sourceTable: 'customers', sourceRecordId: customer.id, managed: true, selectable: true,
       fields: { name: customer.name, shortName: customer.shortName }, revisions: [], selectionIssues: [], resolvedAt: '2026-10-15T00:00:00Z',
       fieldRefs: {
-        name: { recordId: 'folio-evidence-customer', kind: 'customers', version: 1, fieldName: '集团名称' },
-        shortName: { recordId: 'folio-evidence-customer', kind: 'customers', version: 1, fieldName: '简称' },
+        name: { recordId: 'folio-evidence-customer', kind: 'entities', version: 1, fieldName: '全名' },
+        shortName: { recordId: 'folio-evidence-customer', kind: 'entities', version: 1, fieldName: '简称' },
       },
     }] }), { status: 200, headers: { 'content-type': 'application/json' } }))
     const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session', folioApiBaseUrl: 'http://127.0.0.1:9999', folioServiceToken: 'fixture-only', folioFetch })
@@ -357,4 +358,32 @@ describe('createApp', () => {
 
     expect(renderPdf).toHaveBeenCalledTimes(1)
   })
+})
+
+
+it('reads frozen legacy group export evidence without resolving Folio again and rejects a fresh group export', async () => {
+  const user = repository.getUserByUsername(adminUsername)!
+  const customer = repository.provisionFolioRecord('customers', 'legacy-frozen-group', { name: '历史冻结集团名称', shortName: '冻结集团' }, { name: 'legacy-frozen-group', shortName: 'legacy-frozen-group' }).record
+  repository.activateFolioRecord('customers', customer.id)
+  const draft = buildExportDraft({ customerId: customer.id })
+  const folioSnapshots: FolioDocumentSnapshotReference[] = [{ sourceTable: 'customers', sourceRecordId: customer.id, fieldRefs: {
+    name: { recordId: 'legacy-frozen-group', kind: 'groups', version: 1, fieldName: '集团名称' },
+    shortName: { recordId: 'legacy-frozen-group', kind: 'groups', version: 1, fieldName: '简称' },
+  } }]
+  const signatureLayers = { pickup: [], delivery: [] }
+  const payload = { exportId: 'legacy-group-frozen-0001', draft, signatureLayers, folioSnapshots }
+  const bootstrap = { currentUser: user, masterData: repository.listMasterData(user), documentDefaults: { operatorName: user.name, operatorPhone: user.phone }, signingPresets: [] }
+  const resolved = resolveDocument(bootstrap, draft, signatureLayers)
+  repository.createDocumentExportEvidence({ exportId: payload.exportId, actorUserId: user.id, requestFingerprint: createHash('sha256').update(JSON.stringify({ draft, signatureLayers, folioSnapshots })).digest('hex'), draft, signatureLayers, resolved, folioSnapshots, serviceCompanyLabels: {}, createdAt: '2026-10-01T00:00:00Z' }, () => {})
+  const renderPdf = vi.fn<PdfRenderer>(async () => Buffer.from('%PDF-1.4 preserved group evidence'))
+  const folioFetch = vi.fn(async () => { throw new Error('Frozen evidence must not query Folio') })
+  const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session', folioApiBaseUrl: 'http://127.0.0.1:9999', folioServiceToken: 'synthetic-service-only', folioFetch })
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+  await agent.post('/api/document-export/pdf/pickup').send(payload).expect(200)
+  expect(folioFetch).not.toHaveBeenCalled()
+  expect(renderPdf.mock.calls[0]?.[0]).toEqual(resolved)
+  await agent.post('/api/document-export/pdf/pickup').send({ ...payload, exportId: 'new-group-export-000001' }).expect(409)
+  expect(folioFetch).not.toHaveBeenCalled()
+  expect(renderPdf).toHaveBeenCalledTimes(1)
 })

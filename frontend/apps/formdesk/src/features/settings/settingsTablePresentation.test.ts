@@ -17,6 +17,6 @@ describe('settings table presentation', () => {
 
   it('keeps contract and action labels distinct', () => {
     expect(['upstream', 'downstream', 'general'].map((type) => contractTypeLabel(type as Parameters<typeof contractTypeLabel>[0]))).toEqual(['上游采购', '下游销售', '通用'])
-    expect(Object.keys(settingsTableColumns).map((panel) => recordActionLabel(panel as Parameters<typeof recordActionLabel>[0]))).toEqual(['往来集团', '我方主体', '上游主体', '产品', '合同', '仓库'])
+    expect(Object.keys(settingsTableColumns).map((panel) => recordActionLabel(panel as Parameters<typeof recordActionLabel>[0]))).toEqual(['往来主体', '我方主体', '上游主体', '产品', '合同', '仓库'])
   })
 })

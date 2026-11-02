@@ -163,7 +163,7 @@
       "surface": "table",
       "listGroup": "master-data",
       "bindingCount": 10,
-      "bindingDigest": "2231f9f0203cc66d26f654c7ea4a613685aa618d64b4f17aed09f27119ad7e61",
+      "bindingDigest": "32297a9c03818bc6e9df82ec87d56322e226ea03a380c7d2c32cd3474cd5557e",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -175,7 +175,7 @@
           "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
           "kind": "literal-column",
           "group": "array@1451",
-          "anchor": "[ { label: 'Folio 资料编号', kind: 'code', nowrap: true }, { label: '集团名称', kind: 'name' }, { label: '集团类型', kind: 'type', n"
+          "anchor": "[ { label: 'Folio 资料编号', kind: 'code', nowrap: true }, { label: '主体名称', kind: 'name' }, { label: '主体用途', kind: 'roles' }"
         }
       ]
     },
@@ -195,7 +195,7 @@
         {
           "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
           "kind": "literal-column",
-          "group": "array@1933",
+          "group": "array@1920",
           "anchor": "[ { label: 'Folio 资料编号', kind: 'code', nowrap: true }, { label: '全名', kind: 'name' }, { label: '简称', kind: 'short-name' "
         }
       ]
@@ -216,7 +216,7 @@
         {
           "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
           "kind": "literal-column",
-          "group": "array@2391",
+          "group": "array@2378",
           "anchor": "[ { label: 'Folio 资料编号', kind: 'code', nowrap: true }, { label: '全名', kind: 'name' }, { label: '简称', kind: 'short-name' "
         }
       ]
@@ -237,7 +237,7 @@
         {
           "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
           "kind": "literal-column",
-          "group": "array@2798",
+          "group": "array@2785",
           "anchor": "[ { label: 'Folio 资料编号', kind: 'code', nowrap: true }, { label: '产品名称', kind: 'name' }, { label: '品牌', kind: 'alias' }, "
         }
       ]
@@ -258,7 +258,7 @@
         {
           "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
           "kind": "literal-column",
-          "group": "array@3146",
+          "group": "array@3133",
           "anchor": "[ { label: '绑定客户', kind: 'customer' }, { label: '合同编号', kind: 'contract-number', nowrap: true }, { label: '合同类型', kind: "
         }
       ]
@@ -279,7 +279,7 @@
         {
           "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
           "kind": "literal-column",
-          "group": "array@3475",
+          "group": "array@3462",
           "anchor": "[ { label: 'Folio 资料编号', kind: 'code', nowrap: true }, { label: '仓库名称', kind: 'name' }, { label: '所属集团', kind: 'group' }"
         }
       ]
@@ -290,7 +290,7 @@
       "listGroup": "asset-directory",
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "4f64a48b418711a675ce4714462234107553b2688d321ccc9633192f88eb6f04",
+      "exceptionDigest": "048babe60fd4dd63fac41c86d397090f66a483ea61d0d22a876dc7a850d93ec6",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
@@ -1385,9 +1385,9 @@
       "surface": "table",
       "listGroup": "master-data",
       "bindingCount": 50,
-      "bindingDigest": "4e9c20d5a75fb8e56d84a9af2f6281f30f6ee4bdb6e70d56ecb6876e19f62633",
+      "bindingDigest": "7cacecdfd981d5c43b3df6ded9596e997a5b957392a693c013cb7c417d3c3bec",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "a529227fb7b5c2f6c160b5f63fedf8a1843c7e83e7031959d512cf15ba9faf7e",
+      "dynamicDigest": "26f44a0ed57a67ba75570b52224ad1319223a7fd17a80b39bae1f0df102ddf4a",
       "renderPath": {
         "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
         "element": "table"
@@ -1400,7 +1400,7 @@
       "listGroup": null,
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "7c11d7e6a66c034799cab8995555a40ff82f81b67f29056a99fc190e33d4aa6b",
+      "exceptionDigest": "8d224b3608d193d04ea24bc8ed2c97d307022055326665f8ac76d68c4b16db41",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": []
     },
@@ -1496,9 +1496,9 @@
       "surface": "table",
       "listGroup": "master-data",
       "bindingCount": 50,
-      "bindingDigest": "4e9c20d5a75fb8e56d84a9af2f6281f30f6ee4bdb6e70d56ecb6876e19f62633",
+      "bindingDigest": "7cacecdfd981d5c43b3df6ded9596e997a5b957392a693c013cb7c417d3c3bec",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "a529227fb7b5c2f6c160b5f63fedf8a1843c7e83e7031959d512cf15ba9faf7e",
+      "dynamicDigest": "26f44a0ed57a67ba75570b52224ad1319223a7fd17a80b39bae1f0df102ddf4a",
       "renderPath": {
         "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
         "element": "table"

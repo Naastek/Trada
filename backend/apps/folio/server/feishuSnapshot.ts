@@ -7,6 +7,9 @@ export function validateFeishuTableSchema(kind: FeishuKind, table: FeishuTableCo
   for (const field of getCatalog(kind).fields) {
     const configuredId = table.fields[field.name]
     const live = fields.find((item) => item.field_id === configuredId)
+    // Old read-model snapshots may predate optional entity relationship tags.
+    // Primary backups validate the new field independently and never omit it.
+    if (kind === 'entities' && field.name === '往来角色' && !configuredId && !fields.some(item => item.field_name === field.name)) continue
     const types: Record<CatalogField['type'], number[]> = { text: [1], number: [2], select: [3], multiSelect: [4], date: [5], link: [18, 21], attachment: [17] }
     if (!live || live.field_name !== field.name || !types[field.type].includes(live.type)) throw new FeishuError(`${getCatalog(kind).label}的字段配置已变化，请核对后重试`)
   }

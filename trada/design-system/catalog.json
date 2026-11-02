@@ -2699,12 +2699,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/workspaceModel.ts",
-              "sha256": "d6e5fe24b6d6ba803896d33ffbef947a9c4efb77ab1f439d063184f852d2dc92"
+              "sha256": "b9fee36a04fc75c0950a3e10bd66516f388f8758912c171f6d8c37693eac2cc5"
             },
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/draft/DraftWorkbench.tsx",
-              "sha256": "da485575d17335c92cd98383caa71b1f834aa6ce809ddd7c2e364544711f3c89"
+              "sha256": "1e175db086fe881ed1c0f481e8889c5cc1b0a795ad2a1ed6158f549fc8ddfe4e"
             },
             {
               "kind": "source",
@@ -2714,7 +2714,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "efc884f45d465624387970cd2bba10e99a7add50a9679a4ead20ba501f41c204"
+              "sha256": "bf8c50446bff2052c9e5e617908a24d4270c8e50c6131877ecc1ce031579d815"
             },
             {
               "kind": "test",
@@ -2724,7 +2724,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.workspacePreview.test.tsx",
-              "sha256": "96e13432f1aea7bec64b09e42594dec867049d85418488e21058ec3be3b5dbaf"
+              "sha256": "dc5cd8f9af20723ebdc0f166606af89985aff67e6913231c81a5467a6e2ce410"
             }
           ],
           "unknowns": [
@@ -3013,12 +3013,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/workspaceModel.ts",
-              "sha256": "d6e5fe24b6d6ba803896d33ffbef947a9c4efb77ab1f439d063184f852d2dc92"
+              "sha256": "b9fee36a04fc75c0950a3e10bd66516f388f8758912c171f6d8c37693eac2cc5"
             },
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "04a13a5d1572fe2d5720700d029d8cbb67989d3f651a347f79632fc45d550489"
+              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
             },
             {
               "kind": "source",
@@ -3028,7 +3028,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "efc884f45d465624387970cd2bba10e99a7add50a9679a4ead20ba501f41c204"
+              "sha256": "bf8c50446bff2052c9e5e617908a24d4270c8e50c6131877ecc1ce031579d815"
             },
             {
               "kind": "test",
@@ -3038,7 +3038,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
-              "sha256": "7359809eb53f77209e3b0a5d3f63d2d355d313e5bb123106cf7b13d94089cc8c"
+              "sha256": "c55151ca6ab3169591fbdcf50347eba7ec74a25e5393848096fd5676ff371950"
             }
           ],
           "unknowns": [
@@ -3087,7 +3087,6 @@
           "columns": [
             "code",
             "identity",
-            "type",
             "tags",
             "status",
             "owner",
@@ -3100,32 +3099,32 @@
               "label": "Folio 资料编号",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 59,
               "kind": "literal-column",
               "sourceKind": "code"
             },
             {
               "table": "customers",
-              "key": "集团名称",
-              "label": "集团名称",
+              "key": "主体名称",
+              "label": "主体名称",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 60,
               "kind": "literal-column",
               "sourceKind": "name"
             },
             {
               "table": "customers",
-              "key": "集团类型",
-              "label": "集团类型",
-              "semantic": "type",
+              "key": "主体用途",
+              "label": "主体用途",
+              "semantic": "tags",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 61,
               "kind": "literal-column",
-              "sourceKind": "type"
+              "sourceKind": "roles"
             },
             {
               "table": "customers",
@@ -3133,7 +3132,7 @@
               "label": "简称",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 62,
               "kind": "literal-column",
               "sourceKind": "short-name"
@@ -3144,7 +3143,7 @@
               "label": "往来角色",
               "semantic": "tags",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 63,
               "kind": "literal-column",
               "sourceKind": "roles"
@@ -3155,7 +3154,7 @@
               "label": "资料状态",
               "semantic": "status",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 64,
               "kind": "literal-column",
               "sourceKind": "status"
@@ -3166,7 +3165,7 @@
               "label": "默认提货抬头",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 65,
               "kind": "literal-column",
               "sourceKind": "company"
@@ -3177,7 +3176,7 @@
               "label": "默认送货抬头",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 66,
               "kind": "literal-column",
               "sourceKind": "company"
@@ -3188,7 +3187,7 @@
               "label": "负责用户",
               "semantic": "owner",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 67,
               "kind": "literal-column",
               "sourceKind": "assignees"
@@ -3199,7 +3198,7 @@
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 68,
               "kind": "literal-column",
               "sourceKind": "actions"
@@ -3233,12 +3232,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/workspaceModel.ts",
-              "sha256": "d6e5fe24b6d6ba803896d33ffbef947a9c4efb77ab1f439d063184f852d2dc92"
+              "sha256": "b9fee36a04fc75c0950a3e10bd66516f388f8758912c171f6d8c37693eac2cc5"
             },
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "04a13a5d1572fe2d5720700d029d8cbb67989d3f651a347f79632fc45d550489"
+              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
             },
             {
               "kind": "source",
@@ -3248,7 +3247,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "efc884f45d465624387970cd2bba10e99a7add50a9679a4ead20ba501f41c204"
+              "sha256": "bf8c50446bff2052c9e5e617908a24d4270c8e50c6131877ecc1ce031579d815"
             },
             {
               "kind": "test",
@@ -3258,7 +3257,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
-              "sha256": "7359809eb53f77209e3b0a5d3f63d2d355d313e5bb123106cf7b13d94089cc8c"
+              "sha256": "c55151ca6ab3169591fbdcf50347eba7ec74a25e5393848096fd5676ff371950"
             }
           ],
           "unknowns": [
@@ -3320,7 +3319,7 @@
               "label": "Folio 资料编号",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 71,
               "kind": "literal-column",
               "sourceKind": "code"
@@ -3331,7 +3330,7 @@
               "label": "全名",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 72,
               "kind": "literal-column",
               "sourceKind": "name"
@@ -3342,7 +3341,7 @@
               "label": "简称",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 73,
               "kind": "literal-column",
               "sourceKind": "short-name"
@@ -3353,7 +3352,7 @@
               "label": "主体用途",
               "semantic": "tags",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 74,
               "kind": "literal-column",
               "sourceKind": "roles"
@@ -3364,7 +3363,7 @@
               "label": "所属集团",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 75,
               "kind": "literal-column",
               "sourceKind": "group"
@@ -3375,7 +3374,7 @@
               "label": "税号",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 76,
               "kind": "literal-column",
               "sourceKind": "tax"
@@ -3386,7 +3385,7 @@
               "label": "登记地址",
               "semantic": "location",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 77,
               "kind": "literal-column",
               "sourceKind": "address"
@@ -3397,7 +3396,7 @@
               "label": "资料状态",
               "semantic": "status",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 78,
               "kind": "literal-column",
               "sourceKind": "status"
@@ -3408,7 +3407,7 @@
               "label": "可见用户",
               "semantic": "owner",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 79,
               "kind": "literal-column",
               "sourceKind": "assignees"
@@ -3419,7 +3418,7 @@
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 80,
               "kind": "literal-column",
               "sourceKind": "actions"
@@ -3453,12 +3452,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/workspaceModel.ts",
-              "sha256": "d6e5fe24b6d6ba803896d33ffbef947a9c4efb77ab1f439d063184f852d2dc92"
+              "sha256": "b9fee36a04fc75c0950a3e10bd66516f388f8758912c171f6d8c37693eac2cc5"
             },
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "04a13a5d1572fe2d5720700d029d8cbb67989d3f651a347f79632fc45d550489"
+              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
             },
             {
               "kind": "source",
@@ -3468,7 +3467,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "efc884f45d465624387970cd2bba10e99a7add50a9679a4ead20ba501f41c204"
+              "sha256": "bf8c50446bff2052c9e5e617908a24d4270c8e50c6131877ecc1ce031579d815"
             },
             {
               "kind": "test",
@@ -3478,7 +3477,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.recognition.test.tsx",
-              "sha256": "268b040fe6c84e78fa484f8ceb36e74ff23a699557590329435a19fef53dd5a8"
+              "sha256": "db289012cc6501c48874fd0ce0792069683d51a6bde89fe3ff66313043609cf0"
             }
           ],
           "unknowns": [
@@ -3540,7 +3539,7 @@
               "label": "Folio 资料编号",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 83,
               "kind": "literal-column",
               "sourceKind": "code"
@@ -3551,7 +3550,7 @@
               "label": "全名",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 84,
               "kind": "literal-column",
               "sourceKind": "name"
@@ -3562,7 +3561,7 @@
               "label": "简称",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 85,
               "kind": "literal-column",
               "sourceKind": "short-name"
@@ -3573,7 +3572,7 @@
               "label": "主体用途",
               "semantic": "tags",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 86,
               "kind": "literal-column",
               "sourceKind": "roles"
@@ -3584,7 +3583,7 @@
               "label": "所属集团",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 87,
               "kind": "literal-column",
               "sourceKind": "group"
@@ -3595,7 +3594,7 @@
               "label": "税号",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 88,
               "kind": "literal-column",
               "sourceKind": "tax"
@@ -3606,7 +3605,7 @@
               "label": "登记地址",
               "semantic": "location",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 89,
               "kind": "literal-column",
               "sourceKind": "address"
@@ -3617,7 +3616,7 @@
               "label": "资料状态",
               "semantic": "status",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 90,
               "kind": "literal-column",
               "sourceKind": "status"
@@ -3628,7 +3627,7 @@
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 91,
               "kind": "literal-column",
               "sourceKind": "actions"
@@ -3664,12 +3663,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/workspaceModel.ts",
-              "sha256": "d6e5fe24b6d6ba803896d33ffbef947a9c4efb77ab1f439d063184f852d2dc92"
+              "sha256": "b9fee36a04fc75c0950a3e10bd66516f388f8758912c171f6d8c37693eac2cc5"
             },
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "04a13a5d1572fe2d5720700d029d8cbb67989d3f651a347f79632fc45d550489"
+              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
             },
             {
               "kind": "source",
@@ -3679,7 +3678,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "efc884f45d465624387970cd2bba10e99a7add50a9679a4ead20ba501f41c204"
+              "sha256": "bf8c50446bff2052c9e5e617908a24d4270c8e50c6131877ecc1ce031579d815"
             },
             {
               "kind": "test",
@@ -3689,7 +3688,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
-              "sha256": "7359809eb53f77209e3b0a5d3f63d2d355d313e5bb123106cf7b13d94089cc8c"
+              "sha256": "c55151ca6ab3169591fbdcf50347eba7ec74a25e5393848096fd5676ff371950"
             }
           ],
           "unknowns": [
@@ -3749,7 +3748,7 @@
               "label": "Folio 资料编号",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 94,
               "kind": "literal-column",
               "sourceKind": "code"
@@ -3760,7 +3759,7 @@
               "label": "产品名称",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 95,
               "kind": "literal-column",
               "sourceKind": "name"
@@ -3771,7 +3770,7 @@
               "label": "品牌",
               "semantic": "tags",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 96,
               "kind": "literal-column",
               "sourceKind": "alias"
@@ -3782,7 +3781,7 @@
               "label": "规格名称",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 97,
               "kind": "literal-column",
               "sourceKind": "spec"
@@ -3793,7 +3792,7 @@
               "label": "资料状态",
               "semantic": "status",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 98,
               "kind": "literal-column",
               "sourceKind": "status"
@@ -3804,7 +3803,7 @@
               "label": "我的常用",
               "semantic": "status",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 99,
               "kind": "literal-column",
               "sourceKind": "assignees"
@@ -3815,7 +3814,7 @@
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 100,
               "kind": "literal-column",
               "sourceKind": "actions"
@@ -3849,12 +3848,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/workspaceModel.ts",
-              "sha256": "d6e5fe24b6d6ba803896d33ffbef947a9c4efb77ab1f439d063184f852d2dc92"
+              "sha256": "b9fee36a04fc75c0950a3e10bd66516f388f8758912c171f6d8c37693eac2cc5"
             },
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "04a13a5d1572fe2d5720700d029d8cbb67989d3f651a347f79632fc45d550489"
+              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
             },
             {
               "kind": "source",
@@ -3864,7 +3863,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "efc884f45d465624387970cd2bba10e99a7add50a9679a4ead20ba501f41c204"
+              "sha256": "bf8c50446bff2052c9e5e617908a24d4270c8e50c6131877ecc1ce031579d815"
             },
             {
               "kind": "test",
@@ -3874,7 +3873,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.recognition.test.tsx",
-              "sha256": "268b040fe6c84e78fa484f8ceb36e74ff23a699557590329435a19fef53dd5a8"
+              "sha256": "db289012cc6501c48874fd0ce0792069683d51a6bde89fe3ff66313043609cf0"
             }
           ],
           "unknowns": [
@@ -3936,7 +3935,7 @@
               "label": "绑定客户",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 103,
               "kind": "literal-column",
               "sourceKind": "customer"
@@ -3947,7 +3946,7 @@
               "label": "合同编号",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 104,
               "kind": "literal-column",
               "sourceKind": "contract-number"
@@ -3958,7 +3957,7 @@
               "label": "合同类型",
               "semantic": "type",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 105,
               "kind": "literal-column",
               "sourceKind": "contract-type"
@@ -3969,7 +3968,7 @@
               "label": "添加日期",
               "semantic": "businessDate",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 106,
               "kind": "literal-column",
               "sourceKind": "date"
@@ -3980,7 +3979,7 @@
               "label": "说明",
               "semantic": "note",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 107,
               "kind": "literal-column",
               "sourceKind": "description"
@@ -3991,7 +3990,7 @@
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 108,
               "kind": "literal-column",
               "sourceKind": "actions"
@@ -4027,12 +4026,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/workspaceModel.ts",
-              "sha256": "d6e5fe24b6d6ba803896d33ffbef947a9c4efb77ab1f439d063184f852d2dc92"
+              "sha256": "b9fee36a04fc75c0950a3e10bd66516f388f8758912c171f6d8c37693eac2cc5"
             },
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "04a13a5d1572fe2d5720700d029d8cbb67989d3f651a347f79632fc45d550489"
+              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
             },
             {
               "kind": "source",
@@ -4042,7 +4041,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "efc884f45d465624387970cd2bba10e99a7add50a9679a4ead20ba501f41c204"
+              "sha256": "bf8c50446bff2052c9e5e617908a24d4270c8e50c6131877ecc1ce031579d815"
             },
             {
               "kind": "test",
@@ -4052,7 +4051,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.recognition.test.tsx",
-              "sha256": "268b040fe6c84e78fa484f8ceb36e74ff23a699557590329435a19fef53dd5a8"
+              "sha256": "db289012cc6501c48874fd0ce0792069683d51a6bde89fe3ff66313043609cf0"
             }
           ],
           "unknowns": [
@@ -4114,7 +4113,7 @@
               "label": "Folio 资料编号",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 111,
               "kind": "literal-column",
               "sourceKind": "code"
@@ -4125,7 +4124,7 @@
               "label": "仓库名称",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 112,
               "kind": "literal-column",
               "sourceKind": "name"
@@ -4136,7 +4135,7 @@
               "label": "所属集团",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 113,
               "kind": "literal-column",
               "sourceKind": "group"
@@ -4147,7 +4146,7 @@
               "label": "所在地区",
               "semantic": "location",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 114,
               "kind": "literal-column",
               "sourceKind": "region"
@@ -4158,7 +4157,7 @@
               "label": "详细地址",
               "semantic": "location",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 115,
               "kind": "literal-column",
               "sourceKind": "address"
@@ -4169,7 +4168,7 @@
               "label": "联系人",
               "semantic": "owner",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 116,
               "kind": "literal-column",
               "sourceKind": "receiver"
@@ -4180,7 +4179,7 @@
               "label": "联系电话",
               "semantic": "contact",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 117,
               "kind": "literal-column",
               "sourceKind": "phone"
@@ -4191,7 +4190,7 @@
               "label": "资料状态",
               "semantic": "status",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 118,
               "kind": "literal-column",
               "sourceKind": "status"
@@ -4202,7 +4201,7 @@
               "label": "服务客户",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 119,
               "kind": "literal-column",
               "sourceKind": "customer"
@@ -4213,7 +4212,7 @@
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
-              "sourceSha256": "b7759bbcee0d0c3ee8d893a24f1458c598ee6a5942ffb20663e2fa31985ad778",
+              "sourceSha256": "db539ad701e6eae9a8551b0f666c6138c0426e8c14ad9e2953006ad101e57a83",
               "line": 120,
               "kind": "literal-column",
               "sourceKind": "actions"
@@ -4248,12 +4247,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/workspaceModel.ts",
-              "sha256": "d6e5fe24b6d6ba803896d33ffbef947a9c4efb77ab1f439d063184f852d2dc92"
+              "sha256": "b9fee36a04fc75c0950a3e10bd66516f388f8758912c171f6d8c37693eac2cc5"
             },
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "04a13a5d1572fe2d5720700d029d8cbb67989d3f651a347f79632fc45d550489"
+              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
             },
             {
               "kind": "source",
@@ -4263,7 +4262,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "efc884f45d465624387970cd2bba10e99a7add50a9679a4ead20ba501f41c204"
+              "sha256": "bf8c50446bff2052c9e5e617908a24d4270c8e50c6131877ecc1ce031579d815"
             },
             {
               "kind": "test",
@@ -4273,7 +4272,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
-              "sha256": "7359809eb53f77209e3b0a5d3f63d2d355d313e5bb123106cf7b13d94089cc8c"
+              "sha256": "c55151ca6ab3169591fbdcf50347eba7ec74a25e5393848096fd5676ff371950"
             }
           ],
           "unknowns": [
@@ -4328,7 +4327,7 @@
             "exitCondition": "审查共享资产模式后再决定是否改表格",
             "owner": "frontend/apps/formdesk",
             "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-            "sourceSha256": "04a13a5d1572fe2d5720700d029d8cbb67989d3f651a347f79632fc45d550489"
+            "sourceSha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
           }
         },
         {
@@ -4358,7 +4357,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/workspaceModel.ts",
-              "sha256": "d6e5fe24b6d6ba803896d33ffbef947a9c4efb77ab1f439d063184f852d2dc92"
+              "sha256": "b9fee36a04fc75c0950a3e10bd66516f388f8758912c171f6d8c37693eac2cc5"
             },
             {
               "kind": "source",
@@ -4373,7 +4372,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "efc884f45d465624387970cd2bba10e99a7add50a9679a4ead20ba501f41c204"
+              "sha256": "bf8c50446bff2052c9e5e617908a24d4270c8e50c6131877ecc1ce031579d815"
             },
             {
               "kind": "test",
@@ -4388,7 +4387,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
-              "sha256": "7359809eb53f77209e3b0a5d3f63d2d355d313e5bb123106cf7b13d94089cc8c"
+              "sha256": "c55151ca6ab3169591fbdcf50347eba7ec74a25e5393848096fd5676ff371950"
             }
           ],
           "unknowns": [
@@ -4467,7 +4466,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/workspaceModel.ts",
-              "sha256": "d6e5fe24b6d6ba803896d33ffbef947a9c4efb77ab1f439d063184f852d2dc92"
+              "sha256": "b9fee36a04fc75c0950a3e10bd66516f388f8758912c171f6d8c37693eac2cc5"
             },
             {
               "kind": "source",
@@ -4482,7 +4481,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.test.tsx",
-              "sha256": "efc884f45d465624387970cd2bba10e99a7add50a9679a4ead20ba501f41c204"
+              "sha256": "bf8c50446bff2052c9e5e617908a24d4270c8e50c6131877ecc1ce031579d815"
             },
             {
               "kind": "test",
@@ -14216,7 +14215,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "ea149d53c3189416e1ce479ad5b37b07323891f839d45b3f6163b75c05f6d66f"
+              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
             },
             {
               "kind": "test",
@@ -14317,8 +14316,8 @@
             "status",
             "actions",
             "type",
-            "location",
             "tags",
+            "location",
             "owner",
             "contact",
             "businessDate"
@@ -14431,7 +14430,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14442,7 +14441,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14453,7 +14452,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14464,7 +14463,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14475,7 +14474,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14486,7 +14485,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14497,7 +14496,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14508,7 +14507,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14519,7 +14518,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14530,7 +14529,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14541,7 +14540,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14552,7 +14551,18 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "kind": "finite-generated"
+            },
+            {
+              "table": "folio-entities",
+              "key": "往来角色",
+              "label": "往来角色",
+              "semantic": "tags",
+              "line": 25,
+              "variant": "entities",
+              "source": "backend/apps/folio/server/catalog.ts",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14563,7 +14573,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14574,18 +14584,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
-              "kind": "finite-generated"
-            },
-            {
-              "table": "folio-entities",
-              "key": "登记地址",
-              "label": "登记地址",
-              "semantic": "location",
-              "line": 25,
-              "variant": "entities",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14596,7 +14595,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14607,7 +14606,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14618,7 +14617,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14629,7 +14628,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14640,7 +14639,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14651,7 +14650,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14662,7 +14661,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14673,7 +14672,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14684,7 +14683,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14695,7 +14694,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14706,7 +14705,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14717,7 +14716,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14728,7 +14727,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14739,7 +14738,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14750,7 +14749,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14761,7 +14760,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14772,7 +14771,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14783,7 +14782,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14794,7 +14793,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14805,7 +14804,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14816,7 +14815,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14827,7 +14826,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14838,7 +14837,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14849,7 +14848,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14860,7 +14859,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -14871,7 +14870,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             }
           ],
@@ -14886,7 +14885,7 @@
               "memberships"
             ],
             "source": "backend/apps/folio/server/catalog.ts",
-            "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+            "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
             "frontendSource": "frontend/apps/folio/src/folioTable.ts",
             "frontendSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
             "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
@@ -14913,7 +14912,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "ea149d53c3189416e1ce479ad5b37b07323891f839d45b3f6163b75c05f6d66f"
+              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
             },
             {
               "kind": "test",
@@ -14955,7 +14954,7 @@
               "folio-tasks"
             ],
             "reason": "kind fallback accepts catalog key or activity view and is normalized to view after boot",
-            "sourceSha256": "ea149d53c3189416e1ce479ad5b37b07323891f839d45b3f6163b75c05f6d66f"
+            "sourceSha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
           }
         },
         {
@@ -14983,7 +14982,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "ea149d53c3189416e1ce479ad5b37b07323891f839d45b3f6163b75c05f6d66f"
+              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
             },
             {
               "kind": "test",
@@ -15109,7 +15108,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "ea149d53c3189416e1ce479ad5b37b07323891f839d45b3f6163b75c05f6d66f"
+              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
             },
             {
               "kind": "test",
@@ -15210,7 +15209,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "ea149d53c3189416e1ce479ad5b37b07323891f839d45b3f6163b75c05f6d66f"
+              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
             },
             {
               "kind": "test",
@@ -15353,7 +15352,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "ea149d53c3189416e1ce479ad5b37b07323891f839d45b3f6163b75c05f6d66f"
+              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
             },
             {
               "kind": "test",
@@ -15439,7 +15438,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "ea149d53c3189416e1ce479ad5b37b07323891f839d45b3f6163b75c05f6d66f"
+              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
             },
             {
               "kind": "test",
@@ -15504,7 +15503,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "ea149d53c3189416e1ce479ad5b37b07323891f839d45b3f6163b75c05f6d66f"
+              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
             },
             {
               "kind": "test",
@@ -15553,8 +15552,8 @@
             "status",
             "actions",
             "type",
-            "location",
             "tags",
+            "location",
             "owner",
             "contact",
             "businessDate"
@@ -15667,7 +15666,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15678,7 +15677,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15689,7 +15688,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15700,7 +15699,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15711,7 +15710,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15722,7 +15721,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15733,7 +15732,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15744,7 +15743,7 @@
               "line": 24,
               "variant": "groups",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15755,7 +15754,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15766,7 +15765,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15777,7 +15776,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15788,7 +15787,18 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "kind": "finite-generated"
+            },
+            {
+              "table": "folio-entities",
+              "key": "往来角色",
+              "label": "往来角色",
+              "semantic": "tags",
+              "line": 25,
+              "variant": "entities",
+              "source": "backend/apps/folio/server/catalog.ts",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15799,7 +15809,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15810,18 +15820,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
-              "kind": "finite-generated"
-            },
-            {
-              "table": "folio-entities",
-              "key": "登记地址",
-              "label": "登记地址",
-              "semantic": "location",
-              "line": 25,
-              "variant": "entities",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15832,7 +15831,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15843,7 +15842,7 @@
               "line": 25,
               "variant": "entities",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15854,7 +15853,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15865,7 +15864,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15876,7 +15875,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15887,7 +15886,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15898,7 +15897,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15909,7 +15908,7 @@
               "line": 26,
               "variant": "products",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15920,7 +15919,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15931,7 +15930,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15942,7 +15941,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15953,7 +15952,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15964,7 +15963,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15975,7 +15974,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15986,7 +15985,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -15997,7 +15996,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -16008,7 +16007,7 @@
               "line": 29,
               "variant": "locations",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -16019,7 +16018,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -16030,7 +16029,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -16041,7 +16040,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -16052,7 +16051,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -16063,7 +16062,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -16074,7 +16073,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -16085,7 +16084,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -16096,7 +16095,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             },
             {
@@ -16107,7 +16106,7 @@
               "line": 34,
               "variant": "memberships",
               "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
               "kind": "finite-generated"
             }
           ],
@@ -16122,7 +16121,7 @@
               "memberships"
             ],
             "source": "backend/apps/folio/server/catalog.ts",
-            "sourceSha256": "ca37c0afb57db18a5e62e88c4b8bc1db197ed6fb2965db100bba60bc15aa374d",
+            "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
             "frontendSource": "frontend/apps/folio/src/folioTable.ts",
             "frontendSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
             "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",

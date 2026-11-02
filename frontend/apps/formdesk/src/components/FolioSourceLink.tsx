@@ -5,7 +5,7 @@ import { useMasterDataPreferences } from './masterDataPreferences'
 import { folioWorkspaceHref } from './folioCatalog'
 
 function viewForSourceTable(table: string): string {
-  if (table === 'customers') return 'groups'
+  if (table === 'customers') return 'entities'
   if (table === 'service_companies' || table === 'upstream_companies') return 'entities'
   if (table === 'warehouses') return 'locations'
   return 'products'

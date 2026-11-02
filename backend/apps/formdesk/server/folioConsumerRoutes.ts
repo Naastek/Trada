@@ -24,21 +24,23 @@ interface Options extends FolioConsumerConnectionOptions {
 }
 
 const resourceKinds: Record<Resource, string> = {
-  customers: 'groups',
+  customers: 'entities',
   serviceCompanies: 'entities',
   upstreamCompanies: 'entities',
   products: 'products',
   warehouses: 'locations',
 }
 const canonicalFieldNames: Record<Resource, Record<string, string>> = {
-  customers: { name: '集团名称', shortName: '简称' },
+  customers: { name: '全名', shortName: '简称' },
   serviceCompanies: { name: '全名', shortName: '简称' },
   upstreamCompanies: { name: '全名', shortName: '简称' },
   products: { officialName: '产品名称', specification: '规格名称' },
   warehouses: { warehouseName: '仓库名称', receiverName: '联系人', receiverPhone: '联系电话', receiverAddress: '详细地址' },
 }
 
-export function folioFieldName(resource: Resource, field: string): string {
+export function folioFieldName(resource: Resource, field: string, historicalKind?: string): string {
+  if (resource === 'customers' && historicalKind !== undefined && !['groups', 'entities'].includes(historicalKind)) throw new HttpError(409, '共同资料版本关联需要核对')
+  if (resource === 'customers' && field === 'name' && historicalKind === 'groups') return '集团名称'
   const name = canonicalFieldNames[resource][field]
   if (!name) throw new HttpError(409, 'Folio 字段绑定不匹配')
   return name
@@ -182,14 +184,12 @@ function optionalCode(value: unknown): string | null {
 }
 
 function purposeMatches(type: Resource, record: CenterRecord) {
-  if (record.kind === 'groups') {
-    if (type !== 'customers') return true
-    const roles = record.fields['往来角色']
-    return Array.isArray(roles) && roles.includes('客户')
-  }
   if (record.kind !== 'entities') return true
   const uses = record.fields['主体用途']
-  return Array.isArray(uses) && uses.includes(type === 'serviceCompanies' ? '我方主体' : '往来主体')
+  if (!Array.isArray(uses) || !uses.includes(type === 'serviceCompanies' ? '我方主体' : '往来主体')) return false
+  if (type !== 'customers' && type !== 'upstreamCompanies') return true
+  const roles = record.fields['往来角色']
+  return Array.isArray(roles) && roles.includes(type === 'customers' ? '客户' : '供应商')
 }
 
 function includeInCatalog(type: Resource, record: CenterRecord) {

@@ -1,4 +1,6 @@
-import { folioFieldText, type FolioCatalogPayload, type FolioCatalogRecord, type FolioViewResource } from "./folioCatalog"
+import { formatCustomerName } from '../workspaceModel'
+import type { CustomerRecord } from '../../shared/types'
+import { folioRecordForLocalId, folioPurposeMatches, folioFieldText, type FolioCatalogPayload, type FolioCatalogRecord, type FolioViewResource } from "./folioCatalog"
 
 const DIRECT_FOLIO_PREFIX = '__folio__:'
 export function directFolioValue(resource: FolioViewResource, id: string): string {
@@ -10,19 +12,19 @@ export function directFolioId(resource: FolioViewResource, value: string): strin
 }
 
 export function directFolioKind(resource: FolioViewResource): string {
-  if (resource === 'customers') return 'groups'
+  if (resource === 'customers') return 'entities'
   if (resource === 'products') return 'products'
   if (resource === 'warehouses') return 'locations'
   return 'entities'
 }
 
 export function isDirectFolioRecord(resource: FolioViewResource, record: FolioCatalogRecord): boolean {
-  return record.kind === directFolioKind(resource) || (resource === 'products' && record.kind === 'skus')
+  return record.availability === 'available' && record.fields['资料状态'] !== '停用' && folioPurposeMatches(resource, record) && (record.kind === directFolioKind(resource) || (resource === 'products' && record.kind === 'skus'))
 }
 
 export function directFolioLabel(resource: FolioViewResource, record: FolioCatalogRecord): string {
   const name = resource === 'customers'
-    ? folioFieldText(record, '集团名称') || folioFieldText(record, '简称')
+    ? folioFieldText(record, '全名') || folioFieldText(record, '简称')
     : resource === 'products'
       ? folioFieldText(record, '产品名称')
       : resource === 'warehouses'
@@ -55,4 +57,17 @@ export function directFolioProductOptions(catalog: FolioCatalogPayload) {
           return { value: directFolioValue('products', sku.id), label: `${productName}（${specification}，共同资料）` }
         })
     })
+}
+
+export function isLegacyGroupCustomer(catalog: FolioCatalogPayload, sourceId: string): boolean {
+  return folioRecordForLocalId(catalog, sourceId, 'entities')?.kind === 'groups'
+}
+
+export function localFolioCustomerOptions(customers: CustomerRecord[], catalog: FolioCatalogPayload, selectedId: string) {
+  return customers.flatMap(customer => {
+    const legacy = isLegacyGroupCustomer(catalog, customer.id)
+    if (legacy && customer.id !== selectedId) return []
+    const name = formatCustomerName(customer)
+    return [{ value: customer.id, label: legacy ? `${name}（集团关联待核对）` : name }]
+  })
 }

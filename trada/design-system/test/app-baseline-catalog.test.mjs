@@ -508,7 +508,8 @@ test('source containers reject omitted, foreign and entire missing static tables
     has(validateCatalogV2(catalog, { ...current, reviewedAudit }), 'catalog.static-source')
   }
   check('formdesk.customers', page => {
-    page.columnBindings = page.columnBindings.filter(item => item.key !== '集团名称')
+    assert.equal(page.columnBindings.filter(item => item.key === '主体名称').length, 1)
+    page.columnBindings = page.columnBindings.filter(item => item.key !== '主体名称')
   })
   check('formdesk.customers', (page, catalog) => {
     page.columnBindings = structuredClone(catalog.appBaselines.find(app => app.app === 'formdesk').pages

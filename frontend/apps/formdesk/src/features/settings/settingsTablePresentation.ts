@@ -57,8 +57,8 @@ export function contractTypeLabel(type: ContractRecord['contractType']): string 
 export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> = {
   customers: [
     { label: 'Folio 资料编号', kind: 'code', nowrap: true },
-    { label: '集团名称', kind: 'name' },
-    { label: '集团类型', kind: 'type', nowrap: true },
+    { label: '主体名称', kind: 'name' },
+    { label: '主体用途', kind: 'roles' },
     { label: '简称', kind: 'short-name' },
     { label: '往来角色', kind: 'roles' },
     { label: '资料状态', kind: 'status', nowrap: true },
@@ -122,7 +122,7 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
 }
 
 export const settingsTableEmptyCopy: Record<MasterDataSettingsPanel, { title: string; message: string }> = {
-  customers: { title: '暂无往来集团', message: '从 Folio 选用后会显示在这里。' },
+  customers: { title: '暂无往来主体', message: '从 Folio 选用后会显示在这里。' },
   serviceCompanies: { title: '暂无我方主体', message: '从 Folio 选用后会显示在这里。' },
   upstreamCompanies: { title: '暂无上游主体', message: '从 Folio 选用后会显示在这里。' },
   products: { title: '暂无产品', message: '新增产品后会显示在这里。' },
@@ -131,7 +131,7 @@ export const settingsTableEmptyCopy: Record<MasterDataSettingsPanel, { title: st
 }
 
 export function recordActionLabel(resource: MasterDataSettingsPanel): string {
-  if (resource === 'customers') return '往来集团'
+  if (resource === 'customers') return '往来主体'
   if (resource === 'serviceCompanies') return '我方主体'
   if (resource === 'upstreamCompanies') return '上游主体'
   if (resource === 'products') return '产品'

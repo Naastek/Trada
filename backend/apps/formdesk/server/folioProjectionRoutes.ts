@@ -3,7 +3,7 @@ import { Router } from 'express'
 
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
-import { loadFolioManagedSources } from './folioManagedSources.js'
+import { loadFolioManagedSources, type FolioManagedSources } from './folioManagedSources.js'
 import { folioFieldName } from './folioConsumerRoutes.js'
 
 type Collection = 'customers' | 'service_companies' | 'upstream_companies' | 'products' | 'warehouses'
@@ -53,7 +53,7 @@ function projection(body: unknown, collection: Collection) {
 }
 
 /** Folio alone resolves source ID mappings. This route never matches by name. */
-export function createFolioProjectionRoutes(repository: Repository, token: string | undefined, managedPath: string | undefined) {
+export function createFolioProjectionRoutes(repository: Repository, token: string | undefined, managedPath: string | FolioManagedSources | undefined) {
   const managed = loadFolioManagedSources(managedPath)
   const router = Router()
   router.put('/projections/:collection/:sourceId/availability', (request, response) => {

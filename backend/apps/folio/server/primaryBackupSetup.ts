@@ -6,6 +6,8 @@ const metadata: FeishuFieldInput[] = [
   { field_name: 'Folio ID', type: 1 }, { field_name: 'Folio编号', type: 1 },
   { field_name: 'Folio版本', type: 2 }, { field_name: 'Folio状态', type: 1 },
 ]
+const entityRoles: FeishuFieldInput = { field_name: '往来角色', type: 4, property: { options: [{ name: '客户' }, { name: '供应商' }] } }
+const additions = (kind: string) => kind === 'entities' ? [...metadata, entityRoles] : metadata
 const catalogTypes: Record<string, number[]> = { text: [1], number: [2], select: [3], multiSelect: [4], link: [18, 21], attachment: [17], date: [5] }
 
 function assertUniqueFields(fields: ExternalField[]) {
@@ -44,9 +46,10 @@ export async function preparePrimaryBackupSchema(input: FeishuConfig, fetcher: t
     const tableId = config.tables[kind].tableId
     if (!tables.some(table => table.table_id === tableId)) throw new FeishuError('飞书资料表不存在，请核对配置')
     const fields = await client.listTableFields(tableId)
-    assertCompatible(fields, metadata, true)
+    assertCompatible(fields, additions(kind), true)
     for (const definition of getCatalog(kind).fields) {
       const field = fields.find(item => item.field_name === definition.name)
+      if (!field && kind === 'entities' && definition.name === '往来角色') continue
       if (!field || !catalogTypes[definition.type].includes(field.type) || definition.type === 'link' && field.property?.table_id !== config.tables[definition.target as keyof FeishuConfig['tables']]?.tableId) throw new FeishuError(`飞书资料字段“${definition.name}”与现有目录不一致，请先核对`)
     }
     snapshots.set(tableId, fields)
@@ -80,8 +83,8 @@ export async function preparePrimaryBackupSchema(input: FeishuConfig, fetcher: t
     return fields
   }
   for (const kind of FOLIO_KINDS) {
-    const fields = await ensureFields(config.tables[kind].tableId, metadata)
-    for (const definition of metadata) config.tables[kind].fields[definition.field_name] = fields.find(field => field.field_name === definition.field_name)!.field_id
+    const fields = await ensureFields(config.tables[kind].tableId, additions(kind))
+    for (const definition of additions(kind)) config.tables[kind].fields[definition.field_name] = fields.find(field => field.field_name === definition.field_name)!.field_id
   }
   const contactFields = await ensureFields(contactTableId, contacts)
   const backupContacts: FeishuTableConfig = { tableId: contactTableId, codeFieldId: contactFields.find(field => field.field_name === 'Folio编号')!.field_id, fields: Object.fromEntries(contacts.map(definition => [definition.field_name, contactFields.find(field => field.field_name === definition.field_name)!.field_id])) }

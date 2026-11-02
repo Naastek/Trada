@@ -46,7 +46,7 @@ function fieldRefsMatchLocalBinding(
   const references = Object.keys(fieldRefs).sort()
   return fields.length === references.length && fields.every(field => {
     const reference = fieldRefs[field]
-    return reference?.recordId === fieldRecords[field] && reference.fieldName === folioFieldName(resource, field)
+    return reference?.recordId === fieldRecords[field] && reference.fieldName === folioFieldName(resource, field, reference.kind)
   })
 }
 
@@ -63,7 +63,7 @@ function valueFromExactRevision(
   reference: FolioDocumentSnapshotReference['fieldRefs'][string],
   exact: { recordId: string; kind: string; version: number; fields: Record<string, unknown> },
 ) {
-  if (exact.recordId !== reference.recordId || exact.kind !== reference.kind || exact.version !== reference.version || reference.fieldName !== folioFieldName(resource, field)) {
+  if (exact.recordId !== reference.recordId || exact.kind !== reference.kind || exact.version !== reference.version || reference.fieldName !== folioFieldName(resource, field, reference.kind)) {
     throw new HttpError(409, '共同资料版本关联需要核对')
   }
   const value = exact.fields[reference.fieldName]
@@ -101,7 +101,16 @@ function applySnapshot(masterData: MasterDataSet, resource: FolioManagedMasterDa
   return masterData
 }
 
-export function createDocumentFolioSnapshotResolver(repository: Repository, client: SnapshotClient) {
+export function createDocumentFolioSnapshotResolver(repository: Repository, client: SnapshotClient, staticCustomers?: ReadonlyMap<string, Record<string, string>>) {
+  async function assertStaticCustomer(sourceId: string) {
+    const bindings = staticCustomers?.get(sourceId)
+    if (!bindings) return
+    const snapshot = (await client.sourceSnapshots([{ sourceTable: 'customers', sourceRecordId: sourceId }]))[0]
+    if (!snapshot?.managed || snapshot.sourceTable !== 'customers' || snapshot.sourceRecordId !== sourceId || Object.entries(bindings).some(([field, id]) => snapshot.fieldRefs[field]?.recordId !== id)) throw new HttpError(409, '共同资料关联需要核对，请刷新后重试')
+    if (Object.values(snapshot.fieldRefs).some(reference => reference.kind === 'groups')) throw new HttpError(409, '集团关联待核对，请先选用具体往来主体')
+    if (!Object.values(snapshot.fieldRefs).length || Object.values(snapshot.fieldRefs).some(reference => reference.kind !== 'entities')) throw new HttpError(409, '共同资料关联需要核对，请刷新后重试')
+  }
+
   async function currentSnapshot(resource: FolioManagedMasterDataResource, sourceId: string) {
     const table = sourceTable(resource)
     if (!isSupportedTable(table)) throw new HttpError(409, '共同资料版本引用无效')
@@ -111,6 +120,7 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
       throw new HttpError(409, '共同资料登记不完整，请重新选用')
     }
     if (!fieldRefsMatchLocalBinding(resource, snapshot.fieldRefs, metadata.fieldRecords)) throw new HttpError(409, '共同资料字段关联需要核对')
+    if (resource === 'customers' && Object.values(snapshot.fieldRefs).some(reference => reference.kind === 'groups')) throw new HttpError(409, '集团关联待核对，请先选用具体往来主体')
     if (!snapshot.selectable) throw new HttpError(409, '共同资料当前不可选用，请在资料中心处理')
     return {
       reference: { sourceTable: table, sourceRecordId: sourceId, fieldRefs: snapshot.fieldRefs },
@@ -145,7 +155,7 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
         }
       }
     },
-    async resolve(draft: DraftFormValues, user: UserRecord, supplied: FolioDocumentSnapshotReference[] | undefined) {
+    async resolve(draft: DraftFormValues, user: UserRecord, supplied: FolioDocumentSnapshotReference[] | undefined, options: { allowLegacyGroupReferences?: boolean } = {}) {
       const references = new Map<string, FolioDocumentSnapshotReference>()
       for (const raw of supplied ?? []) {
         const reference = validateReference(raw)
@@ -162,9 +172,11 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
           const reference = references.get(`${table}:${sourceId}`)
           if (!metadata) {
             if (reference) throw new HttpError(409, '共同资料版本关联需要核对')
+            if (resource === 'customers') await assertStaticCustomer(sourceId)
             continue
           }
           if (!visible.has(sourceId)) throw new HttpError(403, '无权使用当前制单资料')
+          if (resource === 'customers' && reference && options.allowLegacyGroupReferences === false && Object.values(reference.fieldRefs).some(field => field.kind === 'groups')) throw new HttpError(409, '集团关联待核对，请先选用具体往来主体')
           const resolved = reference
             ? await exactSnapshot(resource, sourceId, reference)
             : await currentSnapshot(resource, sourceId)
@@ -182,13 +194,17 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
     },
     async capture(draft: DraftFormValues, user: UserRecord, sources: Array<{ sourceTable: string; sourceRecordId: string }>) {
       if (!Array.isArray(sources) || !sources.length || sources.length > 20) throw new HttpError(400, '共同资料引用无效')
+      const staticCustomerIds: string[] = []
       const requested = sources.flatMap(source => {
         if (!source || typeof source !== 'object' || !isSupportedTable(source.sourceTable) || typeof source.sourceRecordId !== 'string' || !source.sourceRecordId.trim()) throw new HttpError(400, '共同资料引用无效')
         const resource = tableResources[source.sourceTable]
         if (!selectedSourceIds(draft, resource).has(source.sourceRecordId)) throw new HttpError(409, '共同资料不属于当前制单')
         if (!repository.listRecords(resource, user).some(record => record.id === source.sourceRecordId)) throw new HttpError(403, '无权使用当前制单资料')
-        return repository.getFolioBindingMetadata(resource, source.sourceRecordId) ? [source] : []
+        if (repository.getFolioBindingMetadata(resource, source.sourceRecordId)) return [source]
+        if (resource === 'customers' && staticCustomers?.has(source.sourceRecordId)) staticCustomerIds.push(source.sourceRecordId)
+        return []
       })
+      for (const sourceId of staticCustomerIds) await assertStaticCustomer(sourceId)
       if (!requested.length) return []
       const snapshots = await client.sourceSnapshots(requested)
       return snapshots.map(snapshot => {
@@ -197,6 +213,7 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
         if (!snapshot.managed || !metadata || metadata.status !== 'active' || !fieldRefsMatchLocalBinding(resource, snapshot.fieldRefs, metadata.fieldRecords)) {
           throw new HttpError(409, '共同资料登记不完整，请刷新后重试')
         }
+        if (resource === 'customers' && Object.values(snapshot.fieldRefs).some(reference => reference.kind === 'groups')) throw new HttpError(409, '集团关联待核对，请先选用具体往来主体')
         if (!snapshot.selectable) throw new HttpError(409, '共同资料当前不可选用，请在资料中心处理')
         return {
           sourceTable: snapshot.sourceTable, sourceRecordId: snapshot.sourceRecordId, fieldRefs: snapshot.fieldRefs,

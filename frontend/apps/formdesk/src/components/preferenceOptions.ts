@@ -1,6 +1,6 @@
 import type { MasterDataSet } from '../../shared/types'
 import { getProductInternalName } from '../../shared/productDisplay'
-import { directFolioId, directFolioKind, directFolioLabel, directFolioProductOptions } from './folioSelectionOptions'
+import { directFolioId, isDirectFolioRecord, directFolioLabel, directFolioProductOptions } from './folioSelectionOptions'
 import type { FolioCatalogPayload } from './folioCatalog'
 import { localPreferenceKeys, type PreferenceResource } from './masterDataPreferences'
 
@@ -12,6 +12,6 @@ export function preferenceOptions(resource: PreferenceResource, masterData: Mast
   }))
   if (resource === 'contracts' || !catalog) return options
   if (resource === 'products') return [...options, ...directFolioProductOptions(catalog).map(option => ({ keys: [`folio:${directFolioId('products', option.value)}`], label: option.label }))]
-  return [...options, ...catalog.records.filter(record => record.kind === directFolioKind(resource) && !catalog.boundRecordIds.includes(record.id))
+  return [...options, ...catalog.records.filter(record => isDirectFolioRecord(resource, record) && !catalog.boundRecordIds.includes(record.id))
     .map(record => ({ keys: [`folio:${record.id}`], label: directFolioLabel(resource, record) }))]
 }

@@ -14,7 +14,7 @@ describe('FolioSourceLink', () => {
     expect(trigger.querySelector('svg')).not.toBeNull()
     expect(trigger).not.toHaveTextContent(/^R$/)
     expect(trigger).toHaveAttribute('target', '_blank')
-    expect(trigger).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=groups'))
+    expect(trigger).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=entities'))
     expect(trigger).not.toHaveAttribute('href', expect.stringContaining('sourceId=customer-tastient'))
   })
 
