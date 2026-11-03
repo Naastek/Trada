@@ -290,7 +290,7 @@
       "listGroup": "asset-directory",
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "a0fd601602ebdf4d4de7d908d391d739109e91ae8abee5f29c4aed1edd673fce",
+      "exceptionDigest": "67285fe520153cb2ecb5ce4a2e8abc9b3c36176b4523d4e6fe903df0a29e8f7f",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",

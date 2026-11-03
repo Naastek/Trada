@@ -15,10 +15,7 @@ it('offers a non-mutating review entry for a retained group binding', () => {
   } finally { vi.unstubAllGlobals() }
 })
 
-it('opens the exact existing entity for tag review without inventing a customer role', () => {
-  render(<FolioCustomerIdentityStatus record={{ id: 'existing-entity', kind: 'entities', code: 'FE-001', version: 1, availability: 'available', fields: { 全名: '旧主体', 主体用途: ['往来主体'] } }} />)
-  expect(screen.getByText('主体用途或客户标签待核对')).toBeInTheDocument()
-  const link = screen.getByRole('link', { name: '在 Folio 核对' })
-  expect(link).toHaveAttribute('href', expect.stringContaining('view=entities'))
-  expect(link).toHaveAttribute('href', expect.stringContaining('record=existing-entity'))
+it('leaves entity review to its row instead of adding a duplicate action', () => {
+  const { container } = render(<FolioCustomerIdentityStatus record={{ id: 'existing-entity', kind: 'entities', code: 'FOL-E-000001', version: 1, availability: 'available', fields: { 全名: '旧主体', 主体用途: ['往来主体'] } }} />)
+  expect(container).toBeEmptyDOMElement()
 })

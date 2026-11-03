@@ -3018,7 +3018,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
+              "sha256": "eb2fe5729b89efd7ea7a679c7f7edf0dc4136a6d0c8d3900c2507915ae8c5cb2"
             },
             {
               "kind": "source",
@@ -3038,7 +3038,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
-              "sha256": "c55151ca6ab3169591fbdcf50347eba7ec74a25e5393848096fd5676ff371950"
+              "sha256": "9858dabad21d2ea8ade95c147378986645ddecfd3b6f30c02defb83eb61df9cf"
             }
           ],
           "unknowns": [
@@ -3237,7 +3237,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
+              "sha256": "eb2fe5729b89efd7ea7a679c7f7edf0dc4136a6d0c8d3900c2507915ae8c5cb2"
             },
             {
               "kind": "source",
@@ -3257,7 +3257,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
-              "sha256": "c55151ca6ab3169591fbdcf50347eba7ec74a25e5393848096fd5676ff371950"
+              "sha256": "9858dabad21d2ea8ade95c147378986645ddecfd3b6f30c02defb83eb61df9cf"
             }
           ],
           "unknowns": [
@@ -3457,7 +3457,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
+              "sha256": "eb2fe5729b89efd7ea7a679c7f7edf0dc4136a6d0c8d3900c2507915ae8c5cb2"
             },
             {
               "kind": "source",
@@ -3668,7 +3668,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
+              "sha256": "eb2fe5729b89efd7ea7a679c7f7edf0dc4136a6d0c8d3900c2507915ae8c5cb2"
             },
             {
               "kind": "source",
@@ -3688,7 +3688,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
-              "sha256": "c55151ca6ab3169591fbdcf50347eba7ec74a25e5393848096fd5676ff371950"
+              "sha256": "9858dabad21d2ea8ade95c147378986645ddecfd3b6f30c02defb83eb61df9cf"
             }
           ],
           "unknowns": [
@@ -3853,7 +3853,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
+              "sha256": "eb2fe5729b89efd7ea7a679c7f7edf0dc4136a6d0c8d3900c2507915ae8c5cb2"
             },
             {
               "kind": "source",
@@ -4031,7 +4031,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
+              "sha256": "eb2fe5729b89efd7ea7a679c7f7edf0dc4136a6d0c8d3900c2507915ae8c5cb2"
             },
             {
               "kind": "source",
@@ -4252,7 +4252,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
+              "sha256": "eb2fe5729b89efd7ea7a679c7f7edf0dc4136a6d0c8d3900c2507915ae8c5cb2"
             },
             {
               "kind": "source",
@@ -4272,7 +4272,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
-              "sha256": "c55151ca6ab3169591fbdcf50347eba7ec74a25e5393848096fd5676ff371950"
+              "sha256": "9858dabad21d2ea8ade95c147378986645ddecfd3b6f30c02defb83eb61df9cf"
             }
           ],
           "unknowns": [
@@ -4327,7 +4327,7 @@
             "exitCondition": "审查共享资产模式后再决定是否改表格",
             "owner": "frontend/apps/formdesk",
             "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-            "sourceSha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
+            "sourceSha256": "eb2fe5729b89efd7ea7a679c7f7edf0dc4136a6d0c8d3900c2507915ae8c5cb2"
           }
         },
         {
@@ -4387,7 +4387,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/formdesk/src/App.masterDataSigning.test.tsx",
-              "sha256": "c55151ca6ab3169591fbdcf50347eba7ec74a25e5393848096fd5676ff371950"
+              "sha256": "9858dabad21d2ea8ade95c147378986645ddecfd3b6f30c02defb83eb61df9cf"
             }
           ],
           "unknowns": [

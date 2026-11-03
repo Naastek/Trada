@@ -419,6 +419,15 @@ function SigningPreviewHarness() {
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/product-preferences/'), expect.objectContaining({ method: 'PUT', body: JSON.stringify({ favorite: true }) }))
   })
   it('does not offer local deletion for Folio-managed customer records', async () => {
+    const customer = bootstrap.masterData.customers.find(row => row.name === '塔斯汀餐饮管理有限公司')!
+    const fetchMock = vi.mocked(fetch)
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input, init) => String(input).includes('/api/folio-catalog?resource=customers')
+      ? Promise.resolve(Response.json({
+        records: [{ id: 'managed-entity', kind: 'entities', code: 'FOL-E-000001', version: 1, availability: 'available', fields: { 全名: customer.name, 主体用途: ['往来主体'], 往来角色: ['客户'] } }],
+        bindings: [{ sourceRecordId: customer.id, folioRecordId: 'managed-entity' }], boundRecordIds: ['managed-entity'],
+      }))
+      : original(input, init))
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
@@ -427,7 +436,7 @@ function SigningPreviewHarness() {
     expect(screen.queryByRole('button', { name: '选用 Folio 往来主体' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '在 Folio 新建客户' })).not.toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '主体名称' })).toBeInTheDocument()
-    expect((await screen.findAllByRole('link', { name: '在 Folio 查看共同资料' })).length).toBeGreaterThan(0)
+    expect(await screen.findByRole('link', { name: 'Folio' })).toHaveAttribute('href', expect.stringContaining('record=managed-entity'))
   })
   it('uses the shared confirmation Modal and preserves signing assets when deletion fails', async () => {
     const fetchMock = vi.mocked(fetch)

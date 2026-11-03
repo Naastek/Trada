@@ -1,12 +1,12 @@
-import { FolioCustomerIdentityStatus, FolioLegacyCustomerReview } from '../../components/FolioCustomerIdentityStatus'
-import { TextActionLink } from '@trada/ui/controls'
+import { FolioLegacyCustomerReview } from '../../components/FolioCustomerIdentityStatus'
+import { ButtonLink, TextActionLink } from '@trada/ui/controls'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState } from '@trada/ui/states'
 import { observeFolioCatalog } from '../../components/observeFolioCatalog'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Pencil, Plus, Trash2 } from "lucide-react"
 import { Button } from "@trada/ui/controls"
-import { Page, useConfirmDialog } from "@trada/ui/surfaces"
+import { Modal, ModalActions, Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { Checkbox, CheckboxField } from "@trada/ui/checkbox"
 import { Field as TextField, FileInput, FilterGrid, SearchField, SelectField } from "@trada/ui/form"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
@@ -789,16 +789,15 @@ export function SettingsWorkspace({
     const actionsColumn = settingsTableColumns[resource][settingsTableColumns[resource].length - 1]
 
     if (resource !== 'contracts') {
-      const hasLocalSettings = resource === 'customers' || resource === 'products' || resource === 'warehouses'
-      const canEditSettings = hasLocalSettings && canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
+      const canEditSettings = (resource === 'customers' || resource === 'products' || resource === 'warehouses') && canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
+      const subject = resource === 'customers' ? folioOverlay(resource, record.id) : undefined
       return (
         <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
-          <div className="data-table__actions">{folioCatalog?.pendingBindings?.some(row => row.sourceRecordId === record.id) ? <span>关联待完成</span> : isFolioSourceUnmapped(record.id) ? <span>未关联 Folio</span> : null}
+          <div className={resource === 'customers' ? 'data-table__actions customer-row-actions' : 'data-table__actions'}>{resource !== 'customers' ? <>{folioCatalog?.pendingBindings?.some(row => row.sourceRecordId === record.id) ? <span>关联待完成</span> : isFolioSourceUnmapped(record.id) ? <span>未关联 Folio</span> : null}
             {(() => { const master = folioOverlay(resource, record.id); return master && !master.code?.trim() && !isFolioSourceUnmapped(record.id) ? <TextActionLink href={folioWorkspaceHref(new URLSearchParams({ view: master.kind, record: master.id }))} target="_blank" rel="noopener noreferrer">查看 Folio 编号异常</TextActionLink> : null })()}
-            {resource === 'customers' ? <FolioCustomerIdentityStatus record={folioOverlay(resource, record.id)} disabled={previewReadOnly} /> : null}
-            <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} />
+            <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} /></> : subject?.kind === 'entities' ? previewReadOnly ? <Button disabled>Folio</Button> : <ButtonLink href={folioWorkspaceHref(new URLSearchParams({ view: 'entities', record: subject.id }))} target="_blank" rel="noopener noreferrer">Folio</ButtonLink> : null}
             {isAdminUser(bootstrap.currentUser) && canWriteMasterDataPanel(bootstrap.currentUser, resource) && (isFolioSourceUnmapped(record.id) || folioCatalog?.pendingBindings?.some(row => row.sourceRecordId === record.id)) && folioCatalog ? <FolioExistingBinding resource={resource} record={record as unknown as { id: string } & Record<string, unknown>} bootstrap={bootstrap} disabled={previewReadOnly} onSaved={onBootstrapChange} /> : null}
-            {canEditSettings ? (
+            {canEditSettings && resource === 'customers' ? <Button aria-label={`编辑设置 ${label}`} disabled={previewReadOnly} onClick={() => editRecord(resource, record)}>编辑设置</Button> : canEditSettings ? (
               <button
                 aria-label={`编辑${actionLabel}自定义 ${label}`}
                 className="table-action"
@@ -864,17 +863,18 @@ export function SettingsWorkspace({
       return null
     }
 
+    if (resource === 'customers') return <Modal open title={`编辑设置：${label}`} className="customer-settings-modal" onClose={resetForms}>
+      <FilterGrid>
+        <SelectField ariaLabel="默认提货抬头" emptyLabel="不指定" label="默认提货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={customerForm.pickupServiceCompanyId ?? ''} onChange={(value) => setCustomerForm((current) => ({ ...current, pickupServiceCompanyId: value }))} />
+                <SelectField ariaLabel="默认送货抬头" emptyLabel="不指定" label="默认送货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={customerForm.deliveryServiceCompanyId ?? ''} onChange={(value) => setCustomerForm((current) => ({ ...current, deliveryServiceCompanyId: value }))} /></FilterGrid>
+      <ModalActions align="end"><Button onClick={resetForms}>取消</Button><Button variant="primary" disabled={previewReadOnly} onClick={() => void saveRecord(resource)}>保存修改</Button></ModalActions>
+    </Modal>
     return (
       <tr className="settings-edit-row">
         <td colSpan={settingsTableColumns[resource].length} data-label="编辑">
           <section aria-label={`编辑${recordActionLabel(resource)} ${label}`} className="settings-inline-editor" role="region">
             <fieldset className="settings-readonly-fieldset" disabled={previewReadOnly}>
-            {resource === 'customers' ? (
-              <div className="settings-inline-grid"><FilterGrid>
-                <SelectField ariaLabel="默认提货抬头" emptyLabel="不指定" label="默认提货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={customerForm.pickupServiceCompanyId ?? ''} onChange={(value) => setCustomerForm((current) => ({ ...current, pickupServiceCompanyId: value }))} />
-                <SelectField ariaLabel="默认送货抬头" emptyLabel="不指定" label="默认送货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={customerForm.deliveryServiceCompanyId ?? ''} onChange={(value) => setCustomerForm((current) => ({ ...current, deliveryServiceCompanyId: value }))} />
-              </FilterGrid></div>
-            ) : resource === 'products' ? (
+            {resource === 'products' ? (
               <div className="settings-inline-grid"><FilterGrid>
                 <TextField label="内部别称" value={productForm.aliasName} onChange={(value) => setProductForm((current) => ({ ...current, aliasName: value }))} />
                 <TextField label="制单单位" value={productForm.unit} onChange={(value) => setProductForm((current) => ({ ...current, unit: value }))} />
@@ -1148,18 +1148,17 @@ export function SettingsWorkspace({
         return (
           <Fragment key={record.id}>
             <tr>
-              <td className={tableCellClassName(columns[0])} data-label="Folio 资料编号">{displayFolioCode(folio, isFolioSourceUnmapped(record.id))}</td>
+              <td className={tableCellClassName(columns[0])} data-label="Folio 资料编号">{folioCatalog?.pendingBindings?.some(row => row.sourceRecordId === record.id) ? '关联待完成' : displayFolioCode(folio, isFolioSourceUnmapped(record.id))}</td>
               <td className={tableCellClassName(columns[1])} data-label="主体名称">{folioDisplay(folio?.fields['全名'], record.name)}</td>
-              <td className={tableCellClassName(columns[2])} data-label="主体用途">{folioDisplay(folio?.kind === 'entities' ? folio.fields['主体用途'] : undefined)}</td>
+              <td className={tableCellClassName(columns[2])} data-label="主体用途">{folio?.kind === 'entities' && (!Array.isArray(folio.fields['主体用途']) || !folio.fields['主体用途'].includes('往来主体')) ? '用途待核对' : folioDisplay(folio?.fields['主体用途'])}</td>
               <td className={tableCellClassName(columns[3])} data-label="简称">{folioDisplay(folio?.fields['简称'], record.shortName)}</td>
-              <td className={tableCellClassName(columns[4])} data-label="往来角色">{folioDisplay(folio?.kind === 'entities' ? folio.fields['往来角色'] : undefined)}</td>
+              <td className={tableCellClassName(columns[4])} data-label="往来角色">{folio?.kind === 'entities' && (!Array.isArray(folio.fields['往来角色']) || !folio.fields['往来角色'].includes('客户')) ? '缺客户标签' : folioDisplay(folio?.fields['往来角色'])}</td>
               <td className={tableCellClassName(columns[5])} data-label="资料状态">{folioDisplay(folio?.fields['资料状态'])}</td>
               <td className={tableCellClassName(columns[6])} data-label="默认提货抬头">{pickupServiceCompany?.name ?? '/'}</td>
               <td className={tableCellClassName(columns[7])} data-label="默认送货抬头">{deliveryServiceCompany?.name ?? '/'}</td>
               <td className={tableCellClassName(columns[8])} data-label="负责用户">{renderCustomerAssignmentCell(record.id)}</td>
               {renderRecordActions('customers', record, record.name)}
             </tr>
-            {renderInlineEditRow('customers', record.id, record.name)}
           </Fragment>
         )
       })
@@ -1497,6 +1496,7 @@ export function SettingsWorkspace({
         </section>
         ) : null}
       </div>
+      {activePanel === 'customers' && editingRecord?.resource === 'customers' ? (() => { const record = bootstrap.masterData.customers.find(row => row.id === editingRecord.id); return record ? renderInlineEditRow('customers', record.id, record.name) : null })() : null}
       {confirmDialog}
     </Page>
   )

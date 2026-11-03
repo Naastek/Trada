@@ -1,19 +1,12 @@
 import { useState } from 'react'
-import { Button, ButtonLink, TextAction, TextActionLink } from '@trada/ui/controls'
+import { Button, ButtonLink, TextAction } from '@trada/ui/controls'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import type { CustomerRecord } from '../../shared/types'
-import { folioRecordForLocalId, folioFieldText, folioPurposeMatches, folioWorkspaceHref, type FolioCatalogPayload, type FolioCatalogRecord } from './folioCatalog'
+import { folioRecordForLocalId, folioFieldText, folioWorkspaceHref, type FolioCatalogPayload, type FolioCatalogRecord } from './folioCatalog'
 
 export function FolioCustomerIdentityStatus({ record, disabled = false }: { record: FolioCatalogRecord | undefined; disabled?: boolean }) {
   const [open, setOpen] = useState(false)
   if (!record) return null
-  if (record.kind === 'entities') {
-    if (folioPurposeMatches('customers', record)) return null
-    return <>
-      <span>主体用途或客户标签待核对</span>
-      {!disabled ? <TextActionLink href={folioWorkspaceHref(new URLSearchParams({ view: 'entities', record: record.id }))} target="_blank" rel="noopener noreferrer">在 Folio 核对</TextActionLink> : null}
-    </>
-  }
   if (record.kind !== 'groups') return null
   return <>
     {!disabled ? <TextAction onClick={() => setOpen(true)}>核对主体</TextAction> : null}

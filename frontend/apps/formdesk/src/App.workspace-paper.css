@@ -739,3 +739,6 @@
 }
 
 .unrecognized-info-dialog__viewport { height: auto; max-height: 220px; }
+
+.customer-row-actions { flex-wrap: nowrap; white-space: nowrap; }
+.customer-settings-modal { width: min(520px, calc(100vw - 32px)); }
