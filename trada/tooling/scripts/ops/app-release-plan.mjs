@@ -169,6 +169,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     )) continue
     if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)
       || apps.some(app => sourcePath === `${app.frontendWorkspace}/README.md` || sourcePath === `${app.backendWorkspace}/README.md`)
+      || /^trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$/.test(sourcePath)
       || sourcePath === 'trada/design-system/catalog.json'
       || sourcePath === 'trada/design-system/test/catalog-v2-audit.json') continue
     if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {

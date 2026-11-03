@@ -148,6 +148,15 @@ test('Design System audit catalogs remain non-runtime while shared sources and u
   }
 })
 
+test('host maintenance patches remain non-runtime while other host patch paths are blocked', () => {
+  assert.equal(planAppRelease(...changed('trada/tooling/scripts/ops/host-patches/capability-backup.patch'), manifest).mode, 'noop')
+  for (const path of ['trada/tooling/scripts/ops/host-patches/apply.sh', 'trada/tooling/scripts/ops/host-patches/x/y.patch']) {
+    assert.deepEqual(planAppRelease(...changed(path), manifest), {
+      mode: 'blocked', apps: [], reasons: ['unknown-path-changed'],
+    })
+  }
+})
+
 test('selector assets and unsafe shared, configuration, auth, unknown, and symlink paths are blocked', () => {
   for (const [path, apps, reason] of [
     ['trada/design-system/src/styles/typography.css', runtimeApps, 'shared-ui-selector-typography-changed'],
