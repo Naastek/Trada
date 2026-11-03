@@ -218,7 +218,7 @@ export function commitToolingState(deployRoot, runtimeRoot, candidateRoot, expec
   const files = Object.create(null)
   for (const [sourcePath, entry] of Object.entries(candidateTools)) files[sourcePath] = entry
   for (const sourcePath of Object.keys(runtimeTools)) if (!Object.hasOwn(candidateTools, sourcePath)) files[sourcePath] = null
-  if (JSON.stringify(candidateTools) === JSON.stringify(runtimeTools)) fail('candidate contains no tooling source changes')
+  // An explicit install also records identical verified tools for a new recovery candidate.
   const state = {
     schemaVersion: STATE_VERSION,
     runtimeCommit: runtime.inventory.commit,

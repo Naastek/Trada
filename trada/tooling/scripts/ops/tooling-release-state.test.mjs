@@ -175,3 +175,20 @@ test('coverage profile is the only additional JSON file allowed in a tooling rel
     assert.equal(isToolingPath(file), false)
   }
 })
+
+
+test('explicit installation proves unchanged tools for a business-only recovery candidate without applying business files', () => {
+  const f = fixture()
+  try {
+    f.candidateFiles[f.runtimeTool] = write(f.candidate, f.runtimeTool, '#!/usr/bin/env bash\necho runtime\n', '100755')
+    release(f.candidate, sha('b'), f.candidateFiles)
+    const state = commitToolingState(f.deploy, f.runtime, f.candidate, sha('b'))
+    assert.equal(state.runtimeCommit, sha('a'))
+    assert.equal(state.toolCommit, sha('b'))
+    assert.deepEqual(proveToolingState(f.deploy, f.runtime, sha('b')), state)
+    const applied = applyToolingState(inventory(sha('a'), f.runtimeFiles), path.join(f.deploy, 'tooling-source.json'), f.runtime)
+    assert.deepEqual(applied.files, f.runtimeFiles)
+    writeFileSync(path.join(f.candidate, f.runtimeTool), 'tampered after identical install\n')
+    assert.throws(() => proveToolingState(f.deploy, f.runtime, sha('b')), /content differs/)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
