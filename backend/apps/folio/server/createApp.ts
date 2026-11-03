@@ -82,7 +82,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     restore: options.sync?.restoreDeletion,
     bindRestore: options.sync?.resolveUncertainDeletionRestore,
   }, options))
-  app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); if (repository.primary) { const actor = requireActor(request as AuthenticatedRequest); actor.canEdit = actor.canEdit && actor.isPlatformAdmin }; next() } catch (error) { next(error) } })
+  app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
   const propagateChanges = async () => {
     try { return await options.projection?.run?.() ?? { status: 'unconfigured', errors: 0, conflicts: 0 } }
     catch { return { status: 'failed', errors: 1, conflicts: 0 } }

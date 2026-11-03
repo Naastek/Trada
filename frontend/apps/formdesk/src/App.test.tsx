@@ -118,6 +118,7 @@ describe('App', () => {
     })
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toBeEnabled())
     selectChoice(screen.getByRole('combobox', { name: '客户' }), 'customer-tastient')
     await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
     await userEvent.click(screen.getByRole('button', { name: '放弃并继续' }))

@@ -28,12 +28,13 @@ export function FolioLegacyCustomerReview({ customers, catalog, disabled, onRevi
     return record?.kind === 'groups' ? [{ customer, record }] : []
   })
   if (!records.length) return null
-  return <section className="panel" aria-label="旧集团关联待核对">
-    <div className="panel-heading"><h2>请选择具体制单公司</h2></div>
+  return <section className="panel" aria-label="保留的集团关系">
+    <div className="panel-heading"><h2>保留的集团关系</h2></div>
+    <p>不用于新制单，历史单据和原有业务关系保留。</p>
     {records.map(({ customer, record }) => <div className="data-table__actions" key={customer.id}>
       <span>{record.code || '待补号'}</span>
       <span>{folioFieldText(record, '集团名称') || customer.name}</span>
-      <FolioCustomerIdentityStatus record={record} customer={customer} catalog={catalog ?? undefined} onReviewed={onReviewed} disabled={disabled} />
+      {catalog?.pendingBindings?.some(binding => binding.sourceRecordId === customer.id && binding.legacyGroupId === record.id) ? <FolioCustomerIdentityStatus record={record} customer={customer} catalog={catalog} onReviewed={onReviewed} disabled={disabled} /> : null}
     </div>)}
   </section>
 }

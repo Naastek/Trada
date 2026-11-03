@@ -781,3 +781,15 @@
 .account-detail-dialog-body-scroll-area { min-height: 0; }
 .account-detail-dialog-body { height: 100%; }
 .account-detail-tabs { height: auto; }
+
+.account-detail-dialog [hidden] { display: none !important; }
+.account-detail-dialog-body > .account-app-workspace:not([hidden]) { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: start; gap: 16px; }
+.account-app-navigation { display: grid; gap: 8px; position: sticky; top: 0; }
+.account-app-navigation button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.account-app-navigation small { font-size: 11px; font-weight: normal; }
+.account-app-editor { margin: 0; padding: 0; border: 0; min-width: 0; }
+.account-app-content { min-width: 0; display: grid; gap: 12px; }
+@media (max-width: 640px) {
+  .account-detail-dialog-body > .account-app-workspace:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .account-app-navigation { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

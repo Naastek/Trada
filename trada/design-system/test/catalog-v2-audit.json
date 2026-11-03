@@ -36,6 +36,20 @@
       "basis": "Exact pre/post AST column keys, labels, source kinds, order and table anchors preserved. Only source hashes and source positions refreshed for shared scrolling and busy feedback integration.",
       "runtimeEvidence": "Static source refresh only; runtime evidence unchanged.",
       "author": "Codex"
+    },
+    "followUpSourceRefresh": {
+      "date": "2026-11-03",
+      "scope": [
+        "frontend/apps/formdesk/src/App.tsx",
+        "frontend/apps/formdesk/src/App.test.tsx",
+        "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+        "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
+        "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
+        "frontend/apps/folio/src/App.test.tsx"
+      ],
+      "basis": "Reviewed current FormDesk settings column definitions and rendered upstream role cells; added the existing upstream 往来角色 tags column, refreshed exact AST positions for later FormDesk tables and the Stoka warehouse table, and renewed source/test hashes without changing page classifications, URL contracts or runtime claims.",
+      "runtimeEvidence": "Static catalog reconciliation only; runtime evidence unchanged.",
+      "author": "Codex"
     }
   },
   "apps": {
@@ -97,20 +111,20 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 6,
-      "bindingDigest": "8339cdf25e77c0606320276133beba729540eb5ccb214007963774940f9b5abf",
+      "bindingDigest": "3927e65c5b63caf53013c697bc28cb65f9839d42245a4fbe1a3d3d900e6b7cdb",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "df55757471fb60c0c69f0d188203ba37b5f7514a6aef7ddb41669f083e775aaa",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/platform/src/routes/IdManager.tsx",
           "kind": "th-position",
-          "group": "table@33896",
+          "group": "table@34104",
           "anchor": "<table className=\"account-table login-records-table\" aria-label=\"登录记录\">"
         },
         {
           "source": "frontend/apps/platform/src/routes/IdManager.tsx",
           "kind": "th-position",
-          "group": "table@38958",
+          "group": "table@39166",
           "anchor": "<table className=\"account-table module-role-label-table\" aria-label=\"所有用户显示备注\">"
         }
       ]
@@ -204,8 +218,8 @@
       "archetype": "list",
       "surface": "table",
       "listGroup": "master-data",
-      "bindingCount": 9,
-      "bindingDigest": "88bd4c353080b79601e5024dc865cf9358b16e02099b26132e4743265f97f8b4",
+      "bindingCount": 10,
+      "bindingDigest": "1d87750585ea822b15f04f38892cd62f99e3d084ff7f598b9a265906af7df9b2",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -226,7 +240,7 @@
       "surface": "table",
       "listGroup": "master-data",
       "bindingCount": 7,
-      "bindingDigest": "325e0f4a75aef9e5dd16edeba4e05d80a6c25be253a61dd8e0d7d67b7ed95b39",
+      "bindingDigest": "b94c624a5dbb4111fd6cefd89d585f42d34b0b630891c7fed73bb8b3f73ccd37",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -237,7 +251,7 @@
         {
           "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
           "kind": "literal-column",
-          "group": "array@2785",
+          "group": "array@2823",
           "anchor": "[ { label: 'Folio 资料编号', kind: 'code', nowrap: true }, { label: '产品名称', kind: 'name' }, { label: '品牌', kind: 'alias' }, "
         }
       ]
@@ -247,7 +261,7 @@
       "surface": "table",
       "listGroup": "business-ledger",
       "bindingCount": 6,
-      "bindingDigest": "c4690ae914877616cf67bd9cf01d91a88e92d51dbd16b48e06713b86390ff2e0",
+      "bindingDigest": "feacbed107ad8ae6841f10554ba8287aeca8206e8a24ba1295ebf9f7ea7e2d39",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -258,7 +272,7 @@
         {
           "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
           "kind": "literal-column",
-          "group": "array@3133",
+          "group": "array@3171",
           "anchor": "[ { label: '绑定客户', kind: 'customer' }, { label: '合同编号', kind: 'contract-number', nowrap: true }, { label: '合同类型', kind: "
         }
       ]
@@ -268,7 +282,7 @@
       "surface": "table",
       "listGroup": "master-data",
       "bindingCount": 10,
-      "bindingDigest": "7d54631ce8fc9e35634b027415135cdac3162b856b33da9f4efb1d63c4bea7f6",
+      "bindingDigest": "9f27c4799a68ffca154df324972902e90c9cd344c24358dd94e1d83fd2b1145f",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -279,7 +293,7 @@
         {
           "source": "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
           "kind": "literal-column",
-          "group": "array@3462",
+          "group": "array@3500",
           "anchor": "[ { label: 'Folio 资料编号', kind: 'code', nowrap: true }, { label: '仓库名称', kind: 'name' }, { label: '所属集团', kind: 'group' }"
         }
       ]
@@ -290,7 +304,7 @@
       "listGroup": "asset-directory",
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "67285fe520153cb2ecb5ce4a2e8abc9b3c36176b4523d4e6fe903df0a29e8f7f",
+      "exceptionDigest": "dd6d717b0190f93e3901765272ce67454d91e88d6abc2581092512eeb973b578",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
@@ -613,7 +627,7 @@
       "surface": "table",
       "listGroup": "master-data",
       "bindingCount": 8,
-      "bindingDigest": "155bf2b2b09f9c7d9b2fd88db35519981ab406f3e914b71edc0e210996bae1c1",
+      "bindingDigest": "10c6a23cfa683424ab9abf6309ae60b29786b575cbb53c919e27a1714bfeda2e",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -624,7 +638,7 @@
         {
           "source": "frontend/apps/stoka/src/pages/config/MasterDataPage.tsx",
           "kind": "keyTitle",
-          "group": "array@8721",
+          "group": "array@8789",
           "anchor": "[ { key: 'folioCode', title: 'Folio 资料编号', width: 'identity', render: (row) => <FolioNumber table=\"warehouses\" sourceId="
         }
       ]
@@ -1400,7 +1414,7 @@
       "listGroup": null,
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "e61c47fed73c15c5a6a72d0eb6f7ee6854cbceb4d8dd451cd8521b8af679e19c",
+      "exceptionDigest": "b8d01f4d798055bffbdcd9cd6dd44196ca344961110c6266adcd3546186549ca",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": []
     },

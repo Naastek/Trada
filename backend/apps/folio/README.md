@@ -4,7 +4,7 @@
 
 Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体关系、来源映射、飞书同步基线、冲突、任务、附件登记与最小审计元数据。它不访问或写入 FormDesk、Stoka、Richer 的业务数据库。
 
-接口契约见 [FOLIO_RUNTIME_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_RUNTIME_CONTRACT.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。兼容模式下具备 Folio grant 的账号可维护资料；来源投影冲突仍只允许平台管理员处理。
+接口契约见 [FOLIO_RUNTIME_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_RUNTIME_CONTRACT.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。primary 和 legacy 模式下具备 Folio grant 的账号可新增、编辑资料；来源投影冲突仍只允许平台管理员处理。
 
 整合候选的正式入口支持受持久许可约束的 `FOLIO_RUNTIME_MODE=read-model`，默认仍是 `legacy`。只读装配不构造旧同步 writer，主档 mutation 被拒绝，联系人、任务状态与 App 选用登记仍由本地权限控制。隔离测试模式不能代替生产许可；存量对账、启动屏障和发布证明见 [单向主档契约](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md) 与 [切换门槛](../../../docs/ops/folio-read-model-cutover.md)。
 

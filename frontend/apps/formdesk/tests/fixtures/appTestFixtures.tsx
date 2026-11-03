@@ -258,7 +258,7 @@ export function installAppTestMocks(bootstrap: BootstrapPayload) {
         return new Response(JSON.stringify({ message: '来源映射未建立' }), { status: 404 })
       }
 
-      if (url.includes('/api/folio-catalog')) {
+      if (url.includes('/api/folio-catalog') || url.endsWith('/api/draft-customer-catalog')) {
         return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }), { status: 200 })
       }
 

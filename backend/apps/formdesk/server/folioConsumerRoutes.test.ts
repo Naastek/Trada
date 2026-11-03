@@ -620,3 +620,27 @@ it('keeps existing group mappings and untagged entities readable without rewriti
   expect(f.repository.listRecords('warehouses')).toEqual(warehouses)
   expect(f.repository.listRecords('customers')).toEqual(sources)
 })
+
+it('reads only visible draft customer identities without a Folio grant or exposing fields', async () => {
+  const f = await fixture(false, false)
+  const user = f.repository.getUserByUsername('consumer-test')!
+  const visible = f.repository.createRecord('customers', { name: '历史集团', shortName: '历史' })
+  const hidden = f.repository.createRecord('customers', { name: '不可见集团', shortName: '' })
+  assignSyntheticCustomer(f.sqlitePath, user.id, visible.id)
+  const group = { id: 'draft-group', kind: 'groups', version: 1, availability: 'available', fields: { 集团名称: '历史集团', secret: 'must-not-leak' } }
+  f.fetcher.mockImplementation(async () => Response.json({ records: [group, { ...group, id: 'hidden-group' }], mappings: [
+    { sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: visible.id, recordId: group.id },
+    { sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: hidden.id, recordId: 'hidden-group' },
+  ] }))
+  const response = await request(f.app).get('/api/draft-customer-catalog').set('Cookie', 'passauth_session=test-only').expect(200)
+  expect(response.body.bindings).toEqual([{ sourceRecordId: visible.id, folioRecordId: group.id }])
+  expect(response.body.records).toEqual([{ id: group.id, kind: 'groups', version: 1, availability: 'available', fields: {} }])
+  expect(response.headers['cache-control']).toBe('private, no-store')
+  expect(f.previewCalls.some(call => call.moduleKey === 'folio')).toBe(false)
+  expect(customerPermissions(f.sqlitePath, visible.id)).toEqual([{ userId: user.id, customerId: visible.id }])
+  expect(f.repository.listRecords('customers').find(row => row.id === visible.id)?.name).toBe('历史集团')
+  f.fetcher.mockImplementation(async () => Response.json({ records: [], mappings: [{ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: visible.id, recordId: group.id }] }))
+  await request(f.app).get('/api/draft-customer-catalog').set('Cookie', 'passauth_session=test-only').expect(503)
+  f.fetcher.mockImplementation(async () => new Response('{}', { status: 503 }))
+  await request(f.app).get('/api/draft-customer-catalog').set('Cookie', 'passauth_session=test-only').expect(503)
+})

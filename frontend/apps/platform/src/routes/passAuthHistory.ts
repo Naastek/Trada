@@ -36,3 +36,11 @@ export function writeDetailUrl(accountId: string | null, section: AccountDetailS
   const state = window.history.state
   window.history[replace ? 'replaceState' : 'pushState']({ ...(state && typeof state === 'object' ? state : {}), [DETAIL_HISTORY_INDEX]: index }, '', `${url.pathname}${url.search}${url.hash}`)
 }
+
+export function writePermissionAppUrl(key: string | undefined) {
+  const url = new URL(window.location.href)
+  if (key) url.searchParams.set('permissionApp', key)
+  else url.searchParams.delete('permissionApp')
+  markDetailHistoryEntry(detailHistoryIndex() ?? 0, url.href)
+  return url.href
+}

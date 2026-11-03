@@ -6,6 +6,7 @@ export function observeFolioCatalog(
   resource: FolioViewResource,
   onValue: (value: FolioCatalogPayload) => void,
   onError: (error: unknown) => void,
+  path = `/api/folio-catalog?resource=${resource}`,
 ) {
   let stopped = false
   let pending = false
@@ -15,7 +16,7 @@ export function observeFolioCatalog(
     if (stopped || pending || document.visibilityState === 'hidden') return
     pending = true
     try {
-      const value = await requestJson<unknown>(`/api/folio-catalog?resource=${resource}`, { signal: controller.signal, cache: 'no-store' })
+      const value = await requestJson<unknown>(path, { signal: controller.signal, cache: 'no-store' })
       if (!stopped) { failed = false; onValue(parseFolioCatalog(value)) }
     } catch (error) {
       if (!stopped && !failed) { failed = true; onError(error) }

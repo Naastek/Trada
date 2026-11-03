@@ -77,11 +77,12 @@ it('separates known legacy groups from the counterparty-entity table', async () 
     bindings: [{ sourceRecordId: 'customer-1', folioRecordId: 'group' }], boundRecordIds: ['group'],
   } : { users: [], assignments: {} }))))
   render(<SettingsWorkspace activePanel="customers" bootstrap={bootstrap} onBootstrapChange={vi.fn()} onToast={vi.fn()} />)
-  const review = await screen.findByRole('region', { name: '旧集团关联待核对' })
+  const review = await screen.findByRole('region', { name: '保留的集团关系' })
   expect(review).toHaveTextContent('FG-001')
   expect(review).toHaveTextContent('旧集团')
   expect(within(screen.getByRole('table')).queryByText('示例客户')).not.toBeInTheDocument()
-  expect(within(review).getByRole('button', { name: '核对主体' })).toBeInTheDocument()
+  expect(review).toHaveTextContent('不用于新制单，历史单据和原有业务关系保留')
+  expect(within(review).queryByRole('button', { name: '核对主体' })).not.toBeInTheDocument()
 })
 
 it('keeps review notes in their data columns and edits settings without expanding the table', async () => {

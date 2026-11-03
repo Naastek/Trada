@@ -83,6 +83,63 @@ describe('PassAuth access management', () => {
     expect(within(dialog).queryByRole('radiogroup', { name: /Folio 角色/ })).not.toBeInTheDocument()
   })
 
+  it('navigates App permissions beside the selected grant and preserves drafts between Apps', async () => {
+    const fetchMock = statefulGrantFetch()
+    const user = userEvent.setup()
+    render(<App />)
+    await openPermissionManagement(user)
+    await user.click(within(getAccountRow('operator')).getByRole('button', { name: /配置角色与权限/ }))
+    const dialog = await screen.findByRole('dialog', { name: /账号设置.*operator/ })
+    await user.click(within(dialog).getByRole('tab', { name: '业务权限' }))
+    const nav = within(dialog).getByRole('navigation', { name: 'App 权限导航' })
+    await user.click(within(nav).getByRole('button', { name: /Folio/ }))
+    expect(window.location.search).toContain('permissionApp=folio')
+    expect(within(dialog).getByRole('region', { name: 'Folio 模块' })).toBeVisible()
+    expect(within(dialog).queryByRole('region', { name: 'Stoka 模块' })).not.toBeInTheDocument()
+    expect(within(dialog).getByText('开通后可新增、编辑共同资料及联系人。')).toBeVisible()
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Folio' }))
+    await user.click(within(nav).getByRole('button', { name: /Label/ }))
+    await user.click(within(nav).getByRole('button', { name: /Folio/ }))
+    expect(within(dialog).getByRole('checkbox', { name: 'Folio' })).toBeChecked()
+    expect(fetchMock.mock.calls.filter(([input, init]) => String(input).includes('/module-grants/folio') && init?.method === 'PUT')).toHaveLength(0)
+    await user.click(within(dialog).getByRole('button', { name: '保存开通' }))
+    await waitFor(() => expect(within(nav).getByRole('button', { name: /Folio.*已开通/ })).toBeInTheDocument())
+  })
+
+  it('blocks business edits while a grant save is pending', async () => {
+    const fetchMock = statefulGrantFetch()
+    const original = fetchMock.getMockImplementation()!
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/module-grants/folio') && init?.method === 'PUT') await pending
+      return original(input, init)
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await openPermissionManagement(user)
+    await user.click(within(getAccountRow('operator')).getByRole('button', { name: /配置角色与权限/ }))
+    const dialog = await screen.findByRole('dialog', { name: /账号设置.*operator/ })
+    await user.click(within(dialog).getByRole('tab', { name: '业务权限' }))
+    const nav = within(dialog).getByRole('navigation', { name: 'App 权限导航' })
+    await user.click(within(nav).getByRole('button', { name: /Folio/ }))
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Folio' }))
+    await user.click(within(dialog).getByRole('button', { name: '保存开通' }))
+    await user.click(within(nav).getByRole('button', { name: /FormDesk/ }))
+    expect(within(dialog).getByRole('checkbox', { name: /Customer B/ })).toBeDisabled()
+    release()
+    await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: /Customer B/ })).not.toBeDisabled())
+  })
+
+  it('restores the selected App from the account URL', async () => {
+    mockFetchForAdmin()
+    window.history.replaceState(null, '', '/?view=permissions&account=auth-user-operator&section=business&permissionApp=folio')
+    render(<App />)
+    const dialog = await screen.findByRole('dialog', { name: /账号设置.*operator/ })
+    expect(within(dialog).getByRole('button', { name: /Folio.*未开通/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(dialog).getByRole('checkbox', { name: 'Folio' })).toBeVisible()
+  })
+
   it('keeps a dirty section and URL when navigation is canceled', async () => {
     statefulGrantFetch()
     const user = userEvent.setup()

@@ -867,7 +867,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.use('/api', createFolioConsumerRoutes(repository, {
-    baseUrl: options.folioApiBaseUrl, token: options.folioServiceToken, fetcher: options.folioFetch,
+    baseUrl: options.folioApiBaseUrl, token: options.folioServiceToken, fetcher: options.folioFetch, authorizeDraft: request => repositoryUserForRequest(requirePermissions(repository, request as AuthenticatedRequest, ['formdesk.page.draft'])),
     async authorize(request, resource, write) {
       const actor = request as AuthenticatedRequest
       const user = requirePermissions(repository, actor, [masterDataPermissionKeys[resource].page, write ? masterDataPermissionKeys[resource].write : masterDataPermissionKeys[resource].read], { mutable: write })

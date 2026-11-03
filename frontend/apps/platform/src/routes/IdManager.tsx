@@ -14,10 +14,10 @@ import { createAccount, generateAccountTemporaryPassword, getBusinessPermissions
 import { AccountTable } from "../components/AccountTable"
 import type { TemporaryPasswordRowState } from "../components/AccountTable"
 import { ToastMessage } from "../components/Toast"
-import { MODULE_OPTIONS } from "./accountPermissionModel"
+import { MODULE_OPTIONS, accountMatchesModule } from "./accountPermissionModel"
 import { AccountDetailPanel } from './AccountDetail'
 import type { AccountDetailSection } from './AccountDetail'
-import { detailHistoryIndex, markDetailHistoryEntry, writeDetailUrl } from './passAuthHistory'
+import { detailHistoryIndex, markDetailHistoryEntry, writeDetailUrl, writePermissionAppUrl } from './passAuthHistory'
 import { ROLE_LABEL_PROJECTS, accountDisplayName, projectRoleLabelOverride, currentProjectRoleLabelText, connectionStatusLabel, formatTemporaryCredential } from './idManagerPresentation'
 import type { RoleLabelProject, RoleLabelProjectKey, RoleLabelSnapshots } from './idManagerPresentation'
 interface IdManagerProps {
@@ -37,14 +37,6 @@ function accountTypeFromAccount(account: PublicAccount): AccountType {
   return account.isPlatformAdmin ? 'platform_admin' : 'standard'
 }
 
-function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFilter) {
-  if (moduleFilter === 'all') {
-    return true
-  }
-
-  if (account.isPlatformAdmin) return true
-  return account.grants.some((grant) => grant.moduleKey === moduleFilter && grant.enabled)
-}
 
 function compareAccountsByType(left: AccountWithGrants, right: AccountWithGrants) {
   if (left.isPlatformAdmin !== right.isPlatformAdmin) {
@@ -96,6 +88,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
   const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(() => new URL(window.location.href).searchParams.get('account'))
   const [section, setSection] = useState<AccountDetailSection>(() => readAllowedSearchParam('section', ACCOUNT_DETAIL_SECTIONS) ?? 'profile')
+  const [permissionApp, setPermissionApp] = useState<ModuleKey | undefined>(() => readAllowedSearchParam('permissionApp', MODULE_KEYS) ?? undefined)
   const [temporaryPasswords, setTemporaryPasswords] = useState<Record<string, TemporaryPasswordRowState>>({})
   const [resettingAccountId, setResettingAccountId] = useState<string | null>(null)
   const [hasUnsavedDetailChanges, setHasUnsavedDetailChanges] = useState(false)
@@ -387,6 +380,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
         const requestedSection = readAllowedSearchParam('section', ACCOUNT_DETAIL_SECTIONS) ?? 'profile'
         setSelectedAccountId(validAccount)
         setSection(requestedSection)
+        setPermissionApp(readAllowedSearchParam('permissionApp', MODULE_KEYS) ?? undefined)
         if (requested !== validAccount || (validAccount && params.get('section') !== requestedSection)) {
           writeDetailUrl(validAccount, requestedSection, true)
         }
@@ -636,6 +630,11 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
         <AccountDetailPanel
           account={selectedAccount}
           section={section}
+          permissionApp={permissionApp}
+          onPermissionAppChange={(key) => {
+            currentLocationRef.current = writePermissionAppUrl(key)
+            setPermissionApp(key)
+          }}
           isCurrentAccount={selectedAccount?.id === currentAccount.id}
           onAccountVerified={(verified) => setAccounts((current) => current.map((item) => item.id === verified.id ? verified : item))}
           onClose={() => void closeAccountDetail()}

@@ -10,6 +10,7 @@ import type { AccountStatus, AccountType, AccountWithGrants, BusinessPermissions
 import { PasswordStrength } from "../components/PasswordStrength"
 import { ToastMessage } from "../components/Toast"
 import { BusinessPermissionPanel } from "./BusinessPermissionPanel"
+import { MODULE_OPTIONS } from "./accountPermissionModel"
 import { AccountAccessSections } from "./AccountAccessSections"
 import { accountDisplayName, accountStatusLabel } from "./idManagerPresentation"
 
@@ -28,6 +29,8 @@ const DETAIL_SECTIONS: Array<{ value: AccountDetailSection; label: string }> = [
 interface AccountDetailPanelProps {
   account: AccountWithGrants | null
   section: AccountDetailSection
+  permissionApp?: ModuleKey
+  onPermissionAppChange: (key: ModuleKey | undefined) => void
   isCurrentAccount: boolean
   onAccountVerified: (account: AccountWithGrants) => void
   onClose: () => void
@@ -58,6 +61,8 @@ export function AccountDetailPanel({
   onClose,
   onSectionChange,
   onDirtyChange,
+  permissionApp,
+  onPermissionAppChange,
   onPasswordReset,
   onProfileChange,
   onRegisterSaveHandler,
@@ -373,10 +378,22 @@ export function AccountDetailPanel({
 
         </div>
 
-        <div hidden={section !== 'modules'}>
+        <div hidden={section === 'profile'} className={section === 'business' ? 'account-app-workspace' : undefined}>
+          {section === 'business' ? <nav className="account-app-navigation" aria-label="App 权限导航">
+            <Button aria-pressed={!permissionApp} onClick={() => onPermissionAppChange(undefined)}>全部 App</Button>
+            {MODULE_OPTIONS.map(({ key, label }) => <Button key={key}
+              aria-pressed={permissionApp === key}
+              variant={permissionApp === key ? 'primary' : 'secondary'}
+              onClick={() => onPermissionAppChange(key)}>
+              <span>{label}</span><small>{activeAccount.isPlatformAdmin || activeAccount.grants.some(grant => grant.moduleKey === key && grant.enabled) ? '已开通' : '未开通'}{businessDirtyModules.has(key) ? ' · 待保存' : ''}</small>
+            </Button>)}
+          </nav> : null}
+          <div className="account-app-content">
+          <fieldset className="account-app-editor" hidden={section !== 'modules' && !permissionApp} disabled={businessPermissionSaving || isSavingShared}>
           <AccountAccessSections
             key={`${activeAccount.id}:${activeAccount.isPlatformAdmin}`}
             account={activeAccount}
+            selectedModule={section === 'business' ? permissionApp : undefined}
             businessDirtyModules={businessDirtyModules}
             onAccountVerified={onAccountVerified}
             onBusyChange={setModuleSaving}
@@ -385,12 +402,12 @@ export function AccountDetailPanel({
             onDiscardBusinessModule={(key) => businessDiscardRef.current?.(key) ?? false}
             onRegisterSaveHandler={registerModuleSaveHandler}
           />
-        </div>
-
-        <div hidden={section !== 'business'}>
+          </fieldset>
+          <fieldset className="account-app-editor" hidden={section !== 'business'} disabled={moduleSaving || isSavingShared}>
           <BusinessPermissionPanel
             key={`${activeAccount.id}:${activeAccount.isPlatformAdmin}`}
             account={activeAccount}
+            selectedModule={permissionApp}
             onBusyChange={setBusinessPermissionSaving}
             onDirtyChange={setBusinessPermissionDirty}
             onDirtyModulesChange={setBusinessDirtyModules}
@@ -398,6 +415,8 @@ export function AccountDetailPanel({
             onRegisterSaveHandler={registerBusinessSaveHandler}
             onRoleSnapshot={onRoleSnapshot}
           />
+          </fieldset>
+          </div>
         </div>
 
         <div hidden={section !== 'profile'}>

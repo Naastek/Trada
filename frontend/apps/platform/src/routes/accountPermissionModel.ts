@@ -1,6 +1,6 @@
 import { getTradaApp } from "@trada/shared/appManifest"
 import { MODULE_KEYS, type ModuleKey } from "@trada/shared/moduleAccess"
-import { type BusinessPermissions, type PublicAccount } from "../api"
+import { type AccountWithGrants, type BusinessPermissions, type PublicAccount } from "../api"
 
 export const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = MODULE_KEYS.map((key) => ({
   key,
@@ -27,4 +27,13 @@ export function moduleDefaultRoleLabel(account: PublicAccount, moduleKey: Module
   return data.rolePermissionDefaults?.find((item) => item.role === role)?.label
     || data.pagePermissions?.roleLabel
     || role
+}
+
+export function accountMatchesModule(account: AccountWithGrants, moduleFilter: 'all' | ModuleKey) {
+  if (moduleFilter === 'all') {
+    return true
+  }
+
+  if (account.isPlatformAdmin) return true
+  return account.grants.some((grant) => grant.moduleKey === moduleFilter && grant.enabled)
 }

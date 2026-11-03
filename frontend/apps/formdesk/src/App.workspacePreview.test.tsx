@@ -157,6 +157,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
   it('highlights and focuses missing receiving contact fields consistently', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toBeEnabled())
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('产品'), 'product-butter')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
@@ -466,10 +467,11 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
 
     expect(screen.getByRole('combobox', { name: '提货抬头' })).toHaveTextContent('南京恒伟')
     expect(screen.getByRole('combobox', { name: '送货抬头' })).toHaveTextContent('恒伟实创')
-    expect(screen.getByRole('combobox', { name: '客户' })).toHaveTextContent('正新（正新集团）')
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toHaveTextContent('正新（正新集团）'))
 
     selectChoice(screen.getByRole('combobox', { name: '提货抬头' }), 'service-giverny')
     selectChoice(screen.getByRole('combobox', { name: '送货抬头' }), 'service-giverny')
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toBeEnabled())
     selectChoice(screen.getByRole('combobox', { name: '客户' }), 'customer-tastient')
 
     expect(screen.getByRole('combobox', { name: '提货抬头' })).toHaveTextContent('吉维尼')

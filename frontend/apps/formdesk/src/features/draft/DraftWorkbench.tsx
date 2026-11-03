@@ -1,4 +1,5 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
+import { useDraftCustomerCatalog } from './useDraftCustomerCatalog'
 import { observeFolioCatalog } from '../../components/observeFolioCatalog'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { ChevronDown, Copy, Download, FileText, Minus, Plus, Signature, Trash2 } from "lucide-react"
@@ -49,7 +50,6 @@ import { isLegacyGroupCustomer, localFolioCustomerOptions, directFolioValue, dir
 import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences } from "../../components/masterDataPreferences"
 import { formatUpstreamCompanyName, formatContractOptionLabel, pickSigningPreset } from "./draftChoicePresentation"
 import { selectedFolioSourceKeys, retainFolioSnapshots, type CapturedFolioSnapshot } from "./draftFolioSnapshots"
-
 type FieldHighlight = false | 'required' | 'optional'
 
 type ProductSelectionScope = 'favorites' | 'all'
@@ -71,7 +71,6 @@ function copyTextWithLegacyCommand(text: string): boolean {
   if (typeof document.execCommand !== 'function') {
     return false
   }
-
   const textArea = document.createElement('textarea')
   const selection = document.getSelection()
   const ranges = selection
@@ -250,6 +249,7 @@ export function DraftWorkbench({
     products: emptyFolioCatalog(),
     warehouses: emptyFolioCatalog(),
   }))
+  const { catalog: customerIdentityCatalog, error: customerIdentityError } = useDraftCustomerCatalog(bootstrap.currentUser.id)
   const [folioCatalogErrors, setFolioCatalogErrors] = useState<Partial<Record<FolioViewResource, string>>>({})
   const folioCaptureGenerations = useRef(new Map<string, number>())
   const [pendingFolioSnapshots, setPendingFolioSnapshots] = useState(0)
@@ -270,10 +270,9 @@ export function DraftWorkbench({
   const isReadOnly = Boolean(preferences.readOnly)
   const arrivalOffsetDays = readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate)
   const contractRequired = draftRequiresContract(draft, bootstrap.masterData.products)
-
   const missingFields = getDraftExportMissingFields(draft, bootstrap.masterData.products)
   const attentionMissingFields = getDraftAttentionMissingFields(draft, bootstrap.masterData.products)
-  const canExport = !isReadOnly &&
+  const canExport = !isReadOnly && Boolean(customerIdentityCatalog) && !isLegacyGroupCustomer(customerIdentityCatalog, draft.customerId) &&
     canAccessFormDeskPermission(bootstrap.currentUser, 'formdesk.document.exportPdf') &&
     pendingFolioSnapshots === 0 &&
     ![...folioSnapshotErrors].some(key => selectedFolioSourceKeys(draft).has(key)) &&
@@ -504,7 +503,7 @@ export function DraftWorkbench({
   }
 
   function directFolioOptions(resource: FolioViewResource) {
-    if (!canDirectlyBindFolio(resource)) {
+    if (!canDirectlyBindFolio(resource) || (resource === 'customers' && !customerIdentityCatalog)) {
       return []
     }
     const catalog = folioCatalogs[resource]
@@ -516,7 +515,8 @@ export function DraftWorkbench({
       .filter((record) => isDirectFolioRecord(resource, record) && !boundIds.has(record.id) && (preferences.showAll || isPreferenceVisible(preferences.hiddenKeys, resource, [`folio:${record.id}`])))
       .map((record) => ({ value: directFolioValue(resource, record.id), label: directFolioLabel(resource, record) }))
   }
-
+  const legacyGroupCustomer = isLegacyGroupCustomer(customerIdentityCatalog, draft.customerId)
+  const legacyCustomerName = bootstrap.masterData.customers.find(customer => customer.id === draft.customerId)?.name || '集团'
   const previewFieldOptions: Partial<Record<PreviewEditableField, PreviewFieldOption[]>> = {
     serviceCompanyId: [
       { label: '请选择', value: '' },
@@ -525,7 +525,7 @@ export function DraftWorkbench({
     ],
     customerId: [
       { label: '请选择', value: '' },
-      ...localFolioCustomerOptions(visibleLocal('customers'), folioCatalogs.customers, draft.customerId),
+      ...localFolioCustomerOptions(visibleLocal('customers'), customerIdentityCatalog),
       ...directFolioOptions('customers'),
     ],
     productId: [
@@ -705,7 +705,6 @@ export function DraftWorkbench({
       setPendingFolioSnapshots(current => Math.max(0, current - 1))
     }
   }
-
   function selectFolioProduct(value: string) {
     if (!directFolioId('products', value)) {
       const next = updateDraft('productId', value)
@@ -719,7 +718,8 @@ export function DraftWorkbench({
     })
   }
   function selectFolioCustomer(value: string) {
-    if (isLegacyGroupCustomer(folioCatalogs.customers, value)) { onToast('集团关联尚待核对，请选用具体往来主体。', 'error'); return }
+    if (!customerIdentityCatalog) { onToast('客户身份尚未核对完成，请稍后重试。', 'error'); return }
+    if (isLegacyGroupCustomer(customerIdentityCatalog, value)) { onToast('集团关联尚待核对，请选用具体往来主体。', 'error'); return }
     if (!directFolioId('customers', value)) {
       const next = updateDraft('customerId', value)
       if (next) void captureFolioSnapshot('customers', value, next)
@@ -2055,7 +2055,7 @@ export function DraftWorkbench({
               <div className="draft-document-grid">
               <FilterGrid variant="compact">
                 <SelectField ariaLabel="送货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="送货抬头" options={[...visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name })), ...directFolioOptions('serviceCompanies')]} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'deliveryServiceCompanyId')} highlight={hasMissingField('送货抬头')} />
-                <SelectField ariaLabel="客户" disabled={isReadOnly || Boolean(bindingFolioResource)} label="客户" options={[...localFolioCustomerOptions(visibleLocal('customers'), folioCatalogs.customers, draft.customerId), ...directFolioOptions('customers')]} sortOptions={false} value={draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} />
+                <SelectField ariaLabel="客户" disabled={isReadOnly || !customerIdentityCatalog || Boolean(bindingFolioResource)} label="客户" error={customerIdentityError} description={!customerIdentityCatalog && !customerIdentityError ? '正在核对客户身份…' : legacyGroupCustomer ? `原关联：${legacyCustomerName}（集团）。新制单请另选具体公司；原有业务关系保留。` : undefined} options={[...localFolioCustomerOptions(visibleLocal('customers'), customerIdentityCatalog), ...directFolioOptions('customers')]} sortOptions={false} value={legacyGroupCustomer ? '' : draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} />
                 <SelectField ariaLabel="共同仓库" disabled={isReadOnly || !draft.customerId || Boolean(bindingFolioResource)} emptyLabel={draft.customerId ? '请选择' : '请先选择客户'} label="共同仓库" options={directFolioOptions('warehouses')} sortOptions={false} value="" onChange={selectFolioWarehouse} />
                 <SelectField ariaLabel="下游销售合同编号" disabled={isReadOnly} label="下游销售合同编号" options={contractOptions(downstreamContracts, draft.downstreamContractNumber)} sortOptions={false} value={draft.downstreamContractNumber} onChange={(value) => updateDraft('downstreamContractNumber', value)} />
                 <TextField label="发货日期" type="date" value={draft.shippingDate} onChange={(value) => updateDraft('shippingDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />

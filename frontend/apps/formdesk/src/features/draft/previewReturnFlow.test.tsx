@@ -55,7 +55,7 @@ beforeEach(() => {
   // Only HTTP is replaced. Unexpected HTTP is an error rather than fake success.
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
-    if (url.includes('/api/folio-catalog')) return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }))
+    if (url.includes('/api/folio-catalog') || url.endsWith('/api/draft-customer-catalog')) return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }))
     if (url.includes('/api/master-data-preferences')) return new Response(JSON.stringify({ hiddenKeys: emptyHiddenKeys() }))
     if (url.includes('/api/deletion-notices')) return new Response(JSON.stringify({ notices: [] }))
     return new Response(JSON.stringify({ message: '合成测试未配置此请求' }), { status: 404 })

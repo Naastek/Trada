@@ -55,6 +55,39 @@ describe('PassAuth UI', () => {
     window.history.replaceState(null, '', '/')
   })
 
+  it('discards only the selected App business draft', async () => {
+    mockFetchForAdmin()
+    const user = userEvent.setup()
+    render(<App />)
+    await openPermissionManagement(user)
+    await openAccountDetail(user, 'operator', 'business')
+    const nav = screen.getByRole('navigation', { name: 'App 权限导航' })
+    await user.click(within(nav).getByRole('button', { name: /FormDesk/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /Customer B/i }))
+    await user.click(within(nav).getByRole('button', { name: /Stoka/ }))
+    await user.click(within(rolePicker(document.body, 'Stoka')).getByRole('radio', { name: /总览看板/ }))
+    await user.click(screen.getByRole('button', { name: '放弃业务权限修改' }))
+    expect(selectedRadio(rolePicker(document.body, 'Stoka'), '计划员')).toBeInTheDocument()
+    await user.click(within(nav).getByRole('button', { name: /Folio/ }))
+    expect(screen.queryByRole('button', { name: '放弃业务权限修改' })).not.toBeInTheDocument()
+    await user.click(within(nav).getByRole('button', { name: /FormDesk/ }))
+    expect(screen.getByRole('checkbox', { name: /Customer B/i })).toBeChecked()
+    expect(screen.getByRole('button', { name: '放弃业务权限修改' })).toBeInTheDocument()
+  })
+
+  it('shows permission loading failures in the selected App view', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/auth-user-operator/business-permissions')) throw new Error('业务权限连接失败')
+      return original(input, init)
+    })
+    window.history.replaceState(null, '', '/?view=permissions&account=auth-user-operator&section=business&permissionApp=formdesk')
+    render(<App />)
+    const errors = await screen.findAllByText('业务权限连接失败')
+    expect(errors.find(element => element.closest('.business-permission-section') && !element.closest('[hidden]'))).toBeVisible()
+  })
+
   it('admin can manage FormDesk customer permissions and Stoka role from PassAuth', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
@@ -631,7 +664,7 @@ describe('PassAuth UI', () => {
     expect(within(butterCheckModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
     expect(within(labelModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
     expect(folioModule).toHaveTextContent('Folio 共享访问开关未打开')
-    expect(summaryRegion).toHaveTextContent('共享资料；已开通账号可维护联系人')
+    expect(summaryRegion).toHaveTextContent('共享资料；已开通账号可新增、编辑资料及联系人')
     expect(butterCheckModule).toHaveTextContent('为了黄油！ 共享访问开关未打开')
     expect(labelModule).toHaveTextContent('进入状态暂未返回')
   })

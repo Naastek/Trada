@@ -59,15 +59,17 @@ export function directFolioProductOptions(catalog: FolioCatalogPayload) {
     })
 }
 
-export function isLegacyGroupCustomer(catalog: FolioCatalogPayload, sourceId: string): boolean {
+export function isLegacyGroupCustomer(catalog: FolioCatalogPayload | null, sourceId: string): boolean {
   return folioRecordForLocalId(catalog, sourceId, 'entities')?.kind === 'groups'
 }
 
-export function localFolioCustomerOptions(customers: CustomerRecord[], catalog: FolioCatalogPayload, selectedId: string) {
+export function localFolioCustomerOptions(customers: CustomerRecord[], catalog: FolioCatalogPayload | null) {
+  if (!catalog) return []
   return customers.flatMap(customer => {
     const legacy = isLegacyGroupCustomer(catalog, customer.id)
-    if (legacy && customer.id !== selectedId) return []
+    const mapped = catalog.bindings?.some(binding => binding.sourceRecordId === customer.id)
+    if (legacy || (mapped && folioRecordForLocalId(catalog, customer.id, 'entities')?.kind !== 'entities')) return []
     const name = formatCustomerName(customer)
-    return [{ value: customer.id, label: legacy ? `${name}（集团关联待核对）` : name }]
+    return [{ value: customer.id, label: name }]
   })
 }

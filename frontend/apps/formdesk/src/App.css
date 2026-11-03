@@ -3,6 +3,7 @@
 @import '@trada/ui/styles/shell.css';
 @import '@trada/ui/styles/components.css';
 @import '@trada/ui/styles/deletionNotices.css';
+@import '@trada/ui/styles/workspaceTabs.css';
 
 :root {
   --color-app-bg: #e8e4db;

@@ -21,6 +21,7 @@ export interface FolioConsumerConnectionOptions {
   fetcher?: typeof fetch
 }
 export interface FolioConsumerRouteOptions extends FolioConsumerConnectionOptions {
+  authorizeDraft?(request: Request): UserRecord | Promise<UserRecord>
   authorize(request: Request, resource: Resource, write: boolean): UserRecord | Promise<UserRecord>
 }
 
@@ -216,6 +217,23 @@ function includeInCatalog(type: Resource, record: CenterRecord) {
 export function createFolioConsumerRoutes(repository: Repository, options: FolioConsumerRouteOptions) {
   const router = Router()
   registerFolioCustomerReview(router, repository, options)
+  // FormDesk-only identity read; never exposes Folio fields or unassigned customers.
+  router.get('/draft-customer-catalog', async (request, response, next) => {
+    try {
+      if (!options.authorizeDraft) throw new HttpError(403, '无权访问制单台')
+      const user = await options.authorizeDraft(request)
+      const catalog = folioCatalogForUser(repository, 'customers', user, await fetchFolioConsumerCatalog(options))
+      const visible = new Set(repository.listRecords('customers', user).map(row => row.id))
+      const bindings = catalog.bindings.filter(row => visible.has(row.sourceRecordId))
+      for (const binding of bindings) {
+        const identities = catalog.records.filter(row => row.id === binding.folioRecordId)
+        if (identities.length !== 1 || !['groups', 'entities'].includes(identities[0].kind) || bindings.some(row => row.sourceRecordId === binding.sourceRecordId && row.folioRecordId !== binding.folioRecordId)) throw new HttpError(503, '客户身份资料不完整，请重试')
+      }
+      const ids = new Set(bindings.map(row => row.folioRecordId))
+      response.setHeader('Cache-Control', 'private, no-store')
+      response.json({ bindings, boundRecordIds: [...ids], records: catalog.records.filter(row => ids.has(row.id)).map(row => ({ id: row.id, kind: row.kind, version: row.version, availability: row.availability, fields: {} })) })
+    } catch (error) { next(error) }
+  })
   router.get('/folio-catalog', async (request, response, next) => {
     try {
       const type = resource(request.query.resource)

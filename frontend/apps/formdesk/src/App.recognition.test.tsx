@@ -231,6 +231,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toBeEnabled())
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     await userEvent.type(screen.getByLabelText('收货仓'), '徐州')
 
@@ -251,6 +252,7 @@ describe('App', () => {
     })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('combobox', { name: '合同编号' }))
 
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toBeEnabled())
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     await userEvent.click(screen.getByRole('button', { name: '上游采购合同编号：/' }))
     const contractInput = screen.getByLabelText('快速填写-上游采购合同编号')
@@ -575,6 +577,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toBeEnabled())
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     fireEvent.change(screen.getByLabelText('第1车原文识别'), { target: { value: '提货日期：4月2日\n起止地：天津-徐州\n车号：验A12345\n司机姓名：验收司机\n装运数量：100件' } })

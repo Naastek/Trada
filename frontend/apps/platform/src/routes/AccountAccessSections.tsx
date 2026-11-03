@@ -25,6 +25,7 @@ function changedKeys(saved: GrantDraft, draft: GrantDraft) {
 
 export interface AccountAccessSectionsProps {
   account: AccountWithGrants
+  selectedModule?: ModuleKey
   businessDirtyModules: ReadonlySet<ModuleKey>
   onAccountVerified: (account: AccountWithGrants) => void
   onBusyChange: (busy: boolean) => void
@@ -36,6 +37,7 @@ export interface AccountAccessSectionsProps {
 
 export function AccountAccessSections({
   account,
+  selectedModule,
   businessDirtyModules,
   onAccountVerified,
   onBusyChange,
@@ -88,11 +90,12 @@ export function AccountAccessSections({
     setPendingKey(null)
   }, [account.id, onAccountVerified])
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (only?: ModuleKey) => {
     if (saveInFlight.current || pendingKey || account.isPlatformAdmin) return false
     if (dirtyKeys.length === 0) return true
     const accountId = account.id
-    const plan = [...dirtyKeys.filter((key) => draft[key]), ...dirtyKeys.filter((key) => !draft[key])]
+    const keys = dirtyKeys.filter((key) => !only || key === only)
+    const plan = [...keys.filter((key) => draft[key]), ...keys.filter((key) => !draft[key])]
     const nextResults = Object.fromEntries(plan.map((key) => [key, '尚未执行'])) as Partial<Record<ModuleKey, GrantResult>>
     setResults(nextResults)
     setMessage('')
@@ -167,13 +170,13 @@ export function AccountAccessSections({
   return <section className="detail-section account-access-section" aria-label="App 开通">
     {account.isPlatformAdmin ? <p className="summary-copy">平台管理员始终开通全部 App。</p> : (
       <>
-        <div className="account-access-actions">
+        <div hidden={Boolean(selectedModule)} className="account-access-actions">
           <Button disabled={busy || pendingKey !== null} onClick={() => setDraft(Object.fromEntries(MODULE_OPTIONS.map(({ key }) => [key, true])) as GrantDraft)}>全选</Button>
           <Button disabled={busy || pendingKey !== null} onClick={() => setDraft(Object.fromEntries(MODULE_OPTIONS.map(({ key }) => [key, false])) as GrantDraft)}>清空</Button>
         </div>
-        {grouped.map((group) => <div className="account-access-group" key={group.key}>
+        {grouped.filter((group) => !selectedModule || group.options.some((option) => option.key === selectedModule)).map((group) => <div className="account-access-group" key={group.key}>
           <h3>{group.label}</h3>
-          <div className="account-access-grid">{group.options.map((option) => {
+          <div className="account-access-grid">{group.options.filter((option) => !selectedModule || option.key === selectedModule).map((option) => {
             const state = access?.[option.key as ModuleKey]
             const result = results[option.key as ModuleKey]
             return <div className="account-access-row" key={option.key}>
@@ -188,8 +191,8 @@ export function AccountAccessSections({
           })}</div>
         </div>)}
         <div className="account-access-actions">
-          <Button disabled={busy || pendingKey !== null || dirtyKeys.length === 0} variant="primary" onClick={() => void save()} loading={busy && pendingKey === null}>保存开通</Button>
-          <Button disabled={busy || pendingKey !== null || dirtyKeys.length === 0} onClick={() => { setDraft(saved); setResults({}); setMessage('') }}>放弃修改</Button>
+          <Button disabled={busy || pendingKey !== null || (selectedModule ? !dirtyKeys.includes(selectedModule) : dirtyKeys.length === 0)} variant="primary" onClick={() => void save(selectedModule)} loading={busy && pendingKey === null}>保存开通</Button>
+          <Button disabled={busy || pendingKey !== null || (selectedModule ? !dirtyKeys.includes(selectedModule) : dirtyKeys.length === 0)} onClick={() => { setDraft(current => selectedModule ? { ...current, [selectedModule]: saved[selectedModule] } : saved); setResults({}); setMessage('') }}>放弃修改</Button>
           {pendingKey ? <Button disabled={busy} onClick={() => void recheck()}>重新核对</Button> : null}
         </div>
         {message ? message.startsWith('已') || message.startsWith('开通状态已')

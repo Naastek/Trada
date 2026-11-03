@@ -162,6 +162,8 @@ function moduleErrorMessage(result: BusinessPermissions[keyof BusinessPermission
 }
 
 interface BusinessPermissionPanelProps {
+  selectedModule?: ModuleKey
+
   account: AccountWithGrants
   onBusyChange: (busy: boolean) => void
   onDirtyChange: (dirty: boolean) => void
@@ -347,6 +349,7 @@ function InlineModuleMessage({ value }: { value: string }) {
 
 export function BusinessPermissionPanel({
   account,
+  selectedModule,
   onBusyChange,
   onDirtyChange,
   onDirtyModulesChange,
@@ -1050,18 +1053,19 @@ export function BusinessPermissionPanel({
         <div className="panel-title-row">
           <h3 id="business-permissions-title">业务权限</h3>
         </div>
-        {(formDeskDirty || stokaDirty || sealDirty || richerDirty) && pendingVerification.size === 0 ? <Button onClick={() => {
-          replaceFormDeskDraft(formDeskDraft.saved)
-          replaceStokaDraft(stokaDraft.saved)
-          replaceSealDraft(sealDraft.saved)
-          replaceRicherDraft(richerDraft.saved)
+        {(selectedModule ? ({ formdesk: formDeskDirty, stoka: stokaDirty, seal: sealDirty, richer: richerDirty } as Partial<Record<ModuleKey, boolean>>)[selectedModule] : formDeskDirty || stokaDirty || sealDirty || richerDirty) && pendingVerification.size === 0 ? <Button onClick={() => {
+          if (!selectedModule || selectedModule === 'formdesk') replaceFormDeskDraft(formDeskDraft.saved)
+          if (!selectedModule || selectedModule === 'stoka') replaceStokaDraft(stokaDraft.saved)
+          if (!selectedModule || selectedModule === 'seal') replaceSealDraft(sealDraft.saved)
+          if (!selectedModule || selectedModule === 'richer') replaceRicherDraft(richerDraft.saved)
         }}>放弃业务权限修改</Button> : null}
       </div>
 
       {isLoading ? <LoadingState message="正在加载业务权限..." /> : null}
       {account.isPlatformAdmin ? <p className="permission-lock-note">平台管理员在全部 App 按管理员生效，角色和功能权限不可单独降级。账号停用和密码修改要求仍然生效。</p> : null}
 
-      <section className="permission-overview-card" aria-labelledby="business-permission-overview-title">
+      {selectedModule && moduleAccessMessage ? <ErrorState message={moduleAccessMessage} /> : null}
+      <section hidden={Boolean(selectedModule)} className="permission-overview-card" aria-labelledby="business-permission-overview-title">
         <div className="permission-overview-header">
           <h4 id="business-permission-overview-title">权限总览</h4>
         </div>
@@ -1127,7 +1131,7 @@ export function BusinessPermissionPanel({
       </section>
 
       <fieldset className="permission-module-stack" disabled={isLoading || isSavingPermissions}>
-        <section className="permission-module-card" aria-label="FormDesk 模块">
+        <section hidden={Boolean(selectedModule && selectedModule !== 'formdesk')} className="permission-module-card" aria-label="FormDesk 模块">
           <div className="permission-module-card-header">
             <h4 id="formdesk-module-title">FormDesk 模块{formDeskDirty ? <small className="permission-draft-label">待保存</small> : null}</h4>
             <span className={moduleAccessPillClass(formDeskAccessStatus)}>
@@ -1221,7 +1225,7 @@ export function BusinessPermissionPanel({
           </section>
         </section>
 
-        <section className="permission-module-card" aria-label="Stoka 模块">
+        <section hidden={Boolean(selectedModule && selectedModule !== 'stoka')} className="permission-module-card" aria-label="Stoka 模块">
           <div className="permission-module-card-header">
             <h4 id="stoka-module-title">Stoka 模块{stokaDirty ? <small className="permission-draft-label">待保存</small> : null}</h4>
             <span className={moduleAccessPillClass(stokaAccessStatus)}>
@@ -1364,7 +1368,7 @@ export function BusinessPermissionPanel({
           </section>
         </section>
 
-        <section className="permission-module-card" aria-label="Seal 模块">
+        <section hidden={Boolean(selectedModule && selectedModule !== 'seal')} className="permission-module-card" aria-label="Seal 模块">
           <div className="permission-module-card-header">
             <h4 id="seal-module-title">Seal 模块{sealDirty ? <small className="permission-draft-label">待保存</small> : null}</h4>
             <span className={moduleAccessPillClass(sealAccessStatus)}>
@@ -1445,7 +1449,7 @@ export function BusinessPermissionPanel({
           </section>
         </section>
 
-        <section className="permission-module-card" aria-label={`${RICHER_BRAND} 模块`}>
+        <section hidden={Boolean(selectedModule && selectedModule !== 'richer')} className="permission-module-card" aria-label={`${RICHER_BRAND} 模块`}>
           <div className="permission-module-card-header">
             <h4 id="richer-module-title">{RICHER_BRAND} 模块{richerDirty ? <small className="permission-draft-label">待保存</small> : null}</h4>
             <span className={moduleAccessPillClass(richerAccessStatus)}>
@@ -1545,35 +1549,17 @@ export function BusinessPermissionPanel({
           </section>
         </section>
 
-        <DerivedRoleModuleCard
-          accessStatus={expensesAccessStatus}
-          moduleLabel="Expenses"
-          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
-        />
-
-        <DerivedRoleModuleCard
-          accessStatus={calculatorAccessStatus}
-          moduleLabel="Calculator"
-          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
-        />
-
-        <DerivedRoleModuleCard
-          accessStatus={folioAccessStatus}
-          moduleLabel={FOLIO_BRAND}
-          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
-        />
-
-        <DerivedRoleModuleCard
-          accessStatus={butterCheckAccessStatus}
-          moduleLabel={BUTTERCHECK_BRAND}
-          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
-        />
-
-        <DerivedRoleModuleCard
-          accessStatus={labelAccessStatus}
-          moduleLabel="Label"
-          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
-        />
+        {([
+          ['expenses', 'Expenses', expensesAccessStatus],
+          ['calculator', 'Calculator', calculatorAccessStatus],
+          ['folio', FOLIO_BRAND, folioAccessStatus],
+          ['buttercheck', BUTTERCHECK_BRAND, butterCheckAccessStatus],
+          ['label', 'Label', labelAccessStatus],
+        ] as const).map(([key, label, accessStatus]) => <div key={key} hidden={Boolean(selectedModule && selectedModule !== key)}>
+          <DerivedRoleModuleCard accessStatus={accessStatus} moduleLabel={label}
+            roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'} />
+          {key === 'folio' ? <p className="summary-copy">开通后可新增、编辑共同资料及联系人。</p> : null}
+        </div>)}
       </fieldset>
     </section>
   )
