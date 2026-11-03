@@ -19,6 +19,10 @@ const toolPaths = Object.freeze([
 // receive an explicit reviewed App/storage/component binding here. Changing
 // only release-coverage.json cannot make an old daily script cover a new App.
 const reviewedToolCoverage = Object.freeze({
+  // Reviewed 2026-11-03: complete-date retention, calendar-gap warnings, category scopes and shared/deploy locks;
+  // v4 App/storage/component coverage and default all-category validation unchanged.
+  '2ad5ec1b00bd828914a440f0f0494ca477683eeba1ddf871f517ea214c6ec92c:8dde15fe3ef0727816980527a21c5ee9b6d8f0154b386446e0e738813b331864:1303fa9a1fc47c3fe812eaeae6109ca86de5771815a17db9d5cd6f0d79e8dcad':
+    '6a7138749dbfe62bb513d826cc1340ad0b9cdd311c829800c31a97f4f46e1512',
   // Policy v4 binds the PassAuth-hosted Feishu identity sidecar's three states
   // to the reviewed verifier, retention and daily producer candidate bytes.
   '2ad5ec1b00bd828914a440f0f0494ca477683eeba1ddf871f517ea214c6ec92c:2e567494a4f52121202b900e06d9becd85a947770b1f3912f1d31bfb66d0f286:1303fa9a1fc47c3fe812eaeae6109ca86de5771815a17db9d5cd6f0d79e8dcad':

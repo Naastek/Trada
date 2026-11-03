@@ -27,7 +27,7 @@
   },
   "installedTools": {
     "/usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs": "2ad5ec1b00bd828914a440f0f0494ca477683eeba1ddf871f517ea214c6ec92c",
-    "/usr/local/sbin/shared-backup-retention": "2e567494a4f52121202b900e06d9becd85a947770b1f3912f1d31bfb66d0f286",
+    "/usr/local/sbin/shared-backup-retention": "8dde15fe3ef0727816980527a21c5ee9b6d8f0154b386446e0e738813b331864",
     "/usr/local/sbin/shared-project-daily-backup": "1303fa9a1fc47c3fe812eaeae6109ca86de5771815a17db9d5cd6f0d79e8dcad"
   }
 }

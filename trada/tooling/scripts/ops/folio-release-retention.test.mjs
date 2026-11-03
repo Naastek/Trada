@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import { recordCommittedRelease, planReleaseRetention } from './folio-release-retention.mjs'
+import { prepare, prepareNext, advance, assertStart, readJournal } from './folio-read-model-cutover.mjs'
+
+const helper = fileURLToPath(new URL('./folio-release-retention.mjs', import.meta.url))
+function fixture(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'trada-source-retention-')))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const releases = path.join(root, 'releases'), journal = path.join(root, 'journal.json')
+  fs.mkdirSync(releases)
+  let n = 0, previous, binding
+  const create = () => {
+    const commit = (++n).toString(16).padStart(40, '0'), releasePath = path.join(releases, `release-${n}`)
+    fs.mkdirSync(releasePath)
+    fs.writeFileSync(path.join(releasePath, '.trada-release.json'), JSON.stringify({ source: { commit, dirty: false } }))
+    fs.writeFileSync(path.join(releasePath, '.trada-retained-backend-roots'), previous ? previous + '\n' : '')
+    fs.writeFileSync(path.join(releasePath, '.trada-backends.json'), JSON.stringify({ schemaVersion: 1, backends: { folio: { root: releasePath } } }))
+    return { commit, releasePath }
+  }
+  const activate = ({ receipt = true } = {}) => {
+    const release = create(), old = binding
+    binding = { ...release, previousRelease: previous ?? release.releasePath, sqlitePath: path.join(root, 'database.sqlite'),
+      sourceIdentity: 'a'.repeat(64), backupDigest: 'b'.repeat(64) }
+    if (old) prepareNext(journal, binding, old.commit)
+    else prepare(journal, binding)
+    advance(journal, 'prepared', 'initializing'); advance(journal, 'initializing', 'validating'); advance(journal, 'validating', 'active')
+    const current = path.join(root, 'current')
+    if (fs.existsSync(current)) fs.unlinkSync(current)
+    fs.symlinkSync(binding.releasePath, current)
+    previous = binding.releasePath
+    if (receipt) recordCommittedRelease(root, journal, binding.commit)
+    return binding
+  }
+  return { root, releases, journal, activate, create, plan: () => planReleaseRetention(root, journal, binding.commit) }
+}
+
+test('six real upgrade/retirement cycles keep two sources without changing fences or backups', t => {
+  const f = fixture(t)
+  const original = path.join(f.root, 'primary-original'), backup = path.join(f.root, 'quiesced-manifest')
+  fs.writeFileSync(original, 'original database evidence'); fs.writeFileSync(backup, 'backup evidence')
+  for (let i = 0; i < 6; i++) {
+    const b = f.activate()
+    const before = fs.readFileSync(f.journal)
+    const plan = f.plan()
+    assert.equal(plan.roots.length, i < 2 ? 0 : 1)
+    for (const root of plan.roots) fs.rmSync(root, { recursive: true })
+    assert.equal(fs.readdirSync(f.releases).length, Math.min(i + 1, 2))
+    assert.deepEqual(fs.readFileSync(f.journal), before)
+    assertStart(f.journal, { ...b, mode: 'read-model' })
+    assert.throws(() => assertStart(f.journal, { ...b, mode: 'legacy' }), /fenced/)
+  }
+  assert.equal(readJournal(f.journal).previousBindings.length, 5)
+  assert.equal(fs.readFileSync(original, 'utf8'), 'original database evidence')
+  assert.equal(fs.readFileSync(backup, 'utf8'), 'backup evidence')
+})
+
+test('historical active entries without commit receipts are review candidates, never automatic deletion', t => {
+  const f = fixture(t), old = f.activate({ receipt: false })
+  f.activate(); f.activate()
+  assert.deepEqual(f.plan().roots, [])
+  assert.deepEqual(f.plan().review, [{ root: old.releasePath, reason: 'no-committed-receipt' }])
+})
+
+test('failed candidate and its recorded predecessor remain protected; missing dependency inventory rejects the plan', t => {
+  const f = fixture(t), first = f.activate(), failed = f.activate()
+  f.activate(); f.activate()
+  const j = readJournal(f.journal)
+  j.previousBindings.find(b => b.releasePath === failed.releasePath).phase = 'recovery-required'
+  fs.writeFileSync(f.journal, JSON.stringify(j))
+  assert.deepEqual(f.plan().roots, [])
+  assert.ok(f.plan().protected.some(x => x.root === first.releasePath && x.reason === 'unclosed-failure'))
+  fs.unlinkSync(path.join(failed.releasePath, '.trada-retained-backend-roots'))
+  assert.throws(f.plan, /dependency inventory missing/)
+})
+
+test('live backend references prevent retirement of an otherwise obsolete successful root', t => {
+  const f = fixture(t), old = f.activate()
+  f.activate(); const current = f.activate()
+  assert.deepEqual(f.plan().roots, [old.releasePath])
+  fs.writeFileSync(path.join(current.releasePath, '.trada-backends.json'), JSON.stringify({ schemaVersion: 1, backends: { folio: { root: old.releasePath } } }))
+  assert.deepEqual(f.plan().roots, [])
+})
+
+test('current mismatch, pending recovery, symlinks and malformed receipts fail before listing any deletions', t => {
+  const f = fixture(t), first = f.activate()
+  f.activate(); const current = f.activate()
+  assert.throws(() => planReleaseRetention(f.root, f.journal, first.commit), /committed current/)
+  const pending = path.join(f.root, 'app-pending')
+  fs.writeFileSync(pending, 'pending')
+  assert.throws(f.plan, /pending recovery/); fs.unlinkSync(pending)
+  const receipt = path.join(first.releasePath, '.trada-committed.json'), original = fs.readFileSync(receipt)
+  fs.writeFileSync(receipt, '{}'); assert.throws(f.plan, /invalid committed receipt/)
+  fs.unlinkSync(receipt); fs.symlinkSync(path.join(current.releasePath, '.trada-committed.json'), receipt)
+  assert.throws(f.plan, /unsafe metadata/)
+  fs.unlinkSync(receipt); fs.writeFileSync(receipt, original)
+  fs.symlinkSync(first.releasePath, path.join(f.releases, 'alias'))
+  assert.throws(f.plan, /unsafe directory/)
+})
+
+test('record refuses pre-commit active state and never overwrites an existing different receipt', t => {
+  const f = fixture(t), first = f.activate(), next = f.create()
+  prepareNext(f.journal, { ...first, ...next, previousRelease: first.releasePath }, first.commit)
+  advance(f.journal, 'prepared', 'initializing'); advance(f.journal, 'initializing', 'validating'); advance(f.journal, 'validating', 'active')
+  assert.throws(() => recordCommittedRelease(f.root, f.journal, next.commit), /committed current/)
+  fs.unlinkSync(path.join(f.root, 'current')); fs.symlinkSync(next.releasePath, path.join(f.root, 'current'))
+  const receipt = recordCommittedRelease(f.root, f.journal, next.commit)
+  assert.deepEqual(recordCommittedRelease(f.root, f.journal, next.commit), receipt)
+  fs.writeFileSync(path.join(next.releasePath, '.trada-committed.json'), '{}')
+  assert.throws(() => recordCommittedRelease(f.root, f.journal, next.commit), /receipt changed/)
+})
+
+test('read-only CLI emits a reviewable plan and never removes source directories', t => {
+  const f = fixture(t), old = f.activate()
+  f.activate(); const current = f.activate()
+  const result = spawnSync(process.execPath, [helper, 'plan', f.root, f.journal, current.commit], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout).roots, [old.releasePath])
+  assert.equal(fs.readdirSync(f.releases).length, 3)
+})

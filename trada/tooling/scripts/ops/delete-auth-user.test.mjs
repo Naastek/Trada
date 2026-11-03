@@ -708,7 +708,7 @@ async function writeCommittedDeployGitFixture(binDir) {
       'passauth-production-preflight.mjs', 'expenses-production-preflight.mjs',
       'feishu-identity-storage.mjs', 'feishu-identity-lifecycle.mjs', 'bootstrap-feishu-identity.mjs',
       'folio-production-preflight.mjs', 'folio-catalog-v2-release.mjs',
-      'folio-read-model-cutover.mjs', 'folio-read-model-deploy.sh', 'folio-read-model-probe.mjs', 'stoka-projection-lock.py',
+      'folio-read-model-cutover.mjs', 'folio-release-retention.mjs', 'folio-read-model-deploy.sh', 'folio-read-model-probe.mjs', 'stoka-projection-lock.py',
     ].map(async (name) => (
       writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', name), await readFile(new URL(name, import.meta.url)))
     )),

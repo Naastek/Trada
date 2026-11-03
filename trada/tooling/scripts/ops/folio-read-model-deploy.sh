@@ -278,3 +278,48 @@ folio_read_model_preserve_failure() {
   echo "Folio read-model recovery required; keep maintenance, candidate, backups and journal at $folio_read_model_journal" >&2
   return "$status"
 }
+
+# Runs only after current is committed and runtime identities were verified,
+# under the controller's deployment flock. Backups, journal, original primary
+# database and rollback evidence are deliberately owned by separate policies.
+folio_read_model_cleanup_releases() {
+  local helper="$release_root/trada/tooling/scripts/ops/folio-release-retention.mjs"
+  local plan="$rollback_root/release-retention.json" candidates candidate
+  node "$helper" record "$deploy_root" "$folio_read_model_journal" "$confirmed_release_head" >/dev/null || return 1
+  node "$helper" plan "$deploy_root" "$folio_read_model_journal" "$confirmed_release_head" > "$plan" || return 1
+  candidates="$(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1])); console.error(`Release retention: ${p.roots.length} obsolete committed source roots; ${p.review.length} historical roots require review`); for(const root of p.roots) console.log(root)' "$plan")" || return 1
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" ]] || continue
+    rm -rf -- "$candidate" || return 1
+  done <<< "$candidates"
+  folio_read_model_cleanup_static || return 1
+}
+
+# The committed full release has replaced these web roots and passed public
+# health checks. Only its own transient old trees are disposable; historical
+# failed trees, rollback records, images and database evidence stay protected.
+folio_read_model_cleanup_static() {
+  [[ "${deployment_committed:-0}" == 1 && "${release_id:-}" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  local prefix old_name live_name old live expected
+  local paths=()
+  for prefix in passauth selector formdesk seal expenses richer calculator folio buttercheck label stoka; do
+    old_name="${prefix}_old"
+    old="${!old_name:-}"
+    [[ -n "$old" ]] || continue
+    live_name="${prefix}_web_root"
+    [[ "$prefix" != selector ]] || live_name=trada_selector_root
+    live="${!live_name:-}"
+    [[ "$live" == /* && "$live" != / ]] || return 1
+    expected="$(dirname -- "$live")/.$(basename -- "$live").trada-old-$release_id"
+    [[ "$old" == "$expected" ]] || return 1
+    ! sudo test -L "$old" || return 1
+    if sudo test -e "$old"; then
+      sudo test -d "$old" || return 1
+      paths+=("$old")
+    fi
+  done
+  if [[ "${#paths[@]}" -gt 0 ]]; then
+    for old in "${paths[@]}"; do sudo rm -rf -- "$old" || return 1; done
+  fi
+  return 0
+}

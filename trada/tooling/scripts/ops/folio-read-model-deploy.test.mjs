@@ -1,3 +1,5 @@
+// Register source-retention regressions in the existing local and CI Folio suite.
+import './folio-release-retention.test.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync, realpathSync } from 'node:fs'
@@ -178,4 +180,33 @@ test('full controller performs primary data writes only after the exact failed-c
  const initialize=source.indexOf('run_with_stoka_lock_watchdog folio_primary_initialize')
  assert.ok(source.indexOf('checkpoint consumers-healthy')<initialize)
  assert.ok(initialize<source.indexOf('run_with_stoka_lock_watchdog sudo systemctl restart trada-folio'))
+})
+
+test('committed Folio static cleanup removes only this release old web trees, preserving live and recovery evidence', () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'folio-static-retention-')))
+  try {
+    const live = path.join(root, 'formdesk'), old = path.join(root, '.formdesk.trada-old-release-1')
+    const failed = path.join(root, '.formdesk.trada-old-failed'), evidence = path.join(root, 'rollback')
+    for (const dir of [live, old, failed, evidence]) { mkdirSync(dir); writeFileSync(path.join(dir, 'proof'), 'preserve') }
+    const script = `set -euo pipefail\nsource ${quote(path.join(here, 'folio-read-model-deploy.sh'))}\nsudo(){ "$@"; }\ndeployment_committed=1\nrelease_id=release-1\nformdesk_web_root=${quote(live)}\nformdesk_old=${quote(old)}\nfolio_read_model_cleanup_static\n`
+    const result = spawnSync('bash', ['-c', script], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.throws(() => readFileSync(path.join(old, 'proof')), /ENOENT/)
+    for (const dir of [live, failed, evidence]) assert.equal(readFileSync(path.join(dir, 'proof'), 'utf8'), 'preserve')
+    assert.equal(spawnSync('bash', ['-c', script], { encoding: 'utf8' }).status, 0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('Folio static cleanup rejects uncommitted or mismatched paths before deleting any tree', () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'folio-static-retention-')))
+  try {
+    const old = path.join(root, '.formdesk.trada-old-release-1'), bad = path.join(root, 'live-seal')
+    for (const dir of [old, bad]) { mkdirSync(dir); writeFileSync(path.join(dir, 'proof'), 'preserve') }
+    for (const committed of [0, 1]) {
+      const script = `set -euo pipefail\nsource ${quote(path.join(here, 'folio-read-model-deploy.sh'))}\nsudo(){ "$@"; }\ndeployment_committed=${committed}\nrelease_id=release-1\nformdesk_web_root=${quote(path.join(root, 'formdesk'))}\nformdesk_old=${quote(old)}\nseal_web_root=${quote(bad)}\nseal_old=${quote(bad)}\nfolio_read_model_cleanup_static\n`
+      const result = spawnSync('bash', ['-c', script], { encoding: 'utf8' })
+      assert.notEqual(result.status, 0)
+      for (const dir of [old, bad]) assert.equal(readFileSync(path.join(dir, 'proof'), 'utf8'), 'preserve')
+    }
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })

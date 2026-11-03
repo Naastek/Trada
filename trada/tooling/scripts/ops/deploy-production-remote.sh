@@ -2707,7 +2707,11 @@ fi
 if [[ "$folio_v2_cutover" == 1 ]]; then
   echo "Folio v2 candidate committed under maintenance; keep recovery evidence at $rollback_root until explicit completion."
 elif [[ "$folio_read_model_requested" == 1 ]]; then
-  echo "Read-model release committed; durable startup fence and recovery evidence retained."
+  if ! folio_read_model_cleanup_releases; then
+    echo 'Release committed; bounded source cleanup needs attention. Fence and recovery evidence remain intact.' >&2
+    exit 1
+  fi
+  echo "Read-model release committed; obsolete committed sources retired; durable fence and recovery evidence retained."
 elif ! cleanup_success_artifacts; then
   echo 'Release committed, but bounded rollback artifact cleanup needs operator attention.' >&2
   exit 1

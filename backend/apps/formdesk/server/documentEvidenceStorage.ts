@@ -29,7 +29,7 @@ export function ensureDocumentEvidenceStorage(db: DatabaseSync): void {
   `)
 }
 
-function fullDigest(evidence: DocumentExportEvidence): string {
+export function fullDigest(evidence: DocumentExportEvidence): string {
   return evidenceDigest(JSON.stringify({
     exportId: evidence.exportId,
     actorUserId: evidence.actorUserId,

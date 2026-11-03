@@ -51,6 +51,7 @@ const deploymentHelpers = [
   'folio-catalog-v2-release.mjs',
   'folio-read-model-cutover.mjs',
   'folio-read-model-deploy.sh',
+  'folio-release-retention.mjs',
   'stoka-projection-lock.py',
   'folio-read-model-probe.mjs',
   'public-static-files.mjs',
@@ -403,6 +404,7 @@ test('production launcher rejects drift in its wrapper, canonical chain, and exe
     { name: 'launcher', parts: ['trada', 'tooling', 'scripts', 'ops', 'deploy-production.sh'], pattern: /deploy launcher differs/i },
     { name: 'controller', parts: ['trada', 'tooling', 'scripts', 'ops', 'deploy-production-remote.sh'], pattern: /deploy controller differs/i },
     { name: 'helper', parts: ['trada', 'tooling', 'scripts', 'ops', 'backup-integrity.mjs'], pattern: /deployment helper backup-integrity\.mjs differs/i },
+    { name: 'retention-helper', parts: ['trada', 'tooling', 'scripts', 'ops', 'folio-release-retention.mjs'], pattern: /deployment helper folio-release-retention\.mjs differs/i },
     { name: 'release-helper', parts: ['trada', 'tooling', 'scripts', 'release', 'resolve-release-metadata.mjs'], pattern: /release metadata helper resolve-release-metadata\.mjs differs/i },
   ]
 
@@ -5377,6 +5379,10 @@ async function readModelControllerFixture() {
   const cutover = path.join(fixture.root, 'cutover')
   await writeFile(path.join(incoming, '.trada-folio-read-model'), '')
   await writeFile(path.join(incoming, '.trada-release.json'), JSON.stringify({ source: { commit: productionHead, dirty: false } }))
+  // Runtime capture is stubbed by deployFixture; retain a real inventory for
+  // the source-retention planner while its path/identity checks stay real.
+  await writeFile(path.join(incoming, '.trada-backends.json'), JSON.stringify({ schemaVersion: 1,
+    backends: { folio: { root: path.join(fixture.remoteRoot, '.trada-deploy/releases/test-release') } } }))
   for (const envFile of [fixture.folioEnv, fixture.passauthEnv]) {
     const contents = (await readFile(envFile, 'utf8')).replace(/^TRADA_INTERNAL_TOKEN=.*\n?/gm, '')
     await writeFile(envFile, `${contents}\nTRADA_INTERNAL_TOKEN=${'a'.repeat(64)}\n`)
@@ -5429,6 +5435,10 @@ case "\${1:-}" in
       secure-directory|install-fence) exec ${JSON.stringify(process.execPath)} ${JSON.stringify(adapter)} "$@" ;;
       *) exec ${JSON.stringify(process.execPath)} "$@" ;;
     esac ;;
+  *folio-release-retention.mjs)
+    exec ${JSON.stringify(process.execPath)} "$@" ;;
+  -e)
+    if [[ "$*" == *'Release retention:'* ]]; then exec ${JSON.stringify(process.execPath)} "$@"; fi ;;
   --input-type=module)
     if [[ "$*" == *createFeishuReadClient* ]]; then printf '%s\\n' '${'b'.repeat(64)}'; exit 0; fi
     if [[ "$*" == *readFileSync* || "$*" == *process.stdin* || "$*" == *RECOVERY_STATE* ]]; then exec ${JSON.stringify(process.execPath)} "$@"; fi ;;
@@ -5483,6 +5493,7 @@ async function failedReadModelRecoveryFixture() {
   const failedRelease = path.join(fixture.remoteRoot, '.trada-deploy/releases/failed-read-model')
   await mkdir(path.join(failedRelease, 'trada/tooling/scripts/ops'), { recursive: true })
   await writeFile(path.join(failedRelease, '.trada-release.json'), JSON.stringify({ source: { commit: failedCommit, dirty: false } }))
+  await writeFile(path.join(failedRelease, '.trada-retained-backend-roots'), fixture.remoteRoot + '\n')
   const guard = await readFile(path.join(incoming, 'trada/tooling/scripts/ops/folio-read-model-cutover.mjs'))
   await writeFile(path.join(failedRelease, 'trada/tooling/scripts/ops/folio-read-model-cutover.mjs'), guard)
   await mkdir(fixture.cutover, { recursive: true })
@@ -5624,6 +5635,30 @@ test('read-model controller completes full cutover only after readiness and pres
     assert.ok(log.indexOf('read-model:readiness') < log.lastIndexOf('nginx-install:final'), log)
     assert.doesNotMatch(await readFile(fixture.nginx, 'utf8'), /TRADA_MAINTENANCE_GATE/)
     assert.match(await readFile(path.join(fixture.cutover, 'runtime.env'), 'utf8'), /FOLIO_RUNTIME_MODE=read-model/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('read-model committed release records bounded cleanup ownership after current switches', async () => {
+  const fixture = await readModelControllerFixture()
+  try {
+    const obsolete = path.join(fixture.remoteRoot, '.trada-deploy/releases/obsolete-committed')
+    await mkdir(obsolete, { recursive: true })
+    await writeFile(path.join(obsolete, '.trada-release.json'), JSON.stringify({ source: { commit: 'a'.repeat(40), dirty: false } }))
+    await writeFile(path.join(obsolete, '.trada-committed.json'), JSON.stringify({ schemaVersion: 1, root: obsolete, commit: 'a'.repeat(40), previousRelease: fixture.remoteRoot }))
+    const result = runRemote(fixture, '', fixture.readModelEnv)
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    const current = await realpath(path.join(fixture.remoteRoot, '.trada-deploy/current'))
+    const receipt = JSON.parse(await readFile(path.join(current, '.trada-committed.json'), 'utf8'))
+    assert.equal(receipt.commit, productionHead)
+    assert.equal(receipt.root, current)
+    await assert.rejects(stat(obsolete), /ENOENT/)
+    for (const live of Object.values(fixture.web)) {
+      await readFile(path.join(live, 'index.txt'))
+      await assert.rejects(stat(path.join(path.dirname(live), `.${path.basename(live)}.trada-old-test-release`)), /ENOENT/)
+    }
+    await readFile(path.join(fixture.cutover, 'pending.json'))
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/rollbacks/test-release/stoka.env'))
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release-quiesced/folio.sqlite'))
   } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 

@@ -42,7 +42,46 @@ The API response, export identity, frozen Folio revisions, filenames, and raw PD
 
 Continue using the existing online SQLite backup operation: it includes evidence, assets, references and PDF file evidence in one consistent snapshot. Do not copy a live SQLite main file alone or move the image table into a separate store. Restore checks must cover both storage formats, their assets/references, `integrity_check`, `foreign_key_check`, and preserved raw PDF file records.
 
-After the first format 1 write, rollback must retain a version supporting both formats. Turning the switch off stops new format 1 writes and preserves reading existing ones; an older JSON-only binary is no longer a valid rollback target. Historical conversion, physical compaction and backup content-sharing/garbage collection are separate operations and are not implemented by this switch. Default-off delivery alone does not reduce production storage.
+After the first format 1 write, rollback must retain a version supporting both formats. Turning the switch off stops new format 1 writes and preserves reading existing ones; an older JSON-only binary is no longer a valid rollback target. Historical conversion uses the separate explicit maintenance tool below. Physical compaction and backup content-sharing/garbage collection remain separate operations. Default-off delivery alone does not reduce production storage.
+
+### Explicit historical evidence backfill (operator-only)
+
+`server/maintenance/documentEvidenceBackfillCli.ts` converts existing format 0 export evidence to the same format 1 contract. It does not change the default-off setting, initialize/migrate a database, regenerate PDFs, change evidence IDs, delete records, run `VACUUM`, or contact any service. Deploy a dual-format reader before using it; retain that reader for rollback after conversion. This is a local database maintenance entry point, not an HTTP or ordinary-user feature.
+
+Run from the repository root with a **canonical absolute path** to the actual FormDesk SQLite file (no symlinks or environment-variable fallback):
+
+```bash
+node --import tsx backend/apps/formdesk/server/maintenance/documentEvidenceBackfillCli.ts \
+  --database /absolute/private-path/formdesk.sqlite
+```
+
+The default is read-only. Its JSON report contains counts, the database path/inode identity (`databaseId`), a full database-content/schema digest (`snapshotSha256`), decoded-evidence and protected-field digests, image byte statistics, and SQLite page/file statistics. It emits no evidence contents or image data. Every existing format 1 row and image asset is validated, including the complete decoded-evidence digest. Unsupported schema or damaged evidence fails closed.
+
+Only after reviewing that report and obtaining authorization for the actual database, use its exact current values:
+
+```bash
+node --import tsx backend/apps/formdesk/server/maintenance/documentEvidenceBackfillCli.ts \
+  --database /absolute/private-path/formdesk.sqlite --apply \
+  --expect-database-id '<databaseId from dry-run>' \
+  --expect-snapshot '<snapshotSha256 from dry-run>' \
+  --expect-total '<totalEvidence from dry-run>' \
+  --expect-legacy '<legacyEvidence from dry-run>' \
+  --backup-directory /absolute/private-path/new-backfill-backup
+```
+
+The backup directory must not exist; its parent must already exist without a symlink alias. The tool exclusively creates a private `0700` directory and `0600` `before.sqlite`, uses SQLite's online backup API, reopens the backup, and validates integrity, foreign keys, full content digest and all decoded evidence before any source write. An existing target or symlink is rejected. Failed attempts retain their backup/evidence; use a new directory for a deliberate retry, never overwrite the retained copy.
+
+The source is rechecked under `BEGIN IMMEDIATE` after backup. Any concurrent database change invalidates the dry-run expectations and aborts; schedule a quiet maintenance window so ordinary writes do not repeatedly invalidate the plan. Conversion is one transaction: every original object must deep-equal the normal reader's decoded result and retain its full evidence digest. Existing format 1 rows remain untouched; unrelated tables, raw draft/Folio/label JSON and frozen PDF file evidence must retain their exact stored values. Any conflict, invalid image, unexpected field change or failed round trip rolls back the entire batch. A fresh dry-run after success reports zero legacy rows; reapplying those current expectations is a no-op with another verified backup.
+
+`storage.reusableBytes` reports free SQLite pages available for future reuse. `mainFileBytes` and `walFileBytes` report physical files; conversion does **not** promise a physically smaller database file. Checkpoint/compaction and the future-write switch require separate decisions. Do not discard the pre-backfill backup or use an old format-0-only binary for rollback.
+
+The compiled operator entry point is `dist-server/server/maintenance/documentEvidenceBackfillCli.js` within the FormDesk backend package; invoke it with `node` and the same flags. Local regression coverage:
+
+```bash
+npm --workspace ./backend/apps/formdesk run test:prepared -- \
+  server/maintenance/documentEvidenceBackfill.test.ts \
+  server/documentEvidenceStorage.test.ts server/documentEvidenceCodec.test.ts
+```
 
 ## Validation
 
