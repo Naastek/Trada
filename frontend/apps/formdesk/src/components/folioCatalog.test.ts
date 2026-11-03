@@ -40,7 +40,7 @@ describe('folioCatalog', () => {
     })
 
     expect(folioRecordForLocalId(pending, 'legacy-customer', 'groups')).toBeUndefined()
-    expect(folioCodeLabel(undefined, pending.unmappedSourceIds?.includes('legacy-customer'))).toBe('/')
+    expect(folioCodeLabel(undefined, pending.unmappedSourceIds?.includes('legacy-customer'))).toBe('待关联 Folio')
     expect(pending.records).toContainEqual(expect.objectContaining({ id: 'group-pending', version: 5 }))
   })
 
@@ -58,10 +58,10 @@ describe('folioCatalog', () => {
     expect(folioRecordForLocalId(parsed, 'warehouse-xuzhou', 'locations')?.id).toBe('loc1')
     expect(folioGroupName(parsed.records, ['g1'])).toBe('塔斯汀集团')
     expect(folioCodeLabel(parsed.records[0])).toBe('G-1')
-    expect(folioCodeLabel(parsed.records[1])).toBe('待补号')
+    expect(folioCodeLabel(parsed.records[1])).toBe('编号异常')
     expect(folioCodeLabel(undefined)).toBe('/')
-    expect(folioCodeLabel(undefined, parsed.unmappedSourceIds?.includes('legacy-customer'))).toBe('/')
-    expect(folioCodeLabel(parsed.records[0], true)).toBe('/')
+    expect(folioCodeLabel(undefined, parsed.unmappedSourceIds?.includes('legacy-customer'))).toBe('待关联 Folio')
+    expect(folioCodeLabel(parsed.records[0], true)).toBe('待关联 Folio')
     expect(parsed.pendingBindings).toEqual([{ folioRecordId: 'group-pending', sourceRecordId: 'legacy-customer' }])
     expect(folioDisplay('', '徐州')).toBe('徐州')
     expect(parseFolioCatalog(null)).toEqual(emptyFolioCatalog())

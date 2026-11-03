@@ -42,3 +42,25 @@ it('selects the explicit Folio ID and retries only refresh after binding already
   expect(create).toHaveAttribute('href', expect.stringContaining('usage='))
   expect(create).toHaveAttribute('href', expect.stringContaining('role='))
 })
+
+it('prefills an old customer in Folio and selects the returned numbered record without binding automatically', async () => {
+  const postMessage = vi.fn()
+  const popup = { postMessage } as unknown as Window
+  const open = vi.fn<(url: string) => Window>(() => popup)
+  vi.stubGlobal('open', open)
+  let records: unknown[] = []
+  const fetcher = vi.fn<(url: string) => Promise<Response>>(async () => Response.json({ records, boundRecordIds: [] }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<FolioSelectionDialog resource="customers" existing={{ sourceId: 'old', name: '验收公司', fields: { shortName: '验收' } }} bootstrap={{} as BootstrapPayload} onClose={vi.fn()} onSaved={vi.fn()} />)
+  await userEvent.click(await screen.findByRole('button', { name: '在 Folio 新建主体' }))
+  const url = new URL(String(open.mock.calls[0]?.[0]))
+  const ticket = url.searchParams.get('formdeskTicket')
+  const message = (type: string, id?: string) => fireEvent(window, new MessageEvent('message', { source: popup, origin: url.origin, data: { type, ticket, id } }))
+  message('folio:entity-draft')
+  expect(postMessage).toHaveBeenCalledWith({ type: 'formdesk:entity-draft', ticket, name: '验收公司', shortName: '验收' }, url.origin)
+  records = [{ id: 'created', code: 'FOL-E-000001', kind: 'entities', version: 1, availability: 'available', fields: { 全名: '验收公司', 主体用途: ['往来主体'], 往来角色: ['客户'] } }]
+  message('folio:entity-saved', 'created')
+  await waitFor(() => expect(screen.getByRole('button', { name: '确认关联' })).toBeEnabled())
+  expect(screen.getByRole('combobox', { name: 'Folio 往来主体' })).toHaveTextContent('FOL-E-000001')
+  expect(fetcher.mock.calls.every(call => !String(call[0]).includes('bindings'))).toBe(true)
+})

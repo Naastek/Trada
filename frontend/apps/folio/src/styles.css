@@ -121,3 +121,14 @@
 .folio-history__summary > .folio-history__record { margin-left: 0; }
 
 .folio-contacts__revisions-viewport { height: auto; max-height: 180px; }
+
+.folio-editor--entity-create { width: min(580px, calc(100vw - 32px)); }
+.folio-entity-create { display: grid; gap: 16px; width: 100%; }
+.folio-entity-create__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
+.folio-entity-create details > summary { cursor: pointer; }
+.folio-entity-create details[open] > summary { margin-bottom: 12px; }
+.folio-role-options { border: 0; padding: 0; margin: 0; min-width: 0; }
+.folio-role-options > div { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+@media (max-width: 480px) {
+  .folio-entity-create__fields { grid-template-columns: minmax(0, 1fr); }
+}

@@ -290,7 +290,7 @@
       "listGroup": "asset-directory",
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "048babe60fd4dd63fac41c86d397090f66a483ea61d0d22a876dc7a850d93ec6",
+      "exceptionDigest": "a0fd601602ebdf4d4de7d908d391d739109e91ae8abee5f29c4aed1edd673fce",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
@@ -1400,7 +1400,7 @@
       "listGroup": null,
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "8d224b3608d193d04ea24bc8ed2c97d307022055326665f8ac76d68c4b16db41",
+      "exceptionDigest": "e61c47fed73c15c5a6a72d0eb6f7ee6854cbceb4d8dd451cd8521b8af679e19c",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": []
     },

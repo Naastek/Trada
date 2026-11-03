@@ -3018,7 +3018,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
+              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
             },
             {
               "kind": "source",
@@ -3237,7 +3237,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
+              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
             },
             {
               "kind": "source",
@@ -3457,7 +3457,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
+              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
             },
             {
               "kind": "source",
@@ -3668,7 +3668,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
+              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
             },
             {
               "kind": "source",
@@ -3853,7 +3853,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
+              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
             },
             {
               "kind": "source",
@@ -4031,7 +4031,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
+              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
             },
             {
               "kind": "source",
@@ -4252,7 +4252,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
+              "sha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
             },
             {
               "kind": "source",
@@ -4327,7 +4327,7 @@
             "exitCondition": "审查共享资产模式后再决定是否改表格",
             "owner": "frontend/apps/formdesk",
             "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-            "sourceSha256": "a4e49f4622bac25d027e06edbf652793235adb4ae9ab4d60a154b87cbc857646"
+            "sourceSha256": "26915dc15dadc990ad9ca54a23212d91ca04dccb2bc659bff59b9e8b69230db5"
           }
         },
         {
@@ -14215,7 +14215,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
+              "sha256": "ec31196a31a4527638c6eaf679f801696439ae61d46f196be1585fccbe8876f8"
             },
             {
               "kind": "test",
@@ -14912,7 +14912,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
+              "sha256": "ec31196a31a4527638c6eaf679f801696439ae61d46f196be1585fccbe8876f8"
             },
             {
               "kind": "test",
@@ -14954,7 +14954,7 @@
               "folio-tasks"
             ],
             "reason": "kind fallback accepts catalog key or activity view and is normalized to view after boot",
-            "sourceSha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
+            "sourceSha256": "ec31196a31a4527638c6eaf679f801696439ae61d46f196be1585fccbe8876f8"
           }
         },
         {
@@ -14982,7 +14982,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
+              "sha256": "ec31196a31a4527638c6eaf679f801696439ae61d46f196be1585fccbe8876f8"
             },
             {
               "kind": "test",
@@ -15108,7 +15108,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
+              "sha256": "ec31196a31a4527638c6eaf679f801696439ae61d46f196be1585fccbe8876f8"
             },
             {
               "kind": "test",
@@ -15209,7 +15209,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
+              "sha256": "ec31196a31a4527638c6eaf679f801696439ae61d46f196be1585fccbe8876f8"
             },
             {
               "kind": "test",
@@ -15352,7 +15352,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
+              "sha256": "ec31196a31a4527638c6eaf679f801696439ae61d46f196be1585fccbe8876f8"
             },
             {
               "kind": "test",
@@ -15438,7 +15438,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
+              "sha256": "ec31196a31a4527638c6eaf679f801696439ae61d46f196be1585fccbe8876f8"
             },
             {
               "kind": "test",
@@ -15503,7 +15503,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3bac9db9fb2127f89a8bc7a714eaa116fd6781e1ff7846796ce037067ff10bbc"
+              "sha256": "ec31196a31a4527638c6eaf679f801696439ae61d46f196be1585fccbe8876f8"
             },
             {
               "kind": "test",

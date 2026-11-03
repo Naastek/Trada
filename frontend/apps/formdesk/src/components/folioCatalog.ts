@@ -85,9 +85,9 @@ export function folioDisplay(value: unknown, fallback = ''): string {
 }
 
 export function folioCodeLabel(record: FolioCatalogRecord | undefined, unmapped = false): string {
-  if (unmapped) return '/'
+  if (unmapped) return '待关联 Folio'
   if (!record) return '/'
-  return record.code?.trim() || '待补号'
+  return record.code?.trim() || '编号异常'
 }
 
 export function folioGroupName(records: FolioCatalogRecord[], ids: unknown): string {

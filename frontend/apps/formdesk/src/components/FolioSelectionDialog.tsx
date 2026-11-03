@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ButtonLink } from '@trada/ui/controls'
 import { SelectField } from '@trada/ui/form'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
@@ -20,6 +20,27 @@ export function FolioSelectionDialog({ resource, bootstrap, onClose, onSaved, ex
   const [selectedSaved, setSelectedSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const [refresh, setRefresh] = useState(0)
+  const creation = useRef<{ tab: Window; origin: string; ticket: string } | null>(null)
+  const [returnedId, setReturnedId] = useState('')
+  const name = existing?.name
+  const shortName = typeof existing?.fields.shortName === 'string' ? existing.fields.shortName : ''
+  const guidedCreate = Boolean(existing) && folioCreateKind[resource] === 'entities'
+  useEffect(() => {
+    if (!guidedCreate) return
+    const receive = (event: MessageEvent) => {
+      const pending = creation.current
+      if (!pending || event.source !== pending.tab || event.origin !== pending.origin || event.data?.ticket !== pending.ticket) return
+      if (event.data.type === 'folio:entity-draft') pending.tab.postMessage({ type: 'formdesk:entity-draft', ticket: pending.ticket, name, shortName }, pending.origin)
+      if (event.data.type === 'folio:entity-saved' && typeof event.data.id === 'string') {
+        creation.current = null
+        setSelectedId('')
+        setReturnedId(event.data.id)
+        setRefresh(value => value + 1)
+      }
+    }
+    window.addEventListener('message', receive)
+    return () => window.removeEventListener('message', receive)
+  }, [guidedCreate, name, shortName])
   useEffect(() => selectedSaved ? undefined : observeFolioCatalog(resource, value => { setCatalog(value); setError('') }, cause => { setCatalog(null); setError(requestErrorMessage(cause, '资料加载失败，请重试。')) }), [resource, refresh, selectedSaved])
   const options = useMemo(() => {
     if (!catalog) return []
@@ -28,8 +49,13 @@ export function FolioSelectionDialog({ resource, bootstrap, onClose, onSaved, ex
     if (resource === 'products') return directFolioProductOptions(selectableCatalog).map(option => ({ ...option, value: directFolioId('products', option.value)! }))
     return catalog.records.filter(record => record.kind === folioCreateKind[resource] && record.availability === 'available' && record.fields['资料状态'] !== '停用' && !selectableCatalog.boundRecordIds.includes(record.id)
       && folioPurposeMatches(resource, record))
-      .map(record => ({ value: record.id, label: `${record.code || '待补号'}，${folioFieldText(record, resource === 'warehouses' ? '仓库名称' : '全名')}` }))
+      .map(record => ({ value: record.id, label: `${record.code || '编号异常'}，${folioFieldText(record, resource === 'warehouses' ? '仓库名称' : '全名')}` }))
   }, [catalog, resource, existing?.sourceId])
+  useEffect(() => {
+    if (!returnedId || !options.some(option => option.value === returnedId)) return
+    setSelectedId(returnedId)
+    setReturnedId('')
+  }, [options, returnedId])
   const selected = catalog?.records.find(record => record.id === selectedId)
   const submit = async () => {
     if (saving || !selectedSaved && (!selected || !options.some(option => option.value === selectedId))) return
@@ -43,18 +69,31 @@ export function FolioSelectionDialog({ resource, bootstrap, onClose, onSaved, ex
     finally { setSaving(false) }
   }
   const createSearch = folioCreateSearch(resource)
-  return <Modal open title={`${existing ? '关联已有' : '添加'}${folioViewLabels[resource]}`} onClose={() => { if (!saving) onClose() }} hideCloseButton={saving} closeOnEscape={!saving}>
-    {existing ? <p>当前资料：{existing.name}。确认后公共字段采用所选 Folio 档案，原业务编号、业务配置及历史记录保留。</p> : null}
+  const startCreate = () => {
+    const ticket = crypto.randomUUID()
+    createSearch.set('formdeskTicket', ticket)
+    createSearch.set('formdeskOrigin', window.location.origin)
+    const url = folioWorkspaceHref(createSearch)
+    const tab = window.open(url, '_blank')
+    if (tab) { creation.current = { tab, origin: new URL(url).origin, ticket }; setReturnedId('') }
+    else setError('无法打开 Folio，请允许弹出窗口后重试。')
+  }
+  const empty = Boolean(catalog && !options.length && !selectedSaved)
+  const createLabel = guidedCreate ? '在 Folio 新建主体' : `在 Folio 新增${folioViewLabels[resource]}`
+  return <Modal open title={`${existing ? '关联' : '添加'}${folioViewLabels[resource]}`} onClose={() => { if (!saving) onClose() }} hideCloseButton={saving} closeOnEscape={!saving}>
+    {existing ? <p>当前资料：<strong>{existing.name}</strong></p> : null}
+    {returnedId ? <p role="status">主体已保存，正在核对是否可关联。若未出现，请刷新资料。</p> : null}
     {error ? <ErrorState message={error} action={<Button disabled={saving} onClick={() => setRefresh(value => value + 1)}>重试加载</Button>} /> : null}
     {!catalog && !error ? <LoadingState message="正在加载 Folio 资料…" /> : null}
-    {catalog && !options.length ? <EmptyState message="暂无可选用的资料，可在 Folio 新增后返回刷新。" /> : null}
+    {catalog && !options.length ? <EmptyState title={null} message="暂无可选用的资料。" /> : null}
     {catalog && options.length ? <SelectField label={`Folio ${folioViewLabels[resource]}`} ariaLabel={`Folio ${folioViewLabels[resource]}`} emptyLabel="请选择" value={selectedId} onChange={setSelectedId} options={options} disabled={saving} /> : null}
+    {existing && selected && !selectedSaved ? <p>关联后使用 Folio 共同资料，原业务配置与历史记录保留。</p> : null}
     {resource === 'warehouses' && !existing ? <SelectField label="服务客户" emptyLabel="请选择" value={customerId} onChange={setCustomerId} disabled={saving} options={bootstrap.masterData.customers.map(customer => ({ value: customer.id, label: customer.name }))} /> : null}
     <ModalActions align="end">
       <Button disabled={saving} onClick={() => setRefresh(value => value + 1)}>刷新资料</Button>
-      <ButtonLink href={folioWorkspaceHref(createSearch)} target="_blank" rel="noopener noreferrer">在 Folio 新增{folioViewLabels[resource]}</ButtonLink>
+      {guidedCreate ? <Button variant={empty ? 'primary' : 'secondary'} disabled={saving || selectedSaved} onClick={startCreate}>{createLabel}</Button> : <ButtonLink variant={empty ? 'primary' : 'secondary'} href={folioWorkspaceHref(createSearch)} target="_blank" rel="noopener noreferrer">{createLabel}</ButtonLink>}
       <Button onClick={onClose} disabled={saving}>取消</Button>
-      <Button variant="primary" loading={saving} disabled={!selectedSaved && (!options.some(option => option.value === selectedId) || !existing && resource === 'warehouses' && !customerId)} onClick={() => void submit()}>{selectedSaved ? '刷新列表' : existing ? '确认关联' : '选用资料'}</Button>
+      {!empty ? <Button variant="primary" loading={saving} disabled={!selectedSaved && (!options.some(option => option.value === selectedId) || !existing && resource === 'warehouses' && !customerId)} onClick={() => void submit()}>{selectedSaved ? '刷新列表' : existing ? '确认关联' : '选用资料'}</Button> : null}
     </ModalActions>
   </Modal>
 }
