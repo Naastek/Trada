@@ -4,7 +4,7 @@ import { SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChr
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BookUser, Building2, Database, Eye, FileText, LogOut, Package, ScrollText, Settings, Signature, UserRound, Warehouse } from "lucide-react"
+import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, Settings, Signature, UserRound, Warehouse } from "lucide-react"
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
@@ -130,7 +130,7 @@ function hasManualSignatureLayers(layers: SignatureLayerState): boolean {
 const settingsNavItems: NavItem[] = [
   { id: 'customers', label: settingsPanelLabels.customers, icon: BookUser, permissionKey: 'formdesk.page.customers' },
   { id: 'serviceCompanies', label: settingsPanelLabels.serviceCompanies, icon: Building2, permissionKey: 'formdesk.page.serviceCompanies' },
-  { id: 'upstreamCompanies', label: settingsPanelLabels.upstreamCompanies, icon: Database, permissionKey: 'formdesk.page.upstreamCompanies' },
+  { id: 'upstreamCompanies', label: settingsPanelLabels.upstreamCompanies, icon: BookUser, permissionKey: 'formdesk.page.upstreamCompanies' },
   { id: 'products', label: settingsPanelLabels.products, icon: Package, permissionKey: 'formdesk.page.products' },
   { id: 'contracts', label: settingsPanelLabels.contracts, icon: ScrollText, permissionKey: 'formdesk.page.contracts' },
   { id: 'warehouses', label: settingsPanelLabels.warehouses, icon: Warehouse, permissionKey: 'formdesk.page.warehouses' },
@@ -153,10 +153,22 @@ function createNavigationItems(user: UserRecord): NavItem[] {
     { id: 'accounts', label: '账号', icon: UserRound, permissionKey: 'formdesk.page.accounts' },
   ]
 
-  return items.filter((item) => canAccessFormDeskPermission(user, item.permissionKey))
+  const visible = items.filter((item) => canAccessFormDeskPermission(user, item.permissionKey))
+  const counterparty = visible.find((item) => item.id === 'customers' || item.id === 'upstreamCompanies')
+  return visible.filter((item) => !isCounterpartyView(item.id) || item === counterparty)
+    .map((item) => item === counterparty ? { ...item, label: '往来主体', icon: BookUser } : item)
+}
+
+function isCounterpartyView(view: ViewKey): boolean {
+  return view === 'customers' || view === 'upstreamCompanies'
+}
+
+function isNavigationActive(view: ViewKey, target: ViewKey): boolean {
+  return view === target || (isCounterpartyView(view) && isCounterpartyView(target))
 }
 
 function viewLabel(view: ViewKey): string {
+  if (isCounterpartyView(view)) return '往来主体'
   if (view === 'draft') return '制单台'
   if (view === 'settings') return '设置'
   if (view === 'accounts') return '账号'
@@ -189,9 +201,9 @@ function FormDeskSidebarNav({
     return (
       <button
         key={item.id}
-        aria-current={activeView === item.id ? 'page' : undefined}
-        className={activeView === item.id ? 'nav-item nav-item--active' : 'nav-item'}
-        onClick={() => void onNavigate(item.id)}
+        aria-current={isNavigationActive(activeView, item.id) ? 'page' : undefined}
+        className={isNavigationActive(activeView, item.id) ? 'nav-item nav-item--active' : 'nav-item'}
+        onClick={() => void onNavigate(isNavigationActive(activeView, item.id) ? activeView : item.id)}
         type="button"
       >
         <Icon aria-hidden="true" size={16} />
@@ -239,9 +251,9 @@ function FormDeskMobileMenu({
         return (
           <button
             key={item.id}
-            aria-current={activeView === item.id ? 'page' : undefined}
-            className={activeView === item.id ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-            onClick={() => void onNavigate(item.id)}
+            aria-current={isNavigationActive(activeView, item.id) ? 'page' : undefined}
+            className={isNavigationActive(activeView, item.id) ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+            onClick={() => void onNavigate(isNavigationActive(activeView, item.id) ? activeView : item.id)}
             type="button"
           >
             <Icon aria-hidden="true" size={16} />
@@ -730,6 +742,7 @@ export default function App() {
           {isSettingsPanel(activeView) ? (
             <SettingsWorkspace
               activePanel={activeView}
+              onNavigate={handleNavigate}
               bootstrap={bootstrap}
               onBootstrapChange={setBootstrap}
               onToast={pushToast}

@@ -95,14 +95,14 @@ describe('App', () => {
       ? new Response(JSON.stringify({ hiddenKeys })) : base(input, init))
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: nav }))
+    await userEvent.click(screen.getByRole('button', { name: resource === 'upstreamCompanies' ? '往来主体' : nav }))
+    if (resource === 'upstreamCompanies') await userEvent.click(screen.getByRole('tab', { name: '上游（供应商）' }))
     await waitFor(() => expect(within(screen.getByRole('table')).queryByText(label, { exact: true })).not.toBeInTheDocument())
     await userEvent.click(screen.getByRole('checkbox', { name: '显示全部资料' }))
     expect(within(screen.getByRole('table')).getAllByText(label, { exact: true }).length).toBeGreaterThan(0)
     await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
     expect(within(screen.getByRole('dialog')).getByRole('checkbox', { name: resource === 'products' ? '起酥油（维艺起酥油），16kg/箱' : label })).not.toBeChecked()
   })
-
   it('persists personal visibility and keeps the currently selected customer in draft choices', async () => {
     const base = vi.mocked(fetch).getMockImplementation()!
     const hiddenKeys = { customers: [] as string[], serviceCompanies: [], upstreamCompanies: [], products: [], contracts: [], warehouses: [] }

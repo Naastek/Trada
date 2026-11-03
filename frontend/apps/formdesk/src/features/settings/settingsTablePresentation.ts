@@ -88,6 +88,7 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
     { label: '税号', kind: 'tax' },
     { label: '登记地址', kind: 'address' },
     { label: '资料状态', kind: 'status', nowrap: true },
+    { label: '往来角色', kind: 'roles' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   products: [

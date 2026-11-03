@@ -1,3 +1,4 @@
+import { SettingsWorkspacePage } from './SettingsWorkspacePage'
 import { FolioLegacyCustomerReview } from '../../components/FolioCustomerIdentityStatus'
 import { ButtonLink, TextActionLink } from '@trada/ui/controls'
 import { ScrollArea } from '@trada/ui/scrollArea'
@@ -6,7 +7,7 @@ import { observeFolioCatalog } from '../../components/observeFolioCatalog'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Pencil, Plus, Trash2 } from "lucide-react"
 import { Button } from "@trada/ui/controls"
-import { Modal, ModalActions, Page, useConfirmDialog } from "@trada/ui/surfaces"
+import { Modal, ModalActions, useConfirmDialog } from "@trada/ui/surfaces"
 import { Checkbox, CheckboxField } from "@trada/ui/checkbox"
 import { Field as TextField, FileInput, FilterGrid, SearchField, SelectField } from "@trada/ui/form"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
@@ -50,11 +51,9 @@ function defaultWarehouseCustomerFilter(bootstrap: BootstrapPayload): string {
 
   return (bootstrap.currentUser.customerIds ?? []).find((customerId) => visibleCustomerIds.has(customerId)) ?? ''
 }
-
 function isAdminUser(user: UserRecord): boolean {
   return user.role === 'admin'
 }
-
 function canManageSigningPreset(preset: SigningPresetRecord, user: UserRecord): boolean {
   if (!canWriteSigningPresetsForUser(user)) {
     return false
@@ -127,11 +126,12 @@ function canWriteSigningPresetsForUser(user: UserRecord): boolean {
 }
 
 export function SettingsWorkspace({
-  activePanel,
+  activePanel, onNavigate,
   bootstrap,
   onBootstrapChange,
   onToast,
 }: {
+  onNavigate?: (panel: SettingsPanel) => void
   activePanel: SettingsPanel
   bootstrap: BootstrapPayload
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
@@ -674,7 +674,7 @@ export function SettingsWorkspace({
         'Folio 资料编号': displayFolioCode(folio, isFolioSourceUnmapped(company.id)),
         '全名': folioDisplay(folio?.fields['全名'], company.name),
         '简称': folioDisplay(folio?.fields['简称'], company.shortName),
-        '主体用途': folioDisplay(folio?.fields['主体用途']),
+        '主体用途': folioDisplay(folio?.fields['主体用途']), '往来角色': folioDisplay(folio?.fields['往来角色']),
         '所属集团': folioDisplay(folioGroupName(folioCatalog?.records ?? [], folio?.fields['所属集团'])),
         '税号': folioDisplay(folio?.fields['税号']),
         '登记地址': folioDisplay(folio?.fields['登记地址']),
@@ -1205,7 +1205,7 @@ export function SettingsWorkspace({
             <td className={tableCellClassName(columns[5])} data-label="税号">{folioDisplay(folio?.fields['税号'])}</td>
             <td className={tableCellClassName(columns[6])} data-label="登记地址">{folioDisplay(folio?.fields['登记地址'])}</td>
             <td className={tableCellClassName(columns[7])} data-label="资料状态">{folioDisplay(folio?.fields['资料状态'])}</td>
-            {renderRecordActions('upstreamCompanies', record, record.name)}
+            <td className={tableCellClassName(columns[8])} data-label="往来角色">{folioDisplay(folio?.fields['往来角色'])}</td>{renderRecordActions('upstreamCompanies', record, record.name)}
           </tr>
           {renderInlineEditRow('upstreamCompanies', record.id, record.name)}
         </Fragment>
@@ -1296,7 +1296,7 @@ export function SettingsWorkspace({
     })
   }
   return (
-    <Page title={settingsPanelLabels[activePanel]}>
+    <SettingsWorkspacePage title={settingsPanelLabels[activePanel]} panel={activePanel} user={bootstrap.currentUser} onNavigate={onNavigate}>
       {folioCatalogError ? <ErrorState message={folioCatalogError} /> : null}
       {activePanel === 'customers' ? <FolioLegacyCustomerReview customers={visibleRecords('customers')} catalog={folioCatalog} disabled={previewReadOnly} /> : null}
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
@@ -1498,6 +1498,6 @@ export function SettingsWorkspace({
       </div>
       {activePanel === 'customers' && editingRecord?.resource === 'customers' ? (() => { const record = bootstrap.masterData.customers.find(row => row.id === editingRecord.id); return record ? renderInlineEditRow('customers', record.id, record.name) : null })() : null}
       {confirmDialog}
-    </Page>
+    </SettingsWorkspacePage>
   )
 }
