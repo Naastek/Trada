@@ -13,14 +13,13 @@ import { saveDirtyModulePermissions } from "./modulePermissionSavePlan"
 import { useModulePermissionDraft } from "./useModulePermissionDraft"
 import { MODULE_OPTIONS, moduleDefaultRoleLabel } from "./accountPermissionModel"
 import { STOKA_ROLE_OPTIONS, FORMDESK_ROLE_OPTIONS, SEAL_ROLE_OPTIONS, RICHER_ROLE_OPTIONS, stokaLocalStatusLabel, richerLocalStatusLabel, richerRoleLabel, stokaRoleLabel, formDeskRoleLabel, sealRoleLabel, stokaRoleDescription } from "./businessPermissionPresentation"
-import { DerivedRoleModuleCard, ModuleUnavailableState } from "./businessPermissionStatus"
+import { DerivedRoleModuleCard, FixedCapabilityConditions, ModuleUnavailableState } from "./businessPermissionStatus"
 import { canEditBusinessModule, moduleAccessFollowUp, moduleAccessPillClass, moduleAccessPillLabel, moduleAccessReason, moduleData, moduleDataScopeSummary } from "./businessPermissionAccess"
 const RICHER_BRAND = getTradaApp('richer').label
 const FOLIO_BRAND = getTradaApp('folio').label
 const BUTTERCHECK_BRAND = getTradaApp('buttercheck').label
 function sameStringSet(left: string[], right: string[]) {
   if (left.length !== right.length) return false
-
   const normalizedLeft = [...left].sort()
   const normalizedRight = [...right].sort()
 
@@ -1556,10 +1555,11 @@ export function BusinessPermissionPanel({
           ['buttercheck', BUTTERCHECK_BRAND, butterCheckAccessStatus],
           ['label', 'Label', labelAccessStatus],
         ] as const).map(([key, label, accessStatus]) => <div key={key} hidden={Boolean(selectedModule && selectedModule !== key)}>
-          <DerivedRoleModuleCard accessStatus={accessStatus} moduleLabel={label}
+          <DerivedRoleModuleCard accessStatus={accessStatus} moduleLabel={label} moduleKey={key}
+            isPlatformAdmin={account.isPlatformAdmin} mustChangePassword={account.mustChangePassword}
             roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'} />
-          {key === 'folio' ? <p className="summary-copy">开通后可新增、编辑共同资料及联系人。</p> : null}
         </div>)}
+        <FixedCapabilityConditions selectedModule={selectedModule} />
       </fieldset>
     </section>
   )
