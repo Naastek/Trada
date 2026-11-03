@@ -1474,6 +1474,7 @@ fi
 source "$release_root/trada/tooling/scripts/ops/deploy-app-remote.sh"
 source "$release_root/trada/tooling/scripts/ops/deploy-frontend-remote.sh"
 try_frontend_release
+folio_read_model_require_backend_mode
 try_app_release
 [[ -f "$release_root/.trada-force-full" ]] || { echo 'Full release requires explicit --full; no automatic scope widening.' >&2; exit 1; }
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" candidate-paths "$label_web_root" \

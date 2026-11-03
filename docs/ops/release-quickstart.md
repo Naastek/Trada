@@ -69,7 +69,7 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 | `requires App update notes` / `missing App update notes` | 当前 App 缺少独立说明 | 补 `Release-Note-Zh: [app-key] 用户变化`；App 内部调整补 `Release-Internal: [app-key] 中文原因` |
 | `requires a Chinese update note` | 旧策略提交缺少中文说明 | 为该提交补齐经核对的中文说明 |
 | `shared-runtime-changed` / `configuration-or-root-dependency-changed` | 改了共享包或根配置 | 先制定并验证专门方案；不能用 `--full` 绕过 |
-| `Folio is persistently fenced` | 生产 read-model journal 存在 | 用 `--folio-read-model`；失败态用 `--recover-failed-commit` |
+| `Folio is persistently fenced` | 后端发布遇到生产 read-model journal | 按计划显式处理 read-model；失败态用 `--recover-failed-commit`。正常 `active` 保护记录允许经过校验的纯前端发布 |
 | `deployment-tools-update-required` | 同一提交混合工具和业务改动 | 同一 SHA 先 `--tools-only`，再发布业务 |
 | `migration-review-required` | 改了迁移/seed | 单独发布计划、备份和恢复演练 |
 | `deploy.lock` / 维护门未释放 | 有发布进行中或中断 | 先跑 `deploy:status`，核对 journal 和证据，不要手工删锁 |

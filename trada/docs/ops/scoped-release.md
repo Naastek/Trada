@@ -42,6 +42,8 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 | 显式 `--full` | 完整 |
 | 上次切换留下 `frontend-pending`、`app-pending` 或 `stoka-retirement-pending.json` | 拒绝所有发布模式，先恢复 |
 
+Folio 持久保护记录经校验且处于 `active` 时，经过源码范围校验的纯前端发布可以继续；不修改保护记录、后端服务或数据库。未完成的保护记录恢复仍在前端构建和切换之前阻断。后端或完整发布继续要求显式 read-model / primary 处理，不能用前端路径绕过。
+
 范围判定不降低验证强度：按应用后端仍需 schema guard、目标备份、维护、身份、健康和授权验证；前端仍需构建、文件哈希、版本与匿名门禁验证。`blocked` 不是完整发布的别名；普通完整发布在锁内也会检查范围。迁移和 seed 尚未支持自动按 App 发布，任何此类候选必须有单独的执行、备份、恢复和验证计划。Folio 没有白名单或例外。Stoka 继续通过原后端容器和 Nginx 路由提供只读挂载的宿主机静态文件。应用切换器的独立 selector 复制共享排版与字体，因此这些源文件不能局部切换。纯文档或测试不构成发布；无需上线时不要调用部署命令。
 
 ## 审查后的 PassAuth 完整发布

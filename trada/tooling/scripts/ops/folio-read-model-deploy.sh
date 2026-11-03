@@ -52,13 +52,19 @@ folio_read_model_preflight() {
   fi
   if sudo test -e "$folio_read_model_journal" || sudo test -L "$folio_read_model_journal"; then
     sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" verify --journal "$folio_read_model_journal" || return 1
-    if [[ "$folio_read_model_requested" == 1 && -z "$folio_read_model_recovery_expected" ]]; then
+    if [[ -z "$folio_read_model_recovery_expected" && ! -f "$release_root/.trada-tools-only" ]]; then
       sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" inspect --journal "$folio_read_model_journal" |
         node --input-type=module -e 'let raw="";for await(const c of process.stdin)raw+=c;if(JSON.parse(raw).phase!=="active")throw Error("Pending read-model recovery must be reconciled before a new release")' || return 1
     fi
-    # A tooling-only receipt does not change any application unit or database.
-    [[ "$folio_read_model_requested" == 1 || -f "$release_root/.trada-tools-only" ]] || {
-      echo 'Folio is persistently fenced; application releases require explicit read-model handling.' >&2; return 1;
+  fi
+}
+
+# A verified frontend-only plan exits before this gate. All backend paths still
+# require explicit read-model handling, including an explicitly forced full release.
+folio_read_model_require_backend_mode() {
+  if sudo test -e "$folio_read_model_journal" || sudo test -L "$folio_read_model_journal"; then
+    [[ "$folio_read_model_requested" == 1 ]] || {
+      echo 'Folio is persistently fenced; backend releases require explicit read-model handling.' >&2; return 1;
     }
   fi
 }

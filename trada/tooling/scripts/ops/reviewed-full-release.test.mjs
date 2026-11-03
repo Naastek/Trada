@@ -84,3 +84,13 @@ test('reviewed planner requires separate tooling stage and preserves other block
   assert.throws(()=>buildReport({offline:true,reviewedFull:'/private/tmp/review.json'}),/requires online/)
   assert.throws(()=>buildReport({baseline:'a'.repeat(40),offline:true,reviewedFull:'/private/tmp/review.json'}),/requires online/)
 })
+
+test('frontend planning permits active Folio protection but refuses unfinished recovery', () => {
+  const common = { dirty: false, noteError: null, head: 'b'.repeat(40), plan: { mode: 'frontend', apps: ['passauth'], reasons: [] } }
+  assert.equal(suggestDeployCommand({ ...common, production: { journal: { phase: 'active' } } }).ready, true)
+  for (const phase of ['prepared', 'initializing', 'validating', 'recovery-required']) {
+    const result = suggestDeployCommand({ ...common, production: { journal: { phase } } })
+    assert.equal(result.ready, false)
+    assert.deepEqual(result.blockers, ['folio-journal-recovery-required'])
+  }
+})
