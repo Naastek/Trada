@@ -1298,7 +1298,7 @@ export function SettingsWorkspace({
   return (
     <SettingsWorkspacePage title={settingsPanelLabels[activePanel]} panel={activePanel} user={bootstrap.currentUser} onNavigate={onNavigate}>
       {folioCatalogError ? <ErrorState message={folioCatalogError} /> : null}
-      {activePanel === 'customers' ? <FolioLegacyCustomerReview customers={visibleRecords('customers')} catalog={folioCatalog} disabled={previewReadOnly} /> : null}
+      {activePanel === 'customers' ? <FolioLegacyCustomerReview customers={visibleRecords('customers')} catalog={folioCatalog} disabled={previewReadOnly} onReviewed={isAdminUser(bootstrap.currentUser) && canWriteActivePanel ? record => { setFolioCatalog(null); onBootstrapChange({ ...bootstrap, masterData: { ...bootstrap.masterData, customers: bootstrap.masterData.customers.map(item => item.id === record.id ? record : item) } }); onToast('公司主体已确认，后续制单使用所选公司。', 'success') } : undefined} /> : null}
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
         {activePanel === 'contracts' && !isEditingCurrentPanel && canWriteActivePanel ? (
           <section className="panel settings-create-panel">

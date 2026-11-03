@@ -1,3 +1,4 @@
+import { completeCustomerIdentityReview, ensureCustomerIdentityReviews, type CustomerIdentityReview } from './customerIdentityReview.js'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
@@ -67,6 +68,7 @@ export function loadProjectionConfig(env: NodeJS.ProcessEnv): ProjectionConfig |
 
 export function prepareProjectionService(sqlitePath: string, repository: Repository, config: ProjectionConfig | null, fetcher: typeof fetch = fetch) {
   const db = new DatabaseSync(sqlitePath)
+  ensureCustomerIdentityReviews(db)
   db.exec(`
     pragma journal_mode=WAL;
     create table if not exists folio_projection_availability (
@@ -198,6 +200,8 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
   async function read(source: BaselineInput): Promise<JsonFields> {
     const response = await request(source.sourceSystem, source, 'GET')
     if (response.app !== source.sourceSystem || response.collection !== source.sourceTable || response.sourceId !== source.sourceRecordId) throw new Error('投影读取身份不匹配')
+    const registration = response.registeredBinding as { status?: string; legacyGroupId?: string } | undefined
+    if (source.sourceSystem === 'formdesk' && source.sourceTable === 'customers' && registration?.legacyGroupId && registration.status === 'pending') throw new HttpError(409, '客户主体核对尚未完成，请先重试核对')
     const fields = object(response.fields)
     for (const name of Object.keys(source.fieldBindings)) if (!Object.hasOwn(fields, name) || !textValue(fields[name])) throw new Error('投影读取字段不完整')
     return fields as JsonFields
@@ -254,13 +258,13 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
         await request(source.sourceSystem, source, 'PUT', { app: source.sourceSystem, folioRecordId: recordId, fieldRecords, expected, fields })
       } catch (error) {
         // A lost response may follow a committed update. A fresh read below resolves it.
-        const fresh = await read(source).catch(() => null)
+        const fresh = await read(source).catch(error => { if (error instanceof HttpError && error.message === '客户主体核对尚未完成，请先重试核对') throw error; return null })
         if (!fresh || Object.entries(fields).some(([name, value]) => !same(fresh[name], value))) {
           for (const name of Object.keys(fields)) setConflict(source, name, source.fields[name] ?? null, fresh?.[name] ?? null, snapshot.values[name] ?? null, error instanceof HttpError && error.status === 409 ? '来源资料已变化' : '投影结果待核对')
           conflictCount += Object.keys(fields).length; continue
         }
       }
-      const readback = await read(source).catch(() => null)
+      const readback = await read(source).catch(error => { if (error instanceof HttpError && error.message === '客户主体核对尚未完成，请先重试核对') throw error; return null })
       if (!readback || Object.entries(fields).some(([name, value]) => !same(readback[name], value))) {
         for (const name of Object.keys(fields)) setConflict(source, name, source.fields[name] ?? null, readback?.[name] ?? null, snapshot.values[name] ?? null, '投影读回不一致')
         conflictCount += Object.keys(fields).length; continue
@@ -353,5 +357,9 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
     return inFlight
   }
   async function runAfterChanges() { if (inFlight) await inFlight; return run() }
-  return { runAfterChanges, registerBaseline, getBaseline: baseline, status, getManagedFields, resolveConflict, run, close() { db.close() } }
+  function reviewCustomer(input: CustomerIdentityReview) {
+    if (inFlight || resolutionInFlight || db.prepare("select 1 from folio_projection_jobs where status='running'").get()) throw new HttpError(409, '应用同步正在执行，请稍后重试核对')
+    completeCustomerIdentityReview(db, repository, input, field => clearConflict({ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: input.sourceRecordId, fields: input.fields, fieldBindings: {} }, field))
+  }
+  return { reviewCustomer, runAfterChanges, registerBaseline, getBaseline: baseline, status, getManagedFields, resolveConflict, run, close() { db.close() } }
 }

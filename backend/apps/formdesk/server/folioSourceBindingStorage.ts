@@ -5,6 +5,14 @@ import type { FolioManagedMasterDataResource } from '../shared/types.js'
 import { HttpError } from './httpError.js'
 
 export const folioSourceBindingSchemaSql = `
+  create table if not exists folio_customer_identity_reviews (
+    source_id text primary key references customers(id),
+    legacy_group_id text not null,
+    legacy_field_records_json text not null check(json_valid(legacy_field_records_json)),
+    entity_id text not null unique,
+    actor_user_id text not null,
+    created_at text not null
+  );
   create table if not exists folio_source_bindings (
     resource_type text not null,
     source_id text not null,
@@ -46,6 +54,8 @@ export interface FolioBindingMetadata {
   fieldRecords: Record<string, string>
   bindingOrigin: 'new' | 'existing'
   pendingValues: Record<string, string>
+  legacyGroupId?: string
+  legacyFieldRecords?: Record<string, string>
 }
 
 interface StoredBindingRow {
@@ -113,12 +123,14 @@ export function readFolioBindingMetadata(
      from folio_source_bindings where resource_type = ? and source_id = ?`,
   ).get(resource, sourceId) as StoredBindingRow | undefined
   if (!row) return undefined
+  const review = resource === 'customers' ? db.prepare('select legacy_group_id,legacy_field_records_json from folio_customer_identity_reviews where source_id = ?').get(sourceId) as { legacy_group_id: string; legacy_field_records_json: string } | undefined : undefined
   return {
     status: row.status,
     folioRecordId: row.folioRecordId,
     bindingOrigin: row.bindingOrigin,
     fieldRecords: parseStringRecord(row.fieldRecords, 'Folio 资料绑定不完整，请重新核对'),
     pendingValues: parseStringRecord(row.pendingValues, 'Folio 资料绑定不完整，请重新核对'),
+    ...(review ? { legacyGroupId: review.legacy_group_id, legacyFieldRecords: parseStringRecord(review.legacy_field_records_json, '历史主体关联不完整') } : {}),
   }
 }
 
@@ -133,15 +145,18 @@ export const existingFolioColumns = {
 export function stageExistingFolioBinding(db: DatabaseSync, input: {
   resource: FolioManagedMasterDataResource; sourceId: string; folioRecordId: string; actorId: string;
   fields: Record<string, string>; expectedSource: Record<string, unknown>; fieldRecords: Record<string, string>; timestamp: string;
+  legacyGroupId?: string;
 }) {
   db.exec('begin immediate')
   try {
     const config = existingFolioColumns[input.resource]; const columns = config.fields as Record<string, string>
     const prior = readFolioBindingMetadata(db, input.resource, input.sourceId)
-    if (prior?.folioRecordId && prior.folioRecordId !== input.folioRecordId) throw new HttpError(409, '旧资料已关联其他 Folio 档案')
-    if (prior?.status === 'active') { db.exec('commit'); return false }
+    const reviewingGroup = Boolean(input.legacyGroupId && input.resource === 'customers' && prior?.status === 'active' && prior.folioRecordId === input.legacyGroupId && Object.values(prior.fieldRecords).every(id => id === input.legacyGroupId))
+    if (input.legacyGroupId && input.resource !== 'customers') throw new HttpError(400, '仅客户支持集团主体核对')
+    if (prior?.folioRecordId && prior.folioRecordId !== input.folioRecordId && !reviewingGroup) throw new HttpError(409, '旧资料已关联其他 Folio 档案')
+    if (prior?.status === 'active' && !reviewingGroup) { db.exec('commit'); return false }
     const owner = db.prepare('select creator_user_id from folio_source_bindings where resource_type=? and source_id=?').get(input.resource, input.sourceId) as { creator_user_id: string } | undefined
-    if (prior && (prior.bindingOrigin !== 'existing' || owner?.creator_user_id !== input.actorId)) throw new HttpError(409, '关联正在由其他操作处理')
+    if (prior && !reviewingGroup && (prior.bindingOrigin !== 'existing' || owner?.creator_user_id !== input.actorId)) throw new HttpError(409, '关联正在由其他操作处理')
     const target = db.prepare('select source_id from folio_source_bindings where resource_type=? and folio_record_id=?').get(input.resource, input.folioRecordId) as { source_id: string } | undefined
     if (target && target.source_id !== input.sourceId) throw new HttpError(409, '所选 Folio 档案已关联其他旧资料')
     const current = db.prepare(`select * from ${config.table} where id=?`).get(input.sourceId) as Record<string, unknown> | undefined
@@ -150,7 +165,12 @@ export function stageExistingFolioBinding(db: DatabaseSync, input: {
     if (!names.length || names.some(name => !Object.hasOwn(columns, name) || !Object.hasOwn(input.expectedSource, name) || String(input.expectedSource[name] ?? '') !== String(current[columns[name]!] ?? ''))) throw new HttpError(409, '旧资料已变化，请刷新后重新核对')
     const pendingValues = { ...input.fields, __expected: JSON.stringify(Object.fromEntries(names.map(name => [columns[name]!, String(current[columns[name]!] ?? '')]))) }
     if (input.resource === 'customers' && db.prepare('select id from customers where name=? and id<>?').get(input.fields.name!, input.sourceId)) throw new HttpError(409, '采用的主体名称已被其他资料使用，请先核对')
-    if (prior) db.prepare("update folio_source_bindings set pending_values_json=?,field_records_json=?,updated_at=? where resource_type=? and source_id=? and status='pending'").run(JSON.stringify(pendingValues), JSON.stringify(input.fieldRecords), input.timestamp, input.resource, input.sourceId)
+    if (input.legacyGroupId) {
+      const review = db.prepare('select legacy_group_id, entity_id from folio_customer_identity_reviews where source_id=?').get(input.sourceId) as { legacy_group_id: string; entity_id: string } | undefined
+      if (review && (review.legacy_group_id !== input.legacyGroupId || review.entity_id !== input.folioRecordId)) throw new HttpError(409, '核对正在处理，请继续原来的公司关联')
+      db.prepare('insert or ignore into folio_customer_identity_reviews(source_id,legacy_group_id,legacy_field_records_json,entity_id,actor_user_id,created_at) values(?,?,?,?,?,?)').run(input.sourceId, input.legacyGroupId, JSON.stringify(prior?.fieldRecords ?? {}), input.folioRecordId, input.actorId, input.timestamp)
+    }
+    if (prior) db.prepare("update folio_source_bindings set folio_record_id=?,creator_user_id=?,binding_origin='existing',status='pending',pending_values_json=?,field_records_json=?,updated_at=? where resource_type=? and source_id=?").run(input.folioRecordId, input.actorId, JSON.stringify(pendingValues), JSON.stringify(input.fieldRecords), input.timestamp, input.resource, input.sourceId)
     else db.prepare("insert into folio_source_bindings(resource_type,source_id,folio_record_id,creator_user_id,binding_origin,field_records_json,pending_values_json,status,created_at,updated_at) values(?,?,?,?,'existing',?,?,'pending',?,?)").run(input.resource, input.sourceId, input.folioRecordId, input.actorId, JSON.stringify(input.fieldRecords), JSON.stringify(pendingValues), input.timestamp, input.timestamp)
     db.prepare("insert into folio_source_binding_audit_logs(id,resource_type,source_id,folio_record_id,actor_user_id,action_type,field_records_json,pending_values_json,created_at) values(?,?,?,?,?,'provisioned',?,?,?)").run(`FSBA-${randomUUID()}`, input.resource, input.sourceId, input.folioRecordId, input.actorId, JSON.stringify(input.fieldRecords), JSON.stringify(pendingValues), input.timestamp)
     db.exec('commit'); return true

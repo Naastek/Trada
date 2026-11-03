@@ -127,8 +127,16 @@
 .folio-entity-create__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
 .folio-entity-create details > summary { cursor: pointer; }
 .folio-entity-create details[open] > summary { margin-bottom: 12px; }
-.folio-role-options { border: 0; padding: 0; margin: 0; min-width: 0; }
-.folio-role-options > div { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 @media (max-width: 480px) {
   .folio-entity-create__fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+.folio-entity-editor { width: 100%; display: grid; gap: 20px; }
+.folio-entity-editor h3 { margin: 0 0 12px; font-size: 14px; }
+.folio-entity-editor__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 16px; }
+.folio-entity-editor__fields > * { min-width: 0; max-width: none; }
+@media (max-width: 600px) {
+  .folio-entity-editor__fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+.folio-entity-editor__code { margin: 0; color: var(--color-text-secondary); font-size: 12px; }

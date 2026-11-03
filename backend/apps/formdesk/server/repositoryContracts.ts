@@ -135,7 +135,7 @@ export interface Repository {
     fieldRecords: Record<string, string>,
     user?: UserRecord,
   ): { record: MasterDataSet[K][number]; created: boolean }
-  provisionExistingFolioRecord<K extends FolioManagedMasterDataResource>(resource: K, sourceId: string, folioRecordId: string, fields: Record<string, string>, expectedSource: Record<string, unknown>, fieldRecords: Record<string, string>, user: UserRecord): { record: MasterDataSet[K][number]; created: false }
+  provisionExistingFolioRecord<K extends FolioManagedMasterDataResource>(resource: K, sourceId: string, folioRecordId: string, fields: Record<string, string>, expectedSource: Record<string, unknown>, fieldRecords: Record<string, string>, user: UserRecord, legacyGroupId?: string): { record: MasterDataSet[K][number]; created: false }
 
   findFolioBindingSource(resource: FolioManagedMasterDataResource, folioRecordId: string): string | undefined
   getFolioBindings(resource: FolioManagedMasterDataResource, sourceId: string): Record<string, string> | undefined

@@ -740,7 +740,7 @@ describe('Folio runtime', () => {
     expect(identity).toHaveTextContent('星双耀集团')
     fireEvent.click(screen.getByText('星双耀贸易'))
     const dialog = await screen.findByRole('dialog', { name: '编辑主体' })
-    expect(within(dialog).getByText('编号').parentElement).toHaveClass('field--display')
+    expect(within(dialog).getByText('编号：ENT-001')).toHaveClass('folio-entity-editor__code')
   })
   it('filters, sorts, and searches every Folio catalog table', async () => {
     const active = { ...record, fields: { ...record.fields, 集团名称: '东海集团' } }

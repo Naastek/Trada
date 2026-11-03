@@ -76,3 +76,32 @@ it('does not introduce Folio reads for an unmanaged local customer', async () =>
   expect(resolved.masterData.customers.find(row => row.id === f.customer.id)?.name).toBe('当前本地名称')
   expect(f.client.sourceSnapshots).not.toHaveBeenCalled()
 })
+
+it('keeps exact historical group snapshots readable during and after a reviewed company replacement', async () => {
+  const f = fixture('groups')
+  const newFields = { name: '核对后的具体公司', shortName: '新公司' }
+  f.repository.provisionExistingFolioRecord('customers', f.customer.id, 'reviewed-entity', newFields, { name: f.customer.name, shortName: f.customer.shortName }, { name: 'reviewed-entity', shortName: 'reviewed-entity' }, f.user, 'folio-customer')
+  const during = await f.resolver.resolve(f.draft, f.user, [f.reference])
+  expect(during.masterData.customers.find(row => row.id === f.customer.id)?.name).toBe('历史冻结名称')
+  f.repository.activateFolioRecord('customers', f.customer.id, f.user, newFields)
+  const after = await f.resolver.resolve(f.draft, f.user, [f.reference])
+  expect(after.masterData.customers.find(row => row.id === f.customer.id)?.name).toBe('历史冻结名称')
+  expect(after.folioSnapshots).toEqual([f.reference])
+  expect(f.repository.getFolioSourceRecord('customers', f.customer.id)?.name).toBe(newFields.name)
+  await expect(f.resolver.resolve(f.draft, f.user, [f.reference], { allowLegacyGroupReferences: false })).rejects.toThrow('集团关联待核对')
+  const forged = { ...f.reference, fieldRefs: Object.fromEntries(Object.entries(f.reference.fieldRefs).map(([name, value]) => [name, { ...value, recordId: 'unrelated-group' }])) }
+  await expect(f.resolver.resolve(f.draft, f.user, [forged])).rejects.toThrow('共同资料版本关联需要核对')
+})
+
+it('preserves a name-only historical group snapshot when the reviewed entity also binds shortName', async () => {
+  const f = fixture('groups', true)
+  f.repository.provisionExistingFolioRecord('customers', f.customer.id, 'folio-customer', { name: f.customer.name }, { name: f.customer.name }, { name: 'folio-customer' }, f.user)
+  f.repository.activateFolioRecord('customers', f.customer.id, f.user)
+  const historical = { ...f.reference, fieldRefs: { name: f.reference.fieldRefs.name } }
+  const newFields = { name: '核对后的具体公司', shortName: '新公司' }
+  f.repository.provisionExistingFolioRecord('customers', f.customer.id, 'reviewed-entity', newFields, { name: f.customer.name, shortName: f.customer.shortName }, { name: 'reviewed-entity', shortName: 'reviewed-entity' }, f.user, 'folio-customer')
+  f.repository.activateFolioRecord('customers', f.customer.id, f.user, newFields)
+  const result = await f.resolver.resolve(f.draft, f.user, [historical])
+  expect(result.masterData.customers.find(row => row.id === f.customer.id)?.name).toBe('历史冻结名称')
+  expect(result.folioSnapshots).toEqual([historical])
+})

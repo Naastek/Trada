@@ -1,3 +1,4 @@
+import { customerIdentityReviewHandler, type CustomerIdentityReview } from './customerIdentityReview.js'
 import { timingSafeEqual } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { json as jsonBody, Router } from 'express'
@@ -9,6 +10,7 @@ import type { Repository } from './repository.js'
 export type ConsumerApp = BaselineInput['sourceSystem']
 export const consumerCatalogFields = ['集团名称', '集团类型', '简称', '往来角色', '全名', '主体用途', '所属集团', '税号', '登记地址', '产品名称', '品牌', '所属产品', '规格名称', '每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位', '仓库名称', '所在地区', '详细地址', '联系人', '联系电话', '资料状态'] as const
 interface RegistrationService {
+  reviewCustomer(input: CustomerIdentityReview): void
   registerBaseline(input: BaselineInput): { created: boolean }
   getBaseline(app: ConsumerApp, table: string, id: string): BaselineInput
 }
@@ -43,6 +45,7 @@ export function createConsumerRoutes(repository: Repository, service: Registrati
     try { assertConsumerRequest(app, request.get('x-folio-service-token'), config) } catch (error) { next(error); return }
     next()
   })
+  router.post('/formdesk/customer-reviews', customerIdentityReviewHandler(repository, service.reviewCustomer, config, fetcher))
   router.get('/:app/catalog', (request, response) => {
     const app = request.params.app as ConsumerApp
     // Only fields used by consumers are exposed. Attachments and unrelated credentials/documents never leave Folio.

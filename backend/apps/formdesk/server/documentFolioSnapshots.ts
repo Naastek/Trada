@@ -130,8 +130,11 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
 
   async function exactSnapshot(resource: FolioManagedMasterDataResource, sourceId: string, reference: FolioDocumentSnapshotReference) {
     const metadata = repository.getFolioBindingMetadata(resource, sourceId)
-    if (!metadata || metadata.status !== 'active') throw new HttpError(409, '共同资料登记不完整，请重新选用')
-    if (!fieldRefsMatchLocalBinding(resource, reference.fieldRefs, metadata.fieldRecords)) throw new HttpError(409, '共同资料版本关联需要核对')
+    const reviewedHistory = resource === 'customers' && Boolean(metadata?.legacyGroupId) &&
+      Object.keys(reference.fieldRefs).length > 0 && Object.values(reference.fieldRefs).every(field => field.kind === 'groups' && field.recordId === metadata?.legacyGroupId) &&
+      fieldRefsMatchLocalBinding(resource, reference.fieldRefs, metadata?.legacyFieldRecords ?? {})
+    if (!metadata || metadata.status !== 'active' && !reviewedHistory) throw new HttpError(409, '共同资料登记不完整，请重新选用')
+    if (!reviewedHistory && !fieldRefsMatchLocalBinding(resource, reference.fieldRefs, metadata.fieldRecords)) throw new HttpError(409, '共同资料版本关联需要核对')
     const values = new Map<string, Awaited<ReturnType<SnapshotClient['exactRevision']>>>()
     const fields: Record<string, string> = {}
     for (const [field, fieldRef] of Object.entries(reference.fieldRefs)) {

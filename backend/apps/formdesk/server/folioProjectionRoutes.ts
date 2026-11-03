@@ -62,6 +62,8 @@ export function createFolioProjectionRoutes(repository: Repository, token: strin
     if (!Object.hasOwn(allowedFields, collection)) throw new HttpError(404, 'Folio 来源类型不存在')
     const sourceId = String(request.params.sourceId)
     const resource = collection === 'service_companies' ? 'serviceCompanies' : collection === 'upstream_companies' ? 'upstreamCompanies' : collection
+    const review = repository.getFolioBindingMetadata(resource, sourceId)
+    if (review?.legacyGroupId && review.status === 'pending') throw new HttpError(409, '客户主体核对尚未完成，请先重试核对')
     const bindings = repository.getFolioBindings(resource, sourceId) ?? managed.get(collection)?.get(sourceId)
     if (!bindings || !Object.keys(bindings).length) throw new HttpError(403, 'Folio 来源未受管')
     const body = request.body as Record<string, unknown> | undefined
@@ -93,6 +95,7 @@ export function createFolioProjectionRoutes(repository: Repository, token: strin
       ...(metadata ? {
         registeredBinding: {
           status: metadata.status,
+          ...(metadata.legacyGroupId ? { legacyGroupId: metadata.legacyGroupId } : {}),
           folioRecordId: metadata.folioRecordId,
           fieldRecords: metadata.fieldRecords,
           fieldNames: Object.fromEntries(Object.keys(metadata.fieldRecords).map((field) => [field, folioFieldName(resource, field)])),
@@ -109,6 +112,8 @@ export function createFolioProjectionRoutes(repository: Repository, token: strin
     if (!sourceId) throw new HttpError(400, 'Folio 来源 ID 不能为空')
     const { next, before, names, records } = projection(request.body, collection)
     const resource = collection === 'service_companies' ? 'serviceCompanies' : collection === 'upstream_companies' ? 'upstreamCompanies' : collection
+    const review = repository.getFolioBindingMetadata(resource, sourceId)
+    if (review?.legacyGroupId && review.status === 'pending') throw new HttpError(409, '客户主体核对尚未完成，请先重试核对')
     const bindings = repository.getFolioBindings(resource, sourceId) ?? managed.get(collection)?.get(sourceId)
     if (!bindings) throw new HttpError(403, 'Folio 来源未受管')
     if (names.some((name) => bindings[name] !== records[name])) throw new HttpError(409, 'Folio 字段绑定不匹配')

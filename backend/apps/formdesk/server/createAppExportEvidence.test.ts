@@ -383,7 +383,12 @@ it('reads frozen legacy group export evidence without resolving Folio again and 
   await agent.post('/api/document-export/pdf/pickup').send(payload).expect(200)
   expect(folioFetch).not.toHaveBeenCalled()
   expect(renderPdf.mock.calls[0]?.[0]).toEqual(resolved)
+  const reviewedFields = { name: '核对后的公司名称', shortName: '新公司' }
+  repository.provisionExistingFolioRecord('customers', customer.id, 'reviewed-company', reviewedFields, { name: customer.name, shortName: customer.shortName }, { name: 'reviewed-company', shortName: 'reviewed-company' }, user, 'legacy-frozen-group')
+  repository.activateFolioRecord('customers', customer.id, user, reviewedFields)
+  await agent.post('/api/document-export/pdf/pickup').send(payload).expect(200)
+  expect(renderPdf.mock.calls[1]?.[0]).toEqual(resolved)
   await agent.post('/api/document-export/pdf/pickup').send({ ...payload, exportId: 'new-group-export-000001' }).expect(409)
   expect(folioFetch).not.toHaveBeenCalled()
-  expect(renderPdf).toHaveBeenCalledTimes(1)
+  expect(renderPdf).toHaveBeenCalledTimes(2)
 })

@@ -15,6 +15,7 @@ export type FolioCatalogRecord = {
 export type FolioCatalogBinding = {
   folioRecordId: string
   sourceRecordId: string
+  legacyGroupId?: string
 }
 
 export type FolioCatalogPayload = {

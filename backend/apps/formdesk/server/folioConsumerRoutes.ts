@@ -1,3 +1,4 @@
+import { registerFolioCustomerReview } from './folioCustomerReview.js'
 import { Router, type Request } from 'express'
 import type { CreateRecordInputMap, FolioManagedMasterDataResource, UserRecord } from '../shared/types.js'
 import type { Repository } from './repository.js'
@@ -19,7 +20,7 @@ export interface FolioConsumerConnectionOptions {
   token?: string
   fetcher?: typeof fetch
 }
-interface Options extends FolioConsumerConnectionOptions {
+export interface FolioConsumerRouteOptions extends FolioConsumerConnectionOptions {
   authorize(request: Request, resource: Resource, write: boolean): UserRecord | Promise<UserRecord>
 }
 
@@ -59,7 +60,7 @@ const plain = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>
 }
 
-async function callFolioConsumer(options: FolioConsumerConnectionOptions, path: string, body?: unknown) {
+export async function callFolioConsumer(options: FolioConsumerConnectionOptions, path: string, body?: unknown) {
   if (!options.baseUrl || !options.token) throw new HttpError(503, 'Folio 资料连接尚未配置')
   let url: URL
   try { url = new URL(options.baseUrl) } catch { throw new HttpError(503, 'Folio 资料连接配置无效') }
@@ -78,7 +79,13 @@ async function callFolioConsumer(options: FolioConsumerConnectionOptions, path: 
   } catch {
     throw new HttpError(503, 'Folio 连接失败，请重试')
   }
-  if (!response.ok) throw new HttpError(response.status === 409 ? 409 : 503, response.status === 409 ? '资料已变化，请刷新后重试' : 'Folio 资料核对失败，请重试')
+  if (!response.ok) {
+    if (path === 'customer-reviews' && response.status === 409) {
+      const failure = await response.json().catch(() => null) as { message?: unknown } | null
+      if (typeof failure?.message === 'string') throw new HttpError(409, failure.message)
+    }
+    throw new HttpError(response.status === 409 ? 409 : 503, response.status === 409 ? '资料已变化，请刷新后重试' : 'Folio 资料核对失败，请重试')
+  }
   return response.json() as Promise<unknown>
 }
 
@@ -114,14 +121,17 @@ export function folioCatalogForUser(
   let pendingBindings = visibleSources.flatMap((item) => {
     const metadata = repository.getFolioBindingMetadata(type, item.id)
     return metadata?.status === 'pending'
-      ? [{ folioRecordId: metadata.folioRecordId, sourceRecordId: item.id }]
+      ? [{ folioRecordId: metadata.folioRecordId, sourceRecordId: item.id, ...(metadata.legacyGroupId ? { legacyGroupId: metadata.legacyGroupId } : {}) }]
       : []
   })
   const pendingSourceIds = new Set(pendingBindings.map((item) => item.sourceRecordId))
   const allMappings = data.mappings.filter((item) => item.sourceSystem === 'formdesk' && item.sourceTable === sourceTable(type))
   let mappings = allMappings.filter((item) => !pendingSourceIds.has(item.sourceRecordId))
+  // Keep an interrupted review visible even if Folio already acknowledged the new company.
+  for (const pending of pendingBindings) if (pending.legacyGroupId) mappings.push({ sourceSystem: 'formdesk', sourceTable: sourceTable(type), sourceRecordId: pending.sourceRecordId, recordId: pending.legacyGroupId })
   const retainedRecordIds = new Set([
     ...allMappings.map((item) => item.recordId),
+    ...pendingBindings.flatMap(item => item.legacyGroupId ? [item.legacyGroupId] : []),
     ...pendingBindings.map((item) => item.folioRecordId),
   ])
   // Existing bindings remain readable even after the source is retired or no
@@ -203,8 +213,9 @@ function includeInCatalog(type: Resource, record: CenterRecord) {
   return record.kind === resourceKinds[type] && purposeMatches(type, record) && record.fields['资料状态'] !== '停用'
 }
 
-export function createFolioConsumerRoutes(repository: Repository, options: Options) {
+export function createFolioConsumerRoutes(repository: Repository, options: FolioConsumerRouteOptions) {
   const router = Router()
+  registerFolioCustomerReview(router, repository, options)
   router.get('/folio-catalog', async (request, response, next) => {
     try {
       const type = resource(request.query.resource)
