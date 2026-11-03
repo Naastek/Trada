@@ -1,3 +1,4 @@
+import { inspectWarehouseMappings, saveWarehouseMappings } from './warehouseFeishuMappings.js'
 import type { NextFunction, Request, Response } from 'express'
 import { HttpError, badRequest, forbidden } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
@@ -7,6 +8,7 @@ import {
   requireAllPermissions,
   requireAuth,
   requirePermission,
+  requireRole,
 } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { inspectFeishuInventoryWorkbook } from './feishuInventoryWorkbook.js'
@@ -58,6 +60,19 @@ export function createFeishuInventoryRoutes(runtime: FeishuInventoryRuntime) {
     ...useInventorySource,
     requirePermission('system.parameters.manage'),
   ]
+
+  for (const source of ['inventory', 'plans', 'orders'] as const) {
+    const guards = source === 'inventory' ? manageInventorySource : [requireAuth, requireRole('admin'), requirePermission('system.parameters.manage')]
+    const path = `/warehouses/:id/feishu-mappings/${source}`
+    router.get(path, ...guards, async (request, response, next) => {
+      try { response.json(await inspectWarehouseMappings(request.pool, runtime, String(request.params.id), source)) }
+      catch (error) { next(error) }
+    })
+    router.put(path, ...guards, async (request, response, next) => {
+      try { response.json(await saveWarehouseMappings(request.pool, runtime, String(request.params.id), source, request.currentUser?.id, request.body ?? {})) }
+      catch (error) { next(error) }
+    })
+  }
 
   router.get('/feishu-inventory/settings', requireAuth, requireFeishuInventorySettingsRead, async (request, response, next) => {
     try {

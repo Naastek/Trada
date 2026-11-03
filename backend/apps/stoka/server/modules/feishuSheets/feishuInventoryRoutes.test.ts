@@ -79,6 +79,18 @@ async function testServer(user: CurrentUser | null, connectorRuntime = runtime()
 }
 
 describe('Feishu inventory routes', () => {
+  it('keeps per-warehouse mapping reads and writes behind the existing source-management permissions', async () => {
+    const anonymous = await testServer(null)
+    const sales = await testServer(users.sales)
+    for (const source of ['inventory', 'plans', 'orders']) {
+      const path = `/api/warehouses/WH-001/feishu-mappings/${source}`
+      await request(anonymous.server).get(path).expect(401)
+      await request(anonymous.server).put(path).send({}).expect(401)
+      await request(sales.server).get(path).expect(403)
+      await request(sales.server).put(path).send({}).expect(403)
+    }
+  })
+
   it('lets settings readers view status while keeping preview and confirm behind both write permissions', async () => {
     const anonymous = await testServer(null)
     await request(anonymous.server).get('/api/feishu-inventory/settings').expect(401)

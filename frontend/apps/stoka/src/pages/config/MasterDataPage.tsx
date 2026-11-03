@@ -1,3 +1,4 @@
+import { WarehouseFeishuMappings } from './WarehouseFeishuMappings'
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { replaceSearchParams } from '@trada/shared/navigationState'
@@ -159,10 +160,12 @@ function BusinessSettingsDialog({ target, open, onClose, onSaved }: { target: Bu
 
   const product = target.kind === 'product'
   return <Modal title={product ? '编辑 Stoka 产品业务资料' : '编辑 Stoka 仓库业务资料'} open={open} onClose={onClose}>
-    <FormGrid onSubmit={(event) => void submit(event)}>
+    <Stack><FormGrid onSubmit={(event) => void submit(event)}>
       {error ? <ErrorState message={error} /> : null}
       {product ? <><Field label="产品系列" required value={productFamily} onChange={setProductFamily} /><Field label="规格备注" value={specificationNotes} onChange={setSpecificationNotes} /><Field label="保质期（天）" type="number" inputMode="numeric" value={shelfLifeDays} onChange={setShelfLifeDays} /><Field label="最小生产量（吨）" type="number" inputMode="decimal" value={minProductionQty} onChange={setMinProductionQty} /></> : <><Field label="港口" required value={portName} onChange={setPortName} /><Field label="仓库类型" required value={warehouseType} onChange={setWarehouseType} /></>}
       <FormActions><Button type="submit" variant="primary" disabled={saving || (product ? !productFamily.trim() : !portName.trim() || !warehouseType.trim())} loading={saving}>{'保存业务资料'}</Button><Button onClick={onClose}>取消</Button></FormActions>
     </FormGrid>
+    {target.kind === 'warehouse' ? <WarehouseFeishuMappings warehouseId={target.row.id} /> : null}
+    </Stack>
   </Modal>
 }

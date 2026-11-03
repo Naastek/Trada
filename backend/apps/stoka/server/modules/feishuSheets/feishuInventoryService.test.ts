@@ -198,6 +198,54 @@ describe('Feishu inventory service', () => {
     return workbook
   }
 
+  it('ignores an A-column total even when B contains a warehouse, after warehouse and date rows move', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    const workbook = validWorkbook()
+    workbook.sheets[0].values.splice(3, 0,
+      [null, 'DALIAN', 5, 2],
+      ['合计', 'SHANGHAI', 17, 2],
+      [], [],
+    )
+    workbook.sheets[0].rowCount = workbook.sheets[0].values.length
+    const preview = await previewFeishuInventory(pool, actorId, runtimeFor(workbook))
+    expect(preview.errors).toEqual([])
+    expect(preview.summary).toMatchObject({ inventoryRows: 3, inventoryTotalTon: '26.000', transitRows: 2, transitTotalTon: '6.500' })
+    const prepared = await prepareFeishuInventoryConfirmation(pool, actorId, preview.confirmationToken, runtimeFor(workbook))
+    await confirmInTransaction(pool, prepared)
+    const stocks = (await pool.query(`select * from ${feishuInventoriesSql()} stock where product_id = 'SKU-001' and warehouse_id in ('WH-001', 'WH-009')`)).rows
+    expect(stocks).toHaveLength(2)
+    expect(stocks.every(row => new Date(row.balance_date).toISOString().slice(0, 10) === '2026-09-01')).toBe(true)
+  })
+
+  it('imports extended week columns across the year and uses them on their Sundays in inventory prediction', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    const workbook = validWorkbook()
+    const first = workbook.sheets[0]
+    // Extend well past the original nine-week layout, including next year's W1/W2.
+    first.values = [
+      ['产品', '仓库', '库存', '在途'],
+      [null, null, null, 45, 46, 47, 48, 49, 50, 51, 52, 53, 1, 2],
+      [null, 'SHANGHAI', 12, 0, 0, 0, 0, 0, 0, 0, 0, 3, 4, 5],
+      ['合计', null, 12, 0, 0, 0, 0, 0, 0, 0, 0, 3, 4, 5],
+      [], [], [],
+      ['库存日期', '2026-11-02'],
+      ['船期更新日期', '2026-11-02'],
+    ]
+    first.columnCount = 14
+    first.rowCount = first.values.length
+    const { preview, prepared } = await previewAndPrepare(pool, runtimeFor(workbook))
+    expect(preview.errors).toEqual([])
+    await confirmInTransaction(pool, prepared)
+    const dynamic = await getDynamicInventory(pool, { productId: 'SKU-001', days: 90, today: '2026-11-03' })
+    const warehouse = dynamic.warehouses.find(row => row.warehouseId === 'WH-001')!
+    expect(warehouse.points.find(point => point.date === '2027-01-02')).toMatchObject({ balanceQtyTon: 12 })
+    expect(warehouse.points.find(point => point.date === '2027-01-03')).toMatchObject({ inboundQtyTon: 3, balanceQtyTon: 15 })
+    expect(warehouse.points.find(point => point.date === '2027-01-10')).toMatchObject({ inboundQtyTon: 4, balanceQtyTon: 19 })
+    expect(warehouse.points.find(point => point.date === '2027-01-17')).toMatchObject({ inboundQtyTon: 5, balanceQtyTon: 24 })
+  })
+
   it('reconciles all transit weeks independently per SKU without adding control totals to stock or arrivals', async () => {
     const pool = await createTestPool(true)
     await installFixture(pool)
