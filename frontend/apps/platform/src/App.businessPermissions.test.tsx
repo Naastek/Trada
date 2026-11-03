@@ -75,6 +75,36 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('button', { name: '放弃业务权限修改' })).toBeInTheDocument()
   })
 
+  it('blocks stale edits after returning to an App whose refresh fails, then restores its draft', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const original = fetchMock.getMockImplementation()!
+    let fail = false
+    fetchMock.mockImplementation(async (input, init) => {
+      if (fail && String(input).includes('/auth-user-operator/business-permissions')) throw new Error('权限重新读取失败')
+      return original(input, init)
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await openPermissionManagement(user)
+    await openAccountDetail(user, 'operator', 'business')
+    const nav = screen.getByRole('navigation', { name: 'App 权限导航' })
+    await user.click(within(nav).getByRole('button', { name: /FormDesk/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /Customer B/i }))
+    await user.click(within(nav).getByRole('button', { name: /Folio/ }))
+    fail = true
+    await user.click(within(nav).getByRole('button', { name: /FormDesk/ }))
+    await screen.findAllByText('权限重新读取失败')
+    const checkbox = screen.getByRole('checkbox', { name: /Customer B/i })
+    expect(checkbox).toBeChecked()
+    expect(checkbox).toBeDisabled()
+    expect(screen.getByRole('button', { name: '保存 FormDesk' })).toBeDisabled()
+    fail = false
+    await user.click(within(nav).getByRole('button', { name: /Folio/ }))
+    await user.click(within(nav).getByRole('button', { name: /FormDesk/ }))
+    await waitFor(() => expect(checkbox).toBeEnabled())
+    expect(checkbox).toBeChecked()
+  })
+
   it('shows permission loading failures in the selected App view', async () => {
     const fetchMock = mockFetchForAdmin()
     const original = fetchMock.getMockImplementation()!
@@ -522,9 +552,9 @@ describe('PassAuth UI', () => {
       const response = await baseImplementation(input, init)
       if (String(input) === '/api/passauth/accounts/auth-user-operator/business-permissions') {
         reads += 1
-        if (reads === 1) {
-          oldResponse = response
-          return oldRequest
+        if (reads <= 4) {
+          if (reads === 4) { oldResponse = response; return oldRequest }
+          return response
         }
         const body = await response.json()
         body.richer.data.pagePermissions = { ...body.richer.data.pagePermissions, role: 'finance', roleLabel: '财务' }
@@ -537,7 +567,7 @@ describe('PassAuth UI', () => {
     await openPermissionManagement(user)
     await user.click(screen.getByRole('button', { name: '编辑显示备注' }))
     let dialog = await screen.findByRole('dialog', { name: '批量编辑显示备注' })
-    await waitFor(() => expect(reads).toBe(1))
+    await waitFor(() => expect(reads).toBe(4))
     await user.click(within(dialog).getByRole('button', { name: '关闭' }))
     await user.click(screen.getByRole('button', { name: '编辑显示备注' }))
     dialog = await screen.findByRole('dialog', { name: '批量编辑显示备注' })
@@ -664,9 +694,9 @@ describe('PassAuth UI', () => {
     expect(within(butterCheckModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
     expect(within(labelModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
     expect(folioModule).toHaveTextContent('Folio 共享访问开关未打开')
-    expect(summaryRegion).toHaveTextContent('共享资料；已开通账号可新增、编辑资料及联系人')
+    expect(summaryRegion).toHaveTextContent('共享资料；新增、编辑资料及联系人按功能权限控制')
     expect(butterCheckModule).toHaveTextContent('为了黄油！ 共享访问开关未打开')
-    expect(labelModule).toHaveTextContent('进入状态暂未返回')
+    expect(await within(labelModule).findByRole('checkbox', { name: '查看资料' })).toBeDisabled()
   })
 
   it('saves Richer user function overrides through the account center', async () => {
@@ -710,7 +740,7 @@ describe('PassAuth UI', () => {
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const saveRows = businessRegion.querySelectorAll('.permission-save-row')
 
-    expect(saveRows).toHaveLength(4)
+    expect(saveRows).toHaveLength(9)
     expect(within(businessRegion).getByRole('button', { name: /^保存 FormDesk$/i })).toBeInTheDocument()
     expect(within(businessRegion).getByRole('button', { name: /^保存 Stoka$/i })).toBeInTheDocument()
     expect(within(businessRegion).getByRole('button', { name: /^保存 Seal$/i })).toBeInTheDocument()

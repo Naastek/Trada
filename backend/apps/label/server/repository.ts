@@ -1,3 +1,4 @@
+import { createCapabilityPermissions, type CapabilityPermissions } from './capabilityPermissions.js'
 import { DatabaseSync } from 'node:sqlite'
 
 import { HttpError } from './httpError.js'
@@ -5,6 +6,7 @@ import type { LabelTemplate } from './template.js'
 
 export interface SavedTemplate { template: LabelTemplate | null; version: number }
 export interface Repository {
+  permissions: CapabilityPermissions
   close(): void
   get(ownerAuthUserId: string): SavedTemplate
   put(ownerAuthUserId: string, expectedVersion: number, template: LabelTemplate): SavedTemplate
@@ -27,6 +29,7 @@ export function createRepository(sqlitePath: string): Repository {
     return row ? { template: JSON.parse(row.template_json) as LabelTemplate, version: row.version } : { template: null, version: 0 }
   }
   return {
+    permissions: createCapabilityPermissions(db),
     close: () => db.close(),
     get,
     put(owner, expectedVersion, template) {

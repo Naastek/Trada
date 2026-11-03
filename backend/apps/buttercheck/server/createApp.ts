@@ -1,3 +1,5 @@
+import { registerCapabilityRoutes } from './capabilityPermissions.js'
+import { requiredCapabilities } from './capabilityPolicy.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 
@@ -174,6 +176,7 @@ export function createApp(repository: Repository, options: CreateAppOptions) {
   app.disable('etag')
   app.use('/api', (_request, response, next) => { response.set('Cache-Control', 'private, no-store'); next() })
   app.use(express.json({ limit: '256kb' }))
+  registerCapabilityRoutes(app, repository.permissions, options.internalToken)
   app.get('/api/health', (_request, response) => response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled }))
   app.use('/api', async (request, _response, next) => {
     const authenticated = request as AuthenticatedRequest
@@ -183,6 +186,17 @@ export function createApp(repository: Repository, options: CreateAppOptions) {
         !request.headers.cookie?.includes('passauth_readonly_preview=')) repository.clearSessionId(authenticated.sessionId)
       next(error)
     }
+  })
+  app.get('/api/capabilities', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ permissionKeys: repository.permissions.get(actor.authUserId, actor.isPlatformAdmin).effectivePermissionKeys })
+  })
+  app.use('/api', (request, _response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      for (const key of requiredCapabilities(request)) repository.permissions.assert(actor, key)
+      next()
+    } catch (error) { next(error) }
   })
   app.use('/api', (request, _response, next) => {
     try {
@@ -197,7 +211,7 @@ export function createApp(repository: Repository, options: CreateAppOptions) {
   app.get('/api/bootstrap', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     const snapshot = repository.peekSession(actor)
-    response.json({ actor: publicActor(actor), tasks: snapshot.tasks, sessionGeneration: snapshot.sessionGeneration })
+    response.json({ actor: { ...publicActor(actor), permissionKeys: repository.permissions.get(actor.authUserId, actor.isPlatformAdmin).effectivePermissionKeys }, tasks: repository.permissions.allows(actor, 'tasks.view') ? snapshot.tasks : [], sessionGeneration: snapshot.sessionGeneration })
   })
   app.post('/api/session/start', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
@@ -205,7 +219,7 @@ export function createApp(repository: Repository, options: CreateAppOptions) {
     const expectedGeneration = body.expectedGeneration
     if (typeof expectedGeneration !== 'number' || !Number.isInteger(expectedGeneration) || expectedGeneration < 0) throw new HttpError(400, '开始核对请求无效')
     const sessionGeneration = repository.startSession(actor, expectedGeneration)
-    response.json({ actor: publicActor(actor), tasks: [], sessionGeneration })
+    response.json({ actor: { ...publicActor(actor), permissionKeys: repository.permissions.get(actor.authUserId, actor.isPlatformAdmin).effectivePermissionKeys }, tasks: [], sessionGeneration })
   })
   app.delete('/api/session', (request, response) => { repository.clearSession(requireActor(request as AuthenticatedRequest)); response.status(204).end() })
   app.get('/api/tasks', (request, response) => response.json({ tasks: repository.list(requireActor(request as AuthenticatedRequest)) }))

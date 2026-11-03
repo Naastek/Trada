@@ -6,6 +6,9 @@ import { localHttpOrigin, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopolog
 import { createApp } from './createApp.js'
 import { createRepository } from './repository.js'
 
+const internalToken = process.env.TRADA_INTERNAL_TOKEN?.trim()
+if (isProductionLikeEnvironment(process.env.NODE_ENV)) assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalToken)
+
 const host = process.env.HOST?.trim() || '127.0.0.1'
 const port = Number(process.env.PORT ?? TRADA_LOCAL_PORTS.label)
 if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('PORT must be a valid TCP port')
@@ -18,7 +21,7 @@ const platformAuthVerifyUrl = parsePlatformAuthVerifyUrl(process.env.PLATFORM_AU
 const token = process.env.FOLIO_LABEL_TOKEN?.trim()
 if (isProductionLikeEnvironment(process.env.NODE_ENV)) assertStrongProductionSecret('FOLIO_LABEL_TOKEN', token)
 const repository = createRepository(sqlitePath)
-const server = createApp(repository, {
+const server = createApp(repository, { internalToken,
   platformAuthMode, platformAuthVerifyUrl,
   platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
   folio: { baseUrl: process.env.FOLIO_BASE_URL?.trim() || localHttpOrigin(TRADA_LOCAL_PORTS.folio), token },

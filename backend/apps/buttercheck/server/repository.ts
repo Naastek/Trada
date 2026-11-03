@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite'
+import { createCapabilityPermissions, type CapabilityPermissions } from './capabilityPermissions.js'
 import { randomInt, randomUUID } from 'node:crypto'
 
 import { HttpError } from './httpError.js'
@@ -6,8 +8,9 @@ import type { Actor, Audit, Material, Task } from './types.js'
 export interface SessionActor extends Actor { sessionId: string; requestGeneration?: number }
 export interface ExtractionJob { id: string; taskId: string; fileId: string; sessionId: string; generation: number; attempts: number }
 export interface NewMaterial extends Material { jobId: string }
-export interface RepositoryOptions { idleTtlMs?: number; onRemoveTask?: (taskId: string) => void; onRemoveSession?: (sessionId: string) => void; now?: () => number }
+export interface RepositoryOptions { permissionSqlitePath?: string; idleTtlMs?: number; onRemoveTask?: (taskId: string) => void; onRemoveSession?: (sessionId: string) => void; now?: () => number }
 export interface Repository {
+  permissions: CapabilityPermissions
   close(): void
   touch(actor: SessionActor): void
   startSession(actor: SessionActor, expectedGeneration: number): number
@@ -65,6 +68,13 @@ function prepareNext(task: Task, actor: Actor, action: string, kind: 'content' |
 }
 
 export function createRepository(options: RepositoryOptions = {}): Repository {
+  if (process.env.NODE_ENV !== 'test' && !options.permissionSqlitePath) throw new Error('Buttercheck requires a durable permission database path')
+  const permissionDb = new DatabaseSync(options.permissionSqlitePath ?? ':memory:')
+  const permissionTables = permissionDb.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%'").all().map(row => row.name)
+  if ((['production', 'staging'].includes(process.env.NODE_ENV ?? '') && permissionTables.length !== 2) || permissionTables.some(name => !['buttercheck_capability_overrides', 'buttercheck_capability_audit'].includes(String(name))) || (permissionTables.length !== 0 && permissionTables.length !== 2)) {
+    permissionDb.close(); throw new Error('Buttercheck permission database identity mismatch')
+  }
+  const permissions = createCapabilityPermissions(permissionDb)
   const tasks = new Map<string, Task>()
   const taskSessions = new Map<string, string>()
   const sessions = new Map<string, SessionState>()
@@ -126,7 +136,8 @@ export function createRepository(options: RepositoryOptions = {}): Repository {
   expiryTimer.unref()
 
   return {
-    close() { clearInterval(expiryTimer); for (const sessionId of [...sessions.keys()]) removeSession(sessionId) },
+    permissions,
+    close() { clearInterval(expiryTimer); for (const sessionId of [...sessions.keys()]) removeSession(sessionId); permissionDb.close() },
     touch(actor) { session(actor) },
     startSession(actor, expectedGeneration) {
       pruneExpired()

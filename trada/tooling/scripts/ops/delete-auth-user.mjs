@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { eraseAccountCapabilities, validateCapabilityTables } from './account-capability-erasure.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -5347,7 +5348,9 @@ function openLabelErasureSqlite(sqlitePath, { readOnly = false, databaseIdentity
   try {
     const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name")
       .all().map((row) => row.name)
-    if (JSON.stringify(tables) !== JSON.stringify(['label_user_templates'])) {
+    const hasCapabilities = validateCapabilityTables(db, 'label')
+    const expected = hasCapabilities ? ['label_capability_audit', 'label_capability_overrides', 'label_user_templates'] : ['label_user_templates']
+    if (JSON.stringify(tables) !== JSON.stringify(expected)) {
       throw new Error(`${databaseIdentity} has an unknown table layout`)
     }
     return db
@@ -6618,6 +6621,10 @@ export function parseArgs(argv) {
     calculatorRequired: Boolean(process.env.CALCULATOR_SQLITE_PATH || process.env.TRADA_CALCULATOR_SQLITE_PATH),
     labelSqlite: process.env.TRADA_LABEL_SQLITE_PATH || process.env.LABEL_SQLITE_PATH || '',
     labelRequired: true,
+    folioSqlite: process.env.TRADA_FOLIO_SQLITE_PATH || '',
+    folioRequired: true,
+    buttercheckSqlite: process.env.TRADA_BUTTERCHECK_SQLITE_PATH || '',
+    buttercheckRequired: true,
     expensesStorageDir: process.env.EXPENSES_STORAGE_DIR || path.join(
       path.dirname(defaultExpensesSqlite),
       'uploads',
@@ -6666,6 +6673,10 @@ export function parseArgs(argv) {
     } else if (arg === '--label-sqlite') {
       options.labelSqlite = next()
       options.labelRequired = true
+    } else if (arg === '--folio-sqlite') {
+      options.folioSqlite = next(); options.folioRequired = true
+    } else if (arg === '--buttercheck-sqlite') {
+      options.buttercheckSqlite = next(); options.buttercheckRequired = true
     } else if (arg === '--backup-dir') options.backupDir = next()
     else if (arg === '--skip-stoka') options.stokaMode = 'none'
     else if (arg === '--stoka-compose-dir') options.stokaComposeDir = next()
@@ -6684,6 +6695,9 @@ export function parseArgs(argv) {
     options.expensesStorageDir = path.join(path.dirname(options.expensesSqlite), 'uploads')
   }
   options.authUserId = normalizeAuthUserId(options.authUserId)
+  for (const app of ['folio', 'buttercheck']) {
+    if (!options[`${app}Sqlite`] || !path.isAbsolute(options[`${app}Sqlite`])) throw new Error(`${app} requires an explicit absolute --${app}-sqlite path`)
+  }
   if (!options.labelSqlite || !path.isAbsolute(options.labelSqlite)) {
     throw new Error('Label account erasure requires an absolute --label-sqlite path or private TRADA_LABEL_SQLITE_PATH')
   }
@@ -7731,6 +7745,7 @@ export function runCli(options) {
 }
 
 function runCliUnlocked(options) {
+  const capabilityInspection = eraseAccountCapabilities(options)
   const inspection = inspectAccountErasureTargets(options)
   if (options.mode === 'dry-run') {
     const { stokaTargetSnapshot: _stokaTargetSnapshot, ...results } = inspection
@@ -7740,6 +7755,7 @@ function runCliUnlocked(options) {
       freeze: null,
       backups: null,
       ...results,
+      capabilities: capabilityInspection,
     }
   }
 
@@ -7847,6 +7863,9 @@ function runCliUnlocked(options) {
     }
   }
 
+  // The main checkpoint has frozen the account and verified the backup set.
+  // App-owned capability cleanup has independent verified, retryable backups; audit is retained.
+  eraseAccountCapabilities(options, true)
   assertCompletedLabelPhase(checkpoint, backups, options)
   for (const phase of ACCOUNT_ERASURE_PHASES) {
     if (phase === 'platform') assertCompletedLabelPhase(checkpoint, backups, options)

@@ -1,3 +1,4 @@
+import { mergePermissionSnapshot } from './businessPermissionAccess'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus } from "lucide-react"
@@ -18,7 +19,7 @@ import { MODULE_OPTIONS, accountMatchesModule } from "./accountPermissionModel"
 import { AccountDetailPanel } from './AccountDetail'
 import type { AccountDetailSection } from './AccountDetail'
 import { detailHistoryIndex, markDetailHistoryEntry, writeDetailUrl, writePermissionAppUrl } from './passAuthHistory'
-import { ROLE_LABEL_PROJECTS, accountDisplayName, projectRoleLabelOverride, currentProjectRoleLabelText, connectionStatusLabel, formatTemporaryCredential } from './idManagerPresentation'
+import { formatLoginTime, ROLE_LABEL_PROJECTS, accountDisplayName, projectRoleLabelOverride, currentProjectRoleLabelText, connectionStatusLabel, formatTemporaryCredential } from './idManagerPresentation'
 import type { RoleLabelProject, RoleLabelProjectKey, RoleLabelSnapshots } from './idManagerPresentation'
 interface IdManagerProps {
   currentAccount: PublicAccount
@@ -66,22 +67,6 @@ function mergeGrant(account: AccountWithGrants, grant: ModuleGrant): AccountWith
         : currentGrant,
     ),
   }
-}
-
-function formatLoginTime(value: string) {
-  const date = new Date(value)
-
-  if (Number.isNaN(date.getTime())) {
-    return value
-  }
-
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  const hour = String(date.getHours()).padStart(2, '0')
-  const minute = String(date.getMinutes()).padStart(2, '0')
-  const second = String(date.getSeconds()).padStart(2, '0')
-  return `${year}/${month}/${day} ${hour}:${minute}:${second}`
 }
 
 export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLeaveGuard }: IdManagerProps) {
@@ -176,7 +161,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
 
   const updateRoleSnapshot = useCallback((accountId: string, permissions: BusinessPermissions) => {
     roleSnapshotGeneration.current.set(accountId, (roleSnapshotGeneration.current.get(accountId) ?? 0) + 1)
-    setRoleLabelSnapshots((current) => ({ ...current, [accountId]: { permissions } }))
+    setRoleLabelSnapshots((current) => ({ ...current, [accountId]: { permissions: mergePermissionSnapshot(current[accountId]?.permissions, permissions) } }))
   }, [])
 
   const loadRoleLabelSnapshots = useCallback(async (targetAccounts: AccountWithGrants[]) => {

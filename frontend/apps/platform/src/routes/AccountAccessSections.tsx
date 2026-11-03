@@ -73,14 +73,14 @@ export function AccountAccessSections({
   useEffect(() => onBusyChange(busy), [busy, onBusyChange])
 
   const readBack = useCallback(async (key: ModuleKey, expected: boolean) => {
-    const [accountResponse, accessResponse] = await Promise.all([listAccounts(), getModuleAccessStatus(account.id)])
+    const [accountResponse, accessResponse] = await Promise.all([listAccounts(), getModuleAccessStatus(account.id, key)])
     const actualAccount = accountResponse.accounts.find((candidate) => candidate.id === account.id)
     if (!actualAccount || grantValues(actualAccount)[key] !== expected) throw new Error('结果待核对：开通状态尚未与请求一致')
-    setAccess(accessResponse)
+    setAccess(current => ({ ...current, ...accessResponse }))
     setSaved((current) => ({ ...current, [key]: expected }))
     onAccountVerified(actualAccount)
     if (expected && BUSINESS_PROFILE_KEYS.has(key)) {
-      const permissions = await getBusinessPermissions(account.id)
+      const permissions = await getBusinessPermissions(account.id, key as keyof import('../api').BusinessPermissions)
       const result = permissions[key as keyof typeof permissions]
       if (!result.ok || !result.data.profile || result.data.profile.authUserId !== account.id) {
         throw new Error('开通已保存，模块资料待核对；请先重新核对，再配置业务角色')

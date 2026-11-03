@@ -8,7 +8,7 @@ export function moduleData<T>(result: BusinessPermissions[keyof BusinessPermissi
 export function moduleDataScopeSummary(account: PublicAccount, moduleKey: ModuleKey, permissions: BusinessPermissions | null) {
   if (moduleKey === 'buttercheck') return '仅当前登录会话的核对任务，不跨会话共享'
   if (moduleKey === 'calculator') return '仅本人保存的测算，平台管理员也不例外'
-  if (moduleKey === 'folio') return '共享资料；已开通账号可新增、编辑资料及联系人'
+  if (moduleKey === 'folio') return '共享资料；新增、编辑资料及联系人按功能权限控制'
   if (moduleKey === 'label') return '仅本人保存的标签模板，平台管理员也不例外'
   if (moduleKey === 'expenses') return '本人报销；平台管理员另可维护共享规则'
   if (moduleKey === 'seal') return '按用印记录归属和授权；印章、签名另行授权'
@@ -36,7 +36,7 @@ export function moduleAccessFollowUp(status: ModuleAccessStatus | null | undefin
 }
 
 export function moduleAccessPillLabel(status: ModuleAccessStatus | null | undefined) {
-  if (!status) return '待检查'
+  if (!status || status.readError) return '状态待读取'
   return status.canOpen ? '可进入' : '不可进入'
 }
 
@@ -47,4 +47,8 @@ export function moduleAccessPillClass(status: ModuleAccessStatus | null | undefi
 export function moduleAccessReason(status: ModuleAccessStatus | null | undefined) {
   if (!status) return '状态暂未返回'
   return status.blockingReason ?? '已满足进入条件'
+}
+
+export function mergePermissionSnapshot(current: BusinessPermissions | undefined, incoming: BusinessPermissions): BusinessPermissions {
+  return { ...current, ...Object.fromEntries(Object.entries(incoming).filter(([, result]) => result && (result.ok || result.error.category !== 'not_requested'))) } as BusinessPermissions
 }

@@ -1,3 +1,4 @@
+import { createCapabilityAdminClient } from './capabilityAdminClient.js'
 import { hashPassword } from './auth/password.js'
 import { createFeishuIdentityStore } from '@trada/feishu-identity/store'
 import { loadFeishuIngressFromEnvironment } from '@trada/feishu-ingress'
@@ -41,6 +42,7 @@ const app = createApp(repository, {
   sessionCookiePath: config.sessionCookiePath,
   secureSessionCookie: config.secureSessionCookie,
   trustProxy: config.trustProxy,
+  capabilityAdminClient: createCapabilityAdminClient({ internalToken: config.internalToken }),
   moduleAdminClient: createHttpModuleAdminClient({
     formdeskBaseUrl: config.formdeskInternalBaseUrl,
     stokaBaseUrl: config.stokaInternalBaseUrl,

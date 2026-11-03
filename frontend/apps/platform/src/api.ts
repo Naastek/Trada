@@ -1,4 +1,4 @@
-import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 export type AccountStatus = 'active' | 'disabled'
@@ -178,6 +178,7 @@ export interface RicherBusinessPermissions {
 }
 
 export interface ModuleAccessStatus {
+  readError?: boolean
   moduleKey: ModuleKey
   grantEnabled: boolean
   profileLinked: boolean
@@ -442,12 +443,50 @@ export async function setModuleRoleLabel(accountId: string, moduleKey: ModuleKey
   )
 }
 
-export async function getBusinessPermissions(accountId: string) {
-  return requestJson<BusinessPermissions>(`/api/passauth/accounts/${accountId}/business-permissions`)
+export async function getBusinessPermissions(accountId: string, moduleKey?: keyof BusinessPermissions): Promise<BusinessPermissions> {
+  if (moduleKey) {
+    const response = await requestJson<BusinessPermissions>(`/api/passauth/accounts/${accountId}/business-permissions?moduleKey=${moduleKey}`)
+    if (!response?.[moduleKey] || typeof response[moduleKey].ok !== 'boolean') throw new Error('该 App 权限响应无效')
+    return response
+  }
+  const keys = ['formdesk', 'stoka', 'seal', 'richer'] as const
+  const entries = await Promise.all(keys.map(async key => {
+    try { return [key, (await getBusinessPermissions(accountId, key))[key]] as const }
+    catch (error) {
+      if (error instanceof PassAuthApiError && error.status === 401) throw error
+      return [key, { ok: false, error: { status: 503, category: 'unavailable', message: error instanceof Error ? error.message : '该 App 权限暂不可用' } }] as const
+    }
+  }))
+  return Object.fromEntries(entries) as unknown as BusinessPermissions
 }
 
-export async function getModuleAccessStatus(accountId: string) {
-  return requestJson<ModuleAccessStatusResponse>(`/api/passauth/accounts/${accountId}/module-access-status`)
+export type CapabilityApp = 'folio' | 'expenses' | 'calculator' | 'buttercheck' | 'label'
+export interface CapabilityState {
+  catalog: Array<{ key: string; label: string; group: string; requires?: string[]; adminOnly?: boolean }>
+  defaultPermissionKeys: string[]
+  effectivePermissionKeys: string[]
+  deniedKeys: string[]
+  version: number
+  locked: boolean
+}
+export interface CapabilityResponse { permissions: CapabilityState; accessStatus: ModuleAccessStatus }
+export function getCapabilities(accountId: string, app: CapabilityApp) {
+  return requestJson<CapabilityResponse>(`/api/passauth/accounts/${accountId}/capabilities/${app}`)
+}
+export function setCapabilities(accountId: string, app: CapabilityApp, deniedKeys: string[], version: number) {
+  return requestJson<CapabilityResponse>(`/api/passauth/accounts/${accountId}/capabilities/${app}`, { method: 'PUT', body: JSON.stringify({ deniedKeys, version }) })
+}
+
+export async function getModuleAccessStatus(accountId: string, moduleKey?: ModuleKey): Promise<ModuleAccessStatusResponse> {
+  if (moduleKey) return requestJson<ModuleAccessStatusResponse>(`/api/passauth/accounts/${accountId}/module-access-status?moduleKey=${moduleKey}`)
+  const entries = await Promise.all(MODULE_KEYS.map(async key => {
+    try { return [key, (await getModuleAccessStatus(accountId, key))[key]] as const }
+    catch (error) {
+      if (error instanceof PassAuthApiError && error.status === 401) throw error
+      return [key, { moduleKey: key, readError: true, grantEnabled: false, profileLinked: false, localStatus: null, canOpen: false, blockingReason: error instanceof Error ? error.message : '状态读取失败' }] as const
+    }
+  }))
+  return Object.fromEntries(entries) as ModuleAccessStatusResponse
 }
 
 export async function createPermissionDebugLaunch(accountId: string, moduleKey: ModuleKey) {

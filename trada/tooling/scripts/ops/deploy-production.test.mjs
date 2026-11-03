@@ -35,6 +35,7 @@ const deploymentHelpers = [
   'deploy-app-remote.sh',
   'stoka-retirement-release.mjs',
   'create-deploy-backups.mjs',
+  'prepare-capability-env.mjs',
   'verify-release-coverage.mjs',
   'release-coverage.json',
   'backup-integrity.mjs',
@@ -386,7 +387,7 @@ test('release metadata is generated from the confirmed archive and the full SHA 
   const remote = await readFile(remoteUrl, 'utf8')
   assert.match(launcher, /node "\$tmpdir\/trada\/tooling\/scripts\/release\/resolve-release-metadata\.mjs"/)
   assert.match(launcher, /--revision "\$confirmed_head" --write "\$tmpdir\/\.trada-release\.json"/)
-  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$folio_web_root"\s+"\$folio_sqlite_path"\s+"\$confirmed_head"\s+"\$stoka_static_parent"\s+"\$buttercheck_web_root"\s+"\$label_web_root"\s+"\$label_sqlite_path"\s*\)/)
+  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$folio_web_root"\s+"\$folio_sqlite_path"\s+"\$confirmed_head"\s+"\$stoka_static_parent"\s+"\$buttercheck_web_root"\s+"\$label_web_root"\s+"\$label_sqlite_path"\s+"\$buttercheck_sqlite_path"\s*\)/)
   assert.match(remote, /confirmed_release_head="\$\(decode_arg "\$\{34\}"\)"/)
   assert.match(remote, /stoka_static_parent="\$\(decode_arg "\$\{35\}"\)"/)
   assert.match(remote, /buttercheck_web_root="\$\(decode_arg "\$\{36\}"\)"/)
@@ -746,6 +747,7 @@ test('deployment backup manifest verifies all database identities and keeps ever
       ['calculator', 'calculator_saved_calculations'],
       ['folio', 'folio_records'],
       ['label', 'label_user_templates'],
+      ['buttercheck', 'buttercheck_capability_overrides'],
     ]
     for (const [identity, table] of specs) {
       const source = path.join(sourceRoot, `${identity}.sqlite`)
@@ -778,14 +780,14 @@ test('deployment backup manifest verifies all database identities and keeps ever
     assert.equal(manifest.schemaVersion, 2)
     assert.equal(manifest.operation, 'production-deploy:test-release')
     assert.equal(manifest.artifacts.passauth.feishuIdentityState, 'disabled-uninitialized')
-    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['calculator', 'expenses', 'folio', 'formdesk', 'label', 'passauth', 'seal', 'stoka'])
+    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['buttercheck', 'calculator', 'expenses', 'folio', 'formdesk', 'label', 'passauth', 'seal', 'stoka'])
     assert.equal((await stat(backupRoot)).mode & 0o777, 0o700)
-    for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'calculator.sqlite', 'folio.sqlite', 'label.sqlite', 'stoka.sql', 'backup-manifest.json']) {
+    for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'calculator.sqlite', 'folio.sqlite', 'label.sqlite', 'buttercheck.sqlite', 'stoka.sql', 'backup-manifest.json']) {
       assert.equal((await stat(path.join(backupRoot, file))).mode & 0o777, 0o600, file)
     }
     assert.deepEqual(
       (await readdir(backupRoot)).sort(),
-      ['backup-manifest.json', 'calculator.sqlite', 'expenses.sqlite', 'folio.sqlite', 'formdesk.sqlite', 'label.sqlite', 'passauth.sqlite', 'seal.sqlite', 'stoka.sql'],
+      ['backup-manifest.json', 'buttercheck.sqlite', 'calculator.sqlite', 'expenses.sqlite', 'folio.sqlite', 'formdesk.sqlite', 'label.sqlite', 'passauth.sqlite', 'seal.sqlite', 'stoka.sql'],
     )
     const directorySync = spawnSync(process.execPath, [
       deployBackupScript,
@@ -843,7 +845,7 @@ test('deployment backup manifest omits only explicitly optional uninitialized ap
       'manifest',
       '--directory', backupRoot,
       '--operation', 'production-deploy:first-apps',
-      '--optional-database-identities', 'expenses,calculator,folio,label',
+      '--optional-database-identities', 'expenses,calculator,folio,label,buttercheck',
       '--feishu-identity-state', 'disabled-uninitialized',
     ], { cwd: process.cwd(), encoding: 'utf8' })
 
@@ -2969,9 +2971,10 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   ].join('\n'))
   await writeFile(passauthEnv, [
     'NODE_ENV=production',
+    'TRADA_INTERNAL_TOKEN=' + 'c'.repeat(64),
     `PLATFORM_SQLITE_PATH=${path.join(root, 'passauth-data/platform.sqlite')}`,
     '',
-  ].join('\n'))
+  ].join('\n'), { mode: 0o600 })
   await writeFile(formdeskBridge, [
     'AUTH_BRIDGE_SECRET=test-only',
     'TRADA_INTERNAL_TOKEN=test-only',
@@ -3543,7 +3546,7 @@ exec /bin/rm "$@"
     ...(legacyFapiao ? [fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage] : ['', '', '']),
     web.richer, richerEnv, path.join(root, 'richer-data/storage'), path.join(root, 'richer-data/backups'),
     web.calculator, path.join(root, 'calculator-data/calculator.sqlite'),
-    web.folio, path.join(root, 'folio-data/folio.sqlite'), productionHead, stokaStaticParent, web.buttercheck, web.label, path.join(root, 'label-data/label.sqlite'),
+    web.folio, path.join(root, 'folio-data/folio.sqlite'), productionHead, stokaStaticParent, web.buttercheck, web.label, path.join(root, 'label-data/label.sqlite'), path.join(root, 'buttercheck-data/buttercheck-permissions.sqlite'),
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {
@@ -5054,6 +5057,9 @@ test('explicit full release onboards ButterCheck when the previous eight-App run
     assert.equal((await readFile(path.join(fixture.state, 'active-trada-buttercheck'), 'utf8')).trim(), 'active')
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /systemctl:restart .*trada-buttercheck/)
+    const initialize = log.indexOf('buttercheck/dist-server/server/initializePermissions.js')
+    assert.ok(initialize >= 0 && initialize < log.search(/systemctl:restart .*trada-buttercheck/), log)
+    assert.match(await readFile(path.join(fixture.units, 'trada-buttercheck.service'), 'utf8'), /buttercheck-permissions\.sqlite/)
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }

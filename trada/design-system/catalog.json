@@ -2116,7 +2116,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/routes/IdManager.tsx",
-              "sha256": "481d80c1736db9f103a9357f92235879fc7d64761dfd80e51773802f61c724ef"
+              "sha256": "e6959b7738346e7adee9b405aa809153127b3c3f83e56b988132fc9a827aa4a9"
             },
             {
               "kind": "test",
@@ -2126,7 +2126,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/App.businessPermissions.test.tsx",
-              "sha256": "141b2bffa99f51dd9b9f304dbc6d0748356fc30fd8f6f40e1212e2fe3e1a7ffb"
+              "sha256": "143e7173d9927eedae441ce78396a52b122ce2c8eb7646079b578889bf9808c3"
             }
           ],
           "unknowns": [
@@ -2252,7 +2252,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/routes/IdManager.tsx",
-              "sha256": "481d80c1736db9f103a9357f92235879fc7d64761dfd80e51773802f61c724ef"
+              "sha256": "e6959b7738346e7adee9b405aa809153127b3c3f83e56b988132fc9a827aa4a9"
             },
             {
               "kind": "test",
@@ -2267,7 +2267,7 @@
             {
               "kind": "test",
               "path": "frontend/apps/platform/src/App.businessPermissions.test.tsx",
-              "sha256": "141b2bffa99f51dd9b9f304dbc6d0748356fc30fd8f6f40e1212e2fe3e1a7ffb"
+              "sha256": "143e7173d9927eedae441ce78396a52b122ce2c8eb7646079b578889bf9808c3"
             },
             {
               "kind": "source",
@@ -2277,7 +2277,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/platform/src/routes/AccountAccessSections.tsx",
-              "sha256": "89a810c07e434dd3ba2349e75755657eae8caaa42837b80abc42002df32c4797"
+              "sha256": "95ab6f8e0a25aaa8543c2715420e5fedcb6e6772dedac5fcd658d4a7b85fdf65"
             }
           ],
           "unknowns": [
@@ -2351,42 +2351,42 @@
           "columnBindings": [
             {
               "table": "login-records",
-              "key": "th@801:1",
+              "key": "th@786:1",
               "label": "登录时间",
               "semantic": "businessDate",
               "source": "frontend/apps/platform/src/routes/IdManager.tsx",
-              "sourceSha256": "481d80c1736db9f103a9357f92235879fc7d64761dfd80e51773802f61c724ef",
-              "line": 801,
+              "sourceSha256": "e6959b7738346e7adee9b405aa809153127b3c3f83e56b988132fc9a827aa4a9",
+              "line": 786,
               "kind": "th-position"
             },
             {
               "table": "login-records",
-              "key": "th@802:1",
+              "key": "th@787:1",
               "label": "账号",
               "semantic": "code",
               "source": "frontend/apps/platform/src/routes/IdManager.tsx",
-              "sourceSha256": "481d80c1736db9f103a9357f92235879fc7d64761dfd80e51773802f61c724ef",
-              "line": 802,
+              "sourceSha256": "e6959b7738346e7adee9b405aa809153127b3c3f83e56b988132fc9a827aa4a9",
+              "line": 787,
               "kind": "th-position"
             },
             {
               "table": "login-records",
-              "key": "th@803:1",
+              "key": "th@788:1",
               "label": "用户代理",
               "semantic": "note",
               "source": "frontend/apps/platform/src/routes/IdManager.tsx",
-              "sourceSha256": "481d80c1736db9f103a9357f92235879fc7d64761dfd80e51773802f61c724ef",
-              "line": 803,
+              "sourceSha256": "e6959b7738346e7adee9b405aa809153127b3c3f83e56b988132fc9a827aa4a9",
+              "line": 788,
               "kind": "th-position"
             },
             {
               "table": "module-notes",
-              "key": "th@962:1",
+              "key": "th@947:1",
               "label": "账号",
               "semantic": "code",
               "source": "frontend/apps/platform/src/routes/IdManager.tsx",
-              "sourceSha256": "481d80c1736db9f103a9357f92235879fc7d64761dfd80e51773802f61c724ef",
-              "line": 962,
+              "sourceSha256": "e6959b7738346e7adee9b405aa809153127b3c3f83e56b988132fc9a827aa4a9",
+              "line": 947,
               "kind": "th-position"
             },
             {
@@ -2396,7 +2396,7 @@
               "semantic": "note",
               "line": 14,
               "source": "frontend/apps/platform/src/routes/idManagerPresentation.ts",
-              "sourceSha256": "effca19842937e774d19b264589420f502a695285385901d2bfa2b7ea918ca45",
+              "sourceSha256": "7cbb830459e320a0e327e6d8a35d2decf968478329eac52cccba6533d6c24fa4",
               "kind": "finite-generated"
             },
             {
@@ -2406,7 +2406,7 @@
               "semantic": "note",
               "line": 14,
               "source": "frontend/apps/platform/src/routes/idManagerPresentation.ts",
-              "sourceSha256": "effca19842937e774d19b264589420f502a695285385901d2bfa2b7ea918ca45",
+              "sourceSha256": "7cbb830459e320a0e327e6d8a35d2decf968478329eac52cccba6533d6c24fa4",
               "kind": "finite-generated"
             }
           ],
@@ -2417,7 +2417,7 @@
               "module:{moduleKey}"
             ],
             "source": "frontend/apps/platform/src/routes/idManagerPresentation.ts",
-            "sourceSha256": "effca19842937e774d19b264589420f502a695285385901d2bfa2b7ea918ca45"
+            "sourceSha256": "7cbb830459e320a0e327e6d8a35d2decf968478329eac52cccba6533d6c24fa4"
           }
         },
         {
@@ -14238,7 +14238,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "c275f7c7746f5a276e4b7ecb44ddaee0b87453f06a74ebd3995c03f9e815a9fb"
+              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
             },
             {
               "kind": "test",
@@ -14935,7 +14935,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "c275f7c7746f5a276e4b7ecb44ddaee0b87453f06a74ebd3995c03f9e815a9fb"
+              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
             },
             {
               "kind": "test",
@@ -14977,7 +14977,7 @@
               "folio-tasks"
             ],
             "reason": "kind fallback accepts catalog key or activity view and is normalized to view after boot",
-            "sourceSha256": "c275f7c7746f5a276e4b7ecb44ddaee0b87453f06a74ebd3995c03f9e815a9fb"
+            "sourceSha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
           }
         },
         {
@@ -15000,12 +15000,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sha256": "efdcf8b04e1c63fe5c40a6dd05e2e9532e6856bcbc179a71e169b121a43c7360"
+              "sha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de"
             },
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "c275f7c7746f5a276e4b7ecb44ddaee0b87453f06a74ebd3995c03f9e815a9fb"
+              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
             },
             {
               "kind": "test",
@@ -15056,52 +15056,52 @@
           "columnBindings": [
             {
               "table": "contacts",
-              "key": "th@114:1",
+              "key": "th@117:1",
               "label": "姓名",
               "semantic": "identity",
               "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "efdcf8b04e1c63fe5c40a6dd05e2e9532e6856bcbc179a71e169b121a43c7360",
-              "line": 114,
+              "sourceSha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de",
+              "line": 117,
               "kind": "th-position"
             },
             {
               "table": "contacts",
-              "key": "th@114:2",
+              "key": "th@117:2",
               "label": "联系电话",
               "semantic": "contact",
               "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "efdcf8b04e1c63fe5c40a6dd05e2e9532e6856bcbc179a71e169b121a43c7360",
-              "line": 114,
+              "sourceSha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de",
+              "line": 117,
               "kind": "th-position"
             },
             {
               "table": "contacts",
-              "key": "th@114:3",
+              "key": "th@117:3",
               "label": "所属主体",
               "semantic": "identity",
               "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "efdcf8b04e1c63fe5c40a6dd05e2e9532e6856bcbc179a71e169b121a43c7360",
-              "line": 114,
+              "sourceSha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de",
+              "line": 117,
               "kind": "th-position"
             },
             {
               "table": "contacts",
-              "key": "th@114:4",
+              "key": "th@117:4",
               "label": "资料状态",
               "semantic": "status",
               "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "efdcf8b04e1c63fe5c40a6dd05e2e9532e6856bcbc179a71e169b121a43c7360",
-              "line": 114,
+              "sourceSha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de",
+              "line": 117,
               "kind": "th-position"
             },
             {
               "table": "contacts",
-              "key": "th@114:5",
+              "key": "th@117:5",
               "label": "操作",
               "semantic": "actions",
               "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "efdcf8b04e1c63fe5c40a6dd05e2e9532e6856bcbc179a71e169b121a43c7360",
-              "line": 114,
+              "sourceSha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de",
+              "line": 117,
               "kind": "th-position"
             }
           ]
@@ -15131,7 +15131,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "c275f7c7746f5a276e4b7ecb44ddaee0b87453f06a74ebd3995c03f9e815a9fb"
+              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
             },
             {
               "kind": "test",
@@ -15232,7 +15232,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "c275f7c7746f5a276e4b7ecb44ddaee0b87453f06a74ebd3995c03f9e815a9fb"
+              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
             },
             {
               "kind": "test",
@@ -15375,7 +15375,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "c275f7c7746f5a276e4b7ecb44ddaee0b87453f06a74ebd3995c03f9e815a9fb"
+              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
             },
             {
               "kind": "test",
@@ -15461,7 +15461,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "c275f7c7746f5a276e4b7ecb44ddaee0b87453f06a74ebd3995c03f9e815a9fb"
+              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
             },
             {
               "kind": "test",
@@ -15526,7 +15526,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "c275f7c7746f5a276e4b7ecb44ddaee0b87453f06a74ebd3995c03f9e815a9fb"
+              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
             },
             {
               "kind": "test",
@@ -16344,12 +16344,12 @@
             {
               "kind": "source",
               "path": "frontend/apps/label/src/App.tsx",
-              "sha256": "40741998472fd43bc6b62136401a130f7b46bb501b788e3ba1e41c343afd895c"
+              "sha256": "ac5bf9515b1f56ba0902026f15822a0db0c33c54e91fcb560d9497757131c9e2"
             },
             {
               "kind": "test",
               "path": "frontend/apps/label/src/App.test.tsx",
-              "sha256": "428eba8769880534879174678f94d0279623929962cae014b35215f0e0cc9931"
+              "sha256": "1fbfe1fea754d2d546aa15a80cd4dc4f5a8c1bae073686303344e57ae49f039e"
             }
           ],
           "urlProof": [

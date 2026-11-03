@@ -449,7 +449,7 @@ function sealPermissionOverridePayload(input: PagePermissionOverrideUpdateInput)
   }
 }
 
-async function requestJsonWithTimeout<T>(
+export async function requestJsonWithTimeout<T>(
   baseUrl: string,
   internalToken: string,
   path: string,

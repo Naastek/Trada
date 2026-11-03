@@ -17,7 +17,7 @@ export function parseRuntimeMode(value: string | undefined): 'legacy' | 'read-mo
   if (mode !== 'legacy' && mode !== 'read-model' && mode !== 'primary') throw new Error('FOLIO_RUNTIME_MODE must be legacy, read-model or primary')
   return mode
 }
-type Auth = Pick<CreateAppOptions, 'authOverride' | 'platformAuthMode' | 'platformAuthVerifyUrl' | 'platformSessionCookieName' | 'labelToken' | 'taskAssignees' | 'actorDirectory'>
+type Auth = Pick<CreateAppOptions, 'internalToken' | 'authOverride' | 'platformAuthMode' | 'platformAuthVerifyUrl' | 'platformSessionCookieName' | 'labelToken' | 'taskAssignees' | 'actorDirectory'>
 /** Constructs no legacy sync service, event inbox, subscription, or write client. */
 export function createReadModelRuntime(options: {
   sqlitePath: string

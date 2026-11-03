@@ -1,10 +1,13 @@
 import { mkdirSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
-import { parsePlatformAuthMode, parsePlatformAuthVerifyUrl } from '@trada/shared/moduleAccess'
+import { assertStrongProductionSecret, isProductionLikeEnvironment, parsePlatformAuthMode, parsePlatformAuthVerifyUrl } from '@trada/shared/moduleAccess'
 import { localHttpOrigin, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopology'
 
 import { createApp } from './createApp.js'
 import { createRepository } from './repository.js'
+
+const internalToken = process.env.TRADA_INTERNAL_TOKEN?.trim()
+if (isProductionLikeEnvironment(process.env.NODE_ENV)) assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalToken)
 
 const host = process.env.HOST?.trim() || '127.0.0.1'
 const port = Number(process.env.PORT ?? TRADA_LOCAL_PORTS.calculator)
@@ -15,7 +18,7 @@ const platformAuthMode = parsePlatformAuthMode(process.env.PLATFORM_AUTH_MODE, '
 if (platformAuthMode !== 'required') throw new Error('Calculator 仅支持 PassAuth required 模式')
 const platformAuthVerifyUrl = parsePlatformAuthVerifyUrl(process.env.PLATFORM_AUTH_VERIFY_URL ?? localHttpOrigin(TRADA_LOCAL_PORTS.passauth), platformAuthMode)
 const repository = createRepository(sqlitePath)
-const server = createApp(repository, { platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session' })
+const server = createApp(repository, { internalToken, platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session' })
   .listen(port, host, () => console.log(`Calculator API listening on http://${host}:${port}`))
 function shutdown() { server.close(() => { repository.close(); process.exit(0) }) }
 process.on('SIGTERM', shutdown)

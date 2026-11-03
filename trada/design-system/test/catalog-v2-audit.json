@@ -111,20 +111,20 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 6,
-      "bindingDigest": "3927e65c5b63caf53013c697bc28cb65f9839d42245a4fbe1a3d3d900e6b7cdb",
+      "bindingDigest": "77b9690c7f896e95586470d315a0875dc409cbdd168f6d012ac26e8a7ec7b36c",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "df55757471fb60c0c69f0d188203ba37b5f7514a6aef7ddb41669f083e775aaa",
+      "dynamicDigest": "fe487965791eb021804862d210ee621a009340777bb318427cb8c0494ed1a49f",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/platform/src/routes/IdManager.tsx",
           "kind": "th-position",
-          "group": "table@34104",
+          "group": "table@33736",
           "anchor": "<table className=\"account-table login-records-table\" aria-label=\"登录记录\">"
         },
         {
           "source": "frontend/apps/platform/src/routes/IdManager.tsx",
           "kind": "th-position",
-          "group": "table@39166",
+          "group": "table@38798",
           "anchor": "<table className=\"account-table module-role-label-table\" aria-label=\"所有用户显示备注\">"
         }
       ]
@@ -1414,7 +1414,7 @@
       "listGroup": null,
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "b8d01f4d798055bffbdcd9cd6dd44196ca344961110c6266adcd3546186549ca",
+      "exceptionDigest": "614e23ce03053af23abaa4ec46fab56078284146dd3ada2425f5ff8942122fd5",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": []
     },
@@ -1423,7 +1423,7 @@
       "surface": "table",
       "listGroup": "master-data",
       "bindingCount": 5,
-      "bindingDigest": "1dd81fcdd747d7123ab38b3e426305d43c78b001c267630fb025564632fdd97a",
+      "bindingDigest": "64bb7871f46ece91db6c1bcc1b3a02407f35a3d1dee85388765bf0fb426c362f",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
@@ -1434,7 +1434,7 @@
         {
           "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
           "kind": "th-position",
-          "group": "table@7354",
+          "group": "table@7688",
           "anchor": "<table className=\"folio-table folio-contacts__table\">"
         }
       ]

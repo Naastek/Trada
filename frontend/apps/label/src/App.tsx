@@ -145,6 +145,8 @@ export default function App() {
       if (revision !== editRevision.current) throw new Error('内容已修改，请重新打印。')
       const invalid = printedFields.some(f => f.sourceId && !(f.kind === 'contact' ? latest.contacts : latest.entities).some(r => r.id === f.sourceId && r.version === f.sourceVersion))
       if (invalid) throw new Error('Folio 资料已变化，请更新所选资料后打印。')
+      await api.authorizePrint()
+      if (!printSessionAllowed.current || attempt !== printAttempt.current || revision !== editRevision.current) return
       printAuthorizationRef.current = true
       flushSync(() => setPrintAuthorized(true))
       if (!printSessionAllowed.current || attempt !== printAttempt.current) return

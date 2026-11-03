@@ -10,6 +10,8 @@ import type { SessionActor } from './repository.js'
 
 export interface AuthenticatedRequest extends express.Request { readonlyPreview?: ReadOnlyPreviewContext; actor?: SessionActor; sessionId?: string }
 export interface AuthOptions {
+  internalToken?: string
+
   authOverride?: SessionActor
   platformAuthMode?: PlatformAuthMode
   platformAuthVerifyUrl?: string

@@ -1041,9 +1041,15 @@ test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () 
     'dry-run',
     '--auth-user-id', targetAuthUserId,
     '--label-sqlite', '/private/label.sqlite',
+    '--folio-sqlite', '/private/folio.sqlite',
+    '--buttercheck-sqlite', '/private/buttercheck.sqlite',
     '--fapiaorule-sqlite', '/private/fapiaorule.sqlite',
     '--skip-stoka',
   ])
+  assert.equal(options.folioSqlite, '/private/folio.sqlite')
+  assert.equal(options.buttercheckSqlite, '/private/buttercheck.sqlite')
+  assert.throws(() => parseArgs(['dry-run', '--auth-user-id', targetAuthUserId, '--label-sqlite', '/private/label.sqlite', '--skip-stoka']), /folio requires an explicit absolute/)
+  assert.throws(() => parseArgs(['dry-run', '--auth-user-id', targetAuthUserId, '--label-sqlite', '/private/label.sqlite', '--folio-sqlite', '/private/folio.sqlite', '--skip-stoka']), /buttercheck requires an explicit absolute/)
   assert.equal(options.fapiaoruleSqlite, '/private/fapiaorule.sqlite')
   assert.equal(options.fapiaoruleStorageDir, '/private/uploads')
   assert.equal(options.stokaMode, 'none')
@@ -1052,6 +1058,8 @@ test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () 
     'dry-run',
     '--auth-user-id', targetAuthUserId,
     '--label-sqlite', '/private/label.sqlite',
+    '--folio-sqlite', '/private/folio.sqlite',
+    '--buttercheck-sqlite', '/private/buttercheck.sqlite',
     '--fapiaorule-sqlite', '/private/fapiaorule.sqlite',
     '--fapiaorule-storage-dir', '/mnt/fapiaorule-files',
     '--skip-stoka',
@@ -1062,6 +1070,8 @@ test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () 
     'dry-run',
     '--auth-user-id', targetAuthUserId,
     '--label-sqlite', '/private/label.sqlite',
+    '--folio-sqlite', '/private/folio.sqlite',
+    '--buttercheck-sqlite', '/private/buttercheck.sqlite',
     '--expenses-sqlite', '/private/expenses.sqlite',
     '--skip-stoka',
   ])
@@ -1072,12 +1082,14 @@ test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () 
     'dry-run',
     '--auth-user-id', targetAuthUserId,
     '--label-sqlite', '/private/label.sqlite',
+    '--folio-sqlite', '/private/folio.sqlite',
+    '--buttercheck-sqlite', '/private/buttercheck.sqlite',
     '--calculator-sqlite', '/private/calculator.sqlite',
     '--skip-stoka',
   ])
   assert.equal(calculator.calculatorSqlite, '/private/calculator.sqlite')
   assert.throws(() => parseArgs([
-    'apply', '--auth-user-id', targetAuthUserId, '--confirmation', '完全删除', '--skip-stoka',
+    'apply', '--auth-user-id', targetAuthUserId, '--confirmation', '完全删除', '--folio-sqlite', '/private/folio.sqlite', '--buttercheck-sqlite', '/private/buttercheck.sqlite', '--skip-stoka',
   ]), /Label account erasure requires an absolute/)
 })
 
@@ -4012,7 +4024,7 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
     }
     assert.throws(
       () => runCli({ ...options, mode: 'apply', labelSqlite: path.join(tmpdir, 'missing-label.sqlite') }),
-      /Label database does not exist/,
+      /label capability database is missing/,
     )
     const platformBefore = new DatabaseSync(paths.platform, { readOnly: true })
     try {
@@ -6912,6 +6924,7 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/www/Folio O'Hare",
     "/var/lib/Folio O'Hare/folio.sqlite",
   ]
+  const buttercheckSqlitePath = "/var/lib/ButterCheck O'Hare/buttercheck-permissions.sqlite"
   const buttercheckWebRoot = "/var/www/ButterCheck O'Hare"
   const labelValues = [
     "/var/www/Label O'Hare",
@@ -7037,6 +7050,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
           TRADA_FOLIO_WEB_ROOT: folioValues[0],
           TRADA_FOLIO_SQLITE_PATH: folioValues[1],
           TRADA_BUTTERCHECK_WEB_ROOT: buttercheckWebRoot,
+          TRADA_BUTTERCHECK_SQLITE_PATH: buttercheckSqlitePath,
           TRADA_LABEL_WEB_ROOT: labelValues[0],
           TRADA_LABEL_SQLITE_PATH: labelValues[1],
         },
@@ -7049,7 +7063,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     const remoteCommand = sshArgs.at(-1) ?? ''
     const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
-    assert.equal(decodedArgs.length, 38)
+    assert.equal(decodedArgs.length, 39)
     assert.deepEqual(decodedArgs.slice(0, 16), activeRemoteValues)
     assert.match(decodedArgs[16], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
     assert.equal(decodedArgs[17], 'https://public.example.invalid')
@@ -7062,6 +7076,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     assert.equal(decodedArgs[34], '/var/www/stoka-static')
     assert.equal(decodedArgs[35], buttercheckWebRoot)
     assert.deepEqual(decodedArgs.slice(36, 38), labelValues)
+    assert.equal(decodedArgs[38], buttercheckSqlitePath)
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 8), [

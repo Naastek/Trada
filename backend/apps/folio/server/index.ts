@@ -2,7 +2,7 @@ import { feishuSourceIdentity } from './feishuReadClient.js'
 import { fileURLToPath } from 'node:url'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
-import { parsePlatformAuthMode, parsePlatformAuthVerifyUrl } from '@trada/shared/moduleAccess'
+import { assertStrongProductionSecret, isProductionLikeEnvironment, parsePlatformAuthMode, parsePlatformAuthVerifyUrl } from '@trada/shared/moduleAccess'
 import { localHttpOrigin } from '@trada/shared/runtimeTopology'
 
 import { createPrimaryRuntime } from './primaryRuntime.js'
@@ -22,6 +22,9 @@ import { createDeletionSubscription } from './deletionSubscription.js'
 import { loadLabelToken } from './labelToken.js'
 import { createReadModelRuntime, parseRuntimeMode } from './readModelRuntime.js'
 import { parseBackgroundMode, startBackgroundWork } from './backgroundWork.js'
+
+const internalToken = process.env.TRADA_INTERNAL_TOKEN?.trim()
+if (isProductionLikeEnvironment(process.env.NODE_ENV)) assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalToken)
 
 const host = process.env.HOST?.trim() || '127.0.0.1'
 const port = Number(process.env.PORT ?? 8797)
@@ -48,7 +51,7 @@ if (runtimeMode === 'primary') {
     return { journalPath, releasePath, commit: metadata.source.commit as string, sqlitePath, sourceIdentity, probeToken: process.env.TRADA_INTERNAL_TOKEN?.trim() ?? '' }
   })() : undefined
   const accountDirectory = platformAuthVerifyUrl ? createTaskAssigneeDirectory({ platformBaseUrl: platformAuthVerifyUrl, internalToken: process.env.TRADA_INTERNAL_TOKEN }) : undefined
-  const runtime = createPrimaryRuntime({ sqlitePath, config, startup, projectionConfig: loadProjectionConfig(process.env), paused: backgroundMode === 'paused', intervalMs, auth: { ...(accountDirectory ? { taskAssignees: accountDirectory, actorDirectory: accountDirectory } : {}), labelToken, platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session' } })
+  const runtime = createPrimaryRuntime({ sqlitePath, config, startup, projectionConfig: loadProjectionConfig(process.env), paused: backgroundMode === 'paused', intervalMs, auth: { internalToken, ...(accountDirectory ? { taskAssignees: accountDirectory, actorDirectory: accountDirectory } : {}), labelToken, platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session' } })
   const server = runtime.app.listen(port, host, () => { console.log(`Folio API listening on http://${host}:${port}`); runtime.start() })
   let closing = false
   const shutdown = () => { if (closing) return; closing = true; runtime.pause(); server.close(() => { void runtime.stop().then(() => process.exit(0), () => process.exit(1)) }) }
@@ -68,7 +71,7 @@ if (runtimeMode === 'primary') {
   const runtime = createReadModelRuntime({
     sqlitePath, config, journalPath, releasePath, commit: metadata.source.commit, probeToken: process.env.TRADA_INTERNAL_TOKEN?.trim() ?? '',
     projectionConfig: loadProjectionConfig(process.env), paused: backgroundMode === 'paused', intervalMs,
-    auth: { labelToken, platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session', ...(accountDirectory ? { taskAssignees: accountDirectory, actorDirectory: accountDirectory } : {}) },
+    auth: { internalToken, labelToken, platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session', ...(accountDirectory ? { taskAssignees: accountDirectory, actorDirectory: accountDirectory } : {}) },
   })
   const server = runtime.app.listen(port, host, () => {
     console.log(`Folio API listening on http://${host}:${port}`)
@@ -106,7 +109,7 @@ consumerRouter.use(createSourceSnapshotRoutes(repository, projection, projection
 const service = createSyncService(repository, feishuClient, projection)
 const background = startBackgroundWork({ mode: backgroundMode, intervalMs, sync: service, subscription: deletionSubscription, inboxes: [eventInbox, changeInbox], projection })
 const accountDirectory = platformAuthVerifyUrl ? createTaskAssigneeDirectory({ platformBaseUrl: platformAuthVerifyUrl, internalToken: process.env.TRADA_INTERNAL_TOKEN }) : undefined
-const server = createApp(repository, { maintenancePaused: backgroundMode === 'paused', changeInbox: changeInbox ?? undefined, feishuEventRouter: eventRouter, consumerRouter, versionRouter: createVersionRoutes(repository, projectionConfig), labelToken, platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session', ...(accountDirectory ? { taskAssignees: accountDirectory, actorDirectory: accountDirectory } : {}), sync: { getStatus: () => ({ ...service.status(), deletionEvents: { ...eventRouter.state, ...deletionSubscription.status() } }), run: service.run, restoreDeletion: service.restoreDeletion, resolveUncertainDeletionRestore: service.resolveUncertainDeletionRestore, resolveUncertain: service.resolveUncertain, uploadAttachment: service.uploadAttachment, downloadAttachment: service.downloadAttachment }, projection: { run: projection.runAfterChanges, status: projection.status, getManagedFields: projection.getManagedFields, resolveConflict: projection.resolveConflict } })
+const server = createApp(repository, { internalToken, maintenancePaused: backgroundMode === 'paused', changeInbox: changeInbox ?? undefined, feishuEventRouter: eventRouter, consumerRouter, versionRouter: createVersionRoutes(repository, projectionConfig), labelToken, platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session', ...(accountDirectory ? { taskAssignees: accountDirectory, actorDirectory: accountDirectory } : {}), sync: { getStatus: () => ({ ...service.status(), deletionEvents: { ...eventRouter.state, ...deletionSubscription.status() } }), run: service.run, restoreDeletion: service.restoreDeletion, resolveUncertainDeletionRestore: service.resolveUncertainDeletionRestore, resolveUncertain: service.resolveUncertain, uploadAttachment: service.uploadAttachment, downloadAttachment: service.downloadAttachment }, projection: { run: projection.runAfterChanges, status: projection.status, getManagedFields: projection.getManagedFields, resolveConflict: projection.resolveConflict } })
   .listen(port, host, () => console.log(`Folio API listening on http://${host}:${port}`))
 function shutdown() { background.pauseScheduling(); server.close(() => { void background.stop().finally(() => { projection.close(); repository.close(); process.exit(0) }) }) }
 process.on('SIGTERM', shutdown)

@@ -45,3 +45,9 @@ export function requireActor(request: AuthenticatedRequest): ExpensesActor {
   if (!request.actor) throw new HttpError(401, '请先登录 PassAuth')
   return request.actor
 }
+
+export function requireRuleAdministrator(request: AuthenticatedRequest) {
+  const actor = requireActor(request)
+  if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以管理共享规则')
+  return actor
+}

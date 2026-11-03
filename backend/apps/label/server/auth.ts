@@ -9,6 +9,8 @@ import { HttpError } from './httpError.js'
 export interface LabelActor { authUserId: string; username: string; displayName: string; isPlatformAdmin: boolean }
 export interface AuthenticatedRequest extends express.Request { readonlyPreview?: ReadOnlyPreviewContext; actor?: LabelActor }
 export interface AuthOptions {
+  internalToken?: string
+
   /** Tests inject a verified identity; runtime never reads an override from environment. */
   authOverride?: LabelActor
   platformAuthMode?: PlatformAuthMode

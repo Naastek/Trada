@@ -12,7 +12,7 @@ import { createVersionRoutes } from './versionRoutes.js'
 
 export function createPrimaryRuntime(options: {
   sqlitePath: string; config: FeishuConfig | null; projectionConfig: ProjectionConfig | null;
-  startup?: ReadModelStartupInput & { probeToken: string }; paused: boolean; intervalMs: number; auth: Pick<CreateAppOptions, 'authOverride' | 'verifyPlatformAccess' | 'platformAuthMode' | 'platformAuthVerifyUrl' | 'platformSessionCookieName' | 'labelToken' | 'taskAssignees' | 'actorDirectory'>; fetcher?: typeof fetch
+  startup?: ReadModelStartupInput & { probeToken: string }; paused: boolean; intervalMs: number; auth: Pick<CreateAppOptions, 'internalToken' | 'authOverride' | 'verifyPlatformAccess' | 'platformAuthMode' | 'platformAuthVerifyUrl' | 'platformSessionCookieName' | 'labelToken' | 'taskAssignees' | 'actorDirectory'>; fetcher?: typeof fetch
 }) {
   const primaryPermit = options.startup ? verifyPrimaryStartup(options.startup) : undefined
   if (['production', 'staging'].includes(process.env.NODE_ENV ?? '') && !primaryPermit) throw new Error('Primary startup permit required')

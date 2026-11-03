@@ -39,6 +39,7 @@ const SQLITE_SPECS = Object.freeze({
   expenses: Object.freeze({ filename: 'expenses.sqlite', requiredTable: 'custom_rule_categories', source: 'expenses-sqlite' }),
   calculator: Object.freeze({ filename: 'calculator.sqlite', requiredTable: 'calculator_saved_calculations', source: 'calculator-sqlite' }),
   folio: Object.freeze({ filename: 'folio.sqlite', requiredTable: 'folio_records', source: 'folio-sqlite' }),
+  buttercheck: Object.freeze({ filename: 'buttercheck.sqlite', requiredTable: 'buttercheck_capability_overrides', source: 'buttercheck-sqlite' }),
   label: Object.freeze({ filename: 'label.sqlite', requiredTable: 'label_user_templates', source: 'label-sqlite' }),
 })
 
@@ -95,7 +96,6 @@ export const deploymentBackupCapabilities = Object.freeze({
   ...Object.fromEntries(Object.entries(SQLITE_SPECS).map(([app, spec]) => [app, Object.freeze({ kind: 'sqlite', requiredTable: spec.requiredTable })])),
   stoka: Object.freeze({ kind: 'postgresql' }),
   richer: Object.freeze({ kind: 'postgresql' }),
-  buttercheck: Object.freeze({ kind: 'ephemeral' }),
 })
 
 function secureDirectory(directory) {

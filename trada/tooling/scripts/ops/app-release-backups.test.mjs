@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, realpathSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { copyFile, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -87,6 +87,16 @@ function createFeishuIdentitySqlite(filePath) {
   createFeishuIdentityMarker(path.dirname(filePath))
 }
 
+function addButtercheckBackupFixture(directory) {
+  const filename = path.join(directory, 'buttercheck.sqlite')
+  if (!existsSync(filename)) createSqlite(filename, 'buttercheck_capability_overrides')
+  chmodSync(filename, 0o600)
+}
+function createButtercheckManifestFixture(directory, operation, apps, options) {
+  addButtercheckBackupFixture(directory)
+  return createAppDeploymentBackupManifest(directory, operation, apps, options)
+}
+
 function validStokaDump() {
   const tables = ['users', 'customers', 'products', 'warehouses', 'inventories', 'shipments', 'actual_pickups']
   return [
@@ -155,18 +165,20 @@ test('Expenses-only app manifest requires only its online SQLite backup', async 
   }
 })
 
-test('ButterCheck-only app manifest records no persistent backup artifact', async () => {
+test('Buttercheck requires an online permissions backup and never treats it as ephemeral', async () => {
   const root = await mkdtemp(path.join(tempRoot, 'trada-app-backup-buttercheck-'))
   try {
     const directory = path.join(root, 'backups')
     await mkdir(directory)
-
+    assert.throws(() => createAppDeploymentBackupManifest(directory, 'app-release:buttercheck', ['buttercheck']), /buttercheck SQLite backup is not accessible/)
+    const source = path.join(root, 'permissions.sqlite')
+    createSqlite(source, 'buttercheck_capability_overrides')
+    await backupSqliteDatabaseOnline({ source, destination: path.join(directory, 'buttercheck.sqlite'), databaseIdentity: 'buttercheck', requiredTable: 'buttercheck_capability_overrides' })
     const result = createAppDeploymentBackupManifest(directory, 'app-release:buttercheck', ['buttercheck'])
-    assert.deepEqual(result.manifest.artifacts, {})
-    assert.deepEqual(JSON.parse(await readFile(result.manifestPath, 'utf8')).artifacts, {})
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+    assert.deepEqual(Object.keys(result.manifest.artifacts), ['buttercheck'])
+    assert.equal(result.manifest.artifacts.buttercheck.schemaIdentity, 'buttercheck_capability_overrides')
+    assert.deepEqual(JSON.parse(await readFile(result.manifestPath, 'utf8')).artifacts, result.manifest.artifacts)
+  } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 test('Folio-only backup records its verified SQLite schema identity', async () => {
@@ -284,10 +296,10 @@ test('Feishu identity sidecar uses an online snapshot that restores identity and
       writer.close()
     }
 
-    const result = createAppDeploymentBackupManifest(directory, 'app-release:identity', ['buttercheck'], {
+    const result = createButtercheckManifestFixture(directory, 'app-release:identity', ['buttercheck'], {
       feishuIdentityState: 'disabled-existing',
     })
-    assert.deepEqual(Object.keys(result.manifest.artifacts), ['feishu-identity'])
+    assert.deepEqual(Object.keys(result.manifest.artifacts), ['buttercheck', 'feishu-identity'])
     assert.equal(result.manifest.artifacts['feishu-identity'].source, 'feishu-identity-sqlite')
     assert.equal(result.manifest.artifacts['feishu-identity'].filename, 'feishu-identity.sqlite')
     assert.equal(result.manifest.artifacts['feishu-identity'].initializationMarker.filename, identityMarkerFilename)
@@ -340,21 +352,21 @@ test('Feishu identity manifest distinguishes disabled uninitialized, disabled ex
   try {
     const directory = path.join(root, 'backups')
     await mkdir(directory)
-    const skipped = createAppDeploymentBackupManifest(directory, 'app-release:uninitialized', ['buttercheck'], {
+    const skipped = createButtercheckManifestFixture(directory, 'app-release:uninitialized', ['buttercheck'], {
       feishuIdentityState: 'disabled-uninitialized',
     })
-    assert.deepEqual(skipped.manifest.artifacts, {})
+    assert.deepEqual(Object.keys(skipped.manifest.artifacts), ['buttercheck'])
 
     const second = path.join(root, 'second')
     await mkdir(second)
     assert.throws(
-      () => createAppDeploymentBackupManifest(second, 'app-release:enabled-missing', ['buttercheck'], {
+      () => createButtercheckManifestFixture(second, 'app-release:enabled-missing', ['buttercheck'], {
         feishuIdentityState: 'enabled-existing',
       }),
       /Feishu identity backup or initialization marker is missing/i,
     )
     assert.throws(
-      () => createAppDeploymentBackupManifest(second, 'app-release:disabled-missing', ['buttercheck'], {
+      () => createButtercheckManifestFixture(second, 'app-release:disabled-missing', ['buttercheck'], {
         feishuIdentityState: 'disabled-existing',
       }),
       /Feishu identity backup or initialization marker is missing/i,
@@ -364,13 +376,13 @@ test('Feishu identity manifest distinguishes disabled uninitialized, disabled ex
     await mkdir(third)
     createFeishuIdentitySqlite(path.join(third, 'feishu-identity.sqlite'))
     assert.throws(
-      () => createAppDeploymentBackupManifest(third, 'app-release:untracked', ['buttercheck'], {
+      () => createButtercheckManifestFixture(third, 'app-release:untracked', ['buttercheck'], {
         feishuIdentityState: 'disabled-uninitialized',
       }),
       /Feishu identity backup or initialization marker is unexpected/i,
     )
     assert.throws(
-      () => createAppDeploymentBackupManifest(third, 'app-release:invalid', ['buttercheck'], {
+      () => createButtercheckManifestFixture(third, 'app-release:invalid', ['buttercheck'], {
         feishuIdentityState: 'unknown',
       }),
       /Feishu identity state/i,
@@ -380,7 +392,7 @@ test('Feishu identity manifest distinguishes disabled uninitialized, disabled ex
     await mkdir(markerOnly)
     createFeishuIdentityMarker(markerOnly)
     assert.throws(
-      () => createAppDeploymentBackupManifest(markerOnly, 'app-release:marker-only', ['buttercheck'], {
+      () => createButtercheckManifestFixture(markerOnly, 'app-release:marker-only', ['buttercheck'], {
         feishuIdentityState: 'disabled-uninitialized',
       }),
       /initialization marker is unexpected/i,
@@ -398,7 +410,7 @@ test('full deployment manifest includes an existing Feishu identity sidecar and 
     createSqlite(path.join(directory, 'passauth.sqlite'), 'shared_accounts')
     createFeishuIdentitySqlite(path.join(directory, 'feishu-identity.sqlite'))
     await writeFile(path.join(directory, 'stoka.sql'), validStokaDump(), { mode: 0o600 })
-    const optionalDatabaseIdentities = ['formdesk', 'seal', 'expenses', 'calculator', 'folio', 'label']
+    const optionalDatabaseIdentities = ['formdesk', 'seal', 'expenses', 'calculator', 'folio', 'label', 'buttercheck']
 
     assert.throws(
       () => createDeploymentBackupManifest(directory, 'production-deploy:implicit', { optionalDatabaseIdentities }),
@@ -439,7 +451,7 @@ test('full manifest records explicitly disabled and uninitialized identity state
     createSqlite(path.join(directory, 'passauth.sqlite'), 'shared_accounts')
     await writeFile(path.join(directory, 'stoka.sql'), validStokaDump(), { mode: 0o600 })
     const result = createDeploymentBackupManifest(directory, 'production-deploy:uninitialized', {
-      optionalDatabaseIdentities: ['formdesk', 'seal', 'expenses', 'calculator', 'folio', 'label'],
+      optionalDatabaseIdentities: ['formdesk', 'seal', 'expenses', 'calculator', 'folio', 'label', 'buttercheck'],
       feishuIdentityState: 'disabled-uninitialized',
     })
     assert.deepEqual(Object.keys(result.manifest.artifacts).sort(), ['passauth', 'stoka'])
@@ -465,7 +477,7 @@ test('quiesced full manifest can include verified Richer evidence with PassAuth 
     await writeFile(path.join(richerBackup, 'backup-manifest.json'), `${JSON.stringify(richerManifest())}\n`, { mode: 0o600 })
 
     const result = createDeploymentBackupManifest(directory, 'production-deploy-quiesced:fixture', {
-      optionalDatabaseIdentities: ['folio', 'label'],
+      optionalDatabaseIdentities: ['folio', 'label', 'buttercheck'],
       feishuIdentityState: 'disabled-existing',
       richerBackup,
     })
@@ -501,7 +513,7 @@ test('Feishu identity backup rejects wrong destination and invalid sidecar schem
     await copyFile(path.join(root, identityMarkerFilename), path.join(directory, identityMarkerFilename))
     await symlink(source, path.join(directory, 'feishu-identity.sqlite'))
     assert.throws(
-      () => createAppDeploymentBackupManifest(directory, 'app-release:sidecar-link', ['buttercheck'], {
+      () => createButtercheckManifestFixture(directory, 'app-release:sidecar-link', ['buttercheck'], {
         feishuIdentityState: 'disabled-existing',
       }),
       /regular file|symbolic link/i,
@@ -526,7 +538,7 @@ test('Feishu identity snapshot and manifest reject an unpaired initialization ma
     createFeishuIdentitySqlite(path.join(directory, 'feishu-identity.sqlite'))
     await rm(path.join(directory, identityMarkerFilename))
     assert.throws(
-      () => createAppDeploymentBackupManifest(directory, 'app-release:unpaired', ['buttercheck'], {
+      () => createButtercheckManifestFixture(directory, 'app-release:unpaired', ['buttercheck'], {
         feishuIdentityState: 'disabled-existing',
       }),
       /marker is missing/i,
@@ -598,13 +610,14 @@ test('Feishu identity CLI fixes snapshot identity and accepts an explicit existi
     assert.equal(snapshot.status, 0, snapshot.stderr)
     assert.equal(JSON.parse(snapshot.stdout).databaseIdentity, 'feishu-identity')
 
+    addButtercheckBackupFixture(directory)
     const manifest = spawnSync(process.execPath, [
       'trada/tooling/scripts/ops/create-deploy-backups.mjs', 'app-manifest',
       '--directory', directory, '--operation', 'app-release:identity-cli', '--apps', 'buttercheck',
       '--feishu-identity-state', 'disabled-existing',
     ], { cwd: process.cwd(), encoding: 'utf8' })
     assert.equal(manifest.status, 0, manifest.stderr)
-    assert.deepEqual(Object.keys(JSON.parse(manifest.stdout).artifacts), ['feishu-identity'])
+    assert.deepEqual(Object.keys(JSON.parse(manifest.stdout).artifacts), ['buttercheck', 'feishu-identity'])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

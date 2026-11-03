@@ -18,10 +18,10 @@ Trada 是 npm workspaces monorepo，包含 PassAuth 和 9 个业务 App，共用
 | Richer | 管理会计、采购与销售条款、执行、运费、结算与利润投影 | 独立 PostgreSQL 与 App 文件 | [前端](frontend/apps/richer/) / [后端](backend/apps/richer/) |
 | Calculator | 盈利测算与按账号保存的命名记录 | 独立 SQLite | [前端](frontend/apps/calculator/) / [后端](backend/apps/calculator/) |
 | Folio | 共同资料、来源映射、历史版本、校验与业务 App 投影 | 独立 SQLite | [前端](frontend/apps/folio/) / [后端](backend/apps/folio/) |
-| Buttercheck（为了黄油！） | 临时送货资料识别、证据查看与核对 | 已认证会话内存；退出、过期或重启后清除 | [前端](frontend/apps/buttercheck/) / [后端](backend/apps/buttercheck/) |
+| Buttercheck（为了黄油！） | 临时送货资料识别、证据查看与核对 | 任务材料仅在已认证会话内存；权限覆盖与审计独立 SQLite | [前端](frontend/apps/buttercheck/) / [后端](backend/apps/buttercheck/) |
 | Label | 样品标签模板、Folio 主体与联系人只读目录、A4 编辑与打印 | 独立 SQLite，模板按账号隔离 | [前端](frontend/apps/label/) / [后端](backend/apps/label/) |
 
-普通账号通过 PassAuth `module_grants` 显式开通业务 App，新账号默认不开通。平台管理员可访问全部 App，并在各 App 内按管理员生效；账号、会话和强制改密门禁仍然适用。FormDesk、Stoka、Seal、Richer 保留本地业务 profile；Expenses、Calculator、Folio、Buttercheck、Label 从 PassAuth 派生身份，不创建本地 profile。
+普通账号通过 PassAuth `module_grants` 显式开通业务 App，新账号默认不开通。平台管理员可访问全部 App，并在各 App 内按管理员生效；账号、会话和强制改密门禁仍然适用。FormDesk、Stoka、Seal、Richer 保留本地业务 profile；Expenses、Calculator、Folio、Buttercheck、Label 从 PassAuth 派生身份，不创建本地 profile。这五个 App 的用户功能权限由各 App 自有表保存，PassAuth 提供独立编辑入口；未设置覆盖时保留原有能力。
 
 共同资料已确定在 Folio 新增、编辑，业务 App 取用，飞书只接收单向备份。primary 装配支持本地验收及受持久许可约束的正式切换；原 read-model 历史保留，正式切换须核对资料、附件和映射并走专用发布入口。联系人与各 App 本地业务职责保留。详见 [正式资料与单向备份契约](docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。
 

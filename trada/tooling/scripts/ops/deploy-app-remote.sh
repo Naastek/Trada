@@ -3,7 +3,7 @@
 # Immutable full-release baseline + one atomic frontend/backend overlay.
 
 app_runtime_config() {
-  local app="$1" output="$2" env_file='' project='' static_parent='' image_name='' sqlite_path='' storage_dir='' backup_dir=''
+  local app="$1" output="$2" env_file='' project='' static_parent='' image_name='' sqlite_path='' storage_dir='' backup_dir='' capability_env=''
   case "$app" in
     formdesk) env_file="$formdesk_auth_bridge_env_file"; sqlite_path="$formdesk_sqlite_path"; storage_dir="$formdesk_data_dir" ;;
     seal) env_file="$seal_auth_bridge_env_file"; sqlite_path="$seal_sqlite_path"; storage_dir="$seal_storage_dir" ;;
@@ -12,11 +12,12 @@ app_runtime_config() {
     richer) env_file="$richer_env_file"; project="$richer_project"; image_name="$richer_stable_image"; storage_dir="$richer_storage_dir"; backup_dir="$richer_backup_dir" ;;
     calculator) sqlite_path="$calculator_sqlite_path"; storage_dir="$calculator_data_dir" ;;
     folio) env_file="$folio_env_file"; sqlite_path="$folio_sqlite_path"; storage_dir="$folio_data_dir" ;;
-    buttercheck) ;;
+    buttercheck) sqlite_path="$buttercheck_sqlite_path"; storage_dir="$buttercheck_data_dir" ;;
     label) env_file="$label_env_file"; sqlite_path="$label_sqlite_path"; storage_dir="$label_data_dir" ;;
     *) echo 'Unsupported backend configuration' >&2; return 1 ;;
   esac
-  node -e 'const [file,unitDir,envFile,project,staticParent,imageName,sqlitePath,storageDir,backupDir]=process.argv.slice(1); require("fs").writeFileSync(file,JSON.stringify({unitDir,envFile,project,staticParent,imageName,sqlitePath,storageDir,backupDir}),{mode:0o600})' "$output" "$systemd_unit_dir" "$env_file" "$project" "$static_parent" "$image_name" "$sqlite_path" "$storage_dir" "$backup_dir"
+  case "$app" in expenses|calculator|folio|buttercheck|label) capability_env="$capability_env_file" ;; esac
+  node -e 'const [file,unitDir,envFile,project,staticParent,imageName,sqlitePath,storageDir,backupDir,capabilityEnvFile]=process.argv.slice(1); require("fs").writeFileSync(file,JSON.stringify({unitDir,envFile,project,staticParent,imageName,sqlitePath,storageDir,backupDir,capabilityEnvFile}),{mode:0o600})' "$output" "$systemd_unit_dir" "$env_file" "$project" "$static_parent" "$image_name" "$sqlite_path" "$storage_dir" "$backup_dir" "$capability_env"
 }
 
 record_full_backend_baseline() {
@@ -147,7 +148,7 @@ try_app_release() {
       [[ "$app" == "$other" ]] && continue
       other_variable="${other}_web_root"; reserved+=("${!other_variable:-}")
     done
-    node "$app_helper" paths "${app_lives[$i]}" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$nginx_site"
+    node "$app_helper" paths "${app_lives[$i]}" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$nginx_site"
     old_commit="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).expectedFrontendCommits[process.argv[2]]' "$app_plan" "$app")"
     node "$app_helper" public "${app_lives[$i]}" "$public_origin" "$app" "$old_commit"
   done
@@ -235,13 +236,9 @@ APP_PREBUILT_REQUEST
         richer_backup="$richer_backup_dir/deploy-$release_id"
         app_guarded sudo bash "$release_root/backend/apps/richer/scripts/backup-production.sh" "$richer_env_file" "$richer_backup"
         ;;
-      buttercheck)
-        # ButterCheck is intentionally memory-only; stopping the service clears
-        # its active tasks and there is no database or attachment backup.
-        ;;
       *)
         source_variable="${app}_sqlite_path"
-        case "$app" in formdesk) table=users ;; seal) table=seal_cases ;; expenses) table=custom_rule_categories ;; calculator) table=calculator_saved_calculations ;; folio) table=folio_records ;; label) table=label_user_templates ;; esac
+        case "$app" in formdesk) table=users ;; seal) table=seal_cases ;; expenses) table=custom_rule_categories ;; calculator) table=calculator_saved_calculations ;; buttercheck) table=buttercheck_capability_overrides ;; folio) table=folio_records ;; label) table=label_user_templates ;; esac
         app_guarded node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite --source "${!source_variable}" --destination "$deployment_backup_stage/$app.sqlite" --database-identity "$app" --required-table "$table"
         ;;
     esac

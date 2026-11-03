@@ -14,6 +14,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 export const api = {
   bootstrap: () => request<{ actor: { authUserId: string; displayName: string; isPlatformAdmin: boolean } }>('/bootstrap'),
+  authorizePrint: () => request<{ authorized: true }>('/print-authorizations', { method: 'POST' }),
   catalog: () => request<Catalog>('/catalog'),
   template: () => request<{ template: Template | null; version: number }>('/template'),
   save: (template: Template, version: number) => request<{ template: Template; version: number }>('/template', { method: 'PUT', body: JSON.stringify({ template, version }) }),

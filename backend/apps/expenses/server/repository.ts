@@ -1,3 +1,5 @@
+import { ensureColumn } from './repositorySchema.js'
+import { createCapabilityPermissions } from './capabilityPermissions.js'
 import { extractInvoiceIdentity } from './invoiceIdentity.js'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -52,12 +54,6 @@ function stableKeywords(value: unknown): string[] {
 function stringList(value: unknown): string[] { return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean) : [] }
 function rowToCustom(row: CustomCategoryRow): CustomCategory { return { ...(row.original_name ? { original_name: row.original_name } : {}), name: row.name, form: row.form, required_attachments: JSON.parse(row.required_attachments_json) as string[], note: row.note } }
 function rowToCustomItemType(row: CustomItemTypeRow): CustomItemType { return { ...(row.original_key ? { original_key: row.original_key } : {}), key: row.key, default_category: row.default_category, keywords: JSON.parse(row.keywords_json) as string[], context_sensitive: Boolean(row.context_sensitive), context_categories: stringList(JSON.parse(row.context_categories_json)), note: row.note } }
-function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string) {
-  const columns = db.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>
-  if (columns.some((entry) => entry.name === column)) return false
-  db.exec(`alter table ${table} add column ${definition}`)
-  return true
-}
 
 export function createRepository({ sqlitePath }: { sqlitePath: string }): Repository {
   const db = new DatabaseSync(sqlitePath)
@@ -539,6 +535,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   }
 
   return {
+    permissions: createCapabilityPermissions(db),
     close() { db.close() },
     checkHealth() { db.prepare('select 1').get() },
     checkMutableBatch(batchId, ownerAuthUserId) {

@@ -32,7 +32,7 @@ describe('saved capability status', () => {
   })
   it('does not invent status when status loading fails', () => {
     show({ access: null })
-    expect(screen.getAllByText('状态待读取')).toHaveLength(6)
+    expect(screen.getAllByText('状态待读取')).toHaveLength(7)
     expect(screen.queryByText('已具备权限')).not.toBeInTheDocument()
   })
   it('requires password change before any capability is used', () => {

@@ -8,7 +8,7 @@
 
 Trada 是 10 个运行 App 的统一工作区：PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck（为了黄油！）、Label。每个 App 有独立前端、后端、数据库、权限和备份，共用 PassAuth 登录壳层。Fapiao 已退役，只保留 404 门禁、审计和负向回归。
 
-技术栈：Node >= 22.16.0、TypeScript ~5.9、React 19 + Vite 8、Express 5、Drizzle ORM、Vitest 4、lucide-react。Stoka / Richer 用 Postgres；其余业务 App 用 SQLite；Buttercheck 只保存在会话内存。
+技术栈：Node >= 22.16.0、TypeScript ~5.9、React 19 + Vite 8、Express 5、Drizzle ORM、Vitest 4、lucide-react。Stoka / Richer 用 Postgres；其余业务 App 用 SQLite；Buttercheck 的任务材料仅保存在会话内存，功能权限覆盖与审计使用独立 SQLite。
 
 App 身份、源码根、端口、路径和生命周期以 `trada/foundation/shared/src/app-manifest.json` 为机器可读单一来源。
 
@@ -142,7 +142,7 @@ npm run deploy:production -- --confirm-production-head <full-HEAD-sha> [mode]
 **备份与恢复**
 
 - Stoka Postgres 逻辑备份在单个 `repeatable read` 快照事务内读取；恢复先建 pre-restore 备份，再覆盖并要求确认文本。
-- FormDesk / Seal / PassAuth / Expenses / Calculator / Folio / Label 的 SQLite 在线备份必须用 `.backup` / `db.backup()`，不得裸复制主文件。备份要校验、可恢复。
+- FormDesk / Seal / PassAuth / Expenses / Calculator / Folio / Label / Buttercheck 权限库的 SQLite 在线备份必须用 `.backup` / `db.backup()`，不得裸复制主文件。备份要校验、可恢复。
 
 **后端校验、权限与事务**
 

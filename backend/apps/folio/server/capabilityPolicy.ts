@@ -1,0 +1,28 @@
+import type { Request } from 'express'
+import { HttpError } from './httpError.js'
+
+export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>): string[] {
+  const path = request.path.replace(/\/+$/, '').toLowerCase()
+  const method = request.method === 'HEAD' ? 'GET' : request.method
+  if (method === 'GET' && ['/bootstrap', '/capabilities'].includes(path)) return []
+  if (/^\/sync\/change-events(?:\/|$)/.test(path) || /^\/records\/[^/]+\/[^/]+\/assign-code$/.test(path)) return ['system.manage']
+  if (/^\/projection(?:\/|$)/.test(path) || path === '/read-model/projection/retry') return ['projection.manage']
+  if (method === 'GET') {
+    if (path === '/history' || /^\/records\/[^/]+\/[^/]+\/history$/.test(path)) return ['history.view']
+    if (/^\/contacts(?:\/[^/]+\/revisions)?$/.test(path)) return ['contacts.view']
+    if (/^\/tasks(?:\/[^/]+\/assignees|\/counts)?$/.test(path)) return ['tasks.view']
+    if (path === '/source' || path === '/sync' || /^\/(?:records\/[^/]+\/[^/]+(?:\/impact)?|attachments\/[^/]+|requests\/[^/]+)$/.test(path)) return ['records.view']
+  }
+  if (method === 'POST') {
+    if (path === '/contacts') return ['contacts.create']
+    if (/^\/records\/[^/]+$/.test(path)) return ['records.create']
+    if (/^\/tasks\/[^/]+\/read$/.test(path)) return ['tasks.view']
+    if (/^\/tasks\/[^/]+\/(assign|transfer)$/.test(path)) return ['tasks.manage']
+    if (/^\/tasks\/[^/]+\/resolve$/.test(path)) return ['tasks.manage', 'records.edit']
+    if (path === '/attachments') return ['attachments.upload']
+    if (path === '/read-model/run' || path === '/sync/run' || /^\/sync\/(?:missing\/[^/]+\/archive|uncertain\/[^/]+\/resolve|conflicts\/[^/]+\/resolve)$/.test(path)) return ['sync.run']
+  }
+  if (method === 'PUT' && /^\/contacts\/[^/]+$/.test(path)) return ['contacts.edit']
+  if (method === 'PUT' && /^\/records\/[^/]+\/[^/]+$/.test(path)) return ['records.edit']
+  throw new HttpError(404, '接口不存在')
+}

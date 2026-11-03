@@ -203,6 +203,7 @@ richer_backup_dir="${TRADA_RICHER_BACKUP_DIR:-}"
 calculator_sqlite_path="${TRADA_CALCULATOR_SQLITE_PATH:-/var/lib/calculator/calculator.sqlite}"
 folio_sqlite_path="${TRADA_FOLIO_SQLITE_PATH:-/var/lib/folio/folio.sqlite}"
 label_sqlite_path="${TRADA_LABEL_SQLITE_PATH:-/var/lib/label/label.sqlite}"
+buttercheck_sqlite_path="${TRADA_BUTTERCHECK_SQLITE_PATH:-/var/lib/buttercheck/buttercheck-permissions.sqlite}"
 fapiaorule_sqlite_path="${TRADA_FAPIAORULE_SQLITE_PATH:-}"
 fapiaorule_storage_dir="${TRADA_FAPIAORULE_STORAGE_DIR:-}"
 if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
@@ -321,6 +322,7 @@ require_value TRADA_RICHER_BACKUP_DIR "$richer_backup_dir"
 require_value TRADA_CALCULATOR_SQLITE_PATH "$calculator_sqlite_path"
 require_value TRADA_FOLIO_SQLITE_PATH "$folio_sqlite_path"
 require_value TRADA_LABEL_SQLITE_PATH "$label_sqlite_path"
+require_value TRADA_BUTTERCHECK_SQLITE_PATH "$buttercheck_sqlite_path"
 require_value TRADA_NGINX_SITE "$nginx_site"
 require_value TRADA_PUBLIC_ORIGIN "$public_origin"
 
@@ -359,6 +361,7 @@ for remote_path_entry in \
   "TRADA_CALCULATOR_SQLITE_PATH:$calculator_sqlite_path" \
   "TRADA_FOLIO_SQLITE_PATH:$folio_sqlite_path" \
   "TRADA_LABEL_SQLITE_PATH:$label_sqlite_path" \
+  "TRADA_BUTTERCHECK_SQLITE_PATH:$buttercheck_sqlite_path" \
   "TRADA_NGINX_SITE:$nginx_site"; do
   require_absolute_remote_path "${remote_path_entry%%:*}" "${remote_path_entry#*:}"
 done
@@ -587,6 +590,7 @@ remote_values=(
   "$buttercheck_web_root"
   "$label_web_root"
   "$label_sqlite_path"
+  "$buttercheck_sqlite_path"
 )
 encoded_remote_values=()
 for value in "${remote_values[@]}"; do

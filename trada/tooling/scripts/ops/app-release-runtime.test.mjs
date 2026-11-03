@@ -226,3 +226,16 @@ test('cleanup retains full anchor and each active/rollback backend; deletes only
   assert.deepEqual(plan.roots, [obsolete])
   assert.throws(() => appCleanupPlan(f.deployRoot, { backends: { expenses: { root: f.temporary } } }), /Unsafe/)
 })
+
+test('capability environment is independently bound to runtime identity', (t) => {
+  const f = fixture(t)
+  f.config.capabilityEnvFile = path.join(f.temporary, 'capabilities/internal.env')
+  const unit = path.join(f.unitDir, 'expenses.service')
+  f.save(unit, `[Service]\nWorkingDirectory=${f.root}\nEnvironment="SQLITE_PATH=${f.config.sqlitePath}"\nEnvironment="EXPENSES_STORAGE_DIR=${f.config.storageDir}"\nEnvironmentFile=${f.config.envFile}\nEnvironmentFile=${f.config.capabilityEnvFile}\nExecStart=/usr/bin/npm --workspace ./backend/apps/expenses run start\nReadWritePaths="${path.dirname(f.config.sqlitePath)}" "${f.config.storageDir}" /tmp\n`)
+  let capabilityEnvironment = 'TRADA_INTERNAL_TOKEN=fixture-before'
+  const run = (command, args) => args[0] === 'cat' && args.at(-1) === f.config.capabilityEnvFile ? capabilityEnvironment : f.run(command, args)
+  const entry = captureBackend(f.root, 'expenses', commit, f.config, run)
+  verifyBackendEntries({ expenses: entry }, f.deployRoot, run)
+  capabilityEnvironment = 'TRADA_INTERNAL_TOKEN=fixture-after'
+  assert.throws(() => verifyBackendEntries({ expenses: entry }, f.deployRoot, run), /identity|changed|drift|match/i)
+})

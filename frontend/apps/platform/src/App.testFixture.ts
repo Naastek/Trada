@@ -168,15 +168,23 @@ function jsonResponse(body: unknown, init: ResponseInit = {}) {
 }
 
 function mockedPassAuthApiPath(input: RequestInfo | URL): string {
-  const url = typeof input === 'string' ? input : input.toString()
+  const url = (typeof input === 'string' ? input : input.toString()).split('?')[0]
 
   return url.startsWith('/trada/passauth/api') ? `/api${url.slice('/trada/passauth/api'.length)}` : url
 }
 
 function mockFetchForAdmin() {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input.toString()
+    const url = (typeof input === 'string' ? input : input.toString()).split('?')[0]
     const method = init?.method ?? 'GET'
+
+    const capabilityMatch = /^\/api\/passauth\/accounts\/([^/]+)\/capabilities\/(folio|expenses|calculator|buttercheck|label)$/.exec(url)
+    if (capabilityMatch && method === 'GET') {
+      const key = capabilityMatch[2]
+      const admin = capabilityMatch[1] === 'auth-user-admin'
+      const label = key === 'folio' ? 'Folio' : key === 'buttercheck' ? '为了黄油！' : key
+      return jsonResponse({ permissions: { catalog: [{ key: 'view', label: '查看资料', group: '功能' }], defaultPermissionKeys: ['view'], effectivePermissionKeys: ['view'], deniedKeys: [], version: 0, locked: admin }, accessStatus: { moduleKey: key, grantEnabled: admin, profileLinked: true, localStatus: 'active', canOpen: admin, blockingReason: admin ? null : `${label} 共享访问开关未打开` } })
+    }
 
     if (url === '/api/auth/me') {
       return jsonResponse({ account: adminAccount })

@@ -3,9 +3,11 @@ import { DatabaseSync } from 'node:sqlite'
 
 import type { CalculationInput, CalculationResult } from './calculation.js'
 import { HttpError } from './httpError.js'
+import { createCapabilityPermissions, type CapabilityPermissions } from './capabilityPermissions.js'
 
 export interface SavedCalculation { id: string; name: string; input: CalculationInput; result: CalculationResult; createdAt: string; updatedAt: string }
 export interface Repository {
+  permissions: CapabilityPermissions
   close(): void
   list(ownerAuthUserId: string): SavedCalculation[]
   create(ownerAuthUserId: string, name: unknown, input: CalculationInput, result: CalculationResult): SavedCalculation
@@ -34,6 +36,7 @@ export function createRepository(sqlitePath: string): Repository {
   `)
   const owned = 'select * from calculator_saved_calculations where id = ? and owner_auth_user_id = ?'
   return {
+    permissions: createCapabilityPermissions(db),
     close: () => db.close(),
     list: (owner) => (db.prepare('select * from calculator_saved_calculations where owner_auth_user_id = ? order by updated_at desc, id desc').all(owner) as Record<string, unknown>[]).map(row),
     create(owner, name, input, result) {

@@ -1,3 +1,4 @@
+import { createCapabilityPermissions, type CapabilityPermissions } from './capabilityPermissions.js'
 import { assertReadModelPermit, type ReadModelStartupPermit } from './readModelPermit.js'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -66,6 +67,7 @@ export interface ExternalDeletionEvidence {
   occurredAt?: string | null; detectedAt?: string; beforeFields?: Record<string, unknown> | null; restoreBlockReason?: string | null
 }
 export interface Repository {
+  permissions: CapabilityPermissions
   readonly readModel?: ReadModelStore
   readonly primary?: PrimaryStore
   close(): void
@@ -462,6 +464,7 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
     })
   }
   return {
+    permissions: createCapabilityPermissions(db),
     ...(readModel ? { readModel } : {}),
     ...(primary ? { primary } : {}),
     listContacts() { return (db.prepare('select * from folio_contacts order by updated_at desc,id desc').all() as DbRow[]).map(parseContact) },

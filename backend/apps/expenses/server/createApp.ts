@@ -1,3 +1,5 @@
+import { registerCapabilityRoutes } from './capabilityPermissions.js'
+import { registerCapabilityGuards } from './capabilityPolicy.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { SharedIdentityError, type IdentityBridge } from '@trada/feishu-identity'
 import { createWriteStream } from 'node:fs'
@@ -14,7 +16,7 @@ import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 
-import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
+import { attachActor, requireActor, requireRuleAdministrator, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
 import { registerFeishuIngressRoutes } from './feishuRoutes.js'
 import { assertOAuthRequestedTenant } from './feishuOauthTenantBinding.js'
@@ -60,11 +62,6 @@ const sharedAuditActions = new Set([
 ])
 
 function requireInternalToken(request: express.Request, token: string) { if (!hasValidInternalPlatformToken(request.get(INTERNAL_PLATFORM_TOKEN_HEADER), token)) throw new HttpError(401, '内部接口认证失败') }
-function requireRuleAdministrator(request: AuthenticatedRequest) {
-  const actor = requireActor(request)
-  if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以管理共享规则')
-  return actor
-}
 function stringParam(request: express.Request, key: string) { const value = request.params[key]; return Array.isArray(value) ? value[0] ?? '' : value ?? '' }
 function isPlainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
 export async function validateFeishuMappingTarget(authUserId: string, input: { platformAuthBaseUrl?: string; cookieHeader?: string; fetchImpl?: typeof fetch }) {
@@ -384,10 +381,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const renderPdfPreview = options.renderPdfPreview ?? renderPdfPageWithPoppler
   const readablePreviewCache = new Map<string, Promise<Buffer>>()
   app.use(express.json({ limit: '1mb' }))
+  registerCapabilityRoutes(app, repository.permissions, options.internalPlatformToken)
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
   registerFeishuIngressRoutes(app, { feishuIntegration: options.feishuIntegration, requireInternalToken: (request) => requireInternalToken(request, internalToken), connectionId: (request) => stringParam(request, 'connectionId') })
   registerFeishuOauthPopupScript(app)
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
+  registerCapabilityGuards(app, repository.permissions)
   app.use('/api', async (request,_response,next) => {
     if (!options.identityBridge || !options.feishuIntegration || !(request.path.startsWith('/feishu') || request.path.includes('/feishu/') || request.path==='/identity-connections')) {next();return}
     try {

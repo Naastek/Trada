@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 38 ]]; then
-  echo "deploy-production-remote.sh expected 38 encoded arguments, received $#" >&2
+if [[ "$#" -ne 39 ]]; then
+  echo "deploy-production-remote.sh expected 39 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -54,12 +54,15 @@ stoka_static_parent="$(decode_arg "${35}")"
 buttercheck_web_root="$(decode_arg "${36}")"
 label_web_root="$(decode_arg "${37}")"
 label_sqlite_path="$(decode_arg "${38}")"
+buttercheck_sqlite_path="$(decode_arg "${39}")"
 stoka_web_root="$stoka_static_parent/live"
 [[ "$confirmed_release_head" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid confirmed release commit' >&2; exit 2; }
 calculator_data_dir="$(dirname "$calculator_sqlite_path")"
 folio_data_dir="$(dirname "$folio_sqlite_path")"
 label_data_dir="$(dirname "$label_sqlite_path")"
+buttercheck_data_dir="$(dirname "$buttercheck_sqlite_path")"
 label_env_file="${TRADA_LABEL_ENV_FILE:-/etc/trada/label.env}"
+capability_env_file="$(dirname "$passauth_env_file")/capabilities/internal.env"
 folio_env_file="${TRADA_FOLIO_ENV_FILE:-/etc/trada/folio.env}"
 if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
   fapiaorule_storage_dir="$(dirname "$fapiaorule_sqlite_path")/uploads"
@@ -94,6 +97,7 @@ require_systemd_unquoted_path TRADA_CALCULATOR_SQLITE_PATH "$calculator_sqlite_p
 require_systemd_unquoted_path TRADA_FOLIO_SQLITE_PATH "$folio_sqlite_path"
 require_systemd_unquoted_path TRADA_FOLIO_ENV_FILE "$folio_env_file"
 require_systemd_unquoted_path TRADA_LABEL_SQLITE_PATH "$label_sqlite_path"
+require_systemd_unquoted_path TRADA_BUTTERCHECK_SQLITE_PATH "$buttercheck_sqlite_path"
 require_systemd_unquoted_path TRADA_LABEL_ENV_FILE "$label_env_file"
 
 richer_project="${TRADA_RICHER_COMPOSE_PROJECT:-richer}"
@@ -205,6 +209,7 @@ expenses_storage_dir_created=0
 calculator_data_dir_created=0
 folio_data_dir_created=0
 label_data_dir_created=0
+buttercheck_data_dir_created=0
 richer_candidate_image_built=0
 richer_stable_tag_mutated=0
 richer_rollback_tag_created=0
@@ -1211,6 +1216,7 @@ cleanup_failed_release() {
   [[ "$calculator_data_dir_created" == 1 ]] && sudo rmdir -- "$calculator_data_dir" 2>/dev/null || true
   [[ "$folio_data_dir_created" == 1 ]] && sudo rmdir -- "$folio_data_dir" 2>/dev/null || true
   [[ "$label_data_dir_created" == 1 ]] && sudo rmdir -- "$label_data_dir" 2>/dev/null || true
+  [[ "$buttercheck_data_dir_created" == 1 ]] && sudo rmdir -- "$buttercheck_data_dir" 2>/dev/null || true
   rm -rf -- "$incoming_release" "$release_root" "$rollback_root" || cleanup_status=1
   if [[ "$stoka_candidate_image_built" == 1 ]] &&
     ! sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1; then
@@ -1459,7 +1465,7 @@ fi
 # This is read-only: it neither runs retention nor creates/restores a backup.
 sudo node "$release_root/trada/tooling/scripts/ops/verify-release-coverage.mjs" "$release_root" --installed
 
-stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$label_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$label_sqlite_path" "$nginx_site")
+stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$label_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$label_sqlite_path" "$buttercheck_sqlite_path" "$nginx_site")
 sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
 if [[ -f "$release_root/.trada-tools-only" ]]; then
   [[ ! -f "$release_root/.trada-force-full" && ! -f "$release_root/.trada-app-scope" ]] || { echo 'Tooling approval cannot include application mutation.' >&2; exit 1; }
@@ -1482,9 +1488,9 @@ node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" ca
   "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" \
   "$stoka_static_parent" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" \
   "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" \
-  "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$formdesk_sqlite_path" \
+  "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$formdesk_sqlite_path" \
   "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" \
-  "$label_sqlite_path" "$nginx_site"
+  "$label_sqlite_path" "$buttercheck_sqlite_path" "$nginx_site"
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" retained-backends "$previous_active_release" "$deploy_root/frontend-source.json" > "$release_root/.trada-retained-backend-roots"
 if [[ -n "$folio_read_model_failed_release" ]]; then
   printf '%s\n' "$folio_read_model_failed_release" >> "$release_root/.trada-retained-backend-roots"
@@ -1696,6 +1702,7 @@ create_deployment_backups() {
   local calculator_backup_created=1
   local folio_backup_created=1
   local label_backup_created=1
+  local buttercheck_backup_created=1
   [[ ! -e "$backup_root" && ! -L "$backup_root" ]] || { echo "Deployment backup already exists: $backup_root" >&2; return 1; }
   rm -rf -- "$backup_stage"
   install -d -m 700 -- "$deployment_backups_root" "$backup_stage"
@@ -1777,6 +1784,17 @@ NODE
       --database-identity folio \
       --required-table folio_records
   fi
+  if [[ -L "$buttercheck_sqlite_path" ]]; then
+    echo 'Buttercheck permissions database must not be a symbolic link.' >&2; return 1
+  elif [[ -e "$buttercheck_sqlite_path" ]]; then
+    node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
+      --source "$buttercheck_sqlite_path" --destination "$backup_stage/buttercheck.sqlite" \
+      --database-identity buttercheck --required-table buttercheck_capability_overrides
+  elif sudo grep -q '^Environment="SQLITE_PATH=' "$systemd_unit_dir/trada-buttercheck.service" 2>/dev/null; then
+    echo 'Buttercheck permissions database is missing; refusing to reset grants.' >&2; return 1
+  else
+    buttercheck_backup_created=0
+  fi
   if [[ -L "$label_sqlite_path" ]]; then
     echo 'Label SQLite database path must not be a symbolic link.' >&2
     return 1
@@ -1819,6 +1837,9 @@ NODE
   fi
   if [[ "$folio_backup_created" -eq 0 ]]; then
     manifest_args+=(--optional-database-identities folio)
+  fi
+  if [[ "$buttercheck_backup_created" -eq 0 ]]; then
+    manifest_args+=(--optional-database-identities buttercheck)
   fi
   if [[ "$label_backup_created" -eq 0 ]]; then
     manifest_args+=(--optional-database-identities label)
@@ -1922,6 +1943,8 @@ stage_web_root "$release_root/frontend/apps/folio/dist" "$folio_web_root" folio
 stage_web_root "$release_root/frontend/apps/buttercheck/dist" "$buttercheck_web_root" buttercheck
 stage_web_root "$release_root/frontend/apps/label/dist" "$label_web_root" label
 
+sudo node "$release_root/trada/tooling/scripts/ops/prepare-capability-env.mjs" "$passauth_env_file" "$capability_env_file"
+capability_env_file_unit="$(systemd_escape "$capability_env_file")"
 release_root_unit="$(systemd_escape "$release_root")"
 passauth_env_file_unit="$(systemd_escape "$passauth_env_file")"
 passauth_data_dir_unit="$(systemd_escape "$passauth_data_dir")"
@@ -2058,6 +2081,7 @@ Environment=PLATFORM_AUTH_MODE=required
 Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 EnvironmentFile=$expenses_env_file_unit
+EnvironmentFile=$capability_env_file_unit
 ExecStart=/usr/bin/npm --workspace ./backend/apps/expenses run start
 Restart=always
 RestartSec=5
@@ -2089,6 +2113,7 @@ Environment="SQLITE_PATH=$calculator_sqlite_path_unit"
 Environment=PLATFORM_AUTH_MODE=required
 Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
+EnvironmentFile=$capability_env_file_unit
 ExecStart=/usr/bin/npm --workspace ./backend/apps/calculator run start
 Restart=always
 RestartSec=5
@@ -2121,6 +2146,7 @@ Environment=PLATFORM_AUTH_MODE=required
 Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 EnvironmentFile=$folio_env_file_unit
+EnvironmentFile=$capability_env_file_unit
 ExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start
 Restart=always
 RestartSec=5
@@ -2153,13 +2179,15 @@ Environment=PLATFORM_AUTH_MODE=required
 Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 Environment=BUTTERCHECK_MAX_MEMORY_MIB=256
+Environment="SQLITE_PATH=$(systemd_escape "$buttercheck_sqlite_path")"
+EnvironmentFile=$capability_env_file_unit
 ExecStart=/usr/bin/npm --workspace ./backend/apps/buttercheck run start
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
-ReadWritePaths=/tmp
+ReadWritePaths="$(systemd_escape "$buttercheck_data_dir")" /tmp
 MemoryMax=1024M
 MemorySwapMax=0
 LimitCORE=0
@@ -2186,6 +2214,7 @@ Environment=PLATFORM_AUTH_MODE=required
 Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 EnvironmentFile=$label_env_file_unit
+EnvironmentFile=$capability_env_file_unit
 ExecStart=/usr/bin/npm --workspace ./backend/apps/label run start
 Restart=always
 RestartSec=5
@@ -2374,6 +2403,27 @@ sudo -u ubuntu test -w "$calculator_data_dir" || {
   echo "Calculator data directory must be writable by ubuntu: $calculator_data_dir" >&2
   exit 1
 }
+
+[[ "$buttercheck_data_dir" == /* ]] || { echo "Buttercheck data directory must be absolute: $buttercheck_data_dir" >&2; exit 2; }
+if sudo test -L "$buttercheck_data_dir"; then
+  echo "Buttercheck data directory must not be a symbolic link: $buttercheck_data_dir" >&2
+  exit 1
+fi
+if ! sudo test -d "$buttercheck_data_dir"; then
+  buttercheck_data_dir_created=1
+  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$buttercheck_data_dir"
+fi
+sudo -u ubuntu test -w "$buttercheck_data_dir" || {
+  echo "Buttercheck data directory must be writable by ubuntu: $buttercheck_data_dir" >&2
+  exit 1
+}
+
+if [[ ! -e "$buttercheck_sqlite_path" ]]; then
+  if sudo grep -q '^Environment="SQLITE_PATH=' "$systemd_unit_dir/trada-buttercheck.service" 2>/dev/null; then
+    echo 'Buttercheck permissions database is missing; explicit recovery required.' >&2; exit 1
+  fi
+  sudo -u ubuntu node "$release_root/backend/apps/buttercheck/dist-server/server/initializePermissions.js" "$buttercheck_sqlite_path"
+fi
 
 [[ "$folio_data_dir" == /* ]] || { echo "Folio data directory must be absolute: $folio_data_dir" >&2; exit 2; }
 if sudo test -L "$folio_data_dir"; then

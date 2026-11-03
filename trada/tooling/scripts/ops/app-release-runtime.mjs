@@ -51,35 +51,36 @@ export function backendArtifacts(root, app) {
   return Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)))
 }
 
-const runtimeConfigKeys = ['backupDir', 'envFile', 'imageName', 'project', 'sqlitePath', 'staticParent', 'storageDir', 'unitDir']
+const runtimeConfigKeys = ['backupDir', 'capabilityEnvFile', 'envFile', 'imageName', 'project', 'sqlitePath', 'staticParent', 'storageDir', 'unitDir']
 
 function safeConfig(app, config) {
   if (!backendApps.includes(app) || !config || typeof config !== 'object' || Array.isArray(config)
-    || JSON.stringify(Object.keys(config).sort()) !== JSON.stringify(runtimeConfigKeys)) throw new Error('Invalid backend runtime configuration')
+    || JSON.stringify(Object.keys(config).sort()) !== JSON.stringify(runtimeConfigKeys.filter(key => key !== 'capabilityEnvFile' || 'capabilityEnvFile' in config))) throw new Error('Invalid backend runtime configuration')
   for (const key of ['unitDir', 'envFile', 'sqlitePath', 'staticParent', 'storageDir', 'backupDir']) {
     if (typeof config[key] !== 'string' || (config[key] && !path.isAbsolute(config[key]))) throw new Error('Invalid backend runtime configuration')
   }
   for (const key of ['project', 'imageName']) {
     if (typeof config[key] !== 'string') throw new Error('Invalid backend runtime configuration')
   }
+  if (config.capabilityEnvFile !== undefined && (typeof config.capabilityEnvFile !== 'string' || config.capabilityEnvFile && !path.isAbsolute(config.capabilityEnvFile))) throw new Error('Invalid capability environment path')
   if (!path.isAbsolute(config.unitDir)) throw new Error('Invalid backend runtime configuration')
   if (config.project && !/^[a-z0-9][a-z0-9_-]*$/.test(config.project)) throw new Error('Invalid compose project')
   if (['stoka', 'richer'].includes(app)) {
     if (!config.envFile || !config.project || !config.imageName || config.sqlitePath) throw new Error('Invalid compose backend configuration')
     if (app === 'stoka' && (!config.staticParent || config.storageDir || config.backupDir)) throw new Error('Invalid Stoka runtime configuration')
     if (app === 'richer' && (config.staticParent || !config.storageDir || !config.backupDir)) throw new Error('Invalid Richer runtime configuration')
-  } else if (app === 'buttercheck') {
+  } else if (app === 'buttercheck' && !config.capabilityEnvFile) {
     if (config.envFile || config.project || config.staticParent || config.imageName || config.sqlitePath || config.storageDir || config.backupDir) throw new Error('Invalid stateless systemd backend configuration')
   } else {
     if (config.project || config.staticParent || config.imageName || config.backupDir || !config.sqlitePath || !config.storageDir) throw new Error('Invalid systemd backend configuration')
-    if (app === 'calculator' ? config.envFile : !config.envFile) throw new Error('Invalid systemd env configuration')
+    if (['calculator', 'buttercheck'].includes(app) ? config.envFile : !config.envFile) throw new Error('Invalid systemd env configuration')
   }
 }
 
 export function assertRuntimeConfig(app, expected, actual) {
   safeConfig(app, expected)
   safeConfig(app, actual)
-  const ordered = (config) => Object.fromEntries(runtimeConfigKeys.map((key) => [key, config[key]]))
+  const ordered = (config) => Object.fromEntries(runtimeConfigKeys.map((key) => [key, config[key] ?? '']))
   if (JSON.stringify(ordered(actual)) !== JSON.stringify(ordered(expected))) throw new Error(`Backend controller configuration drift: ${app}; full release required`)
 }
 
@@ -89,6 +90,7 @@ function assertDirective(contents, directive) {
 }
 
 function assertSystemdConfig(contents, app, config) {
+  if (config.capabilityEnvFile) assertDirective(contents, `EnvironmentFile=${systemdEscape(config.capabilityEnvFile)}`)
   if (app === 'buttercheck') {
     assertDirective(contents, 'Environment=NODE_ENV=production')
     assertDirective(contents, 'Environment=HOST=127.0.0.1')
@@ -97,16 +99,17 @@ function assertSystemdConfig(contents, app, config) {
     assertDirective(contents, 'Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176')
     assertDirective(contents, 'Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session')
     assertDirective(contents, 'Environment=BUTTERCHECK_MAX_MEMORY_MIB=256')
-    assertDirective(contents, 'ReadWritePaths=/tmp')
+    assertDirective(contents, config.capabilityEnvFile ? `ReadWritePaths="${systemdEscape(config.storageDir)}" /tmp` : 'ReadWritePaths=/tmp')
+    if (config.capabilityEnvFile) assertDirective(contents, `Environment="SQLITE_PATH=${systemdEscape(config.sqlitePath)}"`)
     assertDirective(contents, 'MemoryMax=1024M')
     assertDirective(contents, 'MemorySwapMax=0')
     assertDirective(contents, 'LimitCORE=0')
-    if (/^EnvironmentFile=|^Environment="SQLITE_PATH=/m.test(contents)) throw new Error('Backend systemd configuration does not match the recorded controller configuration')
+    if (!config.capabilityEnvFile && /^EnvironmentFile=|^Environment="SQLITE_PATH=/m.test(contents)) throw new Error('Backend systemd configuration does not match the recorded controller configuration')
     return
   }
   assertDirective(contents, `Environment="SQLITE_PATH=${systemdEscape(config.sqlitePath)}"`)
   if (app === 'calculator') {
-    if (/^EnvironmentFile=/m.test(contents)) throw new Error('Backend systemd configuration does not match the recorded controller configuration')
+    if (!config.capabilityEnvFile && /^EnvironmentFile=/m.test(contents)) throw new Error('Backend systemd configuration does not match the recorded controller configuration')
   } else {
     assertDirective(contents, `EnvironmentFile=${['formdesk', 'seal'].includes(app) ? '-' : ''}${systemdEscape(config.envFile)}`)
   }
@@ -132,6 +135,7 @@ export function captureBackend(root, app, commit, config, run = command, { fence
   assertReleaseRoot(root, commit)
   safeConfig(app, config)
   const envHash = config.envFile ? hash(run('sudo', ['cat', '--', config.envFile])) : null
+  const capabilityEnvHash = config.capabilityEnvFile ? { capabilityEnvHash: hash(run('sudo', ['cat', '--', config.capabilityEnvFile])) } : {}
   if (['stoka', 'richer'].includes(app)) {
     const args = composeArgs(root, app, config)
     const container = run('sudo', [...args, 'ps', '-q', 'app'])
@@ -160,7 +164,7 @@ export function captureBackend(root, app, commit, config, run = command, { fence
   if (property('ActiveState') !== 'active') throw new Error('Backend service is not active')
   const pid = property('MainPID')
   if (!/^[1-9][0-9]*$/.test(pid) || run('sudo', ['readlink', '-f', `/proc/${pid}/cwd`]) !== root) throw new Error('Running backend process does not use the recorded release')
-  return { kind: 'systemd', root, commit, config, envHash, unitHash: hash(unitContents), artifacts: backendArtifacts(root, app), ...(readModelFence ? { readModelFence } : {}) }
+  return { kind: 'systemd', root, commit, config, envHash, ...capabilityEnvHash, unitHash: hash(unitContents), artifacts: backendArtifacts(root, app), ...(readModelFence ? { readModelFence } : {}) }
 }
 
 export function verifyBackendEntries(entries, deployRoot, run = command, options = {}) {

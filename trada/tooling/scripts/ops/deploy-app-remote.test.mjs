@@ -173,7 +173,7 @@ case "$app" in expenses) root="$TRADA_TEST_EXPENSES_ROOT" ;; calculator) root="$
 
 function systemdConfig(unitDir, envFile, root, app) {
   if(app==='stoka') return {unitDir,envFile,project:'stoka',staticParent:path.join(root,'stoka-static'),imageName:'fixture-stoka:live',sqlitePath:'',storageDir:'',backupDir:''}
-  return { unitDir, envFile: app === 'calculator' ? '' : envFile, project: '', staticParent: '', imageName: '', sqlitePath: path.join(root, `${app}.sqlite`), storageDir: path.join(root, app === 'expenses' ? 'expenses-files' : `${app}-data`), backupDir: '' } }
+  return { unitDir, capabilityEnvFile: ['expenses', 'calculator', 'folio', 'buttercheck', 'label'].includes(app) ? path.join(root, 'capabilities/internal.env') : '', envFile: app === 'calculator' ? '' : envFile, project: '', staticParent: '', imageName: '', sqlitePath: path.join(root, `${app}.sqlite`), storageDir: path.join(root, app === 'expenses' ? 'expenses-files' : `${app}-data`), backupDir: '' } }
 
 async function createFixture({ backendApps = ['expenses'], frontendApps = [] } = {}) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'trada-app-remote-')))
@@ -190,6 +190,9 @@ async function createFixture({ backendApps = ['expenses'], frontendApps = [] } =
   const systemctlLog = path.join(root, 'systemctl.log')
   const npmLog = path.join(root, 'npm.log')
   const envFile = path.join(root, 'expenses.env')
+  const capabilityEnvFile = path.join(root, 'capabilities/internal.env')
+  await mkdir(path.dirname(capabilityEnvFile), { recursive: true })
+  await writeFile(capabilityEnvFile, 'FIXTURE=1', { mode: 0o600 })
   await Promise.all([mkdir(bin, { recursive: true }), mkdir(rollbackRoot, { recursive: true }), mkdir(unitDir, { recursive: true }), writeFile(envFile, 'FIXTURE=1\n')])
   await installMocks(bin)
   await writeRelease(previous, commit)
@@ -200,7 +203,7 @@ async function createFixture({ backendApps = ['expenses'], frontendApps = [] } =
     await mkdir(path.join(previous, 'backend', 'apps', app, 'dist-server', 'server'), { recursive: true })
     await writeFile(path.join(previous, 'backend', 'apps', app, 'dist-server', 'server', 'index.js'), `baseline ${app}\n`)
     const config = systemdConfig(unitDir, envFile, root, app)
-    const env = app === 'calculator' ? '' : `EnvironmentFile=${['formdesk', 'seal'].includes(app) ? '-' : ''}${envFile}\n`
+    const env = (app === 'calculator' ? '' : `EnvironmentFile=${['formdesk', 'seal'].includes(app) ? '-' : ''}${envFile}\n`) + (config.capabilityEnvFile ? `EnvironmentFile=${config.capabilityEnvFile}\n` : '')
     const storage = ['expenses', 'seal'].includes(app) ? `Environment="${app.toUpperCase()}_STORAGE_DIR=${config.storageDir}"\n` : ''
     const writable = ['formdesk', 'calculator'].includes(app) ? `"${config.storageDir}" /tmp` : `"${root}" "${config.storageDir}" /tmp`
     await writeFile(path.join(unitDir, `${app}.service`), `[Service]\nWorkingDirectory=${previous}\nExecStart=/usr/bin/npm --workspace ./backend/apps/${app} run start\nEnvironment="SQLITE_PATH=${config.sqlitePath}"\n${env}${storage}ReadWritePaths=${writable}\n`)
@@ -273,6 +276,8 @@ try_app_release
     confirmed_release_head: candidateCommit,
     public_origin: 'https://fixture.invalid', remote_root: path.join(root, 'remote-root'),
     deployment_backups_root: path.join(deployRoot, 'backups'), deployment_backup_stage: path.join(deployRoot, 'backups', '.stage-test-release'), deployment_backup_root: path.join(deployRoot, 'backups', 'test-release'),
+    capability_env_file: capabilityEnvFile,
+    buttercheck_data_dir: path.join(root, 'buttercheck-data'), buttercheck_sqlite_path: path.join(root, 'buttercheck-data/buttercheck-permissions.sqlite'), buttercheck_web_root: path.join(root, 'buttercheck-web'),
     systemd_unit_dir: unitDir, nginx_site: path.join(root, 'nginx.conf'),
     formdesk_auth_bridge_env_file: envFile, seal_auth_bridge_env_file: envFile, expenses_env_file: envFile,
     formdesk_sqlite_path: path.join(root, 'formdesk.sqlite'), seal_sqlite_path: path.join(root, 'seal.sqlite'), expenses_sqlite_path: path.join(root, 'expenses.sqlite'), calculator_sqlite_path: path.join(root, 'calculator.sqlite'),

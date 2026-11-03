@@ -1,3 +1,5 @@
+import { CapabilityPermissionEditor, type CapabilityEditorHandle } from './CapabilityPermissionEditor'
+import type { CapabilityApp } from '../api'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { type ModuleKey } from "@trada/shared/moduleAccess"
@@ -13,7 +15,7 @@ import { saveDirtyModulePermissions } from "./modulePermissionSavePlan"
 import { useModulePermissionDraft } from "./useModulePermissionDraft"
 import { MODULE_OPTIONS, moduleDefaultRoleLabel } from "./accountPermissionModel"
 import { STOKA_ROLE_OPTIONS, FORMDESK_ROLE_OPTIONS, SEAL_ROLE_OPTIONS, RICHER_ROLE_OPTIONS, stokaLocalStatusLabel, richerLocalStatusLabel, richerRoleLabel, stokaRoleLabel, formDeskRoleLabel, sealRoleLabel, stokaRoleDescription } from "./businessPermissionPresentation"
-import { DerivedRoleModuleCard, FixedCapabilityConditions, ModuleUnavailableState } from "./businessPermissionStatus"
+import { FixedCapabilityConditions, ModuleUnavailableState } from "./businessPermissionStatus"
 import { canEditBusinessModule, moduleAccessFollowUp, moduleAccessPillClass, moduleAccessPillLabel, moduleAccessReason, moduleData, moduleDataScopeSummary } from "./businessPermissionAccess"
 const RICHER_BRAND = getTradaApp('richer').label
 const FOLIO_BRAND = getTradaApp('folio').label
@@ -356,8 +358,16 @@ export function BusinessPermissionPanel({
   onRegisterSaveHandler,
   onRoleSnapshot,
 }: BusinessPermissionPanelProps) {
+  const [capabilityEditors, setCapabilityEditors] = useState<Partial<Record<CapabilityApp, CapabilityEditorHandle>>>({})
+  const updateCapabilityEditor = useCallback((key: CapabilityApp, handle: CapabilityEditorHandle | null) => {
+    setCapabilityEditors(current => { const next = { ...current }; if (handle) next[key] = handle; else delete next[key]; return next })
+  }, [])
+  const capabilityDirty = Object.values(capabilityEditors).some(editor => editor.dirty)
+  const capabilityBusy = Object.values(capabilityEditors).some(editor => editor.busy)
   const [permissions, setPermissions] = useState<BusinessPermissions | null>(null)
   const [moduleAccessStatus, setModuleAccessStatus] = useState<ModuleAccessStatusResponse | null>(null)
+  const [failedReads, setFailedReads] = useState(new Set<keyof BusinessPermissions>())
+  const failedReadsRef = useRef(new Set<keyof BusinessPermissions>())
   const [moduleAccessMessage, setModuleAccessMessage] = useState('')
   const formDeskDraft = useModulePermissionDraft<FormDeskPermissionDraft>({ customerIds: [], role: 'user', pageOverride: emptyPermissionOverride() })
   const [formDeskConfirmation, setFormDeskConfirmation] = useState('')
@@ -429,9 +439,9 @@ export function BusinessPermissionPanel({
   const setRicherPageOverride = (pageOverride: BusinessPermissionOverride) => richerDraft.update((current) => ({ ...current, pageOverride }))
   const isSavingPermissions = isSavingFormDesk || isSavingStoka || isSavingSeal || isSavingRicher || isReloadingPermissions
   useEffect(() => {
-    onBusyChange(isSavingPermissions)
+    onBusyChange(isSavingPermissions || capabilityBusy)
     return () => onBusyChange(false)
-  }, [isSavingPermissions, onBusyChange])
+  }, [isSavingPermissions, capabilityBusy, onBusyChange])
   const moduleGrantFingerprint = useMemo(
     () => account.grants.map((grant) => `${grant.moduleKey}:${grant.enabled}`).sort().join('|'),
     [account.grants],
@@ -443,9 +453,11 @@ export function BusinessPermissionPanel({
     savedModule?: keyof BusinessPermissions,
     preserveDrafts = false,
   ) => {
+    for (const key of savedModule ? [savedModule] : ['formdesk', 'stoka', 'seal', 'richer'] as const) failedReadsRef.current.delete(key)
+    setFailedReads(new Set(failedReadsRef.current))
     // Saving one app must leave other apps' drafts and comparison baselines intact.
     setPermissions((current) => savedModule && current ? { ...current, [savedModule]: response[savedModule] } : response)
-    setModuleAccessStatus(accessStatusResponse)
+    setModuleAccessStatus(current => ({ ...current, ...accessStatusResponse }))
 
     const formdesk = moduleData<FormDeskBusinessPermissions>(response.formdesk)
     const stoka = moduleData<StokaBusinessPermissions>(response.stoka)
@@ -485,8 +497,8 @@ export function BusinessPermissionPanel({
 
   const refreshPermissionSnapshot = useCallback(async (savedModule: keyof BusinessPermissions) => {
     const [response, accessStatusResponse] = await Promise.all([
-      getBusinessPermissions(account.id),
-      getModuleAccessStatus(account.id),
+      getBusinessPermissions(account.id, savedModule),
+      getModuleAccessStatus(account.id, savedModule),
     ])
 
     if (!response[savedModule].ok) {
@@ -520,65 +532,42 @@ export function BusinessPermissionPanel({
   }, [])
 
   useEffect(() => {
-    let isCurrent = true
+    failedReadsRef.current.clear(); setFailedReads(new Set())
+    setPermissions(null); setModuleAccessStatus(null); setModuleAccessMessage('')
+    resetFormDeskDraft(); resetStokaDraft(); resetSealDraft(); resetRicherDraft()
+    setFormDeskConfirmation(''); setStokaConfirmation(''); setSealConfirmation(''); setRicherConfirmation('')
+    setFormDeskMessage(''); setStokaMessage(''); setSealMessage(''); setRicherMessage('')
+    pendingVerificationRef.current.clear(); setPendingVerification(new Set())
+  }, [account.id, resetFormDeskDraft, resetRicherDraft, resetSealDraft, resetStokaDraft])
 
-    async function loadPermissions() {
-      setIsLoading(true)
-      setPermissions(null)
-      setModuleAccessStatus(null)
-      setModuleAccessMessage('')
-      resetFormDeskDraft()
-      setFormDeskConfirmation('')
-      setFormDeskMessage('')
-      setStokaConfirmation('')
-      setStokaMessage('')
-      setSealConfirmation('')
-      setSealMessage('')
-      setRicherConfirmation('')
-      setRicherMessage('')
-      resetStokaDraft()
-      resetSealDraft()
-      resetRicherDraft()
-
-      try {
-        const [response, accessStatusResponse] = await Promise.all([
-          getBusinessPermissions(account.id),
-          getModuleAccessStatus(account.id),
-        ])
-
-        if (!isCurrent) return
-
-        applyPermissionSnapshot(response, accessStatusResponse)
-      } catch (error) {
-        if (!isCurrent) return
-        const message = error instanceof Error ? error.message : '业务权限暂不可用'
-        setModuleAccessMessage(message)
-      } finally {
-        if (isCurrent) {
-          setIsLoading(false)
-        }
-      }
-    }
-
-    void loadPermissions()
-
-    return () => {
-      isCurrent = false
-    }
-  }, [account.id, account.status, applyPermissionSnapshot, resetFormDeskDraft, resetRicherDraft, resetSealDraft, resetStokaDraft])
+  useEffect(() => {
+    let current = true
+    const key = selectedModule && ['formdesk', 'stoka', 'seal', 'richer'].includes(selectedModule) ? selectedModule as keyof BusinessPermissions : undefined
+    setModuleAccessMessage('')
+    if (selectedModule && !key) { setIsLoading(false); return }
+    setIsLoading(true)
+    void Promise.all([getBusinessPermissions(account.id, key), getModuleAccessStatus(account.id, key)]).then(([response, status]) => {
+      if (current) applyPermissionSnapshot(response, status, key, true)
+    }).catch((error: unknown) => {
+      if (current) { for (const failed of key ? [key] : ['formdesk', 'stoka', 'seal', 'richer'] as const) failedReadsRef.current.add(failed); setFailedReads(new Set(failedReadsRef.current)); setModuleAccessMessage(error instanceof Error ? error.message : '业务权限暂不可用') }
+    }).finally(() => { if (current) setIsLoading(false) })
+    return () => { current = false }
+  }, [account.id, account.status, selectedModule, applyPermissionSnapshot])
 
   useEffect(() => {
     const previous = grantSnapshotRef.current
     grantSnapshotRef.current = { accountId: account.id, fingerprint: moduleGrantFingerprint }
     if (previous.accountId !== account.id || !previous.fingerprint || previous.fingerprint === moduleGrantFingerprint) return
+    const key = selectedModule && ['formdesk', 'stoka', 'seal', 'richer'].includes(selectedModule) ? selectedModule as keyof BusinessPermissions : undefined
+    if (selectedModule && !key) return
     let current = true
-    void Promise.all([getBusinessPermissions(account.id), getModuleAccessStatus(account.id)]).then(([response, status]) => {
-      if (current) applyPermissionSnapshot(response, status, undefined, true)
+    void Promise.all([getBusinessPermissions(account.id, key), getModuleAccessStatus(account.id, key)]).then(([response, status]) => {
+      if (current) applyPermissionSnapshot(response, status, key, true)
     }).catch((error: unknown) => {
-      if (current) setModuleAccessMessage(error instanceof Error ? error.message : '业务权限暂不可用')
+      if (current) { for (const failed of key ? [key] : ['formdesk', 'stoka', 'seal', 'richer'] as const) failedReadsRef.current.add(failed); setFailedReads(new Set(failedReadsRef.current)); setModuleAccessMessage(error instanceof Error ? error.message : '业务权限暂不可用') }
     })
     return () => { current = false }
-  }, [account.id, applyPermissionSnapshot, moduleGrantFingerprint])
+  }, [account.id, applyPermissionSnapshot, moduleGrantFingerprint, selectedModule])
 
   function toggleCustomer(customerId: string, enabled: boolean) {
     setSelectedCustomerIds((currentIds) => {
@@ -611,7 +600,7 @@ export function BusinessPermissionPanel({
   }
 
   const saveFormDeskCustomerAccess = useCallback(async () => {
-    if (pendingVerificationRef.current.has('formdesk')) return false
+    if (failedReadsRef.current.has('formdesk') || pendingVerificationRef.current.has('formdesk')) return false
     if (formDeskConfirmation !== account.username) {
       setFormDeskMessage(`请输入 ${account.username} 确认`)
       return false
@@ -684,7 +673,7 @@ export function BusinessPermissionPanel({
   ])
 
   const saveStokaBusinessPermissions = useCallback(async () => {
-    if (pendingVerificationRef.current.has('stoka')) return false
+    if (failedReadsRef.current.has('stoka') || pendingVerificationRef.current.has('stoka')) return false
     if (stokaConfirmation !== account.username) {
       setStokaMessage(`请输入 ${account.username} 确认`)
       return false
@@ -774,7 +763,7 @@ export function BusinessPermissionPanel({
   ])
 
   const saveSealBusinessPermissions = useCallback(async () => {
-    if (pendingVerificationRef.current.has('seal')) return false
+    if (failedReadsRef.current.has('seal') || pendingVerificationRef.current.has('seal')) return false
     if (sealConfirmation !== account.username) {
       setSealMessage(`请输入 ${account.username} 确认`)
       return false
@@ -847,7 +836,7 @@ export function BusinessPermissionPanel({
   ])
 
   const saveRicherBusinessPermissions = useCallback(async () => {
-    if (pendingVerificationRef.current.has('richer')) return false
+    if (failedReadsRef.current.has('richer') || pendingVerificationRef.current.has('richer')) return false
     if (richerConfirmation !== account.username) {
       setRicherMessage(`请输入 ${account.username} 确认`)
       return false
@@ -972,11 +961,6 @@ export function BusinessPermissionPanel({
   const stokaAccessStatus = moduleAccessStatus?.stoka
   const sealAccessStatus = moduleAccessStatus?.seal
   const richerAccessStatus = moduleAccessStatus?.richer
-  const expensesAccessStatus = moduleAccessStatus?.expenses
-  const calculatorAccessStatus = moduleAccessStatus?.calculator
-  const folioAccessStatus = moduleAccessStatus?.folio
-  const butterCheckAccessStatus = moduleAccessStatus?.buttercheck
-  const labelAccessStatus = moduleAccessStatus?.label
   const openModuleCount = moduleAccessStatus
     ? MODULE_OPTIONS.filter((module) => moduleAccessStatus[module.key]?.canOpen).length
     : null
@@ -998,8 +982,8 @@ export function BusinessPermissionPanel({
   const richerSummary = richerProfile ? `${currentRicherRoleLabel}（${richerLocalStatusLabel(richerStatus)}）` : '未初始化'
 
   useEffect(() => {
-    onDirtyChange(formDeskDirty || stokaDirty || sealDirty || richerDirty)
-  }, [formDeskDirty, onDirtyChange, richerDirty, sealDirty, stokaDirty])
+    onDirtyChange(formDeskDirty || stokaDirty || sealDirty || richerDirty || capabilityDirty)
+  }, [formDeskDirty, onDirtyChange, richerDirty, sealDirty, stokaDirty, capabilityDirty])
 
   useEffect(() => {
     onDirtyModulesChange?.(new Set<ModuleKey>([
@@ -1007,12 +991,15 @@ export function BusinessPermissionPanel({
       ...(stokaDirty ? ['stoka' as const] : []),
       ...(sealDirty ? ['seal' as const] : []),
       ...(richerDirty ? ['richer' as const] : []),
+      ...Object.entries(capabilityEditors).filter(([, editor]) => editor.dirty).map(([key]) => key as ModuleKey),
     ]))
-  }, [formDeskDirty, onDirtyModulesChange, richerDirty, sealDirty, stokaDirty])
+  }, [formDeskDirty, onDirtyModulesChange, richerDirty, sealDirty, stokaDirty, capabilityEditors])
 
   useEffect(() => {
     onRegisterDiscardHandler?.((key) => {
       if (pendingVerificationRef.current.has(key)) return false
+      const capability = capabilityEditors[key as CapabilityApp]
+      if (capability) return capability.discard()
       if (key === 'formdesk') replaceFormDeskDraft(formDeskDraft.saved)
       if (key === 'stoka') replaceStokaDraft(stokaDraft.saved)
       if (key === 'seal') replaceSealDraft(sealDraft.saved)
@@ -1020,7 +1007,7 @@ export function BusinessPermissionPanel({
       return true
     })
     return () => onRegisterDiscardHandler?.(null)
-  }, [formDeskDraft.saved, onRegisterDiscardHandler, replaceFormDeskDraft, replaceRicherDraft, replaceSealDraft, replaceStokaDraft, richerDraft.saved, sealDraft.saved, stokaDraft.saved])
+  }, [capabilityEditors, formDeskDraft.saved, onRegisterDiscardHandler, replaceFormDeskDraft, replaceRicherDraft, replaceSealDraft, replaceStokaDraft, richerDraft.saved, sealDraft.saved, stokaDraft.saved])
 
   useEffect(() => {
     onRegisterSaveHandler(async () => {
@@ -1030,6 +1017,7 @@ export function BusinessPermissionPanel({
         { dirty: stokaDirty, save: saveStokaBusinessPermissions },
         { dirty: sealDirty, save: saveSealBusinessPermissions },
         { dirty: richerDirty, save: saveRicherBusinessPermissions },
+        ...Object.values(capabilityEditors).map(editor => ({ dirty: editor.dirty, save: editor.save })),
       ])
     })
 
@@ -1037,6 +1025,7 @@ export function BusinessPermissionPanel({
   }, [
     formDeskDirty,
     onRegisterSaveHandler,
+    capabilityEditors,
     saveFormDeskCustomerAccess,
     saveSealBusinessPermissions,
     saveRicherBusinessPermissions,
@@ -1129,7 +1118,7 @@ export function BusinessPermissionPanel({
         <ToastMessage value={moduleAccessMessage} />
       </section>
 
-      <fieldset className="permission-module-stack" disabled={isLoading || isSavingPermissions}>
+      <fieldset className="permission-module-stack" disabled={isLoading || isSavingPermissions || (selectedModule ? failedReads.has(selectedModule as keyof BusinessPermissions) : failedReads.size > 0)}>
         <section hidden={Boolean(selectedModule && selectedModule !== 'formdesk')} className="permission-module-card" aria-label="FormDesk 模块">
           <div className="permission-module-card-header">
             <h4 id="formdesk-module-title">FormDesk 模块{formDeskDirty ? <small className="permission-draft-label">待保存</small> : null}</h4>
@@ -1548,19 +1537,13 @@ export function BusinessPermissionPanel({
           </section>
         </section>
 
-        {([
-          ['expenses', 'Expenses', expensesAccessStatus],
-          ['calculator', 'Calculator', calculatorAccessStatus],
-          ['folio', FOLIO_BRAND, folioAccessStatus],
-          ['buttercheck', BUTTERCHECK_BRAND, butterCheckAccessStatus],
-          ['label', 'Label', labelAccessStatus],
-        ] as const).map(([key, label, accessStatus]) => <div key={key} hidden={Boolean(selectedModule && selectedModule !== key)}>
-          <DerivedRoleModuleCard accessStatus={accessStatus} moduleLabel={label} moduleKey={key}
-            isPlatformAdmin={account.isPlatformAdmin} mustChangePassword={account.mustChangePassword}
-            roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'} />
-        </div>)}
         <FixedCapabilityConditions selectedModule={selectedModule} />
       </fieldset>
+      {([
+        ['expenses', 'Expenses'], ['calculator', 'Calculator'], ['folio', FOLIO_BRAND],
+        ['buttercheck', BUTTERCHECK_BRAND], ['label', 'Label'],
+      ] as const).map(([key, label]) => <CapabilityPermissionEditor key={`${account.id}:${account.isPlatformAdmin}:${key}`} account={account} app={key} label={label}
+        active={!selectedModule || selectedModule === key} onChange={updateCapabilityEditor} />)}
     </section>
   )
 }

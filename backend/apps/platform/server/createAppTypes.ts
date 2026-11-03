@@ -1,3 +1,4 @@
+import type { CapabilityAdminClient } from './capabilityAdminClient.js'
 import type express from 'express'
 import type { FeishuIdentityStore } from '@trada/feishu-identity/store'
 
@@ -13,6 +14,7 @@ export interface AuthenticatedRequest extends express.Request {
 }
 
 export interface CreateAppOptions {
+  capabilityAdminClient?: CapabilityAdminClient
   feishuIdentity?: FeishuIdentityStore
   /** Opaque, raw-body Feishu event ingress. Business routing remains in its package. */
   feishuIngress?: express.Router

@@ -14,6 +14,8 @@ git push origin main
 
 以上命令中的路径按实际 diff 填写，分支按当前授权核对。提交后若需复验，显式传入 `--base <本次实际基线>`；干净工作区的空 diff 不构成新提交的验证证据。纯文档提交没有 App 用户行为变化，不编造 `Release-Note-Zh`，也不触发生产发布。推送后读回远端 SHA 与对应 Verify 状态；CI 未实际执行或失败时如实记录。
 
+五个 App 用户功能权限涉及 Buttercheck 独立权限库及主机每日备份前置补丁，发布前另读 [功能权限运维说明](capability-permissions.md)。
+
 ## 生产发布前先查状态
 
 每个 clone 可先运行一次 `npm run setup:hooks` 安装 commit-msg 钩子；该命令会修改本地 Git 配置。获得生产发布授权后，依次运行两条只读命令：

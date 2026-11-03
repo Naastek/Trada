@@ -7,7 +7,7 @@ import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 
 vi.mock('./api', async importOriginal => ({
   ...await importOriginal<typeof import('./api')>(),
-  api: { bootstrap: vi.fn(), template: vi.fn(), catalog: vi.fn(), save: vi.fn(), refreshPassAuthSession: vi.fn(), logout: vi.fn() },
+  api: { authorizePrint: vi.fn().mockResolvedValue({ authorized: true }), bootstrap: vi.fn(), template: vi.fn(), catalog: vi.fn(), save: vi.fn(), refreshPassAuthSession: vi.fn(), logout: vi.fn() },
   toast: vi.fn(),
 }))
 

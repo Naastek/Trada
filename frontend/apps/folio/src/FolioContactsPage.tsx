@@ -15,6 +15,9 @@ const nameOf = (record: Bootstrap['records'][number]) => String(record.fields['�
 export function FolioContactsPage({ boot, onDirtyChange, onSaved }: { boot: Bootstrap; onDirtyChange: (dirty: boolean) => void; onSaved: () => void }) {
   const [contacts, setContacts] = useState<FolioContact[] | null>(null)
   const [selected, setSelected] = useState<FolioContact | null>(null)
+  const canCreate = boot.actor.canEdit && (boot.actor.permissionKeys?.includes('contacts.create') ?? true)
+  const canEditExisting = boot.actor.canEdit && (boot.actor.permissionKeys?.includes('contacts.edit') ?? true)
+  const canWrite = boot.actor.canEdit && (boot.actor.permissionKeys?.includes(selected ? 'contacts.edit' : 'contacts.create') ?? true)
   const [draft, setDraft] = useState<Draft>(emptyDraft)
   const [open, setOpen] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -76,7 +79,7 @@ export function FolioContactsPage({ boot, onDirtyChange, onSaved }: { boot: Boot
     setOpen(false); setDirty(false); updateRecordLocation(null)
   }
   async function save() {
-    if (busy || !boot.actor.canEdit) return
+    if (busy || !canWrite) return
     let confirmDeactivate = false
     if (selected?.status === '使用中' && draft.status === '停用') {
       if (!(await confirm({ title: '确认停用联系人', message: '停用后将不再供 Label 选择；已保存标签需重新选择联系人才能打印。', confirmLabel: '确认停用' }))) return
@@ -107,21 +110,21 @@ export function FolioContactsPage({ boot, onDirtyChange, onSaved }: { boot: Boot
   }
 
   return <Page title="联系人">
-    <div className="folio-contacts__toolbar"><SearchField ariaLabel="搜索联系人" placeholder="搜索姓名、电话或主体" size="compact" value={query} onValueChange={setQuery} />{boot.actor.canEdit ? <Button variant="primary" onClick={() => show(null)}>新建联系人</Button> : null}</div>
+    <div className="folio-contacts__toolbar"><SearchField ariaLabel="搜索联系人" placeholder="搜索姓名、电话或主体" size="compact" value={query} onValueChange={setQuery} />{canCreate ? <Button variant="primary" onClick={() => show(null)}>新建联系人</Button> : null}</div>
     {error && !open ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /> : null}
     {!contacts && !error ? <LoadingState message="正在加载联系人" /> : null}
     {contacts && !visible.length ? <EmptyState message={query ? '没有匹配的联系人' : '暂无联系人'} /> : null}
-    {visible.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" ><table className="folio-table folio-contacts__table"><thead><tr><th scope="col">姓名</th><th scope="col">联系电话</th><th scope="col">所属主体</th><th scope="col">资料状态</th>{boot.actor.canEdit ? <th scope="col">操作</th> : null}</tr></thead><tbody>{visible.map((contact) => <tr className="folio-table__row" key={contact.id} tabIndex={0} onClick={() => show(contact)} onKeyDown={(event) => activateRow(event, contact)}><td>{contact.name}</td><td>{contact.phone}</td><td>{entityName(contact.entityId)}</td><td>{contact.status}</td>{boot.actor.canEdit ? <td><TableActions><TextAction onClick={(event) => { event.stopPropagation(); show(contact) }}>编辑</TextAction></TableActions></td> : null}</tr>)}</tbody></table></ScrollArea> : null}
+    {visible.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" ><table className="folio-table folio-contacts__table"><thead><tr><th scope="col">姓名</th><th scope="col">联系电话</th><th scope="col">所属主体</th><th scope="col">资料状态</th>{canEditExisting ? <th scope="col">操作</th> : null}</tr></thead><tbody>{visible.map((contact) => <tr className="folio-table__row" key={contact.id} tabIndex={0} onClick={() => show(contact)} onKeyDown={(event) => activateRow(event, contact)}><td>{contact.name}</td><td>{contact.phone}</td><td>{entityName(contact.entityId)}</td><td>{contact.status}</td>{canEditExisting ? <td><TableActions><TextAction onClick={(event) => { event.stopPropagation(); show(contact) }}>编辑</TextAction></TableActions></td> : null}</tr>)}</tbody></table></ScrollArea> : null}
     <Modal open={open} title={selected ? '联系人' : '新建联系人'} onClose={() => void close()}>
       <FormGrid onSubmit={(event) => { event.preventDefault(); void save() }}>
-        <SelectField disabled={!boot.actor.canEdit || busy} label="所属主体" options={entityOptions} required sortOptions={false} value={draft.entityId} onChange={(entityId) => { setDraft((current) => ({ ...current, entityId })); setDirty(true) }} />
-        <Field disabled={!boot.actor.canEdit || busy} label="姓名" required value={draft.name} onChange={(name) => { setDraft((current) => ({ ...current, name })); setDirty(true) }} />
-        <Field disabled={!boot.actor.canEdit || busy} label="联系电话" required type="tel" value={draft.phone} onChange={(phone) => { setDraft((current) => ({ ...current, phone })); setDirty(true) }} />
-        <ChoiceSelectField disabled={!boot.actor.canEdit || busy} label="资料状态" options={[{ value: '使用中', label: '使用中' }, { value: '停用', label: '停用' }]} selectedValues={[draft.status]} sortOptions={false} onSelectedValuesChange={(values) => { setDraft((current) => ({ ...current, status: values[0] === '停用' ? '停用' : '使用中' })); setDirty(true) }} />
+        <SelectField disabled={!canWrite || busy} label="所属主体" options={entityOptions} required sortOptions={false} value={draft.entityId} onChange={(entityId) => { setDraft((current) => ({ ...current, entityId })); setDirty(true) }} />
+        <Field disabled={!canWrite || busy} label="姓名" required value={draft.name} onChange={(name) => { setDraft((current) => ({ ...current, name })); setDirty(true) }} />
+        <Field disabled={!canWrite || busy} label="联系电话" required type="tel" value={draft.phone} onChange={(phone) => { setDraft((current) => ({ ...current, phone })); setDirty(true) }} />
+        <ChoiceSelectField disabled={!canWrite || busy} label="资料状态" options={[{ value: '使用中', label: '使用中' }, { value: '停用', label: '停用' }]} selectedValues={[draft.status]} sortOptions={false} onSelectedValuesChange={(values) => { setDraft((current) => ({ ...current, status: values[0] === '停用' ? '停用' : '使用中' })); setDirty(true) }} />
       </FormGrid>
       {error ? <ErrorState message={error} /> : null}
       {selected ? <section className="folio-history"><TextAction onClick={() => void loadRevisions()}>{revisions ? '刷新资料版本' : '资料版本'}</TextAction>{revisionError ? <ErrorState message={revisionError} /> : null}{revisions ? <ScrollArea viewportClassName="folio-contacts__revisions-viewport"><ul className="folio-contacts__revisions">{revisions.map((revision) => <li key={revision.contact.version}>版本 {revision.contact.version}，{revision.contact.name}，{revision.contact.phone}，{entityName(revision.contact.entityId)}（当前名称），{revision.contact.status}，{revision.actorDisplayName ?? '未记录操作人'}，{new Date(revision.recordedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</li>)}</ul></ScrollArea> : null}</section> : null}
-      <ModalActions align="end">{boot.actor.canEdit ? <Button loading={busy} loadingLabel="正在保存…" variant="primary" onClick={() => void save()}>保存资料</Button> : null}<Button disabled={busy} onClick={() => void close()}>关闭</Button></ModalActions>
+      <ModalActions align="end">{canWrite ? <Button loading={busy} loadingLabel="正在保存…" variant="primary" onClick={() => void save()}>保存资料</Button> : null}<Button disabled={busy} onClick={() => void close()}>关闭</Button></ModalActions>
     </Modal>
     {confirmDialog}
   </Page>

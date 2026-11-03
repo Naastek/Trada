@@ -1,3 +1,5 @@
+import { registerModuleAccessStatusRoute, settleAllBeforeThrowing } from './moduleAccessRoutes.js'
+import { registerCapabilityAdminRoutes } from './capabilityAdminRoutes.js'
 import { randomBytes } from 'node:crypto'
 import { SharedIdentityError } from '@trada/feishu-identity'
 import express from 'express'
@@ -43,7 +45,7 @@ import {
   PlatformAdminOperationLockTimeoutError,
   PlatformAdminOperationLockUnavailableError,
 } from './db/adminOperationLock.js'
-import { createModuleAccessStatusResolver, type ModuleAccessStatus } from './moduleAccessStatus.js'
+import { createModuleAccessStatusResolver } from './moduleAccessStatus.js'
 import { registerFeishuIdentityRoutes } from './feishuIdentityRoutes.js'
 import type { AuthenticatedRequest, CreateAppOptions } from './createAppTypes.js'
 export type { CreateAppOptions } from './createAppTypes.js'
@@ -580,18 +582,6 @@ async function modulePermissionResult<T>(request: () => Promise<T>): Promise<Mod
   }
 }
 
-async function settleAllBeforeThrowing<T extends readonly unknown[] | []>(
-  values: T,
-): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }> {
-  const results = await Promise.allSettled(values)
-  for (const result of results) {
-    if (result.status === 'rejected') throw result.reason
-  }
-
-  return results.map((result) => (result as PromiseFulfilledResult<unknown>).value) as unknown as {
-    -readonly [P in keyof T]: Awaited<T[P]>
-  }
-}
 
 function moduleLabel(moduleKey: ModuleKey) {
   return getTradaApp(moduleKey).label
@@ -1889,11 +1879,21 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json({ grants: repository.listModuleGrants(account.id) })
   })
 
+  registerCapabilityAdminRoutes(app, {
+    client: options.capabilityAdminClient,
+    withAccount: (request, operation) => serializeExistingAdminAccountMutation(requirePlatformAdmin(request as AuthenticatedRequest).id, String(request.params.id), operation),
+    access: resolveModuleAccessStatus,
+  })
+
   app.get('/api/passauth/accounts/:id/business-permissions', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const selectedModule = request.query.moduleKey === undefined ? null : parseModuleKey(typeof request.query.moduleKey === 'string' ? request.query.moduleKey : '')
+    if (request.query.moduleKey !== undefined && !selectedModule) throw new HttpError(400, 'App 无效')
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       const [formdesk, stoka, seal, richer] = await settleAllBeforeThrowing([
-        moduleAdminClient
+        selectedModule && selectedModule !== 'formdesk'
+          ? Promise.resolve({ ok: false as const, error: { status: 404, message: '', category: 'not_requested' } })
+          : moduleAdminClient
           ? modulePermissionResult(async () => {
               let currentAccount = account
               if (
@@ -1914,7 +1914,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
               ok: false as const,
               error: { status: 503, message: 'FormDesk 模块权限管理未配置', category: 'unconfigured' },
             }),
-        moduleAdminClient
+        selectedModule && selectedModule !== 'stoka'
+          ? Promise.resolve({ ok: false as const, error: { status: 404, message: '', category: 'not_requested' } })
+          : moduleAdminClient
           ? modulePermissionResult(async () => {
               let currentAccount = account
               if (
@@ -1935,7 +1937,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
               ok: false as const,
               error: { status: 503, message: 'Stoka 模块权限管理未配置', category: 'unconfigured' },
             }),
-        moduleAdminClient?.getSealPermissions
+        selectedModule && selectedModule !== 'seal'
+          ? Promise.resolve({ ok: false as const, error: { status: 404, message: '', category: 'not_requested' } })
+          : moduleAdminClient?.getSealPermissions
           ? modulePermissionResult(async () => {
               let currentAccount = account
               if (
@@ -1956,7 +1960,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
               ok: false as const,
               error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
             }),
-        moduleAdminClient?.getRicherPermissions
+        selectedModule && selectedModule !== 'richer'
+          ? Promise.resolve({ ok: false as const, error: { status: 404, message: '', category: 'not_requested' } })
+          : moduleAdminClient?.getRicherPermissions
           ? modulePermissionResult(async () => {
               let currentAccount = account
               if (
@@ -1982,15 +1988,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }))
   })
 
-  app.get('/api/passauth/accounts/:id/module-access-status', async (request, response) => {
-    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
-    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
-      const statuses = await settleAllBeforeThrowing(MODULE_KEYS.map(async (moduleKey) => [
-        moduleKey,
-        await resolveModuleAccessStatus(moduleKey, account, actor),
-      ] as const))
-      return Object.fromEntries(statuses) as Record<ModuleKey, ModuleAccessStatus>
-    }))
+  registerModuleAccessStatusRoute(app, {
+    withAccount: (request, operation) => serializeExistingAdminAccountMutation(requirePlatformAdmin(request as AuthenticatedRequest).id, String(request.params.id), operation),
+    access: resolveModuleAccessStatus,
   })
 
   app.put('/api/passauth/accounts/:id/business-permissions/formdesk/customer-permissions', async (request, response) => {

@@ -5,6 +5,7 @@ import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest 
 import { calculateProfit, type CalculationInput } from './calculation.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
+import { registerCapabilityRoutes } from './capabilityPermissions.js'
 
 const appDefinition = getTradaApp('calculator')
 
@@ -13,13 +14,26 @@ export function createApp(repository: Repository, options: AuthOptions = {}) {
   app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   app.disable('x-powered-by')
   app.use(express.json({ limit: '256kb' }))
+  registerCapabilityRoutes(app, repository.permissions, options.internalToken)
   app.get('/api/health', (_request, response) => response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled }))
   app.use('/api', async (request, _response, next) => {
     try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) }
   })
+  app.use('/api', (request, _response, next) => {
+    try {
+      const path = request.path.replace(/\/+$/, '').toLowerCase()
+      const key = request.method === 'POST' && path === '/calculate' ? 'calculate'
+        : request.method === 'POST' && path === '/calculations' ? 'records.create'
+          : request.method === 'PUT' && /^\/calculations\/[^/]+$/.test(path) ? 'records.edit'
+            : request.method === 'DELETE' && /^\/calculations\/[^/]+$/.test(path) ? 'records.delete' : null
+      if (key) repository.permissions.assert(requireActor(request as AuthenticatedRequest), key)
+      next()
+    } catch (error) { next(error) }
+  })
   app.get('/api/bootstrap', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    response.json({ actor, calculations: repository.list(actor.authUserId) })
+    const permissionKeys = repository.permissions.get(actor.authUserId, actor.isPlatformAdmin).effectivePermissionKeys
+    response.json({ actor: { ...actor, permissionKeys }, calculations: permissionKeys.includes('records.view') ? repository.list(actor.authUserId) : [] })
   })
   app.post('/api/calculate', (request, response, next) => {
     try { requireActor(request as AuthenticatedRequest); response.json({ result: calculateProfit(request.body as CalculationInput) }) } catch (error) { next(error) }

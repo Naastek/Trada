@@ -322,3 +322,9 @@ rg -n "signature|phone|customerIds|backup|operationLog|warehouse|product" backen
 Folio 是独立业务 App，保存共同资料与同步审计，不把这些数据写入 PassAuth。它要求有效 PassAuth 会话及显式 Folio grant（平台管理员按现有管理员规则放行）；已开通 Folio 的用户可以直接新增、编辑，来源投影冲突管理仍仅平台管理员可操作。Folio 不创建模块 profile，不继承来源应用的业务角色。
 
 FormDesk、Stoka、Richer 的受控投影端点分别验证各自独立的 Folio 服务令牌、已确认来源 ID 与逐字段 Folio 身份映射。仅共同字段纳入投影，签章、业务角色、联系人、财务与历史单据保持应用归属。服务身份不能通过外部用户参数冒充。账号中心只管理模块授权，不读取 Folio 主档。
+
+## 无本地 profile App 的功能权限
+
+Expenses、Calculator、Folio、Buttercheck、Label 的身份继续从 PassAuth 派生；功能权限覆盖及审计保存在各 App 自己的 SQLite，不能写入 platform/auth 或共享包。每个用户的默认能力保持原行为，取消能力只限制对应功能，不扩大原数据归属、Folio read-model/primary 或管理员专属边界。平台管理员不可在功能编辑器内降权。
+
+PassAuth 通过受内部令牌保护的接口读写各 App 权限，保存使用版本比较，避免覆盖其他管理员的更新；写入与审计同事务。权限读取按 App 隔离，一个 App 的 profile 修复失败不阻断其他 App 的面板。响应丢失后先读回核对，不能自动重发写入。Folio 跨 App 最小删除通知和服务接口保持各自授权；Label 应用内打印先取得最新服务端授权，这不限制用户自行截取已读取的内容。

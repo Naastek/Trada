@@ -9,6 +9,7 @@ import { HttpError } from './httpError.js'
 export interface CalculatorActor { authUserId: string; username: string; displayName: string; isPlatformAdmin: boolean }
 export interface AuthenticatedRequest extends express.Request { readonlyPreview?: ReadOnlyPreviewContext; actor?: CalculatorActor }
 export interface AuthOptions {
+  internalToken?: string
   authOverride?: CalculatorActor
   platformAuthMode?: PlatformAuthMode
   platformAuthVerifyUrl?: string

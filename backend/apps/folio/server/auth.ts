@@ -8,7 +8,9 @@ import { HttpError } from './httpError.js'
 
 export interface FolioActor { authUserId: string; username: string; displayName: string; isPlatformAdmin: boolean; canEdit: boolean }
 export interface AuthenticatedRequest extends express.Request { readonlyPreview?: ReadOnlyPreviewContext; actor?: FolioActor }
-export interface AuthOptions { authOverride?: FolioActor; platformAuthMode?: PlatformAuthMode; platformAuthVerifyUrl?: string; platformSessionCookieName?: string; verifyPlatformAccess?: VerifyPlatformModuleAccess }
+export interface AuthOptions {
+  internalToken?: string
+ authOverride?: FolioActor; platformAuthMode?: PlatformAuthMode; platformAuthVerifyUrl?: string; platformSessionCookieName?: string; verifyPlatformAccess?: VerifyPlatformModuleAccess }
 
 export async function attachActor(request: AuthenticatedRequest, options: AuthOptions) {
   if (options.authOverride) { request.actor = options.authOverride; return }

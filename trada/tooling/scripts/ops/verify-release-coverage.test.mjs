@@ -115,8 +115,9 @@ test('daily database omission, unknown storage kind and unreasoned ephemeral sto
   assert.throws(() => validateReleaseCoverage(manifest, unsupported), /label storage kind is unsupported/)
 
   const noReason = clone(profile)
-  noReason.apps.buttercheck.storage.reason = ''
-  assert.throws(() => validateReleaseCoverage(manifest, noReason), /ephemeral exemption needs a concrete reason/)
+  noReason.apps.buttercheck.storage = { kind: 'ephemeral', reason: '' }
+  noReason.apps.buttercheck.dailyComponents = []
+  assert.throws(() => validateReleaseCoverage(manifest, noReason, { backups: { ...deploymentBackupCapabilities, buttercheck: { kind: 'ephemeral' } } }), /ephemeral exemption needs a concrete reason/)
 })
 
 test('reviewed host-script bytes bind the exact daily component set', () => {
