@@ -30,8 +30,6 @@ export const verificationGroups = {
     'trada/tooling/scripts/ops/folio-read-model-cutover.test.mjs',
     'trada/tooling/scripts/ops/folio-read-model-deploy.sh',
     'trada/tooling/scripts/ops/folio-read-model-deploy.test.mjs',
-    'trada/tooling/scripts/ops/folio-release-retention.mjs',
-    'trada/tooling/scripts/ops/folio-release-retention.test.mjs',
     'trada/tooling/scripts/ops/folio-read-model-probe.mjs',
     'trada/tooling/scripts/ops/folio-read-model-probe.test.mjs',
     'trada/tooling/scripts/ops/folio-runtime-fence.mjs',
