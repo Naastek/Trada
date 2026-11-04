@@ -224,6 +224,12 @@ test('root developer script edits are non-runtime while build and lifecycle scri
     }
   }
   assert.equal(planAppRelease(...changed('package.json'), manifest).mode, 'blocked')
+  // Named build aliases are not deployment entry points; only `build`, start and
+  // lifecycle hooks stay gated.
+  const withAlias = { ...basePackage, scripts: { ...basePackage.scripts, 'build:web': 'node scripts/build-web.mjs' } }
+  assert.equal(planAppRelease(...changed('package.json'), manifest, { dependencyContext: context(withAlias) }).mode, 'noop')
+  const aliasContext = head => ({ basePackage: withAlias, headPackage: head, baseLock: lock, headLock: structuredClone(lock), workspacePackages: {} })
+  assert.equal(planAppRelease(...changed('package.json'), manifest, { dependencyContext: aliasContext(basePackage) }).mode, 'noop')
 })
 
 test('CI workflow changes never widen the release scope', () => {

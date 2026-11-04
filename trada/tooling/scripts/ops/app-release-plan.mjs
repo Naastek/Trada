@@ -12,7 +12,11 @@ const MARKDOWN = /\.(?:md|mdx)$/i
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/i
 const TEST_FILE = /(?:\.(?:test|spec)|(?:^|\/)tests?\/).*[cm]?[jt]sx?$/i
 const SHIPPED_DOCS_FILE = 'docs/ops/postgres-logging.override.yml'
-const PRODUCTION_SCRIPT = /^(?:build|start|prepare|preinstall|install|postinstall|prepublish|prepublishOnly)(?::|$)/
+// Only the commands the deployment actually executes stay gated: the remote
+// release runs `npm run build` and npm installs run lifecycle hooks. Named
+// aliases such as `build:web` are convenience entry points; adding or removing
+// them does not change what `build` or an install produces.
+const PRODUCTION_SCRIPT = /^(?:build|start|prepare|preinstall|install|postinstall|prepublish|prepublishOnly)$/
 
 /** Production build and lifecycle commands must stay byte-identical. */
 function productionScriptsChanged(before = {}, after = {}) {
