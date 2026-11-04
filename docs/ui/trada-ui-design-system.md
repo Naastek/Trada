@@ -2,7 +2,7 @@
 
 本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、为了黄油！（Buttercheck）、Label，以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
 
-> **规范状态：Current / Normative。** 本文是 Trada UI 的唯一规则来源。`trada/design-system/README.md` 说明共享包公开接口，`docs/checklists/` 负责执行检查；`UI_UNIFICATION_STRATEGY.md`、审计报告、执行台账和 release handoff 只保留历史决策与证据。规则变更必须先更新本文与实现/护栏，再同步 checklist，不能只改历史报告。
+> **规范状态：Current / Normative。** 本文是 Trada UI 的唯一规则来源。`trada/design-system/README.md` 说明共享包公开接口，`docs/checklists/` 负责执行检查；历史决策与证据从 git 历史追溯，不再保留副本。规则变更必须先更新本文与实现/护栏，再同步 checklist，不能只改历史报告。
 
 > 当前 Stoka 工作台默认进入全盘透视主驾驶舱；总览和仓库产品池是全盘透视内的二级视角；SKU 时间线保留库存走势图表能力，作为矩阵、补货队列和仓库产品池的下钻视角；补货队列是每日待办和处置清单，相关 token 与组件规范以本文为准。
 
@@ -771,7 +771,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 | Platform | 账号详情抽屉手写 `role="dialog"` 而非共享 `Modal`；Stoka/FormDesk 角色选择使用原生 `<input type="radio">` | High/Medium | 已修复——账号详情使用共享 Modal；登录软件与角色选择使用共享 RadioGroup，保留说明、禁用态和键盘操作 |
 | Calculator | 本次审计未发现明显违规 | — | — |
 
-**R1 七项问题（2026-10-23 评估，独立于上方历史审计）**：本地实施、完整检查和本轮浏览器矩阵已通过；按 R1 交接第 2 节 与账本逐批更新状态和证据，不把基线静态检查或 A+B 收据当成 R1 行为验收。
+**R1 七项问题（2026-10-23 评估，独立于上方历史审计）**：本地实施、完整检查和本轮浏览器矩阵已通过；按 R1 交接逐批核对状态和证据，不把基线静态检查或 A+B 收据当成 R1 行为验收。
 
 | 编号 | 问题与目标 | 计划批次 | 状态/证据 |
 |---|---|---|---|

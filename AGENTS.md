@@ -47,7 +47,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 **仓库与生产**
 - 不提交密码、token、密钥、真实 `.env`、证书、数据库、备份、日志或上传文件。
 - 不手改 `dist/`、`dist-server/`。
-- 提交信息用英文祈使句；影响 App 版本的提交正文写 `Release-Note-Zh: 中文更新说明`（commit-msg 钩子会检查，`npm run setup:hooks` 安装）。
+- 提交信息用英文祈使句；影响 App 版本的提交正文写 `Release-Note-Zh: [app-key] 中文更新说明`（commit-msg 钩子会检查，`npm run setup:hooks` 安装）。
 - 不删除生产上的 Folio journal、维护门、部署锁或 pending 标记；发布失败保留现场，不把部分完成说成成功。
 - 提交、push、生产部署是三个独立动作，各自需要明确授权。发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，按 plan 执行；plan 报 blocked 时先处理原因。
 - 不自行 pull、建 PR、强推或删分支。修改 Nginx、部署脚本或共享服务器资源前先确认。服务器信息在仓库外：`/Users/junyu/DevProjects/SC Server Info/`。
@@ -57,7 +57,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 - 改动小而聚焦，不顺手重构无关代码，不覆盖他人未提交的改动。
 - 修 bug 先复现；新增行为和 Critical/High/Medium 修复补回归测试。
 - 同类 UI 用共享 `@trada/ui` 组件，不在各 App 重造；细则见 UI 规范。
-- 改动后跑受影响 App 的 test / lint / build；共享包、认证、根依赖改动跑 `npm run verify:affected`。有可运行入口的改动在本地实际走通关键流程，用完清理临时服务。
+- 改动后跑受影响 App 的 test / lint / build；共享包、认证、根依赖改动跑 `npm run verify:affected -- --base <sha>`（或直接 `npm run verify`）。有可运行入口的改动在本地实际走通关键流程，用完清理临时服务。
 - 文档写当前真实状态；计划、执行报告、审计不进仓库（放 PR 描述或私有目录），完成后靠 git 历史追溯。
 
 ## 规则治理（防止规则自我膨胀）
@@ -73,7 +73,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 ```bash
 npm run dev:<app>          # platform / formdesk / stoka / seal / expenses / richer / calculator / folio / buttercheck / label
 npm run test / lint / build
-npm run verify:affected    # 按改动范围验证
+npm run verify:affected -- --base <sha>  # 按改动范围验证
 npm run check:boundaries
 npm run deploy:status      # 只读：生产状态
 npm run deploy:plan        # 只读：发布范围与建议命令

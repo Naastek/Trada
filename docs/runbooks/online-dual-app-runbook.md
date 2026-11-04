@@ -169,9 +169,9 @@ dry-run and verified backups, then switch back to `required` after apply and
 manual login checks. Production configuration must not silently default to
 `bridge` when the variable is missing.
 
-The deployment script waits for all seven local backends, installs Nginx through
-a fail-closed backup/test/restore transaction, checks the selector plus all seven
-HTTPS application shells through the local edge, and then repeats those shell
+The deployment script waits for every configured local backend, installs Nginx through
+a fail-closed backup/test/restore transaction, checks the selector plus every
+HTTPS application shell through the local edge, and then repeats those shell
 checks through `TRADA_PUBLIC_ORIGIN`. A failed service, edge, certificate, or
 public HTTP check makes deployment return nonzero. The broader manual API/login
 checks above remain the final acceptance gate.
@@ -211,14 +211,17 @@ bounded idle timeout and exits on FIFO EOF, so an interrupted SSH parent cannot
 retain locks indefinitely.
 
 While those locks are held, deploy creates a release-bound evidence set under
-`.trada-deploy/backups/<release-id>/`. The directory is mode `0700`; the six
-SQLite artifacts, PostgreSQL dump, and manifest are mode `0600` from creation.
-PassAuth, FormDesk, Seal, Expenses, Calculator, and Folio require Node.js `>=22.16.0`, use SQLite's online
+`.trada-deploy/backups/<release-id>/`. The directory is mode `0700`; the SQLite
+artifacts, PostgreSQL dumps, and manifest are mode `0600` from creation.
+PassAuth, FormDesk, Seal, Expenses, Calculator, Folio, ButterCheck, and Label
+require Node.js `>=22.16.0`, use SQLite's online
 backup API, and must pass
-`quick_check`, database-identity, size, and SHA-256 verification. Stoka uses a
+`quick_check`, database-identity, size, and SHA-256 verification. The separate
+Feishu identity store is copied with the same verification plus its
+initialization marker. Stoka and Richer each use a
 plain `pg_dump` with a consistent serializable-deferrable snapshot and must pass
-the critical-schema/COPY/footer validator. The versioned manifest binds all seven
-artifacts and is written atomically; directory entries are synced after rename.
+the critical-schema/COPY/footer validator. The versioned manifest binds every
+artifact and is written atomically; directory entries are synced after rename.
 Every SQLite source is opened no-follow and checked as a stable, single-link
 regular inode before `DatabaseSync` or any destination directory/file is created.
 Symlink or hard-link input therefore fails without external backup side effects.

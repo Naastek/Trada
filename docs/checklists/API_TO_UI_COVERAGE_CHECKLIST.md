@@ -1,6 +1,6 @@
 # API → UI 覆盖 Checklist（Trada）
 
-> 每新增/改动一个后端能力时执行。配套 BACKEND_FRONTEND_COVERAGE_STRATEGY.md。
+> 每新增/改动一个后端能力时执行。
 
 ## 判定流程
 1. 这个能力是否面向最终用户？
@@ -8,7 +8,7 @@
    - 是 → 继续。
 2. 对应前端入口类型：页面 / CTA / 表单字段 / 表格列 / 筛选排序 / 详情 / 权限显隐 / 错误提示 / 状态反馈 / 异步进度。
 3. grep 前端**实际实现**确认入口是否已存在（禁止以「摘要里没看到」当作不存在）。
-4. 登记到 BACKEND_FRONTEND_COVERAGE_AUDIT.md：Covered / Partial / Missing / Unknown / 豁免。
+4. 在提交说明或 PR 描述中登记结论：Covered / Partial / Missing / Unknown / 豁免（审计报告不进仓库）。
 
 ## 分类必检
 - [ ] required field → 前端表单字段 + 校验 + 错误提示。

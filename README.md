@@ -4,7 +4,7 @@ Trada 是 npm workspaces monorepo，包含 PassAuth 和 9 个业务 App，共用
 
 应用身份、生命周期、源码根、后端端口和公开路径以 [App manifest](trada/foundation/shared/src/app-manifest.json) 为准。Fapiao 已退役，旧路由只保留 404 门禁与负向回归。
 
-当前代码与近期改动见 2026-10-27 项目状态核对。该记录区分仓库实现、本地验证、GitHub CI 和生产状态；线上版本仍须独立核对。
+当前代码以仓库当前提交为准；历史状态核对记录从 git 历史追溯。线上版本仍须独立核对。
 
 ## 应用组成
 
@@ -88,7 +88,7 @@ npm run check:boundaries
 
 [GitHub Verify](.github/workflows/verify.yml) 响应 PR、`main` push、手动运行及每日北京时间 02:30。所有事件均运行完整四条 lane。工作流不部署生产；配置 required check 后才构成合并门禁。CI 能否实际执行须读取对应提交的运行结果，不能根据工作流文件推断。
 
-局部交付的实施与测量见 2026-10-26 实施记录；当前仓库已包含相关提交，其历史测试次数不代表本次重新执行。
+局部交付的历史实施与测量记录从 git 历史追溯；其测试次数不代表本次重新执行。
 
 ## 架构与安全边界
 

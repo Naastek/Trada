@@ -102,6 +102,6 @@ node node_modules/vite/bin/vite.js --config docs/prototypes/user-guide/vite.conf
 
 ## 本轮验证与边界
 
-原型独立构建和 TypeScript 检查；执行七 App 文案静态护栏。浏览器验收证据另见 [验收记录](acceptance.md)。全工作区 `node trada/tooling/scripts/verify.mjs --base HEAD~1 --json` 因其他任务的 Stoka 和根 lockfile 变动选择全仓范围，本轮不以原型检查宣称这些变动已验证。
+原型独立构建和 TypeScript 检查；执行七 App 文案静态护栏。浏览器验收记录从 git 历史追溯。全工作区 `node trada/tooling/scripts/verify.mjs --base HEAD~1 --json` 因其他任务的 Stoka 和根 lockfile 变动选择全仓范围，本轮不以原型检查宣称这些变动已验证。
 
 该目录是隔离评审代码，七个生产 App 无新增运行时依赖。正式接入时需独立审查、七 App 调用方检查、`check:architecture` 及受影响 App 验证。正式登录、新版本部署、服务端状态和真实业务页面引导均仍待实施。
