@@ -181,6 +181,15 @@ test('build config presets and non-inert docs artifacts stay gated', () => {
   })
   for (const path of ['docs/prototypes/user-guide/style.css', 'docs/prototypes/user-guide/vite.config.mjs'])
     assert.equal(planAppRelease(...changed(path), manifest).mode, 'noop', path)
+  // Removing documentation is inert whatever its format; adding or editing a
+  // non-Markdown release input still needs review.
+  const [docsBase] = changed('docs/ui/design-system-evidence/replay.json', 'trada/docs/ui/references/license.txt')
+  const docsRemoved = inventory({ 'docs/prototypes/user-guide/README.md': sha('2') })
+  assert.equal(planAppRelease(docsBase, docsRemoved, manifest).mode, 'noop')
+  assert.equal(planAppRelease(...changed('docs/ui/design-system-evidence/replay.json'), manifest).mode, 'blocked')
+  // The Compose override the release ships is still a release input when removed.
+  const [overrideBase] = changed('docs/ops/postgres-logging.override.yml')
+  assert.equal(planAppRelease(overrideBase, docsRemoved, manifest).mode, 'blocked')
 })
 
 test('host maintenance patches remain non-runtime while other host patch paths are blocked', () => {

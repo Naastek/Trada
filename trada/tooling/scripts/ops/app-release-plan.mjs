@@ -38,13 +38,15 @@ function blocked(apps, reasons) {
  * Documentation never reaches App runtime. Markdown is inert wherever it lives.
  * Non-Markdown files under docs/ are inert only inside the directories listed
  * here; anything else (Nginx configs, deploy artifacts) stays gated, and the
- * Compose override the release ships keeps its own review rule.
+ * Compose override the release ships keeps its own review rule. Removing a
+ * documentation file is inert whatever its format, since nothing reads it.
  */
 const INERT_DOCS_DIRECTORY = /^docs\/prototypes\//
-function ordinaryDocumentation(sourcePath) {
+function ordinaryDocumentation(sourcePath, deleted = false) {
   if (MARKDOWN.test(sourcePath)) return true
   if (sourcePath === SHIPPED_DOCS_FILE) return false
-  return (sourcePath.startsWith('docs/') || sourcePath.startsWith('trada/docs/')) && INERT_DOCS_DIRECTORY.test(sourcePath)
+  if (!sourcePath.startsWith('docs/') && !sourcePath.startsWith('trada/docs/')) return false
+  return deleted || INERT_DOCS_DIRECTORY.test(sourcePath)
 }
 
 function changedPaths(baseline, candidate) {
@@ -169,7 +171,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       return blocked([], ['changed-symbolic-link'])
     }
     // Markdown is documentation wherever it lives; symlinks were rejected above.
-    if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)
+    if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath, candidate.files[sourcePath] === undefined)
       || apps.some(app => sourcePath === `${app.frontendWorkspace}/README.md` || sourcePath === `${app.backendWorkspace}/README.md`)
       || /^trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$/.test(sourcePath)
       || sourcePath === 'trada/design-system/catalog.json'
