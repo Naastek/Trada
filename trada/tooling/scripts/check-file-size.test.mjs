@@ -18,8 +18,8 @@ test('physical lines include blanks and an unterminated last line across line en
 })
 
 test('size scope covers app runtime, tests, styles and SQL but excludes generated JSON snapshots', () => {
-  for (const file of [legacy, added, 'backend/apps/a/server/app.test.ts', 'frontend/apps/a/style.css', 'backend/apps/a/drizzle/001.sql', 'trada/tooling/scripts/ops/check.mjs']) assert.equal(isSizeCheckedFile(file), true)
-  for (const file of ['backend/apps/a/drizzle/meta/0001_snapshot.json', 'docs/long.md', 'packages/domain/src/index.ts', 'frontendish/app.ts', 'trada/tooling/config-presets/release.ts']) assert.equal(isSizeCheckedFile(file), false)
+  for (const file of [legacy, added, 'backend/apps/a/server/app.test.ts', 'frontend/apps/a/style.css', 'backend/apps/a/drizzle/001.sql', 'trada/tooling/scripts/ops/check.mjs', 'trada/design-system/src/form.tsx', 'trada/design-system/test/example.test.mjs']) assert.equal(isSizeCheckedFile(file), true)
+  for (const file of ['backend/apps/a/drizzle/meta/0001_snapshot.json', 'docs/long.md', 'packages/domain/src/index.ts', 'frontendish/app.ts', 'design-system/src/form.tsx', 'trada/tooling/config-presets/release.ts']) assert.equal(isSizeCheckedFile(file), false)
 })
 
 test('new files stop at 1000 and existing oversized files cannot grow', () => {

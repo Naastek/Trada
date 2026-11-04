@@ -9,7 +9,7 @@ export const BASELINE_PATH = 'trada/tooling/file-size-baseline.json'
 const sourceExtensions = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css', '.scss', '.sql'])
 
 export function isSizeCheckedFile(file) {
-  return /^(?:(frontend|backend)\/|trada\/tooling\/scripts\/)/.test(file) && sourceExtensions.has(path.posix.extname(file))
+  return /^(?:(frontend|backend)\/|trada\/tooling\/scripts\/|trada\/design-system\/)/.test(file) && sourceExtensions.has(path.posix.extname(file))
 }
 
 // Count a final unterminated line, but not a phantom line after the last newline.
@@ -64,7 +64,7 @@ async function previousCeilings(root, base, baseline) {
   const hasBaseline = git(root, ['ls-tree', '--name-only', commit, '--', BASELINE_PATH]).trim()
   const ceilings = hasBaseline ? validateBaseline(JSON.parse(git(root, ['show', `${commit}:${BASELINE_PATH}`]))).files : {}
   // First adoption of each entry requires an already oversized base source.
-  const tracked = new Set(git(root, ['ls-tree', '-r', '--name-only', '-z', commit, '--', 'frontend', 'backend', 'trada/tooling/scripts']).split('\0').filter(Boolean))
+  const tracked = new Set(git(root, ['ls-tree', '-r', '--name-only', '-z', commit, '--', 'frontend', 'backend', 'trada/tooling/scripts', 'trada/design-system']).split('\0').filter(Boolean))
   for (const file of Object.keys(baseline.files)) {
     if (!Object.hasOwn(ceilings, file) && tracked.has(file)) {
       const lines = countPhysicalLines(git(root, ['show', `${commit}:${file}`]))
@@ -96,7 +96,7 @@ async function auditedHistoryCeilings(root) {
 
 export async function checkFileSizes({ root = fileURLToPath(new URL('../../../', import.meta.url)), base = process.env.TRADA_FILE_SIZE_BASE ?? 'HEAD', auditHistory = false } = {}) {
   const baseline = validateBaseline(JSON.parse(await readFile(path.join(root, BASELINE_PATH), 'utf8')))
-  const files = [...new Set(git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'frontend', 'backend', 'trada/tooling/scripts']).split('\0').filter(isSizeCheckedFile))].sort()
+  const files = [...new Set(git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'frontend', 'backend', 'trada/tooling/scripts', 'trada/design-system']).split('\0').filter(isSizeCheckedFile))].sort()
   const counts = {}
   for (const file of files) {
     let stat

@@ -2,12 +2,22 @@
   "version": 1,
   "limit": 1000,
   "files": {
+    "trada/design-system/test/ui-unification-guards.test.mjs": 1141,
+    "trada/design-system/src/form.tsx": 1058,
+    "trada/design-system/src/styles/components.css": 1015,
+    "trada/design-system/src/styles/fonts/noto-serif-sc/face.css": 1009,
+    "trada/design-system/src/styles/fonts/noto-sans-sc/face.css": 1009,
     "trada/tooling/scripts/ops/deploy-production.test.mjs": 5511,
     "trada/tooling/scripts/ops/verify-forward-compatible-schema.mjs": 2181,
     "trada/tooling/scripts/scaffold-trada-app.mjs": 3952,
     "trada/tooling/scripts/scaffold-trada-app.test.mjs": 1825
   },
   "reasons": {
+    "trada/design-system/test/ui-unification-guards.test.mjs": "Pending split; frozen at its current size by this scope extension.",
+    "trada/design-system/src/form.tsx": "Pending split; frozen at its current size.",
+    "trada/design-system/src/styles/components.css": "Pending split; frozen at its current size.",
+    "trada/design-system/src/styles/fonts/noto-serif-sc/face.css": "Generated @font-face declarations; splitting would not improve readability.",
+    "trada/design-system/src/styles/fonts/noto-sans-sc/face.css": "Generated @font-face declarations; splitting would not improve readability.",
     "trada/tooling/scripts/ops/deploy-production.test.mjs": "Pre-existing deploy-test suite; splitting it is a separate task, this entry only freezes its current size.",
     "trada/tooling/scripts/ops/verify-forward-compatible-schema.mjs": "Pre-existing schema-verification script; splitting it is a separate task, this entry only freezes its current size.",
     "trada/tooling/scripts/scaffold-trada-app.mjs": "Pre-existing app scaffolder; splitting it is a separate task, this entry only freezes its current size.",

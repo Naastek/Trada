@@ -4,9 +4,9 @@
 
 ## 范围与计数
 
-- 枚举 `git ls-files --cached --others --exclude-standard` 中 `frontend/`、`backend/` 与 `trada/tooling/scripts/` 下的 `.ts/.tsx/.js/.jsx/.mjs/.cjs/.css/.scss/.sql`。
+- 枚举 `git ls-files --cached --others --exclude-standard` 中 `frontend/`、`backend/`、`trada/tooling/scripts/` 与 `trada/design-system/` 下的 `.ts/.tsx/.js/.jsx/.mjs/.cjs/.css/.scss/.sql`。
 - 包含测试、空行、注释及没有末尾换行符的最后一行；CRLF/LF/CR 按同一物理行口径计算。
-- 不纳入 JSON（包括 Drizzle 生成快照）、依赖、被忽略的构建产物、数据库或备份。其他共享包和工具目录（包括 `trada/tooling/config-presets/`）不在范围内。
+- 不纳入 JSON（包括 Drizzle 生成快照和 `trada/design-system/` 的 JSON 目录）、依赖、被忽略的构建产物、数据库或备份。其他共享包和工具目录（包括 `trada/tooling/config-presets/`）不在范围内。
 - 新文件上限 1000 行。初始基线来自 `03fa65adcb68870c4deb1fe32089548763fc5d9f`，共 58 个超限文件：36 个运行源码、17 个测试、5 个样式。
 
 ## 日常使用
