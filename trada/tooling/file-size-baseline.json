@@ -2,7 +2,6 @@
   "version": 1,
   "limit": 1000,
   "files": {
-    "backend/apps/expenses/server/createApp.ts": 1126,
     "backend/apps/expenses/server/feishuIntegration.ts": 2146,
     "backend/apps/expenses/server/repository.ts": 1507,
     "backend/apps/formdesk/server/documentPdfRenderer.ts": 1014,
