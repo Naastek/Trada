@@ -6,7 +6,7 @@ import test from 'node:test'
 import './tooling-release-state.test.mjs'
 import './reviewed-full-release.test.mjs'
 
-import { planAppRelease } from './app-release-plan.mjs'
+import { isMigrationOrSeedPath, planAppRelease } from './app-release-plan.mjs'
 
 const manifest = JSON.parse(await readFile('trada/foundation/shared/src/app-manifest.json', 'utf8'))
 const runtimeApps = manifest.apps.filter((app) => app.runtimeEnabled).map((app) => app.key)
@@ -79,6 +79,19 @@ test('migration and seed paths stop for a migration review instead of choosing f
   // runtime code; they must not be mistaken for schema changes.
   for (const path of ['backend/apps/platform/server/db/repository.ts', 'backend/apps/platform/server/db/repositoryMapping.ts']) {
     assert.ok(!planAppRelease(...changed(path), manifest).reasons.includes('migration-review-required'), path)
+  }
+})
+
+test('migration detection accepts both plan apps and raw manifest entries', () => {
+  const platform = manifest.apps.find((app) => app.key === 'passauth')
+  const cases = [
+    ['backend/apps/platform/server/db/migrate.ts', true],
+    ['backend/apps/platform/server/db/seeds/roles.ts', true],
+    ['backend/apps/platform/server/db/repository.ts', false],
+  ]
+  for (const [path, expected] of cases) {
+    assert.equal(isMigrationOrSeedPath(path, { backendWorkspace: platform.backend.workspace }), expected, path)
+    assert.equal(isMigrationOrSeedPath(path, platform), expected, path)
   }
 })
 

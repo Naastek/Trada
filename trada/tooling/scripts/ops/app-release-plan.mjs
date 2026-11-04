@@ -102,7 +102,9 @@ function appForBackendWorkspacePath(sourcePath, apps) {
 // file that happens to live in a database directory. Repositories, locks and
 // connection helpers are ordinary runtime code and only need the normal review.
 export function isMigrationOrSeedPath(sourcePath, app) {
-  const relative = sourcePath.slice(app.backendWorkspace.length + 1)
+  // Callers pass either a normalised plan app or a raw manifest entry.
+  const workspace = app.backendWorkspace ?? app.backend?.workspace
+  const relative = sourcePath.slice(workspace.length + 1)
   if (/(?:^|\/)(?:migrations?|seeds?)(?:\/|$)/.test(relative)) return true
   if (/\.sql$/i.test(relative)) return true
   return /^(?:migrate|schema|schemaSql|[A-Za-z]*[Ss]eed)(?:\.[a-z]+)+$/i.test(relative.split('/').pop() ?? '')
