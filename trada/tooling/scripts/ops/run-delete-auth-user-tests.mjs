@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-const testUrl = new URL('./delete-auth-user.test.mjs', import.meta.url)
-const testPath = fileURLToPath(testUrl)
+const testDirectory = new URL('./', import.meta.url)
+const testPaths = readdirSync(testDirectory)
+  .filter((name) => /^delete-auth-user.*\.test\.mjs$/.test(name))
+  .sort()
+  .map((name) => fileURLToPath(new URL(name, testDirectory)))
+if (testPaths.length === 0) throw new Error('No delete-auth test files found.')
 const expensesCrashPhases = [
   'before-journal-publish',
   'journal-prepared',
@@ -48,14 +52,26 @@ const groups = [
   },
 ]
 
-const source = readFileSync(testUrl, 'utf8')
-const declarations = [...source.matchAll(/^test\(/gm)].length
-const names = [...source.matchAll(/^test\('([^']+)'/gm)].map((match) => match[1])
+const testFiles = testPaths.map((path) => {
+  const source = readFileSync(path, 'utf8')
+  return {
+    path,
+    declarations: [...source.matchAll(/^test\(/gm)].length,
+    names: [...source.matchAll(/^test\('([^']+)'/gm)].map((match) => match[1]),
+  }
+})
+const declarations = testFiles.reduce((total, file) => total + file.declarations, 0)
+const names = testFiles.flatMap((file) => file.names)
 
 if (names.length !== declarations) {
   throw new Error(
     `Delete-auth test partitioning only supports top-level test('name') declarations; found ${declarations} declarations but parsed ${names.length} names.`,
   )
+}
+
+const duplicatedNames = [...new Set(names.filter((name, index) => names.indexOf(name) !== index))]
+if (duplicatedNames.length) {
+  throw new Error(`Delete-auth test names must be unique across files; duplicated: ${duplicatedNames.join(', ')}.`)
 }
 
 for (const name of names) {
@@ -76,11 +92,17 @@ for (const group of groups) {
       .map((name) => ({ label: name, env: {}, pattern: `^${escapeRegex(name)}$` }))
     : group.variants ?? [{ label: group.name, env: {} }]
   for (const variant of variants) {
+    const pattern = new RegExp(variant.pattern ?? group.pattern.source)
+    const matchingPaths = testFiles.filter((file) => file.names.some((name) => pattern.test(name))).map((file) => file.path)
+    // node --test with no path arguments discovers the whole repository; never run an empty group.
+    if (matchingPaths.length === 0) {
+      throw new Error(`Delete-auth process group ${group.name} (${variant.label}) matched no test files.`)
+    }
     const result = spawnSync(process.execPath, [
       '--test',
       '--test-concurrency=1',
       `--test-name-pattern=${variant.pattern ?? group.pattern.source}`,
-      testPath,
+      ...matchingPaths,
     ], {
       cwd: process.cwd(),
       env: { ...process.env, ...variant.env },
