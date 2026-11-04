@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { isMigrationOrSeedPath, planAppRelease } from './app-release-plan.mjs'
+import { isMigrationOrSeedPath, isRelocatedSource, planAppRelease } from './app-release-plan.mjs'
 import { createInventory, validateInventory } from './frontend-release-plan.mjs'
 import { loadGitReleaseDependencyContext } from './release-dependency-context.mjs'
 import { resolveReleaseMetadata } from '../release/resolve-release-metadata.mjs'
@@ -160,11 +160,6 @@ function describeJournal(journal) {
 }
 
 
-const SIGNIFICANT_SOURCE = line => {
-  const trimmed = line.trim()
-  return trimmed && !/^(?:import|export)\b/.test(trimmed) && !/^from\s/.test(trimmed)
-}
-
 // A migration or seed file counts as relocated when every significant line
 // already exists in another baseline file of the same App. New SQL or seed rows
 // cannot satisfy that, so a real schema or data change still needs review.
@@ -173,15 +168,12 @@ function relocatedMigrationPaths(baselineCommit, head, changedPaths, manifest) {
   for (const sourcePath of changedPaths) {
     const app = manifest.apps.find(candidate => sourcePath.startsWith(candidate.backend.workspace + '/'))
     if (!app || !isMigrationOrSeedPath(sourcePath, app)) continue
-    const candidate = gitText(['show', `${head}:${sourcePath}`])
-    const significant = candidate.split(/\r?\n/).filter(SIGNIFICANT_SOURCE).map(line => line.trim())
-    if (!significant.length) continue
-    const known = new Set()
+    const baselineTexts = []
     for (const file of gitText(['ls-tree', '-r', '--name-only', baselineCommit, '--', app.backend.workspace]).split('\n').filter(Boolean)) {
       if (file === sourcePath || !/\.(?:ts|mjs|js|sql)$/.test(file)) continue
-      for (const line of gitText(['show', `${baselineCommit}:${file}`]).split(/\r?\n/)) if (SIGNIFICANT_SOURCE(line)) known.add(line.trim())
+      baselineTexts.push(gitText(['show', `${baselineCommit}:${file}`]))
     }
-    if (significant.every(line => known.has(line))) relocated.push(sourcePath)
+    if (isRelocatedSource(gitText(['show', `${head}:${sourcePath}`]), baselineTexts)) relocated.push(sourcePath)
   }
   return relocated
 }

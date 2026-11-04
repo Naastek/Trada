@@ -4,14 +4,53 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { validateInventory } from './frontend-release-plan.mjs'
-import { planAppRelease } from './app-release-plan.mjs'
+import { isMigrationOrSeedPath, isRelocatedSource, planAppRelease } from './app-release-plan.mjs'
 import { loadReleaseDependencyContext, captureReleaseDependencySources, validateReleaseDependencySources } from './release-dependency-context.mjs'
 import { applyToolingState, retainedToolingRoots } from './tooling-release-state.mjs'
 import { assertRuntimeConfig, captureBackend, verifyBackendEntries, readBackends, rewriteBackendUnit } from './app-release-runtime.mjs'
 import { readReviewedReceipt, validateReviewedReceipt, verifyCandidateFiles } from './reviewed-full-receipt.mjs'
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
+const blobSha1 = (bytes) => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'))
+
+function baselineText(roots, file, entry) {
+  const [mode, expected] = entry.split(':')
+  if (mode !== '100644' && mode !== '100755') return null
+  for (const root of roots) {
+    try {
+      const filePath = path.join(root, file)
+      const stat = lstatSync(filePath)
+      if (!stat.isFile() || stat.isSymbolicLink()) continue
+      const bytes = readFileSync(filePath)
+      if (blobSha1(bytes) === expected) return bytes.toString('utf8')
+    } catch { /* File not present in this retained root. */ }
+  }
+  return null
+}
+
+/**
+ * The server holds the baseline tree, so it proves a migration or seed
+ * relocation from the same bytes the release moves instead of trusting the
+ * planner that produced the receipt. Only files whose significant lines all
+ * exist in the baseline App workspace qualify.
+ */
+export function relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, candidate, manifest) {
+  const relocated = []
+  for (const [sourcePath, entry] of Object.entries(candidate.files)) {
+    if (baseline.files[sourcePath] === entry || !/\.(?:ts|mjs|js|sql)$/i.test(sourcePath)) continue
+    const app = manifest.apps.find((candidateApp) => candidateApp.runtimeEnabled && sourcePath.startsWith(`${candidateApp.backend.workspace}/`))
+    if (!app || !isMigrationOrSeedPath(sourcePath, app)) continue
+    const baselineTexts = []
+    for (const [file, fileEntry] of Object.entries(baseline.files)) {
+      if (file === sourcePath || !file.startsWith(`${app.backend.workspace}/`) || !/\.(?:ts|mjs|js|sql)$/i.test(file)) continue
+      const text = baselineText(baselineRoots, file, fileEntry)
+      if (text !== null) baselineTexts.push(text)
+    }
+    if (isRelocatedSource(readFileSync(path.join(candidateRoot, sourcePath), 'utf8'), baselineTexts)) relocated.push(sourcePath)
+  }
+  return relocated
+}
 export const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
 const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
 const isFrontendApp = (app) => frontendApps.includes(app)
@@ -87,7 +126,7 @@ function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, revie
   const receipt = reviewedReceipt ? readReviewedReceipt(reviewedReceipt) : null
   const reviewedNonruntimePaths = receipt ? validateReviewedReceipt(receipt,runtime.commit,baseline,candidate) : []
   if (receipt) verifyCandidateFiles(candidateRoot,candidate)
-  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull:receipt?.purpose === 'folio-primary',reviewedNonruntimePaths})
+  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull:receipt?.purpose === 'folio-primary',reviewedNonruntimePaths,relocatedMigrationPaths:relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, candidate, manifest)})
   let backends = {}
   if (plan.mode === 'app' || Object.keys(overlay?.backends ?? {}).length) {
     try {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
-import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, selectPlan, selectReviewedFullPlan, readEffectiveSourceState, validateWebRoot, validateCandidateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
+import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, relocatedMigrationPaths, selectPlan, selectReviewedFullPlan, readEffectiveSourceState, validateWebRoot, validateCandidateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
 import { createReviewedReceipt, createPrimaryReviewedReceipt } from './reviewed-full-receipt.mjs'
 import { commitToolingState, proveToolingState } from './tooling-release-state.mjs'
 
@@ -34,6 +34,34 @@ function fixture() {
   atomicJson(path.join(live, 'release-metadata.json'), identity(commit(2), 'richer'))
   return { root, runtime, candidate, state, live }
 }
+
+test('the server proves migration relocations from baseline bytes', () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'trada-relocation-')))
+  try {
+    const candidateRoot = path.join(root, 'candidate')
+    const runtime = path.join(root, 'runtime')
+    const write = (base, file, bytes) => {
+      const absolute = path.join(base, file)
+      mkdirSync(path.dirname(absolute), { recursive: true })
+      writeFileSync(absolute, bytes)
+      return `100644:${createHash('sha1').update(`blob ${Buffer.byteLength(bytes)}\0`).update(bytes).digest('hex')}`
+    }
+    const repository = 'backend/apps/formdesk/server/repository.ts'
+    const seed = 'backend/apps/formdesk/server/repositorySeed.ts'
+    const shared = "import { schema } from './schema'\nconst seedRows = [{ id: 1 }]\n"
+    const baseline = inventory(commit(1), { [repository]: write(runtime, repository, shared) })
+    const relocated = inventory(commit(2), { [repository]: baseline.files[repository], [seed]: write(candidateRoot, seed, shared) })
+    assert.deepEqual(relocatedMigrationPaths(candidateRoot, [runtime], baseline, relocated, manifest), [seed])
+    // One new line is a real seed change, not a relocation.
+    const edited = inventory(commit(3), { [repository]: baseline.files[repository], [seed]: write(candidateRoot, seed, `${shared}const extra = 2\n`) })
+    assert.deepEqual(relocatedMigrationPaths(candidateRoot, [runtime], baseline, edited, manifest), [])
+    // Lines borrowed from another App do not make a migration safe to relocate.
+    const foreign = 'backend/apps/stoka/server/repository.ts'
+    const foreignBase = inventory(commit(1), { [foreign]: baseline.files[repository] })
+    const crossed = inventory(commit(2), { [foreign]: foreignBase.files[foreign], [seed]: write(candidateRoot, seed, shared) })
+    assert.deepEqual(relocatedMigrationPaths(candidateRoot, [runtime], foreignBase, crossed, manifest), [])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
 
 test('source inventories are cross-checked against runtime and confirmed release identities', () => {
   const f = fixture()

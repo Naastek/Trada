@@ -112,6 +112,24 @@ export function isMigrationOrSeedPath(sourcePath, app) {
   return /^(?:migrate|schema|schemaSql|[A-Za-z]*[Ss]eed)(?:\.[a-z]+)+$/i.test(relative.split('/').pop() ?? '')
 }
 
+const NON_SOURCE_LINE = /^(?:import|export)\b|^from\s/
+/** Source lines that carry behaviour; imports alone cannot hide a schema change. */
+export function significantSourceLines(text) {
+  return text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !NON_SOURCE_LINE.test(line))
+}
+
+/**
+ * A moved migration or seed counts as relocated only when every significant
+ * line of it already exists in the baseline tree of the same App. New SQL or
+ * seed rows cannot satisfy that, so a real change still needs review.
+ */
+export function isRelocatedSource(candidateText, baselineTexts) {
+  const lines = significantSourceLines(candidateText)
+  if (!lines.length) return false
+  const known = new Set(baselineTexts.flatMap(significantSourceLines))
+  return lines.every((line) => known.has(line))
+}
+
 function orderedApps(apps, selected) {
   return apps.filter((app) => selected.has(app.key)).map((app) => app.key)
 }
