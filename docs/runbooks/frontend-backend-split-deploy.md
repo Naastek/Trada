@@ -45,8 +45,8 @@ Build and serve frontend assets separately from backend APIs:
 
 ```bash
 npm install
-npm run build:web
-npm run build:api
+npm run build:web:apps
+npm run build:api:apps
 ```
 
 Recommended static asset targets:

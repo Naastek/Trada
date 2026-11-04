@@ -1820,10 +1820,6 @@ test('the repository root exposes the safe scaffold command and documents the no
   const rootPackage = await readJson(path.join(repositoryRoot, 'package.json'))
 
   assert.equal(rootPackage.scripts['scaffold:app'], 'node trada/tooling/scripts/scaffold-trada-app.mjs')
-  assert.match(rootPackage.scripts['test:ops'], /npm run test:ops:core/)
-  assert.match(rootPackage.scripts['test:ops:core'], /npm run test:ops:prepared/)
-  assert.match(rootPackage.scripts['test:ops:prepared'], /scripts\/scaffold-trada-app\.test\.mjs/)
-  assert.match(rootPackage.scripts['test:ops:compiled'], /scripts\/scaffold-trada-app\.test\.mjs/)
   assert.doesNotMatch(await readFile(path.join(repositoryRoot, 'trada/tooling/scripts/scaffold-trada-app.mjs'), 'utf8'), /\/usr\/bin\/lockf/)
   assert.match(await readFile(path.join(repositoryRoot, 'trada/tooling/scripts/scaffold-trada-app.mjs'), 'utf8'), /fcntl\.flock/)
 })

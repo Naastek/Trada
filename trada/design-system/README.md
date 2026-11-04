@@ -84,8 +84,8 @@ From the repository root:
 npm --workspace ./trada/design-system test
 npm --workspace ./trada/design-system run lint
 npm run lint:web
-npm run build:web
-npm run verify:architecture
+npm run build:web:apps
+npm run check:architecture
 ```
 
 Start with focused UI tests while iterating. Shared behavior changes also need the affected app tests and, where behavior is visual or interactive, representative desktop/narrow-screen verification. The full change-to-verification matrix is in [`docs/development.md`](../../docs/development.md).

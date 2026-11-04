@@ -47,7 +47,7 @@
 
 大文件不会使 Git 自动提交整个仓库；提交范围由暂存内容决定。文件拆分降低同一文件承载多个任务的冲突风险，但不会代替工作树隔离或按任务整理 diff。
 
-验证和发布范围仍由现有依赖、路径及启动行为决定，参见 [开发验证范围](../development.md) 与 [按范围发布](../runbooks/scoped-release.md)。普通单 App 修改继续使用 `verify:affected -- --dry-run` 判断范围。本次同时涉及多个 App、Platform 和门禁工具，因此仍执行完整验证；不能因根文件变短而跳过必要检查。
+验证和发布范围仍由现有依赖、路径及启动行为决定，参见 [开发验证范围](../development.md) 与 [按范围发布](../runbooks/scoped-release.md)。普通单 App 修改继续使用 `node trada/tooling/scripts/verify.mjs --base HEAD~1 --json` 判断范围。本次同时涉及多个 App、Platform 和门禁工具，因此仍执行完整验证；不能因根文件变短而跳过必要检查。
 
 FormDesk、Seal 的运行期读写现在位于各自 `repositoryRuntime.ts` 的类方法中，原 `repository.ts` 保留初始化和 seed 调用。路由继续使用原 `Repository` 接口，公开方法显式绑定实例；不要在构造函数、字段初始化器或模块加载时加入业务写入。
 

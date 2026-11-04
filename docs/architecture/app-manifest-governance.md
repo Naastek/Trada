@@ -28,7 +28,7 @@ Before creating, moving or retiring an App, an agent must:
 2. Update the manifest and both workspace package manifests in the same change. The scaffold performs this as one verified operation and leaves new Apps `runtimeEnabled=false` and `grantable=false`.
 3. Declare source roots precisely; do not use a broad root merely to quiet a scanner.
 4. Run `npm run generate:app-manifest` after changing the JSON. This deterministic command refreshes the shared generated TypeScript/copied JSON, the contracts module-key DTO, and the emitted JavaScript/declarations consumed by both packages. The scaffold invokes it automatically.
-5. Run `npm run verify:architecture` after generation and before handing off an architecture-sensitive change. Root `npm test` and `npm run build` execute this gate automatically; they intentionally fail on stale artifacts instead of silently rewriting source state.
+5. Run `npm run check:architecture` after generation and before handing off an architecture-sensitive change. Root `npm test` and `npm run build` execute this gate automatically; they intentionally fail on stale artifacts instead of silently rewriting source state.
 6. Treat an unregistered App directory, missing manifest workspace, cross-App frontend/backend import, or shared-package test failure as a blocking failure.
 7. Keep new cross-App seams limited to generic invariants. A similar protocol, vendor name or encryption primitive is not enough evidence to combine App business modules.
 8. Treat runtime/App-switch/Nginx/systemd/deploy activation as a separate reviewed change. A successful scaffold or health response is not activation approval.

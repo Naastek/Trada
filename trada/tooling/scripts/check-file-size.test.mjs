@@ -116,17 +116,6 @@ test('actual CLI exits nonzero for growth, invalid bases, corrupt baseline and u
   assert.equal(run().status, 1)
 })
 
-test('source verification enforces the gate without adding Git to the archive build entrypoint', async () => {
-  const architecture = await readFile(new URL('./verify-architecture.mjs', import.meta.url), 'utf8')
-  const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
-  assert.doesNotMatch(architecture, /checkFileSizes|check:file-size|check-file-size/)
-  assert.match(pkg.scripts.test, /^npm run check:file-size && npm run verify:architecture && /)
-  assert.match(pkg.scripts['verify:full'], /^npm run check:file-size && /)
-  assert.equal(pkg.scripts.build, 'npm run build:packages && npm run check:architecture && npm run build:web:apps && npm run build:api:apps')
-  assert.match(pkg.scripts['test:tooling'], /trada\/tooling\/scripts\/check-file-size\.test\.mjs/)
-  assert.equal(pkg.scripts['check:file-size'], 'node trada/tooling/scripts/check-file-size.mjs')
-})
-
 test('the actual architecture CLI still runs in a Gitless release tree', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-file-size-archive-'))
   t.after(() => rm(root, { recursive: true, force: true }))

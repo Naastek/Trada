@@ -28,7 +28,7 @@ The ten application workspaces above are the active frontend set declared by `tr
 Run all frontend builds, lint checks, or tests from the repository root with:
 
 ```bash
-npm run build:web
+npm run build:web:apps
 npm run lint:web
 npm run test:web
 ```

@@ -10,5 +10,5 @@ Do not put app-specific business data, permissions, operation logs, backups, sig
 
 ```bash
 npm run generate:app-manifest
-npm run verify:architecture
+npm run check:architecture
 ```

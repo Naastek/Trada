@@ -32,7 +32,7 @@ The ten application workspaces above are the active backend set declared by `tra
 Run all backend builds, lint checks, or tests from the repository root with:
 
 ```bash
-npm run build:api
+npm run build:api:apps
 npm run lint:api
 npm run test:api
 ```

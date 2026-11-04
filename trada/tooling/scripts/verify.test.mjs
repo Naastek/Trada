@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const cli = fileURLToPath(new URL('./verify.mjs', import.meta.url))
+test('incremental plans classify changes and include untracked files', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'trada-verify-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const git = path.join(dir, 'git')
+  await writeFile(git, '#!/bin/sh\nif [ "$1" = diff ]; then printf "%s\\0" "$DIFF_FILE"; else printf "%s\\0" "$NEW_FILE"; fi\n')
+  await chmod(git, 0o755)
+  const plan = (diff, untracked = '') => {
+    const result = spawnSync(process.execPath, [cli, '--base', 'fixture', '--json'], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, DIFF_FILE: diff, NEW_FILE: untracked }, encoding: 'utf8',
+    })
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  assert.equal(plan('docs/development.md').scope, 'docs-only')
+  assert.equal(plan('frontend/apps/seal/src/example.test.ts').scope, 'docs-only')
+  assert.equal(plan('package.json').scope, 'full')
+  assert.equal(plan('unknown/source.ts').scope, 'full')
+  const app = plan('docs/development.md', 'frontend/apps/seal/src/example.ts')
+  assert.equal(app.scope, 'affected')
+  assert.deepEqual(app.workspaces, ['frontend/apps/seal'])
+  assert.ok(app.commands.some(command => command.includes('test:run')))
+  assert.ok(app.commands.some(command => command.includes('build:workspace')))
+  const integration = plan('frontend/integrations/themePreference/index.tsx')
+  assert.ok(integration.commands.some(command => command.includes('test:theme-integration')))
+})

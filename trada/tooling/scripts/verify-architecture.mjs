@@ -31,7 +31,7 @@ if (!artifacts.ok) {
     const displayPath = file.startsWith('packages/') ? file : `trada/foundation/shared/${file}`
     console.log(`- ${displayPath}`)
   }
-  console.log('\nRun npm run generate:app-manifest, then rerun npm run verify:architecture.')
+  console.log('\nRun npm run generate:app-manifest, then rerun npm run check:architecture.')
   process.exitCode = 1
 }
 

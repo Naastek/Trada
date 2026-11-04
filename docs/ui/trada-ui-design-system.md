@@ -359,7 +359,7 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 
 自动护栏 `trada/design-system/test/progressive-help.test.mjs` 按 manifest 扫描运行中应用的 `Panel` / `CollapsiblePanel` `hint` 字面量及 `FormSummary` 纯静态正文（含导入别名和嵌套文字标签，不因 `tone` 不同而跳过）。在此扫描范围内，新增常驻文字必须移入共享帮助，或登记经审查的当前决策约束。变量、条件表达式和原生正文尚不在静态扫描范围内，人工评审必须按同一分类规则检查；未被扫描不构成豁免。既有待整改条目按精确文件和文案登记 owner 与退出条件，不代表规范认可，增改该条目时必须处理，移除后护栏会要求清理登记。
 
-文案护栏命令：`node --test trada/design-system/test/progressive-help.test.mjs`。单应用 `verify:app` / `verify:affected` 自动执行此低成本全应用静态扫描；共享前端和全量验证通过 `test:web` 执行。仅改本文、AGENTS.md 或评审清单时同样执行。变量、条件表达式、普通正文的语义与实际 hover 可达性仍须人工分类和相关页面交互验收，静态通过不等于所有文案合规。
+文案护栏命令：`node --test trada/design-system/test/progressive-help.test.mjs`。共享前端和全量验证应执行此低成本全应用静态扫描。仅改本文、AGENTS.md 或评审清单时同样执行。变量、条件表达式、普通正文的语义与实际 hover 可达性仍须人工分类和相关页面交互验收，静态通过不等于所有文案合规。
 
 ### 工具条与筛选行对齐（硬规则）
 

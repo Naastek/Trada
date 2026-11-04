@@ -19,7 +19,7 @@ Trada is an npm workspaces monorepo with ten runtime-enabled frontend/backend ap
 
 Fapiao is retired. It is not a workspace, manifest entry, technical key, grantable App, runtime service, or public route. Historical references are limited to retired-path guards, audit evidence, and fail-closed checkpoint validation.
 
-Root scripts group the workspaces through `build:web`, `build:api`, `lint:web`, `lint:api`, `test:web`, `test:api`, and `test:ops`. `npm run verify:architecture` validates generated manifest artifacts, registered workspaces, shared-package compilation, and dependency boundaries.
+Root scripts group the workspaces through `build:web:apps`, `build:api:apps`, `lint:web`, `lint:api`, `test:web`, `test:api`, and `test:ops`. `npm run check:architecture` validates generated manifest artifacts, registered workspaces, shared-package compilation, and dependency boundaries.
 `backend/integrations/feishu-ingress` is a separate backend integration workspace hosted by PassAuth. It is not an App pair or a shared foundation module.
 
 ## 2. Frontend Apps
@@ -216,7 +216,7 @@ packages/feishu-identity -> Node.js built-ins including node:sqlite; no App impo
 backend/integrations/feishu-ingress -> trada/foundation/shared + Express; no App or identity storage
 ```
 
-Cross-App imports at the frontend or backend App layer are forbidden. The strict guard is `npm run check:boundaries`; the broader gate is `npm run verify:architecture`.
+Cross-App imports at the frontend or backend App layer are forbidden. The strict guard is `npm run check:boundaries`; the broader gate is `npm run check:architecture`.
 
 ## 6. Runtime and Deployment Notes
 

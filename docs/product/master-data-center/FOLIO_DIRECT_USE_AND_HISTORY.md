@@ -48,7 +48,7 @@ npm --workspace ./frontend/apps/stoka run test:run -- src/pages/config/CustomerC
 npm --workspace ./backend/apps/richer run test:run -- server/folioBindingRoutes.test.ts
 npm --workspace ./frontend/apps/richer run test:run -- src/FolioBindingDialog.test.tsx src/App.test.tsx
 node --test trada/design-system/test/progressive-help.test.mjs
-npm run verify:architecture
+npm run check:architecture
 ```
 
 相应应用的 lint/build、真实本地 HTTP 和浏览器流程验收仍须完成；内存数据库或合成飞书事件证据不能替代真实 Postgres、生产发布或飞书操作者的在线验证。

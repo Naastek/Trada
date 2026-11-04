@@ -16,7 +16,7 @@ npm run check:file-size
 npm run check:file-size -- --base <prior-commit>
 ```
 
-根 `test` 首先调用此脚本，继而纳入 `verify:full` 与非文档型 `verify:affected`；CI 也在验证之前显式调用。失败返回非零退出码，不提供自动提高基线、忽略失败或批量接受新值的选项。无 Git 发布归档仍使用原 `build`/架构检查路径，不在服务器重新比较 Git 历史；此门禁在源码检出和 CI 中执行。
+根 `test` 首先调用此脚本，继而纳入 `verify` ；CI 也在验证之前显式调用。失败返回非零退出码，不提供自动提高基线、忽略失败或批量接受新值的选项。无 Git 发布归档仍使用原 `build`/架构检查路径，不在服务器重新比较 Git 历史；此门禁在源码检出和 CI 中执行。
 
 修改超限文件时，在同一提交内维护 `trada/tooling/file-size-baseline.json`：
 

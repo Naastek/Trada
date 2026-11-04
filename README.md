@@ -76,21 +76,17 @@ npm run dev:expenses
 ## 验证与交付
 
 ```bash
-npm run verify:affected -- --dry-run  # 先核对本轮完整改动的范围
-npm run verify:affected              # 执行正式范围计划
-npm run verify:app -- expenses       # 单 App 双端开发检查点
-npm run check:boundaries             # 严格目录与依赖边界
-npm run verify:architecture          # manifest、包与工具架构门禁
-npm run verify:full                  # 显式完整检查
+npm run verify
+npm run verify:affected -- --base HEAD~1
+node trada/tooling/scripts/verify.mjs --base HEAD~1 --json
+npm run check:boundaries
 ```
 
-`verify:affected` 按 manifest、包消费者和具名 HTTP 边界组合检查。普通 App 前端只检查本前端，业务后端保留双端；协议生产者追加实际消费者。基础共享、PassAuth 后端、核心选择策略和未知归属仍扩大为 full。显式 `verify:app` 不替代本轮范围证明。文档改动检查路径、链接与差异，规范类文档补治理检查。详见 [范围验证](docs/development/verification-scope.md)。
-
-提交后的复核使用 `--base <本次实际基线>`，不能用干净工作区的空 diff 证明新提交已验证。同轮输入未变的证据复用、完整验证矩阵、数据库及浏览器验收要求见 [开发规范](docs/development.md)。`verify:shadow` 与影子比较仍是显式观察工具，其状态见 [影子验证](docs/development/verification-shadow.md)。
+增量验证是本地便利工具，不保证覆盖所有跨 App 契约；完整检查及风险说明见 [开发规范](docs/development.md)。CI 对所有事件执行完整四条并行 lane。
 
 提交、推送和部署按用户授权分别执行。仅文档或工程固化可以完成检查后提交并推送；涉及生产时，先读取仓库外服务器资料，再依次运行 `npm run deploy:status` 和 `npm run deploy:plan`，按计划执行，不绕过 `blocked`。App 用户变化须逐 App 写中文 `Release-Note-Zh`；内部调整使用 `Release-Internal`，规则见 [版本追溯](docs/development.md#版本追溯)。
 
-[GitHub Verify](.github/workflows/verify.yml) 响应 PR、`main` push、手动运行及每日北京时间 02:30。普通变化使用正式范围计划，手动、定时、核心策略变化及无法确认的 push 基线使用完整矩阵。工作流不部署生产；配置 required check 后才构成合并门禁。CI 能否实际执行须读取对应提交的运行结果，不能根据工作流文件推断。
+[GitHub Verify](.github/workflows/verify.yml) 响应 PR、`main` push、手动运行及每日北京时间 02:30。所有事件均运行完整四条 lane。工作流不部署生产；配置 required check 后才构成合并门禁。CI 能否实际执行须读取对应提交的运行结果，不能根据工作流文件推断。
 
 局部交付的实施与测量见 2026-10-26 实施记录；当前仓库已包含相关提交，其历史测试次数不代表本次重新执行。
 

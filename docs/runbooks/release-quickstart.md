@@ -4,7 +4,7 @@
 
 ## 仅整理文档并推送
 
-先核对 `git status --short --branch`，只纳入本次获授权的改动。运行 `npm run verify:affected -- --dry-run`，确认计划后执行 `npm run verify:affected`；文档另检查链接、路径与命令，规范类文档补相关治理测试。完成检查后按授权提交并推送：
+先核对 `git status --short --branch`，只纳入本次获授权的改动。运行 `node trada/tooling/scripts/verify.mjs --base HEAD~1 --json`，确认计划后执行 `npm run verify:affected -- --base HEAD~1`；文档另检查链接、路径与命令，规范类文档补相关治理测试。完成检查后按授权提交并推送：
 
 ```bash
 git add <本次文档路径>
@@ -30,7 +30,7 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 ## 包含生产发布的交付链
 
 1. 改代码，补测试。
-2. `npm run verify:affected -- --dry-run`，再执行建议的验证。
+2. `node trada/tooling/scripts/verify.mjs --base HEAD~1 --json`，再执行建议的验证。
 3. 提交；为有功能或界面变化的 App 分别写中文说明：
 
    ```text
@@ -96,3 +96,5 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 - 不手工删除 `deploy.lock`、folio journal、维护门或 pending 标记。
 - 不用 `--full` 或 `--folio-read-model` 绕过业务判断；先处理 `blocked` 原因。
 - 发布失败时保留维护、备份、候选和 journal，按 [恢复流程](scoped-release.md) 处理。
+
+本地增量验证是便利工具，不保证覆盖所有跨 App 契约；CI 始终运行完整四条并行 lane。

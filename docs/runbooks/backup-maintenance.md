@@ -40,11 +40,11 @@ SQLite 使用在线备份 API。只读核验已有 SQLite 快照时使用 immuta
 
 既有 Trada 每日备份 `policy_version=3` 包含：
 
-- SQLite：PassAuth、FormDesk、Seal、Expenses、Calculator、Folio、Label。
+- SQLite：PassAuth、FormDesk、Seal、Expenses、Calculator、Folio、Label、Buttercheck 权限库。
 - PostgreSQL：Stoka、Richer 的一致性逻辑备份。
 - 附件：Seal 文件、Expenses 上传文件、Richer 附件及附件清单。
 
-Buttercheck 的任务和材料只存在于会话内存，没有业务数据库或归档；每日备份不改变其退出或重启即清除的契约。详见[后端说明](../../backend/apps/buttercheck/README.md)。
+Buttercheck 只持久化权限覆盖与权限审计（`buttercheck-permissions.sqlite`），任务和材料仍只存在于会话内存、退出或重启即清除。详见[后端说明](../../backend/apps/buttercheck/README.md)。
 
 候选 `policy_version=4` 延续上述范围，并以 `feishu_identity_state` 明确飞书身份库状态：
 

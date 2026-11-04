@@ -42,6 +42,6 @@ CAS库要置于独立目录，不能嵌入原备份集合。既有备份/保留/
 
 ## 证据与边界
 
-`npm run test:ops:app`包含CAS协议单测，使用合成SQLite及正式Richer清单生产者；合成PG/tar占位字节只证明归档协议，不能代替真实数据库/附件恢复。集成验收必须包含混合格式FormDesk正式在线checkpoint经CAS复制、物化后真实API/PDF恢复，以及真实PG/附件隔离恢复。
+`npm run test:ops`包含CAS协议单测，使用合成SQLite及正式Richer清单生产者；合成PG/tar占位字节只证明归档协议，不能代替真实数据库/附件恢复。集成验收必须包含混合格式FormDesk正式在线checkpoint经CAS复制、物化后真实API/PDF恢复，以及真实PG/附件隔离恢复。
 
 原型6个相同+1个不同恢复点的比例不是生产节省率。原件全部保留，因此本次没有释放原有空间。CAS对象损坏会影响多个点；跨机灾备需完整复制store.json、points和全部引用objects，并在空环境验证/物化后完成数据库恢复。CAS本身不提供加密、异地冗余或生产自动启用。

@@ -5,7 +5,7 @@
 ## 使用方式
 
 ```bash
-npm run verify:affected -- --dry-run
+node trada/tooling/scripts/verify.mjs --base HEAD~1 --json
 # 检查实际变更范围后执行对应验证；已提交的改动要显式传入真实 --base。
 npm run verify:affected -- --base <本次变更基线提交>
 
@@ -17,7 +17,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" --full
 ```
 
-`--full` 只接受显式完整发布，`--app` 只限制范围，两者不能同时使用；不存在跳过门禁的参数。`--tools-only` 是独立的工具状态发布，不与 `--app` 或 `--full` 组合。源码、环境、依赖等输入未变且已通过的本轮验证可以复用；当前未实现跨环境的测试结果缓存。验证入口显示每条命令和总耗时，部署 controller 在阶段切换和退出时显示耗时。使用这些实测数据评估收益，不把 fixture 耗时当作生产发布速度。
+`--full` 只接受显式完整发布，`--app` 只限制范围，两者不能同时使用；不存在跳过门禁的参数。`--tools-only` 是独立的工具状态发布，不与 `--app` 或 `--full` 组合。源码、环境、依赖等输入未变且已通过的本轮验证可以复用；当前未实现跨环境的测试结果缓存。验证入口显示每条命令，部署 controller 在阶段切换和退出时显示耗时。使用这些实测数据评估收益，不把 fixture 耗时当作生产发布速度。
 
 所有模式均执行[维护与备份覆盖门禁](../runbooks/backup-maintenance.md)：本地核对确认提交的 manifest/实现/覆盖声明，远端在模式分流前核对已安装维护工具。缺项或版本漂移会阻止发布，`--full` 和 `--tools-only` 均不豁免。新增持久化范围还必须有实际备份与恢复验收。
 
@@ -162,8 +162,7 @@ Label 首次接入须使用单独审阅过的完整发布计划；没有既有�
 ## 本地验收
 
 ```bash
-npm run test:ops:frontend
-npm run test:ops:app
+npm run test:ops
 # 已有本地 node:24-slim、postgres:16 与可用 Docker 时，运行真实目标容器切换：
 TRADA_RUN_APP_CONTAINER_TEST=1 node --test trada/tooling/scripts/ops/app-release-containers.test.mjs
 # 本地已有实际 Richer 候选镜像及 postgres:16 时，验证真实 CMD 和完整发布恢复函数：
@@ -173,7 +172,7 @@ TRADA_RUN_FULL_CONTAINER_TEST=1 TRADA_RICHER_TEST_IMAGE=sha256:<本地候选镜�
 TRADA_RUN_APP_NGINX_TEST=1 node --test trada/tooling/scripts/ops/app-release-maintenance.test.mjs
 node --test --test-name-pattern='launcher|confirmation' trada/tooling/scripts/ops/deploy-production.test.mjs
 node --test --test-name-pattern='deployment keeps only Trada|quiesced backup failure|controlled Stoka retirement' trada/tooling/scripts/ops/deploy-production.test.mjs
-npm run verify:architecture
+npm run check:architecture
 # Docker 已运行且本地已有 node:24-slim 时，验证真实只读父目录挂载：
 TRADA_RUN_DOCKER_STOKA_STATIC_TEST=1 node --test docs/ops/stoka-static-bindmount.test.mjs
 ```
@@ -221,3 +220,5 @@ fixture 在系统临时目录构造合成静态文件、版本清单和命令替
 FormDesk domain 归属 FormDesk 双端；document-text 归属 Expenses/Buttercheck 后端；themePreference 和 feishuIdentity 前端集成归属全部运行前端。可解析的 App 独占依赖允许按消费者发布；根工具链/脚本/拓扑及变化的安装脚本依赖仍需专门处理。前端发布保留按 Git blob 核对的依赖源码，候选临时树清理后仍能规划下一次依赖更新。
 
 后端守卫允许新增/移除仅含类型、函数、字面量常量及可解析静态导入的声明模块；引入模块的依赖也须满足边界。已确认 Express 实例上、字面量路径和延迟 handler 的普通路由可局部发布。receiver 别名/逃逸、factory 遮蔽、动态加载、DDL、顶层 I/O、构造/初始化变化及未知注册工厂会停止并列出目标 App 的 schema/startup 审查项。`createApp` 是具名启动入口；不会以全量测试成功替代启动判断。原有目标备份、授权、schema、候选健康、原子切换和故障恢复门禁继续执行。
+
+本地增量验证是便利工具，不保证覆盖所有跨 App 契约；CI 始终运行完整四条并行 lane。

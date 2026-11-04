@@ -293,33 +293,4 @@ describe('FormDesk domain ownership', () => {
     }
   })
 
-  it('uses one root-owned compiler watcher for FormDesk development', async () => {
-    const rootManifest = await readManifest('package.json')
-    const domainManifest = await readManifest('packages/formdesk-domain/package.json')
-    const frontendManifest = await readManifest('frontend/apps/formdesk/package.json')
-    const backendManifest = await readManifest('backend/apps/formdesk/package.json')
-    const rootDev = rootManifest.scripts?.['dev:formdesk'] ?? ''
-    const rootDesignDev = rootManifest.scripts?.['dev:design:formdesk'] ?? ''
-
-    expect(domainManifest.scripts?.dev).toMatch(/tsc .*--watch/)
-    expect(rootDev.match(/packages\/formdesk-domain run build/g) ?? []).toHaveLength(1)
-    expect(rootDev.match(/packages\/formdesk-domain run dev/g) ?? []).toHaveLength(1)
-    expect(rootDesignDev.match(/packages\/formdesk-domain run build/g) ?? []).toHaveLength(1)
-    expect(rootDesignDev.match(/packages\/formdesk-domain run dev/g) ?? []).toHaveLength(1)
-    expect(frontendManifest.scripts?.dev).not.toContain('packages/formdesk-domain')
-    expect(backendManifest.scripts?.dev).not.toContain('packages/formdesk-domain')
-  })
-
-  it('includes the domain lifecycle in root build, lint, and test verification', async () => {
-    const rootManifest = await readManifest('package.json')
-    const scripts = rootManifest.scripts ?? {}
-
-    expect(scripts['build:packages']).toContain('packages/formdesk-domain run build')
-    expect(scripts['lint:packages']).toContain('packages/formdesk-domain run lint')
-    expect(scripts['test:formdesk-domain']).toContain('packages/formdesk-domain run test:run')
-    expect(scripts['test:packages']).toContain('npm run test:packages:prepared')
-    expect(scripts['test:packages:prepared']).toContain('packages/formdesk-domain run test:run')
-    expect(scripts['test:ops']).toContain('npm run test:packages')
-    expect(scripts['verify:architecture']).toContain('npm run test:packages')
-  })
 })

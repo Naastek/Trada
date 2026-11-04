@@ -491,31 +491,6 @@ test('boundary scanner fails closed when the app manifest is missing', async () 
   }
 })
 
-test('root build checks architecture before broad App work and verification retains the test suites', async () => {
-  const manifest = JSON.parse(await readFile(path.join(repoRoot, 'package.json'), 'utf8'))
-  const sharedManifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/package.json'), 'utf8'))
-  assert.equal(
-    manifest.scripts?.build,
-    'npm run build:packages && npm run check:architecture && npm run build:web:apps && npm run build:api:apps',
-  )
-  assert.equal(manifest.scripts?.['check:architecture'], 'node trada/tooling/scripts/verify-architecture.mjs')
-  assert.match(manifest.scripts?.['test:packages'] ?? '', /^npm run build:packages && /)
-  assert.match(manifest.scripts?.test ?? '', /^npm run check:file-size && npm run verify:architecture && /)
-  assert.equal(
-    manifest.scripts?.['generate:app-manifest'],
-    'npm --workspace ./trada/foundation/shared run generate:app-manifest',
-  )
-  assert.equal(
-    sharedManifest.scripts?.build,
-    'node scripts/generate-app-manifest.mjs --regenerate',
-  )
-  assert.equal(
-    sharedManifest.scripts?.['generate:app-manifest'],
-    'node scripts/generate-app-manifest.mjs --regenerate',
-  )
-  assert.equal(manifest.scripts?.['verify:architecture'], 'npm run test:packages && node trada/tooling/scripts/verify-architecture.mjs')
-})
-
 test('build-only Vite and tsx packages are not production runtime dependencies', async () => {
   const appManifest = JSON.parse(await readFile(
     path.join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'),

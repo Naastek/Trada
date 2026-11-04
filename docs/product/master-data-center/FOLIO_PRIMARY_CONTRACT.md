@@ -44,7 +44,7 @@
 npm --workspace backend/apps/folio run test:run -- server/primaryStore.test.ts server/primaryRuntime.test.ts server/primaryService.test.ts
 npm --workspace frontend/apps/folio run test:run
 npm --workspace frontend/apps/formdesk run test:run -- src/components/FolioSelectionDialog.test.tsx
-npm run verify:affected -- --dry-run
+node trada/tooling/scripts/verify.mjs --base HEAD~1 --json
 npm run verify:affected
 ```
 
