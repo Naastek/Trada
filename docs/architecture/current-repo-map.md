@@ -100,7 +100,7 @@ All browser code reads only public `VITE_*` variables and reaches its backend th
 
 ### `backend/apps/formdesk`
 
-- Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, `server/runtimeConfig.ts`, `server/moduleAdminRoutes.ts`, and `server/documentPdfRenderer.ts`.
+- Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, `server/runtimeConfig.ts`, `server/moduleAdminRoutes.ts`, and `server/documentPdfRenderer.ts`. `createApp.ts` keeps middleware and assembles the FormDesk route modules.
 - Runtime data: FormDesk SQLite, generated PDFs, bundled signing/stamp assets, master data, profiles, permissions, and logs.
 - Uses `@trada/formdesk-domain` for pure intake parsing and keeps all other FormDesk behavior app-local.
 
@@ -112,7 +112,7 @@ All browser code reads only public `VITE_*` variables and reaches its backend th
 
 ### `backend/apps/seal`
 
-- Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, PDF conversion/rendering modules, permission modules, and Feishu integration/store modules.
+- Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, PDF conversion/rendering modules, permission modules, and Feishu integration/store modules. `createApp.ts` keeps middleware and assembles the Seal route modules.
 - Runtime data: Seal SQLite, uploaded contracts, previews, stamp/signature asset versions, archived PDFs, Feishu connections/mappings, search data, and audit logs.
 - Seal owns its connection configuration, versioned credentials, mappings, approvals, durable event inbox, and files. Canonical organization credentials and shared personal identity use explicit integration contracts; legacy credentials and approval ownership remain available under Seal's historical access rules.
 
