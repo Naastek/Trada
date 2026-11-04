@@ -1,0 +1,218 @@
+import type { CreateAppOptions } from './createApp.js'
+
+import express from 'express'
+import type {
+CustomerSettingsInput,
+ProductSettingsInput,
+WarehouseSettingsInput
+} from '../shared/types.js'
+import {
+type FolioConsumerCatalog
+} from './folioConsumerRoutes.js'
+import { completeUserMasterDataPreferenceOptions,extractResource,favoriteValue,isPlainObject,masterDataPermissionKeys,masterDataPreferenceKeysValue,masterDataPreferenceKeyValue,masterDataPreferenceVisibleValue,preferenceAuditActor,repositoryUserForRequest,requireMasterDataPreferenceAccess,requirePermissions,requirePreferenceAdministrator,userIdsValue,visibilityResourceValue,type AuthenticatedRequest } from './formdeskFields.js'
+import { HttpError } from './httpError.js'
+import type { Repository } from './repository.js'
+
+export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
+  repository: Repository
+  listAssignableUsers: CreateAppOptions["listAssignableUsers"]
+  loadPreferenceFolioCatalog: (request: AuthenticatedRequest) => Promise<FolioConsumerCatalog | undefined>
+}) {
+  const { repository, listAssignableUsers, loadPreferenceFolioCatalog } = ctx
+  app.get('/api/customer-assignments', async (request, response) => {
+    requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.customers', 'formdesk.customerAssignments.manage'],
+      { mutable: true },
+    )
+    response.json(repository.listCustomerAssignments(await listAssignableUsers?.()))
+  })
+
+  app.put('/api/customer-assignments/:customerId', async (request, response) => {
+    requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.customers', 'formdesk.customerAssignments.manage'],
+      { mutable: true },
+    )
+    const payload = isPlainObject(request.body) ? request.body : {}
+
+    const eligibleAccounts = await listAssignableUsers?.()
+    response.json(repository.setCustomerAssignedUsers(request.params.customerId, userIdsValue(payload.userIds), eligibleAccounts))
+  })
+
+  app.put('/api/product-preferences/:productId', (request, response) => {
+    const user = requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.products', 'formdesk.masterData.products.read'],
+      { mutable: true },
+    )
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const productId = request.params.productId
+    if (!repository.listRecords('products', repositoryUserForRequest(user)).some((product) => product.id === productId)) {
+      throw new HttpError(404, '产品不存在')
+    }
+    response.json({ favoriteProductIds: repository.setUserFavoriteProduct(user.id, productId, favoriteValue(payload.favorite)) })
+  })
+
+  app.get('/api/master-data-preferences', (request, response) => {
+    const user = requireMasterDataPreferenceAccess(repository, request as AuthenticatedRequest)
+    response.json({ hiddenKeys: repository.listUserMasterDataPreferenceHiddenKeys(user.id) })
+  })
+
+  app.get('/api/master-data-preferences/users', async (request, response) => {
+    requirePreferenceAdministrator(repository, request as AuthenticatedRequest)
+    const eligibleAccounts = await listAssignableUsers?.()
+    response.json({ users: repository.listAssignableUsers(eligibleAccounts) })
+  })
+
+  app.get('/api/master-data-preferences/users/:id', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
+    requirePreferenceAdministrator(repository, authRequest)
+    const eligibleAccounts = await listAssignableUsers?.()
+    const target = repository.listAssignableUsers(eligibleAccounts).find((user) => user.id === request.params.id)
+    if (!target) {
+      throw new HttpError(404, '用户不存在或已无 FormDesk 访问权限')
+    }
+    const targetUser = repository.listUsers().find((user) => user.id === target.id)
+    if (!targetUser) {
+      throw new HttpError(404, '用户不存在或已无 FormDesk 访问权限')
+    }
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    response.json({
+      hiddenKeys: repository.listUserMasterDataPreferenceHiddenKeys(target.id),
+      options: completeUserMasterDataPreferenceOptions(repository, targetUser, catalog),
+    })
+  })
+
+  app.put('/api/master-data-preferences/batch', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
+    const actor = requirePreferenceAdministrator(repository, authRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    if (Object.keys(payload).some((key) => !['userIds', 'resource', 'keys', 'visible'].includes(key))) {
+      throw new HttpError(400, '批量显示偏好格式无效')
+    }
+    const resource = extractResource(typeof payload.resource === 'string' ? payload.resource : '')
+    const eligibleAccounts = await listAssignableUsers?.()
+    const requestedUserIds = userIdsValue(payload.userIds)
+    const assignableUsers = repository.listAssignableUsers(eligibleAccounts)
+    const targetUsers = [...new Set(requestedUserIds)].map((userId) => {
+      if (!assignableUsers.some((user) => user.id === userId)) return undefined
+      return repository.listUsers().find((user) => user.id === userId)
+    })
+    if (targetUsers.some((user) => !user)) {
+      throw new HttpError(400, '只能修改当前已开通 FormDesk 的普通用户')
+    }
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    const allowedPreferenceKeysByUser = Object.fromEntries(targetUsers.map((user) => [
+      user!.id,
+      completeUserMasterDataPreferenceOptions(repository, user!, catalog)[resource].flatMap((option) => option.keys),
+    ]))
+    const updatedUserIds = repository.setUsersMasterDataPreferenceVisibility(
+      requestedUserIds,
+      resource,
+      masterDataPreferenceKeysValue(payload.keys),
+      masterDataPreferenceVisibleValue(payload.visible),
+      preferenceAuditActor(authRequest, actor),
+      eligibleAccounts,
+      allowedPreferenceKeysByUser,
+    )
+    response.json({ updatedUserIds })
+  })
+
+  app.put('/api/master-data-preferences/:resource', (request, response) => {
+    const resource = extractResource(request.params.resource)
+    const authRequest = request as AuthenticatedRequest
+    const user = requireMasterDataPreferenceAccess(repository, authRequest, resource)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    if (Object.keys(payload).some((key) => key !== 'key' && key !== 'visible')) {
+      throw new HttpError(400, '资料显示偏好无效')
+    }
+    const preference = masterDataPreferenceKeyValue(payload.key)
+    const visible = masterDataPreferenceVisibleValue(payload.visible)
+    if (preference.kind === 'local' && !repository.listRecords(resource, repositoryUserForRequest(user)).some((record) => record.id === preference.recordId)) {
+      throw new HttpError(404, '资料不存在或无权访问')
+    }
+    response.json({ hiddenKeys: repository.setUserMasterDataPreferenceVisibility(user.id, resource, preference.key, visible) })
+  })
+
+  app.put('/api/customer-settings/:id', (request, response) => {
+    const user = requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.customers', 'formdesk.customerSettings.write'],
+      { mutable: true },
+    )
+    response.json(repository.updateCustomerSettings(
+      request.params.id,
+      request.body as CustomerSettingsInput,
+      repositoryUserForRequest(user),
+    ))
+  })
+
+  app.put('/api/product-settings/:id', (request, response) => {
+    const user = requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.products', 'formdesk.productSettings.write'],
+      { mutable: true },
+    )
+    response.json(repository.updateProductSettings(
+      request.params.id,
+      request.body as ProductSettingsInput,
+      repositoryUserForRequest(user),
+    ))
+  })
+
+  app.put('/api/warehouse-settings/:id', (request, response) => {
+    const user = requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.warehouses', 'formdesk.warehouseSettings.write'],
+      { mutable: true },
+    )
+    response.json(repository.updateWarehouseSettings(
+      request.params.id,
+      request.body as WarehouseSettingsInput,
+      repositoryUserForRequest(user),
+    ))
+  })
+
+  app.get('/api/master-data-visibility/:resource', async (request, response) => {
+    const resource = visibilityResourceValue(request.params.resource)
+    requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      [masterDataPermissionKeys[resource].page, 'formdesk.customerAssignments.manage'],
+      { mutable: true },
+    )
+    response.json(repository.listMasterDataVisibility(resource, await listAssignableUsers?.()))
+  })
+
+  app.put('/api/master-data-visibility/:resource/:recordId', async (request, response) => {
+    const resource = visibilityResourceValue(request.params.resource)
+    const authRequest = request as AuthenticatedRequest
+    const actor = requirePermissions(
+      repository,
+      authRequest,
+      [masterDataPermissionKeys[resource].page, 'formdesk.customerAssignments.manage'],
+      { mutable: true },
+    )
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const eligibleAccounts = await listAssignableUsers?.()
+    response.json(repository.setMasterDataVisibleUsers(
+      resource,
+      request.params.recordId,
+      userIdsValue(payload.userIds),
+      {
+        actorAuthUserId: authRequest.permissionDebug?.actor.accountId ?? authRequest.platformAccess?.accountId ?? actor.id,
+        actorUsername: authRequest.permissionDebug?.actor.username ?? actor.username,
+        actorDisplayName: authRequest.permissionDebug?.actor.displayName ?? actor.name,
+      },
+      eligibleAccounts,
+    ))
+  })
+
+}
