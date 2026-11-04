@@ -34,6 +34,8 @@ export function FolioTruncatedText({ value }: { value: string }) {
 export function FolioCatalogTable({
   catalog,
   canEdit = true,
+  previewEditEntry = false,
+  previewEntryTitle,
   query,
   onQueryChange,
   statusScope,
@@ -49,6 +51,8 @@ export function FolioCatalogTable({
 }: {
   catalog: Catalog
   canEdit?: boolean
+  previewEditEntry?: boolean
+  previewEntryTitle?: string
   query: string
   onQueryChange: (value: string) => void
   statusScope: FolioStatusScope
@@ -121,6 +125,7 @@ export function FolioCatalogTable({
                 <td>
                   <TableActions>
                     <TextAction disabled={disabled} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={canEdit ? <Pencil size={14} /> : <Eye size={14} />}>{canEdit ? '编辑' : '查看'}</TextAction>
+                    {previewEditEntry ? <TextAction disabled title={previewEntryTitle} onClick={(event) => event.stopPropagation()} icon={<Pencil size={14} />}>编辑</TextAction> : null}
                   </TableActions>
                 </td>
               </tr>
