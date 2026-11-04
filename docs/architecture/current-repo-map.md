@@ -93,7 +93,7 @@ All browser code reads only public `VITE_*` variables and reaches its backend th
 
 ### `backend/apps/platform`
 
-- Entry points: `server/index.ts`, `server/createApp.ts`, `server/env.ts`, `server/auth/*`, `server/db/*`, `server/moduleAdminClient.ts`, and migration helpers.
+- Entry points: `server/index.ts`, `server/createApp.ts`, `server/env.ts`, `server/auth/*`, `server/db/*`, `server/moduleAdminClient.ts`, and migration helpers. `createApp.ts` assembles middleware and the account, authentication, preview, permission, and internal route modules; `appContext.ts` supplies their shared dependencies.
 - Runtime data: PassAuth SQLite, shared accounts, sessions, login state, App grants, bootstrap markers, and account-operation state.
 - Must not persist FormDesk, Stoka, Seal, or Expenses business permissions or business records.
 - Optionally hosts the separate Feishu identity SQLite through `@trada/feishu-identity`, and callback admission through `@trada/feishu-ingress`. The identity store is distinct from the PassAuth account database; both integrations require explicit runtime configuration.

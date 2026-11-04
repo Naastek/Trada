@@ -9,7 +9,6 @@
     "backend/apps/formdesk/server/documentPdfRenderer.ts": 1014,
     "backend/apps/formdesk/server/repository.ts": 1090,
     "backend/apps/formdesk/server/repositoryRuntime.ts": 3177,
-    "backend/apps/platform/server/createApp.ts": 2560,
     "backend/apps/platform/server/db/repository.ts": 1187,
     "backend/apps/platform/server/moduleAdminClient.ts": 1091,
     "backend/apps/richer/server/businessRepository.ts": 1800,

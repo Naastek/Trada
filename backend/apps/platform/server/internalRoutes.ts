@@ -1,0 +1,80 @@
+import express from 'express'
+
+import { permissionDebugCookieName } from '@trada/shared/moduleAccess'
+import { moduleKeyFromParam } from './accountFieldParsers.js'
+import type { AppContext } from './appContext.js'
+import type { AuthenticatedRequest } from './createAppTypes.js'
+import { ensureModuleProfile, platformModuleAccessResponse } from './profileSupport.js'
+import { HttpError, parseCookies, requireAccount, requireInternalToken } from './routeSupport.js'
+
+export function registerInternalRoutes(app: express.Express, ctx: AppContext) {
+  const { repository, internalToken, moduleAdminClient, previewContext } = ctx
+  app.get('/internal/passauth/module-access/:moduleKey', async (request, response) => {
+    const moduleKey = moduleKeyFromParam(request.params.moduleKey)
+    const account = requireAccount(request as AuthenticatedRequest)
+    const preview = previewContext(request)
+    if (preview) {
+      const target = repository.getAccountById(preview.target.accountId)!
+      const grant = repository.getModuleGrant(target.id, moduleKey)
+      if (!target.isPlatformAdmin && !grant.enabled) throw new HttpError(403, '目标账号模块访问未启用')
+      // No profile creation or grant expansion while simulating a user.
+      repository.recordAuditLog({ actorAccountId: account.id, targetAccountId: target.id,
+        action: 'verify_readonly_preview', moduleKey, detail: { previewId: preview.id } })
+      const result = platformModuleAccessResponse(target, grant, moduleKey)
+      result.access.readonlyPreview = preview
+      response.set('Cache-Control', 'no-store').json(result)
+      return
+    }
+    const debugToken = parseCookies(request.headers.cookie)[permissionDebugCookieName(moduleKey)] ?? ''
+    if (debugToken) throw new HttpError(403, '旧权限调试已停止，请从只读模拟入口重新进入')
+
+    const grant = repository.getModuleGrant(account.id, moduleKey)
+
+    if (!account.isPlatformAdmin && !grant.enabled) {
+      throw new HttpError(403, '模块访问未启用')
+    }
+
+    if (account.isPlatformAdmin && !grant.enabled) {
+      await ensureModuleProfile(moduleKey, moduleAdminClient, account, account)
+    }
+
+    response.json(platformModuleAccessResponse(account, grant, moduleKey))
+  })
+
+  app.get('/internal/passauth/module-users/:moduleKey', (request, response) => {
+    requireInternalToken(request, internalToken)
+    const moduleKey = moduleKeyFromParam(request.params.moduleKey)
+    const includePlatformAdmins = request.query.includePlatformAdmins === 'true'
+    const accounts = repository.listAccounts()
+      .filter((account) =>
+        account.status === 'active' &&
+        (
+          (includePlatformAdmins && account.isPlatformAdmin) ||
+          (!account.isPlatformAdmin && repository.getModuleGrant(account.id, moduleKey).enabled)
+        ),
+      )
+      .map((account) => ({
+        id: account.id,
+        username: account.username,
+        displayName: account.displayName.trim() || account.username,
+        ...(includePlatformAdmins ? { isPlatformAdmin: account.isPlatformAdmin } : {}),
+      }))
+
+    response.json({ accounts })
+  })
+
+  app.get('/internal/passauth/session-identity', (request, response) => {
+    requireInternalToken(request, internalToken)
+    const account = requireAccount(request as AuthenticatedRequest)
+    response.json({
+      identity: {
+        authUserId: account.id,
+        username: account.username,
+        displayName: account.displayName.trim() || account.username,
+        isPlatformAdmin: account.isPlatformAdmin,
+        status: account.status,
+      },
+    })
+  })
+
+}
