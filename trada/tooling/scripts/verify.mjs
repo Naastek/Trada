@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fullPlan, npm } from './verify-plan.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const readJson = file => JSON.parse(readFileSync(path.join(root, file), 'utf8'))
@@ -38,34 +39,34 @@ for (let i = 0; i < args.length; i++) {
   } else throw new Error(`Unknown argument: ${args[i]}`)
 }
 if (args.includes('--base') && !base) throw new Error('--base requires a Git revision: npm run verify:affected -- --base <sha>')
-const npm = (...parts) => ['npm', ...parts]
-const full = [
-  npm('run', 'check:file-size'), npm('run', 'build:packages'), npm('run', 'check:architecture'), npm('run', 'check:boundaries'),
-  npm('run', 'lint'), npm('run', 'test:packages'), npm('run', 'test:tooling'),
-  npm('run', 'test:theme-integration'), npm('run', 'test:web'), npm('run', 'test:api'), npm('run', 'test:ops'),
-  npm('run', 'build:web:apps'), npm('run', 'build:api:apps'),
-]
+const full = fullPlan()
 let plan = { scope: 'full', workspaces: [], commands: full }
 if (base) {
   const git = (...argv) => execFileSync('git', argv, { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
   const files = [...new Set([...git('diff', '--name-only', '--no-renames', '-z', base, '--'),
     ...git('ls-files', '--others', '--exclude-standard', '-z')])]
-  const docsOrTests = file => /(?:^|\/)docs?\//.test(file) || /\.(?:md|mdx)$/i.test(file) ||
-    /(?:^|\/)(?:tests?|__tests__)(?:\/|$)/.test(file) || /\.(?:test|spec)\.[^/]+$/.test(file)
-  const isGlobal = file => /^(?:package(?:-lock)?\.json|trada\/foundation\/|trada\/tooling\/|\.github\/)/.test(file) ||
+  // Markdown and docs/ stay inert. Tests belong to the workspace that owns them:
+  // a broken fixture or test must still run that App's suite instead of skipping it.
+  const documentationOnly = file => /(?:^|\/)docs?\//.test(file) || /\.(?:md|mdx)$/i.test(file)
+  // Shared UI and shared runtime packages fan out to every consumer, so an
+  // incremental plan cannot prove them from their own workspace alone.
+  const isGlobal = file => /^(?:package(?:-lock)?\.json|trada\/foundation\/|trada\/tooling\/|trada\/design-system\/|packages\/|\.github\/)/.test(file) ||
     /^(?:tsconfig|eslint|vite)(?:[.\-/]|$)/.test(file)
   const mapped = files.map(file => ({ file, workspace: workspaces.find(dir => file.startsWith(`${dir}/`)) }))
   if (files.some(isGlobal) || mapped.some(({ file, workspace }) =>
     (!workspace && !/\.(?:md|mdx)$/i.test(file) && !/^(?:docs?\/)/.test(file)) ||
     (workspace && !existsSync(path.join(root, workspace, 'package.json')) && workspace !== 'frontend/integrations/themePreference'))) {
     plan = { scope: 'full', workspaces: [], commands: full }
-  } else if (files.every(docsOrTests)) {
+  } else if (files.every(documentationOnly)) {
     plan = { scope: 'docs-only', workspaces: [], commands: [] }
   } else {
     const selected = [...new Set(mapped.filter(item => item.workspace).map(item => item.workspace))].sort()
     const commands = []
     // App tests commonly import built package exports, even when the package itself did not change.
     if (selected.length) commands.push(npm('run', 'build:packages'))
+    // Cross-App imports are invisible from a single workspace, so the boundary
+    // guard always runs with an incremental plan.
+    commands.push(npm('run', 'check:boundaries'))
     for (const dir of selected) {
       if (!existsSync(path.join(root, dir, 'package.json'))) {
         if (dir === 'frontend/integrations/themePreference') commands.push(npm('run', 'test:theme-integration'))

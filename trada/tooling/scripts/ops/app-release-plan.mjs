@@ -31,12 +31,16 @@ function blocked(apps, reasons) {
 }
 
 /**
- * Documentation never reaches App runtime. Markdown is inert wherever it lives;
- * the docs/ tree is inert except the Compose override the release ships.
+ * Documentation never reaches App runtime. Markdown is inert wherever it lives.
+ * Non-Markdown files under docs/ are inert only inside the directories listed
+ * here; anything else (Nginx configs, deploy artifacts) stays gated, and the
+ * Compose override the release ships keeps its own review rule.
  */
+const INERT_DOCS_DIRECTORY = /^docs\/prototypes\//
 function ordinaryDocumentation(sourcePath) {
   if (MARKDOWN.test(sourcePath)) return true
-  return (sourcePath.startsWith('docs/') || sourcePath.startsWith('trada/docs/')) && sourcePath !== SHIPPED_DOCS_FILE
+  if (sourcePath === SHIPPED_DOCS_FILE) return false
+  return (sourcePath.startsWith('docs/') || sourcePath.startsWith('trada/docs/')) && INERT_DOCS_DIRECTORY.test(sourcePath)
 }
 
 function changedPaths(baseline, candidate) {
@@ -247,8 +251,12 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       return blocked([], ['configuration-or-root-dependency-changed'])
     }
     // Local development tooling outside the deployed overlay never reaches production.
-    // Host patch files keep their own review rule above.
-    if ((sourcePath.startsWith('trada/tooling/') || sourcePath.startsWith('scripts/')) && !sourcePath.startsWith('trada/tooling/scripts/ops/host-patches/')) continue
+    // Host patch files keep their own review rule above. Build config presets are
+    // imported by every Vite/TypeScript/ESLint config and do reach the server build,
+    // so they stay gated.
+    if ((sourcePath.startsWith('trada/tooling/') || sourcePath.startsWith('scripts/'))
+      && !sourcePath.startsWith('trada/tooling/config-presets/')
+      && !sourcePath.startsWith('trada/tooling/scripts/ops/host-patches/')) continue
     return blocked([], ['unknown-path-changed'])
   }
 

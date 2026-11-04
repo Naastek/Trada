@@ -59,8 +59,9 @@
     "scaffold:app": "node trada/tooling/scripts/scaffold-trada-app.mjs",
     "generate:app-manifest": "npm --workspace ./trada/foundation/shared run generate:app-manifest",
     "setup:hooks": "git config core.hooksPath .githooks",
-    "test:tooling": "node --import tsx --test trada/tooling/config-presets/config-loading.test.ts trada/tooling/config-presets/release.test.ts trada/tooling/config-presets/theme-boot.test.ts && node --test trada/tooling/scripts/verify.test.mjs trada/tooling/scripts/verification-dependencies.test.mjs trada/tooling/scripts/dependency-security.test.mjs trada/tooling/scripts/github-actions.test.mjs trada/tooling/test-fixtures/http-server.test.mjs trada/tooling/scripts/scaffold-recovery-shard.test.mjs trada/tooling/scripts/docs-app-inventory.test.mjs trada/tooling/scripts/deploy-preflight.test.mjs trada/tooling/scripts/commit-msg.test.mjs trada/tooling/scripts/check-file-size.test.mjs",
-    "test:theme-integration": "NODE_OPTIONS=--no-experimental-webstorage vitest run --config frontend/integrations/themePreference/vitest.config.ts"
+    "test:tooling": "node --import tsx --test trada/tooling/config-presets/config-loading.test.ts trada/tooling/config-presets/release.test.ts trada/tooling/config-presets/theme-boot.test.ts && node --test trada/tooling/scripts/verify.test.mjs trada/tooling/scripts/verification-dependencies.test.mjs trada/tooling/scripts/dependency-security.test.mjs trada/tooling/scripts/github-actions.test.mjs trada/tooling/test-fixtures/http-server.test.mjs trada/tooling/scripts/scaffold-recovery-shard.test.mjs trada/tooling/scripts/docs-app-inventory.test.mjs trada/tooling/scripts/deploy-preflight.test.mjs trada/tooling/scripts/commit-msg.test.mjs trada/tooling/scripts/check-file-size.test.mjs trada/tooling/scripts/compat-retirement.test.mjs trada/tooling/scripts/prototypes.test.mjs",
+    "test:theme-integration": "NODE_OPTIONS=--no-experimental-webstorage vitest run --config frontend/integrations/themePreference/vitest.config.ts",
+    "bundle:frontends": "node trada/tooling/scripts/ops/app-release-bundle.mjs build"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "4.1.12",

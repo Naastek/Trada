@@ -293,4 +293,24 @@ describe('FormDesk domain ownership', () => {
     }
   })
 
+  it('keeps one root-owned compiler watcher and the root build chain', async () => {
+    const rootManifest = await readManifest('package.json')
+    const domainManifest = await readManifest('packages/formdesk-domain/package.json')
+    const frontendManifest = await readManifest('frontend/apps/formdesk/package.json')
+    const backendManifest = await readManifest('backend/apps/formdesk/package.json')
+    const rootDev = rootManifest.scripts?.['dev:formdesk'] ?? ''
+
+    expect(domainManifest.scripts?.dev).toMatch(/tsc .*--watch/)
+    expect(rootDev.match(/packages\/formdesk-domain run build/g) ?? []).toHaveLength(1)
+    expect(rootDev.match(/packages\/formdesk-domain run dev/g) ?? []).toHaveLength(1)
+    expect(frontendManifest.scripts?.dev).not.toContain('packages/formdesk-domain')
+    expect(backendManifest.scripts?.dev).not.toContain('packages/formdesk-domain')
+
+    const scripts = rootManifest.scripts ?? {}
+    expect(scripts.build).toContain('npm run check:architecture')
+    expect(scripts['build:packages']).toContain('packages/formdesk-domain run build')
+    expect(scripts['lint:packages']).toContain('packages/formdesk-domain run lint')
+    expect(scripts['test:packages']).toContain('packages/formdesk-domain run test:run')
+  })
+
 })

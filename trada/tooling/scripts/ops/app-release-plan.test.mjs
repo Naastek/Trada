@@ -148,6 +148,19 @@ test('Design System audit catalogs remain non-runtime while shared sources and u
   }
 })
 
+test('build config presets and non-inert docs artifacts stay gated', () => {
+  for (const path of ['trada/tooling/config-presets/release.ts', 'trada/tooling/config-presets/theme-boot.ts']) {
+    assert.deepEqual(planAppRelease(...changed(path), manifest), {
+      mode: 'blocked', apps: [], reasons: ['unknown-path-changed'],
+    }, path)
+  }
+  assert.deepEqual(planAppRelease(...changed('docs/ops/nginx-trada-dual-app.conf'), manifest), {
+    mode: 'blocked', apps: [], reasons: ['unknown-path-changed'],
+  })
+  for (const path of ['docs/prototypes/user-guide/style.css', 'docs/prototypes/user-guide/vite.config.mjs'])
+    assert.equal(planAppRelease(...changed(path), manifest).mode, 'noop', path)
+})
+
 test('host maintenance patches remain non-runtime while other host patch paths are blocked', () => {
   assert.equal(planAppRelease(...changed('trada/tooling/scripts/ops/host-patches/capability-backup.patch'), manifest).mode, 'noop')
   for (const path of ['trada/tooling/scripts/ops/host-patches/apply.sh', 'trada/tooling/scripts/ops/host-patches/x/y.patch']) {
