@@ -72,7 +72,7 @@ Expenses 的本地 SQLite/回环 HTTP 套件使用最多两个隔离 fork worker
 
 ### 文件体量与依赖安装门禁
 
-`npm run check:file-size` 检查 Git 跟踪及未忽略的新建 `frontend/`、`backend/` 源码、测试、样式和 SQL；不扫描生成的 JSON 快照。新文件最多 1000 个物理行，现有超限文件由 `trada/tooling/file-size-baseline.json` 登记，不能增长。缩小后必须同步降低基线，降至 1000 行以内或删除时移除条目；不得提高旧额度或为新巨文件补豁免。门禁已接入根 `test`、`verify` 和 CI；不进入无 Git 发布归档共用的 `build`/架构检查路径。规则和更新方法见[文件体量门禁](development/file-size-gate.md)。
+`npm run check:file-size` 检查 Git 跟踪及未忽略的新建 `frontend/`、`backend/`、`trada/tooling/scripts/` 源码、测试、样式和 SQL；不扫描生成的 JSON 快照。新文件最多 1000 个物理行，现有超限文件由 `trada/tooling/file-size-baseline.json` 登记，不能增长。缩小后必须同步降低基线，降至 1000 行以内或删除时移除条目；不得提高旧额度或为新巨文件补豁免。门禁已接入根 `test`、`verify` 和 CI；不进入无 Git 发布归档共用的 `build`/架构检查路径。规则和更新方法见[文件体量门禁](development/file-size-gate.md)。
 
 新增或更新依赖必须在 Linux/Node.js `22.16.0` 环境先运行 `npm ci --dry-run --ignore-scripts`，再运行真实 `npm ci` 和所需验证。dry-run 只验证安装计划与 lock 一致性，不能替代原生依赖安装和构建；macOS 安装通过也不能证明 Linux 可安装。CI 在各 lane 执行真实安装，不自动重写 lock，也不使用 `--force` 或省略可选依赖来绕过失败。
 

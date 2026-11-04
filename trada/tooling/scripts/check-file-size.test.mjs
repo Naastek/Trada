@@ -18,8 +18,8 @@ test('physical lines include blanks and an unterminated last line across line en
 })
 
 test('size scope covers app runtime, tests, styles and SQL but excludes generated JSON snapshots', () => {
-  for (const file of [legacy, added, 'backend/apps/a/server/app.test.ts', 'frontend/apps/a/style.css', 'backend/apps/a/drizzle/001.sql']) assert.equal(isSizeCheckedFile(file), true)
-  for (const file of ['backend/apps/a/drizzle/meta/0001_snapshot.json', 'docs/long.md', 'packages/domain/src/index.ts', 'frontendish/app.ts']) assert.equal(isSizeCheckedFile(file), false)
+  for (const file of [legacy, added, 'backend/apps/a/server/app.test.ts', 'frontend/apps/a/style.css', 'backend/apps/a/drizzle/001.sql', 'trada/tooling/scripts/ops/check.mjs']) assert.equal(isSizeCheckedFile(file), true)
+  for (const file of ['backend/apps/a/drizzle/meta/0001_snapshot.json', 'docs/long.md', 'packages/domain/src/index.ts', 'frontendish/app.ts', 'trada/tooling/config-presets/release.ts']) assert.equal(isSizeCheckedFile(file), false)
 })
 
 test('new files stop at 1000 and existing oversized files cannot grow', () => {
@@ -77,6 +77,27 @@ test('first adoption verifies exceptions against real base sources and scans unt
   await f.write(BASELINE_PATH, JSON.stringify(baseline({ [legacy]: 1201 })))
   await f.write(legacy, content(1201))
   assert.match((await checkFileSizes({ root: f.root, base: f.base })).violations[0], /increase its allowance/)
+})
+
+test('scope extension adopts only files already oversized at a base with a baseline', async t => {
+  const f = await fixture(t, { withBaseline: true })
+  const existing = 'trada/tooling/scripts/existing.mjs'
+  const small = 'trada/tooling/scripts/small.mjs'
+  const created = 'trada/tooling/scripts/created.mjs'
+  await f.write(existing, content(1200))
+  await f.write(small, content(1000))
+  const base = f.commit()
+  await f.write(BASELINE_PATH, JSON.stringify(baseline({ [legacy]: 1200, [existing]: 1200 })))
+  assert.equal((await checkFileSizes({ root: f.root, base })).ok, true)
+  for (const file of [small, created]) {
+    await f.write(file, content(1001))
+    await f.write(BASELINE_PATH, JSON.stringify(baseline({ [legacy]: 1200, [existing]: 1200, [file]: 1001 })))
+    assert.match((await checkFileSizes({ root: f.root, base })).violations.join('\n'), /cannot add an oversized file/)
+    await rm(path.join(f.root, file))
+  }
+  await f.write(existing, content(1201))
+  await f.write(BASELINE_PATH, JSON.stringify(baseline({ [legacy]: 1200, [existing]: 1201 })))
+  assert.match((await checkFileSizes({ root: f.root, base })).violations.join('\n'), /increase its allowance/)
 })
 
 test('a committed increase cannot validate itself when CI supplies the prior commit', async t => {
