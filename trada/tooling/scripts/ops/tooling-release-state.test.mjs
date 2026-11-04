@@ -85,7 +85,7 @@ test('prebuilt Python verifier is approved by content while unrelated Python rem
 test('tooling state records deletions and rejects missing, symlinked, tampered or mismatched source files', () => {
   const f = fixture()
   try {
-    const removed = 'scripts/ops/legacy.mjs'
+    const removed = 'trada/tooling/scripts/ops/legacy.mjs'
     const runtimeFiles = JSON.parse(readFileSync(path.join(f.runtime, '.trada-source.json'))).files
     runtimeFiles[removed] = write(f.runtime, removed, 'legacy\n')
     release(f.runtime, sha('a'), runtimeFiles)
@@ -107,7 +107,7 @@ test('state validation refuses tool scope expansion, root escape, runtime-anchor
   const f = fixture()
   try {
     assert.equal(isToolingPath('trada/tooling/scripts/ops/a.test.mjs'), true)
-    assert.equal(isToolingPath('scripts/release/resolve-release-metadata.mjs'), true)
+    assert.equal(isToolingPath('trada/tooling/scripts/release/resolve-release-metadata.mjs'), true)
     for (const sourcePath of ['package.json', 'package-lock.json', 'docs/ops/nginx-trada-dual-app.conf', 'backend/apps/stoka/drizzle/0001.sql', 'trada/tooling/scripts/ops/readme.md']) assert.equal(isToolingPath(sourcePath), false)
     const state = commitToolingState(f.deploy, f.runtime, f.candidate, sha('b'))
     const originalState = JSON.stringify(state)

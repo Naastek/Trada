@@ -34,7 +34,7 @@ node node_modules/vite/bin/vite.js --config docs/prototypes/user-guide/vite.conf
 
 ### 版本与公告必须分离
 
-现有 [版本追溯](../../../trada/docs/development.md#版本追溯) 按真实代码影响范围生成版本，共享依赖可能令多个 App 递增版本。**技术版本升级不是用户引导的触发条件。** 不修改这套版本语义来满足引导。
+现有 [版本追溯](../../../docs/development.md#版本追溯) 按真实代码影响范围生成版本，共享依赖可能令多个 App 递增版本。**技术版本升级不是用户引导的触发条件。** 不修改这套版本语义来满足引导。
 
 公告的唯一触发单位为 `(appKey, announcementId)`，而非平台版本、npm 包版本、Git SHA 或全局“上次登录版本”。每 App 维护自己的内容目录，产物仅包含本 App 的公告与指引。仅共享 UI / 依赖 / 工具链变更不得生成用户公告或新版本登录引导；仍保留原技术版本追溯记录。
 

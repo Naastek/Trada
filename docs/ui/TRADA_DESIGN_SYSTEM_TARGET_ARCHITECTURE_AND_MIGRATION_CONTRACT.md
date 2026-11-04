@@ -6,9 +6,9 @@
 - 本轮 main 复核：`03fa65adcb68870c4deb1fe32089548763fc5d9f`（2026-10-22）；各实施批次重新记录当时版本。
 - 范围：设计系统目标架构、职责边界、规则执行方式与后续迁移约束。
 
-本契约最初按文档范围交付；2026-10-22 用户随后授权开始代码实施，并要求与技术债任务隔离。阶段结果与未覆盖项记录在[实施账本](DESIGN_SYSTEM_IMPLEMENTATION_LEDGER.md)；目标与门禁不代表整体已经实现。原 A+B 批次当时获本地提交、验证与整合授权，未获 push、部署或 PR 授权；该历史记录不决定 R1 的当前授权。当前开发仍遵循 [AGENTS.md](../../AGENTS.md) 与 [现行 UI 规范](../../trada/docs/ui/trada-ui-design-system.md)。
+本契约最初按文档范围交付；2026-10-22 用户随后授权开始代码实施，并要求与技术债任务隔离。阶段结果与未覆盖项记录在[实施账本](DESIGN_SYSTEM_IMPLEMENTATION_LEDGER.md)；目标与门禁不代表整体已经实现。原 A+B 批次当时获本地提交、验证与整合授权，未获 push、部署或 PR 授权；该历史记录不决定 R1 的当前授权。当前开发仍遵循 [AGENTS.md](../../AGENTS.md) 与 [现行 UI 规范](../../docs/ui/trada-ui-design-system.md)。
 
-2026-10-23 新增 [R1 七项开发交接](design-system-r1-handoff.md) 作为 P0–P6 的实施输入：用户已授权后续本地实现，但本次文档补充不是功能验收或提交证明。R1 只关闭命名、身份、勾选、PassAuth 访问管理、页面原型、受控主题和菜单去重七项，不宣称 M1–M5 全范围完成。下面旧批次的提交/授权叙述保留其记录时点，当前动作以用户最新授权和实际仓库状态为准。
+2026-10-23 新增 R1 七项开发交接 作为 P0–P6 的实施输入：用户已授权后续本地实现，但本次文档补充不是功能验收或提交证明。R1 只关闭命名、身份、勾选、PassAuth 访问管理、页面原型、受控主题和菜单去重七项，不宣称 M1–M5 全范围完成。下面旧批次的提交/授权叙述保留其记录时点，当前动作以用户最新授权和实际仓库状态为准。
 
 ## 1. 要解决的问题与建议结论
 
@@ -48,7 +48,7 @@
 | FormDesk、Stoka、Seal、Expenses 中存在共享选择器内部视觉覆写 | 共享控件必须拥有自己的状态与视觉；业务 CSS 保留位置和可用空间 | [FormDesk](../../frontend/apps/formdesk/src/App.css)、[Stoka](../../frontend/apps/stoka/src/styles/status-config.css)、[Seal](../../frontend/apps/seal/src/App.css)、[Expenses](../../frontend/apps/expenses/src/App.css) |
 | 共享 `feishuSettings.tsx` 含连接能力、模块 grant、业务 API、绑定/解除与跳转流程 | 它属于需要迁出的产品集成控制器，不能继续被归为纯 UI | [现已迁出的飞书设置](../../frontend/integrations/feishuIdentity/FeishuSettingsDialog.tsx)、[用户菜单](../../trada/design-system/src/userMenu.tsx) |
 | 共享 table 只处理列几何与表内空状态；Stoka 有自己的复杂表格系统 | 先识别可复用交互，保留业务列、查询、排序口径与库存语义 | [共享 table](../../trada/design-system/src/table.tsx)、[Stoka TableSystem](../../frontend/apps/stoka/src/components/TableSystem.tsx) |
-| 当前主规范同时收录通用规则、App 细则与例外 | 后续按职责拆分，每条规则只保留一个权威定义，主文档保留导航职责 | [现行 UI 规范](../../trada/docs/ui/trada-ui-design-system.md) |
+| 当前主规范同时收录通用规则、App 细则与例外 | 后续按职责拆分，每条规则只保留一个权威定义，主文档保留导航职责 | [现行 UI 规范](../../docs/ui/trada-ui-design-system.md) |
 | 已有真实 DOM 回归，也有源码/文案检查；浏览器 fixture 需另行启动 | 保留有效测试，并补齐“接口—行为—呈现—使用方”的验证对应关系 | [浮层测试](../../trada/design-system/test/floating.test.mjs)、[文档测试](../../trada/design-system/test/design-system-docs.test.mjs)、[浏览器样例](../../trada/design-system/test/browser/README.md) |
 
 **尚未完成的基线工作：** 全量页面及其状态清单、实际渲染对比、颜色对比度测量、全部 CSS 覆写分类、各 App 真实关键流程与移动端验收。本文件不声称完成视觉审计或运行验收。
@@ -82,11 +82,11 @@ flowchart TD
 
 ### R1 产品呈现与语言（本地验收完成）
 
-manifest 的 `label` 是英文品牌名的单一来源；运行 App 的软件切换、PassAuth 账号表/开通网格及权限矩阵产品列统一显示 PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label。中文业务名只在副标题、切换菜单短动作、说明和文档中使用；菜单分组标题只显示中文。静态选择页沿用共享分类及顺序，并保持其既有 CSP 哈希脚本字节。品牌名门禁仅检查产品名位置，不删除合法的中文业务文案。[现行规则与 R1 过渡](../../trada/docs/ui/trada-ui-design-system.md#模块和导航规则)
+manifest 的 `label` 是英文品牌名的单一来源；运行 App 的软件切换、PassAuth 账号表/开通网格及权限矩阵产品列统一显示 PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label。中文业务名只在副标题、切换菜单短动作、说明和文档中使用；菜单分组标题只显示中文。静态选择页沿用共享分类及顺序，并保持其既有 CSP 哈希脚本字节。品牌名门禁仅检查产品名位置，不删除合法的中文业务文案。[现行规则与 R1 过渡](../../docs/ui/trada-ui-design-system.md#模块和导航规则)
 
 ### R1 身份显示与用户菜单（本地验收完成）
 
-共享 `SidebarUserMenu` 增量接受 `{ displayName, role, username?, note? }` 的结构化 `userIdentity`；旧 `identity` 暂时兼容，十个 App 已迁移，兼容入口不用于新增调用。触发按钮只显示一次姓名与本 App 有效中文角色，可选用户名和标明“备注”的非重复说明；弹层不再重复身份，只包含主题、产品与通用动作。运行模式、资料只读、数据范围、权限和会话生命周期继续放在页面状态或共享横幅。已加入四预设主题的桌面和移动入口，焦点、键盘、ARIA 与只读模拟均须验收；PassAuth 不因 R1 强制迁入 AppShell。共享 UI 不发账号 API，请求和会话归产品控制器及各 App 组合根。[详细身份契约](design-system-r1-handoff.md#32-身份区契约)
+共享 `SidebarUserMenu` 增量接受 `{ displayName, role, username?, note? }` 的结构化 `userIdentity`；旧 `identity` 暂时兼容，十个 App 已迁移，兼容入口不用于新增调用。触发按钮只显示一次姓名与本 App 有效中文角色，可选用户名和标明“备注”的非重复说明；弹层不再重复身份，只包含主题、产品与通用动作。运行模式、资料只读、数据范围、权限和会话生命周期继续放在页面状态或共享横幅。已加入四预设主题的桌面和移动入口，焦点、键盘、ARIA 与只读模拟均须验收；PassAuth 不因 R1 强制迁入 AppShell。共享 UI 不发账号 API，请求和会话归产品控制器及各 App 组合根。详细身份契约
 
 ### App 内业务函数的保留边界
 
@@ -108,7 +108,7 @@ FormDesk 的 [rawInput.ts](../../frontend/apps/formdesk/src/features/draft/rawIn
 
 飞书身份控制器由 App 或产品组合根装配，通过具名 action/slot 注入共享用户菜单和移动入口。共享 UI 不反向导入该 adapter，也不内置连接能力、业务 API 或绑定状态机，依赖保持为 `App/产品组合根 → adapter → UI`。URL 参数消费、预览屏蔽和请求生命周期由 adapter 明确承接，逐项验证原有行为。本次建议迁移仅涉及前端控制器；现有独立 `packages/feishu-identity`、PassAuth HTTP 托管以及各业务 App 的存储和权限归属不随 UI 迁移改变。
 
-认证能力范围以 [认证规范的 MFA 状态说明](../../trada/docs/architecture/auth-boundaries.md#mfa-状态未启用) 为准：MFA 当前只有预留字段和表，尚无对应 API、前端入口或登录流程。本次产品集成迁移只保持现有认证能力，不扩展 MFA 页面或流程，也不清理其预留字段、表或历史数据；启用 MFA 另立计划。
+认证能力范围以 [认证规范的 MFA 状态说明](../architecture/auth-boundaries.md#mfa-状态未启用) 为准：MFA 当前只有预留字段和表，尚无对应 API、前端入口或登录流程。本次产品集成迁移只保持现有认证能力，不扩展 MFA 页面或流程，也不清理其预留字段、表或历史数据；启用 MFA 另立计划。
 
 ### 公开接口与扩展点
 
@@ -168,7 +168,7 @@ Token 的值和引用关系只有一个可验证来源；引用必须可解析�
 
 ### R1 基础主题（本地验收完成）
 
-松石绿 `turquoise` 保持默认，增加 `indigo`、`terracotta`、`graphite` 三套受控品牌预设。仅共享 `tokens.css` 覆盖品牌和侧栏派生角色；表面、正文、成功/警告/错误语义、圆角与密度不随主题改变。预设计划值及实际计算色对见 [R1 交接 3.6](design-system-r1-handoff.md#36-主题-b-契约受控预设--账号偏好)，普通文本至少 4.5:1，适用的控件边界和焦点至少 3:1。旧固定主题断言已替换为受控预设与账号隔离检查，保留禁止 App 私有覆盖的守卫和历史审计。完整运行证据见 R1 收据，不能以代码存在代替验收。
+松石绿 `turquoise` 保持默认，增加 `indigo`、`terracotta`、`graphite` 三套受控品牌预设。仅共享 `tokens.css` 覆盖品牌和侧栏派生角色；表面、正文、成功/警告/错误语义、圆角与密度不随主题改变。预设计划值及实际计算色对见 R1 交接 3.6，普通文本至少 4.5:1，适用的控件边界和焦点至少 3:1。旧固定主题断言已替换为受控预设与账号隔离检查，保留禁止 App 私有覆盖的守卫和历史审计。完整运行证据见 R1 收据，不能以代码存在代替验收。
 
 PassAuth 只存会话本人非敏感主题 ID，以原有认证、Origin、会话门禁及 `X-Trada-Expected-Account` 身份前置条件保护 GET/PUT；各 App 的产品控制器负责本人 API、账号作用域缓存、请求顺序、失败回退和 Toast。共享 `@trada/ui/theme` 只负责渲染、ARIA 与 token 应用，绝不发网络请求。身份未确认、登录页、静态选择页与只读模拟用默认主题；只读模拟不 GET/PUT 或读写账号缓存，避免把被模拟目标与操作者混为一人。确认身份后服务端偏好先于认证工作区首帧，失败才按该账号缓存或默认值降级；现有 PassAuth 有效请求会续活会话，主题控制器不新增后台轮询。退出/401/换账号使旧响应失效；已发出的 PUT 不因取消读取而回滚。GET/PUT 返回服务端版本，PUT 通过 `X-Trada-Theme-Revision` 原子条件更新；409 停止排队并回读，未知提交不自动重发。
 
@@ -178,7 +178,7 @@ PassAuth 只存会话本人非敏感主题 ID，以原有认证、Origin、会�
 
 ### R1 页面原型与表面（目录 v2）
 
-机器目录 `catalog.json` 已升至 schema v2，运行状态继续独立记录。既有 70 条页面/入口逐项声明 `archetype`、`surface`、列语义和业务 `listGroup`；App 基线注明是否确有清单。真实表格以 `columnBindings` 绑定实际列 key、显示含义、语义枚举及源码证据，不借抽象列名掩盖金额/数量或业务日期/更新时间差异。清单默认表格，已有卡片等差异以页面 ID、owner、原因、证据和退出条件登记；非清单可以没有列，不把工作区或编辑器伪称清单。仅在同类业务任务的组内审查身份、状态、日期与操作列，保留 Stoka、Folio、PassAuth 各自的表格运行边界。P3 完成目录声明及 Folio/Stoka/Richer/PassAuth 四个真实 UI 样板；未迁移清单保留待办和未验证状态，不声称 M1–M5 已完成。[schema 与门禁细节](design-system-r1-handoff.md#34-页面原型与表格同构契约)
+机器目录 `catalog.json` 已升至 schema v2，运行状态继续独立记录。既有 70 条页面/入口逐项声明 `archetype`、`surface`、列语义和业务 `listGroup`；App 基线注明是否确有清单。真实表格以 `columnBindings` 绑定实际列 key、显示含义、语义枚举及源码证据，不借抽象列名掩盖金额/数量或业务日期/更新时间差异。清单默认表格，已有卡片等差异以页面 ID、owner、原因、证据和退出条件登记；非清单可以没有列，不把工作区或编辑器伪称清单。仅在同类业务任务的组内审查身份、状态、日期与操作列，保留 Stoka、Folio、PassAuth 各自的表格运行边界。P3 完成目录声明及 Folio/Stoka/Richer/PassAuth 四个真实 UI 样板；未迁移清单保留待办和未验证状态，不声称 M1–M5 已完成。schema 与门禁细节
 
 目录以使用契约为中心。现有能力先分类、补齐契约，再决定内部拆分；下列待补模式不等于立即新增一组组件。
 
@@ -233,7 +233,7 @@ PassAuth 只存会话本人非敏感主题 ID，以原有认证、Origin、会�
 
 ### 动画与动效：解释变化，保持操作连续
 
-现行 [动效系统](../../trada/docs/ui/trada-ui-design-system.md#动效系统)与[浮动入口与浮层](../../trada/docs/ui/trada-ui-design-system.md#浮动入口与浮层硬规则)中的参数和行为是兼容基线，实际来源为 [motion.css](../../trada/design-system/src/motion.css)、[motion.tsx](../../trada/design-system/src/motion.tsx)及浮层实现。本契约不另建一份时长表。M1 核对参数来源与实际使用；如要调整，先记录目标场景、前后证据和受影响调用方，再按共享规则评审。
+现行 [动效系统](../../docs/ui/trada-ui-design-system.md#动效系统)与[浮动入口与浮层](../../docs/ui/trada-ui-design-system.md#浮动入口与浮层硬规则)中的参数和行为是兼容基线，实际来源为 [motion.css](../../trada/design-system/src/motion.css)、[motion.tsx](../../trada/design-system/src/motion.tsx)及浮层实现。本契约不另建一份时长表。M1 核对参数来源与实际使用；如要调整，先记录目标场景、前后证据和受影响调用方，再按共享规则评审。
 
 | 改进目标 | 可重复的验收场景与预期 | 阻断条件 |
 |---|---|---|
@@ -300,7 +300,7 @@ M1 为选定任务建立以下记录，M3 和后续批次在同一记录上补�
 
 ## 8. 受控例外与迁移债务
 
-例外记录至少包含：具体规则、文件/组件/状态范围、owner、理由、允许差异、仍需遵守的要求、证据与退出条件。禁止仅按目录或 App 名给出长期通行证。已有例外仍以 [现行例外登记](../../trada/docs/ui/trada-ui-design-system.md#例外治理) 为准，本提案不自动扩大豁免。
+例外记录至少包含：具体规则、文件/组件/状态范围、owner、理由、允许差异、仍需遵守的要求、证据与退出条件。禁止仅按目录或 App 名给出长期通行证。已有例外仍以 [现行例外登记](../../docs/ui/trada-ui-design-system.md#例外治理) 为准，本提案不自动扩大豁免。
 
 | 场景 | 建议处理 | 退出或复核条件 |
 |---|---|---|
@@ -323,11 +323,11 @@ M1 为选定任务建立以下记录，M3 和后续批次在同一记录上补�
 | **M4 组件与模式收敛** | 根据样板固化稳定接口、目录和门禁；依次处理表单、工作区、反馈/浮层；产品集成独立分批；将已验证的体验行为纳入共享契约 | 每批实现、文档、样例、测试与使用方一起交付，并记录对应任务的体验验收；新调用不再增加旧分叉，未解决的体验阻断不推广为稳定模式 |
 | **M5 全 App 迁移与退出** | 按下表完成调用方适配，清理旧样式/包装/兼容别名，收敛已解决债务；逐 App 核对实际任务的体验证据 | 旧入口实际调用数为0、约束与流程全部通过、例外有证据；适用体验项有结果，未覆盖项明确列出且不声明整体完成；最后移除兼容层 |
 
-历史增量（2026-10-23 A+B 集成前检查点）：M1 最小机器清单覆盖 10 个运行 App 的 70 个页面/URL 入口，全部运行证据仍为 unverified，不满足 M1 全范围退出。当时将 A+B 合入 `49981a70` 并按上游拆分逐页更新证据；FormDesk 预览回流与只读字段呈现通过 22 项回归和 16 场景本地合成验收，保持 3 条精确例外。该检查点终态为 SUCCESS-PENDING-FF，原“main 快进待确认”只适用于当时；后续快进状态见 [R1 交接基线](design-system-r1-handoff.md#11-基线)。真实 OAuth/RBAC、PostgreSQL、签署、导出及整个页面运行验证仍有缺口，见[执行报告](design-system-a-b-execution-report.md)及[当前账本检查点](DESIGN_SYSTEM_IMPLEMENTATION_LEDGER.md#2026-10-23-合并验收检查点)。
+历史增量（2026-10-23 A+B 集成前检查点）：M1 最小机器清单覆盖 10 个运行 App 的 70 个页面/URL 入口，全部运行证据仍为 unverified，不满足 M1 全范围退出。当时将 A+B 合入 `49981a70` 并按上游拆分逐页更新证据；FormDesk 预览回流与只读字段呈现通过 22 项回归和 16 场景本地合成验收，保持 3 条精确例外。该检查点终态为 SUCCESS-PENDING-FF，原“main 快进待确认”只适用于当时；后续快进状态见 R1 交接基线。真实 OAuth/RBAC、PostgreSQL、签署、导出及整个页面运行验证仍有缺口，见执行报告及[当前账本检查点](DESIGN_SYSTEM_IMPLEMENTATION_LEDGER.md#2026-10-23-合并验收检查点)。
 
 ### R1 P0–P6 与机器目录的逐批维护
 
-R1 是上述 M1–M5 路线中的七项问题收口，不替代任一阶段的整体退出条件。P0 把目标和过渡写入规范、目标契约与账本，不把 `catalog.json` 提前升为代码尚未满足的 v2。P1 产品名/菜单新入口、P2 十 App 身份适配、P3 页面原型与列绑定、P4 PassAuth section URL/拆分文件、P5 主题入口及十 App 控制器，都必须在各批同改目录的导出成员、使用方、真实源码/测试证据哈希、URL proof 与状态；每批重跑目录门禁。P6 才以候选输入指纹、全量门禁和浏览器矩阵形成 R1 收据。70 行静态目录更新不把运行证据批量改成 verified；四个清单样板也不代表其余清单 UI 已迁移。[实施顺序和门禁](design-system-r1-handoff.md#4-实施批次)
+R1 是上述 M1–M5 路线中的七项问题收口，不替代任一阶段的整体退出条件。P0 把目标和过渡写入规范、目标契约与账本，不把 `catalog.json` 提前升为代码尚未满足的 v2。P1 产品名/菜单新入口、P2 十 App 身份适配、P3 页面原型与列绑定、P4 PassAuth section URL/拆分文件、P5 主题入口及十 App 控制器，都必须在各批同改目录的导出成员、使用方、真实源码/测试证据哈希、URL proof 与状态；每批重跑目录门禁。P6 才以候选输入指纹、全量门禁和浏览器矩阵形成 R1 收据。70 行静态目录更新不把运行证据批量改成 verified；四个清单样板也不代表其余清单 UI 已迁移。实施顺序和门禁
 
 M4/M5 的批次执行清单引用第 6 节的体验目标与第 7 节的现有测试资产，按影响范围运行并补充组件和页面验收；沿用第 3 节的 App 业务边界，不借 UI 迁移重写既有业务规则。
 
@@ -360,7 +360,7 @@ M4/M5 的批次执行清单引用第 6 节的体验目标与第 7 节的现有�
 
 ## 10. 验收与最终完成定义
 
-实施验证以 [开发规范](../../trada/docs/development.md) 的当前矩阵为准，先运行 `npm run verify:affected -- --dry-run` 获取范围。共享/跨 App 修改执行要求的边界、架构、test/lint/build；不得以聚焦检查代替全范围证明。
+实施验证以 [开发规范](../development.md) 的当前矩阵为准，先运行 `npm run verify:affected -- --dry-run` 获取范围。共享/跨 App 修改执行要求的边界、架构、test/lint/build；不得以聚焦检查代替全范围证明。
 
 浏览器验收至少包括常规桌面、窄桌面、窄屏触控、长中文、键盘与减少动态效果。对每个实际受影响流程验证加载、空、失败、重试、权限和401等适用状态；各 App 的后台服务和示例数据只在安全本地环境准备。样例中的模拟接口与真实 App 验收分别记载。
 
@@ -389,4 +389,4 @@ M4/M5 的批次执行清单引用第 6 节的体验目标与第 7 节的现有�
 | 第一条任务样板 | Folio 只读资料清单，随后独立清单 adapter 验证 | 先证明架构复用，再触及复杂表格与文档工作区 |
 | 迁移与门禁 | 每批契约、实现、样例、证据一同交付，例外精确登记 | 兼容存在期限由使用方与验收条件决定，不靠日期强删 |
 
-后续输入继续补齐 M1 的完整基线与按批次拆分的迁移清单；第一批完成及 R1 七项完成都不等于 M1–M5 全范围完成。A→B 顺序增量的检查点与终止条件保留为历史；R1 的当前执行范围、授权与验证以用户最新请求、[R1 交接](design-system-r1-handoff.md)和实际候选为准。
+后续输入继续补齐 M1 的完整基线与按批次拆分的迁移清单；第一批完成及 R1 七项完成都不等于 M1–M5 全范围完成。A→B 顺序增量的检查点与终止条件保留为历史；R1 的当前执行范围、授权与验证以用户最新请求、R1 交接和实际候选为准。

@@ -72,4 +72,4 @@ npm run build:workspace
 
 PassAuth 账号中心可分别限制查看核对结果、开始核对、上传材料、重试识别、纠错和确认。普通账号未设置覆盖时保留原能力；平台管理员不能在此降权。后端每次请求读取本 App 权限，撤权对下一请求生效。
 
-只有权限覆盖与权限审计写入独立 `buttercheck-permissions.sqlite`；它不保存任务、材料或识别结果。生产 `SQLITE_PATH` 必须指向持久目录内已经初始化的权限库，缺失、空库或结构异常会拒绝启动，不回退为默认放行。首次正式发布由部署入口运行 `dist-server/server/initializePermissions.js`，已有文件不覆盖。权限库使用 SQLite 在线备份，纳入每日备份及发布前备份；恢复应使用经过校验的对应快照，并保留恢复前备份。主机配套变更见 [功能权限运维说明](../../../docs/ops/capability-permissions.md)。
+只有权限覆盖与权限审计写入独立 `buttercheck-permissions.sqlite`；它不保存任务、材料或识别结果。生产 `SQLITE_PATH` 必须指向持久目录内已经初始化的权限库，缺失、空库或结构异常会拒绝启动，不回退为默认放行。首次正式发布由部署入口运行 `dist-server/server/initializePermissions.js`，已有文件不覆盖。权限库使用 SQLite 在线备份，纳入每日备份及发布前备份；恢复应使用经过校验的对应快照，并保留恢复前备份。主机配套变更见 [功能权限运维说明](../../../docs/runbooks/capability-permissions.md)。

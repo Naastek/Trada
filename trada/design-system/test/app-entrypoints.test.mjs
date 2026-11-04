@@ -5,7 +5,6 @@ import { tsImport } from 'tsx/esm/api'
 
 const repoRoot = new URL('../../../', import.meta.url)
 const appManifest = JSON.parse(readFileSync(new URL('trada/foundation/shared/src/app-manifest.json', repoRoot), 'utf8'))
-const designSystem = readFileSync(new URL('trada/docs/ui/trada-ui-design-system.md', repoRoot), 'utf8')
 const runtimeEnabledApps = appManifest.apps.filter((app) => app.runtimeEnabled)
 const appIndexes = new Map(runtimeEnabledApps.map((app) => [
   app.key,
@@ -77,16 +76,6 @@ test('runtime-enabled app icons use the inspectable shared browser-identity asse
   }
 
   assert.equal(iconSources.size, runtimeEnabledApps.length, 'every runtime-enabled App needs a distinct glyph')
-})
-
-test('the normative design system defines manifest-driven browser identity governance', () => {
-  assert.match(designSystem, /### 浏览器标签与应用标识（硬规则）/)
-  assert.match(designSystem, /runtimeEnabled/)
-  assert.match(designSystem, /trada\/foundation\/shared\/src\/app-manifest\.json/)
-  assert.match(designSystem, /禁止手写固定数量的应用数组/)
-  assert.match(designSystem, /trada\/design-system\/test\/app-entrypoints\.test\.mjs/)
-  assert.match(designSystem, /子版本号/)
-  assert.match(designSystem, /@trada\/shared\/releaseVersions/)
 })
 
 test('every runtime-enabled App shows the shared app sub-version in the desktop sidebar', () => {

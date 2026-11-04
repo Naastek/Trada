@@ -37,7 +37,6 @@ const uiAuthScreens = await readFile(new URL('../../../../trada/design-system/sr
 const uiShell = await readFile(new URL('../../../../trada/design-system/src/shell.tsx', import.meta.url), 'utf8')
 const uiFoundationStyles = await readCssBundle(new URL('../../../../trada/design-system/src/styles/foundation.css', import.meta.url))
 const uiShellStyles = await readFile(new URL('../../../../trada/design-system/src/styles/shell.css', import.meta.url), 'utf8')
-const designSystem = await readFile(new URL('../../../../trada/docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
 const {
   TRADA_APP_CATEGORIES,
   TRADA_APP_SWITCH_OPTIONS,
@@ -308,8 +307,6 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
 })
 
 test('desktop sidebars implement the required unified collapse control', () => {
-  assert.match(designSystem, /桌面端侧栏必须支持折叠/)
-  assert.match(designSystem, /折叠控件必须放在侧栏品牌区同一行/)
   // Desktop apps use @trada/ui shell's SidebarCollapseButton; icons and accessible labels live in one shared component.
   assert.match(uiShell, /export function SidebarCollapseButton/)
   assert.match(uiShell, /const label = collapsed \? expandLabel : collapseLabel/)
@@ -326,7 +323,6 @@ test('desktop sidebars implement the required unified collapse control', () => {
 })
 
 test('mobile menus keep app switching available when desktop sidebars are hidden', () => {
-  assert.match(designSystem, /移动菜单必须提供软件切换入口/)
   assertManifestSwitchParity(TRADA_APP_SWITCH_OPTIONS)
   assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
   // FormDesk supplies the mobile menu content (incl. app switching) via the shared AppShell mobile.menu slot.

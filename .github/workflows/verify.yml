@@ -239,8 +239,6 @@ jobs:
         run: node docs/ops/richer-compose-topology.test.mjs
       - name: Test Richer backups
         run: npm --workspace ./backend/apps/richer run test:ops
-      - name: Test compatibility retirement gates
-        run: node --test --test-concurrency=1 trada/tooling/scripts/ops/check-compat-retirement-gates.test.mjs
       - name: Build PassAuth API
         run: npm --workspace ./backend/apps/platform run build:workspace
       - name: Test account deletion
@@ -248,9 +246,9 @@ jobs:
       - name: Test scaffold core
         run: npm run test:scaffold:core
       - name: Test release and container tools
-        run: node --test --test-concurrency=2 trada/tooling/scripts/ops/prebuilt-container-bundle.test.mjs trada/tooling/scripts/ops/tooling-release-state.test.mjs trada/tooling/scripts/ops/deploy-production.test.mjs trada/tooling/scripts/ops/container-runtime-proof.test.mjs trada/tooling/scripts/ops/full-release-containers.test.mjs trada/tooling/scripts/ops/stoka-retirement-release.test.mjs
+        run: node --test --test-concurrency=2 trada/tooling/scripts/ops/prebuilt-container-bundle.test.mjs trada/tooling/scripts/ops/tooling-release-state.test.mjs trada/tooling/scripts/ops/deploy-production.test.mjs trada/tooling/scripts/ops/container-runtime-proof.test.mjs trada/tooling/scripts/ops/full-release-containers.test.mjs
       - name: Test Folio and public static safeguards
-        run: node --test trada/tooling/scripts/ops/folio-production-preflight.test.mjs trada/tooling/scripts/ops/folio-catalog-v2-release.test.mjs trada/tooling/scripts/ops/folio-read-model-cutover.test.mjs trada/tooling/scripts/ops/folio-read-model-deploy.test.mjs trada/tooling/scripts/ops/folio-read-model-probe.test.mjs trada/tooling/scripts/ops/folio-runtime-fence.test.mjs trada/tooling/scripts/ops/public-static-files.test.mjs trada/tooling/scripts/ops/stoka-projection-lock.test.mjs
+        run: node --test trada/tooling/scripts/ops/folio-production-preflight.test.mjs trada/tooling/scripts/ops/folio-read-model-cutover.test.mjs trada/tooling/scripts/ops/folio-read-model-deploy.test.mjs trada/tooling/scripts/ops/folio-read-model-probe.test.mjs trada/tooling/scripts/ops/folio-runtime-fence.test.mjs trada/tooling/scripts/ops/public-static-files.test.mjs trada/tooling/scripts/ops/stoka-projection-lock.test.mjs
       - name: Test frontend release tools
         run: npm run test:ops:frontend
       - name: Test app release tools

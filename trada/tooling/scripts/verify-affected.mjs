@@ -303,7 +303,7 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
 
   if (classification.scope === 'docs') {
     if (classification.files.some((file) => file === 'AGENTS.md'
-      || file === 'trada/docs/ui/trada-ui-design-system.md' || file.startsWith('docs/checklists/') || file.startsWith('trada/docs/checklists/'))) commands.push(copyGuard)
+      || file === 'docs/ui/trada-ui-design-system.md' || file.startsWith('docs/checklists/'))) commands.push(copyGuard)
     return commands
   }
 

@@ -1401,7 +1401,7 @@
       "bindingCount": 50,
       "bindingDigest": "7cacecdfd981d5c43b3df6ded9596e997a5b957392a693c013cb7c417d3c3bec",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "26f44a0ed57a67ba75570b52224ad1319223a7fd17a80b39bae1f0df102ddf4a",
+      "dynamicDigest": "367ea6759897a68c3f2b413bc82b05829a7207a2a21a4268e5ad6a94a8c36bc7",
       "renderPath": {
         "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
         "element": "table"
@@ -1414,7 +1414,7 @@
       "listGroup": null,
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "614e23ce03053af23abaa4ec46fab56078284146dd3ada2425f5ff8942122fd5",
+      "exceptionDigest": "488136bd953a4dcf35f0a78bef3732d6e948b14438275bcd226e30cbe0ba15dc",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": []
     },
@@ -1512,7 +1512,7 @@
       "bindingCount": 50,
       "bindingDigest": "7cacecdfd981d5c43b3df6ded9596e997a5b957392a693c013cb7c417d3c3bec",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "26f44a0ed57a67ba75570b52224ad1319223a7fd17a80b39bae1f0df102ddf4a",
+      "dynamicDigest": "367ea6759897a68c3f2b413bc82b05829a7207a2a21a4268e5ad6a94a8c36bc7",
       "renderPath": {
         "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
         "element": "table"

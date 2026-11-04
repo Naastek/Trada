@@ -1,6 +1,6 @@
 # Folio 资料中心前端
 
-当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；正式切换走[专用发布入口](../../../docs/ops/folio-primary-cutover.md)，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
+当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；正式切换走[专用发布入口](../../../docs/runbooks/folio-primary-cutover.md)，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
 
 Folio 使用共享 AppShell、Page、表格、表单和会话保护。兼容模式下，往来集团、主体、产品、产品规格和仓库资料提供查看、新增、编辑、修改记录、附件、引用影响及同步冲突处理；普通编辑直接保存，无修改申请或审批流程。历史集团主体关系仅保留读取与追溯，不作为日常维护类别。manifest 已开启运行与模块授权，生产发布结果另由部署记录证明。
 
@@ -16,6 +16,6 @@ Folio 使用共享 AppShell、Page、表格、表单和会话保护。兼容模�
 
 回归命令：`npm --workspace ./frontend/apps/folio run test:run`、`npm --workspace ./frontend/apps/folio run lint`、`npm --workspace ./frontend/apps/folio run build`。本地验收须使用隔离数据库及标有 QA 的合成资料，不能对未知数据库准备示例。
 
-2026-10-09 整合候选已修复搜索词刷新丢失和详情返回离开应用：搜索、状态与排序写入经校验的 URL；打开详情建立历史项，Back/Forward 恢复列表和筛选，保留无关参数与 hash。已用官方隔离预览完成桌面及窄屏回归；这不代表生产已上线，历史发现与未验项见 [文档核对](../../../docs/development/2026-10-09-documentation-alignment.md)。
+2026-10-09 整合候选已修复搜索词刷新丢失和详情返回离开应用：搜索、状态与排序写入经校验的 URL；打开详情建立历史项，Back/Forward 恢复列表和筛选，保留无关参数与 hash。已用官方隔离预览完成桌面及窄屏回归；这不代表生产已上线，历史发现与未验项见 文档核对。
 
 主体编辑按基本信息、归属与登记、附件分组，桌面两列、窄屏单列；编号在表单上方只读展示。客户/供应商标签使用共享多选下拉框，可同时选中；主体用途单独维护。新建主体继续保留简洁基本字段与可展开的补充资料。

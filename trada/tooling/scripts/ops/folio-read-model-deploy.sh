@@ -21,13 +21,13 @@ folio_read_model_preflight() {
     fi
   fi
   if [[ -f "$release_root/.trada-folio-read-model" ]]; then
-    [[ -f "$release_root/.trada-force-full" && "$folio_v2_cutover" != 1 ]] || {
-      echo 'Read-model cutover requires an explicit full release, separate from catalog-v2 cutover.' >&2; return 1;
+    [[ -f "$release_root/.trada-force-full" ]] || {
+      echo 'Read-model cutover requires an explicit full release.' >&2; return 1;
     }
     folio_read_model_requested=1
   fi
   if [[ -f "$release_root/.trada-folio-read-model-recovery" ]]; then
-    [[ ( "$folio_read_model_requested" == 1 || -f "$release_root/.trada-tools-only" ) && "$folio_v2_cutover" != 1 ]] || return 1
+    [[ ( "$folio_read_model_requested" == 1 || -f "$release_root/.trada-tools-only" ) ]] || return 1
     folio_read_model_recovery_expected="$(cat "$release_root/.trada-folio-read-model-recovery")"
     [[ "$folio_read_model_recovery_expected" =~ ^[a-f0-9]{40}$ ]] || return 1
     sudo test -s "$folio_read_model_journal" || return 1

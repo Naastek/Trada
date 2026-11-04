@@ -29,7 +29,7 @@ npm run build
 
 ## 前端 UI 约束
 
-统一界面规范见 `../../../trada/docs/ui/trada-ui-design-system.md`。分类、发票类型、飞书映射等业务选择统一使用 `@trada/ui/form` 的 `SelectField`；紧凑场景使用 `@trada/ui/choiceSelect` 的 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。
+统一界面规范见 `../../../docs/ui/trada-ui-design-system.md`。分类、发票类型、飞书映射等业务选择统一使用 `@trada/ui/form` 的 `SelectField`；紧凑场景使用 `@trada/ui/choiceSelect` 的 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。
 
 提交结果待确认的批次保持锁定，可通过“核对回执”查询原审批；核对不会新建或重新提交审批。暂未查到回执或网络中断时继续保留原批次，只有确认成功后才清空工作台。退回修订单同样可核对原审批回执。
 

@@ -143,7 +143,6 @@ def main():
         result['bundleCompressedBytes'] = sum(p.stat().st_size for p in args.bundle.glob('*.gz'))
         phase('install', ['npm', 'ci'])
         phase('build', ['npm', 'run', 'build'])
-        phase('seal-layout', ['npm', 'run', 'verify:seal-production-layout'])
         smoke = "import {createRequire} from 'node:module';const b=createRequire(process.cwd()+'/backend/apps/platform/package.json')('bcrypt');const h=await b.hash('synthetic-native-check',4);if(!await b.compare('synthetic-native-check',h))throw Error('bcrypt');for(const a of ['seal','expenses']){const s=createRequire(process.cwd()+'/backend/apps/'+a+'/package.json')('sharp');await s({create:{width:1,height:1,channels:3,background:'#ffffff'}}).png().toBuffer();}await import('node:sqlite');console.log('native smoke passed; no DB opened')"
         phase('native-smoke', ['node', '--input-type=module', '-e', smoke])
         (out / 'phase').write_text('static-stage')

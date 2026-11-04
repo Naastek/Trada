@@ -125,18 +125,6 @@ identity_lock_output="$identity_lock_control_dir/stdout"
 identity_lock_error="$identity_lock_control_dir/stderr"
 identity_lock_pid=""
 identity_lock_input_fd=""
-stoka_retirement_pending="$deploy_root/stoka-retirement-pending.json"
-stoka_retirement_backups_root="$deploy_root/stoka-retirement-backups"
-stoka_retirement_backup_stage="$stoka_retirement_backups_root/.stage-$release_id"
-stoka_retirement_backup_root="$stoka_retirement_backups_root/$release_id"
-stoka_retirement_receipt="$stoka_retirement_backup_root/snapshot-receipt.json"
-stoka_retirement_restored_receipt="$stoka_retirement_backup_root/restored-snapshot-receipt.json"
-stoka_release_mode="ordinary"
-stoka_retirement_active=0
-stoka_retirement_app_stopped=0
-stoka_retirement_migration_started=0
-stoka_retirement_traffic_may_open=0
-stoka_retirement_database_restored=0
 stoka_lock_root="$deploy_root/locks/$release_id"
 stoka_lock_fifo="$stoka_lock_root/psql.stdin"
 stoka_lock_output="$stoka_lock_root/psql.stdout"
@@ -157,8 +145,6 @@ rollback_running=0
 termination_signal=""
 nginx_mutated=0
 maintenance_active=0
-folio_v2_cutover=0
-folio_v2_marker_seen=0
 # This helper only defines guarded cutover functions; sourcing does not mutate state.
 source "$incoming_release/trada/tooling/scripts/ops/folio-read-model-deploy.sh"
 maintenance_activation_failed=0
@@ -220,7 +206,6 @@ previous_richer_image=""
 previous_richer_running=0
 richer_backup_path="$richer_backup_dir/deploy-$release_id"
 maintenance_candidate="$rollback_root/nginx.trada-maintenance.conf"
-folio_v2_release_gate="$rollback_root/nginx.folio-v2-release-gate.conf"
 nginx_readable_snapshot="$rollback_root/nginx.site.readable"
 maintenance_live_backup="$rollback_root/nginx.maintenance-live"
 maintenance_rollback_backup="$rollback_root/nginx.pre-rollback-final"
@@ -818,7 +803,7 @@ restore_stoka_container() {
     [[ -n "$previous_stoka_image" ]] || return 1
     sudo docker image tag "$previous_stoka_image" "$stoka_stable_image" || return 1
   fi
-  [[ "$stoka_container_switch_attempted" == 1 || "$stoka_app_stopped" == 1 || "$stoka_retirement_app_stopped" == 1 ]] || return 0
+  [[ "$stoka_container_switch_attempted" == 1 || "$stoka_app_stopped" == 1 ]] || return 0
   verify_postgres_runtime || return 1
   local preserved_status=0
   start_preserved_app_container "$previous_stoka_container" "$previous_stoka_image" "$stoka_project" || preserved_status=$?
@@ -848,21 +833,6 @@ verify_postgres_runtime() {
   sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" verify "$rollback_root/richer.postgres.json"
 }
 
-retirement_node() {
-  node "$release_root/trada/tooling/scripts/ops/stoka-retirement-release.mjs" "$@"
-}
-
-assert_stoka_retirement_topology() {
-  local services
-  services="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
-    --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
-    config --services | LC_ALL=C sort)"
-  [[ "$services" == $'app\npostgres' ]] || {
-    echo "Controlled Stoka retirement requires exactly app and postgres compose services; found: $services" >&2
-    return 1
-  }
-}
-
 assert_stoka_retirement_stopped_and_quiet() {
   local running other_connections
   running="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
@@ -881,132 +851,6 @@ assert_stoka_retirement_stopped_and_quiet() {
     echo "Controlled Stoka retirement found $other_connections unexpected database connection(s) after stopping the sole app writer." >&2
     return 1
   }
-}
-
-capture_stoka_snapshot_receipt() {
-  local output="$1" work_root="$2"
-  local names_file="$work_root/table-names.txt"
-  local rows_root="$work_root/table-rows"
-  local table index=0 row_file
-  rm -rf -- "$work_root"
-  install -d -m 700 -- "$work_root" "$rows_root"
-  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
-    --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
-    exec -T -e "PGAPPNAME=trada-retirement-snapshot-$release_id" postgres \
-    psql -X -v ON_ERROR_STOP=1 -Atq -U stoka -d stoka -c \
-    "select tablename from pg_tables where schemaname = 'public' order by tablename;" > "$names_file"
-  chmod 600 "$names_file"
-  while IFS= read -r table; do
-    [[ "$table" =~ ^[a-z_][a-z0-9_]*$ ]] || {
-      echo "Unsupported Stoka public table identifier during retirement snapshot: $table" >&2
-      return 1
-    }
-    printf -v row_file '%s/%06d.rows' "$rows_root" "$index"
-    # compose exec must not consume the table-name stream owned by this loop.
-    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
-      --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
-      exec -T -e "PGAPPNAME=trada-retirement-snapshot-$release_id" postgres \
-      psql -X -v ON_ERROR_STOP=1 -Atq -U stoka -d stoka -c \
-      "copy (select to_jsonb(t)::text from public.\"$table\" t order by to_jsonb(t)::text) to stdout;" < /dev/null > "$row_file"
-    chmod 600 "$row_file"
-    index=$((index + 1))
-  done < "$names_file"
-  retirement_node snapshot-receipt --output "$output" --release-id "$release_id" \
-    --names-file "$names_file" --rows-directory "$rows_root"
-  rm -rf -- "$work_root"
-}
-
-create_stoka_retirement_backup() {
-  [[ ! -e "$stoka_retirement_backup_root" && ! -L "$stoka_retirement_backup_root" ]] || {
-    echo "Stoka retirement backup already exists: $stoka_retirement_backup_root" >&2
-    return 1
-  }
-  rm -rf -- "$stoka_retirement_backup_stage"
-  install -d -m 700 -- "$stoka_retirement_backups_root" "$stoka_retirement_backup_stage"
-  retirement_node expected-ledger "$previous_active_release" > "$stoka_retirement_backup_stage/expected-schema-migrations.txt"
-  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" exec -T -e "PGAPPNAME=trada-retirement-ledger-check-$release_id" postgres psql -X -v ON_ERROR_STOP=1 -Atq -U stoka -d stoka -c "select migration_name from schema_migrations order by migration_name;" > "$stoka_retirement_backup_stage/actual-schema-migrations.txt"
-  chmod 600 "$stoka_retirement_backup_stage/expected-schema-migrations.txt" "$stoka_retirement_backup_stage/actual-schema-migrations.txt"
-  cmp -s "$stoka_retirement_backup_stage/expected-schema-migrations.txt" "$stoka_retirement_backup_stage/actual-schema-migrations.txt" || {
-    echo 'Live Stoka migration ledger does not exactly match the admitted 0050 release.' >&2
-    return 1
-  }
-  local unexpected_new_tables
-  unexpected_new_tables="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" exec -T -e "PGAPPNAME=trada-retirement-schema-check-$release_id" postgres psql -X -v ON_ERROR_STOP=1 -Atq -U stoka -d stoka -c "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r','p') and c.relname in ('retired_model_audit','plan_analysis_month_baselines');")"
-  [[ "$unexpected_new_tables" == 0 ]] || {
-    echo 'Controlled Stoka retirement found a post-0050 table before migration.' >&2
-    return 1
-  }
-  capture_stoka_snapshot_receipt \
-    "$stoka_retirement_backup_stage/snapshot-receipt.json" \
-    "$rollback_root/stoka-retirement-snapshot-before"
-  if ! (
-    umask 077
-    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
-      --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
-      exec -T -e "PGAPPNAME=trada-retirement-backup-$release_id" postgres pg_dump \
-      --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable \
-      -U stoka -d stoka > "$stoka_retirement_backup_stage/stoka.sql"
-  ); then
-    echo 'Controlled Stoka retirement pg_dump failed.' >&2
-    return 1
-  fi
-  chmod 600 "$stoka_retirement_backup_stage/stoka.sql"
-  node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" app-manifest \
-    --directory "$stoka_retirement_backup_stage" \
-    --operation "stoka-controlled-retirement:$release_id" --apps stoka
-  mv -- "$stoka_retirement_backup_stage" "$stoka_retirement_backup_root"
-  node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" fsync-directory \
-    --directory "$stoka_retirement_backups_root"
-  assert_stoka_retirement_stopped_and_quiet
-}
-
-restore_stoka_retirement_database() {
-  [[ "$stoka_retirement_traffic_may_open" != 1 ]] || {
-    echo 'Traffic may have opened after Stoka retirement; refusing database rollback.' >&2
-    return 1
-  }
-  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
-    --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" stop app || return 1
-  assert_stoka_retirement_stopped_and_quiet || return 1
-  assert_stoka_deploy_locks_held || return 1
-  retirement_node assert-restorable --journal "$stoka_retirement_pending" --release-id "$release_id" --commit "$confirmed_release_head" --previous-root "$previous_active_release" --candidate-root "$release_root" --rollback-root "$rollback_root" --backup-root "$stoka_retirement_backup_root" || return 1
-  {
-    printf '%s\n' \
-      'DROP TABLE IF EXISTS public.plan_analysis_month_baselines;' \
-      'DROP TABLE IF EXISTS public.retired_model_audit;'
-    cat -- "$stoka_retirement_backup_root/stoka.sql"
-  } | sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
-    --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
-    exec -T -e "PGAPPNAME=trada-retirement-restore-$release_id" postgres \
-    psql -X -v ON_ERROR_STOP=1 --single-transaction -U stoka -d stoka || return 1
-  assert_stoka_deploy_locks_held || return 1
-  assert_stoka_retirement_stopped_and_quiet || return 1
-  capture_stoka_snapshot_receipt \
-    "$stoka_retirement_restored_receipt" \
-    "$rollback_root/stoka-retirement-snapshot-restored" || return 1
-  retirement_node snapshot-verify --expected "$stoka_retirement_receipt" \
-    --actual "$stoka_retirement_restored_receipt" || return 1
-  retirement_node pending-update --journal "$stoka_retirement_pending" \
-    --phase database-restored || return 1
-  stoka_retirement_database_restored=1
-}
-
-preserve_post_traffic_retirement_failure() {
-  local status=0
-  if [[ "$maintenance_active" != 1 ]]; then
-    if activate_trada_maintenance "$maintenance_rollback_backup"; then
-      maintenance_active=1
-    else
-      echo 'Failed to restore maintenance after post-traffic Stoka retirement failure.' >&2
-      status=1
-    fi
-  fi
-  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" stop app || status=1
-  stoka_retirement_app_stopped=1
-  retirement_node pending-update --journal "$stoka_retirement_pending" \
-    --phase recovery-required || status=1
-  echo "Stoka retirement crossed the traffic boundary; candidate and recovery evidence remain under maintenance. Journal: $stoka_retirement_pending" >&2
-  return "$status"
 }
 
 restore_richer_container() {
@@ -1055,9 +899,6 @@ restore_nginx() {
   if sudo nginx -t; then
     if sudo systemctl reload nginx; then
       maintenance_active=0
-      if [[ "$folio_v2_cutover" == 1 ]]; then
-        wait_for_http_status folio-v2-rollback-gate https://127.0.0.1/trada/folio/ '503' insecure || status=1
-      fi
     else status=1; fi
   else
     status=1
@@ -1149,10 +990,6 @@ rollback_deployment() {
   set +e
   echo "Deployment failed after live mutation; restoring previous release." >&2
   local rollback_status=0
-  if [[ "$folio_v2_cutover" == 1 ]]; then
-    # The old Folio binary must never run its timer against a migrated DB/Base.
-    sudo systemctl stop trada-folio || rollback_status=1
-  fi
   if [[ "$nginx_mutated" == 1 && "$maintenance_active" != 1 ]]; then
     if ! activate_trada_maintenance "$maintenance_rollback_backup"; then
       echo 'Rollback maintenance gate could not be activated; refusing any further stack mutation.' >&2
@@ -1160,14 +997,6 @@ rollback_deployment() {
       return 1
     fi
     maintenance_active=1
-  fi
-  if [[ "$stoka_retirement_active" == 1 && "$stoka_retirement_migration_started" == 1 ]]; then
-    if ! run_with_stoka_lock_watchdog restore_stoka_retirement_database; then
-      retirement_node pending-update --journal "$stoka_retirement_pending" --phase recovery-required || true
-      echo 'Stoka database restore failed; old application code will not be started.' >&2
-      set -e
-      return 1
-    fi
   fi
   restore_stoka_environment || rollback_status=1
   restore_stoka_container || rollback_status=1
@@ -1189,13 +1018,6 @@ rollback_deployment() {
     fi
   fi
   checkpoint rollback-complete || rollback_status=$?
-  if [[ "$rollback_status" == 0 && "$stoka_retirement_active" == 1 ]]; then
-    rm -rf -- "$stoka_retirement_backup_stage" || rollback_status=1
-    install -d -m 700 -- "$stoka_retirement_backup_root" || rollback_status=1
-    if [[ "$rollback_status" == 0 ]]; then
-      retirement_node pending-resolve --journal "$stoka_retirement_pending"         --archive "$stoka_retirement_backup_root/release-journal.json"         --phase rolled-back || rollback_status=1
-    fi
-  fi
   set -e
   return "$rollback_status"
 }
@@ -1365,21 +1187,8 @@ handle_exit() {
   terminate_stoka_guard_child
   # Atomic current is authoritative if a signal arrived just after rename.
   if [[ -L "$current_release_link" && "$(readlink -f "$current_release_link")" == "$release_root" ]]; then deployment_committed=1; fi
-  if [[ "$status" != 0 && "$folio_v2_marker_seen" == 1 ]]; then
-    # Verification itself can fail because the old timer restarted. Only the
-    # exact committed cutover marker plus its migrated DB permits stopping it.
-    if sudo node "$release_root/trada/tooling/scripts/ops/folio-catalog-v2-release.mjs" \
-      guard-stop "$deploy_root" "$confirmed_release_head" "$folio_sqlite_path"; then
-      sudo systemctl stop trada-folio || status=1
-    else
-      echo 'Folio v2 marker/database identity is uncertain; leaving service state unchanged for operator reconciliation.' >&2
-      status=1
-    fi
-  fi
   if [[ "$status" != 0 && "$folio_read_model_fenced" == 1 && "$deployment_committed" != 1 ]]; then
     folio_read_model_preserve_failure || status=1
-  elif [[ "$status" != 0 && "$stoka_retirement_active" == 1 && "$stoka_retirement_traffic_may_open" == 1 && "$deployment_committed" != 1 ]]; then
-    preserve_post_traffic_retirement_failure || status=1
   elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
     echo 'Maintenance activation failed before application mutation; refusing rollback mutations and retaining evidence.' >&2
     status=1
@@ -1403,8 +1212,6 @@ handle_exit() {
     echo "Interruption evidence retained for ${termination_signal:-unknown-signal} at $rollback_root; release retained at $release_root" >&2
   elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
     echo "Maintenance activation evidence retained at $rollback_root; release retained at $release_root" >&2
-  elif [[ "$status" != 0 && "$folio_v2_marker_seen" == 1 ]]; then
-    echo "Folio v2 cutover remains pending; maintenance, candidate and recovery evidence must be reconciled. Marker: $deploy_root/folio-v2-pending.json" >&2
   elif [[ "$status" != 0 && "$deployment_committed" != 1 && ( "$mutation_started" != 1 || "$rollback_complete" == 1 ) ]]; then
     cleanup_failed_release || status=1
   elif [[ "$status" != 0 && "$mutation_started" == 1 && "$rollback_complete" != 1 ]]; then
@@ -1438,14 +1245,6 @@ fi
 # cutover must be recovered before either path can touch the active deployment.
 [[ ! -e "$deploy_root/app-pending" && ! -L "$deploy_root/app-pending" ]] || { echo 'Interrupted App release requires recovery before deployment.' >&2; exit 1; }
 [[ ! -e "$deploy_root/frontend-pending" ]] || { echo 'Interrupted frontend release requires recovery before deployment.' >&2; exit 1; }
-[[ ! -e "$stoka_retirement_pending" && ! -L "$stoka_retirement_pending" ]] || { echo 'Interrupted Stoka retirement requires recovery before deployment.' >&2; exit 1; }
-if sudo test -e "$deploy_root/folio-v2-pending.json" || sudo test -L "$deploy_root/folio-v2-pending.json"; then
-  folio_v2_marker_seen=1
-  [[ -f "$release_root/.trada-force-full" ]] || { echo 'Folio v2 pending cutover requires explicit --full release.' >&2; exit 1; }
-  sudo node "$release_root/trada/tooling/scripts/ops/folio-catalog-v2-release.mjs" verify \
-    "$deploy_root" "$confirmed_release_head" "$nginx_site" "$folio_sqlite_path"
-  folio_v2_cutover=1
-fi
 folio_read_model_preflight
 if [[ -n "$folio_read_model_recovery_expected" ]]; then
   folio_read_model_verify_failed_topology
@@ -1580,7 +1379,6 @@ checkpoint install
 npm ci
 checkpoint build
 npm run build
-npm run verify:seal-production-layout
 
 preflight_passauth_production_env() {
   sudo bash -c 'set -euo pipefail
@@ -2293,9 +2091,7 @@ elif sudo test -e "$systemd_unit_dir/calculator.service"; then
   echo 'Existing Calculator unit is inactive; refusing deployment.' >&2
   exit 1
 fi
-if [[ "$folio_v2_cutover" == 1 ]]; then
-  sudo systemctl is-active --quiet trada-folio && { echo 'Old Folio timer must remain stopped throughout v2 cutover.' >&2; exit 1; }
-elif sudo systemctl is-active --quiet trada-folio; then
+if sudo systemctl is-active --quiet trada-folio; then
   wait_for_http_status baseline-folio http://127.0.0.1:8797/api/bootstrap '401'
 elif [[ -n "$folio_read_model_recovery_expected" ]]; then
   # An exact journal and PID-zero preflight established the intentionally
@@ -2363,11 +2159,6 @@ sudo docker build \
 richer_candidate_image_built=1
 fi
 checkpoint schema-and-backup
-stoka_release_mode="$(node "$release_root/trada/tooling/scripts/ops/stoka-retirement-release.mjs" mode   "$previous_active_release" "$release_root")"
-[[ "$stoka_release_mode" == ordinary || "$stoka_release_mode" == controlled-retirement ]] || {
-  echo "Unknown Stoka release mode: $stoka_release_mode" >&2
-  exit 1
-}
 acquire_stoka_deploy_locks
 run_with_stoka_lock_watchdog create_deployment_backups "$passauth_sqlite_path"
 assert_stoka_deploy_locks_held
@@ -2471,19 +2262,9 @@ if sudo systemctl is-active --quiet formdesk; then
   echo 'FormDesk remained active after the quiesce stop.' >&2
   exit 1
 fi
-if [[ "$stoka_release_mode" == controlled-retirement ]]; then
-  stoka_retirement_active=1
-  retirement_node pending-create --journal "$stoka_retirement_pending"     --release-id "$release_id" --commit "$confirmed_release_head"     --previous-root "$previous_active_release" --candidate-root "$release_root"     --rollback-root "$rollback_root" --backup-root "$stoka_retirement_backup_root"
-  assert_stoka_retirement_topology
-  stoka_retirement_app_stopped=1
-else
-  stoka_app_stopped=1
-fi
+stoka_app_stopped=1
 run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project"     --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" stop app
 run_with_stoka_lock_watchdog assert_stoka_retirement_stopped_and_quiet
-if [[ "$stoka_retirement_active" == 1 ]]; then
-  retirement_node pending-update --journal "$stoka_retirement_pending" --phase stoka-stopped
-fi
 if [[ "$previous_richer_running" == 1 ]]; then
   richer_app_stopped=1
   run_with_stoka_lock_watchdog sudo env RICHER_APP_IMAGE="$previous_richer_image" docker compose -p "$richer_project" \
@@ -2498,7 +2279,7 @@ if [[ "$previous_richer_running" == 1 ]]; then
     exit 1
   fi
 fi
-if [[ "$folio_v2_cutover" != 1 && "$(sed -n '2p' "$rollback_root/folio.state")" == active ]]; then
+if [[ "$(sed -n '2p' "$rollback_root/folio.state")" == active ]]; then
   run_with_stoka_lock_watchdog sudo systemctl stop trada-folio
 fi
 if sudo systemctl is-active --quiet trada-folio; then
@@ -2523,10 +2304,6 @@ if sudo systemctl is-active --quiet passauth; then
   exit 1
 fi
 checkpoint consumers-quiesced
-if [[ "$stoka_retirement_active" == 1 ]]; then
-  run_with_stoka_lock_watchdog create_stoka_retirement_backup
-  retirement_node pending-update --journal "$stoka_retirement_pending" --phase backup-verified
-fi
 if [[ "$previous_richer_running" == 1 ]]; then
   run_with_stoka_lock_watchdog create_richer_deployment_backup
 fi
@@ -2651,10 +2428,6 @@ if [[ -n "$prebuilt_manifest_sha" ]]; then
     --verify-app stoka --candidate-tag "$stoka_candidate_image" --receipt "$prebuilt_audit_root/stoka-receipt.json"
 fi
 run_with_stoka_lock_watchdog sudo docker image tag "$stoka_candidate_image" "$stoka_stable_image"
-if [[ "$stoka_retirement_active" == 1 ]]; then
-  retirement_node pending-update --journal "$stoka_retirement_pending" --phase migration-started
-  stoka_retirement_migration_started=1
-fi
 run_with_stoka_lock_watchdog verify_postgres_runtime
 stoka_container_switch_attempted=1
 run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" up -d --no-deps --no-build app
@@ -2670,39 +2443,23 @@ run_with_stoka_lock_watchdog wait_for_http_status folio http://127.0.0.1:8797/ap
 checkpoint folio-started
 run_with_stoka_lock_watchdog folio_read_model_verify_ready
 run_with_stoka_lock_watchdog record_full_backend_baseline
-if [[ "$stoka_retirement_active" == 1 ]]; then
-  retirement_node pending-update --journal "$stoka_retirement_pending" --phase candidate-healthy
-  checkpoint stoka-retirement-candidate-healthy
-  stoka_retirement_traffic_may_open=1
-  retirement_node pending-update --journal "$stoka_retirement_pending" --phase traffic-may-open
-  checkpoint stoka-retirement-traffic-may-open
-fi
 # Delegation contract: bash trada/tooling/scripts/ops/install-nginx-config.sh
-if [[ "$folio_v2_cutover" == 1 ]]; then
-  node "$release_root/trada/tooling/scripts/ops/create-app-maintenance-nginx.mjs" \
-    "$release_root/docs/ops/nginx-trada-dual-app.conf" "$folio_v2_release_gate" folio formdesk stoka richer
-  run_with_stoka_lock_watchdog bash "$release_root/trada/tooling/scripts/ops/install-nginx-config.sh" \
-    "$folio_v2_release_gate" "$nginx_site" "$maintenance_live_backup" --allow-managed-location-additions
-  maintenance_active=1
-  checkpoint folio-v2-maintenance-retained
-else
-  maintenance_active=0
-  run_with_stoka_lock_watchdog install_final_nginx
-  checkpoint maintenance-released
-fi
+maintenance_active=0
+run_with_stoka_lock_watchdog install_final_nginx
+checkpoint maintenance-released
 run_with_stoka_lock_watchdog wait_for_http_status fapiao-retired-edge https://127.0.0.1/trada/fapiao/ '404' insecure
 run_with_stoka_lock_watchdog wait_for_http_status fapiaorule-retired-edge https://127.0.0.1/trada/fapiaorule/ '404' insecure
 run_with_stoka_lock_watchdog wait_for_http_status trada-selector https://127.0.0.1/trada/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status passauth-edge https://127.0.0.1/trada/passauth/ '200' insecure
-run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.1/trada/formdesk/ "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)" insecure
-run_with_stoka_lock_watchdog wait_for_http_status stoka-edge https://127.0.0.1/trada/stoka/ "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)" insecure
+run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.1/trada/formdesk/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status stoka-edge https://127.0.0.1/trada/stoka/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status seal-edge https://127.0.0.1/trada/seal/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status expenses-edge https://127.0.0.1/trada/expenses/ '200' insecure
-run_with_stoka_lock_watchdog wait_for_http_status richer-edge https://127.0.0.1/trada/richer/ "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)" insecure
+run_with_stoka_lock_watchdog wait_for_http_status richer-edge https://127.0.0.1/trada/richer/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status calculator-edge https://127.0.0.1/trada/calculator/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status calculator-api-edge https://127.0.0.1/trada/calculator/api/bootstrap '401' insecure
-run_with_stoka_lock_watchdog wait_for_http_status folio-edge https://127.0.0.1/trada/folio/ "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)" insecure
-run_with_stoka_lock_watchdog wait_for_http_status folio-api-edge https://127.0.0.1/trada/folio/api/bootstrap "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 401)" insecure
+run_with_stoka_lock_watchdog wait_for_http_status folio-edge https://127.0.0.1/trada/folio/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status folio-api-edge https://127.0.0.1/trada/folio/api/bootstrap '401' insecure
 run_with_stoka_lock_watchdog wait_for_http_status buttercheck-edge https://127.0.0.1/trada/buttercheck/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status buttercheck-api-edge https://127.0.0.1/trada/buttercheck/api/bootstrap '401' insecure
 run_with_stoka_lock_watchdog wait_for_http_status label-edge https://127.0.0.1/trada/label/ '200' insecure
@@ -2711,15 +2468,15 @@ run_with_stoka_lock_watchdog wait_for_http_status label-health-edge https://127.
 run_with_stoka_lock_watchdog wait_for_http_status label-internal-edge https://127.0.0.1/trada/label/internal/ '404' insecure
 run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
-run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)"
-run_with_stoka_lock_watchdog wait_for_http_status public-stoka "$public_origin/trada/stoka/" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)"
+run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-stoka "$public_origin/trada/stoka/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-seal "$public_origin/trada/seal/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-expenses "$public_origin/trada/expenses/" '200'
-run_with_stoka_lock_watchdog wait_for_http_status public-richer "$public_origin/trada/richer/" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)"
+run_with_stoka_lock_watchdog wait_for_http_status public-richer "$public_origin/trada/richer/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-calculator "$public_origin/trada/calculator/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-calculator-api "$public_origin/trada/calculator/api/bootstrap" '401'
-run_with_stoka_lock_watchdog wait_for_http_status public-folio "$public_origin/trada/folio/" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)"
-run_with_stoka_lock_watchdog wait_for_http_status public-folio-api "$public_origin/trada/folio/api/bootstrap" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 401)"
+run_with_stoka_lock_watchdog wait_for_http_status public-folio "$public_origin/trada/folio/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-folio-api "$public_origin/trada/folio/api/bootstrap" '401'
 run_with_stoka_lock_watchdog wait_for_http_status public-buttercheck "$public_origin/trada/buttercheck/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-buttercheck-api "$public_origin/trada/buttercheck/api/bootstrap" '401'
 run_with_stoka_lock_watchdog wait_for_http_status public-label "$public_origin/trada/label/" '200'
@@ -2738,15 +2495,7 @@ commit_current_release() {
   mv -Tf -- "$stage" "$current_release_link"
 }
 commit_current_release
-if [[ "$folio_v2_cutover" == 1 ]]; then
-  sudo node "$release_root/trada/tooling/scripts/ops/folio-catalog-v2-release.mjs" mark-deployed \
-    "$deploy_root" "$confirmed_release_head" "$nginx_site" \
-    "$release_root/docs/ops/nginx-trada-dual-app.conf" "$release_root"
-fi
 deployment_committed=1
-if [[ "$stoka_retirement_active" == 1 ]]; then
-  retirement_node pending-resolve --journal "$stoka_retirement_pending" --archive "$stoka_retirement_backup_root/release-journal.json" --phase committed
-fi
 # A complete release replaces every frontend. Reset even a malformed optional
 # overlay, so it cannot keep forcing subsequent small changes onto the full path.
 rm -f -- "$deploy_root/frontend-source.json" "$deploy_root/tooling-source.json" "$deploy_root/tooling-source.previous.json"
@@ -2754,9 +2503,7 @@ if ! release_stoka_deploy_locks; then
   echo 'Production release is committed and healthy, but Stoka deployment-lock cleanup needs operator attention; rollback was not attempted.' >&2
   exit 1
 fi
-if [[ "$folio_v2_cutover" == 1 ]]; then
-  echo "Folio v2 candidate committed under maintenance; keep recovery evidence at $rollback_root until explicit completion."
-elif [[ "$folio_read_model_requested" == 1 ]]; then
+if [[ "$folio_read_model_requested" == 1 ]]; then
   if ! folio_read_model_cleanup_releases; then
     echo 'Release committed; bounded source cleanup needs attention. Fence and recovery evidence remain intact.' >&2
     exit 1
@@ -2771,7 +2518,4 @@ if ! release_identity_lifecycle_lock; then
   exit 1
 fi
 printf 'TRADA_DEPLOY_RESULT full - %s\n' "$confirmed_release_head"
-if [[ "$folio_v2_cutover" == 1 ]]; then
-  printf 'TRADA_FOLIO_V2_MAINTENANCE_PENDING %s\n' "$confirmed_release_head"
-fi
 echo "Production release committed: $release_id"

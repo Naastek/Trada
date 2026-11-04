@@ -77,5 +77,5 @@ npm --workspace ./backend/apps/folio run test:run -- server/readModelStore.test.
 - 正式装配不构造旧sync、事件inbox或订阅writer；仅定时采集和消费者投影，停机先停调度、排空HTTP与后台任务再关闭SQLite。主档只读，联系人和App选用仍按权限允许本地写入。
 - 内部就绪探针需要独立内部token；只有完整发布、已配置消费者投影成功、无错误/冲突且无在途操作时ready。不能以bootstrap的401或页面200替代此门禁。
 - 正式launcher的显式 `--folio-read-model` 使用full维护路径：停旧writer、一致备份、安全安装发布目录之外的root控制启动屏障、许可初始化、验证发布/投影后开放。普通应用发布不能忽略现存台账；后续新候选必须受控prepare-next，历史旧writer禁令不重置。
-- 异常时维护、许可撤销与停止Folio分别尝试；不自动回退旧writer，不恢复数据，不删除候选/备份/台账。未终结状态必须先明确恢复，不因再跑完整发布而自动覆盖。具体CLI见[启动屏障](../../ops/folio-read-model-guard.md)与[切换门槛](../../ops/folio-read-model-cutover.md)。
+- 异常时维护、许可撤销与停止Folio分别尝试；不自动回退旧writer，不恢复数据，不删除候选/备份/台账。未终结状态必须先明确恢复，不因再跑完整发布而自动覆盖。具体CLI见[启动屏障](../../runbooks/folio-read-model-guard.md)与[切换门槛](../../runbooks/folio-read-model-cutover.md)。
 - 代码的合成验证不等于生产切换。真实当前资料契约仍须核验，但不要求下载完整生产SQLite；优先使用元数据/汇总与经批准的最小脱敏或服务端隔离验证。任何真实正文复制需明确范围及保留/清理授权。

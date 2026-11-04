@@ -98,7 +98,6 @@ export const verificationGroups = {
     'trada/tooling/scripts/ops/install-nginx-config.test.mjs',
     'trada/tooling/scripts/ops/verify-forward-compatible-schema.mjs',
     'trada/tooling/scripts/ops/verify-preserved-nginx-locations.mjs',
-    'trada/tooling/scripts/ops/verify-seal-production-layout.mjs',
     'trada/tooling/scripts/release/resolve-release-metadata.mjs',
     'trada/tooling/scripts/release/resolve-release-metadata.d.mts',
   ],

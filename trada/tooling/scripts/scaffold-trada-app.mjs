@@ -1376,7 +1376,7 @@ Only \`GET /api/health\` exists. No business routes are registered.
 
 Keep authentication, authorization, repositories, migrations, backups, uploads, audit records, secrets, third-party Apps, and business workflows local to this App. Add a PassAuth/module-grant adapter and server-side permission tests before exposing any business endpoint. Enabling the manifest does not configure Nginx, systemd, production deployment, or the App switch.
 
-Before activation, inventory databases, uploads, durable jobs and external asset references. Complete maintenance, deployment/daily backup, retention verification and recovery coverage under [backup maintenance](../../../trada/docs/ops/backup-maintenance.md). Explicitly declare ephemeral storage when applicable. The release coverage gate blocks missing operational adapters; this scaffold remains disabled and never installs production maintenance tools.
+Before activation, inventory databases, uploads, durable jobs and external asset references. Complete maintenance, deployment/daily backup, retention verification and recovery coverage under [backup maintenance](../../../docs/runbooks/backup-maintenance.md). Explicitly declare ephemeral storage when applicable. The release coverage gate blocks missing operational adapters; this scaffold remains disabled and never installs production maintenance tools.
 
 Add \`@trada/contracts\` only for a real cross-package DTO, and \`@trada/backend-kit\` only for an already-proven shared request invariant. The scaffold does not add unused dependencies or guess a generic Express/Feishu/business layer.
 `

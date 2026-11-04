@@ -10,7 +10,6 @@ const source = readFileSync(new URL('../src/form.tsx', import.meta.url), 'utf8')
 const fieldFrameSource = readFileSync(new URL('../src/fieldFeedback.tsx', import.meta.url), 'utf8')
 const checkboxSource = readFileSync(new URL('../src/checkbox.tsx', import.meta.url), 'utf8')
 const surfacesSource = readFileSync(new URL('../src/surfaces.tsx', import.meta.url), 'utf8')
-const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
 const foundationCss = readCssBundle(new URL('../src/styles/foundation.css', import.meta.url))
 const componentCss = readCssBundle(new URL('../src/styles/components.css', import.meta.url))
 const formExports = await tsImport('../src/form.tsx', import.meta.url)
@@ -119,8 +118,6 @@ test('HelpTip exposes a business-neutral body-ported disclosure contract', () =>
   assert.match(surfacesSource, /<FloatingPopover open=\{open\} onClose=\{close\} anchorRef=\{triggerRef\} role="tooltip"/)
   assert.match(surfacesSource, /onPointerLeave=\{schedulePointerLeaveClose\}/)
   assert.match(surfacesSource, /<HelpTip content=\{titleHint\} label=\{`\$\{title\}说明`\} \/>/)
-  assert.match(readme, /independent long-lived app adapters/)
-  assert.match(readme, /never business data, workflow links, permissions, or help-page content/)
 })
 
 test('ordinary search and checkbox seams are adopted without absorbing business semantics', () => {

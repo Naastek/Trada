@@ -52,11 +52,11 @@ ButterCheck 是 Trada 下独立的黄油送货资料核对应用。用户上传�
 产品遵守以下当前仓库规范；共享规范后续更新时，实施阶段应重新核对，不在本 PRD 另立视觉标准。
 
 - [项目概览](../../README.md)
-- [开发规范](../../trada/docs/development.md)
-- [Trada UI 设计规范](../../trada/docs/ui/trada-ui-design-system.md)
+- [开发规范](../development.md)
+- [Trada UI 设计规范](../../docs/ui/trada-ui-design-system.md)
 - [共享 UI 包](../../trada/design-system/README.md)
-- [认证边界](../../trada/docs/architecture/auth-boundaries.md)
-- [新应用治理](../../trada/docs/architecture/app-manifest-governance.md)
+- [认证边界](../architecture/auth-boundaries.md)
+- [新应用治理](../architecture/app-manifest-governance.md)
 
 应用通过正式脚手架创建，开发阶段默认关闭运行和授权；2026-09-22 用户已明确授权正式启用和部署，普通账号仍需单独开通。
 

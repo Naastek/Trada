@@ -1818,26 +1818,12 @@ test('alternate-root verification checks its contracts artifact plan exactly', a
 
 test('the repository root exposes the safe scaffold command and documents the no-deploy workflow', async () => {
   const rootPackage = await readJson(path.join(repositoryRoot, 'package.json'))
-  const futureAppGuide = await readFile(
-    path.join(repositoryRoot, 'docs/architecture/frontend-backend-split/future-app-template.md'),
-    'utf8',
-  )
-  const manifestGuide = await readFile(
-    path.join(repositoryRoot, 'trada/docs/architecture/app-manifest-governance.md'),
-    'utf8',
-  )
 
-  assert.equal(rootPackage.scripts['scaffold:app'], 'node scripts/scaffold-trada-app.mjs')
+  assert.equal(rootPackage.scripts['scaffold:app'], 'node trada/tooling/scripts/scaffold-trada-app.mjs')
   assert.match(rootPackage.scripts['test:ops'], /npm run test:ops:core/)
   assert.match(rootPackage.scripts['test:ops:core'], /npm run test:ops:prepared/)
   assert.match(rootPackage.scripts['test:ops:prepared'], /scripts\/scaffold-trada-app\.test\.mjs/)
   assert.match(rootPackage.scripts['test:ops:compiled'], /scripts\/scaffold-trada-app\.test\.mjs/)
   assert.doesNotMatch(await readFile(path.join(repositoryRoot, 'trada/tooling/scripts/scaffold-trada-app.mjs'), 'utf8'), /\/usr\/bin\/lockf/)
   assert.match(await readFile(path.join(repositoryRoot, 'trada/tooling/scripts/scaffold-trada-app.mjs'), 'utf8'), /fcntl\.flock/)
-  assert.match(futureAppGuide, /scaffold:app/)
-  assert.match(futureAppGuide, /--write/)
-  assert.match(futureAppGuide, /runtimeEnabled=false/)
-  assert.match(futureAppGuide, /grantable=false/)
-  assert.match(futureAppGuide, /Nginx|systemd|deploy/)
-  assert.match(manifestGuide, /scaffold:app/)
 })

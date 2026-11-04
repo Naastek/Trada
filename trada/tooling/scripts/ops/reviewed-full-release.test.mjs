@@ -41,12 +41,12 @@ test('reviewing PassAuth does not hide later independent blockers',()=>{
   assert.ok(planAppRelease(...nginx,manifest,options).reasons.includes('nginx-config-changed'))
 })
 
-test('reviewed non-runtime documents require exact explicit entries and cannot admit executable files',()=>{
-  const readme='packages/feishu-identity/README.md', baseline='trada/tooling/file-size-baseline.json'
-  assert.equal(planAppRelease(...changed(passauth,readme),manifest,options).mode,'blocked')
-  const allow={...options,reviewedNonruntimePaths:[readme,baseline]}
-  assert.equal(planAppRelease(...changed(passauth,readme,baseline),manifest,allow).mode,'full')
-  assert.equal(planAppRelease(...changed(passauth,'unowned/run.js'),manifest,{...allow,reviewedNonruntimePaths:['unowned/run.js']}).mode,'blocked')
+test('reviewed non-runtime documents keep exact explicit entries and cannot admit executable files',()=>{
+  const readme='packages/feishu-identity/README.md'
+  // README markdown is documentation by classification and no longer needs a reviewed entry.
+  assert.equal(planAppRelease(...changed(passauth,readme),manifest,options).mode,'full')
+  assert.equal(planAppRelease(...changed(passauth,'unowned/run.js'),manifest,{...options,reviewedNonruntimePaths:['unowned/run.js']}).mode,'blocked')
+  assert.throws(()=>createReviewedReceipt('c'.repeat(40),...changed(passauth,'unowned/run.js'),['unowned/run.js']))
 })
 
 test('mixed tooling remains a separate first stage even for reviewed PassAuth',()=>{

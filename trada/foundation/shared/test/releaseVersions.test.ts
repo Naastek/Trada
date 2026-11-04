@@ -259,7 +259,7 @@ describe('deterministic release metadata engine', () => {
     const { root } = makeRepo({ configuration: LEGACY_RELEASE_CONFIGURATION })
     const output = join(root, 'metadata.json')
     const head = git(root, 'rev-parse', 'HEAD')
-    execFileSync(process.execPath, [join(repositoryRoot, 'scripts/release/resolve-release-metadata.mjs'),
+    execFileSync(process.execPath, [join(repositoryRoot, 'trada/tooling/scripts/release/resolve-release-metadata.mjs'),
       '--repo-root', root, '--revision', head, '--write', output])
     expect(JSON.parse(readFileSync(output, 'utf8')).source).toMatchObject({ commit: head, dirty: false })
   })

@@ -1,6 +1,6 @@
 # @trada/ui
 
-`@trada/ui` owns business-agnostic UI primitives and visual invariants shared by every runtime-enabled Trada frontend. The normative product rules and exception registry live in [`trada/docs/ui/trada-ui-design-system.md`](../../../trada/docs/ui/trada-ui-design-system.md); this file documents the package contract.
+`@trada/ui` owns business-agnostic UI primitives and visual invariants shared by every runtime-enabled Trada frontend. The normative product rules and exception registry live in `docs/ui/trada-ui-design-system.md`; this file documents the package contract.
 
 ## Public entry points
 
@@ -35,7 +35,7 @@ Consumers import declared package entry points; deep imports from `src/` are not
 
 ## Feedback and evidence additions (2026-10-26)
 
-The [component usage guide](../docs/ui/component-feedback-and-evidence.md) documents `Button loading/loadingLabel`, field error/description wiring, controlled `TableToolbar`, `EvidenceMarker` and `ThemeProvider scheme`. The [synthesis execution record](../docs/ui/references/2026-10-26-implementation.md) separates production adapters, synthetic comparisons and unverified boundaries.
+The [component usage guide](../../docs/ui/component-feedback-and-evidence.md) documents `Button loading/loadingLabel`, field error/description wiring, controlled `TableToolbar`, `EvidenceMarker` and `ThemeProvider scheme`. The synthesis execution record separates production adapters, synthetic comparisons and unverified boundaries.
 
 `evidence` exports a named, keyboard-accessible source action. Expenses PDF review and Buttercheck evidence images are independent adapters. Apps retain coordinates, source identity, authority, selected field, focus callbacks and data writes; removing either adapter leaves the other unchanged. `table` additionally exports a presentation-only `TableToolbar`: Folio and Richer supply their own query, rows, URL and atomic reset semantics.
 
@@ -88,7 +88,7 @@ npm run build:web
 npm run verify:architecture
 ```
 
-Start with focused UI tests while iterating. Shared behavior changes also need the affected app tests and, where behavior is visual or interactive, representative desktop/narrow-screen verification. The full change-to-verification matrix is in [`trada/docs/development.md`](../../../trada/docs/development.md).
+Start with focused UI tests while iterating. Shared behavior changes also need the affected app tests and, where behavior is visual or interactive, representative desktop/narrow-screen verification. The full change-to-verification matrix is in [`docs/development.md`](../../docs/development.md).
 
 `Field type="month"` delegates to `MonthInput`, just as `type="date"` delegates to `DateInput`. Month values stay `YYYY-MM`; the shared year/month grid owns keyboard navigation, disabled/read-only behavior and floating focus. Richer profit periods and Stoka plan ranges remain separate long-lived adapters with their own business rules. Independent DOM fixtures verify the shared contract without either app.
 

@@ -14238,7 +14238,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
+              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
             },
             {
               "kind": "test",
@@ -14912,7 +14912,7 @@
             "frontendSource": "frontend/apps/folio/src/folioTable.ts",
             "frontendSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
             "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
-            "labelSha256": "a6cbdb1389cd5a2d9dae9fc08f3d0b5ca7ead3c39460aa0c15a00d896eaba41e"
+            "labelSha256": "bdb868660bf2e8a47ca0be7e10b3c1a5eaf17da9278b98c37397f87e597e48cf"
           }
         },
         {
@@ -14935,7 +14935,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
+              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
             },
             {
               "kind": "test",
@@ -14977,7 +14977,7 @@
               "folio-tasks"
             ],
             "reason": "kind fallback accepts catalog key or activity view and is normalized to view after boot",
-            "sourceSha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
+            "sourceSha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
           }
         },
         {
@@ -15005,7 +15005,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
+              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
             },
             {
               "kind": "test",
@@ -15131,7 +15131,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
+              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
             },
             {
               "kind": "test",
@@ -15232,7 +15232,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
+              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
             },
             {
               "kind": "test",
@@ -15375,7 +15375,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
+              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
             },
             {
               "kind": "test",
@@ -15461,7 +15461,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
+              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
             },
             {
               "kind": "test",
@@ -15526,7 +15526,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "3278638790d44190134f4f48eed7bf182ddcee802c5fd49b03011306ad459736"
+              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
             },
             {
               "kind": "test",
@@ -16148,7 +16148,7 @@
             "frontendSource": "frontend/apps/folio/src/folioTable.ts",
             "frontendSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
             "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
-            "labelSha256": "a6cbdb1389cd5a2d9dae9fc08f3d0b5ca7ead3c39460aa0c15a00d896eaba41e"
+            "labelSha256": "bdb868660bf2e8a47ca0be7e10b3c1a5eaf17da9278b98c37397f87e597e48cf"
           }
         }
       ],

@@ -11,7 +11,14 @@ const BUSINESS_KIND = 'business-app'
 const MARKDOWN = /\.(?:md|mdx)$/i
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/i
 const TEST_FILE = /(?:\.(?:test|spec)|(?:^|\/)tests?\/).*[cm]?[jt]sx?$/i
-const ROOT_DOCUMENTS = new Set(['README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'SECURITY.md'])
+const SHIPPED_DOCS_FILE = 'docs/ops/postgres-logging.override.yml'
+const PRODUCTION_SCRIPT = /^(?:build|start|prepare|preinstall|install|postinstall|prepublish|prepublishOnly)(?::|$)/
+
+/** Production build and lifecycle commands must stay byte-identical. */
+function productionScriptsChanged(before = {}, after = {}) {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .some(key => PRODUCTION_SCRIPT.test(key) && before[key] !== after[key])
+}
 const SELECTOR_TYPOGRAPHY_PATH = 'trada/design-system/src/styles/typography.css'
 const SELECTOR_FONT_PREFIX = 'trada/design-system/src/styles/fonts/'
 
@@ -23,10 +30,13 @@ function blocked(apps, reasons) {
   return plan('blocked', apps, reasons)
 }
 
+/**
+ * Documentation never reaches App runtime. Markdown is inert wherever it lives;
+ * the docs/ tree is inert except the Compose override the release ships.
+ */
 function ordinaryDocumentation(sourcePath) {
-  if (!MARKDOWN.test(sourcePath)) return false
-  return sourcePath.startsWith('trada/docs/') || sourcePath.startsWith('docs/')
-    || (!sourcePath.includes('/') && ROOT_DOCUMENTS.has(sourcePath))
+  if (MARKDOWN.test(sourcePath)) return true
+  return (sourcePath.startsWith('docs/') || sourcePath.startsWith('trada/docs/')) && sourcePath !== SHIPPED_DOCS_FILE
 }
 
 function changedPaths(baseline, candidate) {
@@ -118,12 +128,16 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   const paths = changedPaths(baseline, candidate)
   const dependencyPaths = paths.some(sourcePath => sourcePath === 'package.json' || sourcePath === 'package-lock.json' || sourcePath.endsWith('/package.json'))
   let dependencyImpact = null
+  // Root build and lifecycle commands determine the production artifacts, so
+  // any edit to them stays blocked. Relocating or trimming developer commands is
+  // not a runtime change.
+  let buildScriptsChanged = false
   if (dependencyPaths && dependencyContext) {
     dependencyImpact = analyzeDependencyChanges({ ...dependencyContext, manifest: manifestValue })
     if (!dependencyImpact.safe) return blocked([], ['configuration-or-root-dependency-changed'])
-    const stableRootScripts = JSON.stringify(dependencyContext.basePackage.scripts) === JSON.stringify(dependencyContext.headPackage.scripts)
+    buildScriptsChanged = productionScriptsChanged(dependencyContext.basePackage.scripts, dependencyContext.headPackage.scripts)
     const lifecycleChanged = Object.keys({...dependencyContext.baseLock.packages,...dependencyContext.headLock.packages}).some(key => (dependencyContext.baseLock.packages[key]?.hasInstallScript || dependencyContext.headLock.packages[key]?.hasInstallScript) && JSON.stringify(dependencyContext.baseLock.packages[key]) !== JSON.stringify(dependencyContext.headLock.packages[key]))
-    if (!dependencyImpact.safe || !stableRootScripts || lifecycleChanged) return blocked([], ['configuration-or-root-dependency-changed'])
+    if (lifecycleChanged || buildScriptsChanged) return blocked([], ['configuration-or-root-dependency-changed'])
   }
   const effectivePaths = [...new Set([...paths, ...(dependencyImpact?.safe ? dependencyImpact.files : [])])].sort()
   if (paths.length === 0) return plan('noop', [], ['no-source-changes'])
@@ -136,6 +150,16 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   let reviewedFull = false
   for (const sourcePath of effectivePaths) {
     if (dependencyImpact?.safe && (sourcePath === 'package.json' || sourcePath === 'package-lock.json')) continue
+    if (baseline.files[sourcePath]?.startsWith('120000:') || candidate.files[sourcePath]?.startsWith('120000:')) {
+      return blocked([], ['changed-symbolic-link'])
+    }
+    // Markdown is documentation wherever it lives; symlinks were rejected above.
+    if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)
+      || apps.some(app => sourcePath === `${app.frontendWorkspace}/README.md` || sourcePath === `${app.backendWorkspace}/README.md`)
+      || /^trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$/.test(sourcePath)
+      || sourcePath === 'trada/design-system/catalog.json'
+      || sourcePath === 'trada/design-system/test/catalog-v2-audit.json'
+      || sourcePath.startsWith('.github/')) continue
     const packagePath = sourcePath.endsWith('/package.json')
     if (packagePath) {
       const workspace = sourcePath.slice(0,-'/package.json'.length)
@@ -156,9 +180,6 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
         backendApps.add(backendOwner.key); reasons.add('app-workspace-dependency-changed'); continue
       }
     }
-    if (baseline.files[sourcePath]?.startsWith('120000:') || candidate.files[sourcePath]?.startsWith('120000:')) {
-      return blocked([], ['changed-symbolic-link'])
-    }
     if (isToolingPath(sourcePath)) {
       toolingChanged = true
       continue
@@ -167,11 +188,6 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       reviewedPassauthFull && (sourcePath === 'trada/README.md' || sourcePath === 'trada/tooling/file-size-baseline.json' || /^packages\/[^/]+\/README\.md$/.test(sourcePath))
       || reviewedPrimaryFull && ['backend/apps/folio/.env.example', 'trada/tooling/file-size-baseline.json'].includes(sourcePath)
     )) continue
-    if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)
-      || apps.some(app => sourcePath === `${app.frontendWorkspace}/README.md` || sourcePath === `${app.backendWorkspace}/README.md`)
-      || /^trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$/.test(sourcePath)
-      || sourcePath === 'trada/design-system/catalog.json'
-      || sourcePath === 'trada/design-system/test/catalog-v2-audit.json') continue
     if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {
       return blocked(orderedApps(apps, new Set(apps.map((app) => app.key))), ['shared-ui-selector-typography-changed'])
     }
@@ -226,10 +242,13 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     if (sourcePath.startsWith('trada/foundation/') || sourcePath.startsWith('packages/')) {
       return blocked([], ['shared-runtime-changed'])
     }
-    if (sourcePath === 'package.json' || sourcePath === 'package-lock.json' || sourcePath.startsWith('.github/')
+    if (sourcePath === 'package.json' || sourcePath === 'package-lock.json'
       || /(?:^|\/)package\.json$/.test(sourcePath) || /(?:^|\/)(?:vite|tsconfig|eslint|vitest|docker-compose)[^/]*\.(?:[cm]?js|json|ya?ml)$/.test(sourcePath)) {
       return blocked([], ['configuration-or-root-dependency-changed'])
     }
+    // Local development tooling outside the deployed overlay never reaches production.
+    // Host patch files keep their own review rule above.
+    if ((sourcePath.startsWith('trada/tooling/') || sourcePath.startsWith('scripts/')) && !sourcePath.startsWith('trada/tooling/scripts/ops/host-patches/')) continue
     return blocked([], ['unknown-path-changed'])
   }
 

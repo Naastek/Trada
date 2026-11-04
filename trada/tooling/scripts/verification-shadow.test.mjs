@@ -16,7 +16,7 @@ const challenges = [
   ['local auth', 'backend/apps/label/server/auth.ts', 'identity', 'app-identity-acceptance', false],
   ['shared session', 'trada/design-system/src/sessionGuard.ts', 'identity', 'identity-path-requires-full', true],
   ['migration SQL', 'backend/apps/stoka/drizzle/0057_youthful_silver_centurion.sql', 'migration', 'app-schema-acceptance', false],
-  ['shell helper', 'scripts/ops/release-helper.sh', 'release-tooling', 'tooling-or-release-acceptance', false],
+  ['shell helper', 'trada/tooling/scripts/ops/release-helper.sh', 'release-tooling', 'tooling-or-release-acceptance', false],
   ['Docker input', 'backend/apps/stoka/Dockerfile', 'release-tooling', 'tooling-or-release-acceptance', false],
   ['Folio HTTP invisible to imports', 'backend/apps/folio/server/consumerRoutes.ts', 'app-business', 'named-http-contract-acceptance', false],
 ]

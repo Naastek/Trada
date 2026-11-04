@@ -90,10 +90,6 @@ verify_archived_deploy_file() {
 }
 
 verify_archived_deploy_file \
-  "$tmpdir/scripts/ops/deploy-production.sh" \
-  "scripts/ops/deploy-production.sh" \
-  "deploy entry wrapper"
-verify_archived_deploy_file \
   "$archive_ops_root/deploy-production.sh" \
   "$working_ops_root/deploy-production.sh" \
   "deploy launcher"
@@ -120,7 +116,6 @@ deployment_helpers=(
   tooling-release-state.mjs
   create-app-maintenance-nginx.mjs
   deploy-app-remote.sh
-  stoka-retirement-release.mjs
   create-deploy-backups.mjs
   verify-release-coverage.mjs
   release-coverage.json
@@ -135,7 +130,6 @@ deployment_helpers=(
   bootstrap-feishu-identity.mjs
   expenses-production-preflight.mjs
   folio-production-preflight.mjs
-  folio-catalog-v2-release.mjs
   folio-read-model-cutover.mjs
   folio-read-model-deploy.sh
   folio-release-retention.mjs

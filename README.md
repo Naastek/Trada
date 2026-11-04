@@ -4,7 +4,7 @@ Trada 是 npm workspaces monorepo，包含 PassAuth 和 9 个业务 App，共用
 
 应用身份、生命周期、源码根、后端端口和公开路径以 [App manifest](trada/foundation/shared/src/app-manifest.json) 为准。Fapiao 已退役，旧路由只保留 404 门禁与负向回归。
 
-当前代码与近期改动见 [2026-10-27 项目状态核对](docs/development/2026-10-27-project-status.md)。该记录区分仓库实现、本地验证、GitHub CI 和生产状态；线上版本仍须独立核对。
+当前代码与近期改动见 2026-10-27 项目状态核对。该记录区分仓库实现、本地验证、GitHub CI 和生产状态；线上版本仍须独立核对。
 
 ## 应用组成
 
@@ -29,20 +29,19 @@ Trada 是 npm workspaces monorepo，包含 PassAuth 和 9 个业务 App，共用
 
 | 要做的事 | 入口 |
 | --- | --- |
-| 了解当前代码状态、近期整合与未验证项 | [项目状态核对](docs/development/2026-10-27-project-status.md) |
-| 开发、验证、完成交付 | [开发规范](trada/docs/development.md)、[Agent 硬约束](AGENTS.md) |
-| 查找全部当前规范 | [文档索引](trada/docs/README.md) |
-| 理解目录、依赖和运行边界 | [仓库地图](trada/docs/architecture/current-repo-map.md)、[公共层](trada/README.md) |
-| 认证、账号中心、跨 App 身份 | [认证边界](trada/docs/architecture/auth-boundaries.md) |
-| UI、表单、表格、状态与新 App 接入 | [UI 唯一规范](trada/docs/ui/trada-ui-design-system.md)、[UI 包契约](trada/design-system/README.md) |
+| 开发、验证、完成交付 | [开发规范](docs/development.md)、[Agent 硬约束](AGENTS.md) |
+| 查找全部当前规范 | [文档索引](docs/README.md) |
+| 理解目录、依赖和运行边界 | [仓库地图](docs/architecture/current-repo-map.md)、[公共层](trada/README.md) |
+| 认证、账号中心、跨 App 身份 | [认证边界](docs/architecture/auth-boundaries.md) |
+| UI、表单、表格、状态与新 App 接入 | [UI 唯一规范](docs/ui/trada-ui-design-system.md)、[UI 包契约](trada/design-system/README.md) |
 | Stoka 业务与操作 | [领域规则](docs/domain/stoka-rules.md)、[用户说明](docs/user/stoka-user-guide.md) |
 | Richer 财务与合同 | [领域规则](docs/domain/richer-rules.md) |
-| 飞书身份、事件与组织应用统一 | [身份包](packages/feishu-identity/README.md)、[事件入口](backend/integrations/feishu-ingress/README.md)、[受控启用](docs/ops/feishu-unification-cutover.md) |
-| 提交、推送与生产发布 | [发布 Quickstart](docs/ops/release-quickstart.md)、[范围发布与恢复](trada/docs/ops/scoped-release.md) |
-| 生产运维与备份 | [运维入口](trada/docs/ops/online-dual-app-runbook.md)、[备份维护](trada/docs/ops/backup-maintenance.md) |
-| 查阅 UI 计划、审计和验收证据 | [UI 文档索引](docs/ui/README.md) |
+| 飞书身份、事件与组织应用统一 | [身份包](packages/feishu-identity/README.md)、[事件入口](backend/integrations/feishu-ingress/README.md) |
+| 提交、推送与生产发布 | [发布 Quickstart](docs/runbooks/release-quickstart.md)、[范围发布与恢复](docs/runbooks/scoped-release.md) |
+| 生产运维与备份 | [运维入口](docs/runbooks/online-dual-app-runbook.md)、[备份维护](docs/runbooks/backup-maintenance.md) |
+| UI 文档 | [UI 文档索引](docs/ui/README.md) |
 
-当前规范在 `trada/docs/` 维护，已迁移规范在根 `docs/` 留下兼容入口；领域、产品、部署配置和带日期的执行证据仍由原目录持有。历史记录只描述其时点，不替代当前代码、规范或新一轮验收。
+全部文档在根 `docs/` 下，索引见 [docs/README.md](docs/README.md)。计划、审计和执行报告不进仓库，历史靠 git 追溯。
 
 ## 本地开发
 
@@ -85,15 +84,15 @@ npm run verify:architecture          # manifest、包与工具架构门禁
 npm run verify:full                  # 显式完整检查
 ```
 
-`verify:affected` 按 manifest、包消费者和具名 HTTP 边界组合检查。普通 App 前端只检查本前端，业务后端保留双端；协议生产者追加实际消费者。基础共享、PassAuth 后端、核心选择策略和未知归属仍扩大为 full。显式 `verify:app` 不替代本轮范围证明。文档改动检查路径、链接与差异，规范类文档补治理检查。详见 [范围验证](trada/docs/development/verification-scope.md)。
+`verify:affected` 按 manifest、包消费者和具名 HTTP 边界组合检查。普通 App 前端只检查本前端，业务后端保留双端；协议生产者追加实际消费者。基础共享、PassAuth 后端、核心选择策略和未知归属仍扩大为 full。显式 `verify:app` 不替代本轮范围证明。文档改动检查路径、链接与差异，规范类文档补治理检查。详见 [范围验证](docs/development/verification-scope.md)。
 
-提交后的复核使用 `--base <本次实际基线>`，不能用干净工作区的空 diff 证明新提交已验证。同轮输入未变的证据复用、完整验证矩阵、数据库及浏览器验收要求见 [开发规范](trada/docs/development.md)。`verify:shadow` 与影子比较仍是显式观察工具，其状态见 [影子验证](trada/docs/development/verification-shadow.md)。
+提交后的复核使用 `--base <本次实际基线>`，不能用干净工作区的空 diff 证明新提交已验证。同轮输入未变的证据复用、完整验证矩阵、数据库及浏览器验收要求见 [开发规范](docs/development.md)。`verify:shadow` 与影子比较仍是显式观察工具，其状态见 [影子验证](docs/development/verification-shadow.md)。
 
-提交、推送和部署按用户授权分别执行。仅文档或工程固化可以完成检查后提交并推送；涉及生产时，先读取仓库外服务器资料，再依次运行 `npm run deploy:status` 和 `npm run deploy:plan`，按计划执行，不绕过 `blocked`。App 用户变化须逐 App 写中文 `Release-Note-Zh`；内部调整使用 `Release-Internal`，规则见 [版本追溯](trada/docs/development.md#版本追溯)。
+提交、推送和部署按用户授权分别执行。仅文档或工程固化可以完成检查后提交并推送；涉及生产时，先读取仓库外服务器资料，再依次运行 `npm run deploy:status` 和 `npm run deploy:plan`，按计划执行，不绕过 `blocked`。App 用户变化须逐 App 写中文 `Release-Note-Zh`；内部调整使用 `Release-Internal`，规则见 [版本追溯](docs/development.md#版本追溯)。
 
 [GitHub Verify](.github/workflows/verify.yml) 响应 PR、`main` push、手动运行及每日北京时间 02:30。普通变化使用正式范围计划，手动、定时、核心策略变化及无法确认的 push 基线使用完整矩阵。工作流不部署生产；配置 required check 后才构成合并门禁。CI 能否实际执行须读取对应提交的运行结果，不能根据工作流文件推断。
 
-局部交付的实施与测量见 [2026-10-26 实施记录](docs/ops/fast-iteration-delivery-2026-10-26.md)；当前仓库已包含相关提交，其历史测试次数不代表本次重新执行。
+局部交付的实施与测量见 2026-10-26 实施记录；当前仓库已包含相关提交，其历史测试次数不代表本次重新执行。
 
 ## 架构与安全边界
 

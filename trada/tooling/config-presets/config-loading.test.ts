@@ -39,7 +39,7 @@ test('root test and architecture verification execute the tooling preset regress
   assert.doesNotMatch(packageJson.scripts['test:ops:prepared'], /npm run test:delete-auth|run build(?:\s|$)|build:packages/)
   assert.equal(packageJson.scripts['test:packages'], 'npm run build:packages && npm run test:packages:prepared')
   assert.match(packageJson.scripts['test:packages:prepared'], /npm run test:tooling/)
-  assert.equal(packageJson.scripts['verify:architecture:prepared'], 'npm run test:packages:prepared && node scripts/verify-architecture.mjs')
+  assert.equal(packageJson.scripts['verify:architecture:prepared'], 'npm run test:packages:prepared && node trada/tooling/scripts/verify-architecture.mjs')
   assert.doesNotMatch(packageJson.scripts['test:packages:prepared'], /build:packages/)
   assert.match(packageJson.scripts['verify:architecture'], /npm run test:packages/)
 })
@@ -52,7 +52,7 @@ test('aggregate verification preserves dependency preparation and full gate cove
   }
 
   assert.equal(scripts.build, 'npm run build:packages && npm run check:architecture && npm run build:web:apps && npm run build:api:apps')
-  assert.equal(scripts['verify:architecture'], 'npm run test:packages && node scripts/verify-architecture.mjs')
+  assert.equal(scripts['verify:architecture'], 'npm run test:packages && node trada/tooling/scripts/verify-architecture.mjs')
   assert.match(scripts['test:packages'], /^npm run build:packages && /)
   assert.equal(scripts['build:web'], 'npm run build:packages && npm run build:web:apps')
   assert.equal(scripts['build:api'], 'npm run build:packages && npm run build:api:apps')

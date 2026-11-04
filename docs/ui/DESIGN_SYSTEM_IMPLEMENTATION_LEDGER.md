@@ -1,10 +1,10 @@
 # Design System 实施账本
 
-本账本记录各阶段实施状态，不替代[目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)或[现行 UI 规范](../../trada/docs/ui/trada-ui-design-system.md)。第一批历史基线为 `03fa65adcb68870c4deb1fe32089548763fc5d9f`，交付提交为 `aa430ac2`。下方 A→B 的独立工作树、分支和“main 快进待确认”均为当时检查点记录；2026-10-23 R1 状态见紧接着的新节，不能把历史授权或待办当作当前操作指令。
+本账本记录各阶段实施状态，不替代[目标架构与迁移契约](TRADA_DESIGN_SYSTEM_TARGET_ARCHITECTURE_AND_MIGRATION_CONTRACT.md)或[现行 UI 规范](../../docs/ui/trada-ui-design-system.md)。第一批历史基线为 `03fa65adcb68870c4deb1fe32089548763fc5d9f`，交付提交为 `aa430ac2`。下方 A→B 的独立工作树、分支和“main 快进待确认”均为当时检查点记录；2026-10-23 R1 状态见紧接着的新节，不能把历史授权或待办当作当前操作指令。
 
 ## 2026-10-26 Arc / Ant / Carbon 融合批次
 
-用户已授权[六批计划](../../trada/docs/ui/plans/2026-10-25-design-system-synthesis.md)的本地实现和验证，基线 `f51ed3f6f3bd0fe57a37d26d3d036872f953158d`，独立工作区 `uiarc-research/Trada`。状态：本轮本地实施及分阶段验证完成；本轮成果和最后证据见[融合实施记录](../../trada/docs/ui/references/2026-10-26-implementation.md)与[收据](../../trada/docs/ui/references/2026-10-26-local-receipt.json)，使用方式见[组件说明](../../trada/docs/ui/component-feedback-and-evidence.md)。未提交、push、合并主工作区或部署生产。
+用户已授权六批计划的本地实现和验证，基线 `f51ed3f6f3bd0fe57a37d26d3d036872f953158d`，独立工作区 `uiarc-research/Trada`。状态：本轮本地实施及分阶段验证完成；本轮成果和最后证据见融合实施记录与收据，使用方式见[组件说明](component-feedback-and-evidence.md)。未提交、push、合并主工作区或部署生产。
 
 | 批次 | 本地成果 | 与 M1–M5 的关系 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@
 
 ## 2026-10-23 R1 七项实施账本（目标与现状）
 
-[R1 开发交接](design-system-r1-handoff.md)是本轮 P0–P6 的执行输入，适用基座为已快进 A+B 的 main `4c61a25442e1bf84bef9ed99c2fd5a2fd76243b0`，候选分支为 `codex/design-system-r1-20261023`。上述 A+B 章节及其“待快进”叙述只记录历史时点，不能覆盖本行当前基线。用户已授权本地实施直到 R1 最终完成；提交、合并、push、部署仍按实际授权分别处理。R1 七项闭环不等于 M1–M5 整体完成，线上状态未因本地实施自动得到验证。
+R1 开发交接是本轮 P0–P6 的执行输入，适用基座为已快进 A+B 的 main `4c61a25442e1bf84bef9ed99c2fd5a2fd76243b0`，候选分支为 `codex/design-system-r1-20261023`。上述 A+B 章节及其“待快进”叙述只记录历史时点，不能覆盖本行当前基线。用户已授权本地实施直到 R1 最终完成；提交、合并、push、部署仍按实际授权分别处理。R1 七项闭环不等于 M1–M5 整体完成，线上状态未因本地实施自动得到验证。
 
 | 批次 | 目标与目录维护 | 当前状态 | 退出证据 |
 |---|---|---|---|
@@ -41,7 +41,7 @@
 | #6 主题 B | R1 本地验收通过 | 本人 API/迁移、控制器、四预设、十 App 及首屏/换账号/失败矩阵 |
 | #7 菜单去重 | R1 本地验收通过 | 身份只在触发按钮出现一次，桌面/移动键盘与动作回归 |
 
-本轮结果见 [R1 执行报告](design-system-r1-execution-report.md) 和 [最终收据](design-system-evidence/design-system-r1-final-gates-receipt.json)：记录实际候选输入、命令、通过/失败/跳过、真实与模拟边界、浏览器证据、独立评审及服务清理。最终全量门禁与五组浏览器运行使用同一冻结输入，逐文件证明已纳入收据；末次状态文档单独检查。旧 A+B 证据只作基线，不转记为 R1 通过。
+本轮结果见 R1 执行报告 和 [最终收据](design-system-evidence/design-system-r1-final-gates-receipt.json)：记录实际候选输入、命令、通过/失败/跳过、真实与模拟边界、浏览器证据、独立评审及服务清理。最终全量门禁与五组浏览器运行使用同一冻结输入，逐文件证明已纳入收据；末次状态文档单独检查。旧 A+B 证据只作基线，不转记为 R1 通过。
 
 
 ## 2026-10-23 合并验收检查点
@@ -56,7 +56,7 @@
 - 例外仍3条，路径更新到main拆出的CSS/model文件；体量34个既有例外，仅收紧DocumentPreview 1610→1591、DraftWorkbench 2264→2263。
 - 本轮两组本地服务和浏览器均关闭，5174/8791释放；合成SQLite与原始失败/通过日志私有保留。独立worktree和分支保留供审阅。
 
-[本次执行报告](design-system-a-b-execution-report.md)给出矩阵、命令、首败、风险、回滚和下一步；[合并门禁收据](design-system-evidence/a-b-integration-gates-receipt.json)SHA `18a11366e466fd2ede6f407fe6d2ea99baac430d77b8894dfa4bf1fbacf67bd4`；[合并浏览器收据](design-system-evidence/a-b-integration-browser-receipt.json)SHA `b9bdb6ceb50ff4d9f862cb316fd9a46dc83121fe35cadcb328ce07d86956f810`。当前下一步仅为提供精确文件清单与Git历史后，等待用户单独确认main快进。
+本次执行报告给出矩阵、命令、首败、风险、回滚和下一步；[合并门禁收据](design-system-evidence/a-b-integration-gates-receipt.json)SHA `18a11366e466fd2ede6f407fe6d2ea99baac430d77b8894dfa4bf1fbacf67bd4`；[合并浏览器收据](design-system-evidence/a-b-integration-browser-receipt.json)SHA `b9bdb6ceb50ff4d9f862cb316fd9a46dc83121fe35cadcb328ce07d86956f810`。当前下一步仅为提供精确文件清单与Git历史后，等待用户单独确认main快进。
 
 **以下A、B、C/D章节保留2026-10-22历史检查点与原收据，不代表当前main、文件体量或本次验证结果。当前状态以上节及最新执行报告为准。**
 
@@ -105,7 +105,7 @@ B提交检查点（2026-10-22 13:12 UTC）：测试 `1ffce0cd`、实现 `aa6f751
 
 用户明确将B2的“金额”核验校正为现有件数、吨数原格式保留；没有新增金额字段。初次14项测试为8红6绿，5组均包含真实失败的返回场景；原文/数字/页数/401/403等既有不变量原本为绿，没有伪称它们此前损坏。实现后追加Escape、遮罩、无编辑上下文、快速填写、离屏与可见滚动测试，最终20项全绿、0跳过。两项滚动问题均先保存独立失败日志再修复。完整测试首轮还发现旧联合import源码护栏；随后分别检查新旧两个文件的共享控件导入，并将新弹层纳入禁止旧按钮class的循环；没有放宽或删除断言，独立复核已通过。完整lint随后将保存的DOM元素误判为不可变依赖；把相同滚动命令收敛为App文件内函数后，完整前端检查重跑通过，未禁用lint。后端输入未变，复用已通过的329项结果。
 
-[受控例外登记](../../trada/docs/ui/trada-ui-design-system.md#例外治理)固定为3条：横版A4双纸张缩放、纸内快速编辑、专用放大预览表面。文件/选择器、原因与退出条件在唯一规范中逐条维护，不给整个App豁免。体量基线仅收紧：DraftWorkbench 2314→2313、DocumentPreview 1821→1799；App.css保持3189、App.test保持5151，所有新增文件低于1000行。
+[受控例外登记](../../docs/ui/trada-ui-design-system.md#例外治理)固定为3条：横版A4双纸张缩放、纸内快速编辑、专用放大预览表面。文件/选择器、原因与退出条件在唯一规范中逐条维护，不给整个App豁免。体量基线仅收紧：DraftWorkbench 2314→2313、DocumentPreview 1821→1799；App.css保持3189、App.test保持5151，所有新增文件低于1000行。
 
 真实本地FormDesk前端+所需后端启动后，1366×900与390×900、正常与减少动效、编辑返回/只读/401/403共16场景全部通过。12次空白及非空提货/送货往返的滚动和编辑框位置恢复误差均为0px（断言容差2px）；`0012.00`与`0.1200`、原文空白与手动值保持。双A4为一张提货单加一张单车送货单，放大仅显示所选一页；原生1080px横版比例、无内容溢出、桌面24px/窄屏14px间距均通过。展开首次反馈21.6–70.3ms、关闭20.8–33.5ms；动画、字体与3稳定帧等待单列，属于含自动化调度的本机测量，不据此推断真实用户速度。
 
@@ -132,7 +132,7 @@ B提交检查点（2026-10-22 13:12 UTC）：测试 `1ffce0cd`、实现 `aa6f751
 
 第9条实际全量首次因Richer窄屏地图测试超时退出1（220通过、1失败）；源码和断言未改，聚焦单例、完整120项文件、Richer全套221项及最终全量重跑随后均通过。首败、诊断与各次输入/日志SHA全部保留，根因尚未确认，不称为已修复。原31项PostgreSQL及3项运维条件跳过保留，未新增skip；单例的119项名称过滤不当作套件skip。
 
-- [最终执行报告](design-system-a-b-execution-report.md)：覆盖矩阵、3条例外、10命令/cwd/耗时、风险、回滚范围及终止判定。
+- 最终执行报告：覆盖矩阵、3条例外、10命令/cwd/耗时、风险、回滚范围及终止判定。
 - [最终门禁收据](design-system-evidence/a-b-final-gates-receipt.json)：SHA-256 `1680fe7d26f7d902cc0a370b44bed7f074f7f9bdbcb03eba5f5fbcfe3de4d9a5`；包含首败和复查，报告的全量通过结论仅限最终一次完整执行。
 - 全部70条页面/入口行继续为unverified。本批合成验收不替代真实OAuth/RBAC、PostgreSQL、导出、触屏或读屏证据。
 - 两组任务服务与浏览器已关闭，5174/8791已核验释放；私有合成SQLite、失败证据和日志保留。独立worktree/分支保留供审阅与待确认集成。

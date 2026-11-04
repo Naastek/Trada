@@ -1,12 +1,12 @@
 # Folio 资料中心后端
 
-当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；正式切换走[专用发布入口](../../../docs/ops/folio-primary-cutover.md)，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
+当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；正式切换走[专用发布入口](../../../docs/runbooks/folio-primary-cutover.md)，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
 
 Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体关系、来源映射、飞书同步基线、冲突、任务、附件登记与最小审计元数据。它不访问或写入 FormDesk、Stoka、Richer 的业务数据库。
 
 接口契约见 [FOLIO_RUNTIME_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_RUNTIME_CONTRACT.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。primary 和 legacy 模式下具备 Folio grant 的账号可新增、编辑资料；来源投影冲突仍只允许平台管理员处理。
 
-整合候选的正式入口支持受持久许可约束的 `FOLIO_RUNTIME_MODE=read-model`，默认仍是 `legacy`。只读装配不构造旧同步 writer，主档 mutation 被拒绝，联系人、任务状态与 App 选用登记仍由本地权限控制。隔离测试模式不能代替生产许可；存量对账、启动屏障和发布证明见 [单向主档契约](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md) 与 [切换门槛](../../../docs/ops/folio-read-model-cutover.md)。
+整合候选的正式入口支持受持久许可约束的 `FOLIO_RUNTIME_MODE=read-model`，默认仍是 `legacy`。只读装配不构造旧同步 writer，主档 mutation 被拒绝，联系人、任务状态与 App 选用登记仍由本地权限控制。隔离测试模式不能代替生产许可；存量对账、启动屏障和发布证明见 [单向主档契约](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md) 与 [切换门槛](../../../docs/runbooks/folio-read-model-cutover.md)。
 
 日常资料类别是 `groups`（往来集团）、`entities`（主体）、`products`、`skus` 和 `locations`（仓库资料）。`memberships` 只保留历史记录、来源映射和修订供读取，不再新增、编辑或同步。维护字段由 `server/catalog.ts` 定义；自动编号、飞书记录 ID、旧仓库客户/收货主体关联和来源证据仍独立保存，不用名称合并，也不把客户关联推断为仓库所属。空标量值是 `null`，可选单条关联是 `[]`，资料状态可为 `null`（待确认），新建记录默认明确写入“使用中”。
 
@@ -57,7 +57,7 @@ The verified Feishu change inbox keeps each record's events in its existing `(re
 
 Startup adds only retry metadata, indexes and a recovery audit table to this app's SQLite database. It does not rewrite event payloads or business records. Deploying this change requires a separately approved migration/release review; local tests are not production migration approval.
 
-Administrator-only recovery uses `GET /api/sync/change-events` (at most 100 failed pending events) and `POST /api/sync/change-events/:eventId/retry` with `{ "actionIndex": 0 }`. The latter releases the retry delay; the normal worker processes the event on its next cycle. A repeated recovery request before processing is a no-op. Recovery records the actor, event identity and time and cannot bypass an earlier event for the same record. These are operational administrator endpoints; no ordinary business UI is added. See [recovery and validation](../../../docs/ops/folio-change-event-recovery.md).
+Administrator-only recovery uses `GET /api/sync/change-events` (at most 100 failed pending events) and `POST /api/sync/change-events/:eventId/retry` with `{ "actionIndex": 0 }`. The latter releases the retry delay; the normal worker processes the event on its next cycle. A repeated recovery request before processing is a no-op. Recovery records the actor, event identity and time and cannot bypass an earlier event for the same record. These are operational administrator endpoints; no ordinary business UI is added. See [recovery and validation](../../../docs/runbooks/folio-change-event-recovery.md).
 
 ## 单向采集基础（尚未切换运行时）
 
@@ -86,7 +86,7 @@ node --import tsx backend/apps/folio/scripts/verifyFeishuRead.ts
 
 `FOLIO_BACKGROUND_MODE=paused` 是显式运维暂停，缺省 `active` 保持原有行为；未知值启动失败。暂停不运行旧 sync、订阅检查、删除/变更事件处理或定时投影，关闭时也不补跑投影；HTTP 的非读取方法在浏览器、consumer 和飞书回调路由之前返回503。健康响应含 `maintenancePaused: true`，身份校验与已有GET仍可验证。暂停不会跳过数据库初始化/增量DDL，也不是生产只读模式；不应把它理解为整库不可写。
 
-该环境变量不能阻止不支持它的旧binary启动，故普通发布器自动回滚仍不足以保护读模型切换。执行前必须完成持久启动阻断及失败恢复演练，见 [切换与回退门槛](../../../docs/ops/folio-read-model-cutover.md)。此机制只属于Folio，Expenses独立审批/附件写入不受影响。
+该环境变量不能阻止不支持它的旧binary启动，故普通发布器自动回滚仍不足以保护读模型切换。执行前必须完成持久启动阻断及失败恢复演练，见 [切换与回退门槛](../../../docs/runbooks/folio-read-model-cutover.md)。此机制只属于Folio，Expenses独立审批/附件写入不受影响。
 
 ### 正式只读运行装配
 

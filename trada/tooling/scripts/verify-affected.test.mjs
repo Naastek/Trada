@@ -256,7 +256,7 @@ test('classifies app-local config and tests by their owning workspace', () => {
 })
 
 test('checks copy policy when its normative instructions change', () => {
-  for (const file of ['AGENTS.md', 'trada/docs/ui/trada-ui-design-system.md', 'trada/docs/checklists/PR_REVIEW_CHECKLIST.md']) {
+  for (const file of ['AGENTS.md', 'docs/ui/trada-ui-design-system.md', 'docs/checklists/PR_REVIEW_CHECKLIST.md']) {
     const result = classifyChangedFiles([file], manifest)
     assert.deepEqual(commandText(createVerificationPlan(result, manifest)), [
       'git diff --check HEAD',

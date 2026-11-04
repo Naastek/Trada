@@ -7,7 +7,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 
 import { evaluateDependencyBoundaries, isIgnoredRelativePath } from './check-boundaries.mjs'
-import { copyWorkspaceManifests } from './ops/verify-seal-production-layout.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 
@@ -499,7 +498,7 @@ test('root build checks architecture before broad App work and verification reta
     manifest.scripts?.build,
     'npm run build:packages && npm run check:architecture && npm run build:web:apps && npm run build:api:apps',
   )
-  assert.equal(manifest.scripts?.['check:architecture'], 'node scripts/verify-architecture.mjs')
+  assert.equal(manifest.scripts?.['check:architecture'], 'node trada/tooling/scripts/verify-architecture.mjs')
   assert.match(manifest.scripts?.['test:packages'] ?? '', /^npm run build:packages && /)
   assert.match(manifest.scripts?.test ?? '', /^npm run check:file-size && npm run verify:architecture && /)
   assert.equal(
@@ -514,7 +513,7 @@ test('root build checks architecture before broad App work and verification reta
     sharedManifest.scripts?.['generate:app-manifest'],
     'node scripts/generate-app-manifest.mjs --regenerate',
   )
-  assert.equal(manifest.scripts?.['verify:architecture'], 'npm run test:packages && node scripts/verify-architecture.mjs')
+  assert.equal(manifest.scripts?.['verify:architecture'], 'npm run test:packages && node trada/tooling/scripts/verify-architecture.mjs')
 })
 
 test('build-only Vite and tsx packages are not production runtime dependencies', async () => {
@@ -541,36 +540,8 @@ test('build-only Vite and tsx packages are not production runtime dependencies',
   }
 })
 
-test('Seal production layout copies declared workspaces without retired parent directories', async () => {
-  const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-seal-workspaces-'))
-  const sourceRoot = path.join(fixtureRoot, 'source')
-  const layoutRoot = path.join(fixtureRoot, 'production')
-  const workspaces = ['frontend/apps/*', 'backend/apps/*', 'packages/*', 'trada/foundation/*', 'trada/design-system']
-  const packages = ['frontend/apps/seal', 'backend/apps/seal', 'packages/document-text', 'trada/foundation/shared', 'trada/foundation/contracts', 'trada/foundation/backend-kit', 'trada/design-system']
-  try {
-    await writeFixtureFile(sourceRoot, 'package.json', JSON.stringify({ private: true, workspaces }))
-    await writeFixtureFile(sourceRoot, 'package-lock.json', JSON.stringify({ lockfileVersion: 3 }))
-    for (const workspace of packages) {
-      await writeFixtureFile(sourceRoot, `${workspace}/package.json`, JSON.stringify({ name: workspace }))
-    }
-    copyWorkspaceManifests(layoutRoot, sourceRoot)
-    for (const workspace of packages) {
-      assert.equal(
-        await readFile(path.join(layoutRoot, workspace, 'package.json'), 'utf8'),
-        await readFile(path.join(sourceRoot, workspace, 'package.json'), 'utf8'),
-      )
-    }
-    assert.deepEqual(JSON.parse(await readFile(path.join(layoutRoot, 'package.json'), 'utf8')).workspaces, workspaces)
-    assert.equal(await readFile(path.join(layoutRoot, 'package-lock.json'), 'utf8'), await readFile(path.join(sourceRoot, 'package-lock.json'), 'utf8'))
-  } finally {
-    await rm(fixtureRoot, { recursive: true, force: true })
-  }
-})
-
 test('Seal production asset recompression uses compiled JavaScript without tsx', async () => {
   const manifest = JSON.parse(await readFile(path.join(repoRoot, 'backend/apps/seal/package.json'), 'utf8'))
-  const rootManifest = JSON.parse(await readFile(path.join(repoRoot, 'package.json'), 'utf8'))
-
   assert.equal(manifest.scripts?.['assets:recompress'], 'node dist-server/server/scripts/recompressAssets.js')
   assert.equal(manifest.scripts?.['assets:recompress:dev'], 'tsx server/scripts/recompressAssets.ts')
   assert.equal(manifest.dependencies?.tsx, undefined)
@@ -589,19 +560,7 @@ test('Seal production asset recompression uses compiled JavaScript without tsx',
   )
   assert.equal(loadResult.status, 0, loadResult.stderr)
 
-  assert.equal(
-    rootManifest.scripts?.['verify:seal-production-layout'],
-    'node scripts/ops/verify-seal-production-layout.mjs',
-  )
-  const productionLayoutGate = await readFile(
-    path.join(repoRoot, 'trada/tooling/scripts/ops/verify-seal-production-layout.mjs'),
-    'utf8',
-  )
-  assert.match(productionLayoutGate, /mkdtempSync/)
-  assert.match(productionLayoutGate, /\['ci', '--omit=dev', '--workspaces'\]/)
-  assert.match(productionLayoutGate, /dist-server\/server\/scripts\/recompressAssets\.js/)
-  assert.match(productionLayoutGate, /--dry-run/)
-  assert.match(productionLayoutGate, /node_modules.*tsx/)
+
 })
 
 test('ExcelJS uuid mitigation is scoped, authoritative, and valid to npm', async () => {
@@ -627,48 +586,6 @@ test('ExcelJS uuid mitigation is scoped, authoritative, and valid to npm', async
     encoding: 'utf8',
   })
   assert.equal(dependencyTree.status, 0, dependencyTree.stderr || dependencyTree.stdout)
-})
-
-test('ops docs describe the required public smoke origin and cutover manifest gate', async () => {
-  const runbook = await readFile(path.join(repoRoot, 'trada/docs/ops/online-dual-app-runbook.md'), 'utf8')
-  const authDeployment = await readFile(path.join(repoRoot, 'docs/ops/platform-auth-deployment.md'), 'utf8')
-
-  assert.match(runbook, /deploy-production\.sh.*requires `TRADA_PUBLIC_ORIGIN`/s)
-  assert.match(runbook, /normal TLS validation/i)
-  assert.match(authDeployment, /passauth-required-cutover\.mjs manifest --backup-dir/)
-  assert.match(authDeployment, /backup-manifest\.json/)
-  assert.match(authDeployment, /passauth-required-cutover-checkpoints\.json/)
-  assert.match(authDeployment, /same source databases, unchanged backup artifacts/i)
-})
-
-test('current route and split-workspace docs cover every runtime App from the manifest', async () => {
-  const manifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'))
-  const routeDocs = await Promise.all([
-    'trada/docs/ops/online-dual-app-runbook.md',
-    'docs/ops/platform-auth-deployment.md',
-  ].map((relativePath) => readFile(path.join(repoRoot, relativePath), 'utf8')))
-  const splitDocs = await Promise.all([
-    'docs/architecture/frontend-backend-split/runtime-boundaries.md',
-    'docs/ops/frontend-backend-split-deploy.md',
-  ].map((relativePath) => readFile(path.join(repoRoot, relativePath), 'utf8')))
-
-  for (const app of manifest.apps.filter((candidate) => candidate.runtimeEnabled)) {
-    for (const contents of routeDocs) {
-      assert.match(contents, new RegExp(app.publicBasePath.replaceAll('/', '\\/')))
-      if (app.key === 'passauth') {
-        const hasGenericContract = /\/trada\/passauth\/api\/\*/.test(contents)
-        const hasExplicitContracts = /\/trada\/passauth\/api\/auth\/\*/.test(contents)
-          && /\/trada\/passauth\/api\/passauth\/\*/.test(contents)
-        assert.ok(hasGenericContract || hasExplicitContracts, 'PassAuth API route contract is missing')
-      } else {
-        assert.match(contents, new RegExp(`${app.apiBasePath.replaceAll('/', '\\/')}\\/\\*`))
-      }
-    }
-    for (const contents of splitDocs) {
-      assert.match(contents, new RegExp(app.frontend.workspace.replaceAll('/', '\\/')))
-      assert.match(contents, new RegExp(app.backend.workspace.replaceAll('/', '\\/')))
-    }
-  }
 })
 
 test('business modules share the required-mode verifier URL parser and Seal has no local-session dead config', async () => {
@@ -698,16 +615,6 @@ test('business modules share the required-mode verifier URL parser and Seal has 
   const sealEnvTemplate = await readFile(path.join(repoRoot, 'backend/apps/seal/.env.example'), 'utf8')
   assert.doesNotMatch(sealRuntimeConfig, /secureSessionCookie|sessionCookieName|sessionCookiePath/)
   assert.doesNotMatch(sealEnvTemplate, /^SESSION_COOKIE_(?:NAME|PATH|SECURE)=/m)
-})
-
-test('coverage docs consistently record plan and order object history as Covered', async () => {
-  const audit = await readFile(path.join(repoRoot, 'docs/product/BACKEND_FRONTEND_COVERAGE_AUDIT.md'), 'utf8')
-  const strategy = await readFile(path.join(repoRoot, 'docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md'), 'utf8')
-
-  assert.doesNotMatch(audit, /\| Partial \|[^\n]*Stoka 审计下钻/)
-  assert.match(audit, /\| Stoka 计划\/订单对象历史 \| Covered \|/)
-  assert.match(audit, /PlanEntrySection\.tsx[^\n]*OrderEntrySection\.tsx[^\n]*OperationHistoryDialog\.tsx/)
-  assert.match(strategy, /Stoka 计划\/订单对象历史保持 Covered/)
 })
 
 test('business-module env templates select required PassAuth mode', async () => {

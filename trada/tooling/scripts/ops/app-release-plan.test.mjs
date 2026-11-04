@@ -83,7 +83,7 @@ test('docs and tests alone produce noop, while release tooling has its own mode'
     const [baseline, candidate] = changed(path)
     assert.deepEqual(planAppRelease(baseline, candidate, manifest), { mode: 'noop', apps: [], reasons: ['documentation-or-test-only-changes'] })
   }
-  for (const toolPath of ['trada/tooling/scripts/ops/app-release-plan.mjs', 'scripts/release/resolve-release-metadata.mjs']) {
+  for (const toolPath of ['trada/tooling/scripts/ops/app-release-plan.mjs', 'trada/tooling/scripts/release/resolve-release-metadata.mjs']) {
     const [toolBaseline, toolCandidate] = changed(toolPath)
     assert.deepEqual(planAppRelease(toolBaseline, toolCandidate, manifest), { mode: 'tooling', apps: [], reasons: ['deployment-tools-changed'] })
   }
@@ -103,28 +103,28 @@ test('registered App workspace READMEs are documentation and compose with fronte
   }
 })
 
-test('workspace README classification preserves unknown-path and symbolic-link gates', () => {
-  for (const path of ['frontend/apps/expenses/unknown.md', 'frontend/apps/expenses/docs/README.md', 'frontend/apps/unknown/README.md', 'backend/apps/unknown/README.md']) {
-    assert.deepEqual(planAppRelease(...changed(path), manifest), {
-      mode: 'blocked', apps: [], reasons: ['unknown-path-changed'],
-    })
+test('app workspace and retired apps/ markdown stay non-runtime while unknown files and links stay gated', () => {
+  for (const path of ['frontend/apps/expenses/unknown.md', 'backend/apps/stoka/docs/notes.md', 'apps/formdesk/docs/plan.md', 'docs/any/nested.md'])
+    assert.equal(planAppRelease(...changed(path), manifest).mode, 'noop', path)
+  for (const path of ['frontend/apps/expenses/unknown.txt', 'backend/apps/stoka/docs/notes.txt', 'apps/formdesk/plan.txt'])
+    assert.deepEqual(planAppRelease(...changed(path), manifest), { mode: 'blocked', apps: [], reasons: ['unknown-path-changed'] }, path)
+  for (const path of ['backend/apps/stoka/docs/notes.md', 'apps/formdesk/docs/plan.md']) {
+    const [baseline, candidate] = changed(path)
+    candidate.files[path] = `120000:${'2'.repeat(40)}`
+    assert.deepEqual(planAppRelease(baseline, candidate, manifest), {
+      mode: 'blocked', apps: [], reasons: ['changed-symbolic-link'],
+    }, path)
   }
   for (const app of manifest.apps.filter(app => app.runtimeEnabled)) {
     for (const workspace of [app.frontend.workspace, app.backend.workspace]) {
-      for (const side of [0, 1]) {
-        const path = `${workspace}/README.md`
-        const pair = changed(path)
-        pair[side].files[path] = `120000:${'2'.repeat(40)}`
-        assert.deepEqual(planAppRelease(...pair, manifest), {
-          mode: 'blocked', apps: [], reasons: ['changed-symbolic-link'],
-        })
-      }
+      const path = `${workspace}/README.md`
+      assert.equal(planAppRelease(...changed(path), manifest).mode, 'noop', path)
     }
   }
 })
 
 test('mixed deployment tooling and business source requires an explicit tooling update release', () => {
-  const [baseline, candidate] = changed('scripts/ops/app-release-plan.mjs', 'frontend/apps/expenses/src/App.tsx')
+  const [baseline, candidate] = changed('trada/tooling/scripts/ops/app-release-plan.mjs', 'frontend/apps/expenses/src/App.tsx')
   assert.deepEqual(planAppRelease(baseline, candidate, manifest), {
     mode: 'blocked', apps: ['expenses'], reasons: ['deployment-tools-update-required'],
   })
@@ -187,6 +187,37 @@ test('owned domain and extraction packages target only their declared runtime ad
     assert.equal(planAppRelease(...changed(file),manifest).mode,'frontend')
   }
   for(const file of ['trada/design-system/src/Button.test.tsx','frontend/integrations/themePreference/client.test.ts','packages/document-text/src/pdf.test.ts'])assert.equal(planAppRelease(...changed(file),manifest).mode,'noop')
+})
+
+test('root developer script edits are non-runtime while build and lifecycle scripts stay blocked', () => {
+  const basePackage = { private: true, workspaces: ['frontend/apps/*'], scripts: { build: 'node scripts/build.mjs', verify: 'node scripts/verify.mjs' } }
+  const relocated = { ...basePackage, scripts: { build: 'node scripts/build.mjs', verify: 'node trada/tooling/scripts/verify.mjs' } }
+  const lock = { lockfileVersion: 3, packages: { '': { workspaces: basePackage.workspaces } } }
+  const context = head => ({ basePackage, headPackage: head, baseLock: lock, headLock: structuredClone(lock), workspacePackages: {} })
+  assert.deepEqual(planAppRelease(...changed('package.json'), manifest, { dependencyContext: context(relocated) }), {
+    mode: 'noop', apps: [], reasons: ['documentation-or-test-only-changes'],
+  })
+  assert.equal(planAppRelease(...changed('package.json', 'trada/tooling/scripts/ops/x.mjs'), manifest, { dependencyContext: context(relocated) }).mode, 'tooling')
+  for (const scripts of [
+    { ...relocated.scripts, build: 'node trada/tooling/scripts/build.mjs' },
+    { ...relocated.scripts, postinstall: 'node scripts/hook.mjs' },
+    { verify: 'node trada/tooling/scripts/verify.mjs' },
+  ]) {
+    const head = { ...basePackage, scripts }
+    for (const extra of [[], ['frontend/apps/expenses/src/App.tsx']]) {
+      assert.deepEqual(planAppRelease(...changed('package.json', ...extra), manifest, { dependencyContext: context(head) }), {
+        mode: 'blocked', apps: [], reasons: ['configuration-or-root-dependency-changed'],
+      }, JSON.stringify(scripts))
+    }
+  }
+  assert.equal(planAppRelease(...changed('package.json'), manifest).mode, 'blocked')
+})
+
+test('CI workflow changes never widen the release scope', () => {
+  assert.equal(planAppRelease(...changed('.github/workflows/verify.yml'), manifest).mode, 'noop')
+  assert.deepEqual(planAppRelease(...changed('.github/workflows/verify.yml', 'frontend/apps/expenses/src/App.tsx'), manifest), {
+    mode: 'frontend', apps: ['expenses'], reasons: ['business-frontend-source'],
+  })
 })
 
 test('private lockfile upgrades retain App scope but scripts, native lifecycle and topology remain gated',()=>{

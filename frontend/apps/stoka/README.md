@@ -10,7 +10,7 @@ PassAuth 平台管理员进入 Stoka 时固定按 Stoka 管理员生效，不受
 
 使用说明书见：
 
-全盘透视新增供需明细表，支持完整周期指标、宽表/日期明细、多级分组和全量筛选排序、列配置、个人视图及 Excel/CSV 导出。业务口径、快照接口及隔离验收命令见 [供需明细表验收](../../../docs/development/stoka-supply-demand-table.md)。
+全盘透视新增供需明细表，支持完整周期指标、宽表/日期明细、多级分组和全量筛选排序、列配置、个人视图及 Excel/CSV 导出。业务口径、快照接口及隔离验收命令见 供需明细表验收。
 
 ```text
 ../../../docs/user/stoka-user-guide.md
@@ -25,7 +25,7 @@ PassAuth 平台管理员进入 Stoka 时固定按 Stoka 管理员生效，不受
 统一登录、账号中心和跨模块身份边界见：
 
 ```text
-../../../trada/docs/architecture/auth-boundaries.md
+../../../docs/architecture/auth-boundaries.md
 ```
 
 ## 周计划落实与库存卡片
@@ -56,7 +56,7 @@ npm --workspace ./frontend/apps/stoka run dev
 
 工作台的独立「计划分析」（`?view=plan_analysis`）按原始 100% 计划比较客户、SKU、仓库与自然月的订单和计划，提供达成率及已结束月份的准确率。界面参考飞书多维表格的独立视图、字段配置、分组、筛选、排序和交叉汇总；所有控件仍复用 Trada Design System。个人视图按账号保存本浏览器显示偏好，URL 保留当前配置与明细位置。
 
-月初冻结记录优先；缺少冻结证据的月份明确标为最新计划回看。不会将未结束月份的叫货进度当作准确率。真实隔离示例、数据标识与验证见 [计划分析验收](../../../docs/development/stoka-plan-analysis.md)。
+月初冻结记录优先；缺少冻结证据的月份明确标为最新计划回看。不会将未结束月份的叫货进度当作准确率。真实隔离示例、数据标识与验证见 计划分析验收。
 
 ## 配置
 
@@ -78,7 +78,7 @@ Stoka 用户客户范围和默认客户也只保存在 Stoka 本地。Platform/a
 
 ## 验证
 
-计划与订单的列头筛选、多列排序、刷新保留、筛选合计及计划达成率，使用 [隔离验收说明](../../../docs/development/stoka-plan-order-tables.md) 中的临时示例环境。达成率按当前已读取的有效订单与完整原始计划比较，不代表确认实际发货。
+计划与订单的列头筛选、多列排序、刷新保留、筛选合计及计划达成率，使用 隔离验收说明 中的临时示例环境。达成率按当前已读取的有效订单与完整原始计划比较，不代表确认实际发货。
 
 ```bash
 npm --workspace ./frontend/apps/stoka run test:run
@@ -88,7 +88,7 @@ npm --workspace ./frontend/apps/stoka run build
 
 ## 前端 UI 约束
 
-统一界面规范见 `../../../trada/docs/ui/trada-ui-design-system.md`。业务选择字段使用共享 `SelectField`；表格筛选等紧凑场景使用共享 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。Stoka 的本地采用护栏继续作为全库 UI 护栏的补充。
+统一界面规范见 `../../../docs/ui/trada-ui-design-system.md`。业务选择字段使用共享 `SelectField`；表格筛选等紧凑场景使用共享 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。Stoka 的本地采用护栏继续作为全库 UI 护栏的补充。
 
 ### 后台读取与页面稳定性
 
