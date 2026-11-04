@@ -316,7 +316,7 @@ test('AppShell-adopting apps use the shared shell skeleton via slots', async () 
     'expenses',
     'stoka',
     'richer',
-    // Platform/PassAuth is excluded by docs/ui/UI_UNIFICATION_STRATEGY.md "AppShell 采用与例外登记".
+    // Platform/PassAuth is excluded by docs/ui/trada-ui-design-system.md "AppShell 采用与例外登记".
   ]
   const violations = []
 
@@ -339,7 +339,7 @@ test('AppShell-adopting apps use the shared shell skeleton via slots', async () 
   assert.deepEqual(
     violations,
     [],
-    `Shell skeleton is owned by shared @trada/ui AppShell; apps must adopt it via nav/footer/mobile.menu slots (see UI_UNIFICATION_STRATEGY.md AppShell 采用与例外登记):${formatList(violations)}`,
+    `Shell skeleton is owned by shared @trada/ui AppShell; apps must adopt it via nav/footer/mobile.menu slots (see docs/ui/trada-ui-design-system.md AppShell 采用与例外登记):${formatList(violations)}`,
   )
 })
 

@@ -150,7 +150,7 @@
       "adapters": [
         {
           "app": "expenses",
-          "source": "frontend/apps/expenses/src/components/Workbench.tsx",
+          "source": "frontend/apps/expenses/src/components/WorkbenchReviewComponents.tsx",
           "import": "@trada/ui/floating"
         },
         {
@@ -2716,7 +2716,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/draft/DraftWorkbench.tsx",
-              "sha256": "0e2496b771df1383249b850143beb533a88f4163349167ea0cfe89e6ab7fb0a1"
+              "sha256": "ebafac7c57eb4b68447bbacc5d15656bf631696c1798acebe9db11f8abe21bdd"
             },
             {
               "kind": "source",
@@ -2796,202 +2796,202 @@
           "columnBindings": [
             {
               "table": "document-preview",
-              "key": "th@558:1",
+              "key": "th@131:1",
               "label": "序号",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 558,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 131,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@559:1",
+              "key": "th@132:1",
               "label": "汽车号",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 559,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 132,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@560:1",
+              "key": "th@133:1",
               "label": "产品名称",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 560,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 133,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@561:1",
+              "key": "th@134:1",
               "label": "规格",
               "semantic": "unit",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 561,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 134,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@562:1",
+              "key": "th@135:1",
               "label": "提货吨数",
               "semantic": "quantity",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 562,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 135,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@563:1",
+              "key": "th@136:1",
               "label": "提货件数",
               "semantic": "quantity",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 563,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 136,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@564:1",
+              "key": "th@137:1",
               "label": "司机姓名",
               "semantic": "owner",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 564,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 137,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@565:1",
+              "key": "th@138:1",
               "label": "司机电话",
               "semantic": "contact",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 565,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 138,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@566:1",
+              "key": "th@139:1",
               "label": "司机身份证号码",
               "semantic": "code",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 566,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 139,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@567:1",
+              "key": "th@140:1",
               "label": "提货仓库",
               "semantic": "location",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 567,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 140,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@568:1",
+              "key": "th@141:1",
               "label": "批次",
               "semantic": "identity",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 568,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 141,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@569:1",
+              "key": "th@142:1",
               "label": "备注",
               "semantic": "note",
               "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 569,
+              "sourceSha256": "9027b0a87f01f623687fbfc15858fcacc07db74e2db51c9b4b60c2d1f23f1701",
+              "line": 142,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@1196:1",
+              "key": "th@393:1",
               "label": "序号",
               "semantic": "code",
-              "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 1196,
+              "source": "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
+              "sourceSha256": "0faea2aaab93df15af8a2a7f136667f06cb20f5b2d8d6d92b2d94064a650ffe3",
+              "line": 393,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@1197:1",
+              "key": "th@394:1",
               "label": "品名",
               "semantic": "identity",
-              "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 1197,
+              "source": "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
+              "sourceSha256": "0faea2aaab93df15af8a2a7f136667f06cb20f5b2d8d6d92b2d94064a650ffe3",
+              "line": 394,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@1198:1",
+              "key": "th@395:1",
               "label": "规格",
               "semantic": "unit",
-              "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 1198,
+              "source": "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
+              "sourceSha256": "0faea2aaab93df15af8a2a7f136667f06cb20f5b2d8d6d92b2d94064a650ffe3",
+              "line": 395,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@1199:1",
+              "key": "th@396:1",
               "label": "单位",
               "semantic": "unit",
-              "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 1199,
+              "source": "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
+              "sourceSha256": "0faea2aaab93df15af8a2a7f136667f06cb20f5b2d8d6d92b2d94064a650ffe3",
+              "line": 396,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@1200:1",
+              "key": "th@397:1",
               "label": "送货吨数",
               "semantic": "quantity",
-              "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 1200,
+              "source": "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
+              "sourceSha256": "0faea2aaab93df15af8a2a7f136667f06cb20f5b2d8d6d92b2d94064a650ffe3",
+              "line": 397,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@1201:1",
+              "key": "th@398:1",
               "label": "送货件数",
               "semantic": "quantity",
-              "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 1201,
+              "source": "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
+              "sourceSha256": "0faea2aaab93df15af8a2a7f136667f06cb20f5b2d8d6d92b2d94064a650ffe3",
+              "line": 398,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@1202:1",
+              "key": "th@399:1",
               "label": "批次",
               "semantic": "identity",
-              "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 1202,
+              "source": "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
+              "sourceSha256": "0faea2aaab93df15af8a2a7f136667f06cb20f5b2d8d6d92b2d94064a650ffe3",
+              "line": 399,
               "kind": "th-position"
             },
             {
               "table": "document-preview",
-              "key": "th@1203:1",
+              "key": "th@400:1",
               "label": "备注",
               "semantic": "note",
-              "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
-              "sourceSha256": "afcc705f7aa72ef3adf8c973c1089eb72c5c1bc74e72b9c0474a732ad409f127",
-              "line": 1203,
+              "source": "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
+              "sourceSha256": "0faea2aaab93df15af8a2a7f136667f06cb20f5b2d8d6d92b2d94064a650ffe3",
+              "line": 400,
               "kind": "th-position"
             }
           ]
@@ -3030,7 +3030,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "b4ae72214e6a26e0055a7338d43b52ba35627a54b3a8400d0bcee9e9d29a39f0"
+              "sha256": "ce3d42fe44ce18b912638443b6722f8dad540fedbc5e2716b982eb9edb63cce6"
             },
             {
               "kind": "source",
@@ -3249,7 +3249,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "b4ae72214e6a26e0055a7338d43b52ba35627a54b3a8400d0bcee9e9d29a39f0"
+              "sha256": "ce3d42fe44ce18b912638443b6722f8dad540fedbc5e2716b982eb9edb63cce6"
             },
             {
               "kind": "source",
@@ -3469,7 +3469,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "b4ae72214e6a26e0055a7338d43b52ba35627a54b3a8400d0bcee9e9d29a39f0"
+              "sha256": "ce3d42fe44ce18b912638443b6722f8dad540fedbc5e2716b982eb9edb63cce6"
             },
             {
               "kind": "source",
@@ -3691,7 +3691,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "b4ae72214e6a26e0055a7338d43b52ba35627a54b3a8400d0bcee9e9d29a39f0"
+              "sha256": "ce3d42fe44ce18b912638443b6722f8dad540fedbc5e2716b982eb9edb63cce6"
             },
             {
               "kind": "source",
@@ -3876,7 +3876,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "b4ae72214e6a26e0055a7338d43b52ba35627a54b3a8400d0bcee9e9d29a39f0"
+              "sha256": "ce3d42fe44ce18b912638443b6722f8dad540fedbc5e2716b982eb9edb63cce6"
             },
             {
               "kind": "source",
@@ -4054,7 +4054,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "b4ae72214e6a26e0055a7338d43b52ba35627a54b3a8400d0bcee9e9d29a39f0"
+              "sha256": "ce3d42fe44ce18b912638443b6722f8dad540fedbc5e2716b982eb9edb63cce6"
             },
             {
               "kind": "source",
@@ -4275,7 +4275,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-              "sha256": "b4ae72214e6a26e0055a7338d43b52ba35627a54b3a8400d0bcee9e9d29a39f0"
+              "sha256": "ce3d42fe44ce18b912638443b6722f8dad540fedbc5e2716b982eb9edb63cce6"
             },
             {
               "kind": "source",
@@ -4350,7 +4350,7 @@
             "exitCondition": "审查共享资产模式后再决定是否改表格",
             "owner": "frontend/apps/formdesk",
             "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
-            "sourceSha256": "b4ae72214e6a26e0055a7338d43b52ba35627a54b3a8400d0bcee9e9d29a39f0"
+            "sourceSha256": "ce3d42fe44ce18b912638443b6722f8dad540fedbc5e2716b982eb9edb63cce6"
           }
         },
         {
@@ -5473,7 +5473,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
-              "sha256": "5146882e539bc0a3c8b57283a7b33276ccab47b9b1fb370722a7293e2a93541c"
+              "sha256": "0dbc4b6a29d50484b8ec8bbd8c5742965cf87c20e2f275fd6633537bc450ad4b"
             },
             {
               "kind": "source",
@@ -5544,8 +5544,8 @@
               "label": "SKU",
               "semantic": "identity",
               "source": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
-              "sourceSha256": "5146882e539bc0a3c8b57283a7b33276ccab47b9b1fb370722a7293e2a93541c",
-              "line": 1140,
+              "sourceSha256": "0dbc4b6a29d50484b8ec8bbd8c5742965cf87c20e2f275fd6633537bc450ad4b",
+              "line": 940,
               "kind": "keyTitle"
             },
             {
@@ -5554,8 +5554,8 @@
               "label": "大仓",
               "semantic": "location",
               "source": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
-              "sourceSha256": "5146882e539bc0a3c8b57283a7b33276ccab47b9b1fb370722a7293e2a93541c",
-              "line": 1141,
+              "sourceSha256": "0dbc4b6a29d50484b8ec8bbd8c5742965cf87c20e2f275fd6633537bc450ad4b",
+              "line": 941,
               "kind": "keyTitle"
             },
             {
@@ -5564,8 +5564,8 @@
               "label": "当前库存",
               "semantic": "quantity",
               "source": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
-              "sourceSha256": "5146882e539bc0a3c8b57283a7b33276ccab47b9b1fb370722a7293e2a93541c",
-              "line": 1142,
+              "sourceSha256": "0dbc4b6a29d50484b8ec8bbd8c5742965cf87c20e2f275fd6633537bc450ad4b",
+              "line": 942,
               "kind": "keyTitle"
             },
             {
@@ -5574,8 +5574,8 @@
               "label": "最低期末",
               "semantic": "quantity",
               "source": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
-              "sourceSha256": "5146882e539bc0a3c8b57283a7b33276ccab47b9b1fb370722a7293e2a93541c",
-              "line": 1143,
+              "sourceSha256": "0dbc4b6a29d50484b8ec8bbd8c5742965cf87c20e2f275fd6633537bc450ad4b",
+              "line": 943,
               "kind": "keyTitle"
             },
             {
@@ -5583,9 +5583,9 @@
               "key": "dimension",
               "label": "仓库 / 产品",
               "semantic": "identity",
-              "line": 799,
+              "line": 599,
               "source": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
-              "sourceSha256": "5146882e539bc0a3c8b57283a7b33276ccab47b9b1fb370722a7293e2a93541c",
+              "sourceSha256": "0dbc4b6a29d50484b8ec8bbd8c5742965cf87c20e2f275fd6633537bc450ad4b",
               "kind": "finite-generated"
             },
             {
@@ -5597,9 +5597,9 @@
                 "quantity",
                 "status"
               ],
-              "line": 822,
+              "line": 622,
               "source": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
-              "sourceSha256": "5146882e539bc0a3c8b57283a7b33276ccab47b9b1fb370722a7293e2a93541c",
+              "sourceSha256": "0dbc4b6a29d50484b8ec8bbd8c5742965cf87c20e2f275fd6633537bc450ad4b",
               "kind": "finite-generated"
             }
           ],
@@ -5609,7 +5609,7 @@
               "period:{periodKey}"
             ],
             "source": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
-            "sourceSha256": "5146882e539bc0a3c8b57283a7b33276ccab47b9b1fb370722a7293e2a93541c"
+            "sourceSha256": "0dbc4b6a29d50484b8ec8bbd8c5742965cf87c20e2f275fd6633537bc450ad4b"
           }
         },
         {
@@ -8068,8 +8068,8 @@
               "label": "飞书记录",
               "semantic": "code",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1422,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 828,
               "kind": "keyTitle"
             },
             {
@@ -8078,8 +8078,8 @@
               "label": "日期 / 月份",
               "semantic": "businessDate",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1423,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 829,
               "kind": "keyTitle"
             },
             {
@@ -8088,8 +8088,8 @@
               "label": "数量（箱）",
               "semantic": "quantity",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1424,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 830,
               "kind": "keyTitle"
             },
             {
@@ -8098,8 +8098,8 @@
               "label": "客户",
               "semantic": "identity",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1425,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 831,
               "kind": "keyTitle"
             },
             {
@@ -8108,8 +8108,8 @@
               "label": "产品",
               "semantic": "identity",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1426,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 832,
               "kind": "keyTitle"
             },
             {
@@ -8118,8 +8118,8 @@
               "label": "大仓",
               "semantic": "location",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1427,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 833,
               "kind": "keyTitle"
             },
             {
@@ -8128,8 +8128,8 @@
               "label": "换算规格",
               "semantic": "unit",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1428,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 834,
               "kind": "keyTitle"
             },
             {
@@ -8138,8 +8138,8 @@
               "label": "换算吨数",
               "semantic": "quantity",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1429,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 835,
               "kind": "keyTitle"
             },
             {
@@ -8148,8 +8148,8 @@
               "label": "箱数",
               "semantic": "quantity",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1430,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 836,
               "kind": "keyTitle"
             }
           ]
@@ -8656,8 +8656,8 @@
               "label": "飞书记录",
               "semantic": "code",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1422,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 828,
               "kind": "keyTitle"
             },
             {
@@ -8666,8 +8666,8 @@
               "label": "日期 / 月份",
               "semantic": "businessDate",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1423,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 829,
               "kind": "keyTitle"
             },
             {
@@ -8676,8 +8676,8 @@
               "label": "数量（箱）",
               "semantic": "quantity",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1424,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 830,
               "kind": "keyTitle"
             },
             {
@@ -8686,8 +8686,8 @@
               "label": "客户",
               "semantic": "identity",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1425,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 831,
               "kind": "keyTitle"
             },
             {
@@ -8696,8 +8696,8 @@
               "label": "产品",
               "semantic": "identity",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1426,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 832,
               "kind": "keyTitle"
             },
             {
@@ -8706,8 +8706,8 @@
               "label": "大仓",
               "semantic": "location",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1427,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 833,
               "kind": "keyTitle"
             },
             {
@@ -8716,8 +8716,8 @@
               "label": "换算规格",
               "semantic": "unit",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1428,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 834,
               "kind": "keyTitle"
             },
             {
@@ -8726,8 +8726,8 @@
               "label": "换算吨数",
               "semantic": "quantity",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1429,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 835,
               "kind": "keyTitle"
             },
             {
@@ -8736,8 +8736,8 @@
               "label": "箱数",
               "semantic": "quantity",
               "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
-              "sourceSha256": "b46521d15576604ab84ddef3c873bd9d4e00848fe662229827fb9c38c4a47937",
-              "line": 1430,
+              "sourceSha256": "7dc18a4725bff270a6f86fabbefca5d96475ce2b001d56245e31eee21144cd80",
+              "line": 836,
               "kind": "keyTitle"
             }
           ]
@@ -9110,7 +9110,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008"
+              "sha256": "d3de2c74bc077f08758b734291a90e2cfc72531ac97e232d9f20843a1eceb45b"
             },
             {
               "kind": "test",
@@ -9180,7 +9180,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008"
+              "sha256": "d3de2c74bc077f08758b734291a90e2cfc72531ac97e232d9f20843a1eceb45b"
             },
             {
               "kind": "test",
@@ -9232,62 +9232,62 @@
           "columnBindings": [
             {
               "table": "drafts",
-              "key": "th@2629:1",
+              "key": "th@258:1",
               "label": "状态",
               "semantic": "status",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2629,
+              "source": "frontend/apps/seal/src/views/DraftsView.tsx",
+              "sourceSha256": "66736c5fd686df2bf75d8d10ddf8fc16ff0c7ce4896bb5070378f3ce1638ed01",
+              "line": 258,
               "kind": "th-position"
             },
             {
               "table": "drafts",
-              "key": "th@2630:1",
+              "key": "th@259:1",
               "label": "操作人",
               "semantic": "owner",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2630,
+              "source": "frontend/apps/seal/src/views/DraftsView.tsx",
+              "sourceSha256": "66736c5fd686df2bf75d8d10ddf8fc16ff0c7ce4896bb5070378f3ce1638ed01",
+              "line": 259,
               "kind": "th-position"
             },
             {
               "table": "drafts",
-              "key": "th@2631:1",
+              "key": "th@260:1",
               "label": "用印事由",
               "semantic": "note",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2631,
+              "source": "frontend/apps/seal/src/views/DraftsView.tsx",
+              "sourceSha256": "66736c5fd686df2bf75d8d10ddf8fc16ff0c7ce4896bb5070378f3ce1638ed01",
+              "line": 260,
               "kind": "th-position"
             },
             {
               "table": "drafts",
-              "key": "th@2632:1",
+              "key": "th@261:1",
               "label": "文件",
               "semantic": "file",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2632,
+              "source": "frontend/apps/seal/src/views/DraftsView.tsx",
+              "sourceSha256": "66736c5fd686df2bf75d8d10ddf8fc16ff0c7ce4896bb5070378f3ce1638ed01",
+              "line": 261,
               "kind": "th-position"
             },
             {
               "table": "drafts",
-              "key": "th@2633:1",
+              "key": "th@262:1",
               "label": "更新时间",
               "semantic": "updatedAt",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2633,
+              "source": "frontend/apps/seal/src/views/DraftsView.tsx",
+              "sourceSha256": "66736c5fd686df2bf75d8d10ddf8fc16ff0c7ce4896bb5070378f3ce1638ed01",
+              "line": 262,
               "kind": "th-position"
             },
             {
               "table": "drafts",
-              "key": "th@2634:1",
+              "key": "th@263:1",
               "label": "操作",
               "semantic": "actions",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2634,
+              "source": "frontend/apps/seal/src/views/DraftsView.tsx",
+              "sourceSha256": "66736c5fd686df2bf75d8d10ddf8fc16ff0c7ce4896bb5070378f3ce1638ed01",
+              "line": 263,
               "kind": "th-position"
             },
             {
@@ -9295,10 +9295,10 @@
               "key": "title",
               "label": "标题",
               "semantic": "identity",
-              "line": 2628,
+              "line": 257,
               "variant": "local",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
+              "source": "frontend/apps/seal/src/views/DraftsView.tsx",
+              "sourceSha256": "66736c5fd686df2bf75d8d10ddf8fc16ff0c7ce4896bb5070378f3ce1638ed01",
               "kind": "finite-generated"
             },
             {
@@ -9306,19 +9306,19 @@
               "key": "purpose",
               "label": "用印事由",
               "semantic": "note",
-              "line": 2628,
+              "line": 257,
               "variant": "feishu",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
+              "source": "frontend/apps/seal/src/views/DraftsView.tsx",
+              "sourceSha256": "66736c5fd686df2bf75d8d10ddf8fc16ff0c7ce4896bb5070378f3ce1638ed01",
               "kind": "finite-generated"
             }
           ],
           "conditionalSurface": {
             "when": "isSealAdmin && showAllAdminInboxes && feishuOnly",
             "surface": "cards",
-            "source": "frontend/apps/seal/src/App.tsx",
+            "source": "frontend/apps/seal/src/views/DraftsView.tsx",
             "reason": "管理员全员收件箱按用户列展示待办卡片；普通收件箱/草稿箱为表格",
-            "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008"
+            "sourceSha256": "66736c5fd686df2bf75d8d10ddf8fc16ff0c7ce4896bb5070378f3ce1638ed01"
           }
         },
         {
@@ -9341,7 +9341,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008"
+              "sha256": "d3de2c74bc077f08758b734291a90e2cfc72531ac97e232d9f20843a1eceb45b"
             },
             {
               "kind": "test",
@@ -9389,82 +9389,82 @@
           "columnBindings": [
             {
               "table": "archive",
-              "key": "th@2688:1",
+              "key": "th@46:1",
               "label": "用印事由",
               "semantic": "note",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2688,
+              "source": "frontend/apps/seal/src/views/ArchiveView.tsx",
+              "sourceSha256": "7befa453a43f4517ce8e23d88f8b6efa6025ec89919942e7cc46f6d428e8c4b1",
+              "line": 46,
               "kind": "th-position"
             },
             {
               "table": "archive",
-              "key": "th@2689:1",
+              "key": "th@47:1",
               "label": "状态",
               "semantic": "status",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2689,
+              "source": "frontend/apps/seal/src/views/ArchiveView.tsx",
+              "sourceSha256": "7befa453a43f4517ce8e23d88f8b6efa6025ec89919942e7cc46f6d428e8c4b1",
+              "line": 47,
               "kind": "th-position"
             },
             {
               "table": "archive",
-              "key": "th@2690:1",
+              "key": "th@48:1",
               "label": "操作人",
               "semantic": "owner",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2690,
+              "source": "frontend/apps/seal/src/views/ArchiveView.tsx",
+              "sourceSha256": "7befa453a43f4517ce8e23d88f8b6efa6025ec89919942e7cc46f6d428e8c4b1",
+              "line": 48,
               "kind": "th-position"
             },
             {
               "table": "archive",
-              "key": "th@2691:1",
+              "key": "th@49:1",
               "label": "调用资产",
               "semantic": "reference",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2691,
+              "source": "frontend/apps/seal/src/views/ArchiveView.tsx",
+              "sourceSha256": "7befa453a43f4517ce8e23d88f8b6efa6025ec89919942e7cc46f6d428e8c4b1",
+              "line": 49,
               "kind": "th-position"
             },
             {
               "table": "archive",
-              "key": "th@2692:1",
+              "key": "th@50:1",
               "label": "文件",
               "semantic": "file",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2692,
+              "source": "frontend/apps/seal/src/views/ArchiveView.tsx",
+              "sourceSha256": "7befa453a43f4517ce8e23d88f8b6efa6025ec89919942e7cc46f6d428e8c4b1",
+              "line": 50,
               "kind": "th-position"
             },
             {
               "table": "archive",
-              "key": "th@2693:1",
+              "key": "th@51:1",
               "label": "OA 截图",
               "semantic": "file",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2693,
+              "source": "frontend/apps/seal/src/views/ArchiveView.tsx",
+              "sourceSha256": "7befa453a43f4517ce8e23d88f8b6efa6025ec89919942e7cc46f6d428e8c4b1",
+              "line": 51,
               "kind": "th-position"
             },
             {
               "table": "archive",
-              "key": "th@2694:1",
+              "key": "th@52:1",
               "label": "处理时间",
               "semantic": "updatedAt",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2694,
+              "source": "frontend/apps/seal/src/views/ArchiveView.tsx",
+              "sourceSha256": "7befa453a43f4517ce8e23d88f8b6efa6025ec89919942e7cc46f6d428e8c4b1",
+              "line": 52,
               "kind": "th-position"
             },
             {
               "table": "archive",
-              "key": "th@2695:1",
+              "key": "th@53:1",
               "label": "操作",
               "semantic": "actions",
-              "source": "frontend/apps/seal/src/App.tsx",
-              "sourceSha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008",
-              "line": 2695,
+              "source": "frontend/apps/seal/src/views/ArchiveView.tsx",
+              "sourceSha256": "7befa453a43f4517ce8e23d88f8b6efa6025ec89919942e7cc46f6d428e8c4b1",
+              "line": 53,
               "kind": "th-position"
             }
           ]
@@ -9489,7 +9489,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008"
+              "sha256": "d3de2c74bc077f08758b734291a90e2cfc72531ac97e232d9f20843a1eceb45b"
             },
             {
               "kind": "test",
@@ -9561,7 +9561,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008"
+              "sha256": "d3de2c74bc077f08758b734291a90e2cfc72531ac97e232d9f20843a1eceb45b"
             },
             {
               "kind": "test",
@@ -9765,7 +9765,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008"
+              "sha256": "d3de2c74bc077f08758b734291a90e2cfc72531ac97e232d9f20843a1eceb45b"
             },
             {
               "kind": "test",
@@ -9817,12 +9817,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/seal/src/App.tsx",
-              "sha256": "39c26ccd43f6d3372e303301fa387a2d6703dc38b4a1cd18b2854b21afbe7008"
+              "sha256": "d3de2c74bc077f08758b734291a90e2cfc72531ac97e232d9f20843a1eceb45b"
             },
             {
               "kind": "test",
               "path": "frontend/apps/seal/src/App.test.tsx",
               "sha256": "237bc2cbee35655e6f95d53f9e8227cd01cf90adf8d2ac126538a517a4fe1e5e"
+            },
+            {
+              "kind": "source",
+              "path": "frontend/apps/seal/src/hooks/useWorkbenchEffects.ts",
+              "sha256": "119c75dca41d5ab299b199be1ac8d33c93b7609016ce5da8d2ea87aa41989c87"
             }
           ],
           "urlProof": [
@@ -9831,7 +9836,7 @@
               "key": "feishuBound",
               "value": ":connectionId",
               "kind": "dynamic",
-              "source": "frontend/apps/seal/src/App.tsx",
+              "source": "frontend/apps/seal/src/hooks/useWorkbenchEffects.ts",
               "anchors": [
                 "searchParams.get('feishuBound')"
               ],
@@ -9897,7 +9902,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/expenses/src/components/Workbench.tsx",
-              "sha256": "42617432af7e31c8258863e9fa0795d017374509ed56b5705308b9b332aa9b3b"
+              "sha256": "11f043bc0174a8d8efbfc990b01019a71fd516b7547ecdedb6a533ec6d96c7a2"
             },
             {
               "kind": "source",

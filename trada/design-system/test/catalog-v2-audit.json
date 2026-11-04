@@ -50,6 +50,25 @@
       "basis": "Reviewed current FormDesk settings column definitions and rendered upstream role cells; added the existing upstream 往来角色 tags column, refreshed exact AST positions for later FormDesk tables and the Stoka warehouse table, and renewed source/test hashes without changing page classifications, URL contracts or runtime claims.",
       "runtimeEvidence": "Static catalog reconciliation only; runtime evidence unchanged.",
       "author": "Codex"
+    },
+    "splitSourceRefresh": {
+      "date": "2026-11-04",
+      "scope": [
+        "frontend/apps/expenses/src/components/Workbench.tsx",
+        "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
+        "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
+        "frontend/apps/formdesk/src/features/draft/DraftWorkbench.tsx",
+        "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
+        "frontend/apps/seal/src/App.tsx",
+        "frontend/apps/seal/src/hooks/useWorkbenchEffects.ts",
+        "frontend/apps/seal/src/views/ArchiveView.tsx",
+        "frontend/apps/seal/src/views/DraftsView.tsx",
+        "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
+        "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx"
+      ],
+      "basis": "File splits moved existing columns and table anchors; column keys, labels, semantics and order are preserved, with only source paths, positions and hashes refreshed.",
+      "runtimeEvidence": "Static source refresh only; runtime evidence unchanged.",
+      "author": "Codex"
     }
   },
   "apps": {
@@ -154,20 +173,20 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 20,
-      "bindingDigest": "9690f15cd3430e6004833171725233a238bfaf8e5a64f4bcf8a9e8ff50cb3d18",
+      "bindingDigest": "36bc1cc9351664cb9c2c66aa017bb16f5eee610f66e870fe12b59a12078e8631",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
           "kind": "th-position",
-          "group": "table@17395",
+          "group": "table@4471",
           "anchor": "<table className=\"paper-table pickup-sheet__table\">"
         },
         {
-          "source": "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
+          "source": "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
           "kind": "th-position",
-          "group": "table@45342",
+          "group": "table@16114",
           "anchor": "<table className=\"paper-table delivery-sheet__detail\">"
         }
       ]
@@ -304,7 +323,7 @@
       "listGroup": "asset-directory",
       "bindingCount": 0,
       "bindingDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "exceptionDigest": "dd6d717b0190f93e3901765272ce67454d91e88d6abc2581092512eeb973b578",
+      "exceptionDigest": "1f51b65152db2b658f68ab01afc28d2a62ec77e034da324640ac23d610e6b64c",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
         "source": "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx",
@@ -426,14 +445,14 @@
       "surface": "table",
       "listGroup": null,
       "bindingCount": 6,
-      "bindingDigest": "3c7a339171796b9a9250473f8f8c36e027361b3e6be4bd05d9d6d7f3f2abd46f",
+      "bindingDigest": "33b6ceefc936280da0e9dd89c2d7a5bb928bf43a61e9e97fa8b45712e8b96174",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
-      "dynamicDigest": "4326e3b902ff510852618b67fb1d6f4893f85d627bbafd2e0be304b14a20e0a4",
+      "dynamicDigest": "3feaaa4d83df21897e151ab2b6d9b442f4d3e5a5f9d9099a2ebec209e0635110",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx",
           "kind": "keyTitle",
-          "group": "array@60184",
+          "group": "array@53164",
           "anchor": "[ { key: 'product', title: 'SKU', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).productNa"
         }
       ]
@@ -566,14 +585,14 @@
       "surface": "table",
       "listGroup": null,
       "bindingCount": 39,
-      "bindingDigest": "964b1632473ec63115c8a2ee4783e7a6cc38c0ee6ee6685662c1c96f19f0bd02",
+      "bindingDigest": "de72d7fe7d81d468fcb6f73aabeac2944503ff664705ebc5bd41ad8852de89c9",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
           "kind": "keyTitle",
-          "group": "array@62938",
+          "group": "array@36124",
           "anchor": "[ { key: 'recordId', title: '飞书记录', width: 'identity', render: (row) => String(row.recordId) }, { key: 'date', title: '日"
         },
         {
@@ -648,14 +667,14 @@
       "surface": "form",
       "listGroup": null,
       "bindingCount": 25,
-      "bindingDigest": "8db87e05168cfbbb058ef7ba46a47c7a9338439ebb6e54b371720caa1a528f9c",
+      "bindingDigest": "ddbd4808d709bb14a5320401cf31495e6b190855c71a57c3c7b46719908147b8",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "staticColumnContainers": [
         {
           "source": "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
           "kind": "keyTitle",
-          "group": "array@62938",
+          "group": "array@36124",
           "anchor": "[ { key: 'recordId', title: '飞书记录', width: 'identity', render: (row) => String(row.recordId) }, { key: 'date', title: '日"
         },
         {
@@ -743,18 +762,18 @@
       "surface": "table",
       "listGroup": "document-work",
       "bindingCount": 8,
-      "bindingDigest": "8186227437775a5ebf42fa9f2d62a6b946b9dcf6598befbb1923e811695230e5",
-      "exceptionDigest": "bb56c9263e3007f233536ceaa505c4ffd0c241446481c69388290ced8765db41",
+      "bindingDigest": "b2ee73db3aa89b5179564e9bd5e69ce2093baa35a039073a27dedfffeb80603d",
+      "exceptionDigest": "3a6bc9e9fbde4e9b2c56e00f5d826ac9ae20ed707c089e0422b258cd6a76375f",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
-        "source": "frontend/apps/seal/src/App.tsx",
+        "source": "frontend/apps/seal/src/views/DraftsView.tsx",
         "element": "table"
       },
       "staticColumnContainers": [
         {
-          "source": "frontend/apps/seal/src/App.tsx",
+          "source": "frontend/apps/seal/src/views/DraftsView.tsx",
           "kind": "th-position",
-          "group": "table@117659",
+          "group": "table@14038",
           "anchor": "<table className=\"archive-table\">"
         }
       ]
@@ -764,18 +783,18 @@
       "surface": "table",
       "listGroup": "document-archive",
       "bindingCount": 8,
-      "bindingDigest": "68f8eaee71dd00a8f6126004fddf2f248e1a6d4fd04b5ef821e369ba5d44778d",
+      "bindingDigest": "f4d9379db42290acc494c6721991a3029c390882e0d85e847c713024b398c490",
       "exceptionDigest": "4cc6fe3f7d7f38cdc9ca8b496b090e83959602f184d826013b4258d7f5faeaaf",
       "dynamicDigest": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "renderPath": {
-        "source": "frontend/apps/seal/src/App.tsx",
+        "source": "frontend/apps/seal/src/views/ArchiveView.tsx",
         "element": "table"
       },
       "staticColumnContainers": [
         {
-          "source": "frontend/apps/seal/src/App.tsx",
+          "source": "frontend/apps/seal/src/views/ArchiveView.tsx",
           "kind": "th-position",
-          "group": "table@121169",
+          "group": "table@1602",
           "anchor": "<table className=\"archive-table\">"
         }
       ]
@@ -1567,6 +1586,7 @@
     "frontend/apps/folio/src/FolioChangeList.tsx",
     "frontend/apps/folio/src/FolioContactsPage.tsx",
     "frontend/apps/folio/src/FolioTasksPage.tsx",
+    "frontend/apps/formdesk/src/components/DeliverySheet.tsx",
     "frontend/apps/formdesk/src/components/DocumentPreview.tsx",
     "frontend/apps/formdesk/src/features/settings/settingsTablePresentation.ts",
     "frontend/apps/platform/src/components/AccountTable.tsx",
@@ -1584,6 +1604,8 @@
     "frontend/apps/richer/src/views/Reports.tsx",
     "frontend/apps/richer/src/views/SettlementsView.tsx",
     "frontend/apps/seal/src/App.tsx",
+    "frontend/apps/seal/src/views/ArchiveView.tsx",
+    "frontend/apps/seal/src/views/DraftsView.tsx",
     "frontend/apps/seal/src/workspaces/FeishuAdminWorkspace.tsx",
     "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx",
     "frontend/apps/stoka/src/components/PlanOrderComparisonPanel.tsx",

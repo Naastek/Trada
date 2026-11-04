@@ -600,10 +600,10 @@ export function validateCatalogV2(catalog, { read, exists, reviewedAudit = audit
   // selectors. A whole table cannot disappear from both catalog and audit
   // without leaving an uncovered AST container in one of these source files.
   const staticSources = reviewedAudit.staticSources
-  if (!Array.isArray(staticSources) || staticSources.length !== 45 ||
+  if (!Array.isArray(staticSources) || staticSources.length !== 48 ||
     staticSources.some(path => !safeSource(path)) ||
-    sha(JSON.stringify(staticSources)) !== 'a968da2437e8a7cb214f7b16cd96ba963a61ac7c1ddd2ffda84bed2b7a4ecabf') {
-    add('catalog.static-coverage', 'the fixed 45-source static column audit scope changed')
+    sha(JSON.stringify(staticSources)) !== '9e23264fbeb48769fddfbf65ec9b03eba1b42d8407b2626d7068f9ea1291ad69') {
+    add('catalog.static-coverage', 'the fixed 48-source static column audit scope changed')
   }
   const selectedStaticGroups = new Set()
   for (const page of Object.values(reviewedAudit.pages ?? {})) for (const selector of Array.isArray(page?.staticColumnContainers) ? page.staticColumnContainers : []) {
