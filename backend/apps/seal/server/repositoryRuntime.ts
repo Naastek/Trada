@@ -1,125 +1,55 @@
 import { randomUUID } from 'node:crypto'
-import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname, extname, join } from 'node:path'
+import { existsSync,mkdirSync,readFileSync,readdirSync,renameSync,rmSync,writeFileSync } from 'node:fs'
+import { mkdir,readFile,rm,writeFile } from 'node:fs/promises'
+import { dirname,join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import sharp from 'sharp'
-import type { SealAssetFolder, ProvisionPlatformUserProfileInput, SealAssetKind, SealAssetVersion, SealAuditLog, SealCaseInput, SealCaseRecord, FeishuBatchFinalizeFile, FeishuBatchWorkbench, SealLayer, SealProfile } from '../shared/types.js'
+import type { FeishuBatchFinalizeFile,FeishuBatchWorkbench,ProvisionPlatformUserProfileInput,SealAssetFolder,SealAssetKind,SealAssetVersion,SealAuditLog,SealCaseInput,SealCaseRecord,SealLayer,SealProfile } from '../shared/types.js'
 import { HttpError } from './httpError.js'
 import { mergePermissionDebugDetail } from './permissionDebugContext.js'
-import { assertStampCoverage } from './stampRequirements.js'
-import { isA4WorkingPaper, normalizeA4WorkingPaper, layersOnA4Paper, WORKING_PAPER_VERSION } from './workingPaper.js'
+import { SEAL_PERMISSION_CATALOG,SEAL_ROLE_CATALOG,effectivePermissionsForRole,normalizePermissionOverrides,permissionLabel,type SealPermissionKey,type SealPermissionOverride,type SealRole } from './permissions.js'
 import type { PreviewPdfRenderer } from './previewPdf.js'
-import { SEAL_PERMISSION_CATALOG, SEAL_ROLE_CATALOG, effectivePermissionsForRole, normalizePermissionOverrides, permissionLabel, type SealPermissionKey, type SealPermissionOverride, type SealRole } from './permissions.js'
-import type { Repository, SealActor, PermissionAuditActor, GetPermissionStateInput, SetSealRoleInput, SetProfileStatusInput, SetPermissionOverridesInput, SealPermissionState, SealCaseAction, LayerAssetValidationResult, StoredFileInput, CreateAssetInput, CreateAssetFolderInput, UpdateAssetFolderInput, UpdateAssetInput, AssetImageCropInput, UpdateAssetImageSettingsInput, DeleteAssetResult } from './repository.js'
-import { CASE_BATCH_METADATA_COLUMNS, CASE_BATCH_METADATA_JOIN_C, CASE_BATCH_METADATA_JOIN_CASES, indexCase, jsonObject, mapAudit, mapCase, mapCases, mapProfile, type AuditRow, type CaseRow } from './repositoryCaseModel.js'
+import type { CreateAssetFolderInput,CreateAssetInput,DeleteAssetResult,GetPermissionStateInput,LayerAssetValidationResult,PermissionAuditActor,Repository,SealActor,SealCaseAction,SealPermissionState,SetPermissionOverridesInput,SetProfileStatusInput,SetSealRoleInput,StoredFileInput,UpdateAssetFolderInput,UpdateAssetImageSettingsInput,UpdateAssetInput } from './repository.js'
 import { normalizeAssetImage } from './repositoryAssetImage.js'
-export { normalizeAssetImage, ASSET_IMAGE_MAX_SIDE_PX } from './repositoryAssetImage.js'
-import { mapAsset, mapAssetFolder, usedAssetDetails } from './repositoryAssetModel.js'
-import type { AssetRow, AssetFolderRow } from './repositoryAssetModel.js'
+import type { AssetFolderRow,AssetRow } from './repositoryAssetModel.js'
+import { mapAsset,mapAssetFolder } from './repositoryAssetModel.js'
+import { CASE_BATCH_METADATA_COLUMNS,CASE_BATCH_METADATA_JOIN_C,jsonObject,mapAudit,mapCase,mapProfile,type AuditRow,type CaseRow } from './repositoryCaseModel.js'
+import { assertStampCoverage } from './stampRequirements.js'
+import { WORKING_PAPER_VERSION,isA4WorkingPaper,layersOnA4Paper,normalizeA4WorkingPaper } from './workingPaper.js'
+export { ASSET_IMAGE_MAX_SIDE_PX,normalizeAssetImage } from './repositoryAssetImage.js'
+
+import * as repositoryAssetOperations from './repositoryAssetOperations.js'
+import * as repositoryCaseOperations from './repositoryCaseOperations.js'
+import * as repositoryFileOperations from './repositoryFileOperations.js'
+import { assertDraft,assertWorkingPaperPrepared,createId,nowIso } from './repositoryRuntimeHelpers.js'
 
 interface PermissionOverrideRow {
   permission_key: string
   effect: string
 }
 
-function nowIso(): string {
-  return new Date().toISOString()
-}
 
-function createId(prefix: string): string {
-  return `${prefix}-${randomUUID()}`
-}
 
-function safeFileName(value: string): string {
-  const normalized = value.trim().replace(/[\\/:*?"<>|]+/g, '_')
 
-  return normalized || 'file'
-}
 
-function normalizeAssetDefaultRotation(value: unknown, fallback = 0) {
-  if (value === undefined) return fallback
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < -180 || value > 180) {
-    throw new HttpError(400, '默认旋转角度必须在 -180 到 180 度之间')
-  }
 
-  return Math.round(value * 10) / 10
-}
 
-function normalizeAssetImageCrop(value: AssetImageCropInput) {
-  const entries = [value.xRatio, value.yRatio, value.widthRatio, value.heightRatio]
-  if (entries.some((entry) => typeof entry !== 'number' || !Number.isFinite(entry))) {
-    throw new HttpError(400, '裁剪范围无效')
-  }
-  if (value.xRatio < 0 || value.yRatio < 0 || value.widthRatio <= 0 || value.heightRatio <= 0) {
-    throw new HttpError(400, '裁剪范围无效')
-  }
-  if (value.xRatio + value.widthRatio > 1.000001 || value.yRatio + value.heightRatio > 1.000001) {
-    throw new HttpError(400, '裁剪范围超出图片边界')
-  }
 
-  return value
-}
 
-function assertDraft(record: SealCaseRecord) {
-  if (record.status === 'archived' || record.status === 'closed') {
-    throw new HttpError(409, record.status === 'closed' ? '已关闭的任务不能修改' : '正式归档后不能修改')
-  }
-}
 
-function assertWorkingPaperPrepared(record: SealCaseRecord) {
-  if (record.summaryJson.workingPaperVersion !== WORKING_PAPER_VERSION) {
-    throw new HttpError(409, '请重新打开工作台，完成 A4 工作文档准备后再继续')
-  }
-}
 
-function assertManualCase(record: SealCaseRecord) {
-  if (record.source === 'feishu') {
-    throw new HttpError(409, '飞书审批导入的用印任务不能修改申请信息或附件')
-  }
-}
 
-function normalizeCaseInput(input: SealCaseInput) {
-  const title = input.title?.trim()
-  const sealReason = input.sealReason?.trim()
 
-  if (!title) {
-    throw new HttpError(400, '用印标题不能为空')
-  }
 
-  if (!sealReason) {
-    throw new HttpError(400, '用印事由不能为空')
-  }
 
-  return { title, sealReason, oaExternalRef: input.oaExternalRef?.trim() ?? '' }
-}
 
-function assertCanMaintainAsset(asset: SealAssetVersion, actor: SealActor, can: (key: SealPermissionKey) => boolean) {
-  if (asset.kind === 'stamp' && !can('asset.stamp.manage')) {
-    throw new HttpError(403, '仅管理员可维护公共印章')
-  }
-  if (asset.kind === 'signature' && !can('asset.signature.manage')) {
-    throw new HttpError(403, 'Seal 权限不足：个人签名维护')
-  }
-  if (asset.kind === 'signature' && asset.ownerAuthUserId !== actor.authUserId) {
-    throw new HttpError(403, '无权维护其他用户的签名')
-  }
-}
 
-function assertCanMaintainAssetFolder(can: (key: SealPermissionKey) => boolean) {
-  if (!can('asset.folder.manage')) {
-    throw new HttpError(403, '仅管理员可维护印章文件夹')
-  }
-}
 
-function normalizeAssetFolderName(value: unknown) {
-  const name = typeof value === 'string' ? value.trim() : ''
-  if (!name) {
-    throw new HttpError(400, '文件夹名称不能为空')
-  }
 
-  return name.slice(0, 80)
-}
+
+
+
+
+
 
 export class SealRuntimeRepository implements Repository {
 private readonly workingPaperPreparations = new Map<string, Promise<SealCaseRecord>>()
@@ -690,589 +620,76 @@ checkHealth(): void {
     }
 
 provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): SealProfile {
-      const normalizedAuthUserId = authUserId.trim()
-      const username = input.username.trim()
-      const displayName = input.displayName.trim() || username
-      const timestamp = nowIso()
-
-      if (!normalizedAuthUserId || !username) {
-        throw new HttpError(400, 'Seal profile 初始化参数无效')
-      }
-
-      this.db.prepare(
-        `insert into seal_profiles(auth_user_id, username, display_name, status, created_at, updated_at)
-         values(?, ?, ?, 'active', ?, ?)
-         on conflict(auth_user_id) do update set
-           username = excluded.username,
-           display_name = excluded.display_name,
-           updated_at = excluded.updated_at`,
-      ).run(normalizedAuthUserId, username, displayName, timestamp, timestamp)
-
-      const profile = this.getProfileByAuthUserId(normalizedAuthUserId)
-      if (!profile) {
-        throw new HttpError(500, 'Seal profile 初始化失败')
-      }
-
-      return profile
-    }
+  return repositoryCaseOperations.provisionPlatformUserProfile.call(this, this.db, authUserId, input)
+}
 
 listProfiles(): SealProfile[] {
-      const rows = this.db.prepare(
-        `select auth_user_id as authUserId,
-                username,
-                display_name as displayName,
-                role,
-                status,
-                created_at as createdAt,
-                updated_at as updatedAt
-           from seal_profiles
-           order by status asc, display_name asc, username asc`,
-      ).all() as unknown as Array<Omit<SealProfile, 'role' | 'status'> & { role: string; status: string }>
-      const profiles: SealProfile[] = []
-      for (const row of rows) profiles.push(mapProfile(row))
-      return profiles
-    }
+  return repositoryCaseOperations.listProfiles.call(this, this.db)
+}
 
 setSealRole(authUserId: string, input: SetSealRoleInput): SealPermissionState {
-      if (input.isPlatformAdmin) {
-        throw new HttpError(409, '平台管理员在 Seal 中始终是管理员')
-      }
-      const profile = this.findProfileByAuthUserId(authUserId)
-      const timestamp = nowIso()
-      this.db.prepare('update seal_profiles set role = ?, updated_at = ? where auth_user_id = ?').run(
-        input.role,
-        timestamp,
-        profile.authUserId,
-      )
-      this.recordAuditLog('', input.actor, 'platform_role_updated', {
-        targetAuthUserId: profile.authUserId,
-        previousRole: profile.role,
-        nextRole: input.role,
-      })
-
-      return this.permissionState(profile.authUserId)
-    }
+  return repositoryCaseOperations.setSealRole.call(this, this.db, authUserId, input)
+}
 
 setProfileStatus(authUserId: string, input: SetProfileStatusInput): SealPermissionState {
-      if (input.isPlatformAdmin) {
-        throw new HttpError(409, '平台管理员在 Seal 中始终启用')
-      }
-      const profile = this.findProfileByAuthUserId(authUserId)
-      const timestamp = nowIso()
-
-      this.db.exec('begin')
-      try {
-        this.db.prepare('update seal_profiles set status = ?, updated_at = ? where auth_user_id = ?').run(
-          input.status,
-          timestamp,
-          profile.authUserId,
-        )
-        this.recordAuditLog('', input.actor, 'platform_profile_status_updated', {
-          targetAuthUserId: profile.authUserId,
-          previousStatus: profile.status,
-          nextStatus: input.status,
-        })
-        this.db.exec('commit')
-      } catch (error) {
-        this.db.exec('rollback')
-        throw error
-      }
-
-      return this.permissionState(profile.authUserId)
-    }
+  return repositoryCaseOperations.setProfileStatus.call(this, this.db, authUserId, input)
+}
 
 setPermissionOverrides(authUserId: string, input: SetPermissionOverridesInput): SealPermissionState {
-      if (input.isPlatformAdmin) {
-        throw new HttpError(409, '平台管理员始终拥有 Seal 全部权限')
-      }
-      const profile = this.findProfileByAuthUserId(authUserId)
-      const nextOverrides = normalizePermissionOverrides(input.overrides)
-      const previousOverrides = this.listPermissionOverrides(profile.authUserId)
-      const timestamp = nowIso()
-
-      this.db.exec('begin')
-      try {
-        this.db.prepare('delete from seal_permission_overrides where auth_user_id = ?').run(profile.authUserId)
-        const insert = this.db.prepare(
-          `insert into seal_permission_overrides(auth_user_id, permission_key, effect, created_at, updated_at)
-           values(?, ?, ?, ?, ?)`,
-        )
-        for (const override of nextOverrides) {
-          insert.run(profile.authUserId, override.key, override.effect, timestamp, timestamp)
-        }
-        this.db.prepare('update seal_profiles set updated_at = ? where auth_user_id = ?').run(timestamp, profile.authUserId)
-        this.db.exec('commit')
-      } catch (error) {
-        this.db.exec('rollback')
-        throw error
-      }
-
-      this.recordAuditLog('', input.actor, 'platform_permission_overrides_updated', {
-        targetAuthUserId: profile.authUserId,
-        previousOverrides,
-        nextOverrides,
-      })
-
-      return this.permissionState(profile.authUserId)
-    }
+  return repositoryCaseOperations.setPermissionOverrides.call(this, this.db, authUserId, input)
+}
 
 createCase(input: SealCaseInput, actor: SealActor): SealCaseRecord {
-      const normalized = normalizeCaseInput(input)
-      const timestamp = nowIso()
-      const id = createId('seal-case')
-
-      this.db.prepare(
-        `insert into seal_cases(
-           id, title, seal_reason, status, operator_auth_user_id, operator_username, operator_display_name,
-           oa_external_ref, created_at, updated_at
-         ) values(?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        id,
-        normalized.title,
-        normalized.sealReason,
-        actor.authUserId,
-        actor.username,
-        actor.displayName.trim() || actor.username,
-        normalized.oaExternalRef,
-        timestamp,
-        timestamp,
-      )
-
-      const record = this.requireCase(id)
-      indexCase(this.db, record)
-      this.recordAuditLog(id, actor, 'case_created', { title: record.title })
-
-      return record
-    }
+  return repositoryCaseOperations.createCase.call(this, this.db, input, actor)
+}
 
 updateCaseInfo(caseId: string, input: SealCaseInput, actor: SealActor): SealCaseRecord {
-      const record = this.requireCaseForActor(caseId, actor, 'edit')
-      assertDraft(record)
-      assertManualCase(record)
-      const normalized = normalizeCaseInput(input)
-      this.db.prepare(
-        `update seal_cases
-         set title = ?,
-             seal_reason = ?,
-             oa_external_ref = ?,
-             updated_at = ?
-         where id = ?`,
-      ).run(normalized.title, normalized.sealReason, normalized.oaExternalRef, nowIso(), record.id)
-
-      const updated = this.requireCase(record.id)
-      indexCase(this.db, updated)
-      this.recordAuditLog(record.id, actor, 'case_info_updated', { title: updated.title })
-
-      return updated
-    }
+  return repositoryCaseOperations.updateCaseInfo.call(this, this.db, caseId, input, actor)
+}
 
 transferInboxCase(caseId: string, targetAuthUserId: string, actor: SealActor): SealCaseRecord {
-      const record = this.requireCase(caseId)
-      const isAdmin = this.hasGlobalCaseReadAccess(actor)
-      const canTransfer = record.operatorAuthUserId === actor.authUserId || isAdmin
-      if (!canTransfer) {
-        throw new HttpError(403, '只有待办当前负责人或 Seal 管理员可以转交')
-      }
-      if (record.source !== 'feishu' || record.status === 'archived' || record.status === 'closed') {
-        throw new HttpError(409, '只有收件箱内未归档的飞书待办可以转交')
-      }
-      const timestamp = nowIso()
-      this.db.exec('begin immediate')
-      try {
-        const current = this.requireCase(record.id)
-        const canStillTransfer = current.operatorAuthUserId === actor.authUserId || isAdmin
-        if (!canStillTransfer) {
-          throw new HttpError(409, '待办负责人已变更，请刷新收件箱后重试')
-        }
-        if (current.source !== 'feishu' || current.status === 'archived' || current.status === 'closed') {
-          throw new HttpError(409, '待办状态已变更，请刷新收件箱后重试')
-        }
-        if (current.feishuBatchId) {
-          const batch = this.db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(current.feishuBatchId) as { archive_status: string } | undefined
-          if (batch?.archive_status === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档，暂不能转交')
-        }
-        const target = this.findProfileByAuthUserId(targetAuthUserId)
-        if (target.status !== 'active') {
-          throw new HttpError(409, '目标用户未开通或已停用 Seal')
-        }
-        if (target.authUserId === current.operatorAuthUserId && !current.feishuBatchId) {
-          throw new HttpError(409, '待办已在该用户的收件箱内')
-        }
-        const batchCases = current.feishuBatchId
-          ? this.db.prepare(
-              `select * from seal_cases
-               where feishu_batch_id = ?
-               order by rowid asc`,
-            ).all(current.feishuBatchId) as unknown as CaseRow[]
-          : [current as unknown as CaseRow]
-        const batchRecords = batchCases.map(mapCase)
-        const activeRecords = batchRecords.filter((item) => item.status !== 'archived' && item.status !== 'closed')
-        if (current.feishuBatchId && activeRecords.length !== batchRecords.length) {
-          throw new HttpError(409, '该飞书批次包含已归档或已关闭附件，不能只转交剩余待办')
-        }
-        if (activeRecords.length === 0 || activeRecords.some((item) => item.source !== 'feishu' || item.status === 'archived' || item.status === 'closed')) {
-          throw new HttpError(409, '待办状态已变更，请刷新收件箱后重试')
-        }
-        if (!isAdmin && activeRecords.some((item) => item.operatorAuthUserId !== actor.authUserId)) {
-          throw new HttpError(409, '该批次待办已被拆分，请联系 Seal 管理员统一转交')
-        }
-        const update = this.db.prepare(
-          `update seal_cases
-           set operator_auth_user_id = ?,
-               operator_username = ?,
-               operator_display_name = ?,
-               updated_at = ?
-           where id = ?`,
-        )
-        for (const item of activeRecords) {
-          update.run(target.authUserId, target.username, target.displayName, timestamp, item.id)
-          const updatedItem = this.requireCase(item.id)
-          indexCase(this.db, updatedItem)
-          this.recordAuditLog(item.id, actor, 'case_transferred', {
-            previousAuthUserId: item.operatorAuthUserId,
-            targetAuthUserId: target.authUserId,
-            batchId: current.feishuBatchId,
-          })
-        }
-        const updated = this.requireCase(current.id)
-        this.db.exec('commit')
-        return updated
-      } catch (error) {
-        this.db.exec('rollback')
-        throw error
-      }
-    }
+  return repositoryCaseOperations.transferInboxCase.call(this, this.db, caseId, targetAuthUserId, actor)
+}
 
 closeInboxCase(caseId: string, actor: SealActor, reason: string): { case: SealCaseRecord; cases: SealCaseRecord[] } {
-      return this.removeInboxTask(caseId, actor, reason, false)
-    }
+  return repositoryCaseOperations.closeInboxCase.call(this, caseId, actor, reason)
+}
 
 dismissInboxCase(caseId: string, actor: SealActor): { case: SealCaseRecord; cases: SealCaseRecord[] } {
-      return this.removeInboxTask(caseId, actor, '已完成，移出收件箱', true)
-    }
+  return repositoryCaseOperations.dismissInboxCase.call(this, caseId, actor)
+}
 
 removeInboxTask(caseId: string, actor: SealActor, reason: string, requireCompleted: boolean): { case: SealCaseRecord; cases: SealCaseRecord[] } {
-      this.requirePermission(actor, 'case.delete_draft')
-      this.requirePermission(actor, 'page.drafts')
-      const record = this.requireCase(caseId)
-      const isAdmin = this.hasGlobalCaseReadAccess(actor)
-      if (record.operatorAuthUserId !== actor.authUserId && !isAdmin) {
-        throw new HttpError(403, '只有待办当前负责人或 Seal 管理员可以关闭该用印任务')
-      }
-      if (typeof reason !== 'string' || !reason.trim()) throw new HttpError(400, '请填写关闭原因')
-      this.db.exec('begin immediate')
-      try {
-        this.requirePermission(actor, 'case.delete_draft')
-        this.requirePermission(actor, 'page.drafts')
-        const current = this.requireCase(caseId)
-        if (current.operatorAuthUserId !== actor.authUserId && !this.hasGlobalCaseReadAccess(actor)) {
-          throw new HttpError(409, '待办负责人已变更，请刷新收件箱后重试')
-        }
-        if (current.source !== 'feishu' || current.status === 'archived' || current.status === 'closed') {
-          throw new HttpError(409, '只有收件箱内未归档的飞书待办可以关闭')
-        }
-        const rows = current.feishuBatchId ? this.batchRows(current.feishuBatchId) : []
-        if (current.feishuBatchId) {
-          const caseCount = this.db.prepare('select count(*) as count from seal_cases where feishu_batch_id = ?').get(current.feishuBatchId) as { count: number }
-          if (rows.length !== caseCount.count || !rows.some((row) => row.id === current.id)) throw new HttpError(409, '待办附件已变更，请刷新收件箱后重试')
-        }
-        if (rows.some((row) => row.archive_status === 'finalizing')) throw new HttpError(409, '该飞书批次正在批量归档，暂不能关闭')
-        const records = current.feishuBatchId ? rows.map(mapCase) : [current]
-        if (rows.some((row) => row.archive_status === 'archived' || row.completion_status === 'archived') || records.some((item) => item.status === 'archived' || item.status === 'closed' || item.source !== 'feishu')) {
-          throw new HttpError(409, '该飞书批次包含已归档或已关闭附件，不能关闭剩余待办')
-        }
-        if (!this.hasGlobalCaseReadAccess(actor) && records.some((item) => item.operatorAuthUserId !== actor.authUserId)) {
-          throw new HttpError(403, '该批次待办已被拆分，请联系 Seal 管理员统一关闭')
-        }
-        if (requireCompleted && (!current.feishuBatchId || records.some((item) => item.feishuCompletionStatus !== 'completed'))) {
-          throw new HttpError(409, '请先完成全部附件后再移出收件箱')
-        }
-        const timestamp = nowIso()
-        for (const item of records) {
-          const summary = { ...item.summaryJson, closeReason: reason.trim(), closedAt: timestamp, closedBy: actor.authUserId }
-          this.db.prepare(`update seal_cases set status = 'closed', summary_json = ?, updated_at = ? where id = ?`)
-            .run(JSON.stringify(summary), timestamp, item.id)
-          const updated = this.requireCase(item.id)
-          indexCase(this.db, updated)
-          this.recordAuditLog(item.id, actor, requireCompleted ? 'case_dismissed' : 'case_closed', {
-            batchId: current.feishuBatchId, feishuInstanceCode: item.feishuInstanceCode, previousStatus: item.status, closeReason: reason.trim(),
-          })
-        }
-        const cases = records.map((item) => this.requireCase(item.id))
-        const updated = cases.find((item) => item.id === caseId)!
-        this.db.exec('commit')
-        return { case: updated, cases }
-      } catch (error) {
-        this.db.exec('rollback')
-        throw error
-      }
-    }
+  return repositoryCaseOperations.removeInboxTask.call(this, this.db, caseId, actor, reason, requireCompleted)
+}
 
 deleteCase(caseId: string, actor: SealActor): { deletedCaseId: string } {
-      const record = this.requireCaseForActor(caseId, actor, 'delete')
-      if (record.source === 'feishu') {
-        throw new HttpError(409, '飞书待办不能彻底删除，请关闭任务或将已完成任务移出收件箱')
-      }
-      if (record.status === 'archived') {
-        throw new HttpError(409, '正式归档记录不能删除')
-      }
-
-      const quarantined = this.quarantineStoredPaths([
-        record.approvalProofPath,
-        record.sourceFilePath,
-        record.normalizedPdfPath,
-        record.previewPdfPath,
-        record.archivedPdfPath,
-      ], record.id)
-      let transactionStarted = false
-      try {
-        this.db.exec('begin immediate')
-        transactionStarted = true
-        this.db.prepare('delete from seal_cases_fts where case_id = ?').run(record.id)
-        this.db.prepare('delete from seal_cases where id = ?').run(record.id)
-        this.recordAuditLog(record.id, actor, 'case_deleted', {
-          sourceFileName: record.sourceFileName,
-          status: record.status,
-          title: record.title,
-        })
-        this.db.exec('commit')
-      } catch (error) {
-        if (transactionStarted) this.db.exec('rollback')
-        quarantined.restore()
-        throw error
-      }
-      try {
-        quarantined.purge()
-      } catch {
-        // The manifest remains on disk and startup cleanup will retry.
-      }
-
-      return { deletedCaseId: record.id }
-    }
+  return repositoryCaseOperations.deleteCase.call(this, this.db, caseId, actor)
+}
 
 listCases(input: { query?: string; status?: string } = {}, actor?: SealActor): SealCaseRecord[] {
-      const status = input.status?.trim()
-      const query = input.query?.trim()
-      const unrestricted = !actor || this.hasGlobalCaseReadAccess(actor)
-      if (query) {
-        const ftsQuery = `${query.replaceAll('"', '""')}*`
-        if (unrestricted) {
-          const rows = this.db
-            .prepare(
-              `select seal_cases.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
-               from seal_cases_fts
-               join seal_cases on seal_cases.id = seal_cases_fts.case_id
-               left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
-               ${CASE_BATCH_METADATA_JOIN_CASES}
-               where seal_cases_fts match ?
-                 and (? = '' or seal_cases.status = ?)
-               order by seal_cases.updated_at desc`,
-            )
-            .all(ftsQuery, status ?? '', status ?? '') as unknown as CaseRow[]
-
-          return mapCases(rows)
-        }
-
-        const rows = this.db
-          .prepare(
-            `select seal_cases.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
-             from seal_cases_fts
-             join seal_cases on seal_cases.id = seal_cases_fts.case_id
-             left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
-             ${CASE_BATCH_METADATA_JOIN_CASES}
-             where seal_cases_fts match ?
-               and (? = '' or seal_cases.status = ?)
-               and (
-                 seal_cases.operator_auth_user_id = ?
-                 or (seal_cases.status not in ('archived', 'closed') and exists (
-                   select 1
-                   from seal_case_grants
-                   where seal_case_grants.case_id = seal_cases.id
-                     and seal_case_grants.grantee_auth_user_id = ?
-                     and (seal_case_grants.can_read = 1 or seal_case_grants.can_write = 1)
-                 ))
-               )
-             order by seal_cases.updated_at desc`,
-          )
-          .all(ftsQuery, status ?? '', status ?? '', actor.authUserId, actor.authUserId) as unknown as CaseRow[]
-
-        return mapCases(rows)
-      }
-
-      if (unrestricted) {
-        const rows = this.db
-          .prepare(
-            `select seal_cases.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
-             from seal_cases
-             left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
-             ${CASE_BATCH_METADATA_JOIN_CASES}
-             where (? = '' or status = ?)
-             order by updated_at desc`,
-          )
-          .all(status ?? '', status ?? '') as unknown as CaseRow[]
-
-        return mapCases(rows)
-      }
-
-      const rows = this.db
-        .prepare(
-          `select seal_cases.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
-           from seal_cases
-           left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
-           ${CASE_BATCH_METADATA_JOIN_CASES}
-           where (? = '' or status = ?)
-             and (
-               operator_auth_user_id = ?
-               or (status not in ('archived', 'closed') and exists (
-                 select 1
-                 from seal_case_grants
-                 where seal_case_grants.case_id = seal_cases.id
-                   and seal_case_grants.grantee_auth_user_id = ?
-                   and (seal_case_grants.can_read = 1 or seal_case_grants.can_write = 1)
-               ))
-             )
-           order by updated_at desc`,
-        )
-        .all(status ?? '', status ?? '', actor.authUserId, actor.authUserId) as unknown as CaseRow[]
-
-      return mapCases(rows)
-    }
+  return repositoryCaseOperations.listCases.call(this, this.db, input, actor)
+}
 
 async writeStoredFile(scope: string, input: StoredFileInput): Promise<string> {
-      const id = createId(scope)
-      const extension = extname(input.originalName) || ''
-      const target = this.storagePath(scope, `${id}${extension}`)
-
-      await mkdir(dirname(target), { recursive: true })
-      await writeFile(target, input.buffer)
-
-      return target
-    }
+  return repositoryFileOperations.writeStoredFile.call(this, scope, input)
+}
 
 setApprovalProof(caseId: string, file: StoredFileInput, actor: SealActor): SealCaseRecord {
-      const record = this.requireCaseForActor(caseId, actor, 'edit')
-      assertDraft(record)
-      assertManualCase(record)
-      if (!file.mimeType.startsWith('image/')) {
-        throw new HttpError(400, 'OA 审批截图必须是图片')
-      }
-
-      const path = this.storagePath('approval', `${record.id}-${safeFileName(file.originalName)}`)
-      mkdirSync(dirname(path), { recursive: true })
-      if (record.approvalProofPath !== path) {
-        this.removeStoredPath(record.approvalProofPath)
-      }
-      writeFileSync(path, file.buffer)
-      this.db.prepare(
-        `update seal_cases
-         set approval_proof_path = ?, approval_proof_file_name = ?, updated_at = ?
-         where id = ?`,
-      ).run(path, safeFileName(file.originalName), nowIso(), record.id)
-
-      const updated = this.updateCaseStatus(this.requireCase(record.id))
-      indexCase(this.db, updated)
-      this.recordAuditLog(record.id, actor, 'approval_proof_uploaded', { fileName: file.originalName })
-
-      return updated
-    }
+  return repositoryFileOperations.setApprovalProof.call(this, this.db, caseId, file, actor)
+}
 
 clearApprovalProof(caseId: string, actor: SealActor): SealCaseRecord {
-      const record = this.requireCaseForActor(caseId, actor, 'edit')
-      assertDraft(record)
-      assertManualCase(record)
-      this.removeStoredPath(record.approvalProofPath)
-      this.db.prepare(
-        `update seal_cases
-         set approval_proof_path = '',
-             approval_proof_file_name = '',
-             updated_at = ?
-         where id = ?`,
-      ).run(nowIso(), record.id)
-
-      const updated = this.updateCaseStatus(this.requireCase(record.id))
-      indexCase(this.db, updated)
-      this.recordAuditLog(record.id, actor, 'approval_proof_cleared')
-
-      return updated
-    }
+  return repositoryFileOperations.clearApprovalProof.call(this, this.db, caseId, actor)
+}
 
 setSourceFile(caseId: string, file: StoredFileInput, normalizedPdfPath: string, pageCount: number, actor: SealActor, preparedWorkingPaper = false, expectedLayersRevision?: number, expectedNormalizedPdfPath?: string): SealCaseRecord {
-      const record = this.requireCaseForActor(caseId, actor, 'edit')
-      assertDraft(record)
-      assertManualCase(record)
-      const identifier = randomUUID()
-      const sourcePath = this.storagePath('source', `${record.id}-${identifier}-${safeFileName(file.originalName)}`)
-      const normalizedTargetPath = this.storagePath('normalized', `${record.id}-${identifier}.pdf`)
-      let sourceCreated = false
-      let normalizedCreated = false
-      let committed = false
-      try {
-        mkdirSync(dirname(sourcePath), { recursive: true })
-        mkdirSync(dirname(normalizedTargetPath), { recursive: true })
-        copyFileSync(normalizedPdfPath, normalizedTargetPath, constants.COPYFILE_EXCL)
-        normalizedCreated = true
-        writeFileSync(sourcePath, file.buffer, { flag: 'wx' })
-        sourceCreated = true
-        this.db.exec('begin immediate')
-        try {
-          const current = this.requireCaseForActor(caseId, actor, 'edit')
-          assertDraft(current)
-          assertManualCase(current)
-          if ((expectedLayersRevision !== undefined && current.layersRevision !== expectedLayersRevision) || (expectedNormalizedPdfPath !== undefined && current.normalizedPdfPath !== expectedNormalizedPdfPath) || current.layersRevision !== record.layersRevision || current.normalizedPdfPath !== record.normalizedPdfPath) throw new HttpError(409, '工作文档或图层已变更，请刷新后重新上传')
-          if (current.feishuBatchId) {
-            const batch = this.db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(current.feishuBatchId) as { archive_status: string } | undefined
-            if (batch?.archive_status === 'finalizing' || batch?.archive_status === 'archived') throw new HttpError(409, '该批次正在归档或已归档，不能替换附件')
-          }
-          const replacing = Boolean(current.sourceFilePath || current.normalizedPdfPath)
-          const summary = { ...current.summaryJson, workingPaperVersion: preparedWorkingPaper ? WORKING_PAPER_VERSION : undefined, workingPaperResizedLayerIds: [] }
-          const result = this.db.prepare(
-            `update seal_cases set source_file_path = ?, source_file_name = ?, normalized_pdf_path = ?, preview_pdf_path = '', page_count = ?, layers_json = ?, layers_revision = layers_revision + 1, summary_json = ?, updated_at = ? where id = ? and layers_revision = ? and normalized_pdf_path = ? and status = ?`,
-          ).run(sourcePath, safeFileName(file.originalName), normalizedTargetPath, Math.max(1, pageCount), JSON.stringify(replacing ? [] : current.layers), JSON.stringify(summary), nowIso(), current.id, current.layersRevision, current.normalizedPdfPath, current.status)
-          if (result.changes !== 1) throw new HttpError(409, '工作文档已变更，请刷新后重新上传')
-          if (current.feishuBatchId) this.db.prepare(`update seal_feishu_batch_items set completion_status = 'pending', completed_layers_revision = 0, completed_at = '' where batch_id = ? and case_id = ?`).run(current.feishuBatchId, current.id)
-          const updated = this.updateCaseStatus(this.requireCase(current.id))
-          indexCase(this.db, updated)
-          this.recordAuditLog(current.id, actor, 'source_file_uploaded', { fileName: file.originalName, pageCount, replaced: replacing })
-          this.db.exec('commit')
-          committed = true
-        } catch (error) {
-          this.db.exec('rollback')
-          throw error
-        }
-      } finally {
-        if (!committed) {
-          if (sourceCreated) this.removeStoredPath(sourcePath)
-          if (normalizedCreated) this.removeStoredPath(normalizedTargetPath)
-        }
-      }
-      // Only consume a task-created pending input; historical files remain immutable.
-      if (normalizedPdfPath !== record.normalizedPdfPath && normalizedPdfPath.startsWith(this.storagePath('normalized', '.pending-'))) this.removeStoredPath(normalizedPdfPath)
-      return this.requireCase(record.id)
-    }
+  return repositoryFileOperations.setSourceFile.call(this, this.db, caseId, file, normalizedPdfPath, pageCount, actor, preparedWorkingPaper, expectedLayersRevision, expectedNormalizedPdfPath)
+}
 
 clearSourceFile(caseId: string, actor: SealActor): SealCaseRecord {
-      const record = this.requireCaseForActor(caseId, actor, 'edit')
-      assertDraft(record)
-      assertManualCase(record)
-      this.removeStoredPath(record.sourceFilePath)
-      this.removeStoredPath(record.normalizedPdfPath)
-      this.db.prepare(
-        `update seal_cases
-         set source_file_path = '',
-             source_file_name = '',
-             normalized_pdf_path = '',
-             page_count = 0,
-             layers_json = '[]',
-             updated_at = ?
-         where id = ?`,
-      ).run(nowIso(), record.id)
-
-      const updated = this.updateCaseStatus(this.requireCase(record.id))
-      indexCase(this.db, updated)
-      this.recordAuditLog(record.id, actor, 'source_file_cleared')
-
-      return updated
-    }
+  return repositoryFileOperations.clearSourceFile.call(this, this.db, caseId, actor)
+}
 
 prepareA4WorkingPaper(caseId: string, actor: SealActor, previewRenderer?: PreviewPdfRenderer): Promise<SealCaseRecord> {
       this.requirePermission(actor, 'case.layers.manage')
@@ -1363,676 +780,84 @@ private async prepareA4WorkingPaperOnce(caseId: string, actor: SealActor, previe
     }
 
 setLayers(caseId: string, layers: SealLayer[], actor: SealActor, expectedLayersRevision?: number): SealCaseRecord {
-      const record = this.requireCaseForActor(caseId, actor, 'edit')
-      assertDraft(record)
-      const checkRevision = (current: SealCaseRecord) => {
-        if (current.summaryJson.workingPaperVersion === WORKING_PAPER_VERSION && expectedLayersRevision === undefined) throw new HttpError(409, '工作文档版本已更新，请刷新工作台后再保存')
-        if (expectedLayersRevision !== undefined && (!Number.isInteger(expectedLayersRevision) || expectedLayersRevision < 0)) throw new HttpError(400, '图层版本无效')
-        if (expectedLayersRevision !== undefined && current.layersRevision !== expectedLayersRevision) throw new HttpError(409, '图层已变更，请刷新工作台后再保存')
-      }
-      checkRevision(record)
-      const validated = this.requireLayerAssetsForActor(layers, actor, record.id)
-      const nextLayersJson = JSON.stringify(validated.layers)
-      if (nextLayersJson === JSON.stringify(record.layers)) return record
-      if (record.source === 'feishu' && record.feishuBatchId) {
-        const batch = this.db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(record.feishuBatchId) as { archive_status: string } | undefined
-        if (batch?.archive_status === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档，暂不能修改附件')
-      }
-      const timestamp = nowIso()
-      this.db.exec('begin immediate')
-      try {
-        const current = this.requireCaseForActor(caseId, actor, 'edit')
-        assertDraft(current)
-        checkRevision(current)
-        this.requireLayerAssetsForActor(layers, actor, current.id)
-        if (record.source === 'feishu' && record.feishuBatchId) {
-          const batch = this.db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(record.feishuBatchId) as { archive_status: string } | undefined
-          if (batch?.archive_status === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档，暂不能修改附件')
-        }
-        this.db.prepare('update seal_cases set layers_json = ?, layers_revision = layers_revision + 1, updated_at = ? where id = ?').run(nextLayersJson, timestamp, record.id)
-        if (record.source === 'feishu' && record.feishuBatchId) {
-          this.db.prepare(
-            `update seal_feishu_batch_items
-             set completion_status = 'pending', completed_layers_revision = 0, completed_at = ''
-             where batch_id = ? and case_id = ?`,
-          ).run(record.feishuBatchId, record.id)
-        }
-        this.db.exec('commit')
-      } catch (error) {
-        this.db.exec('rollback')
-        throw error
-      }
-      const updated = this.requireCase(record.id)
-      indexCase(this.db, updated)
-      this.recordAuditLog(record.id, actor, 'layers_updated', { layerCount: layers.length })
-
-      return updated
-    }
+  return repositoryFileOperations.setLayers.call(this, this.db, caseId, layers, actor, expectedLayersRevision)
+}
 
 finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor, expectedLayersRevision?: number, expectedNormalizedPdfPath?: string): SealCaseRecord {
-      const record = this.requireCaseForActor(caseId, actor, 'finalize')
-      this.db.exec('begin immediate')
-      try {
-        this.requirePermission(actor, 'case.finalize')
-        const current = this.requireCaseForActor(caseId, actor, 'finalize')
-        assertDraft(current)
-        assertWorkingPaperPrepared(current)
-        if (current.status !== record.status || current.sourceFilePath !== record.sourceFilePath || current.source !== record.source || current.layersRevision !== record.layersRevision || current.normalizedPdfPath !== record.normalizedPdfPath
-          || (expectedLayersRevision !== undefined && expectedLayersRevision !== current.layersRevision) || (expectedNormalizedPdfPath !== undefined && expectedNormalizedPdfPath !== current.normalizedPdfPath)) throw new HttpError(409, '工作文档或图层已变更，请保存后重新归档')
-        if (current.source === 'manual' && !current.approvalProofPath) throw new HttpError(400, '请先上传 OA 审批截图')
-        if (!current.normalizedPdfPath) throw new HttpError(400, '请先上传合同文件')
-        if (current.layers.length === 0) throw new HttpError(400, '请先放置至少一个印章、签名或日期')
-        const validated = this.requireLayerAssetsForActor(current.layers, actor, current.id)
-        assertStampCoverage(current, validated.layers)
-        const timestamp = nowIso()
-        const result = this.db.prepare(
-          `update seal_cases set archived_pdf_path = ?, status = 'archived', archived_at = ?, updated_at = ? where id = ? and status = ? and layers_revision = ? and normalized_pdf_path = ? and source_file_path = ?`,
-        ).run(archivedPdfPath, timestamp, timestamp, current.id, current.status, current.layersRevision, current.normalizedPdfPath, current.sourceFilePath)
-        if (result.changes !== 1) throw new HttpError(409, '工作文档或图层已变更，请保存后重新归档')
-        const updated = this.requireCase(current.id)
-        indexCase(this.db, updated)
-        this.recordAuditLog(current.id, actor, 'case_finalized', { archivedPdfPath, usedAssets: usedAssetDetails(validated.layers) })
-        this.db.exec('commit')
-        return updated
-      } catch (error) {
-        this.db.exec('rollback')
-        throw error
-      }
-    }
+  return repositoryFileOperations.finalizeCase.call(this, this.db, caseId, archivedPdfPath, actor, expectedLayersRevision, expectedNormalizedPdfPath)
+}
 
 getFeishuBatchWorkbench(batchId: string, actor: SealActor, action: SealCaseAction = 'read'): FeishuBatchWorkbench {
-      const records = this.requireBatchRecords(batchId, actor, action)
-      return this.workbenchFromRecords(batchId, records, actor)
-    }
+  return repositoryFileOperations.getFeishuBatchWorkbench.call(this, batchId, actor, action)
+}
 
 completeFeishuBatchItem(batchId: string, caseId: string, expectedLayersRevision: number, actor: SealActor): FeishuBatchWorkbench {
-      if (!Number.isInteger(expectedLayersRevision) || expectedLayersRevision < 0) throw new HttpError(400, '图层版本无效')
-      const initial = this.requireBatchRecords(batchId, actor, 'finalize')
-      const target = initial.find((item) => item.record.id === caseId)
-      if (!target || target.record.source !== 'feishu' || target.record.feishuBatchId !== batchId) throw new HttpError(404, '飞书批次附件不存在')
-      if (target.row.archive_status === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档')
-      assertDraft(target.record)
-      assertWorkingPaperPrepared(target.record)
-      if (!target.record.normalizedPdfPath || target.record.layers.length === 0) throw new HttpError(409, '请先放置至少一个印章、签名或日期')
-      if (target.record.layersRevision !== expectedLayersRevision) throw new HttpError(409, '附件图层已变更，请保存后重新完成')
-      const validated = this.requireLayerAssetsForActor(target.record.layers, actor, target.record.id)
-      assertStampCoverage(target.record, validated.layers)
-      const timestamp = nowIso()
-      this.db.exec('begin immediate')
-      try {
-        const currentRecords = this.requireBatchRecords(batchId, actor, 'finalize')
-        const currentItem = currentRecords.find((item) => item.record.id === caseId)
-        if (!currentItem) throw new HttpError(404, '飞书批次附件不存在')
-        if (currentItem.row.archive_status !== 'active') throw new HttpError(409, '该飞书批次正在归档或已归档，不能完成附件')
-        const current = currentItem.record
-        assertDraft(current)
-        assertWorkingPaperPrepared(current)
-        if (!current.normalizedPdfPath || current.layers.length === 0) throw new HttpError(409, '请先放置至少一个印章、签名或日期')
-        if (current.layersRevision !== expectedLayersRevision) throw new HttpError(409, '附件图层已变更，请保存后重新完成')
-        const currentValidated = this.requireLayerAssetsForActor(current.layers, actor, current.id)
-        assertStampCoverage(current, currentValidated.layers)
-        this.db.prepare(
-          `update seal_feishu_batch_items
-           set completion_status = 'completed', completed_layers_revision = ?, completed_at = ?
-           where batch_id = ? and case_id = ?`,
-        ).run(expectedLayersRevision, timestamp, batchId, caseId)
-        this.recordAuditLog(caseId, actor, 'feishu_batch_item_completed', { batchId, layersRevision: expectedLayersRevision })
-        this.db.exec('commit')
-      } catch (error) {
-        this.db.exec('rollback')
-        throw error
-      }
-      return this.workbenchFromRecords(batchId, this.requireBatchRecords(batchId, actor, 'finalize'), actor)
-    }
+  return repositoryFileOperations.completeFeishuBatchItem.call(this, this.db, batchId, caseId, expectedLayersRevision, actor)
+}
 
 claimFeishuBatchForFinalization(batchId: string, actor: SealActor): { attemptId: string; cases: Array<{ record: SealCaseRecord; attachmentIndex: number }> } {
-      const initial = this.requireBatchRecords(batchId, actor, 'finalize')
-      const workbench = this.workbenchFromRecords(batchId, initial, actor)
-      if (workbench.archiveStatus === 'archived') return { attemptId: '', cases: initial.map(({ row, record }) => ({ record, attachmentIndex: row.attachment_index })) }
-      if (workbench.archiveStatus === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档')
-      this.assertBatchFinalizable(initial, actor)
-      const attemptId = createId('feishu-finalize')
-      this.db.exec('begin immediate')
-      try {
-        const active = this.requireBatchRecords(batchId, actor, 'finalize')
-        const current = this.workbenchFromRecords(batchId, active, actor)
-        if (current.archiveStatus !== 'active') throw new HttpError(409, '该飞书批次状态已变更，请刷新后重试')
-        this.assertBatchFinalizable(active, actor)
-        this.db.prepare(
-          `update seal_feishu_approval_batches
-           set archive_status = 'finalizing', finalization_attempt_id = ?, updated_at = ?
-           where id = ?`,
-        ).run(attemptId, nowIso(), batchId)
-        this.db.exec('commit')
-        return { attemptId, cases: active.map(({ row, record }) => ({ record, attachmentIndex: row.attachment_index })) }
-      } catch (error) {
-        this.db.exec('rollback')
-        throw error
-      }
-    }
+  return repositoryFileOperations.claimFeishuBatchForFinalization.call(this, this.db, batchId, actor)
+}
 
 finalizeFeishuBatch(batchId: string, attemptId: string, files: Array<{ caseId: string; path: string; attachmentIndex: number }>, actor: SealActor): { batch: FeishuBatchWorkbench; files: FeishuBatchFinalizeFile[] } {
-      const fileByCaseId = new Map(files.map((file) => [file.caseId, file]))
-      let publishedDirectory = ''
-      let pendingDirectory = ''
-      this.db.exec('begin immediate')
-      try {
-        const records = this.requireBatchRecords(batchId, actor, 'finalize')
-        const batch = records[0]?.row
-        if (!batch) throw new HttpError(404, '飞书用印批次不存在')
-        if (batch.archive_status === 'archived') {
-          this.db.exec('commit')
-          return {
-            batch: this.workbenchFromRecords(batchId, records, actor),
-            files: records.map(({ row, record }) => ({ caseId: record.id, attachmentIndex: row.attachment_index, fileName: safeFileName(record.sourceFileName.replace(/\.[^.]+$/, '') + '-已盖章.pdf') })),
-          }
-        }
-        if (batch.archive_status !== 'finalizing' || batch.finalization_attempt_id !== attemptId) throw new HttpError(409, '批量归档任务已失效，请刷新后重试')
-        this.assertBatchFinalizable(records, actor)
-        const timestamp = nowIso()
-        for (const { record } of records) {
-          if (record.status !== 'archived') {
-            const file = fileByCaseId.get(record.id)
-            if (!file || !existsSync(file.path)) throw new HttpError(409, '批量归档输出不完整')
-          }
-        }
-        const firstPending = files[0]
-        if (!firstPending) throw new HttpError(409, '批量归档输出不完整')
-        pendingDirectory = dirname(firstPending.path)
-        const expectedPendingDirectory = this.storagePath('archive', '.pending', batchId, attemptId)
-        if (pendingDirectory !== expectedPendingDirectory || files.some((file) => dirname(file.path) !== pendingDirectory)) {
-          throw new HttpError(409, '批量归档输出位置无效')
-        }
-        publishedDirectory = this.storagePath('archive', 'batches', batchId, attemptId)
-        mkdirSync(dirname(publishedDirectory), { recursive: true })
-        if (existsSync(publishedDirectory)) throw new HttpError(409, '批量归档输出目录已存在')
-        renameSync(pendingDirectory, publishedDirectory)
-        for (const { row, record } of records) {
-          if (record.status === 'archived') continue
-          const finalPath = join(publishedDirectory, `${record.id}.pdf`)
-          if (!existsSync(finalPath)) throw new HttpError(409, '批量归档文件不存在')
-          this.db.prepare(`update seal_cases set archived_pdf_path = ?, status = 'archived', archived_at = ?, updated_at = ? where id = ?`).run(finalPath, timestamp, timestamp, record.id)
-          this.db.prepare(`update seal_feishu_batch_items set completion_status = 'archived', archived_at = ? where batch_id = ? and case_id = ?`).run(timestamp, batchId, record.id)
-          indexCase(this.db, this.requireCase(record.id))
-          this.recordAuditLog(record.id, actor, 'feishu_batch_item_archived', { batchId, attachmentIndex: row.attachment_index })
-        }
-        this.db.prepare(`update seal_feishu_approval_batches set archive_status = 'archived', finalization_attempt_id = '', finalized_at = ?, updated_at = ? where id = ?`).run(timestamp, timestamp, batchId)
-        this.db.exec('commit')
-        const refreshed = this.requireBatchRecords(batchId, actor, 'download')
-        return {
-          batch: this.workbenchFromRecords(batchId, refreshed, actor),
-          files: refreshed.map(({ row, record }) => ({ caseId: record.id, attachmentIndex: row.attachment_index, fileName: safeFileName(record.sourceFileName.replace(/\.[^.]+$/, '') + '-已盖章.pdf') })),
-        }
-      } catch (error) {
-        this.db.exec('rollback')
-        try {
-          if (publishedDirectory && pendingDirectory && existsSync(publishedDirectory) && !existsSync(pendingDirectory)) {
-            mkdirSync(dirname(pendingDirectory), { recursive: true })
-            renameSync(publishedDirectory, pendingDirectory)
-          }
-        } catch {
-          // The database remains unarchived; recovery on restart clears a stranded attempt.
-        }
-        throw error
-      }
-    }
+  return repositoryFileOperations.finalizeFeishuBatch.call(this, this.db, batchId, attemptId, files, actor)
+}
 
 releaseFeishuBatchFinalization(batchId: string, attemptId: string): void {
-      const claimed = this.db.prepare(
-        `select id from seal_feishu_approval_batches
-         where id = ? and archive_status = 'finalizing' and finalization_attempt_id = ?`,
-      ).get(batchId, attemptId)
-      if (!claimed) return
-      this.removeBatchFinalizationDirectory(this.storagePath('archive', '.pending', batchId, attemptId))
-      this.removeBatchFinalizationDirectory(this.storagePath('archive', 'batches', batchId, attemptId))
-      this.db.prepare(`update seal_feishu_approval_batches set archive_status = 'active', finalization_attempt_id = '', updated_at = ? where id = ? and archive_status = 'finalizing' and finalization_attempt_id = ?`).run(nowIso(), batchId, attemptId)
-    }
+  return repositoryFileOperations.releaseFeishuBatchFinalization.call(this, this.db, this.removeBatchFinalizationDirectory, batchId, attemptId)
+}
 
 createAssetFolder(input: CreateAssetFolderInput, actor: SealActor): SealAssetFolder {
-      assertCanMaintainAssetFolder((key) => this.hasPermission(actor, key))
-      const name = normalizeAssetFolderName(input.name)
-      const existing = this.db.prepare('select * from seal_asset_folders where kind = ? and name = ?').get('stamp', name) as AssetFolderRow | undefined
-      if (existing) {
-        throw new HttpError(409, '文件夹名称已存在')
-      }
-
-      const id = createId('asset-folder')
-      const timestamp = nowIso()
-      this.db.prepare(
-        `insert into seal_asset_folders(id, kind, name, created_at)
-         values(?, 'stamp', ?, ?)`,
-      ).run(id, name, timestamp)
-
-      const folder = this.getAssetFolder(id)
-      if (!folder) {
-        throw new HttpError(500, '印章文件夹创建失败')
-      }
-      this.recordAuditLog('', actor, 'asset_folder_created', { id: folder.id, name: folder.name })
-
-      return folder
-    }
+  return repositoryAssetOperations.createAssetFolder.call(this, this.db, input, actor)
+}
 
 listAssetFolders(): SealAssetFolder[] {
-      const rows = this.db
-        .prepare(
-          `select *
-           from seal_asset_folders
-           where kind = 'stamp'
-           order by name asc, created_at asc`,
-        )
-        .all() as unknown as AssetFolderRow[]
-
-      return rows.map(mapAssetFolder)
-    }
+  return repositoryAssetOperations.listAssetFolders.call(this, this.db)
+}
 
 updateAssetFolder(id: string, input: UpdateAssetFolderInput, actor: SealActor): SealAssetFolder {
-      assertCanMaintainAssetFolder((key) => this.hasPermission(actor, key))
-      const existing = this.requireAssetFolder(id)
-      const name = normalizeAssetFolderName(input.name)
-      const duplicate = this.db
-        .prepare('select * from seal_asset_folders where kind = ? and name = ? and id <> ?')
-        .get('stamp', name, existing.id) as AssetFolderRow | undefined
-      if (duplicate) {
-        throw new HttpError(409, '文件夹名称已存在')
-      }
-
-      this.db.prepare('update seal_asset_folders set name = ? where id = ?').run(name, existing.id)
-      const folder = this.requireAssetFolder(existing.id)
-      this.recordAuditLog('', actor, 'asset_folder_updated', { id: folder.id, name: folder.name, previousName: existing.name })
-
-      return folder
-    }
+  return repositoryAssetOperations.updateAssetFolder.call(this, this.db, id, input, actor)
+}
 
 async createAsset(input: CreateAssetInput, actor: SealActor): Promise<SealAssetVersion> {
-      if (input.kind === 'stamp' && !this.hasPermission(actor, 'asset.stamp.manage')) {
-        throw new HttpError(403, '仅管理员可维护公共印章')
-      }
-      if (input.kind === 'signature' && !this.hasPermission(actor, 'asset.signature.manage')) {
-        throw new HttpError(403, 'Seal 权限不足：个人签名维护')
-      }
-      if (input.kind === 'signature' && !input.name.trim()) {
-        throw new HttpError(400, '签名名称不能为空')
-      }
-
-      const folderId = this.normalizedAssetFolderId(input.kind, input.folderId)
-      const defaultRotation = normalizeAssetDefaultRotation(input.defaultRotation)
-      const image = await normalizeAssetImage(input)
-      const id = createId('asset-version')
-      const assetId = createId('asset')
-      const path = this.storagePath('assets', `${id}.png`)
-      const timestamp = nowIso()
-
-      await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, image.png)
-      this.insertAssetVersion({
-        assetId,
-        createdAt: timestamp,
-        defaultRotation,
-        folderId,
-        id,
-        image,
-        imagePath: path,
-        kind: input.kind,
-        name: input.name.trim(),
-        ownerAuthUserId: input.kind === 'signature' ? actor.authUserId : '',
-      })
-
-      const asset = this.listAssetVersions([id])[0]
-      this.recordAuditLog('', actor, 'asset_created', { folderId: asset.folderId, kind: asset.kind, name: asset.name })
-
-      return asset
-    }
+  return repositoryAssetOperations.createAsset.call(this, input, actor)
+}
 
 async replaceAssetImage(id: string, input: StoredFileInput, actor: SealActor): Promise<SealAssetVersion> {
-      const existing = this.listAssetVersions([id])[0]
-      if (!existing) {
-        throw new HttpError(404, '印章或签名不存在')
-      }
-      assertCanMaintainAsset(existing, actor, (key) => this.hasPermission(actor, key))
-      if (!existing.enabled) {
-        throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
-      }
-
-      const image = await normalizeAssetImage(input)
-      const nextId = createId('asset-version')
-      const path = this.storagePath('assets', `${nextId}.png`)
-      const timestamp = nowIso()
-
-      await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, image.png)
-      try {
-        this.db.exec('begin immediate')
-        const currentRow = this.db.prepare('select enabled, folder_id, name from seal_asset_versions where id = ?').get(id) as {
-          enabled: number
-          folder_id: string
-          name: string
-        } | undefined
-        if (
-          currentRow?.enabled !== 1 ||
-          currentRow.folder_id !== existing.folderId ||
-          currentRow.name !== existing.name
-        ) {
-          throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
-        }
-        this.disableAssetVersion(id)
-        this.insertAssetVersion({
-          assetId: existing.assetId,
-          createdAt: timestamp,
-          defaultRotation: existing.defaultRotation,
-          folderId: existing.folderId,
-          id: nextId,
-          image,
-          imagePath: path,
-          kind: existing.kind,
-          name: existing.name,
-          ownerAuthUserId: existing.ownerAuthUserId,
-        })
-        this.db.exec('commit')
-      } catch (error) {
-        try {
-          this.db.exec('rollback')
-        } catch {
-          // Preserve the original database error.
-        }
-        rmSync(path, { force: true })
-        throw error
-      }
-
-      const asset = this.listAssetVersions([nextId])[0]
-      this.recordAuditLog('', actor, 'asset_image_replaced', {
-        assetId: existing.assetId,
-        folderId: existing.folderId,
-        kind: existing.kind,
-        name: existing.name,
-        nextVersionId: asset.id,
-        previousVersionId: existing.id,
-      })
-
-      return { ...asset, canRestoreCrop: false }
-    }
+  return repositoryAssetOperations.replaceAssetImage.call(this, this.db, id, input, actor)
+}
 
 async updateAssetImageSettings(id: string, input: UpdateAssetImageSettingsInput, actor: SealActor): Promise<SealAssetVersion> {
-      const existing = this.listAssetVersions([id])[0]
-      if (!existing) {
-        throw new HttpError(404, '印章或签名不存在')
-      }
-      assertCanMaintainAsset(existing, actor, (key) => this.hasPermission(actor, key))
-      if (!existing.enabled) {
-        throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
-      }
-
-      if (!input.crop && input.defaultRotation === undefined) {
-        throw new HttpError(400, '请提供裁剪范围或默认旋转角度')
-      }
-
-      const defaultRotation = normalizeAssetDefaultRotation(input.defaultRotation, existing.defaultRotation)
-      const source = await readFile(existing.imagePath)
-      const crop = input.crop ? normalizeAssetImageCrop(input.crop) : null
-      let image: Awaited<ReturnType<typeof normalizeAssetImage>>
-      if (crop) {
-        const metadata = await sharp(source).metadata()
-        const sourceWidth = metadata.width ?? existing.widthPx
-        const sourceHeight = metadata.height ?? existing.heightPx
-        if (sourceWidth < 1 || sourceHeight < 1) {
-          throw new HttpError(400, '印章图片尺寸无效')
-        }
-        const left = Math.min(sourceWidth - 1, Math.max(0, Math.floor(crop.xRatio * sourceWidth)))
-        const top = Math.min(sourceHeight - 1, Math.max(0, Math.floor(crop.yRatio * sourceHeight)))
-        const right = Math.min(sourceWidth, Math.max(left + 1, Math.ceil((crop.xRatio + crop.widthRatio) * sourceWidth)))
-        const bottom = Math.min(sourceHeight, Math.max(top + 1, Math.ceil((crop.yRatio + crop.heightRatio) * sourceHeight)))
-        const cropped = await sharp(source)
-          .extract({ left, top, width: right - left, height: bottom - top })
-          .png()
-          .toBuffer()
-        image = await normalizeAssetImage({ buffer: cropped, mimeType: 'image/png', originalName: `${existing.name}.png` })
-      } else {
-        image = {
-          imageHash: existing.imageHash,
-          imageSizeBytes: source.length,
-          png: source,
-          widthPx: existing.widthPx,
-          heightPx: existing.heightPx,
-        }
-      }
-      const nextId = createId('asset-version')
-      const path = this.storagePath('assets', `${nextId}.png`)
-      const timestamp = nowIso()
-
-      await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, image.png)
-      try {
-        this.db.exec('begin immediate')
-        const currentRow = this.db.prepare('select enabled, folder_id, name from seal_asset_versions where id = ?').get(id) as {
-          enabled: number
-          folder_id: string
-          name: string
-        } | undefined
-        if (
-          currentRow?.enabled !== 1 ||
-          currentRow.folder_id !== existing.folderId ||
-          currentRow.name !== existing.name
-        ) {
-          throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
-        }
-        this.disableAssetVersion(id)
-        this.insertAssetVersion({
-          assetId: existing.assetId,
-          createdAt: timestamp,
-          defaultRotation,
-          folderId: existing.folderId,
-          id: nextId,
-          image,
-          imagePath: path,
-          kind: existing.kind,
-          name: existing.name,
-          ownerAuthUserId: existing.ownerAuthUserId,
-        })
-        this.db.exec('commit')
-      } catch (error) {
-        try {
-          this.db.exec('rollback')
-        } catch {
-          // Preserve the original database error.
-        }
-        rmSync(path, { force: true })
-        throw error
-      }
-
-      const asset = this.listAssetVersions([nextId])[0]
-      this.recordAuditLog('', actor, crop ? 'asset_image_cropped' : 'asset_default_rotation_updated', {
-        assetId: existing.assetId,
-        ...(crop ? { crop } : {}),
-        defaultRotation,
-        nextVersionId: asset.id,
-        previousVersionId: existing.id,
-      })
-
-      return { ...asset, canRestoreCrop: crop ? true : existing.canRestoreCrop }
-    }
+  return repositoryAssetOperations.updateAssetImageSettings.call(this, this.db, id, input, actor)
+}
 
 async restoreAssetCrop(id: string, actor: SealActor): Promise<SealAssetVersion> {
-      const existing = this.listAssetVersions([id])[0]
-      if (!existing) {
-        throw new HttpError(404, '印章或签名不存在')
-      }
-      assertCanMaintainAsset(existing, actor, (key) => this.hasPermission(actor, key))
-      if (!existing.enabled) {
-        throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
-      }
-
-      const sourceVersion = this.findCropRestoreSource(existing)
-      if (!sourceVersion) {
-        throw new HttpError(409, '当前图片没有可恢复的裁切版本')
-      }
-      const source = await readFile(sourceVersion.imagePath)
-      const image = {
-        imageHash: sourceVersion.imageHash,
-        imageSizeBytes: source.length,
-        png: source,
-        widthPx: sourceVersion.widthPx,
-        heightPx: sourceVersion.heightPx,
-      }
-      const nextId = createId('asset-version')
-      const path = this.storagePath('assets', `${nextId}.png`)
-      const timestamp = nowIso()
-
-      await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, image.png)
-      try {
-        this.db.exec('begin immediate')
-        const currentRow = this.db.prepare('select enabled, folder_id, name from seal_asset_versions where id = ?').get(id) as {
-          enabled: number
-          folder_id: string
-          name: string
-        } | undefined
-        if (
-          currentRow?.enabled !== 1 ||
-          currentRow.folder_id !== existing.folderId ||
-          currentRow.name !== existing.name
-        ) {
-          throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
-        }
-        this.disableAssetVersion(id)
-        this.insertAssetVersion({
-          assetId: existing.assetId,
-          createdAt: timestamp,
-          defaultRotation: existing.defaultRotation,
-          folderId: existing.folderId,
-          id: nextId,
-          image,
-          imagePath: path,
-          kind: existing.kind,
-          name: existing.name,
-          ownerAuthUserId: existing.ownerAuthUserId,
-        })
-        this.db.exec('commit')
-      } catch (error) {
-        try {
-          this.db.exec('rollback')
-        } catch {
-          // Preserve the original database error.
-        }
-        rmSync(path, { force: true })
-        throw error
-      }
-
-      const asset = this.listAssetVersions([nextId])[0]
-      this.recordAuditLog('', actor, 'asset_crop_restored', {
-        assetId: existing.assetId,
-        nextVersionId: asset.id,
-        previousVersionId: existing.id,
-        restoredVersionId: sourceVersion.id,
-      })
-
-      return { ...asset, canRestoreCrop: false }
-    }
+  return repositoryAssetOperations.restoreAssetCrop.call(this, this.db, id, actor)
+}
 
 listAssets(actor: SealActor, options: { sharedOnly?: boolean } = {}): SealAssetVersion[] {
-      const rows = this.db
-        .prepare(
-          `select *
-           from seal_asset_versions
-           where kind = 'stamp'
-              or (? = 0 and owner_auth_user_id = ?)
-           order by kind asc, enabled desc, name asc, created_at desc`,
-        )
-        .all(options.sharedOnly ? 1 : 0, actor.authUserId) as unknown as AssetRow[]
-
-      const assets: SealAssetVersion[] = []
-      for (const row of rows) assets.push(this.withCropRestoreStatus(mapAsset(row)))
-      return assets
-    }
+  return repositoryAssetOperations.listAssets.call(this, this.db, actor, options)
+}
 
 setAssetEnabled(id: string, enabled: boolean, actor: SealActor): SealAssetVersion {
-      return this.updateAsset(id, { enabled }, actor)
-    }
+  return repositoryAssetOperations.setAssetEnabled.call(this, id, enabled, actor)
+}
 
 updateAsset(id: string, input: UpdateAssetInput, actor: SealActor): SealAssetVersion {
-      const existing = this.listAssetVersions([id])[0]
-      if (!existing) {
-        throw new HttpError(404, '印章或签名不存在')
-      }
-      assertCanMaintainAsset(existing, actor, (key) => this.hasPermission(actor, key))
-
-      const nextName = input.name === undefined ? existing.name : input.name.trim()
-      if (!nextName) {
-        throw new HttpError(400, existing.kind === 'stamp' ? '印章名称不能为空' : '签名名称不能为空')
-      }
-      const nextEnabled = input.enabled ?? existing.enabled
-      const nextFolderId = input.folderId === undefined ? existing.folderId : this.normalizedAssetFolderId(existing.kind, input.folderId)
-
-      this.db.prepare('update seal_asset_versions set name = ?, folder_id = ?, enabled = ? where id = ?').run(
-        nextName,
-        nextFolderId,
-        nextEnabled ? 1 : 0,
-        id,
-      )
-      const updated = this.listAssetVersions([id])[0]
-      this.recordAuditLog('', actor, 'asset_updated', {
-        id,
-        assetId: updated.assetId,
-        enabled: updated.enabled,
-        folderId: updated.folderId,
-        kind: updated.kind,
-        name: updated.name,
-        previousFolderId: existing.folderId,
-        previousName: existing.name,
-      })
-
-      return updated
-    }
+  return repositoryAssetOperations.updateAsset.call(this, this.db, id, input, actor)
+}
 
 deleteAsset(id: string, actor: SealActor): DeleteAssetResult {
-      const existing = this.listAssetVersions([id])[0]
-      if (!existing) {
-        throw new HttpError(404, '印章或签名不存在')
-      }
-      assertCanMaintainAsset(existing, actor, (key) => this.hasPermission(actor, key))
-
-      const rows = this.db.prepare('select * from seal_asset_versions where asset_id = ?').all(existing.assetId) as unknown as AssetRow[]
-      const deletedVersionIds = rows.map((row) => row.id)
-      this.db.prepare('delete from seal_asset_versions where asset_id = ?').run(existing.assetId)
-      for (const row of rows) {
-        this.removeStoredPath(row.image_path)
-      }
-
-      this.recordAuditLog('', actor, 'asset_permanently_deleted', {
-        assetId: existing.assetId,
-        deletedVersionIds,
-        folderId: existing.folderId,
-        kind: existing.kind,
-        name: existing.name,
-      })
-
-      return {
-        deletedAssetId: existing.assetId,
-        deletedVersionIds,
-      }
-    }
+  return repositoryAssetOperations.deleteAsset.call(this, this.db, id, actor)
+}
 
 listAssetVersions(ids: string[]): SealAssetVersion[] {
-      const normalized = ids.map((id) => id.trim()).filter(Boolean)
-      if (normalized.length === 0) {
-        return []
-      }
-
-      const placeholders = normalized.map(() => '?').join(', ')
-      const rows = this.db.prepare(`select * from seal_asset_versions where id in (${placeholders})`).all(...normalized) as unknown as AssetRow[]
-
-      const assets: SealAssetVersion[] = []
-      for (const row of rows) assets.push(this.withCropRestoreStatus(mapAsset(row)))
-      return assets
-    }
+  return repositoryAssetOperations.listAssetVersions.call(this, this.db, ids)
+}
 
 getAssetImageForActor(id: string, actor: SealActor): SealAssetVersion {
-      const asset = this.getAssetVersion(id)
-      if (!asset) {
-        throw new HttpError(404, '印章或签名不存在')
-      }
-      this.assertCanReadAssetImage(asset, actor)
-
-      return asset
-    }
+  return repositoryAssetOperations.getAssetImageForActor.call(this, id, actor)
+}
 
 listAuditLogs(): SealAuditLog[] {
       return (this.db.prepare('select * from seal_audit_logs order by created_at asc, id asc').all() as unknown as AuditRow[]).map(mapAudit)

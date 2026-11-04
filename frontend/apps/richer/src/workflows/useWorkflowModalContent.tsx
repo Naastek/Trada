@@ -1,0 +1,289 @@
+import { type KeyboardEvent } from "react";
+import { ApiError,fileToBase64,richerApi,type Currency,type ExecutionBasis,type LinkedType } from "../api";
+import { type ModalKind } from "../workflowTypes";
+import { errorMessage } from "../workspaceModel";
+import { useWorkflowModalState } from "./useWorkflowModalState";
+
+export function useWorkflowModalContent(props: Parameters<typeof useWorkflowModalState>[0]) {
+  const state = useWorkflowModalState(props);
+  if (!state) return null;
+  const { addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseOwnEntity, chooseParty, clearFolioBinding, confirm, confirmDialog, confirmRecognizedIdentity, contractCommercialPayload, contractDocumentTypes, contractFiles, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, currentDraftAttachments, customerGroupOptions, customerGroups, customerPartyOptions, dealOptions, draftEnabled, draftFolioReferences, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, form, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onClose, onSaved, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeDeal, required, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setForm, setNewCategory, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, setShowContractValidation, sharedContractDealId, submitWorkflowDraft, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, validatedContractProductIds } = state;
+const save = async () => {
+    setError("");
+    try {
+      setSaving(true);
+      if (draftEnabled) { await submitWorkflowDraft(); return; }
+      if (selection.kind === "deal") {
+        if (!required("customerGroupId", "productId") || (boot.businessPortfoliosSupported && !required("businessPortfolioId")) || (boot.capabilities.assignDealOwners && !required("ownerAuthUserId")))
+          throw new ApiError("请选择往来集团、业务组、品名和业务负责人。", 400);
+        await richerApi.createDeal({
+          customerGroupId: form.customerGroupId,
+          ...(form.businessPortfolioId ? { businessPortfolioId: form.businessPortfolioId } : {}),
+          productId: form.productId,
+          ownerAuthUserId: boot.capabilities.assignDealOwners
+            ? form.ownerAuthUserId
+            : undefined,
+        });
+      }
+      if (selection.kind === "dealEdit") {
+        const needsCustomerBinding = Boolean(selection.deal && !selection.deal.customerGroupId && boot.capabilities.manageMasterData);
+        if (!selection.deal || !required("productId") || (needsCustomerBinding && !required("customerGroupId")) || (boot.capabilities.assignDealOwners && !required("ownerAuthUserId")))
+          throw new ApiError("请完整填写可编辑的业务信息。", 400);
+        await richerApi.updateDeal(selection.deal.id, {
+          ...(needsCustomerBinding ? { customerGroupId: form.customerGroupId } : {}),
+          ...(form.businessPortfolioId ? { businessPortfolioId: form.businessPortfolioId } : {}),
+          productId: form.productId,
+          ...(boot.capabilities.assignDealOwners ? { ownerAuthUserId: form.ownerAuthUserId } : {}),
+        });
+      }
+      if (selection.kind === "legalContract") {
+        setShowContractValidation(true);
+        const dealId = selection.deal?.id || form.dealId;
+        const isFrameworkContract = form.commercialTermsMode === "framework";
+        const productIds = validatedContractProductIds();
+        if (!dealId || !required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写合同编号、我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
+        if (!isFrameworkContract && (!required("currency", "quantity", "quantityUnit", "taxBasis", "taxRate", "priceBasis", "paymentDays", "start", "end") || !required(form.pricingMode === "total_amount" ? "totalAmount" : "unitPrice"))) throw new ApiError("请填写高亮的报价和履行条款，或改为框架合同。", 400);
+        await richerApi.createLegalContract({
+          dealId,
+          direction: form.contractDirection as "purchase" | "sale",
+          contractStructure: isFrameworkContract ? "framework" : "complete",
+          contractNumber: form.contractNumber,
+          productIds,
+          ...(isFrameworkContract ? { ownEntityId: form.ownEntityId, partyId: form.contractPartyId } : contractCommercialPayload()),
+          signedDate: form.signedDate || undefined,
+          effectiveDate: form.effectiveDate || undefined,
+          expiryDate: form.expiryDate || undefined,
+        });
+      }
+      if (selection.kind === "contractLink") {
+        if (!selection.contract || !required("counterpartContractId")) throw new ApiError("请选择要绑定的对向合同。", 400);
+        await richerApi.createContractLink(selection.contract.direction === "purchase"
+          ? { purchaseContractId: selection.contract.id, saleContractId: form.counterpartContractId }
+          : { purchaseContractId: form.counterpartContractId, saleContractId: selection.contract.id });
+      }
+      if (selection.kind === "contractRevision") {
+        setShowContractValidation(true);
+        if (!selection.contract) throw new ApiError("合同不存在。", 404);
+        const editingDraft = !selection.document && selection.contract.status === "draft";
+        if (editingDraft) {
+          const isFrameworkContract = selection.contract.contractStructure === "framework";
+          const productIds = validatedContractProductIds();
+          if (!required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写合同编号、我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
+          if (!isFrameworkContract && (!required("currency", "quantity", "quantityUnit", "taxBasis", "taxRate", "priceBasis", "paymentDays", "start", "end") || !required(form.pricingMode === "total_amount" ? "totalAmount" : "unitPrice"))) throw new ApiError("请填写高亮的报价和履行条款。", 400);
+          await richerApi.updateDraftLegalContract(selection.contract.id, {
+            contractNumber: form.contractNumber,
+            productIds,
+            ...(isFrameworkContract ? { ownEntityId: form.ownEntityId, partyId: form.contractPartyId } : contractCommercialPayload()),
+            signedDate: form.signedDate || undefined,
+            effectiveDate: form.effectiveDate || undefined,
+            expiryDate: form.expiryDate || undefined,
+          });
+        } else {
+        if (!required("contractNumber", "changeReason")) throw new ApiError("请完整填写合同修订内容和原因。", 400);
+        const productIds = validatedContractProductIds();
+        if (selection.document) {
+          if (!file) throw new ApiError("请选择新版正式合同文件（主件）。", 400);
+          await richerApi.reviseLegalContract(selection.contract.id, { amendmentType: "administrative", changeReason: form.changeReason, contractNumber: form.contractNumber, productIds, fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file), documentKind: "main_contract" });
+        } else {
+          if ((form.amendmentType === "content_update" || form.amendmentType === "renewal") && !file) throw new ApiError("内容变更或续签必须选择报价单、补充协议或新版正式合同文件（主件）。", 400);
+          await richerApi.reviseLegalContract(selection.contract.id, { amendmentType: form.amendmentType as "administrative" | "content_update" | "renewal", changeReason: form.changeReason, contractNumber: form.contractNumber, productIds, signedDate: form.signedDate || undefined, effectiveDate: form.effectiveDate || undefined, expiryDate: form.expiryDate || undefined, ...(file ? { fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file), documentKind: form.revisionDocumentKind as "main_contract" | "quotation" | "addendum" } : {}) });
+        }
+        }
+      }
+      if (selection.kind === "contractFile") {
+        setShowContractValidation(true);
+        if (!selection.contract || !file) throw new ApiError("请选择正式合同文件（主件）。", 400);
+        if (selection.document && !required("changeReason")) throw new ApiError("更新主件必须填写变更原因。", 400);
+        await richerApi.uploadDocument({ fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file), linkedType: "legal_contract", linkedId: selection.contract.id, documentKind: "main_contract", replacesDocumentId: selection.document?.id, changeReason: form.changeReason || undefined });
+      }
+      if (selection.kind === "executionBasis") {
+        if (!selection.contract || !file || !required("basisNumber", "basisSourceType")) throw new ApiError("请填写执行依据编号并上传报价单、补充协议、合同正文或确认订单。", 400);
+        const saveAsDraft = form.basisSaveMode === "draft";
+        if (!saveAsDraft && (!required("quantity", "quantityUnit", "start", "end", "priceStartDate", "currency", "taxBasis", "taxRate", "priceBasis", "paymentDays") || !required(form.pricingMode === "total_amount" ? "totalAmount" : "unitPrice"))) throw new ApiError("完成执行依据前，请补齐数量、期间、价格、税率、账期和交付方式。", 400);
+        if (form.basisPurpose === "price_change" && !required("targetBasisId", "priceStartDate")) throw new ApiError("请选择要调整的执行依据和新价生效日。", 400);
+        await richerApi.createExecutionBasis(selection.contract.id, {
+          basisNumber: form.basisNumber,
+          sourceType: form.basisSourceType as ExecutionBasis["sourceType"],
+          purpose: form.basisPurpose as ExecutionBasis["purpose"],
+          targetBasisId: form.targetBasisId || undefined,
+          quantity: form.quantity || undefined,
+          quantityUnit: form.quantityUnit || undefined,
+          validFrom: form.start || undefined,
+          validTo: form.end || undefined,
+          currency: form.currency as Currency,
+          pricingMode: form.pricingMode as "unit_price" | "total_amount",
+          ...(form.pricingMode === "total_amount" ? { totalAmount: form.totalAmount || undefined } : { unitPrice: form.unitPrice || undefined }),
+          taxBasis: form.taxBasis as "tax_inclusive" | "tax_exclusive",
+          taxRate: form.taxRate || undefined,
+          priceBasis: form.priceBasis as "delivered" | "ex_works",
+          paymentDays: form.paymentDays === "" ? undefined : Number(form.paymentDays),
+          priceStartDate: form.priceStartDate || undefined,
+          priceEndDate: form.priceEndDate || undefined,
+          changeReason: form.changeReason || undefined,
+          saveAsDraft,
+          fileName: file.name,
+          mimeType: file.type || "application/octet-stream",
+          base64: await fileToBase64(file),
+        });
+      }
+      if (selection.kind === "legalEvent") {
+        if (!selection.contract || !file || !required("legalEventType", "lastExecutableDate", "reason")) throw new ApiError("请填写最后可执行日期和原因，并上传终止或解约证据。", 400);
+        await richerApi.createContractLegalEvent(selection.contract.id, { eventType: form.legalEventType as "termination" | "rescission", lastExecutableDate: form.lastExecutableDate, reason: form.reason, fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file) });
+      }
+      if (selection.kind === "contractAmount") {
+        if (!selection.contract || !required("amountType", "financialEffect", "amount", "currency", "occurredOn", "amountStatus", "reason")) throw new ApiError("请完整填写合同额外金额。", 400);
+        await richerApi.createContractAmountItem(selection.contract.id, {
+          legalEventId: form.legalEventId || undefined,
+          amountType: form.amountType as "compensation" | "penalty" | "price_difference" | "discount_refund" | "termination_compensation" | "rescission_compensation" | "other",
+          financialEffect: form.financialEffect as "increase_receivable" | "decrease_receivable" | "increase_payable" | "decrease_payable",
+          amount: form.amount,
+          currency: form.currency as Currency,
+          occurredOn: form.occurredOn,
+          expectedPaymentDate: form.expectedPaymentDate || undefined,
+          status: form.amountStatus as "expected" | "confirmed" | "received" | "paid",
+          reason: form.reason,
+          notes: form.notes || undefined,
+          ...(file ? { fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file) } : {}),
+        });
+      }
+      if (selection.kind === "otherCost") {
+        if (!selection.contractLink || !required("costType", "name", "currency", "costEntryType", "amount", "occurredOn")) throw new ApiError("请完整填写其他成本。", 400);
+        if (form.costEntryType === "actual" && !file) throw new ApiError("登记实际成本必须上传对账单或费用凭证。", 400);
+        await richerApi.createOtherCost(selection.contractLink.id, {
+          costType: form.costType as Parameters<typeof richerApi.createOtherCost>[1]["costType"],
+          label: form.name,
+          currency: form.currency as Currency,
+          entryType: form.costEntryType as "estimate" | "actual",
+          amount: form.amount,
+          occurredOn: form.occurredOn,
+          periodStart: form.periodStart || undefined,
+          periodEnd: form.periodEnd || undefined,
+          expectedPaymentDate: form.expectedPaymentDate || undefined,
+          notes: form.notes || undefined,
+          ...(file ? { fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file) } : {}),
+        });
+      }
+      if (selection.kind === "otherCostReconcile") {
+        if (!selection.otherCost || !file || !required("amount", "occurredOn")) throw new ApiError("请填写实际金额并上传对账单或费用凭证。", 400);
+        await richerApi.reconcileOtherCost(selection.otherCost.id, {
+          actualAmount: form.amount,
+          occurredOn: form.occurredOn,
+          expectedPaymentDate: form.expectedPaymentDate || undefined,
+          notes: form.notes || undefined,
+          fileName: file.name,
+          mimeType: file.type || "application/octet-stream",
+          base64: await fileToBase64(file),
+        });
+      }
+      if (selection.kind === "execution") {
+        if (!required("dealId", "purchaseExecutionBasisId", "saleExecutionBasisId", "executionDate", "quantity"))
+          throw new ApiError("请选择业务对应的采购执行依据和销售执行依据，并完整填写订单。", 400);
+        const execution = await richerApi.createExecution({
+          dealId: form.dealId,
+          purchaseExecutionBasisId: form.purchaseExecutionBasisId,
+          saleExecutionBasisId: form.saleExecutionBasisId,
+          executionDate: form.executionDate,
+          quantity: form.quantity,
+          reference: form.reference || undefined,
+        });
+        if (executionOrderFile) {
+          try {
+            await richerApi.uploadDocument({ fileName: executionOrderFile.name, mimeType: executionOrderFile.type || "application/octet-stream", base64: await fileToBase64(executionOrderFile), linkedType: "execution", linkedId: execution.id, documentKind: "order" });
+          } catch (cause) {
+            onSaved(`订单已登记，但附件上传失败：${errorMessage(cause)}。请在附件资料中补传该订单文件。`, "error");
+            return;
+          }
+        }
+      }
+      if (selection.kind === "freight") {
+        if (
+          !required("carrierPartyId", "reference", "amount") ||
+          selectedExecutionIds.length === 0
+        )
+          throw new ApiError("请完整填写运费单并至少选择一条执行记录。", 400);
+        await richerApi.createFreightOrder({
+          carrierPartyId: form.carrierPartyId,
+          reference: form.reference,
+          amount: form.amount,
+          borneBy: form.borneBy as "company" | "supplier" | "customer",
+          executionIds: selectedExecutionIds,
+        });
+      }
+      if (selection.kind === "document") {
+        if (!file || !required("linkedType", "linkedId"))
+          throw new ApiError("请选择文件和真实关联对象。", 400);
+        await richerApi.uploadDocument({
+          fileName: file.name,
+          mimeType: file.type || "application/octet-stream",
+          base64: await fileToBase64(file),
+          linkedType: form.linkedType as LinkedType,
+          linkedId: form.linkedId,
+          documentKind: form.linkedType === "settlement_period" ? "reconciliation_statement" : "supporting",
+        });
+      }
+      onSaved("保存成功，已刷新服务端证据。");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const title: Record<Exclude<ModalKind, null>, string> = {
+    party: "新增往来主体",
+    partyEdit: "编辑往来主体",
+    customerGroup: "新增往来集团",
+    customerGroupEdit: "编辑往来集团",
+    businessPortfolio: "新建业务组",
+    businessPortfolioEdit: "编辑业务组",
+    ownEntity: "新增主体",
+    ownEntityEdit: "编辑主体",
+    category: "新增品类",
+    categoryEdit: "编辑品类",
+    product: "新增产品",
+    productEdit: "编辑产品",
+    deal: "新建具体业务",
+    dealEdit: "编辑业务",
+    legalContract: "新增一份合同",
+    contractRevision: "新增合同修订",
+    contractLink: "建立背靠背关系",
+    contractFile: "上传正式合同文件",
+    executionBasis: "新增执行依据",
+    legalEvent: "登记合同终止 / 解约",
+    contractAmount: "登记合同额外金额",
+    otherCost: "追加其他成本",
+    otherCostReconcile: "登记实际成本并冲抵预估",
+    execution: "登记订单",
+    freight: "录入运费单",
+    settlement: "创建结算周期",
+    document: "上传资料",
+    confirm: "确认结算版本",
+    reopen: "重开结算期间",
+    adjustment: "新增结算调整",
+  };
+  const hasSavedContract = selection.kind === "legalContract" && (
+    contractSaveStatus.purchase === "saved" ||
+    contractSaveStatus.purchase === "saved_missing_attachment" ||
+    contractSaveStatus.sale === "saved" ||
+    contractSaveStatus.sale === "saved_missing_attachment"
+  );
+  const closeWorkflow = async () => {
+    setFeedbackAction("leave");
+    if (!draftEnabled) { clearFolioBinding(); if (hasSavedContract) onSaved(""); else onClose(); return; }
+    if (pendingAttachmentCount && !await confirm({ title: "保存字段并离开？", message: "已保存的字段和附件会保留。尚未上传成功的本机文件无法随草稿恢复，下次需要重新选择。", confirmLabel: "保存字段并离开" })) return;
+    setSaving(true);
+    try { if (inputDraft.dirty || inputDraft.draft) await inputDraft.save(); clearFolioBinding(); onClose(); }
+    catch (cause) { setError(errorMessage(cause)); }
+    finally { setSaving(false); }
+  };
+  const onContractTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, direction: "purchase" | "sale") => {
+    const directions = ["purchase", "sale"] as const;
+    const current = directions.indexOf(direction);
+    const target = event.key === "Home" ? 0 : event.key === "End" ? directions.length - 1 : event.key === "ArrowRight" ? (current + 1) % directions.length : event.key === "ArrowLeft" ? (current - 1 + directions.length) % directions.length : -1;
+    if (target < 0) return;
+    event.preventDefault();
+    const next = directions[target]!;
+    switchContractDirection(next);
+    document.getElementById(`contract-tab-${next}`)?.focus();
+  };
+    return { addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseOwnEntity, chooseParty, clearFolioBinding, closeWorkflow, confirmDialog, confirmRecognizedIdentity, contractDocumentTypes, contractFiles, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, currentDraftAttachments, customerGroupOptions, customerGroups, customerPartyOptions, dealOptions, draftEnabled, draftFolioReferences, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, form, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onContractTabKeyDown, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeDeal, save, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setForm, setNewCategory, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, sharedContractDealId, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, title };
+}

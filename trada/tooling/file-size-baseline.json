@@ -2,24 +2,6 @@
   "version": 1,
   "limit": 1000,
   "files": {
-    "backend/apps/expenses/server/feishuIntegration.ts": 1887,
-    "backend/apps/expenses/server/repository.ts": 1507,
-    "backend/apps/richer/server/businessRepository.ts": 1711,
-    "backend/apps/richer/server/postgresBusinessRepository.ts": 2387,
-    "backend/apps/seal/server/repositoryRuntime.ts": 2050,
-    "backend/apps/stoka/server/modules/inspection/inspectionService.ts": 1665,
-    "backend/apps/stoka/server/modules/masterData/masterDataService.ts": 1234,
-    "backend/apps/stoka/server/modules/warehouseInventory/warehouseInventoryService.ts": 1017,
-    "frontend/apps/expenses/src/components/Workbench.tsx": 1129,
-    "frontend/apps/formdesk/src/components/DocumentPreview.tsx": 1563,
-    "frontend/apps/formdesk/src/features/draft/DraftWorkbench.tsx": 2263,
-    "frontend/apps/formdesk/src/features/settings/SettingsWorkspace.tsx": 1503,
-    "frontend/apps/platform/src/routes/BusinessPermissionPanel.tsx": 1549,
-    "frontend/apps/richer/src/workflows/WorkflowModal.tsx": 1715,
-    "frontend/apps/seal/src/App.tsx": 3087,
-    "frontend/apps/seal/src/components/PdfWorkspace.tsx": 1297,
-    "frontend/apps/stoka/src/App.tsx": 1015,
-    "frontend/apps/stoka/src/components/FeishuBitablePanel.tsx": 1556,
-    "frontend/apps/stoka/src/pages/workbench/FullMatrixPage.tsx": 1200
+    "frontend/apps/seal/src/App.tsx": 2901
   }
 }

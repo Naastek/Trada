@@ -1,3 +1,5 @@
+import { ArchiveResultDialogs } from './components/ArchiveResultDialogs'
+import { formatFeishuFailureIdentity, createObjectUrl, revokeObjectUrl, revokeLocalDraftFileUrls, todayText, imageFileFromClipboardData, approvedTaskStampAssets, taskStampRequirementsNeedReview, missingRequiredStampAssetIds, latestAssetRecords, hasSealPermission, canManageAsset, permissionSummary, requiresPassAuthLogin, type LocalDraftFiles, type SealPermissionKey } from './appHelpers'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { feishuIntegrationHref } from '../../../integrations/feishuIdentity/navigation'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
@@ -11,7 +13,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { SessionExpiredDialog, AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen, } from '@trada/ui/authScreens'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, ButtonLink, TextAction, TextActionLink } from '@trada/ui/controls'
+import { Button, TextAction, TextActionLink } from '@trada/ui/controls'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { FileInput, SearchField, SelectField, TextAreaControl } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
@@ -46,38 +48,11 @@ const CLOSE_TASK_REASON_OPTIONS = [
 ]
 
 type ViewKey = 'workbench' | 'drafts' | 'archive' | 'assets' | 'feishu'
-type SealPermissionKey =
-  | 'page.workbench'
-  | 'page.drafts'
-  | 'page.archive'
-  | 'page.assets'
-  | 'page.feishu.manage'
-  | 'case.read'
-  | 'case.create'
-  | 'case.update'
-  | 'case.delete_draft'
-  | 'case.finalize'
-  | 'case.download_pdf'
-  | 'asset.read'
-  | 'asset.stamp.manage'
-  | 'asset.folder.manage'
-  | 'asset.signature.manage'
-
 type LeaveIntent =
   | { type: 'logout' }
   | { type: 'new-draft' }
   | { type: 'view'; view: ViewKey }
 
-interface LocalDraftFiles {
-  approvalProofFile: File | null
-  approvalProofFileName: string
-  approvalProofPreviewUrl: string
-  approvalProofRemoved: boolean
-  sourceFile: File | null
-  sourceFileName: string
-  sourcePreviewUrl: string
-  sourceRemoved: boolean
-}
 
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature; permissionKey: SealPermissionKey }> = [
@@ -99,131 +74,6 @@ const EMPTY_LOCAL_DRAFT_FILES: LocalDraftFiles = {
   sourceFileName: '',
   sourcePreviewUrl: '',
   sourceRemoved: false,
-}
-
-function formatFeishuFailureIdentity(failure: FeishuImportFailure) {
-  const identities: string[] = []
-  if (failure.tradaUsername) identities.push(`Trada：${failure.tradaUsername}`)
-  if (failure.feishuUserName) {
-    identities.push(`飞书：${failure.feishuUserName}`)
-  } else if (failure.applicantFeishuUserId) {
-    identities.push(`飞书 ID：${failure.applicantFeishuUserId}`)
-  }
-  return identities.join('；') || '未识别飞书用户'
-}
-
-
-function canCreateObjectUrl() {
-  return typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
-}
-
-function createObjectUrl(blob: Blob) {
-  return canCreateObjectUrl() ? URL.createObjectURL(blob) : ''
-}
-
-function revokeObjectUrl(url: string) {
-  if (url && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-    URL.revokeObjectURL(url)
-  }
-}
-
-function revokeLocalDraftFileUrls(files: LocalDraftFiles) {
-  revokeObjectUrl(files.approvalProofPreviewUrl)
-  revokeObjectUrl(files.sourcePreviewUrl)
-}
-
-function todayText() {
-  const date = new Date()
-  return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
-}
-
-function imageFileFromClipboardData(clipboardData: DataTransfer | null) {
-  const items = Array.from(clipboardData?.items ?? [])
-  const imageItem = items.find((item) => item.kind === 'file' && item.type.startsWith('image/'))
-
-  return imageItem?.getAsFile() ?? undefined
-}
-
-function assetVersionTime(asset: SealAssetVersion) {
-  return new Date(asset.createdAt).getTime() || 0
-}
-
-function approvedTaskStampAssets(record: SealCaseRecord, assets: SealAssetVersion[]) {
-  if (!record.companyFolderId?.trim()) return []
-  const allowed = new Set(record.allowedStampAssetIds ?? [])
-  const latest = new Map<string, SealAssetVersion>()
-  for (const asset of assets) {
-    const current = latest.get(asset.assetId)
-    if (!current || assetVersionTime(asset) > assetVersionTime(current)) latest.set(asset.assetId, asset)
-  }
-  return Array.from(latest.values()).filter((asset) => asset.enabled && asset.kind === 'stamp'
-    && allowed.has(asset.assetId) && asset.folderId === record.companyFolderId)
-}
-
-function taskStampRequirementsNeedReview(record: SealCaseRecord) {
-  return record.source === 'feishu' && (record.stampRequirementStatus === 'needs_review'
-    || (!record.stampRequirementStatus && new Set(record.allowedStampAssetIds ?? []).size > 1))
-}
-
-function missingRequiredStampAssetIds(record: SealCaseRecord, layers: SealLayer[], assets: SealAssetVersion[]) {
-  if (record.source !== 'feishu' || taskStampRequirementsNeedReview(record)) return []
-  const approved = new Map(approvedTaskStampAssets(record, assets).map((asset) => [asset.id, asset.assetId]))
-  const covered = new Set(layers.filter((layer) => layer.type === 'stamp'
-    && layer.assetVersionId && approved.get(layer.assetVersionId) === layer.assetId).map((layer) => layer.assetId))
-  return [...new Set(record.requiredStampAssetIds ?? [])].filter((id) => !covered.has(id))
-}
-
-function latestAssetRecords(assets: SealAssetVersion[]) {
-  const byAssetId = new Map<string, SealAssetVersion>()
-
-  for (const asset of assets) {
-    const current = byAssetId.get(asset.assetId)
-    if (
-      !current ||
-      (asset.enabled && !current.enabled) ||
-      (asset.enabled === current.enabled && assetVersionTime(asset) > assetVersionTime(current))
-    ) {
-      byAssetId.set(asset.assetId, asset)
-    }
-  }
-
-  return Array.from(byAssetId.values()).sort((left, right) => {
-    if (left.kind !== right.kind) return left.kind === 'stamp' ? -1 : 1
-    if (left.enabled !== right.enabled) return left.enabled ? -1 : 1
-
-    return left.name.localeCompare(right.name, 'zh-Hans-CN')
-  })
-}
-
-const SEAL_ROLE_PERMISSION_FALLBACKS: Record<NonNullable<BootstrapPayload['currentUser']['role']>, SealPermissionKey[]> = {
-  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.read', 'case.create', 'case.update', 'case.delete_draft', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
-  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.read', 'case.create', 'case.update', 'case.delete_draft', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.signature.manage'],
-}
-
-function hasSealPermission(currentUser: BootstrapPayload['currentUser'], permissionKey: SealPermissionKey) {
-  const effectivePermissionKeys = currentUser.effectivePermissionKeys
-  if (Array.isArray(effectivePermissionKeys)) {
-    return effectivePermissionKeys.includes(permissionKey)
-  }
-
-  return currentUser.role ? SEAL_ROLE_PERMISSION_FALLBACKS[currentUser.role]?.includes(permissionKey) ?? false : false
-}
-
-function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPayload['currentUser']) {
-  if (asset.kind === 'stamp') return hasSealPermission(currentUser, 'asset.stamp.manage')
-
-  return asset.ownerAuthUserId === currentUser.authUserId && hasSealPermission(currentUser, 'asset.signature.manage')
-}
-
-function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
-  if (currentUser.isPlatformAdmin) return '管理员'
-  if (currentUser.role === 'admin') return '管理员'
-  if (currentUser.role === 'operator') return '用印员'
-  return '角色待确认'
-}
-
-function requiresPassAuthLogin(message: string) {
-  return message.includes('请先登录 PassAuth') || message.includes('登录已过期')
 }
 
 function PassAuthRedirectPage() {
@@ -3006,50 +2856,14 @@ export default function App() {
             </ModalActions>
           </> : null}
         </Modal>
-        <Modal
-          open={Boolean(finalizedCase)}
-          title="正式提交成功"
-          titleIcon={<CheckCircle2 aria-hidden="true" size={18} />}
-          onClose={() => setFinalizedCase(null)}
-        >
-          <p>
-            {canDownloadArchivedPdfs
-              ? canOpenView('archive')
-                ? '归档 PDF 已生成。你可以现在下载，也可以稍后在“操作日志”中再次下载。'
-                : '归档 PDF 已生成。你可以现在下载。'
-              : '归档 PDF 已生成。当前账号没有下载权限。'}
-          </p>
-          <ModalActions align="end">
-            <Button onClick={() => setFinalizedCase(null)}>{canDownloadArchivedPdfs ? '稍后下载' : '知道了'}</Button>
-            {finalizedCase && canDownloadArchivedPdfs ? (
-              <ButtonLink
-                href={sealedPdfUrl(finalizedCase.id)}
-                variant="primary"
-                onClick={() => setFinalizedCase(null)}
-              >
-                下载 PDF
-              </ButtonLink>
-            ) : null}
-          </ModalActions>
-        </Modal>
-        <Modal
-          open={Boolean(finalizedBatchFiles)}
-          title="批量归档完成"
-          titleIcon={<CheckCircle2 aria-hidden="true" size={18} />}
-          onClose={() => setFinalizedBatchFiles(null)}
-        >
-          <p>{canDownloadArchivedPdfs ? '已为每个附件分别生成归档 PDF，可逐个下载。' : '已分别生成归档 PDF；当前账号没有下载权限。'}</p>
-          <div className="feishu-batch-output-list">
-            {(finalizedBatchFiles ?? []).map((file) => (
-              <div key={file.caseId}>
-                <span>附件 {file.attachmentIndex}</span>
-                <strong>{file.fileName}</strong>
-                {canDownloadArchivedPdfs ? <ButtonLink aria-label={`下载 ${file.fileName}`} href={sealedPdfUrl(file.caseId)}>下载 PDF</ButtonLink> : <span className="muted">无下载权限</span>}
-              </div>
-            ))}
-          </div>
-          <ModalActions align="end"><Button onClick={() => setFinalizedBatchFiles(null)}>关闭</Button></ModalActions>
-        </Modal>
+        <ArchiveResultDialogs
+          finalizedCase={finalizedCase}
+          finalizedBatchFiles={finalizedBatchFiles}
+          canDownloadArchivedPdfs={canDownloadArchivedPdfs}
+          canOpenArchive={canOpenView('archive')}
+          onCloseCase={() => setFinalizedCase(null)}
+          onCloseBatch={() => setFinalizedBatchFiles(null)}
+        />
         <Modal
           className="draft-leave-dialog"
           hideCloseButton

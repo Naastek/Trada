@@ -1,6 +1,9 @@
-import type { MatrixCardStatus, MatrixAlertKind, FullMatrixPeriod, FullMatrixCell, FullMatrixRow, FullMatrixResponse, FullMatrixDetailResponse } from './fullMatrixTypes'
-import { emptyMatrix, addDays, cardStatus, statusLabel, LEGEND_DEFINITIONS, PLAN_RISK_DEFINITION, alertMatchesCell, shortDate, compactDateRange, inboundLabelText, stockoutLabelText, periodWeekLabel, periodDateLabel, periodHeaderAccessibleLabel, fullMatrixFormula, statusText, remarkText, signedConsumption, signedInbound, signedBalanceDelta, forecastBalanceLabel, isRecordedInventoryBalanceCell, runwayText, hasNegativeBalance, hasForecastRiskInWindow, hasUnattributedForecastRiskInWindow, hasUndatedRiskInWindow, isDailyCellForDate, hasTodayForecastRisk, startOfIsoWeek, startOfMonth, addMonths, periodStatusSummary } from './fullMatrixPresentation'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { LegendStatusItem, MatrixSourceSection } from './FullMatrixDetails'
+import type { SummaryDrawerState } from './fullMatrixHelpers'
+import { buildQuery, readMatrixAlertKind, readMatrixAlertWindow, readMatrixTarget, validUrlCustomerIds, defaultMatrixCustomerIds, calculationVersionKey, cellContext, compareLowestBalance, stockoutDate, hasCompleteWindowCoverage, riskDateInWindow, compactDateSummary } from './fullMatrixHelpers'
+import type { MatrixAlertKind, FullMatrixCell, FullMatrixRow, FullMatrixResponse, FullMatrixDetailResponse } from './fullMatrixTypes'
+import { emptyMatrix, addDays, cardStatus, statusLabel, LEGEND_DEFINITIONS, PLAN_RISK_DEFINITION, alertMatchesCell, shortDate, compactDateRange, inboundLabelText, stockoutLabelText, periodWeekLabel, periodDateLabel, periodHeaderAccessibleLabel, fullMatrixFormula, statusText, remarkText, signedConsumption, signedInbound, signedBalanceDelta, forecastBalanceLabel, isRecordedInventoryBalanceCell, runwayText, hasForecastRiskInWindow, hasUnattributedForecastRiskInWindow, hasUndatedRiskInWindow, isDailyCellForDate, hasTodayForecastRisk, startOfIsoWeek, startOfMonth, addMonths, periodStatusSummary } from './fullMatrixPresentation'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { AlertTriangle, ArrowDownWideNarrow, ArrowRight, BarChart3, CalendarClock, ClipboardList, TrendingDown, Warehouse } from 'lucide-react'
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { requestErrorMessage, requestJson, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
@@ -11,7 +14,6 @@ import { HelpTip } from '@trada/ui/surfaces'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import './FullMatrixPage.css'
 import { PeriodPlanProgress } from './PeriodPlanProgress'
-import { FloatingPopover } from '@trada/ui/floating'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -29,210 +31,8 @@ import {
   ton,
 } from '../../utils/format'
 
-export type FullMatrixContext = {
-  customerId?: string | null
-  warehouseId?: string | null
-  productId?: string | null
-  periodKey?: string
-  from?: string
-  to?: string
-  rowKey?: string
-}
-
-type SummaryDrawerState = {
-  title: string
-  description: string
-  rows: FullMatrixRow[]
-  cellForRow: (row: FullMatrixRow) => FullMatrixCell | null
-  dateKind: 'risk' | 'stockout'
-}
-
-function buildQuery(params: Record<string, string | string[] | boolean>) {
-  const search = new URLSearchParams()
-  for (const [key, value] of Object.entries(params)) {
-    if (Array.isArray(value)) {
-      if (value.length) search.set(key, value.join(','))
-      continue
-    }
-    if (typeof value === 'boolean') {
-      if (value) search.set(key, 'true')
-      continue
-    }
-    if (value) search.set(key, value)
-  }
-  return search.toString()
-}
-
-function readMatrixAlertKind(): MatrixAlertKind | null {
-  const value = new URLSearchParams(window.location.search).get('matrixAlert')
-  return value === 'missing' || value === 'plan_risk' || value === 'critical' || value === 'risk' ? value : null
-}
-
-function readMatrixAlertWindow() {
-  const params = new URLSearchParams(window.location.search)
-  const from = params.get('matrixAlertFrom')
-  const to = params.get('matrixAlertTo')
-  const grain = params.get('matrixAlertGrain')
-  return from && to && grain === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to
-    ? { from, to, grain: 'week' as const }
-    : null
-}
-
-function readMatrixTarget() {
-  const raw = new URLSearchParams(window.location.search).get('matrixTarget')
-  if (!raw) return null
-  try {
-    const target = JSON.parse(raw) as Partial<{ rowKey: string; productId: string; warehouseId: string; periodKey: string }>
-    return typeof target.rowKey === 'string' && typeof target.productId === 'string' && typeof target.warehouseId === 'string' && typeof target.periodKey === 'string' ? target : null
-  } catch { return null }
-}
-
-function validUrlCustomerIds(customers: Array<{ id: string }>) {
-  const requested = new URLSearchParams(window.location.search).get('customerIds')
-  if (!requested) return []
-  const knownIds = new Set(customers.map((customer) => customer.id))
-  return [...new Set(requested.split(',').map((id) => id.trim()).filter((id) => knownIds.has(id)))]
-}
-
-function defaultMatrixCustomerIds(customers: Array<{ id: string }>, user?: User) {
-  if (user?.defaultAllCustomers || user?.defaultCustomerIds === null) return []
-  const knownIds = new Set(customers.map((customer) => customer.id))
-  return [...new Set((user?.defaultCustomerIds ?? []).filter((id) => knownIds.has(id)))]
-}
-
-function calculationVersionKey({ calculationRunId, asOf }: Pick<FullMatrixResponse, 'calculationRunId' | 'asOf'>) {
-  return `${calculationRunId ?? 'none'}:${asOf ?? 'none'}`
-}
-
-function LegendStatusItem({ status, standard }: { status: MatrixCardStatus; standard: string }) {
-  const [open, setOpen] = useState(false)
-  const tooltipId = useId()
-  const triggerRef = useRef<HTMLSpanElement | null>(null)
-  const pointerFocusRef = useRef(false)
-  const label = statusLabel(status)
-
-  function handlePointerDown() {
-    pointerFocusRef.current = true
-    globalThis.setTimeout(() => {
-      pointerFocusRef.current = false
-    }, 0)
-  }
-
-  return (
-    <span
-      aria-describedby={open ? tooltipId : undefined}
-      aria-label={`${label}状态说明`}
-      className="full-matrix-legend__item"
-      ref={triggerRef}
-      tabIndex={0}
-      onBlur={() => setOpen(false)}
-      onFocus={() => {
-        if (!pointerFocusRef.current) setOpen(true)
-      }}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onPointerDown={handlePointerDown}
-    >
-      <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
-      {label}
-      <FloatingPopover
-        anchorRef={triggerRef}
-        className="full-matrix-page full-matrix-legend-detail"
-        id={tooltipId}
-        label={`${label}说明`}
-        open={open}
-        placement="bottom-start"
-        role="tooltip"
-        width={360}
-        onClose={() => setOpen(false)}
-      >
-        <span className="full-matrix-legend-detail__item">
-          <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
-          <strong>{label}</strong>
-          <span>{standard}</span>
-        </span>
-      </FloatingPopover>
-    </span>
-  )
-}
-
-function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContext {
-  return {
-    warehouseId: row.warehouseId,
-    productId: row.productId,
-    periodKey: cell.periodKey,
-    from: cell.periodStart,
-    to: cell.periodEnd,
-    rowKey: row.rowKey,
-  }
-}
-
-function compareLowestBalance(left: FullMatrixRow, right: FullMatrixRow) {
-  return (left.lowestProjectedBalanceQtyTon === null ? Infinity : n(left.lowestProjectedBalanceQtyTon))
-    - (right.lowestProjectedBalanceQtyTon === null ? Infinity : n(right.lowestProjectedBalanceQtyTon))
-}
-
-function stockoutDate(row: FullMatrixRow) {
-  if (row.projectionAvailable === false) return null
-  return row.earliestStockoutDate
-    ?? Object.values(row.cells).flatMap((cell) => cell.intraPeriodStockoutDate ? [cell.intraPeriodStockoutDate] : []).sort()[0]
-    ?? null
-}
-
-function hasCompleteWindowCoverage(periods: FullMatrixPeriod[], window: { from: string; to: string }) {
-  let cursor = window.from
-  for (const period of [...periods].sort((left, right) => left.start.localeCompare(right.start))) {
-    if (period.end < cursor || period.start > window.to) continue
-    if (period.start > cursor) return false
-    if (period.end >= cursor) cursor = addDays(period.end, 1)
-    if (cursor > window.to) return true
-  }
-  return false
-}
-
-function riskDateInWindow(row: FullMatrixRow, window: { from: string; to: string }) {
-  const dates = Object.values(row.cells)
-    .filter((cell) => hasForecastRiskInWindow(cell, window))
-    .flatMap((cell) => cell.intraPeriodStockoutDate && cell.intraPeriodStockoutDate >= window.from && cell.intraPeriodStockoutDate <= window.to
-      ? [cell.intraPeriodStockoutDate]
-      : hasNegativeBalance(cell.projectedBalanceQtyTon) && cell.periodEnd >= window.from && cell.periodEnd <= window.to ? [cell.periodEnd] : [])
-    .sort((left, right) => left.localeCompare(right))
-  return dates[0] ?? null
-}
-
-function compactDateSummary(dates: Array<string | null | undefined>) {
-  const uniqueDates = [...new Set(dates.filter((date): date is string => Boolean(date)))]
-    .sort((left, right) => left.localeCompare(right))
-  if (uniqueDates.length === 0) return '—'
-  if (uniqueDates.length <= 2) return uniqueDates.map((date) => displayDate(date)).join(' / ')
-  return `${uniqueDates.slice(0, 2).map((date) => displayDate(date)).join(' / ')} 等 ${uniqueDates.length} 批`
-}
-
-function MatrixSourceSection({
-  title,
-  subtitle,
-  total,
-  tone = 'neutral',
-  children,
-}: {
-  title: string
-  subtitle: string
-  total: string
-  tone?: 'neutral' | 'inbound'
-  children: ReactNode
-}) {
-  return (
-    <section className="full-matrix-source-card">
-      <header className="full-matrix-source-card__header">
-        <span className={`full-matrix-source-card__dot full-matrix-source-card__dot--${tone}`} aria-hidden="true" />
-        <h3>{title}</h3>
-        <span>{subtitle}</span>
-        <strong>{total}</strong>
-      </header>
-      <div className="full-matrix-source-card__body">{children}</div>
-    </section>
-  )
-}
+export type { FullMatrixContext } from './fullMatrixHelpers'
+import type { FullMatrixContext } from './fullMatrixHelpers'
 
 export function FullMatrixPage({
   data,
