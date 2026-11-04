@@ -71,6 +71,15 @@ test('migration and seed paths stop for a migration review instead of choosing f
     const [baseline, candidate] = changed(path)
     assert.deepEqual(planAppRelease(baseline, candidate, manifest), { mode: 'blocked', apps: [app], reasons: ['migration-review-required'] })
   }
+  // A moved seed file whose lines all existed in the baseline is a relocation,
+  // not a seed change.
+  const [seedBase, seedCandidate] = changed('backend/apps/formdesk/server/repositorySeed.ts')
+  assert.equal(planAppRelease(seedBase, seedCandidate, manifest, { relocatedMigrationPaths: ['backend/apps/formdesk/server/repositorySeed.ts'] }).mode, 'app')
+  // Repository and connection helpers in a database directory are ordinary
+  // runtime code; they must not be mistaken for schema changes.
+  for (const path of ['backend/apps/platform/server/db/repository.ts', 'backend/apps/platform/server/db/repositoryMapping.ts']) {
+    assert.ok(!planAppRelease(...changed(path), manifest).reasons.includes('migration-review-required'), path)
+  }
 })
 
 test('docs and tests alone produce noop, while release tooling has its own mode', () => {

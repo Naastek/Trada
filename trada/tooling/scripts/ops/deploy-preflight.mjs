@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { planAppRelease } from './app-release-plan.mjs'
+import { isMigrationOrSeedPath, planAppRelease } from './app-release-plan.mjs'
 import { createInventory, validateInventory } from './frontend-release-plan.mjs'
 import { loadGitReleaseDependencyContext } from './release-dependency-context.mjs'
 import { resolveReleaseMetadata } from '../release/resolve-release-metadata.mjs'
@@ -159,6 +159,33 @@ function describeJournal(journal) {
   return journal.phase + (journal.commit ? ' @ ' + journal.commit.slice(0, 8) : '')
 }
 
+
+const SIGNIFICANT_SOURCE = line => {
+  const trimmed = line.trim()
+  return trimmed && !/^(?:import|export)\b/.test(trimmed) && !/^from\s/.test(trimmed)
+}
+
+// A migration or seed file counts as relocated when every significant line
+// already exists in another baseline file of the same App. New SQL or seed rows
+// cannot satisfy that, so a real schema or data change still needs review.
+function relocatedMigrationPaths(baselineCommit, head, changedPaths, manifest) {
+  const relocated = []
+  for (const sourcePath of changedPaths) {
+    const app = manifest.apps.find(candidate => sourcePath.startsWith(candidate.backend.workspace + '/'))
+    if (!app || !isMigrationOrSeedPath(sourcePath, app)) continue
+    const candidate = gitText(['show', `${head}:${sourcePath}`])
+    const significant = candidate.split(/\r?\n/).filter(SIGNIFICANT_SOURCE).map(line => line.trim())
+    if (!significant.length) continue
+    const known = new Set()
+    for (const file of gitText(['ls-tree', '-r', '--name-only', baselineCommit, '--', app.backend.workspace]).split('\n').filter(Boolean)) {
+      if (file === sourcePath || !/\.(?:ts|mjs|js|sql)$/.test(file)) continue
+      for (const line of gitText(['show', `${baselineCommit}:${file}`]).split(/\r?\n/)) if (SIGNIFICANT_SOURCE(line)) known.add(line.trim())
+    }
+    if (significant.every(line => known.has(line))) relocated.push(sourcePath)
+  }
+  return relocated
+}
+
 export function suggestDeployCommand({ plan, production, noteError, dirty, baseline, head = baseline, toolingState, reviewedFull, reviewedPrimaryFull = false }) {
   if (dirty) return { ready: false, blockers: ['工作区不干净：先提交或切换到干净 worktree'], maintenance: false }
   if (noteError) return { ready: false, blockers: [noteError + '（提交正文补 Release-Note-Zh: 中文更新说明）'], hint: '在提交正文补 Release-Note-Zh: 中文更新说明', maintenance: false }
@@ -221,8 +248,9 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
       const receipt = reviewedFull ? readReviewedReceipt(reviewedFull) : null
       const reviewedNonruntimePaths = receipt ? validateReviewedReceipt(receipt,production.releaseCommit,baselineInventory,candidateInventory) : []
       reviewedPrimaryFull = receipt?.purpose === 'folio-primary'
-      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull,reviewedNonruntimePaths})
       changed = [...new Set([...Object.keys(baselineInventory.files),...Object.keys(candidateInventory.files)])].filter(file=>baselineInventory.files[file]!==candidateInventory.files[file]).sort()
+      const relocated = relocatedMigrationPaths(baselineInventory.commit, head, changed, manifest)
+      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull,reviewedNonruntimePaths,relocatedMigrationPaths: relocated})
       toolingState = toolingOnlyState(changed,baselineInventory.commit,head)
     } else if (command === 'plan') {
       plan = {mode:'blocked',apps:[],reasons:[production.sourceError || 'production-effective-source-unavailable']}

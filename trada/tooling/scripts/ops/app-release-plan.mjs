@@ -98,9 +98,14 @@ function appForBackendWorkspacePath(sourcePath, apps) {
   return matches[0] ?? null
 }
 
-function isMigrationOrSeedPath(sourcePath, app) {
+// Migration and seed review applies to the artefacts themselves, not to every
+// file that happens to live in a database directory. Repositories, locks and
+// connection helpers are ordinary runtime code and only need the normal review.
+export function isMigrationOrSeedPath(sourcePath, app) {
   const relative = sourcePath.slice(app.backendWorkspace.length + 1)
-  return /(?:^|\/)(?:db|drizzle|migrations?|seeds?)(?:\/|$)/.test(relative)
+  if (/(?:^|\/)(?:migrations?|seeds?)(?:\/|$)/.test(relative)) return true
+  if (/\.sql$/i.test(relative)) return true
+  return /^(?:migrate|schema|schemaSql|[A-Za-z]*[Ss]eed)(?:\.[a-z]+)+$/i.test(relative.split('/').pop() ?? '')
 }
 
 function orderedApps(apps, selected) {
@@ -112,7 +117,7 @@ function orderedApps(apps, selected) {
  * `blocked` is deliberately distinct from `full`: callers must make the
  * explicit full-release decision after handling the stated safety condition.
  */
-export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, reviewedPassauthFull = false, reviewedPrimaryFull = false, reviewedNonruntimePaths = [] } = {}) {
+export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, reviewedPassauthFull = false, reviewedPrimaryFull = false, reviewedNonruntimePaths = [], relocatedMigrationPaths = [] } = {}) {
   let baseline
   let candidate
   let apps
@@ -220,7 +225,12 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     const backend = appForPath(sourcePath, apps, 'backend')
     if (backend) {
       if (!SOURCE_FILE.test(sourcePath)) return blocked([backend.key], ['unknown-backend-source-changed'])
-      if (isMigrationOrSeedPath(sourcePath, backend)) return blocked([backend.key], ['migration-review-required'])
+      if (isMigrationOrSeedPath(sourcePath, backend)) {
+        // A file assembled entirely from lines that already existed elsewhere in
+        // the baseline tree is a relocation, not a schema or seed change.
+        if (relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); backendApps.add(backend.key); continue }
+        return blocked([backend.key], ['migration-review-required'])
+      }
       if (backend.kind !== BUSINESS_KIND) {
         if (!reviewedPassauthFull) return blocked([backend.key], ['passauth-backend-changed'])
         reviewedFull = true
@@ -234,6 +244,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     }
     const backendWorkspace = appForBackendWorkspacePath(sourcePath, apps)
     if (backendWorkspace && isMigrationOrSeedPath(sourcePath, backendWorkspace)) {
+      if (relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); continue }
       return blocked([backendWorkspace.key], ['migration-review-required'])
     }
     const localPackage = [
