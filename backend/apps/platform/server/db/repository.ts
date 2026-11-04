@@ -1,17 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createRepositoryPermissionDebug } from './repositoryPermissionDebug.js'
+import { createRepositoryLoginThrottle } from './repositoryLoginThrottle.js'
+import { nowIso, sessionExpiresAt, idleCutoffIso, absoluteCutoffIso, createId, normalizeDisplayName, normalizeRoleLabel, toAccount, toModuleGrant, profileSyncSnapshot, profileSyncSnapshotsEqual, moduleGrantsEqual, toAuditLog, toLoginRecord, passwordMatchesAccount, type AccountRow, type ProfileSyncTargetRow, type ModuleGrantRow, type AuditLogRow } from './repositoryMapping.js'
 import { DatabaseSync } from 'node:sqlite'
-
-import { hashPasswordAsync, verifyPassword } from '../auth/password.js'
+import { hashPasswordAsync } from '../auth/password.js'
 import { createSessionToken, hashSessionToken } from '../auth/session.js'
 import { migratePlatformDatabase } from './migrate.js'
 import { createReadOnlyPreviewStore } from './readOnlyPreview.js'
 import { createThemePreferenceStore } from './themePreference.js'
-import {
-  LOGIN_ATTEMPT_WINDOW_MS,
-  LOGIN_LOCK_MS,
-  LOGIN_MAX_ATTEMPTS,
-} from '../auth/loginRateLimiter.js'
-import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS } from '@trada/shared/moduleAccess'
 import {
   PlatformCommitOutcomeUnknownError,
   runPlatformTransactionProtocol,
@@ -23,11 +19,8 @@ import {
 import type {
   PlatformAccountStatus,
   PlatformAccount,
-  ProfileSyncSnapshot,
   ProfileSyncTarget,
   PlatformAuditLog,
-  PlatformLoginRecord,
-  PermissionDebugSession,
   CreateAccountInput,
   AuditLogInput,
   PlatformRepository,
@@ -52,9 +45,7 @@ export type {
   CreateRepositoryOptions,
 } from './repositoryModels.js'
 
-
-export const PLATFORM_SESSION_IDLE_TIMEOUT_MS = 1000 * 60 * 60
-export const PLATFORM_SESSION_ABSOLUTE_TIMEOUT_MS = 1000 * 60 * 60 * 8
+export { PLATFORM_SESSION_IDLE_TIMEOUT_MS, PLATFORM_SESSION_ABSOLUTE_TIMEOUT_MS } from './repositorySessionConstants.js'
 
 export class LastActivePlatformAdminError extends Error {
   constructor(readonly operation: 'profile' | 'status') {
@@ -90,197 +81,7 @@ export class PlatformRepositoryUnavailableError extends Error {
 }
 
 export { PlatformCommitOutcomeUnknownError }
-
-interface AccountRow {
-  id: string
-  username: string
-  display_name: string
-  platform_display_label: string | null
-  password_hash: string
-  status: PlatformAccountStatus
-  is_platform_admin: 0 | 1
-  must_change_password: 0 | 1
-  created_at: string
-  updated_at: string
-}
-
-interface ProfileSyncTargetRow extends AccountRow {
-  enabled_module_key: ModuleKey | null
-  enabled_display_label: string | null
-}
-
-interface ModuleGrantRow {
-  account_id: string
-  module_key: ModuleKey
-  enabled: 0 | 1
-  display_label: string | null
-}
-
-interface AuditLogRow {
-  id: string
-  actor_account_id: string
-  target_account_id: string | null
-  action: string
-  module_key: ModuleKey | null
-  detail_json: string
-  created_at: string
-}
-
-interface PermissionDebugSessionRow {
-  id: string
-  actor_account_id: string
-  target_account_id: string
-  module_key: ModuleKey
-  created_at: string
-  expires_at: string
-  revoked_at: string | null
-}
-
-function nowIso(): string {
-  return new Date().toISOString()
-}
-
-function sessionExpiresAt(): string {
-  return new Date(Date.now() + PLATFORM_SESSION_IDLE_TIMEOUT_MS).toISOString()
-}
-
-function idleCutoffIso(): string {
-  return new Date(Date.now() - PLATFORM_SESSION_IDLE_TIMEOUT_MS).toISOString()
-}
-
-function absoluteCutoffIso(): string {
-  return new Date(Date.now() - PLATFORM_SESSION_ABSOLUTE_TIMEOUT_MS).toISOString()
-}
-
-function createId(prefix: string): string {
-  return `${prefix}-${randomUUID()}`
-}
-
-function hashThrottleKey(key: string): string {
-  return createHash('sha256').update(key).digest('hex')
-}
-
-function normalizeDisplayName(value: string | undefined, fallback = ''): string {
-  return value?.trim() || fallback.trim()
-}
-
-function normalizeRoleLabel(value: string | undefined): string {
-  return value?.trim() ?? ''
-}
-
-function toAccount(row: AccountRow): PlatformAccount {
-  return {
-    id: row.id,
-    username: row.username,
-    displayName: row.display_name ?? '',
-    platformRoleLabel: normalizeRoleLabel(row.platform_display_label ?? ''),
-    passwordHash: row.password_hash,
-    status: row.status,
-    isPlatformAdmin: row.is_platform_admin === 1,
-    mustChangePassword: row.must_change_password === 1,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  }
-}
-
-function toModuleGrant(accountId: string, moduleKey: ModuleKey, enabled: boolean, roleLabel = ''): ModuleGrant {
-  const normalizedRoleLabel = normalizeRoleLabel(roleLabel)
-
-  return {
-    accountId,
-    moduleKey,
-    enabled,
-    ...(normalizedRoleLabel ? { roleLabel: normalizedRoleLabel } : {}),
-  }
-}
-
-function profileSyncSnapshot(
-  account: PlatformAccount,
-  enabledGrants: ReadonlyArray<{ moduleKey: ModuleKey; roleLabel: string }>,
-): ProfileSyncSnapshot {
-  return {
-    displayName: account.displayName,
-    isPlatformAdmin: account.isPlatformAdmin,
-    status: account.status,
-    enabledGrants: enabledGrants
-      .map((grant) => ({ moduleKey: grant.moduleKey, roleLabel: normalizeRoleLabel(grant.roleLabel) }))
-      .sort((left, right) => left.moduleKey.localeCompare(right.moduleKey)),
-  }
-}
-
-function profileSyncSnapshotsEqual(left: ProfileSyncSnapshot, right: ProfileSyncSnapshot): boolean {
-  return left.displayName === right.displayName &&
-    left.isPlatformAdmin === right.isPlatformAdmin &&
-    left.status === right.status &&
-    left.enabledGrants.length === right.enabledGrants.length &&
-    left.enabledGrants.every((grant, index) => {
-      const expectedGrant = right.enabledGrants[index]
-      return grant.moduleKey === expectedGrant?.moduleKey && grant.roleLabel === expectedGrant.roleLabel
-    })
-}
-
-function moduleGrantsEqual(left: ModuleGrant, right: ModuleGrant): boolean {
-  return left.accountId === right.accountId &&
-    left.moduleKey === right.moduleKey &&
-    left.enabled === right.enabled &&
-    normalizeRoleLabel(left.roleLabel) === normalizeRoleLabel(right.roleLabel)
-}
-
-function toAuditLog(row: AuditLogRow): PlatformAuditLog {
-  let detail: Record<string, unknown> = {}
-
-  try {
-    const parsed = JSON.parse(row.detail_json) as unknown
-    detail = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
-  } catch {
-    detail = {}
-  }
-
-  return {
-    id: row.id,
-    actorAccountId: row.actor_account_id,
-    targetAccountId: row.target_account_id,
-    action: row.action,
-    moduleKey: row.module_key,
-    detail,
-    createdAt: row.created_at,
-  }
-}
-
-function toLoginRecord(row: AuditLogRow): PlatformLoginRecord {
-  const auditLog = toAuditLog(row)
-  const username = typeof auditLog.detail.username === 'string' ? auditLog.detail.username : ''
-  const displayName = typeof auditLog.detail.displayName === 'string' ? auditLog.detail.displayName : username
-  const userAgent = typeof auditLog.detail.userAgent === 'string' ? auditLog.detail.userAgent : ''
-
-  return {
-    id: auditLog.id,
-    accountId: auditLog.actorAccountId,
-    username,
-    displayName: displayName.trim() || username,
-    loggedInAt: auditLog.createdAt,
-    userAgent,
-  }
-}
-
-function toPermissionDebugSession(row: PermissionDebugSessionRow): PermissionDebugSession {
-  return {
-    id: row.id,
-    actorAccountId: row.actor_account_id,
-    targetAccountId: row.target_account_id,
-    moduleKey: row.module_key,
-    createdAt: row.created_at,
-    expiresAt: row.expires_at,
-    revokedAt: row.revoked_at,
-  }
-}
-
-async function passwordMatchesAccount(account: PlatformAccount, password: string): Promise<boolean> {
-  return verifyPassword(password, account.passwordHash)
-}
-
 export { toPublicAccount } from './publicAccount.js'
-
 export function createRepository(options: CreateRepositoryOptions): PlatformRepository {
   const { sqlitePath } = options
   const db = new DatabaseSync(sqlitePath)
@@ -376,7 +177,6 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       },
     })
   }
-
   function closeDatabase() {
     tombstone ??= new PlatformRepositoryUnavailableError()
     let closeFailure: unknown
@@ -395,7 +195,6 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
     }
     if (closeFailure !== undefined) throw closeFailure
   }
-
   function insertAccount(input: CreateAccountInput): PlatformAccount {
     const createdAt = nowIso()
     const account: PlatformAccount = {
@@ -444,7 +243,6 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
 
     return account
   }
-
   function insertAuditLog(input: AuditLogInput): PlatformAuditLog {
     const createdAt = nowIso()
     const log: PlatformAuditLog = {
@@ -479,7 +277,6 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
 
     return log
   }
-
   function insertSession(accountId: string): string {
     const account = getAccountById(accountId)
 
@@ -571,6 +368,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
     accountById: getAccountById, audit: insertAuditLog, assertAvailable: assertRepositoryAvailable,
   })
 
+  const debug = createRepositoryPermissionDebug(db, getAccountById, runImmediateTransaction, insertAuditLog)
   const repository: PlatformRepository = {
     ...createThemePreferenceStore(db),
     readonlyPreview: () => previewStore,
@@ -644,107 +442,8 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       })
     },
 
-    createPermissionDebugSession(input) {
-      if (!getAccountById(input.actorAccountId) || !getAccountById(input.targetAccountId)) {
-        throw new Error('Platform account not found')
-      }
-
-      const token = createSessionToken()
-      const createdAt = nowIso()
-      const session: PermissionDebugSession = {
-        id: createId('permission-debug'),
-        actorAccountId: input.actorAccountId,
-        targetAccountId: input.targetAccountId,
-        moduleKey: input.moduleKey,
-        createdAt,
-        expiresAt: input.expiresAt,
-        revokedAt: null,
-      }
-
-      return runImmediateTransaction(() => {
-        db.prepare(
-          `update permission_debug_sessions
-           set revoked_at = ?
-           where actor_account_id = ?
-             and module_key = ?
-             and revoked_at is null`,
-        ).run(createdAt, input.actorAccountId, input.moduleKey)
-
-        db.prepare(
-          `insert into permission_debug_sessions (
-            id,
-            actor_account_id,
-            target_account_id,
-            module_key,
-            token_hash,
-            created_at,
-            expires_at,
-            revoked_at
-          ) values (?, ?, ?, ?, ?, ?, ?, null)`,
-        ).run(
-          session.id,
-          session.actorAccountId,
-          session.targetAccountId,
-          session.moduleKey,
-          hashSessionToken(token),
-          session.createdAt,
-          session.expiresAt,
-        )
-        return { session, token }
-      })
-    },
-
-    createPermissionDebugSessionWithAudit(input, audit) {
-      if (!getAccountById(input.actorAccountId) || !getAccountById(input.targetAccountId)) {
-        throw new Error('Platform account not found')
-      }
-
-      const token = createSessionToken()
-      const createdAt = nowIso()
-      const session: PermissionDebugSession = {
-        id: createId('permission-debug'),
-        actorAccountId: input.actorAccountId,
-        targetAccountId: input.targetAccountId,
-        moduleKey: input.moduleKey,
-        createdAt,
-        expiresAt: input.expiresAt,
-        revokedAt: null,
-      }
-
-      return runImmediateTransaction(() => {
-        db.prepare(
-          `update permission_debug_sessions
-           set revoked_at = ?
-           where actor_account_id = ?
-             and module_key = ?
-             and revoked_at is null`,
-        ).run(createdAt, input.actorAccountId, input.moduleKey)
-
-        db.prepare(
-          `insert into permission_debug_sessions (
-            id,
-            actor_account_id,
-            target_account_id,
-            module_key,
-            token_hash,
-            created_at,
-            expires_at,
-            revoked_at
-          ) values (?, ?, ?, ?, ?, ?, ?, null)`,
-        ).run(
-          session.id,
-          session.actorAccountId,
-          session.targetAccountId,
-          session.moduleKey,
-          hashSessionToken(token),
-          session.createdAt,
-          session.expiresAt,
-        )
-        insertAuditLog(audit)
-        return { session, token }
-      })
-    },
-
+    createPermissionDebugSession: debug.createPermissionDebugSession,
+    createPermissionDebugSessionWithAudit: debug.createPermissionDebugSessionWithAudit,
     async authenticateAccount(username, password) {
       const account = this.getAccountByUsername(username)
 
@@ -820,25 +519,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
 
     getProfileSyncTarget,
 
-    getPermissionDebugSessionByToken(token, moduleKey) {
-      if (!token) {
-        return null
-      }
-
-      const row = db
-        .prepare(
-          `select id, actor_account_id, target_account_id, module_key, created_at, expires_at, revoked_at
-           from permission_debug_sessions
-           where token_hash = ?
-             and module_key = ?
-             and revoked_at is null
-             and expires_at > ?`,
-        )
-        .get(hashSessionToken(token), moduleKey, nowIso()) as PermissionDebugSessionRow | undefined
-
-      return row ? toPermissionDebugSession(row) : null
-    },
-
+    getPermissionDebugSessionByToken: debug.getPermissionDebugSessionByToken,
     getAccountByUsername(username) {
       const normalized = username.trim()
       const row = db.prepare('select * from shared_accounts where username = ?').get(normalized) as
@@ -909,76 +590,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       ).run(nowIso(), hashSessionToken(token))
     },
 
-    checkLoginThrottle(scope, key) {
-      const currentTime = Date.now()
-      const row = db.prepare(
-        `select locked_until
-         from login_throttle_buckets
-         where scope = ? and key_hash = ?`,
-      ).get(scope, hashThrottleKey(key)) as { locked_until: string | null } | undefined
-
-      const lockedUntil = row?.locked_until ? Date.parse(row.locked_until) : 0
-      if (Number.isFinite(lockedUntil) && lockedUntil > currentTime) {
-        return { allowed: false, retryAfterSeconds: Math.ceil((lockedUntil - currentTime) / 1000) }
-      }
-      return { allowed: true }
-    },
-
-    recordLoginThrottleFailure(scope, key) {
-      runImmediateTransaction(() => {
-        const currentTime = Date.now()
-        const currentIso = new Date(currentTime).toISOString()
-        const expiredBefore = new Date(currentTime - LOGIN_LOCK_MS).toISOString()
-        db.prepare('delete from login_throttle_buckets where updated_at <= ?').run(expiredBefore)
-        const keyHash = hashThrottleKey(key)
-        const row = db.prepare(
-          `select failure_count, window_started_at, locked_until
-           from login_throttle_buckets
-           where scope = ? and key_hash = ?`,
-        ).get(scope, keyHash) as {
-          failure_count: number
-          window_started_at: string
-          locked_until: string | null
-        } | undefined
-        const windowStartedAt = row ? Date.parse(row.window_started_at) : Number.NaN
-        const lockedUntil = row?.locked_until ? Date.parse(row.locked_until) : 0
-
-        if (
-          !row ||
-          !Number.isFinite(windowStartedAt) ||
-          currentTime - windowStartedAt >= LOGIN_ATTEMPT_WINDOW_MS ||
-          (Number.isFinite(lockedUntil) && lockedUntil > 0 && lockedUntil <= currentTime)
-        ) {
-          db.prepare(
-            `insert into login_throttle_buckets (
-               scope, key_hash, failure_count, window_started_at, locked_until, updated_at
-             ) values (?, ?, 1, ?, null, ?)
-             on conflict(scope, key_hash) do update set
-               failure_count = 1,
-               window_started_at = excluded.window_started_at,
-               locked_until = null,
-               updated_at = excluded.updated_at`,
-          ).run(scope, keyHash, currentIso, currentIso)
-          return
-        }
-
-        const failureCount = row.failure_count + 1
-        const nextLockedUntil = failureCount >= LOGIN_MAX_ATTEMPTS
-          ? new Date(currentTime + LOGIN_LOCK_MS).toISOString()
-          : row.locked_until
-        db.prepare(
-          `update login_throttle_buckets
-           set failure_count = ?, locked_until = ?, updated_at = ?
-           where scope = ? and key_hash = ?`,
-        ).run(failureCount, nextLockedUntil, currentIso, scope, keyHash)
-      })
-    },
-
-    resetLoginThrottle(scope, key) {
-      db.prepare('delete from login_throttle_buckets where scope = ? and key_hash = ?')
-        .run(scope, hashThrottleKey(key))
-    },
-
+    ...createRepositoryLoginThrottle(db, runImmediateTransaction),
     setAccountProfile(accountId, input) {
       const updatedAt = nowIso()
       const displayName = normalizeDisplayName(input.displayName)

@@ -22,7 +22,9 @@ describe('Richer PostgreSQL persistence contract', () => {
   const contractProductsMigration = readFileSync(fileURLToPath(new URL('../drizzle/0025_busy_masque.sql', import.meta.url)), 'utf8').toLowerCase()
   const permissionOverridesMigration = readFileSync(fileURLToPath(new URL('../drizzle/0026_parallel_elektra.sql', import.meta.url)), 'utf8').toLowerCase()
   const businessPortfolioMigration = readFileSync(fileURLToPath(new URL('../drizzle/0027_fantastic_ender_wiggin.sql', import.meta.url)), 'utf8').toLowerCase()
-  const repository = readFileSync(fileURLToPath(new URL('./postgresBusinessRepository.ts', import.meta.url)), 'utf8').toLowerCase()
+  const repository = ['./postgresBusinessRepository.ts', './postgresRepositoryHelpers.ts']
+    .map(path => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8').toLowerCase())
+    .join('\n')
 
   it('uses exact numeric columns, immutable evidence tables, and indexed foreign keys', () => {
     expect(migration).toContain('numeric(18, 6)')

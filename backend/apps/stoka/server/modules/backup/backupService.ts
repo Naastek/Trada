@@ -1,25 +1,26 @@
 import crypto from 'node:crypto'
 import { mkdir, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-
 import { env } from '../../env.js'
 import { HttpError } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
-import type { Queryable, TransactionCapable } from '../../shared/types.js'
+import type { Queryable,TransactionCapable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import {
-  deleteVerifiedPrivateBackupFile,
-  isMissingBackupArtifactError,
-  readVerifiedPrivateBackupFile,
-  validatePrivateBackupFileLocation,
-  writePrivateBackupFileAtomic,
-  type VerifiedPrivateBackupFileInput,
+deleteVerifiedPrivateBackupFile,readVerifiedPrivateBackupFile,
+validatePrivateBackupFileLocation,
+writePrivateBackupFileAtomic,
+type VerifiedPrivateBackupFileInput
 } from './privateBackupFile.js'
 import {
-  CommittedReleaseEvidenceUncertainError,
-  runStagedBackupTransaction,
+CommittedReleaseEvidenceUncertainError,
+runStagedBackupTransaction,
 } from './transactionProtocol.js'
+import { type AutomaticBackupRow, isMissingFileError } from './backupRetention.js'
+export { cleanupExpiredAutomaticBackups } from './backupRetention.js'
+export { createPostgresAutomaticBackupLock, runAutomaticBackupCycle } from './backupAutomaticCycle.js'
+
 
 export const backupTables = [
   'product_units',
@@ -59,19 +60,25 @@ export const backupTables = [
   'warehouse_replenishment_requirements',
 ] as const
 
+
 export type BackupPayload = {
   schemaVersion: 3
   createdAt: string
   tables: Record<string, Record<string, unknown>[]>
 }
 
+
 export type BackupType = 'manual' | 'pre_restore' | 'automatic'
+
 export const AUTOMATIC_BACKUP_LOCK_KEY = 821074001
+
 // A backup normally only holds a short repeatable-read snapshot and writes one
 // JSON artifact. One hour leaves ample room for a large deployment backup while
 // ensuring a process crash cannot leave the deployment gate blocked forever.
 export const STALE_RUNNING_BACKUP_MAX_AGE_MS = 60 * 60 * 1000
+
 export const STALE_RUNNING_BACKUP_FAILURE_MESSAGE = '备份进程中断，已自动结束'
+
 
 export type BackupFileIo = {
   mkdir: typeof mkdir
@@ -83,26 +90,31 @@ export type BackupFileIo = {
   writePrivateFileAtomic?: typeof writePrivateBackupFileAtomic
 }
 
+
 export type BackupCreationOptions = {
   directory?: string
   io?: BackupFileIo
   now?: () => Date
 }
 
+
 export type AutomaticBackupLockLease = {
   release: () => Promise<void>
 }
+
 
 export type AutomaticBackupLock = {
   tryAcquire: () => Promise<AutomaticBackupLockLease | null>
 }
 
-type AutomaticBackupCycleOptions = BackupCreationOptions & {
+
+export type AutomaticBackupCycleOptions = BackupCreationOptions & {
   retentionDays: number
   lock?: AutomaticBackupLock
 }
 
-const defaultBackupFileIo: BackupFileIo = {
+
+export const defaultBackupFileIo: BackupFileIo = {
   mkdir,
   writeFile,
   stat,
@@ -112,9 +124,11 @@ const defaultBackupFileIo: BackupFileIo = {
   writePrivateFileAtomic: writePrivateBackupFileAtomic,
 }
 
-function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
+
+export function canConnect(pool: Queryable): pool is Queryable & TransactionCapable {
   return isTransactionCapablePool(pool)
 }
+
 
 /**
  * Close backup rows that could only have been left by an interrupted process.
@@ -166,11 +180,13 @@ export async function recoverStaleRunningBackups(
   }, { context: 'Stoka stale backup recovery transaction' })
 }
 
+
 function errorWithCause(message: string, cause: unknown) {
   const error = new Error(message)
   Object.defineProperty(error, 'cause', { configurable: true, value: cause })
   return error
 }
+
 
 class BackupCommitOutcomeUnknownError extends HttpError {
   constructor(cause: unknown) {
@@ -183,12 +199,14 @@ class BackupCommitOutcomeUnknownError extends HttpError {
   }
 }
 
-class AutomaticBackupFailureRecordedError extends Error {
+
+export class AutomaticBackupFailureRecordedError extends Error {
   constructor(cause: unknown) {
     super('Automatic backup failed with complete persisted failure evidence')
     Object.defineProperty(this, 'cause', { configurable: true, value: cause })
   }
 }
+
 
 class BackupSnapshotReleaseEvidenceIncompleteError extends Error {
   constructor(cause: unknown) {
@@ -196,6 +214,7 @@ class BackupSnapshotReleaseEvidenceIncompleteError extends Error {
     Object.defineProperty(this, 'cause', { configurable: true, value: cause })
   }
 }
+
 
 class BackupArtifactCleanupIdentityUncertainError extends HttpError {
   constructor(cause: unknown) {
@@ -212,9 +231,11 @@ class BackupArtifactCleanupIdentityUncertainError extends HttpError {
   }
 }
 
-type RetentionPostDeleteEvidencePhase = 'durability_warning' | 'success_audit'
 
-class RetentionPostDeleteEvidenceUncertainError extends HttpError {
+export type RetentionPostDeleteEvidencePhase = 'durability_warning' | 'success_audit'
+
+
+export class RetentionPostDeleteEvidenceUncertainError extends HttpError {
   readonly evidencePhase: RetentionPostDeleteEvidencePhase
 
   constructor(cause: unknown, evidencePhase: RetentionPostDeleteEvidencePhase) {
@@ -232,7 +253,8 @@ class RetentionPostDeleteEvidenceUncertainError extends HttpError {
   }
 }
 
-class RetentionMetadataCommitOutcomeUnknownError extends HttpError {
+
+export class RetentionMetadataCommitOutcomeUnknownError extends HttpError {
   constructor(cause: unknown) {
     super(
       500,
@@ -243,7 +265,8 @@ class RetentionMetadataCommitOutcomeUnknownError extends HttpError {
   }
 }
 
-class RetentionCleanupCommitOutcomeUnknownError extends HttpError {
+
+export class RetentionCleanupCommitOutcomeUnknownError extends HttpError {
   constructor(cause: unknown) {
     super(
       500,
@@ -258,7 +281,8 @@ class RetentionCleanupCommitOutcomeUnknownError extends HttpError {
   }
 }
 
-class RetentionPostDeleteIdentityUncertainError extends HttpError {
+
+export class RetentionPostDeleteIdentityUncertainError extends HttpError {
   constructor(cause: unknown) {
     super(
       500,
@@ -273,7 +297,8 @@ class RetentionPostDeleteIdentityUncertainError extends HttpError {
   }
 }
 
-class RetentionMetadataRestoreCommitOutcomeUnknownError extends HttpError {
+
+export class RetentionMetadataRestoreCommitOutcomeUnknownError extends HttpError {
   constructor(cause: unknown) {
     super(
       500,
@@ -284,11 +309,13 @@ class RetentionMetadataRestoreCommitOutcomeUnknownError extends HttpError {
   }
 }
 
+
 function genericBackupCommitOutcomeError(context: string, cause: unknown) {
   return errorWithCause(`${context} commit outcome is unknown`, cause)
 }
 
-async function withBackupTransaction<T>(
+
+export async function withBackupTransaction<T>(
   pool: Queryable,
   work: (client: Queryable) => Promise<T>,
   options: {
@@ -307,9 +334,11 @@ async function withBackupTransaction<T>(
   })
 }
 
+
 function backupDirectory(options: BackupCreationOptions) {
   return path.resolve(options.directory ?? env.BACKUP_DIR)
 }
+
 
 function numericBackupFileSize(value: unknown) {
   const numeric = typeof value === 'bigint' ? Number(value) : Number(value)
@@ -319,7 +348,8 @@ function numericBackupFileSize(value: unknown) {
   return numeric
 }
 
-function retentionArtifactInput(
+
+export function retentionArtifactInput(
   row: AutomaticBackupRow,
   options: BackupCreationOptions,
 ): VerifiedPrivateBackupFileInput {
@@ -334,6 +364,7 @@ function retentionArtifactInput(
   validatePrivateBackupFileLocation(input)
   return input
 }
+
 
 async function readAllBackupTables(executor: Queryable): Promise<BackupPayload['tables']> {
   const tables: BackupPayload['tables'] = {}
@@ -351,6 +382,7 @@ async function readAllBackupTables(executor: Queryable): Promise<BackupPayload['
   }
   return tables
 }
+
 
 async function snapshotBackupTables(
   pool: Queryable,
@@ -374,7 +406,8 @@ async function snapshotBackupTables(
   }
 }
 
-function sanitizedBackupErrorMetadata(error: unknown) {
+
+export function sanitizedBackupErrorMetadata(error: unknown) {
   return {
     name: error instanceof Error ? error.name : 'UnknownError',
     code: error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
@@ -383,7 +416,8 @@ function sanitizedBackupErrorMetadata(error: unknown) {
   }
 }
 
-async function recordBackupSafetyWarning(
+
+export async function recordBackupSafetyWarning(
   pool: Queryable,
   input: {
     actionType: string
@@ -419,6 +453,7 @@ async function recordBackupSafetyWarning(
   }, { context: `Stoka backup ${input.phase} warning evidence` })
 }
 
+
 async function recordBackupCommitOutcomeUnknown(
   pool: Queryable,
   input: { backupId: string; backupType: BackupType; userId?: string; error: unknown },
@@ -439,6 +474,7 @@ async function recordBackupCommitOutcomeUnknown(
   })
 }
 
+
 async function recordBackupCompletionReleaseWarning(
   pool: Queryable,
   input: { backupId: string; backupType: BackupType; userId?: string },
@@ -454,6 +490,7 @@ async function recordBackupCompletionReleaseWarning(
     userId: input.userId,
   })
 }
+
 
 async function recordBackupSnapshotReleaseWarning(
   pool: Queryable,
@@ -471,6 +508,7 @@ async function recordBackupSnapshotReleaseWarning(
   })
 }
 
+
 async function recordBackupArtifactDurabilityWarning(
   pool: Queryable,
   input: { backupId: string; backupType: BackupType; userId?: string },
@@ -486,6 +524,7 @@ async function recordBackupArtifactDurabilityWarning(
     userId: input.userId,
   })
 }
+
 
 async function recordBackupArtifactIdentityUncertain(
   pool: Queryable,
@@ -506,6 +545,7 @@ async function recordBackupArtifactIdentityUncertain(
     },
   })
 }
+
 
 export async function createBackup(
   pool: Queryable,
@@ -710,680 +750,4 @@ export async function createBackup(
     }
     throw error
   }
-}
-
-function isMissingFileError(error: unknown) {
-  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')
-}
-
-async function hasRestoreReference(pool: Queryable, backupId: string) {
-  const result = await pool.query(
-    `select 1
-     from restore_jobs
-     where backup_file_id = $1
-        or pre_restore_backup_file_id = $1
-     limit 1`,
-    [backupId],
-  )
-  return (result.rowCount ?? result.rows.length) > 0
-}
-
-async function logRetentionCleanup(pool: Queryable, backupId: string) {
-  await logOperation(pool, {
-    actionType: 'retention_cleanup',
-    objectType: 'backup',
-    objectId: backupId,
-    newValue: { deleted: true, backupType: 'automatic' },
-  })
-}
-
-type AutomaticBackupRow = {
-  id: string
-  file_name: string
-  file_path: string
-  file_size_bytes: unknown
-  checksum: string | null
-  backup_type: string
-  status: string
-  created_by: string | null
-  created_at: unknown
-  completed_at: unknown
-  message: string | null
-}
-
-async function removeAutomaticBackupMetadata(
-  pool: Queryable,
-  row: AutomaticBackupRow,
-): Promise<'deleted' | 'referenced' | 'missing'> {
-  return withBackupTransaction(pool, async (client) => {
-    if (await hasRestoreReference(client, row.id)) {
-      return 'referenced'
-    }
-    const deleted = await client.query('delete from backup_files where id = $1 returning id', [row.id])
-    if ((deleted.rowCount ?? deleted.rows.length) === 0) {
-      return 'missing'
-    }
-    return 'deleted'
-  }, {
-    context: 'Automatic backup retention metadata transaction',
-    commitOutcomeError: (cause) => new RetentionMetadataCommitOutcomeUnknownError(cause),
-    onCommittedReleaseFailure: async () => recordRetentionMetadataReleaseWarning(pool, row.id),
-  })
-}
-
-async function recordRetentionMetadataReleaseWarning(pool: Queryable, backupId: string) {
-  await recordBackupSafetyWarning(pool, {
-    actionType: 'automatic_backup_retention_metadata_client_release_failed',
-    backupId,
-    backupType: 'automatic',
-    phase: 'retention_metadata_post_commit_client_release',
-    reason: '自动备份保留元数据已提交但数据库连接释放失败',
-    suggestedAction: '检查数据库连接池；请勿重试清理，先核对备份记录和文件状态',
-    status: 'warning',
-  })
-}
-
-async function recordRetentionMetadataCommitOutcomeUnknown(pool: Queryable, backupId: string) {
-  await recordBackupSafetyWarning(pool, {
-    actionType: 'automatic_backup_retention_commit_outcome_unknown',
-    backupId,
-    backupType: 'automatic',
-    phase: 'retention_metadata_commit',
-    reason: '自动备份保留元数据提交结果状态不确定',
-    suggestedAction: '请勿重试；核对备份记录与保留的文件，确认后人工处理孤立文件',
-    status: 'unknown',
-    details: { fileRetained: true },
-  })
-}
-
-async function recordRetentionSuccessAuditReleaseWarning(pool: Queryable, backupId: string) {
-  await recordBackupSafetyWarning(pool, {
-    actionType: 'automatic_backup_retention_success_audit_client_release_failed',
-    backupId,
-    backupType: 'automatic',
-    phase: 'retention_success_audit_post_commit_client_release',
-    reason: '自动备份保留清理成功审计已提交但数据库连接释放失败',
-    suggestedAction: '检查数据库连接池；文件和元数据已清理，请勿重复执行',
-    status: 'warning',
-  })
-}
-
-async function recordRetentionCleanupCommitOutcomeUnknown(pool: Queryable, backupId: string) {
-  await recordBackupSafetyWarning(pool, {
-    actionType: 'automatic_backup_retention_success_audit_commit_outcome_unknown',
-    backupId,
-    backupType: 'automatic',
-    phase: 'retention_success_audit_commit',
-    reason: '自动备份保留清理已完成但成功审计提交结果状态不确定',
-    suggestedAction: '文件和元数据已清理，请勿重试；核对成功审计是否已写入',
-    status: 'unknown',
-    details: { fileDeleted: true, metadataDeleted: true },
-  })
-}
-
-async function recordRetentionCleanupSuccess(pool: Queryable, backupId: string) {
-  await withBackupTransaction(pool, async (client) => {
-    await logRetentionCleanup(client, backupId)
-  }, {
-    context: 'Automatic backup retention success-audit transaction',
-    commitOutcomeError: (cause) => new RetentionCleanupCommitOutcomeUnknownError(cause),
-    onCommittedReleaseFailure: async () => recordRetentionSuccessAuditReleaseWarning(pool, backupId),
-  })
-}
-
-async function restoreAutomaticBackupMetadata(pool: Queryable, row: AutomaticBackupRow) {
-  await withBackupTransaction(pool, async (client) => {
-    await client.query(
-      `insert into backup_files
-        (id, file_name, file_path, file_size_bytes, checksum, backup_type, status,
-         created_by, created_at, completed_at, message)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-       on conflict (id) do nothing`,
-      [
-        row.id,
-        row.file_name,
-        row.file_path,
-        row.file_size_bytes,
-        row.checksum,
-        row.backup_type,
-        row.status,
-        row.created_by,
-        row.created_at,
-        row.completed_at,
-        row.message,
-      ],
-    )
-  }, {
-    context: 'Automatic backup retention metadata-restoration transaction',
-    commitOutcomeError: (cause) => new RetentionMetadataRestoreCommitOutcomeUnknownError(cause),
-    onCommittedReleaseFailure: async () => recordBackupSafetyWarning(pool, {
-      actionType: 'automatic_backup_retention_metadata_restore_client_release_failed',
-      backupId: row.id,
-      backupType: 'automatic',
-      phase: 'retention_metadata_restore_post_commit_client_release',
-      reason: '自动备份保留元数据补偿已提交但数据库连接释放失败',
-      suggestedAction: '检查数据库连接池；请勿重试，先核对记录与文件状态',
-      status: 'warning',
-    }),
-  })
-}
-
-async function recordRetentionMetadataRestoreCommitOutcomeUnknown(pool: Queryable, backupId: string) {
-  await recordBackupSafetyWarning(pool, {
-    actionType: 'automatic_backup_retention_metadata_restore_commit_outcome_unknown',
-    backupId,
-    backupType: 'automatic',
-    phase: 'retention_metadata_restore_commit',
-    reason: '自动备份保留元数据补偿提交结果状态不确定',
-    suggestedAction: '请勿重试；人工核对备份记录是否存在以及文件是否仍保留',
-    status: 'unknown',
-    details: { fileRetained: true },
-  })
-}
-
-async function recordRetentionCleanupFailure(pool: Queryable, backupId: string) {
-  await withBackupTransaction(pool, async (client) => {
-    await client.query(
-      `insert into alerts
-        (id, alert_type, risk_level, reason, suggested_action)
-       values ($1, 'backup_failure', 'P1', $2, $3)`,
-      [createId('ALERT'), '自动备份保留清理失败', '检查备份目录权限和备份引用后重试'],
-    )
-    await logOperation(client, {
-      actionType: 'automatic_backup_retention_failed',
-      objectType: 'backup',
-      objectId: backupId,
-      newValue: { backupType: 'automatic', phase: 'retention_cleanup', status: 'failed' },
-    })
-  }, { context: 'Automatic backup retention failure-evidence transaction' })
-}
-
-async function recordRetentionDurabilityWarning(pool: Queryable, backupId: string) {
-  await withBackupTransaction(pool, async (client) => {
-    await client.query(
-      `insert into alerts
-        (id, alert_type, risk_level, reason, suggested_action)
-       values ($1, 'backup_failure', 'P1', $2, $3)`,
-      [
-        createId('ALERT'),
-        '自动备份保留清理持久化确认失败',
-        '检查备份目录文件系统状态，确认删除结果在重启后仍保持一致',
-      ],
-    )
-    await logOperation(client, {
-      actionType: 'automatic_backup_retention_durability_warning',
-      objectType: 'backup',
-      objectId: backupId,
-      newValue: { backupType: 'automatic', phase: 'directory_fsync', status: 'warning' },
-    })
-  }, { context: 'Automatic backup retention durability-evidence transaction' })
-}
-
-async function recordRetentionPostDeleteIdentityUncertain(pool: Queryable, backupId: string) {
-  await recordBackupSafetyWarning(pool, {
-    actionType: 'automatic_backup_retention_post_delete_identity_uncertain',
-    backupId,
-    backupType: 'automatic',
-    phase: 'retention_post_delete_path_identity',
-    reason: '自动备份原文件已删除但原路径身份状态不确定',
-    suggestedAction: '文件和元数据已删除，请勿重试；检查备份目录中占用原路径的替换文件',
-    status: 'unknown',
-    details: {
-      fileDeleted: true,
-      metadataDeleted: true,
-      pathIdentityUncertain: true,
-    },
-  })
-}
-
-async function recordRetentionPostDeleteEvidenceUncertain(
-  pool: Queryable,
-  backupId: string,
-  evidencePhase: RetentionPostDeleteEvidencePhase,
-) {
-  await recordBackupSafetyWarning(pool, {
-    actionType: 'automatic_backup_retention_post_delete_evidence_uncertain',
-    backupId,
-    backupType: 'automatic',
-    phase: 'retention_post_delete_evidence',
-    reason: '自动备份文件和元数据已删除但后续证据状态不确定',
-    suggestedAction: '文件和元数据已删除，请勿重试；检查保留清理的持久化告警和成功审计',
-    status: 'unknown',
-    details: {
-      evidencePhase,
-      fileDeleted: true,
-      metadataDeleted: true,
-    },
-  })
-}
-
-async function verifyRetentionArtifact(
-  row: AutomaticBackupRow,
-  options: BackupCreationOptions,
-): Promise<'present' | 'missing'> {
-  const input = retentionArtifactInput(row, options)
-  const io = options.io ?? defaultBackupFileIo
-  try {
-    if (io.readVerifiedFile) {
-      await io.readVerifiedFile(input)
-    } else {
-      // Custom I/O adapters are used by deterministic tests. Production always
-      // supplies the descriptor-based verified reader above; adapters still
-      // receive strict path/basename and recorded-size validation.
-      const fileStats = await io.stat(input.filePath)
-      if (fileStats.size !== input.expectedSize) {
-        throw new Error('Backup artifact size integrity check failed')
-      }
-    }
-    return 'present'
-  } catch (error) {
-    if (isMissingBackupArtifactError(error)) return 'missing'
-    throw error
-  }
-}
-
-async function deleteRetentionArtifact(
-  row: AutomaticBackupRow,
-  options: BackupCreationOptions,
-): Promise<
-  | 'deleted'
-  | 'missing'
-  | 'deleted_with_durability_warning'
-  | 'post_delete_identity_uncertain'
-> {
-  const input = retentionArtifactInput(row, options)
-  const io = options.io ?? defaultBackupFileIo
-  if (io.deleteVerifiedFile) return io.deleteVerifiedFile(input)
-  try {
-    await io.unlink(input.filePath)
-    return 'deleted'
-  } catch (error) {
-    if (isMissingBackupArtifactError(error)) return 'missing'
-    throw error
-  }
-}
-
-export async function cleanupExpiredAutomaticBackups(
-  pool: Queryable,
-  input: BackupCreationOptions & { retentionDays: number },
-) {
-  const now = input.now ?? (() => new Date())
-  const cutoff = new Date(now().getTime() - input.retentionDays * 86_400_000).toISOString()
-  const expired = await pool.query<AutomaticBackupRow>(
-    `select id, file_name, file_path, file_size_bytes, checksum, backup_type, status,
-            created_by, created_at, completed_at, message
-     from backup_files
-     where backup_type = 'automatic'
-       and status = 'completed'
-       and created_at < $1
-     order by created_at, id`,
-    [cutoff],
-  )
-
-  let deletedCount = 0
-  let failedCount = 0
-  let skippedReferencedCount = 0
-  for (const row of expired.rows) {
-    try {
-      if (await hasRestoreReference(pool, row.id)) {
-        skippedReferencedCount += 1
-        continue
-      }
-      const artifactState = await verifyRetentionArtifact(row, input)
-      const outcome = await removeAutomaticBackupMetadata(pool, row)
-      if (outcome === 'deleted') {
-        let deletion: Awaited<ReturnType<typeof deleteRetentionArtifact>>
-        try {
-          deletion = artifactState === 'present'
-            ? await deleteRetentionArtifact(row, input)
-            : 'missing'
-        } catch (error) {
-          try {
-            await restoreAutomaticBackupMetadata(pool, row)
-          } catch (metadataError) {
-            if (metadataError instanceof RetentionMetadataRestoreCommitOutcomeUnknownError) {
-              throw new RetentionMetadataRestoreCommitOutcomeUnknownError(new AggregateError(
-                [error, (metadataError as Error & { cause?: unknown }).cause ?? metadataError],
-                'Automatic backup file deletion failed and metadata restoration commit is unknown',
-              ))
-            }
-            throw new AggregateError(
-              [error, metadataError],
-              'Automatic backup cleanup and metadata restoration failed',
-            )
-          }
-          throw error
-        }
-        if (deletion === 'post_delete_identity_uncertain') {
-          throw new RetentionPostDeleteIdentityUncertainError(
-            new Error('Automatic backup artifact original path identity is uncertain after deletion'),
-          )
-        }
-        if (deletion === 'deleted_with_durability_warning') {
-          try {
-            await recordRetentionDurabilityWarning(pool, row.id)
-          } catch (warningError) {
-            throw new RetentionPostDeleteEvidenceUncertainError(
-              warningError,
-              'durability_warning',
-            )
-          }
-        } else {
-          try {
-            await recordRetentionCleanupSuccess(pool, row.id)
-          } catch (successAuditError) {
-            throw new RetentionPostDeleteEvidenceUncertainError(
-              successAuditError,
-              'success_audit',
-            )
-          }
-        }
-        deletedCount += 1
-      }
-      if (outcome === 'referenced') skippedReferencedCount += 1
-    } catch (error) {
-      if (error instanceof RetentionMetadataCommitOutcomeUnknownError) {
-        let outcomeUnknown: RetentionMetadataCommitOutcomeUnknownError = error
-        try {
-          await recordRetentionMetadataCommitOutcomeUnknown(pool, row.id)
-        } catch (evidenceError) {
-          outcomeUnknown = new RetentionMetadataCommitOutcomeUnknownError(new AggregateError(
-            [(error as Error & { cause?: unknown }).cause ?? error, evidenceError],
-            'Retention metadata commit outcome is unknown and warning evidence is incomplete',
-          ))
-        }
-        throw outcomeUnknown
-      }
-      if (error instanceof RetentionCleanupCommitOutcomeUnknownError) {
-        let outcomeUnknown: RetentionCleanupCommitOutcomeUnknownError = error
-        try {
-          await recordRetentionCleanupCommitOutcomeUnknown(pool, row.id)
-        } catch (evidenceError) {
-          outcomeUnknown = new RetentionCleanupCommitOutcomeUnknownError(new AggregateError(
-            [(error as Error & { cause?: unknown }).cause ?? error, evidenceError],
-            'Retention cleanup is committed and success-audit warning evidence is incomplete',
-          ))
-        }
-        throw outcomeUnknown
-      }
-      if (error instanceof RetentionPostDeleteIdentityUncertainError) {
-        let identityUncertain: RetentionPostDeleteIdentityUncertainError = error
-        try {
-          await recordRetentionPostDeleteIdentityUncertain(pool, row.id)
-        } catch (evidenceError) {
-          identityUncertain = new RetentionPostDeleteIdentityUncertainError(new AggregateError(
-            [(error as Error & { cause?: unknown }).cause ?? error, evidenceError],
-            'Retention post-delete path identity is uncertain and warning evidence is incomplete',
-          ))
-        }
-        throw identityUncertain
-      }
-      if (error instanceof RetentionPostDeleteEvidenceUncertainError) {
-        let evidenceUncertain: RetentionPostDeleteEvidenceUncertainError = error
-        try {
-          await recordRetentionPostDeleteEvidenceUncertain(
-            pool,
-            row.id,
-            error.evidencePhase,
-          )
-        } catch (evidenceError) {
-          evidenceUncertain = new RetentionPostDeleteEvidenceUncertainError(
-            new AggregateError(
-              [(error as Error & { cause?: unknown }).cause ?? error, evidenceError],
-              'Retention post-delete evidence is uncertain and its P1 evidence is incomplete',
-            ),
-            error.evidencePhase,
-          )
-        }
-        throw evidenceUncertain
-      }
-      if (error instanceof RetentionMetadataRestoreCommitOutcomeUnknownError) {
-        let outcomeUnknown: RetentionMetadataRestoreCommitOutcomeUnknownError = error
-        try {
-          await recordRetentionMetadataRestoreCommitOutcomeUnknown(pool, row.id)
-        } catch (evidenceError) {
-          outcomeUnknown = new RetentionMetadataRestoreCommitOutcomeUnknownError(new AggregateError(
-            [(error as Error & { cause?: unknown }).cause ?? error, evidenceError],
-            'Retention metadata restoration is unknown and warning evidence is incomplete',
-          ))
-        }
-        throw outcomeUnknown
-      }
-      if (error instanceof CommittedReleaseEvidenceUncertainError) {
-        throw error
-      }
-      failedCount += 1
-      try {
-        await recordRetentionCleanupFailure(pool, row.id)
-      } catch (evidenceError) {
-        throw new AggregateError(
-          [error, evidenceError],
-          'Automatic backup retention cleanup failed and failure evidence could not be persisted',
-        )
-      }
-    }
-  }
-  return { deletedCount, failedCount, skippedReferencedCount }
-}
-
-type AutomaticBackupCycleResult = {
-  backup: Awaited<ReturnType<typeof createBackup>> | null
-  cleanup: Awaited<ReturnType<typeof cleanupExpiredAutomaticBackups>>
-  skipped: boolean
-}
-
-async function recordUnexpectedAutomaticBackupFailure(
-  pool: Queryable,
-  error: unknown,
-  phase: 'creation' | 'retention_cleanup',
-) {
-  console.error(
-    'Automatic backup cycle aborted before complete failure evidence was confirmed',
-    sanitizedBackupErrorMetadata(error),
-  )
-  await withBackupTransaction(pool, async (client) => {
-    await client.query(
-      `insert into alerts
-        (id, alert_type, risk_level, reason, suggested_action)
-       values ($1, 'backup_failure', 'P1', $2, $3)`,
-      [
-        createId('ALERT'),
-        '自动备份流程异常中止',
-        '检查数据库、备份目录和最近的备份记录状态后再决定是否重试',
-      ],
-    )
-    await logOperation(client, {
-      actionType: 'automatic_backup_cycle_aborted',
-      objectType: 'backup',
-      objectId: 'automatic-backup-cycle',
-      newValue: { backupType: 'automatic', phase, status: 'unknown' },
-    })
-  }, { context: 'Automatic backup unexpected-failure evidence' })
-}
-
-async function runAutomaticBackupCycleUnlocked(
-  pool: Queryable,
-  input: AutomaticBackupCycleOptions,
-): Promise<AutomaticBackupCycleResult> {
-  let backup: Awaited<ReturnType<typeof createBackup>> | null = null
-  try {
-    backup = await createBackup(pool, undefined, 'automatic', input)
-  } catch (error) {
-    if (!(error instanceof AutomaticBackupFailureRecordedError)) {
-      try {
-        await recordUnexpectedAutomaticBackupFailure(pool, error, 'creation')
-      } catch (evidenceError) {
-        throw new AggregateError(
-          [error, evidenceError],
-          'Automatic backup creation aborted and cycle-level failure evidence is incomplete',
-        )
-      }
-      throw error
-    }
-  }
-  let cleanup: Awaited<ReturnType<typeof cleanupExpiredAutomaticBackups>>
-  try {
-    cleanup = await cleanupExpiredAutomaticBackups(pool, input)
-  } catch (error) {
-    try {
-      await recordUnexpectedAutomaticBackupFailure(pool, error, 'retention_cleanup')
-    } catch (evidenceError) {
-      throw new AggregateError(
-        [error, evidenceError],
-        'Automatic backup retention cleanup aborted and cycle-level failure evidence is incomplete',
-      )
-    }
-    throw error
-  }
-  return { backup, cleanup, skipped: false }
-}
-
-function skippedAutomaticBackupCycle(): AutomaticBackupCycleResult {
-  return {
-    backup: null,
-    cleanup: { deletedCount: 0, failedCount: 0, skippedReferencedCount: 0 },
-    skipped: true,
-  }
-}
-
-async function recordAutomaticOuterLeaseReleaseFailure(
-  pool: Queryable,
-  result: AutomaticBackupCycleResult,
-) {
-  await recordBackupSafetyWarning(pool, {
-    actionType: 'automatic_backup_outer_lease_release_failed',
-    backupId: result.backup?.id ?? 'automatic-backup-cycle',
-    backupType: 'automatic',
-    phase: 'post_completion_outer_lease_release',
-    reason: '自动备份已完成但外层调度锁释放失败',
-    suggestedAction: '检查调度锁与数据库连接状态；备份周期已完成，请勿重复执行',
-    status: 'warning',
-    details: { cycleCompleted: true },
-  })
-}
-
-function postgresBooleanResult(value: unknown): boolean | null {
-  if (value === true || value === 'true' || value === 't') return true
-  if (value === false || value === 'false' || value === 'f') return false
-  return null
-}
-
-function poisonAdvisoryLockClient(
-  client: Awaited<ReturnType<TransactionCapable['connect']>>,
-  error: unknown,
-) {
-  const primary = error instanceof Error
-    ? error
-    : new Error('Automatic backup PostgreSQL advisory lock state is uncertain')
-  const releasePoisonedClient = client.release as (releaseError?: Error) => void
-  try {
-    releasePoisonedClient(primary)
-    return primary
-  } catch (releaseError) {
-    return new AggregateError(
-      [primary, releaseError],
-      'Automatic backup advisory lock failed and its client could not be poisoned',
-    )
-  }
-}
-
-function releaseHealthyAdvisoryLockClient(
-  client: Awaited<ReturnType<TransactionCapable['connect']>>,
-) {
-  try {
-    client.release()
-  } catch (releaseError) {
-    throw poisonAdvisoryLockClient(client, releaseError)
-  }
-}
-
-export function createPostgresAutomaticBackupLock(pool: Queryable): AutomaticBackupLock {
-  return {
-    async tryAcquire() {
-      if (!canConnect(pool)) {
-        throw new Error('Automatic backup PostgreSQL advisory lock requires a transaction-capable pool')
-      }
-
-      const client = await pool.connect()
-      let lock: { rows: Array<{ acquired: unknown }> }
-      try {
-        lock = await client.query<{ acquired: unknown }>(
-          `select pg_try_advisory_lock(${AUTOMATIC_BACKUP_LOCK_KEY}) as acquired`,
-        )
-      } catch (error) {
-        throw poisonAdvisoryLockClient(client, error)
-      }
-
-      const acquired = postgresBooleanResult(lock.rows[0]?.acquired)
-      if (acquired === false) {
-        releaseHealthyAdvisoryLockClient(client)
-        return null
-      }
-      if (acquired === null) {
-        const error = new Error('Automatic backup PostgreSQL advisory lock acquisition result is indeterminate')
-        throw poisonAdvisoryLockClient(client, error)
-      }
-
-      let released = false
-      return {
-        async release() {
-          if (released) return
-          let result: { rows: Array<{ released: unknown }> }
-          try {
-            result = await client.query<{ released: unknown }>(
-              `select pg_advisory_unlock(${AUTOMATIC_BACKUP_LOCK_KEY}) as released`,
-            )
-            released = true
-          } catch (error) {
-            released = true
-            throw poisonAdvisoryLockClient(client, error)
-          }
-
-          if (postgresBooleanResult(result.rows[0]?.released) !== true) {
-            const error = new Error('Automatic backup PostgreSQL advisory lock was not released')
-            throw poisonAdvisoryLockClient(client, error)
-          }
-          releaseHealthyAdvisoryLockClient(client)
-        },
-      }
-    },
-  }
-}
-
-export async function runAutomaticBackupCycle(
-  pool: Queryable,
-  input: AutomaticBackupCycleOptions,
-) {
-  const lease = await (input.lock ?? createPostgresAutomaticBackupLock(pool)).tryAcquire()
-  if (!lease) return skippedAutomaticBackupCycle()
-  let result: AutomaticBackupCycleResult | null = null
-  let workError: unknown = null
-  try {
-    result = await runAutomaticBackupCycleUnlocked(pool, input)
-  } catch (error) {
-    workError = error
-  }
-  try {
-    await lease.release()
-  } catch (releaseError) {
-    if (workError !== null) {
-      throw new AggregateError(
-        [workError, releaseError],
-        'Automatic backup cycle and advisory-lock release both failed',
-      )
-    }
-    if (!result) throw releaseError
-    try {
-      await recordAutomaticOuterLeaseReleaseFailure(pool, result)
-    } catch (evidenceError) {
-      throw new CommittedReleaseEvidenceUncertainError(new AggregateError(
-        [releaseError, evidenceError],
-        'Automatic backup cycle completed but outer-lease release evidence is uncertain',
-      ))
-    }
-    throw releaseError
-  }
-  if (workError !== null) throw workError
-  if (!result) throw new Error('Automatic backup cycle completed without a result')
-  return result
 }

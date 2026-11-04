@@ -1,193 +1,103 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash,randomUUID } from 'node:crypto'
+import { businessProfitSnapshot,cleanText,dateValue,decimal,directCostAllocations,effectiveContractUnitPrice,normalizedReportingFilters,redactReason,taxRate,totalPriceAllocations } from './memoryRepositoryHelpers.js'
+
 
 import type {
-  Adjustment,
-  BusinessPortfolio,
-  Category,
-  Currency,
-  AuditEvent,
-  ContractAmountItem,
-  ContractLegalEvent,
-  ContractLink,
-  ContributionFilters,
-  CreateVerifiedProfitDeclarationInput,
-  CustomerGroup,
-  CustomerTitle,
-  Execution,
-  ExecutionBasis,
-  FolioReferenceSnapshot,
-  FreightOrder,
-  LegalContract,
-  OtherCostItem,
-  OwnEntity,
-  Party,
-  PartyRole,
-  Product,
-  ReportingFilters,
-  ReportingSummary,
-  RicherActor,
-  RicherDocument,
-  SettlementDirection,
-  SettlementPeriod,
-  TradeDeal,
-  VerifiedProfitDeclaration,
-  VerifiedProfitReview,
+Adjustment,
+AuditEvent,
+BusinessPortfolio,
+Category,
+ContractAmountItem,
+ContractLegalEvent,
+ContractLink,
+ContributionFilters,
+CreateVerifiedProfitDeclarationInput,
+Currency,
+CustomerGroup,
+CustomerTitle,
+Execution,
+ExecutionBasis,
+FolioReferenceSnapshot,
+FreightOrder,
+LegalContract,
+OtherCostItem,
+OwnEntity,
+Party,
+PartyRole,
+Product,
+ReportingFilters,
+ReportingSummary,
+RicherActor,
+RicherDocument,
+SettlementDirection,
+SettlementPeriod,
+TradeDeal,
+VerifiedProfitDeclaration,
+VerifiedProfitReview,
 } from './domain.js'
+
 import { isGlobalReader } from './domain.js'
+
 import type {
-  CreatePartyInput,
-  UpdatePartyInput,
-  CustomerGroupInput,
-  BusinessPortfolioInput,
-  UpdateBusinessPortfolioInput,
-  CustomerTitleInput,
-  OwnEntityInput,
-  CreateProductInput,
-  UpdateProductInput,
-  CreateTradeDealInput,
-  UpdateTradeDealInput,
-  CreateExecutionInput,
-  CreateContractLinkInput,
-  CreateOtherCostInput,
-  ReconcileOtherCostInput,
-  CreateFreightInput,
-  CreateSettlementPeriodInput,
-  ConfirmSettlementInput,
-  ContractCommercialInput,
-  CreateLegalContractInput,
-  UpdateDraftLegalContractInput,
-  ReviseLegalContractInput,
-  ContractMainDocumentInput,
-  ContractEvidenceDocumentInput,
-  ExecutionBasisInput,
-  CreateContractLegalEventInput,
-  CreateContractAmountItemInput,
-  InsertDocumentInput,
-  PartyBusinessSettingsInput,
-  CustomerGroupBusinessSettingsInput,
-  OwnEntityBusinessSettingsInput,
-  ProductBusinessSettingsInput,
-  RicherBusinessRepository,
+BusinessPortfolioInput,
+ConfirmSettlementInput,
+ContractCommercialInput,
+ContractEvidenceDocumentInput,
+ContractMainDocumentInput,
+CreateContractAmountItemInput,
+CreateContractLegalEventInput,
+CreateContractLinkInput,
+CreateExecutionInput,
+CreateFreightInput,
+CreateLegalContractInput,
+CreateOtherCostInput,
+CreatePartyInput,
+CreateProductInput,
+CreateSettlementPeriodInput,
+CreateTradeDealInput,
+CustomerGroupBusinessSettingsInput,
+CustomerGroupInput,
+CustomerTitleInput,
+ExecutionBasisInput,
+InsertDocumentInput,
+OwnEntityBusinessSettingsInput,
+OwnEntityInput,
+PartyBusinessSettingsInput,
+ProductBusinessSettingsInput,
+ReconcileOtherCostInput,
+ReviseLegalContractInput,
+RicherBusinessRepository,
+UpdateBusinessPortfolioInput,
+UpdateDraftLegalContractInput,
+UpdatePartyInput,
+UpdateProductInput,
+UpdateTradeDealInput,
 } from './businessRepositoryTypes.js'
+
 export type {
-  CreatePartyInput,
-  UpdatePartyInput,
-  CustomerGroupInput,
-  BusinessPortfolioInput,
-  UpdateBusinessPortfolioInput,
-  CustomerTitleInput,
-  OwnEntityInput,
-  CreateProductInput,
-  UpdateProductInput,
-  CreateTradeDealInput,
-  UpdateTradeDealInput,
-  CreateExecutionInput,
-  CreateContractLinkInput,
-  CreateOtherCostInput,
-  ReconcileOtherCostInput,
-  OtherCostWriteResult,
-  CreateFreightInput,
-  CreateSettlementPeriodInput,
-  ConfirmSettlementInput,
-  ContractCommercialInput,
-  CreateLegalContractInput,
-  UpdateDraftLegalContractInput,
-  ReviseLegalContractInput,
-  ContractMainDocumentInput,
-  ContractEvidenceDocumentInput,
-  ExecutionBasisInput,
-  CreateContractLegalEventInput,
-  CreateContractAmountItemInput,
-  InsertDocumentInput,
-  PartyBusinessSettingsInput,
-  CustomerGroupBusinessSettingsInput,
-  OwnEntityBusinessSettingsInput,
-  ProductBusinessSettingsInput,
-  RicherBusinessRepository,
+BusinessPortfolioInput,ConfirmSettlementInput,
+ContractCommercialInput,ContractEvidenceDocumentInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OtherCostWriteResult,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ReviseLegalContractInput,RicherBusinessRepository,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput
 } from './businessRepositoryTypes.js'
-import { assertContractExecutableOn, deriveContractLifecycle, priceIntervalAppliesOn } from './contractLifecycle.js'
-import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
+
+import { assertContractExecutableOn,deriveContractLifecycle,priceIntervalAppliesOn } from './contractLifecycle.js'
+
+import { allocateMoneyByWeights,DecimalValue,sumDecimals } from './decimal.js'
+
 import { HttpError } from './httpError.js'
-import { calculateProfitSnapshot, type ProfitSnapshotInput } from './profit.js'
+
+
 import { decimalString } from './validation.js'
-import { dealCodePrefix, nextDealCode } from './dealCode.js'
+
+import { dealCodePrefix,nextDealCode } from './dealCode.js'
+
 import { nextProductCode } from './productCode.js'
-import { buildContractAmountSummary, buildFullCyclePortfolio, buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
-import { otherCostForReportingMonth, withOtherCostAmounts } from './otherCosts.js'
-import { buildContributionReport, buildVerifiedProfitReview, prepareVerifiedProfitComponents, type ContributionSourceData } from './verifiedProfit.js'
 
-function cleanText(value: string, field: string, max = 200) {
-  const normalized = value.trim()
-  if (!normalized) throw new HttpError(400, `${field} 不能为空`)
-  if (normalized.length > max) throw new HttpError(400, `${field} 过长`)
-  return normalized
-}
+import { buildContractAmountSummary,buildFullCyclePortfolio,buildReportingAnalytics,calculateContributionMarginRate,deriveCashBaseDates } from './reporting.js'
 
-function dateValue(value: string, field: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  if (!match) throw new HttpError(400, `${field} 必须是有效日期`)
-  const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
-  if (parsed.getUTCFullYear() !== Number(match[1]) || parsed.getUTCMonth() !== Number(match[2]) - 1 || parsed.getUTCDate() !== Number(match[3])) throw new HttpError(400, `${field} 必须是有效日期`)
-  return value
-}
+import { otherCostForReportingMonth,withOtherCostAmounts } from './otherCosts.js'
 
-function normalizedReportingFilters(filters: ReportingFilters = {}) {
-  const customerGroupId = filters.customerGroupId?.trim() || undefined
-  const businessPortfolioId = filters.businessPortfolioId?.trim() || undefined
-  const dealId = filters.dealId?.trim() || undefined
-  const customerPartyId = filters.customerPartyId?.trim() || undefined
-  const productId = filters.productId?.trim() || undefined
-  const month = filters.month?.trim() || undefined
-  if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'month 必须是 YYYY-MM')
-  return { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, month }
-}
+import { buildContributionReport,buildVerifiedProfitReview,prepareVerifiedProfitComponents,type ContributionSourceData } from './verifiedProfit.js'
 
-function decimal(value: string, field: string, positive = false, scale = 6) {
-  try { return DecimalValue.parse(decimalString(value, field, scale, { positive, nonNegative: !positive }), { field, positive, nonNegative: !positive }) }
-  catch (error) { throw new HttpError(400, error instanceof Error ? error.message : `${field} 无效`) }
-}
-
-function taxRate(value: string, field: string) {
-  const rate = decimal(value, field, false, 2)
-  if (rate.isGreaterThan(DecimalValue.parse('100'))) throw new HttpError(400, `${field} 不能超过 100%`)
-  return rate.toString(2)
-}
-
-function redactReason() {
-  return 'Richer business operation'
-}
-
-function businessProfitSnapshot(input: ProfitSnapshotInput) {
-  try { return calculateProfitSnapshot(input) }
-  catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, error instanceof Error ? error.message : '利润计算输入无效') }
-}
-
-function effectiveContractUnitPrice(value: Pick<LegalContract, 'pricingMode' | 'unitPrice' | 'totalAmount' | 'quantity'>) {
-  if (value.pricingMode === 'unit_price') return value.unitPrice
-  if (!value.totalAmount || !value.quantity) return null
-  return DecimalValue.parse(value.totalAmount).divide(DecimalValue.parse(value.quantity)).toString(6)
-}
-
-function totalPriceAllocations(
-  contract: Pick<LegalContract, 'pricingMode' | 'totalAmount' | 'quantity'>,
-  executions: Array<Pick<Execution, 'id' | 'quantity'>>,
-) {
-  if (contract.pricingMode !== 'total_amount' || !contract.totalAmount || !contract.quantity) return null
-  const consumed = sumDecimals(executions.map((row) => DecimalValue.parse(row.quantity)))
-  const accrued = DecimalValue.parse(contract.totalAmount).multiply(consumed).divide(DecimalValue.parse(contract.quantity))
-  return allocateMoneyByWeights(accrued, executions.map((row) => ({ key: row.id, weight: DecimalValue.parse(row.quantity) })))
-}
-
-function directCostAllocations(
-  contract: Pick<LegalContract, 'directCosts' | 'quantity'>,
-  executions: Array<Pick<Execution, 'id' | 'quantity'>>,
-) {
-  if (!contract.quantity) return new Map<string, string>()
-  const total = sumDecimals(contract.directCosts.map((cost) => DecimalValue.parse(cost.amount)))
-  const consumed = sumDecimals(executions.map((row) => DecimalValue.parse(row.quantity)))
-  const accrued = total.multiply(consumed).divide(DecimalValue.parse(contract.quantity))
-  return allocateMoneyByWeights(accrued, executions.map((row) => ({ key: row.id, weight: DecimalValue.parse(row.quantity) })))
-}
 
 export class MemoryRicherBusinessRepository implements RicherBusinessRepository {
   readonly categories = new Map<string, Category>()
@@ -1796,5 +1706,6 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   async recordAudit(action: string, targetType: string, targetId: string, actor: RicherActor) { this.auditEvent(action, targetType, targetId, actor) }
   async listAudit() { return [...this.audit].reverse() }
 }
+
 
 export function sha256Buffer(buffer: Buffer) { return createHash('sha256').update(buffer).digest('hex') }
