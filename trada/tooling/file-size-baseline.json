@@ -1,7 +1,5 @@
 {
   "version": 1,
   "limit": 1000,
-  "files": {
-    "frontend/apps/seal/src/App.tsx": 2901
-  }
+  "files": {}
 }

@@ -1,44 +1,51 @@
-import { ArchiveResultDialogs } from './components/ArchiveResultDialogs'
-import { formatFeishuFailureIdentity, createObjectUrl, revokeObjectUrl, revokeLocalDraftFileUrls, todayText, imageFileFromClipboardData, approvedTaskStampAssets, taskStampRequirementsNeedReview, missingRequiredStampAssetIds, latestAssetRecords, hasSealPermission, canManageAsset, permissionSummary, requiresPassAuthLogin, type LocalDraftFiles, type SealPermissionKey } from './appHelpers'
-import { ScrollArea } from '@trada/ui/scrollArea'
+import { useFeishuConnections } from './hooks/useFeishuConnections'
+import { useWorkbenchEffects } from './hooks/useWorkbenchEffects'
+import { useWorkbenchNavigation, type ViewKey, type LeaveIntent } from './hooks/useWorkbenchNavigation'
+import { useWorkbenchState } from './hooks/useWorkbenchState'
+import { useDraftPersistence } from './hooks/useDraftPersistence'
+import { useDraftInbox } from './hooks/useDraftInbox'
+import { useSealCaseActions } from './hooks/useSealCaseActions'
+import { usePdfLayers } from './hooks/usePdfLayers'
+import { useFeishuImportFailures } from './hooks/useFeishuImportFailures'
+import { useStampLibrary } from './hooks/useStampLibrary'
+import { requestErrorStatus } from '@trada/shared/browserTransport'
+import { readAllowedSearchParam,replaceSearchParams } from '@trada/shared/navigationState'
+import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
+import { TRADA_DEPLOY_BASE_PATHS,TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { SessionExpiredDialog,AccessDeniedScreen as SharedAccessDeniedScreen,PassAuthRedirectScreen as SharedPassAuthRedirectScreen,} from '@trada/ui/authScreens'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
+import { Button,TextAction } from '@trada/ui/controls'
+import { displayRemark } from '@trada/ui/displayRemark'
+import { SelectField } from '@trada/ui/form'
+import { PendingCountBadge } from '@trada/ui/pendingCount'
+import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { AppShell,MobileMenuLogoutAction,SidebarUserMenu,SidebarUserMenuAction } from '@trada/ui/shell'
+import { EmptyState,ErrorState,FullscreenState,LoadingState } from '@trada/ui/states'
+import { Modal,ModalActions,Page,useConfirmDialog } from '@trada/ui/surfaces'
+import { ToastMessage } from '@trada/ui/toast'
+import { Archive,CheckCircle2,FileSignature,FolderPlus,Inbox,Link2,LogOut,Plus,Save,Stamp } from 'lucide-react'
+import { useCallback,useEffect,useMemo,useRef,useState,} from 'react'
+import { FeishuSettingsMobileAction,FeishuSettingsProvider,FeishuSettingsSidebarAction,useFeishuSettings } from '../../../integrations/feishuIdentity'
 import { feishuIntegrationHref } from '../../../integrations/feishuIdentity/navigation'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
-import { StampAssetList } from './components/StampAssetList'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
-import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction, useFeishuSettings } from '../../../integrations/feishuIdentity'
-import { isReadOnlyPreviewActive, requestErrorStatus } from '@trada/shared/browserTransport'
-import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
-import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
-import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
-import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
-import { SessionExpiredDialog, AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen, } from '@trada/ui/authScreens'
-import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, TextAction, TextActionLink } from '@trada/ui/controls'
-import { displayRemark } from '@trada/ui/displayRemark'
-import { FileInput, SearchField, SelectField, TextAreaControl } from '@trada/ui/form'
-import { TableActions } from '@trada/ui/layout'
-import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
-import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
-import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
-import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
-import { TableEmptyState } from '@trada/ui/table'
-import { PendingCountBadge } from '@trada/ui/pendingCount'
-import { ToastMessage } from '@trada/ui/toast'
-import { Archive, CheckCircle2, CircleAlert, CircleX, FileSignature, FileText, FolderPlus, Inbox, Link2, LogOut, PanelLeft, Pencil, PenLine, Plus, Save, Stamp, Trash2, } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, } from 'react'
-import { FeishuAdminWorkspace, type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
-import { FeishuSettingsBridge } from './FeishuSettingsBridge'
-import type { FeishuBatchFinalizeFile, FeishuBatchWorkbench, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
-import { acknowledgeFeishuImportFailure, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, dismissCompletedInboxCase, fetchBootstrap, fetchFeishuBatch, fetchFeishuImportFailures, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, retryFeishuImportFailure, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, verifyCaseStampRequirements, type BootstrapPayload } from './api/client'
-import { FeishuBatchAttachmentSelector } from './components/FeishuBatchAttachmentSelector'
+import type { FeishuBatchFinalizeFile,FeishuBatchWorkbench,SealAssetVersion,SealCaseRecord,SealLayer } from '../shared/types'
+import { caseApprovalProofUrl,casePdfUrl,fetchBootstrap,refreshPassAuthSession,requestErrorMessage,SESSION_EXPIRED_EVENT,type BootstrapPayload } from './api/client'
+import { approvedTaskStampAssets,hasSealPermission,latestAssetRecords,missingRequiredStampAssetIds,permissionSummary,requiresPassAuthLogin,taskStampRequirementsNeedReview,type LocalDraftFiles,type SealPermissionKey } from './appHelpers'
+import { caseAssetUsage,caseDisplayReason,caseDisplayTitle,selectPreferredAsset } from './appPresentation'
+import { statusLabel } from './casePresentation'
+import { ArchiveResultDialogs } from './components/ArchiveResultDialogs'
 import { TaskAttachmentNames } from './components/TaskAttachmentNames'
-import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
 import { dispatchToast } from './components/toastEvents'
-import { createConsecutiveSealLayers, createDateLayer, createNormalStampLayer, synchronizeConsecutiveSealLayers, type PageSizeMillimeters, } from './layerGeometry'
-import { AssetImageSettingsDialog } from './workspaces/AssetImageSettingsDialog'
-import { prepareCaseWorkspace } from './api/client'
-import { caseFormText, caseInfoInputFromReason, PENDING_CASE_INPUT, statusLabel } from './casePresentation'
-import { DEFAULT_PAGE_SIZE, caseAssetUsage, caseDisplayReason, caseDisplayTitle, caseInfoMatchesRecord, clampLayerPosition, formatSealDateTime, layerDisplayWidthMillimeters, selectedPageSize, selectPreferredAsset } from './appPresentation'
+import { FeishuSettingsBridge } from './FeishuSettingsBridge'
+import { type PageSizeMillimeters,} from './layerGeometry'
+import { ArchiveView } from './views/ArchiveView'
+import { AssetsView } from './views/AssetsView'
+import { DraftsView } from './views/DraftsView'
+import { FeishuView } from './views/FeishuView'
+import { WorkbenchView } from './views/WorkbenchView'
+import { type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
 
 const WORKING_PAPER_VERSION = 'Trada Seal A4 working paper v1'
 const CLOSE_TASK_REASON_OPTIONS = [
@@ -46,13 +53,6 @@ const CLOSE_TASK_REASON_OPTIONS = [
   { value: '不需要了', label: '不需要了' },
   { value: '文件上传错误，重新走流程', label: '文件上传错误，重新走流程' },
 ]
-
-type ViewKey = 'workbench' | 'drafts' | 'archive' | 'assets' | 'feishu'
-type LeaveIntent =
-  | { type: 'logout' }
-  | { type: 'new-draft' }
-  | { type: 'view'; view: ViewKey }
-
 
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature; permissionKey: SealPermissionKey }> = [
@@ -429,488 +429,15 @@ export default function App() {
   // Shared identity updates can change this module's local binding projection.
   useEffect(() => { const refresh = () => { void loadBootstrap(true) }; window.addEventListener('trada:feishu-identity-changed', refresh); return () => window.removeEventListener('trada:feishu-identity-changed', refresh) }, [loadBootstrap])
   const canReadNotices = Boolean(bootstrap && hasSealPermission(bootstrap.currentUser, 'page.drafts'))
-  useEffect(() => {
-    if (!currentAuthUserId || !canReadNotices || isReadOnlyPreviewActive()) return
-    let disposed = false
-    let loading = false
-    async function refreshNotices() {
-      if (loading || importFailureActionRef.current || document.visibilityState === 'hidden') return
-      loading = true
-      const epoch = noticeReadEpochRef.current
-      try {
-        const result = await fetchFeishuImportFailures(showHiddenImportFailures)
-        if (!disposed && epoch === noticeReadEpochRef.current) {
-          setBootstrap(current => current?.currentUser.authUserId === currentAuthUserId ? { ...current, feishuImportFailures: result.failures, feishuImportFailuresIncomplete: false } : current)
-          setNoticeRefreshError('')
-        }
-      } catch {
-        if (!disposed && epoch === noticeReadEpochRef.current) setNoticeRefreshError('审批通知暂未更新，请稍后检查状态。')
-      }
-      finally { loading = false }
-    }
-    const timer = window.setInterval(() => void refreshNotices(), 60_000)
-    const onFocus = () => { void refreshNotices() }
-    window.addEventListener('focus', onFocus)
-    return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', onFocus) }
-  }, [currentAuthUserId, canReadNotices, showHiddenImportFailures])
+  useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, activeCase, activeCaseId, activeView, assetFolders, assetKind, bindingPromptedUserRef, bootstrap, canOpenView, canReadNotices, currentAuthUserId, enabledAssets, feishuBindings, importFailureActionRef, initialView, integrationEmbed, localDraftFiles, localDraftFilesRef, manualCaseCreationEnabled, noticeReadEpochRef, paperPreparationAttempt, paperReady, pendingCreatedCaseRef, pendingFeishuBindings, readCaseIdFromUrl, selectedLibraryAssetId, selectedStampFolderId, setActiveCaseId, setActivePreviewPageIndex, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFeishuBindingModalOpen, setLayers, setLayersDirty, setNoticeRefreshError, setPageSizes, setPaperPreparationError, setSelectedAssetId, setSelectedLayerId, setSelectedLibraryAssetId, setSelectedStampFolderId, shouldPromptBeforeLeavingDraft, showHiddenImportFailures, visibleNavItems, visibleStampLibraryAssets, writeCaseIdToUrl, writeViewToUrl })
 
-  useEffect(() => {
-    if (integrationEmbed || !bootstrap || bindingPromptedUserRef.current === currentAuthUserId) return
-    bindingPromptedUserRef.current = currentAuthUserId
-    if (pendingFeishuBindings.length > 0) setFeishuBindingModalOpen(true)
-  }, [bootstrap, currentAuthUserId, integrationEmbed, pendingFeishuBindings])
+  const { replaceCase, applyFeishuBatch, removeCase, clearLocalDraftFiles, resetWorkbenchLocalState } = useWorkbenchState({ activeCaseId, emptyLocalDraftFiles: EMPTY_LOCAL_DRAFT_FILES, pendingCreatedCaseRef, setActiveCaseId, setBootstrap, setCaseForm, setError, setFeishuBatch, setHasPendingCreatedCase, setLayers, setLayersDirty, setLocalDraftFiles, setPageSizes, setSelectedLayerId })
 
-  useEffect(() => {
-    if (!bootstrap) return
-    const searchParams = new URLSearchParams(window.location.search)
-    const connectionId = searchParams.get('feishuBound')
-    if (!connectionId) return
-    if (feishuBindings.some((binding) => binding.connectionId === connectionId && binding.status === 'bound')) {
-      dispatchToast('飞书账号已绑定。', 'success')
-    }
-    searchParams.delete('feishuBound')
-    const search = searchParams.toString()
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`)
-  }, [bootstrap, feishuBindings])
+  const { toggleHiddenImportFailures, actOnImportFailure, acknowledgeImportFailure } = useFeishuImportFailures({ importFailureActionRef, noticeReadEpochRef, setAcknowledgingImportFailureId, setBootstrap, setFailureAcknowledgeError, setImportFailureAction, setImportFailureErrors, setImportFailureHistoryError, setNoticeRefreshError, setShowHiddenImportFailures, showHiddenImportFailures })
 
-  useEffect(() => {
-    if (!bootstrap) return
-    const requestedCaseId = readCaseIdFromUrl()
-    if (!requestedCaseId) return
-    if (initialView() !== 'workbench') {
-      writeCaseIdToUrl('')
-      return
-    }
-    const requestedCase = bootstrap.cases.find((record) => record.id === requestedCaseId)
-    if (!requestedCase || requestedCase.status === 'archived' || requestedCase.status === 'closed') {
-      writeCaseIdToUrl('')
-      return
-    }
-    setActiveCaseId(requestedCase.id)
-    setActiveView('workbench')
-  }, [bootstrap])
+  const { logoutToLoginImmediately, startNewDraft, openCaseInWorkbench, logoutToLogin, applyLeaveIntent, requestLeave, handleMobileNavigate, cancelDraftLeavePrompt, discardDraftAndLeave } = useWorkbenchNavigation({ activeCase, activeView, canOpenView, clearLocalDraftFiles, feishuWorkspaceRef, loggingOut, manualCaseCreationEnabled, pendingCreatedCaseRef, pendingLeaveIntent, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setCaseForm, setEditingAssetFolderId, setEditingAssetId, setEditingAssetName, setError, setHasPendingCreatedCase, setLayers, setLayersDirty, setLoggingOut, setLogoutError, setMobileMenuOpen, setPageSizes, setPendingLeaveIntent, setSelectedLayerId, shouldPromptBeforeLeavingDraft, writeCaseIdToUrl })
 
-  useEffect(() => {
-    if (!bootstrap) return
-    if (activeView === 'feishu') return
-    if (!manualCaseCreationEnabled && activeView === 'workbench' && activeCase) return
-    if (!manualCaseCreationEnabled && activeView === 'workbench' && bootstrap.cases.some((record) => record.id === readCaseIdFromUrl() && record.source === 'feishu' && record.status !== 'archived' && record.status !== 'closed')) return
-    if (visibleNavItems.some((item) => item.view === activeView && canOpenView(item.view))) return
-
-    setActiveView(visibleNavItems.find((item) => canOpenView(item.view))?.view ?? 'drafts')
-  }, [activeCase, activeView, bootstrap, canOpenView, manualCaseCreationEnabled, visibleNavItems])
-
-  useEffect(() => {
-    writeViewToUrl(activeView)
-  }, [activeView])
-
-  useEffect(() => {
-    localDraftFilesRef.current = localDraftFiles
-  }, [localDraftFiles])
-
-  useEffect(() => () => revokeLocalDraftFileUrls(localDraftFilesRef.current), [])
-
-  useEffect(() => {
-    if (activeCaseId && pendingCreatedCaseRef.current?.id === activeCaseId) return
-    setLayers(activeCase?.layers ?? [])
-    setLayersDirty(false)
-    setSelectedLayerId(null)
-  }, [activeCaseId, activeCase?.layers])
-
-  useEffect(() => {
-    if (activeView !== 'workbench' || !activeCase || !activeCase.sourceFileName || paperReady) return
-    let cancelled = false
-    setPaperPreparationError('')
-    void prepareCaseWorkspace(activeCase.id).then(({ case: prepared }) => {
-      if (cancelled) return
-      setBootstrap((current) => current ? { ...current,
-        cases: current.cases.map((record) => record.id === prepared.id ? prepared : record),
-      } : current)
-      setLayers(prepared.layers)
-      setLayersDirty(false)
-      setPageSizes([])
-      setSelectedLayerId(null)
-    }).catch((prepareError) => {
-      if (!cancelled) setPaperPreparationError(requestErrorMessage(prepareError, '纸张尺寸校准失败，请重新打开附件'))
-    })
-    return () => { cancelled = true }
-  }, [activeCase, activeView, paperReady, paperPreparationAttempt])
-
-  useEffect(() => {
-    const batchId = activeCase?.source === 'feishu' ? activeCase.feishuBatchId : ''
-    setFeishuBatch(null)
-    if (!batchId) {
-      return
-    }
-    let cancelled = false
-    void fetchFeishuBatch(batchId).then(({ batch }) => {
-      if (!cancelled && batch.batchId === batchId) setFeishuBatch(batch)
-    }).catch((loadError) => {
-      if (!cancelled) setError(requestErrorMessage(loadError, '飞书附件批次加载失败'))
-    })
-    return () => { cancelled = true }
-  }, [activeCase?.feishuBatchId, activeCase?.id, activeCase?.source, activeCase?.summaryJson?.workingPaperVersion])
-
-  useEffect(() => {
-    setCaseForm({ sealReason: activeCase ? caseFormText(activeCase) : '' })
-  }, [activeCase])
-
-  useEffect(() => {
-    setPageSizes([])
-    setActivePreviewPageIndex(0)
-  }, [activeCase?.id, activeCase?.sourceFileName])
-
-  useEffect(() => {
-    const preferred = selectPreferredAsset(enabledAssets, assetKind)
-    setSelectedAssetId(preferred?.id ?? '')
-  }, [assetKind, enabledAssets])
-
-  useEffect(() => {
-    if (activeView !== 'assets') return
-    if (
-      selectedStampFolderId !== ALL_STAMP_FOLDER_ID &&
-      selectedStampFolderId !== UNFILED_STAMP_FOLDER_ID &&
-      !assetFolders.some((folder) => folder.id === selectedStampFolderId)
-    ) {
-      setSelectedStampFolderId(ALL_STAMP_FOLDER_ID)
-      return
-    }
-    if (!visibleStampLibraryAssets[0]) {
-      setSelectedLibraryAssetId('')
-      return
-    }
-    if (!selectedLibraryAssetId || !visibleStampLibraryAssets.some((asset) => asset.id === selectedLibraryAssetId)) {
-      setSelectedLibraryAssetId(visibleStampLibraryAssets[0].id)
-    }
-  }, [activeView, assetFolders, selectedLibraryAssetId, selectedStampFolderId, visibleStampLibraryAssets])
-
-  useEffect(() => {
-    if (!shouldPromptBeforeLeavingDraft) return undefined
-
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [shouldPromptBeforeLeavingDraft])
-
-  function replaceCase(record: SealCaseRecord) {
-    setBootstrap((current) =>
-      current
-        ? {
-            ...current,
-            cases: [record, ...current.cases.filter((item) => item.id !== record.id)],
-          }
-        : current,
-    )
-    setActiveCaseId(record.id)
-  }
-
-  function applyFeishuBatch(batch: FeishuBatchWorkbench) {
-    setFeishuBatch(batch)
-    setBootstrap((current) => current ? {
-      ...current,
-      cases: (() => {
-        const recordsById = new Map(batch.attachments.map((attachment) => [attachment.case.id, attachment.case]))
-        const existingIds = new Set(current.cases.map((record) => record.id))
-        return [
-          ...current.cases.map((record) => recordsById.get(record.id) ?? record),
-          ...batch.attachments.filter((attachment) => !existingIds.has(attachment.case.id)).map((attachment) => attachment.case),
-        ]
-      })(),
-    } : current)
-  }
-
-  function removeCase(deletedCaseId: string) {
-    setBootstrap((current) => current ? {
-      ...current,
-      cases: current.cases.filter((record) => record.id !== deletedCaseId),
-    } : current)
-    if (activeCaseId === deletedCaseId) {
-      setActiveCaseId('')
-      setLayers([])
-      setPageSizes([])
-      setSelectedLayerId(null)
-    }
-  }
-
-  function clearLocalDraftFiles() {
-    setLocalDraftFiles((current) => {
-      revokeLocalDraftFileUrls(current)
-      return EMPTY_LOCAL_DRAFT_FILES
-    })
-  }
-
-  function resetWorkbenchLocalState() {
-    clearLocalDraftFiles()
-    pendingCreatedCaseRef.current = null
-    setHasPendingCreatedCase(false)
-    setCaseForm({ sealReason: '' })
-    setError('')
-    setLayers([])
-    setLayersDirty(false)
-    setPageSizes([])
-    setSelectedLayerId(null)
-  }
-
-  async function toggleHiddenImportFailures() {
-    if (importFailureActionRef.current) return
-    importFailureActionRef.current = true
-    noticeReadEpochRef.current += 1
-    setImportFailureAction({ id: 'history', kind: 'check' })
-    setImportFailureHistoryError('')
-    const includeAcknowledged = !showHiddenImportFailures
-    try {
-      const result = await fetchFeishuImportFailures(includeAcknowledged)
-      setBootstrap((current) => current ? { ...current, feishuImportFailures: result.failures, feishuImportFailuresIncomplete: false } : current)
-      setNoticeRefreshError(''); setShowHiddenImportFailures(includeAcknowledged)
-    } catch (historyError) {
-      setImportFailureHistoryError(requestErrorMessage(historyError, '读取失败记录失败'))
-    } finally {
-      importFailureActionRef.current = false
-      setImportFailureAction(null)
-    }
-  }
-  async function actOnImportFailure(failure: FeishuImportFailure, kind: 'retry' | 'check') {
-    if (importFailureActionRef.current || (kind === 'retry' && !failure.canRetry)) return
-    importFailureActionRef.current = true
-    noticeReadEpochRef.current += 1
-    setImportFailureAction({ id: failure.id, kind })
-    setImportFailureErrors((current) => ({ ...current, [failure.id]: '' }))
-    try {
-      if (kind === 'check') {
-        const [next, history] = await Promise.all([fetchBootstrap(), showHiddenImportFailures ? fetchFeishuImportFailures(true) : Promise.resolve(null)])
-        setBootstrap(history ? { ...next, feishuImportFailures: history.failures, feishuImportFailuresIncomplete: false } : next)
-        if (history || !next.feishuImportFailuresIncomplete) setNoticeRefreshError('')
-      } else {
-        const result = await retryFeishuImportFailure(failure.id, failure.updatedAt)
-        setBootstrap((current) => current ? {
-          ...current,
-          feishuImportFailures: (current.feishuImportFailures ?? []).map((item) => item.id === failure.id
-            ? { ...item, status: result.status, attempts: result.attempts, retryCount: result.retryCount, updatedAt: result.updatedAt, canRetry: false }
-            : item),
-        } : current)
-      }
-    } catch (failureError) {
-      if (kind === 'retry') setBootstrap((current) => current ? {
-        ...current, feishuImportFailures: (current.feishuImportFailures ?? []).map((item) => item.id === failure.id ? { ...item, canRetry: false } : item),
-      } : current)
-      setImportFailureErrors((current) => ({ ...current, [failure.id]: requestErrorMessage(failureError, kind === 'retry' ? '重新导入失败' : '检查状态失败') }))
-    } finally {
-      importFailureActionRef.current = false
-      setImportFailureAction(null)
-    }
-  }
-  async function acknowledgeImportFailure(failureId: string) {
-    if (!failureId || importFailureActionRef.current) return
-    importFailureActionRef.current = true
-    noticeReadEpochRef.current += 1
-    setAcknowledgingImportFailureId(failureId)
-    setFailureAcknowledgeError('')
-    try {
-      await acknowledgeFeishuImportFailure(failureId)
-      setBootstrap((current) => current ? {
-        ...current,
-        feishuImportFailures: (current.feishuImportFailures ?? []).filter(
-          (failure) => failure.id !== failureId,
-        ),
-      } : current)
-    } catch (acknowledgeError) {
-      setFailureAcknowledgeError(
-        requestErrorMessage(acknowledgeError, '确认通知失败，请稍后重试'),
-      )
-    } finally {
-      importFailureActionRef.current = false
-      setAcknowledgingImportFailureId('')
-    }
-  }
-
-  function restorePersistedWorkbenchState() {
-    clearLocalDraftFiles()
-    pendingCreatedCaseRef.current = null
-    setHasPendingCreatedCase(false)
-    setCaseForm({ sealReason: activeCase ? caseFormText(activeCase) : '' })
-    setLayers(activeCase?.layers ?? [])
-    setLayersDirty(false)
-    setPageSizes([])
-    setSelectedLayerId(null)
-  }
-
-  function startNewDraftImmediately() {
-    setActiveCaseId('')
-    setEditingAssetFolderId('')
-    setEditingAssetId('')
-    setEditingAssetName('')
-    resetWorkbenchLocalState()
-    setActiveView('workbench')
-  }
-
-  function startNewDraft() {
-    requestLeave({ type: 'new-draft' })
-  }
-
-  function openCaseInWorkbench(record: SealCaseRecord) {
-    if (!manualCaseCreationEnabled && (record.source !== 'feishu' || record.status === 'archived')) {
-      setError('只能从收件箱开始待办用印任务')
-      return
-    }
-    clearLocalDraftFiles()
-    pendingCreatedCaseRef.current = null
-    setHasPendingCreatedCase(false)
-    setActiveCaseId(record.id)
-    setCaseForm({ sealReason: caseFormText(record) })
-    setLayers(record.layers)
-    setLayersDirty(false)
-    setPageSizes([])
-    setSelectedLayerId(null)
-    setError('')
-    setActiveView('workbench')
-    writeCaseIdToUrl(record.source === 'feishu' ? record.id : '')
-  }
-
-  async function logoutToLoginImmediately() {
-    if (loggingOut) return
-    setLoggingOut(true)
-    setLogoutError('')
-    try {
-      await revokePassAuthSession()
-      notifySessionRevoked()
-      try {
-        window.sessionStorage.setItem('seal:lastLogoutNotice', '已退出 Seal；未点击保存并离开的本次用印内容不会保留到草稿箱。')
-      } catch {
-        // Session storage can be unavailable in restricted browser modes.
-      }
-      window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`)
-    } catch (logoutFailure) {
-      const detail = requestErrorMessage(logoutFailure, '')
-      setLogoutError(detail ? `退出失败：${detail}。请重试。` : '退出失败，请重试。')
-    } finally {
-      setLoggingOut(false)
-    }
-  }
-
-  function logoutToLogin() {
-    requestLeave({ type: 'logout' })
-  }
-
-  function applyLeaveIntent(intent: LeaveIntent) {
-    if (intent.type === 'logout') {
-      setMobileMenuOpen(false)
-      void logoutToLoginImmediately()
-      return
-    }
-    if (intent.type === 'new-draft') {
-      startNewDraftImmediately()
-      return
-    }
-    feishuWorkspaceRef.current?.closeForNavigation()
-    if (activeView === 'workbench' && intent.view !== 'workbench') writeCaseIdToUrl('')
-    setActiveView(intent.view)
-  }
-
-  function requestLeave(intent: LeaveIntent) {
-    if (intent.type === 'view' && intent.view === activeView) return
-    if (intent.type === 'view' && !canOpenView(intent.view)) return
-    if (activeView === 'feishu') {
-      void feishuWorkspaceRef.current?.prepareLeave().then((allowed) => {
-        if (allowed) applyLeaveIntent(intent)
-      })
-      return
-    }
-    if (shouldPromptBeforeLeavingDraft) {
-      setPendingLeaveIntent(intent)
-      return
-    }
-    applyLeaveIntent(intent)
-  }
-
-  function handleMobileNavigate(view: ViewKey) {
-    requestLeave({ type: 'view', view })
-    setMobileMenuOpen(false)
-  }
-
-  function cancelDraftLeavePrompt() {
-    setPendingLeaveIntent(null)
-  }
-
-  function discardDraftAndLeave() {
-    const intent = pendingLeaveIntent
-    setPendingLeaveIntent(null)
-    restorePersistedWorkbenchState()
-    if (intent) applyLeaveIntent(intent)
-  }
-
-  async function persistCurrentDraft(options: { requireCaseInfo?: boolean } = {}) {
-    if (!paperReady && !localDraftFiles.sourcePreviewUrl) throw new Error('纸张尺寸尚未校准，请重新打开附件')
-    const input = caseInfoInputFromReason(caseForm.sealReason)
-    if (options.requireCaseInfo && !input) {
-      throw new Error('请先填写用印标题与事由')
-    }
-
-    const checkpointCreatedCase = (record: SealCaseRecord) => {
-      if (!pendingCreatedCaseRef.current) return
-      pendingCreatedCaseRef.current = record
-      setHasPendingCreatedCase(true)
-      replaceCase(record)
-    }
-
-    let targetCase = activeCase ?? pendingCreatedCaseRef.current
-    if (targetCase) {
-      if (targetCase.source !== 'feishu' && input && !caseInfoMatchesRecord(targetCase, input)) {
-        const response = await updateCaseInfo(targetCase.id, input)
-        targetCase = response.case
-        checkpointCreatedCase(targetCase)
-      }
-    } else {
-      if (!bootstrap || !hasSealPermission(bootstrap.currentUser, 'case.create')) {
-        throw new Error('无权新建用印')
-      }
-      const response = await createCase(input ?? PENDING_CASE_INPUT)
-      targetCase = response.case
-      pendingCreatedCaseRef.current = targetCase
-      setHasPendingCreatedCase(true)
-      replaceCase(targetCase)
-    }
-
-    if (targetCase.source !== 'feishu') {
-      if (localDraftFiles.sourceRemoved && targetCase.sourceFileName) {
-        const response = await deleteCaseFile(targetCase.id, 'source-file')
-        targetCase = response.case
-        checkpointCreatedCase(targetCase)
-      }
-      if (localDraftFiles.sourceFile) {
-        const response = await uploadCaseFile(targetCase.id, 'source-file', localDraftFiles.sourceFile)
-        targetCase = response.case
-        checkpointCreatedCase(targetCase)
-      }
-      if (localDraftFiles.approvalProofRemoved && targetCase.approvalProofFileName) {
-        const response = await deleteCaseFile(targetCase.id, 'approval-proof')
-        targetCase = response.case
-        checkpointCreatedCase(targetCase)
-      }
-      if (localDraftFiles.approvalProofFile) {
-        const response = await uploadCaseFile(targetCase.id, 'approval-proof', localDraftFiles.approvalProofFile)
-        targetCase = response.case
-        checkpointCreatedCase(targetCase)
-      }
-    }
-
-    if (targetCase.source === 'feishu' && !layersDirty) {
-      clearLocalDraftFiles()
-      return targetCase
-    }
-
-    const response = await saveLayers(targetCase.id, layers, targetCase.layersRevision ?? 0)
-    pendingCreatedCaseRef.current = null
-    setHasPendingCreatedCase(false)
-    replaceCase(response.case)
-    setLayersDirty(false)
-    clearLocalDraftFiles()
-
-    return response.case
-  }
+  const { persistCurrentDraft } = useDraftPersistence({ activeCase, bootstrap, caseForm, clearLocalDraftFiles, layers, layersDirty, localDraftFiles, paperReady, pendingCreatedCaseRef, replaceCase, setHasPendingCreatedCase, setLayersDirty })
 
   async function saveDraftAndLeave() {
     if (!pendingLeaveIntent) return
@@ -964,221 +491,7 @@ export default function App() {
     setSelectedAssetId((current) => current === previousId ? asset.id : current)
   }
 
-  async function uploadProofFile(file: File | undefined) {
-    if (!file) return
-    const previewUrl = createObjectUrl(file)
-    setLocalDraftFiles((current) => {
-      revokeObjectUrl(current.approvalProofPreviewUrl)
-      return {
-        ...current,
-        approvalProofFile: file,
-        approvalProofFileName: file.name,
-        approvalProofPreviewUrl: previewUrl,
-        approvalProofRemoved: false,
-      }
-    })
-    setError('')
-  }
-
-  async function previewSourceFile(file: File | undefined) {
-    if (!file) return
-    setIsSaving(true)
-    setError('')
-    try {
-      const pdfBlob = await previewContractPdf(file)
-      const previewUrl = createObjectUrl(pdfBlob)
-      setLocalDraftFiles((current) => {
-        revokeObjectUrl(current.sourcePreviewUrl)
-        return {
-          ...current,
-          sourceFile: file,
-          sourceFileName: file.name,
-          sourcePreviewUrl: previewUrl,
-          sourceRemoved: false,
-        }
-      })
-      setLayers([])
-      setLayersDirty(true)
-      setSelectedLayerId(null)
-      setPageSizes([])
-      if (layers.length > 0) dispatchToast('已更换合同，请重新放置印章。', 'info')
-    } catch (uploadError) {
-      setError(requestErrorMessage(uploadError, '合同预览生成失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function deleteCurrentUpload(endpoint: 'approval-proof' | 'source-file') {
-    setError('')
-    if (endpoint === 'source-file') {
-      setLocalDraftFiles((current) => {
-        revokeObjectUrl(current.sourcePreviewUrl)
-        return {
-          ...current,
-          sourceFile: null,
-          sourceFileName: '',
-          sourcePreviewUrl: '',
-          sourceRemoved: Boolean(activeCase?.sourceFileName),
-        }
-      })
-      setLayers([])
-      setSelectedLayerId(null)
-      setPageSizes([])
-      return
-    }
-
-    setLocalDraftFiles((current) => {
-      revokeObjectUrl(current.approvalProofPreviewUrl)
-      return {
-        ...current,
-        approvalProofFile: null,
-        approvalProofFileName: '',
-        approvalProofPreviewUrl: '',
-        approvalProofRemoved: Boolean(activeCase?.approvalProofFileName),
-      }
-    })
-  }
-
-  async function deleteDraftCase(record: SealCaseRecord) {
-    const isFeishuTask = record.source === 'feishu'
-    const itemLabel = isFeishuTask ? '待办' : '草稿'
-    const confirmed = await confirm({
-      title: `彻底删除${itemLabel}`,
-      message: `确认彻底删除${itemLabel}「${caseDisplayTitle(record)}」？`,
-      impact: [isFeishuTask
-        ? '该飞书待办记录、合同文件和已放置的用印图层都会被清除，且不能恢复。'
-        : '该草稿记录、上传文件和图层都会被清除，且不能恢复。'],
-      confirmLabel: `删除${itemLabel}`,
-    })
-    if (!confirmed) return
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await deleteCase(record.id)
-      removeCase(response.deletedCaseId)
-    } catch (deleteError) {
-      setError(requestErrorMessage(deleteError, `${itemLabel}删除失败`))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  function startClosingTask(record: SealCaseRecord) {
-    setClosingTask(record)
-    setCloseReason('')
-    setCloseTaskError('')
-  }
-
-  function applyClosedCases(records: SealCaseRecord[]) {
-    const updated = new Map(records.map((record) => [record.id, record]))
-    setBootstrap((current) => current ? {
-      ...current,
-      cases: current.cases.map((item) => updated.get(item.id) ?? item),
-    } : current)
-    if (updated.has(activeCaseId)) {
-      setActiveCaseId('')
-      resetWorkbenchLocalState()
-      setActiveView('drafts')
-    }
-  }
-
-  async function closeFeishuTask() {
-    if (!closingTask) return
-    if (!closeReason.trim()) {
-      setCloseTaskError('请选择关闭原因')
-      return
-    }
-    setIsSaving(true)
-    setCloseTaskError('')
-    try {
-      if (closingTask.id === activeCaseId && layersDirty) await persistCurrentDraft()
-      const response = await closeInboxCase(closingTask.id, closeReason.trim())
-      applyClosedCases(response.cases)
-      setClosingTask(null)
-      dispatchToast('任务已关闭。', 'success')
-    } catch (closeError) {
-      setCloseTaskError(requestErrorMessage(closeError, '任务关闭失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function dismissCompletedTask(record: SealCaseRecord) {
-    const confirmed = await confirm({
-      title: '移出收件箱',
-      message: caseDisplayReason(record) || caseDisplayTitle(record),
-      impact: ['整个任务将从收件箱移除，全部附件和用印记录保留在操作日志中。此操作不生成归档 PDF。'],
-      confirmLabel: '移出收件箱',
-    })
-    if (!confirmed) return
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await dismissCompletedInboxCase(record.id)
-      applyClosedCases(response.cases)
-      dispatchToast('已移出收件箱。', 'success')
-    } catch (dismissError) {
-      setError(requestErrorMessage(dismissError, '移出收件箱失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function transferCase(record: SealCaseRecord, targetAuthUserId?: string) {
-    const nextAuthUserId = targetAuthUserId || transferTargets[record.id] || ''
-    const target = activeSealUsers.find((user) => user.authUserId === nextAuthUserId)
-    if (!target || nextAuthUserId === record.operatorAuthUserId) {
-      setError('请选择另一位已开通 Seal 的同事')
-      return
-    }
-
-    const transferWholeBatch = isMultiAttachmentFeishuBatch(record)
-    if (transferWholeBatch) {
-      const attachmentCount = feishuBatchAttachmentCounts.get(record.feishuBatchId ?? '') ?? 0
-      const confirmed = await confirm({
-        title: '转交整个附件批次',
-        message: `确认将飞书审批的 ${attachmentCount} 个附件整体转交给${target.displayName}？`,
-        impact: ['该批次的全部附件会同步变更负责人，不能只转交其中一份。'],
-        confirmLabel: '转交整个批次',
-      })
-      if (!confirmed) return
-    }
-
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await transferInboxCase(record.id, target.authUserId)
-      if (transferWholeBatch) {
-        try {
-          setBootstrap(await fetchBootstrap())
-        } catch (refreshError) {
-          setBootstrap((current) => current ? {
-            ...current,
-            cases: current.cases.map((item) => item.id === response.case.id ? response.case : item),
-          } : current)
-          const detail = requestErrorMessage(refreshError, '收件箱刷新失败')
-          setError(`整个附件批次已转交给${target.displayName}，但${detail}。请刷新后核对负责人。`)
-        }
-      } else {
-        setBootstrap((current) => current ? {
-          ...current,
-          cases: current.cases.map((item) => item.id === response.case.id ? response.case : item),
-        } : current)
-      }
-      setTransferTargets((current) => {
-        const next = { ...current }
-        delete next[record.id]
-        return next
-      })
-      dispatchToast(transferWholeBatch ? `整个附件批次已转交给${target.displayName}。` : `待办已转交给${target.displayName}。`, 'success')
-    } catch (transferError) {
-      setError(requestErrorMessage(transferError, '待办转交失败'))
-    } finally {
-      setDraggedInboxCaseId('')
-      setIsSaving(false)
-    }
-  }
+  const { uploadProofFile, previewSourceFile, deleteCurrentUpload, deleteDraftCase, startClosingTask, closeFeishuTask, dismissCompletedTask, transferCase } = useSealCaseActions({ activeCase, activeCaseId, activeSealUsers, closeReason, closingTask, confirm, feishuBatchAttachmentCounts, isMultiAttachmentFeishuBatch, layers, layersDirty, persistCurrentDraft, removeCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBootstrap, setCloseReason, setCloseTaskError, setClosingTask, setDraggedInboxCaseId, setError, setIsSaving, setLayers, setLayersDirty, setLocalDraftFiles, setPageSizes, setSelectedLayerId, setTransferTargets, transferTargets })
 
   function transferControls(record: SealCaseRecord) {
     if (!canTransferCases) return null
@@ -1217,643 +530,13 @@ export default function App() {
     )
   }
 
-  async function finalizeCurrentCase() {
-    if (approvedStampsBlocked) return
-    if (!canFinalizeCases) {
-      setError('无权正式提交归档')
-      return
-    }
+  const { finalizeCurrentCase, saveCurrentFeishuAttachmentFromFooter, switchFeishuBatchAttachment, verifyCurrentStampRequirements, completeCurrentFeishuAttachment, finalizeCurrentFeishuBatch } = useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch, approvedStampsBlocked, batchStampRequirementsBlocked, canFinalizeCases, canOpenView, canTransferCases, caseForm, clearLocalDraftFiles, currentAuthUserId, hasEffectiveApprovalProof, hasEffectiveSourceFile, isSaving, isSealAdmin, layers, layersDirty, persistCurrentDraft, replaceCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFinalizedBatchFiles, setFinalizedCase, setIsSaving, setLayers, setLayersDirty, setPageSizes, setSelectedLayerId, setStampVerificationError, setVerifyingStampCaseId, stampRequirementsNeedReview, stampVerificationRef, writeCaseIdToUrl })
 
-    setIsSaving(true)
-    setError('')
-    try {
-      if (activeCase?.source !== 'feishu' && !caseInfoInputFromReason(caseForm.sealReason)) {
-        throw new Error('请先填写用印标题与事由')
-      }
-      if (activeCase?.source !== 'feishu' && !hasEffectiveApprovalProof) {
-        throw new Error('请先上传 OA 审批截图')
-      }
-      if (!hasEffectiveSourceFile) {
-        throw new Error('请先上传合同文件')
-      }
-      if (layers.length === 0) {
-        throw new Error('请先放置至少一个印章、签名或日期')
-      }
+  const { bindFeishuConnection, skipCurrentFeishuBinding } = useFeishuConnections({ feishuBindings, feishuSettingsRef, pendingFeishuBindings, setBootstrap, setError, setFeishuBindingModalOpen, setIsSaving })
 
-      const targetCase = await persistCurrentDraft({ requireCaseInfo: true })
-      const response = await finalizeCase(targetCase.id)
-      replaceCase(response.case)
-      if (canOpenView('archive')) {
-        setActiveView('archive')
-      } else {
-        setActiveCaseId('')
-        resetWorkbenchLocalState()
-      }
-      setFinalizedCase(response.case)
-    } catch (finalizeError) {
-      setError(requestErrorMessage(finalizeError, '归档失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
+  const { closeAssetDialog, openNewFolderDialog, openEditFolderDialog, openNewStampDialog, submitAssetFolder, submitStampAsset, startEditingAsset, saveAssetMetadata, openAssetImageSettings, deleteAssetFromLibrary, replaceAssetImageFromLibrary, pasteAssetImageFromLibrary } = useStampLibrary({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, activeView, assetFolders, bootstrap, confirm, editingAssetFolderId, editingAssetName, editingFolderId, isSaving, newFolderName, newStampDefaultRotation, newStampFile, newStampFolderId, newStampName, replaceAsset, replaceAssetVersion, selectedAssetId, selectedLibraryAsset, selectedStampFolderId, setAssetDialog, setBootstrap, setEditingAssetFolderId, setEditingAssetId, setEditingAssetName, setEditingFolderId, setEditingImageAssetId, setError, setIsSaving, setNewFolderName, setNewStampDefaultRotation, setNewStampFile, setNewStampFolderId, setNewStampName, setSelectedAssetId, setSelectedLibraryAssetId, setSelectedStampFolderId })
 
-  function reopenSavedBatchItem(batch: FeishuBatchWorkbench, savedCase: SealCaseRecord): FeishuBatchWorkbench {
-    const attachments = batch.attachments.map((attachment) => attachment.case.id === savedCase.id ? {
-      ...attachment,
-      case: savedCase,
-      completionStatus: 'pending' as const,
-      completedAt: '',
-      completedLayersRevision: 0,
-    } : attachment)
-    const completedCount = attachments.filter((attachment) => attachment.completionStatus !== 'pending').length
-    return {
-      ...batch,
-      archiveStatus: batch.archiveStatus === 'archived' ? 'active' : batch.archiveStatus,
-      attachments,
-      completedCount,
-      allCompleted: false,
-      canFinalize: false,
-    }
-  }
-
-  async function saveCurrentFeishuAttachment(options: { announce?: boolean } = {}) {
-    if (!activeCase?.feishuBatchId || !activeFeishuBatch) return activeFeishuBatch
-    if (!layersDirty) return activeFeishuBatch
-    const savedCase = await persistCurrentDraft()
-    const safePendingBatch = reopenSavedBatchItem(activeFeishuBatch, savedCase)
-    applyFeishuBatch(safePendingBatch)
-    setLayersDirty(false)
-    try {
-      const { batch } = await fetchFeishuBatch(activeCase.feishuBatchId)
-      if (batch.batchId !== activeCase.feishuBatchId) {
-        setError('附件已保存，但批次状态返回异常。请稍后刷新后再批量归档。')
-        return safePendingBatch
-      }
-      applyFeishuBatch(batch)
-      if (options.announce) dispatchToast(`已保存“${savedCase.sourceFileName || savedCase.title}”。`, 'success')
-      return batch
-    } catch (refreshError) {
-      const detail = requestErrorMessage(refreshError, '批次状态刷新失败')
-      setError(`附件已保存，但${detail}。请稍后刷新后再批量归档。`)
-      return safePendingBatch
-    }
-  }
-
-  async function saveCurrentFeishuAttachmentFromFooter() {
-    if (!layersDirty) return
-    setIsSaving(true)
-    setError('')
-    try {
-      await saveCurrentFeishuAttachment({ announce: true })
-    } catch (saveError) {
-      setError(requestErrorMessage(saveError, '保存当前附件失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function switchFeishuBatchAttachment(caseId: string) {
-    if (!activeCase || !activeFeishuBatch || caseId === activeCase.id || isSaving) return
-    const next = activeFeishuBatch.attachments.find((attachment) => attachment.case.id === caseId)?.case
-    if (!next) {
-      setError('该飞书附件已不可访问')
-      return
-    }
-    setIsSaving(true)
-    setError('')
-    try {
-      const refreshedBatch = layersDirty ? await saveCurrentFeishuAttachment() : activeFeishuBatch
-      const refreshedNext = refreshedBatch?.attachments.find((attachment) => attachment.case.id === caseId)?.case ?? next
-      clearLocalDraftFiles()
-      setActiveCaseId(refreshedNext.id)
-      setCaseForm({ sealReason: caseFormText(refreshedNext) })
-      setLayers(refreshedNext.layers)
-      setLayersDirty(false)
-      setPageSizes([])
-      setSelectedLayerId(null)
-      writeCaseIdToUrl(refreshedNext.id)
-    } catch (switchError) {
-      setError(requestErrorMessage(switchError, '附件切换前保存失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function verifyCurrentStampRequirements() {
-    if (stampVerificationRef.current || isSaving || !activeCase || !stampRequirementsNeedReview || !canTransferCases
-      || (!isSealAdmin && activeCase.operatorAuthUserId !== currentAuthUserId)
-      || activeCase.status === 'archived' || activeCase.status === 'closed') return
-    const caseId = activeCase.id
-    const batchId = activeCase.feishuBatchId
-    stampVerificationRef.current = true
-    setVerifyingStampCaseId(caseId)
-    setStampVerificationError(null)
-    setIsSaving(true)
-    try {
-      const response = await verifyCaseStampRequirements(caseId)
-      const records = new Map(response.cases.map((record) => [record.id, record]))
-      setBootstrap((current) => current ? {
-        ...current,
-        cases: current.cases.map((record) => {
-          const verified = records.get(record.id)
-          // The verification endpoint changes approval evidence only. Keep local unsaved layers intact.
-          return verified ? { ...verified, layers: record.layers } : record
-        }),
-      } : current)
-      if (batchId) {
-        try {
-          const { batch } = await fetchFeishuBatch(batchId)
-          setFeishuBatch(batch)
-        } catch (refreshError) {
-          setStampVerificationError({ caseId, message: requestErrorMessage(refreshError, '审批用章已核验，附件状态刷新失败，请重新打开任务。') })
-        }
-      }
-    } catch (verifyError) {
-      setStampVerificationError({ caseId, message: requestErrorMessage(verifyError, '核验审批用章失败') })
-    } finally {
-      stampVerificationRef.current = false
-      setVerifyingStampCaseId('')
-      setIsSaving(false)
-    }
-  }
-
-  async function completeCurrentFeishuAttachment() {
-    if (approvedStampsBlocked || !activeCase?.feishuBatchId || !activeFeishuBatch || !canFinalizeCases) return
-    if (layers.length === 0) {
-      setError('请先放置至少一个印章、签名或日期')
-      return
-    }
-    setIsSaving(true)
-    setError('')
-    try {
-      const targetCase = await persistCurrentDraft()
-      const response = await completeFeishuBatchItem(activeCase.feishuBatchId, targetCase.id, targetCase.layersRevision ?? 0)
-      applyFeishuBatch(response.batch)
-      setLayersDirty(false)
-      const ordered = [...response.batch.attachments].sort((left, right) => left.attachmentIndex - right.attachmentIndex)
-      const currentIndex = ordered.findIndex((attachment) => attachment.case.id === targetCase.id)
-      const next = ordered.slice(currentIndex + 1).find((attachment) => attachment.completionStatus === 'pending')
-        ?? ordered.find((attachment) => attachment.completionStatus === 'pending')
-      if (next) {
-        setActiveCaseId(next.case.id)
-        setCaseForm({ sealReason: caseFormText(next.case) })
-        setLayers(next.case.layers)
-        setPageSizes([])
-        setSelectedLayerId(null)
-        writeCaseIdToUrl(next.case.id)
-      }
-    } catch (completeError) {
-      setError(requestErrorMessage(completeError, '完成当前附件失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function finalizeCurrentFeishuBatch() {
-    if (batchStampRequirementsBlocked || !activeCase?.feishuBatchId || !activeFeishuBatch || layersDirty || !activeFeishuBatch.allCompleted || !activeFeishuBatch.canFinalize || !canFinalizeCases) return
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await finalizeFeishuBatch(activeCase.feishuBatchId)
-      applyFeishuBatch(response.batch)
-      setLayersDirty(false)
-      setFinalizedBatchFiles(response.files)
-      writeCaseIdToUrl('')
-      if (canOpenView('archive')) {
-        setActiveView('archive')
-      } else {
-        resetWorkbenchLocalState()
-      }
-    } catch (finalizeError) {
-      setError(requestErrorMessage(finalizeError, '批量归档失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  function bindFeishuConnection(connectionId: string) {
-    if (!feishuSettingsRef.current) { setError('飞书设置暂不可用，请稍后重试。'); return }
-    setFeishuBindingModalOpen(false)
-    feishuSettingsRef.current.open({ module: 'seal', connectionId })
-  }
-
-  async function skipCurrentFeishuBinding(connectionId: string) {
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await skipFeishuBinding(connectionId)
-      setBootstrap((current) => current ? {
-        ...current,
-        feishuBindings: (current.feishuBindings ?? feishuBindings).map((binding) => (
-          binding.connectionId === connectionId ? response.binding : binding
-        )),
-      } : current)
-      if (pendingFeishuBindings.length <= 1) setFeishuBindingModalOpen(false)
-    } catch (skipError) {
-      setError(requestErrorMessage(skipError, '保存飞书绑定选择失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  function closeAssetDialog() {
-    setAssetDialog('')
-    setEditingFolderId('')
-    setNewFolderName('')
-    setNewStampFile(null)
-    setNewStampFolderId('')
-    setNewStampName('')
-    setNewStampDefaultRotation(0)
-    setEditingImageAssetId('')
-  }
-
-  function openNewFolderDialog() {
-    setError('')
-    setEditingFolderId('')
-    setNewFolderName('')
-    setAssetDialog('folder')
-  }
-
-  function openEditFolderDialog(folder: SealAssetFolder) {
-    setError('')
-    setEditingFolderId(folder.id)
-    setNewFolderName(folder.name)
-    setAssetDialog('folder')
-  }
-
-  function openNewStampDialog() {
-    setError('')
-    setNewStampName('')
-    setNewStampFile(null)
-    setNewStampDefaultRotation(0)
-    setNewStampFolderId(
-      selectedStampFolderId !== ALL_STAMP_FOLDER_ID && selectedStampFolderId !== UNFILED_STAMP_FOLDER_ID
-        ? selectedStampFolderId
-        : assetFolders[0]?.id ?? '',
-    )
-    setAssetDialog('stamp')
-  }
-
-  async function submitAssetFolder() {
-    if (!bootstrap || !hasSealPermission(bootstrap.currentUser, 'asset.folder.manage')) {
-      setError('仅管理员可维护印章文件夹')
-      return
-    }
-    const name = newFolderName.trim()
-    if (!name) {
-      setError('文件夹名称不能为空')
-      return
-    }
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = editingFolderId
-        ? await updateAssetFolder(editingFolderId, { name })
-        : await createAssetFolder({ name })
-      setBootstrap((current) =>
-        current
-          ? {
-              ...current,
-              assetFolders: editingFolderId
-                ? current.assetFolders.map((folder) => (folder.id === response.folder.id ? response.folder : folder))
-                : [response.folder, ...current.assetFolders.filter((folder) => folder.id !== response.folder.id)],
-            }
-          : current,
-      )
-      if (!editingFolderId) {
-        setSelectedStampFolderId(response.folder.id)
-      }
-      closeAssetDialog()
-    } catch (folderError) {
-      const fallbackMessage = editingFolderId ? '文件夹编辑失败' : '文件夹创建失败'
-      setError(requestErrorMessage(folderError, fallbackMessage))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function submitStampAsset() {
-    if (!bootstrap || !hasSealPermission(bootstrap.currentUser, 'asset.stamp.manage')) {
-      setError('仅管理员可维护公共印章')
-      return
-    }
-    const name = newStampName.trim()
-    if (!name) {
-      setError('印章名称不能为空')
-      return
-    }
-    if (!newStampFile) {
-      setError('请先选择印章图片')
-      return
-    }
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await uploadAsset({ defaultRotation: newStampDefaultRotation, file: newStampFile, folderId: newStampFolderId, kind: 'stamp', name })
-      setBootstrap((current) =>
-        current
-          ? {
-              ...current,
-              assets: [response.asset, ...current.assets.filter((asset) => asset.id !== response.asset.id)],
-            }
-          : current,
-      )
-      setSelectedAssetId(response.asset.id)
-      setSelectedLibraryAssetId(response.asset.id)
-      setSelectedStampFolderId(ALL_STAMP_FOLDER_ID)
-      closeAssetDialog()
-    } catch (assetError) {
-      setError(requestErrorMessage(assetError, '印章新增失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  function startEditingAsset(asset: SealAssetVersion) {
-    setEditingAssetFolderId(asset.folderId)
-    setEditingAssetId(asset.id)
-    setEditingAssetName(asset.name)
-  }
-
-  async function saveAssetMetadata(asset: SealAssetVersion) {
-    const name = editingAssetName.trim()
-    if (!name) {
-      setError(asset.kind === 'stamp' ? '印章名称不能为空' : '签名名称不能为空')
-      return
-    }
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await updateAsset(asset.id, { folderId: editingAssetFolderId, name })
-      replaceAsset(response.asset)
-      if (response.asset.kind === 'stamp' && selectedStampFolderId !== ALL_STAMP_FOLDER_ID) {
-        setSelectedStampFolderId(response.asset.folderId || UNFILED_STAMP_FOLDER_ID)
-      }
-      setSelectedLibraryAssetId(response.asset.id)
-      setEditingAssetFolderId('')
-      setEditingAssetId('')
-      setEditingAssetName('')
-    } catch (assetError) {
-      setError(requestErrorMessage(assetError, '素材编辑失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  function openAssetImageSettings(asset: SealAssetVersion) {
-    setError('')
-    setEditingImageAssetId(asset.id)
-    setAssetDialog('image')
-  }
-
-  async function deleteAssetFromLibrary(asset: SealAssetVersion) {
-    const confirmed = await confirm({
-      title: '彻底删除印章',
-      message: `确认彻底删除「${asset.name}」？`,
-      impact: [
-        '该印章及其历史素材版本会从印章库移除。',
-        '已导出的归档 PDF 不受影响。',
-      ],
-      confirmLabel: '删除印章',
-    })
-    if (!confirmed) return
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await deleteAsset(asset.id)
-      setBootstrap((current) =>
-        current
-          ? {
-              ...current,
-              assets: current.assets.filter(
-                (item) => item.assetId !== response.deletedAssetId && !response.deletedVersionIds.includes(item.id),
-              ),
-            }
-          : current,
-      )
-      setSelectedLibraryAssetId('')
-      if (selectedAssetId === asset.id || response.deletedVersionIds.includes(selectedAssetId)) {
-        setSelectedAssetId('')
-      }
-    } catch (assetError) {
-      setError(requestErrorMessage(assetError, '印章删除失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  const replaceAssetImageFromLibrary = useCallback(async (asset: SealAssetVersion, file: File | undefined) => {
-    if (!file) return
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await replaceAssetImage(asset.id, file)
-      replaceAssetVersion(asset.id, response.asset)
-      setSelectedLibraryAssetId(response.asset.id)
-      if (selectedAssetId === asset.id) {
-        setSelectedAssetId(response.asset.id)
-      }
-    } catch (assetError) {
-      setError(requestErrorMessage(assetError, '素材图片替换失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }, [replaceAssetVersion, selectedAssetId, setError, setIsSaving, setSelectedLibraryAssetId])
-
-  const pasteAssetImageFromLibrary = useCallback((asset: SealAssetVersion, clipboardData: DataTransfer | null) => {
-    const file = imageFileFromClipboardData(clipboardData)
-    if (!file || !bootstrap || !canManageAsset(asset, bootstrap.currentUser)) return false
-    void replaceAssetImageFromLibrary(asset, file)
-
-    return true
-  }, [bootstrap, replaceAssetImageFromLibrary])
-
-  useEffect(() => {
-    if (activeView !== 'assets' || !selectedLibraryAsset || !bootstrap) return undefined
-    const pasteTarget = selectedLibraryAsset
-    if (!canManageAsset(pasteTarget, bootstrap.currentUser)) return undefined
-
-    function handlePaste(event: globalThis.ClipboardEvent) {
-      if (event.defaultPrevented || isSaving) return
-      if (!pasteAssetImageFromLibrary(pasteTarget, event.clipboardData)) return
-      event.preventDefault()
-    }
-
-    window.addEventListener('paste', handlePaste)
-
-    return () => window.removeEventListener('paste', handlePaste)
-  }, [activeView, bootstrap, isSaving, pasteAssetImageFromLibrary, selectedLibraryAsset])
-
-  function addAssetLayer(
-    asset: SealAssetVersion | null,
-    placement: SealLayer['placement'] = 'normal',
-    placementTarget?: { pageIndex: number; xRatio: number; yRatio: number },
-  ) {
-    if (!asset || !canPlaceTools || (activeCase?.source === 'feishu' && !enabledAssets.some((candidate) => candidate.id === asset.id))) return
-    const pageIndex = placementTarget?.pageIndex ?? (
-      placement === 'final-page'
-        ? Math.max(0, documentPageCount - 1)
-        : Math.min(activePreviewPageIndex, documentPageCount - 1)
-    )
-    const pageSize = pageSizes[pageIndex] ?? DEFAULT_PAGE_SIZE
-    const layer = createNormalStampLayer({
-      assetId: asset.assetId,
-      assetVersionId: asset.id,
-      assetName: asset.name,
-      kind: asset.kind,
-      defaultRotation: asset.defaultRotation,
-      pageIndex,
-      pageSize,
-      placement,
-    })
-    const nextLayer = placementTarget
-      ? {
-          ...layer,
-          xRatio: clampLayerPosition(placementTarget.xRatio, layer.widthRatio),
-          yRatio: clampLayerPosition(placementTarget.yRatio, layer.heightRatio),
-        }
-      : layer
-    setLayers((current) => [...current, nextLayer])
-    setLayersDirty(true)
-    setSelectedLayerId(nextLayer.id)
-  }
-
-  function addNormalLayer(approvedAsset?: SealAssetVersion) {
-    const stampAsset = approvedAsset ?? (selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp'))
-    addAssetLayer(stampAsset, 'normal')
-  }
-
-  function addSignatureLayer() {
-    const signatureAsset = selectedAsset?.kind === 'signature' ? selectedAsset : selectPreferredAsset(enabledAssets, 'signature')
-    addAssetLayer(signatureAsset, 'final-page')
-  }
-
-  function addConsecutiveLayerGroup(approvedAsset?: SealAssetVersion) {
-    const stampAsset = approvedAsset ?? (selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp'))
-    if (!stampAsset || !canPlaceTools || (activeCase?.source === 'feishu' && !enabledAssets.some((candidate) => candidate.id === stampAsset.id))) return
-    const next = createConsecutiveSealLayers({
-      assetId: stampAsset.assetId,
-      assetVersionId: stampAsset.id,
-      assetName: stampAsset.name,
-      defaultRotation: stampAsset.defaultRotation,
-      pageCount: documentPageCount,
-      pageSize: pageSizes[0] ?? DEFAULT_PAGE_SIZE,
-      pageSizes,
-      yRatio: 0.38,
-    })
-    const nextGroupId = next[0]?.groupId
-    setLayers((current) => [
-      ...current.filter((layer) => layer.placement !== 'consecutive' || layer.groupId !== nextGroupId),
-      ...next,
-    ])
-    setLayersDirty(true)
-    setSelectedLayerId(next[0]?.id ?? null)
-  }
-
-  function addDate() {
-    if (!canPlaceTools) return
-    const pageIndex = Math.max(0, documentPageCount - 1)
-    const layer = createDateLayer({ pageIndex, text: todayText() })
-    setLayers((current) => [...current, layer])
-    setLayersDirty(true)
-    setSelectedLayerId(layer.id)
-  }
-
-  function addDateAt(target: { pageIndex: number; xRatio: number; yRatio: number }) {
-    if (!canPlaceTools) return
-    const layer = createDateLayer({ pageIndex: target.pageIndex, text: todayText() })
-    const nextLayer = {
-      ...layer,
-      xRatio: clampLayerPosition(target.xRatio, layer.widthRatio),
-      yRatio: clampLayerPosition(target.yRatio, layer.heightRatio),
-    }
-    setLayers((current) => [...current, nextLayer])
-    setLayersDirty(true)
-    setSelectedLayerId(nextLayer.id)
-  }
-
-  function placeDroppedTool(input: PdfWorkspaceDropInput) {
-    if (input.tool === 'date') {
-      addDateAt(input)
-      return
-    }
-
-    if (input.tool === 'signature') {
-      const signatureAsset = selectedAsset?.kind === 'signature' ? selectedAsset : selectPreferredAsset(enabledAssets, 'signature')
-      addAssetLayer(signatureAsset, 'final-page', input)
-      return
-    }
-
-    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
-    addAssetLayer(stampAsset, 'normal', input)
-  }
-
-  function dragTool(tool: PdfWorkspaceDropTool, event: DragEvent<HTMLButtonElement>) {
-    event.dataTransfer.setData('application/x-seal-tool', tool)
-    event.dataTransfer.effectAllowed = 'copy'
-  }
-
-  function updateLayer(id: string, patch: Partial<SealLayer>, groupPatch = false) {
-    setLayers((current) => {
-      const source = current.find((layer) => layer.id === id)
-      const groupId = source?.groupId
-      if (groupPatch && source?.placement === 'consecutive' && groupId) {
-        const synchronized = synchronizeConsecutiveSealLayers({
-          layers: current.filter((layer) => layer.placement === 'consecutive' && layer.groupId === groupId),
-          pageSizes,
-          patch,
-          sourceLayer: source,
-        })
-        const byId = new Map(synchronized.map((layer) => [layer.id, layer]))
-        return current.map((layer) => byId.get(layer.id) ?? layer)
-      }
-      return current.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer))
-    })
-    setLayersDirty(true)
-  }
-
-  function replaceSelectedLayerAsset(asset: SealAssetVersion) {
-    setLayers((current) => {
-      const selected = current.find((layer) => layer.id === selectedLayerId)
-      if (!selected || selected.type === 'date' || selected.type !== asset.kind) return current
-
-      return current.map((layer) => {
-        const shouldReplaceGroup = selected.placement === 'consecutive' && selected.groupId && layer.groupId === selected.groupId
-        if (!shouldReplaceGroup && layer.id !== selected.id) return layer
-
-        return {
-          ...layer,
-          assetId: asset.assetId,
-          assetVersionId: asset.id,
-          assetName: asset.name,
-        }
-      })
-    })
-    setLayersDirty(true)
-  }
-
-  function selectAssetForTool(assetVersionId: string) {
-    setSelectedAssetId(assetVersionId)
-    const asset = enabledAssets.find((item) => item.id === assetVersionId)
-    if (asset) replaceSelectedLayerAsset(asset)
-  }
-
-  function removeSelectedLayer() {
-    if (!selectedLayerId) return
-    const selected = layers.find((layer) => layer.id === selectedLayerId)
-    setLayers((current) =>
-      selected?.placement === 'consecutive' && selected.groupId
-        ? current.filter((layer) => layer.groupId !== selected.groupId)
-        : current.filter((layer) => layer.id !== selectedLayerId),
-    )
-    setLayersDirty(true)
-    setSelectedLayerId(null)
-  }
-
-  const selectedLayerWidth = useMemo(() => {
-    if (!selectedLayer) return 0
-    return layerDisplayWidthMillimeters(selectedLayer, selectedPageSize(pageSizes, selectedLayer))
-  }, [pageSizes, selectedLayer])
+  const { addNormalLayer, addSignatureLayer, addConsecutiveLayerGroup, addDate, placeDroppedTool, dragTool, updateLayer, selectAssetForTool, removeSelectedLayer, selectedLayerWidth } = usePdfLayers({ activeCase, activePreviewPageIndex, canPlaceTools, documentPageCount, enabledAssets, layers, pageSizes, selectedAsset, selectedLayer, selectedLayerId, setLayers, setLayersDirty, setSelectedAssetId, setSelectedLayerId })
 
   useEffect(() => {
     if (activeView === 'feishu' && !integrationEmbed) window.location.replace(feishuIntegrationHref('seal'))
@@ -1875,13 +558,21 @@ export default function App() {
 
   if (activeView === 'feishu' && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成" /></FullscreenState>
   const integrationContent = activeView === 'feishu' ? (
-      <main className="seal-integration-embed">
-        {canOpenView('feishu') && !bootstrap.restrictedContent ? <Page title="用印归档飞书集成" action={<Button disabled={isSaving} icon={<Plus size={15} />} variant="primary" onClick={() => void feishuWorkspaceRef.current?.startNewConnection()}>新建连接</Button>}>
-          <FeishuAdminWorkspace ref={feishuWorkspaceRef} active assetFolders={assetFolders} stampLibraryAssets={stampLibraryAssets} isSaving={isSaving} setIsSaving={setIsSaving} setError={setError} loadBootstrap={loadBootstrap} confirm={confirm} />
-        </Page> : <EmptyState message={bootstrap.restrictedContent ? '飞书配置不可在模拟中查看' : '仅 Seal 管理员可以管理飞书集成。'} />}
-        <ToastMessage dispatch={dispatchToast} message={error} tone="error" />{confirmDialog}
-        <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('seal'))}`} />
-      </main>
+    <FeishuView
+      canOpenFeishu={canOpenView('feishu')}
+      bootstrap={bootstrap}
+      isSaving={isSaving}
+      feishuWorkspaceRef={feishuWorkspaceRef}
+      assetFolders={assetFolders}
+      stampLibraryAssets={stampLibraryAssets}
+      setIsSaving={setIsSaving}
+      setError={setError}
+      loadBootstrap={loadBootstrap}
+      confirm={confirm}
+      error={error}
+      confirmDialog={confirmDialog}
+      sessionExpired={sessionExpired}
+    />
   ) : null
 
   const canManageStampAssets = hasSealPermission(bootstrap.currentUser, 'asset.stamp.manage')
@@ -2040,762 +731,167 @@ export default function App() {
             <EmptyState title="暂无可进入的页面" message="飞书集成和印章库仅 Seal 管理员可以进入。" />
           ) : null}
 
-          {activeView === 'workbench' && activeViewAccessible ? (
-          <section
-            aria-label="Seal 工作台"
-            className={`seal-workbench${activeCase?.source === 'feishu' && activeFeishuBatch ? ' seal-workbench--feishu-batch' : ''}`}
-          >
-            {activeCase?.source === 'feishu' && activeFeishuBatch ? (
-              <FeishuBatchAttachmentSelector
-                activeCaseId={activeCase.id}
-                attachments={activeFeishuBatch.attachments}
-                dirty={layersDirty}
-                disabled={isSaving}
-                onSelect={(caseId) => void switchFeishuBatchAttachment(caseId)}
-              />
-            ) : null}
-            <section aria-label="PDF 预览用印" className="pdf-panel panel" id="seal-pdf-workspace" role="region">
-              <div className="panel-heading">
-                <div>
-                  <h2>PDF 预览用印</h2>
-                </div>
-                {paperGeometryReady && pageSizes[activePreviewPageIndex] ? (
-                  <span aria-label="当前纸张尺寸" className="muted">A4，{Math.round(pageSizes[activePreviewPageIndex].widthMm)} × {Math.round(pageSizes[activePreviewPageIndex].heightMm)}mm</span>
-                ) : null}
-              </div>
-              {activeCase?.source === 'feishu' ? (
-                <div className="upload-strip">
-                  <FileText size={14} />
-                  <strong>{activeCase.companyName || '未命名公司主体'}</strong>
-                  <span className="upload-strip__filename">{activeSourceFileName}</span>
-                  <span className="muted">附件来自飞书审批，不能替换</span>
-                </div>
-              ) : canCreateCases ? (
-              <div className="upload-strip">
-                <FileInput
-                  accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg"
-                  className="source-file-input"
-                  disabled={isSaving}
-                  file={localDraftFiles.sourceFile}
-                  instruction="选择、拖拽或粘贴合同文件"
-                  label="合同文件"
-                  placeholder={activeSourceFileName || '尚未选择合同文件'}
-                  onFileSelect={(file) => void previewSourceFile(file ?? undefined)}
-                  onReject={setError}
-                />
-                {activeSourceFileName ? (
-                  <button
-                    aria-label="删除当前合同"
-                    className="inline-danger-button"
-                    disabled={isSaving}
-                    type="button"
-                    onClick={() => void deleteCurrentUpload('source-file')}
-                  >
-                    <Trash2 size={13} />
-                    <span>删除当前合同</span>
-                  </button>
-                ) : null}
-              </div>
-              ) : null}
-              {Array.isArray(activeCase?.summaryJson?.workingPaperResizedLayerIds) && activeCase.summaryJson.workingPaperResizedLayerIds.length > 0 ? (
-                <p role="status">超出 A4 的旧印章已缩小，请确认尺寸与位置。</p>
-              ) : null}
-              {!paperReady && !localDraftFiles.sourcePreviewUrl ? paperPreparationError
-                ? <ErrorState title="纸张尺寸校准失败" message={paperPreparationError} action={<Button onClick={() => setPaperPreparationAttempt((value) => value + 1)}>重试</Button>} />
-                : <LoadingState message="正在校准纸张尺寸" /> : <PdfWorkspace
-                assets={enabledAssets}
-                layers={layers}
-                pdfUrl={pdfUrl}
-                selectedLayer={selectedLayer}
-                selectedLayerId={selectedLayerId}
-                selectedLayerWidth={selectedLayerWidth}
-                onChangeLayer={updateLayer}
-                onChangeSelectedLayerText={(text) => {
-                  if (selectedLayer) updateLayer(selectedLayer.id, { text })
-                }}
-                onDeleteSelectedLayer={removeSelectedLayer}
-                onDropTool={placeDroppedTool}
-                onActivePageChange={setActivePreviewPageIndex}
-                onPageSizesChange={setPageSizes}
-                onSelectLayer={setSelectedLayerId}
-              />}
-            </section>
+          {activeView === 'workbench' && activeViewAccessible ? <WorkbenchView
+            activeCase={activeCase}
+            activeFeishuBatch={activeFeishuBatch}
+            layersDirty={layersDirty}
+            isSaving={isSaving}
+            switchFeishuBatchAttachment={switchFeishuBatchAttachment}
+            paperGeometryReady={paperGeometryReady}
+            pageSizes={pageSizes}
+            activePreviewPageIndex={activePreviewPageIndex}
+            activeSourceFileName={activeSourceFileName}
+            canCreateCases={canCreateCases}
+            localDraftFiles={localDraftFiles}
+            previewSourceFile={previewSourceFile}
+            setError={setError}
+            deleteCurrentUpload={deleteCurrentUpload}
+            paperReady={paperReady}
+            paperPreparationError={paperPreparationError}
+            setPaperPreparationAttempt={setPaperPreparationAttempt}
+            enabledAssets={enabledAssets}
+            layers={layers}
+            pdfUrl={pdfUrl}
+            selectedLayer={selectedLayer}
+            selectedLayerId={selectedLayerId}
+            selectedLayerWidth={selectedLayerWidth}
+            updateLayer={updateLayer}
+            removeSelectedLayer={removeSelectedLayer}
+            placeDroppedTool={placeDroppedTool}
+            setActivePreviewPageIndex={setActivePreviewPageIndex}
+            setPageSizes={setPageSizes}
+            setSelectedLayerId={setSelectedLayerId}
+            taskAttachments={taskAttachments}
+            caseForm={caseForm}
+            setCaseForm={setCaseForm}
+            uploadProofFile={uploadProofFile}
+            approvalProofUrl={approvalProofUrl}
+            activeApprovalProofFileName={activeApprovalProofFileName}
+            stampRequirementsNeedReview={stampRequirementsNeedReview}
+            missingRequiredStamps={missingRequiredStamps}
+            requiredStampNames={requiredStampNames}
+            canVerifyStampRequirements={canVerifyStampRequirements}
+            verifyingStampCaseId={verifyingStampCaseId}
+            verifyCurrentStampRequirements={verifyCurrentStampRequirements}
+            stampVerificationError={stampVerificationError}
+            addNormalLayer={addNormalLayer}
+            addConsecutiveLayerGroup={addConsecutiveLayerGroup}
+            assetKind={assetKind}
+            setAssetKind={setAssetKind}
+            selectedAssetId={selectedAssetId}
+            selectAssetForTool={selectAssetForTool}
+            canPlaceTools={canPlaceTools}
+            dragTool={dragTool}
+            addSignatureLayer={addSignatureLayer}
+            addDate={addDate}
+            batchStampRequirementsBlocked={batchStampRequirementsBlocked}
+            canCloseTask={canCloseTask}
+            startClosingTask={startClosingTask}
+            saveCurrentFeishuAttachmentFromFooter={saveCurrentFeishuAttachmentFromFooter}
+            canFinalizeCases={canFinalizeCases}
+            approvedStampsBlocked={approvedStampsBlocked}
+            completeCurrentFeishuAttachment={completeCurrentFeishuAttachment}
+            finalizeCurrentFeishuBatch={finalizeCurrentFeishuBatch}
+          /> : null}
 
-            <ScrollArea as="aside" className="workspace-side-panel-scroll-area" viewportClassName="workspace-side-panel panel" aria-label="操作细节">
-              {activeCase?.source === 'feishu' ? (
-                <section className="side-panel-section">
-                  <div className="panel-heading"><h2>飞书审批信息</h2><HelpTip content="申请信息和附件来自已通过的飞书审批，仅供核对。" label="飞书审批信息说明" /></div>
-                  <dl className="feishu-approval-summary">
-                    <div><dt>用印事由</dt><dd>{activeCase.sealReason || '-'}</dd></div>
-                    <div><dt>公司主体</dt><dd>{activeCase.companyName || '-'}</dd></div>
-                    {!activeFeishuBatch ? <div><dt>审批附件</dt><dd><TaskAttachmentNames attachments={taskAttachments(activeCase)} /></dd></div> : null}
-                    <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}</dd></div>
-                    {Array.isArray(activeCase.summaryJson?.offlineStampOptionIds) && activeCase.summaryJson.offlineStampOptionIds.length > 0 ? (
-                      <div><dt>线下用章</dt><dd>另有 {activeCase.summaryJson.offlineStampOptionIds.length} 项未进入 Seal，仍需按飞书审批在线下办理，不代表已完成。</dd></div>
-                    ) : null}
-                  </dl>
-                  {activeFeishuBatch ? (
-                    <div className="feishu-batch-summary">
-                      <strong>批次进度</strong>
-                      <span>已完成 {activeFeishuBatch.completedCount} / {activeFeishuBatch.totalCount} 个附件</span>
-                      <p>{activeFeishuBatch.allCompleted ? '所有附件已确认，可批量归档并输出独立 PDF。' : '完成当前附件后会自动进入下一份待处理文件。'}</p>
-                    </div>
-                  ) : null}
-                </section>
-              ) : (
-                <section className="side-panel-section">
-                  <div className="panel-heading">
-                    <h2>用印信息</h2>
-                  </div>
-                  <div className="case-create-form">
-                    <label>
-                      用印标题与事由
-                      <TextAreaControl
-                        aria-label="用印标题与事由"
-                        placeholder="例如：客户年度采购协议，审批完成后需加盖合同章"
-                        required
-                        rows={3}
-                        value={caseForm.sealReason}
-                        onChange={(event) => setCaseForm({ sealReason: event.target.value })}
-                      />
-                    </label>
-                    <HelpTip content="第一行会作为草稿箱和归档记录标题。" label="用印标题与事由说明" />
-                  </div>
-                </section>
-              )}
+        {activeView === 'drafts' && activeViewAccessible ? <DraftsView
+            feishuOnly={feishuOnly}
+            isSealAdmin={isSealAdmin}
+            showAllAdminInboxes={showAllAdminInboxes}
+            setShowAllAdminInboxes={setShowAllAdminInboxes}
+            importFailureAction={importFailureAction}
+            toggleHiddenImportFailures={toggleHiddenImportFailures}
+            showHiddenImportFailures={showHiddenImportFailures}
+            importFailureHistoryError={importFailureHistoryError}
+            noticeRefreshError={noticeRefreshError}
+            bootstrap={bootstrap}
+            visibleFeishuImportFailures={visibleFeishuImportFailures}
+            acknowledgingImportFailureId={acknowledgingImportFailureId}
+            importFailureErrors={importFailureErrors}
+            actOnImportFailure={actOnImportFailure}
+            acknowledgeImportFailure={acknowledgeImportFailure}
+            failureAcknowledgeError={failureAcknowledgeError}
+            query={query}
+            setQuery={setQuery}
+            adminInboxGroups={adminInboxGroups}
+            draggedInboxCaseId={draggedInboxCaseId}
+            inboxCases={inboxCases}
+            transferCase={transferCase}
+            isSaving={isSaving}
+            setDraggedInboxCaseId={setDraggedInboxCaseId}
+            taskAttachments={taskAttachments}
+            inboxTaskStatus={inboxTaskStatus}
+            currentAuthUserId={currentAuthUserId}
+            openCaseInWorkbench={openCaseInWorkbench}
+            transferControls={transferControls}
+            canCloseTask={canCloseTask}
+            taskIsCompleted={taskIsCompleted}
+            dismissCompletedTask={dismissCompletedTask}
+            startClosingTask={startClosingTask}
+            visibleDraftCases={visibleDraftCases}
+            canDeleteCases={canDeleteCases}
+            deleteDraftCase={deleteDraftCase}
+          /> : null}
 
-              {activeCase?.source !== 'feishu' && canCreateCases ? (
-              <section className="side-panel-section">
-                <div className="panel-heading">
-                  <h2>OA 审批截图</h2>
-                </div>
-                <div className="proof-dropzone">
-                  <FileInput
-                    accept="image/png,image/jpeg,image/webp"
-                    disabled={isSaving}
-                    file={localDraftFiles.approvalProofFile}
-                    instruction="选择、拖拽或粘贴图片"
-                    label="OA 审批截图"
-                    placeholder="尚未选择图片"
-                    onFileSelect={(file) => void uploadProofFile(file ?? undefined)}
-                    onReject={setError}
-                  />
-                  {approvalProofUrl ? (
-                    <figure className="proof-preview">
-                      <img alt="OA 审批截图预览" src={approvalProofUrl} />
-                      <div className="proof-preview__meta">
-                        <figcaption>{activeApprovalProofFileName}</figcaption>
-                        <button
-                          aria-label="删除 OA 审批截图"
-                          className="inline-danger-button"
-                          disabled={isSaving}
-                          type="button"
-                          onClick={() => void deleteCurrentUpload('approval-proof')}
-                        >
-                          <Trash2 size={13} />
-                          <span>删除</span>
-                        </button>
-                      </div>
-                    </figure>
-                  ) : (
-                    <span className="file-status">尚未上传 OA 截图</span>
-                  )}
-                </div>
-              </section>
-              ) : null}
-
-              <section className="side-panel-section">
-                  <div className="panel-heading">
-                    <h2>用印工具</h2>
-                    {activeCase?.source === 'feishu' ? <HelpTip content="选择普通章或骑缝章后，可在文件中移动并调整大小、角度。" label="用印工具说明" /> : null}
-                  </div>
-                {activeCase?.source === 'feishu' ? (
-                  <div className="tool-section approved-stamp-tools">
-                    <p className="field-hint">审批指定印章只能用于本任务。</p>
-                    {stampRequirementsNeedReview ? <p role="alert">此任务的审批用章要求待核验，暂不能完成或归档。</p>
-                      : missingRequiredStamps.length > 0 ? <p role="status">当前附件待盖：{requiredStampNames.join('、')}</p>
-                      : (activeCase.requiredStampAssetIds?.length ?? 0) > 0 ? <p role="status">当前附件已盖齐审批要求的电子印章。</p> : null}
-                    {canVerifyStampRequirements ? <Button
-                      disabled={isSaving || Boolean(verifyingStampCaseId)} onClick={() => void verifyCurrentStampRequirements()}
-                    >{verifyingStampCaseId === activeCase.id ? '正在核验…' : '核验审批用章'}</Button> : null}
-                    {stampRequirementsNeedReview && !canVerifyStampRequirements ? <p>请联系管理员核验审批用章。</p> : null}
-                    {stampVerificationError?.caseId === activeCase.id ? <p role="alert">{stampVerificationError.message}</p> : null}
-                    {enabledAssets.length > 0 ? enabledAssets.map((asset) => (
-                      <div className="approved-stamp-tool" key={asset.id}>
-                        <strong>{asset.name}</strong>
-                        <div className="button-grid">
-                          <Button
-                            aria-label={`添加普通章 ${asset.name}`}
-                            disabled={!paperGeometryReady}
-                            icon={<Stamp size={14} />}
-                            onClick={() => addNormalLayer(asset)}
-                          >
-                            普通盖章
-                          </Button>
-                          <Button
-                            aria-label={`添加骑缝章 ${asset.name}`}
-                            disabled={!paperGeometryReady}
-                            icon={<PanelLeft size={14} />}
-                            onClick={() => addConsecutiveLayerGroup(asset)}
-                          >
-                            骑缝章
-                          </Button>
-                        </div>
-                      </div>
-                    )) : <p role="alert" className="muted">当前任务没有可用的审批印章，无法继续用印。请联系管理员检查公司与印章映射。</p>}
-                  </div>
-                ) : (
-                <div className="tool-section">
-                  <SelectField ariaLabel="素材类型" label="素材类型" options={[{ value: 'stamp', label: '印章' }, { value: 'signature', label: '签名' }]} sortOptions={false} value={assetKind} onChange={(value) => setAssetKind(value as SealAssetVersion['kind'])} />
-                  <SelectField ariaLabel="选择素材" label="选择素材" options={enabledAssets.filter((asset) => asset.kind === assetKind).map((asset) => ({ value: asset.id, label: asset.name }))} sortOptions={false} value={selectedAssetId} onChange={selectAssetForTool} />
-                  <div className="button-grid">
-                    <Button
-                      draggable
-                      disabled={!canPlaceTools || !selectPreferredAsset(enabledAssets, 'stamp')}
-                      icon={<Stamp size={14} />}
-                      title="拖到 PDF 或点击放置"
-                      onClick={() => addNormalLayer()}
-                      onDragStart={(event) => dragTool('normal-stamp', event)}
-                    >
-                      普通盖章
-                    </Button>
-                    <Button disabled={!canPlaceTools || !selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={() => addConsecutiveLayerGroup()}>
-                      骑缝章
-                    </Button>
-                    <Button
-                      draggable
-                      disabled={!canPlaceTools || !selectPreferredAsset(enabledAssets, 'signature')}
-                      icon={<PenLine size={14} />}
-                      title="拖到 PDF 或点击放置"
-                      onClick={addSignatureLayer}
-                      onDragStart={(event) => dragTool('signature', event)}
-                    >
-                      放置签名
-                    </Button>
-                    <Button disabled={!canPlaceTools} draggable icon={<FileText size={14} />} title="拖到 PDF 或点击放置" onClick={addDate} onDragStart={(event) => dragTool('date', event)}>
-                      日期
-                    </Button>
-                  </div>
-                </div>
-                )}
-              </section>
-            </ScrollArea>
-            {activeCase?.source === 'feishu' && activeFeishuBatch ? (
-              <section className="feishu-batch-footer" aria-label="飞书附件批量操作">
-                <div>
-                  <strong>已完成 {activeFeishuBatch.completedCount} / {activeFeishuBatch.totalCount} 个附件</strong>
-                  <span>{batchStampRequirementsBlocked ? '仍有附件未满足审批用章要求' : activeFeishuBatch.allCompleted ? '全部确认后统一归档' : '请逐份确认用印位置'}</span>
-                </div>
-                <div className="feishu-batch-footer__actions">
-                  {canCloseTask(activeCase) ? <Button variant="danger" disabled={isSaving} icon={<CircleX size={14} />} onClick={() => startClosingTask(activeCase)}>关闭任务</Button> : null}
-                  <Button disabled={isSaving || !layersDirty} icon={<Save size={15} />} onClick={() => void saveCurrentFeishuAttachmentFromFooter()} loading={isSaving}>
-                    保存当前附件
-                  </Button>
-                  <Button
-                    disabled={isSaving || activeCase.status === 'archived' || layers.length === 0 || !canFinalizeCases || approvedStampsBlocked}
-                    icon={<CheckCircle2 size={15} />}
-                    onClick={() => void completeCurrentFeishuAttachment()}
-                  >
-                    完成当前附件并继续
-                  </Button>
-                  <Button
-                    disabled={isSaving || batchStampRequirementsBlocked || layersDirty || !activeFeishuBatch.allCompleted || !activeFeishuBatch.canFinalize || !canFinalizeCases}
-                    icon={<Archive size={15} />}
-                    variant="primary"
-                    onClick={() => void finalizeCurrentFeishuBatch()}
-                  >
-                    批量归档并输出 {activeFeishuBatch.totalCount} 个 PDF
-                  </Button>
-                </div>
-              </section>
-            ) : null}
-          </section>
-        ) : null}
-
-        {activeView === 'drafts' && activeViewAccessible ? (
-          <section className="archive-view" aria-label={feishuOnly ? '收件箱' : '草稿箱'}>
-            {isSealAdmin ? (
-              <div className="inbox-scope-toolbar">
-                <span className="muted">
-                  {showAllAdminInboxes ? '当前显示所有人的收件箱。' : '当前只显示你自己的收件箱。'}
-                </span>
-                <Button onClick={() => setShowAllAdminInboxes((current) => !current)}>
-                  {showAllAdminInboxes ? '返回我的收件箱' : '查看其他人的收件箱'}
-                </Button>
-              </div>
-            ) : null}
-            <div className="inbox-scope-toolbar">
-              <Button disabled={Boolean(importFailureAction)} onClick={() => void toggleHiddenImportFailures()}>
-                {importFailureAction?.id === 'history' ? '正在读取…' : showHiddenImportFailures ? '只看未隐藏通知' : '查看已隐藏通知'}
-              </Button>
-              {importFailureHistoryError ? <p role="alert">{importFailureHistoryError}</p> : null}
-              {noticeRefreshError || bootstrap?.feishuImportFailuresIncomplete ? <p role="alert">{noticeRefreshError || '审批通知暂未更新，请稍后检查状态。'}</p> : null}
-            </div>
-            {visibleFeishuImportFailures.length > 0 ? (
-              <div className="feishu-import-failures">
-                <Panel
-                  title={`审批通知（${visibleFeishuImportFailures.length}）`}
-                  hint={isSealAdmin && showAllAdminInboxes ? '当前显示全员审批通知。' : undefined}
-                >
-                <div className="feishu-import-failure-list">
-                  {visibleFeishuImportFailures.map((failure) => {
-                    const acknowledging = acknowledgingImportFailureId === failure.id
-                    return (
-                      <article className={`feishu-import-failure-card${failure.outcomeCode === 'offline_only' ? ' feishu-import-failure-card--offline' : ''}`} key={failure.id}>
-                        <div className="feishu-import-failure-card__heading">
-                          <span>{failure.outcomeCode === 'offline_only' ? <CheckCircle2 aria-hidden="true" size={17} /> : <CircleAlert aria-hidden="true" size={17} />}</span>
-                          <div>
-                            <strong>{failure.outcomeCode === 'offline_only' ? '仅线下用章，未创建 Seal 任务' : failure.status === 'queued' ? '已排队，等待导入' : failure.status === 'processing' ? '正在重新导入' : failure.status === 'complete' ? '导入已完成，请检查收件箱' : failure.status === 'failed' && !failure.canRetry ? '导入失败，等待自动重试' : '飞书审批导入失败'}</strong>
-                            <small>审批编号 {failure.instanceCode}</small>
-                          </div>
-                        </div>
-                        {failure.outcomeCode === 'offline_only' ? <><p>{failure.offlineStampNames?.length ? `线下章：${failure.offlineStampNames.join('、')}` : '审批仅包含线下用章。'}</p><p>请按已通过的飞书审批线下办理，无需在 Seal 重新导入；如用章方式有误，请先在飞书重新发起正确的审批。</p></> : null}
-                        {!failure.status || failure.status === 'terminal' || failure.status === 'failed' ? <p>{failure.errorMessage}</p> : null}
-                        <dl className="feishu-import-failure-details">
-                          {isSealAdmin ? <div><dt>对应用户</dt><dd>{formatFeishuFailureIdentity(failure)}</dd></div> : null}
-                          <div><dt>公司主体</dt><dd>{failure.companyName || '未识别'}</dd></div>
-                          <div><dt>用印事由</dt><dd>{failure.sealReason || '未读取'}</dd></div>
-                          <div><dt>尝试次数</dt><dd>{failure.attempts ?? 0} 次</dd></div>
-                          <div><dt>更新时间</dt><dd>{formatSealDateTime(failure.updatedAt)}</dd></div>
-                        </dl>
-                        {importFailureErrors[failure.id] ? <p role="alert">{importFailureErrors[failure.id]}</p> : null}
-                        <div className="feishu-import-failure-card__actions">
-                          {failure.canRetry && !isReadOnlyPreviewActive() ? <Button
-                            disabled={Boolean(importFailureAction)}
-                            onClick={() => void actOnImportFailure(failure, 'retry')}
-                          >{importFailureAction?.id === failure.id && importFailureAction.kind === 'retry' ? '正在提交…' : '重新导入'}</Button> : null}
-                          <Button disabled={Boolean(importFailureAction)} onClick={() => void actOnImportFailure(failure, 'check')}>
-                            {importFailureAction?.id === failure.id && importFailureAction.kind === 'check' ? '正在检查…' : '检查状态'}
-                          </Button>
-                          <Button disabled={isReadOnlyPreviewActive() || Boolean(acknowledgingImportFailureId) || Boolean(importFailureAction)} onClick={() => void acknowledgeImportFailure(failure.id)}>
-                            {acknowledging ? '正在确认…' : '我知道了，隐藏提醒'}
-                          </Button>
-                        </div>
-                      </article>
-                    )
-                  })}
-                </div>
-                {failureAcknowledgeError ? (
-                  <ErrorState title="未能隐藏审批提醒" message={failureAcknowledgeError} />
-                ) : null}
-                </Panel>
-              </div>
-            ) : null}
-            <Panel
-              title={feishuOnly ? '待办用印任务' : '草稿列表'}
-              hint={feishuOnly && isSealAdmin && showAllAdminInboxes ? '拖动待办卡片到同事列，即可调整实际收件箱归属。' : undefined}
-            >
-              <div className="archive-toolbar archive-toolbar--split">
-                <SearchField
-                  ariaLabel={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'}
-                  className="search-box"
-                  placeholder={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'}
-                  value={query}
-                  onValueChange={setQuery}
-                />
-                <span className="muted">{feishuOnly
-                  ? isSealAdmin
-                    ? showAllAdminInboxes
-                      ? '当前显示所有人的收件箱；下拉转交和拖动调配都会立即修改待办归属。'
-                      : '只显示你自己的待办任务；需要时可查看其他人的收件箱。'
-                    : '只显示飞书审批通过后推送给当前用户的待办任务；可转交给其他已开通 Seal 的同事。'
-                  : '只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。'}</span>
-              </div>
-              {feishuOnly && isSealAdmin && showAllAdminInboxes ? (
-                <div className="inbox-board" aria-label="全员收件箱" role="region">
-                  {adminInboxGroups.map(({ user, cases: userCases }) => (
-                    <section
-                      aria-label={`${user.displayName}的收件箱`}
-                      className={[
-                        'inbox-column',
-                        draggedInboxCaseId && user.eligible ? 'inbox-column--drop-ready' : '',
-                        !user.eligible ? 'inbox-column--inactive' : '',
-                      ].filter(Boolean).join(' ')}
-                      key={user.authUserId}
-                      onDragOver={(event) => {
-                        if (!user.eligible) return
-                        event.preventDefault()
-                        event.dataTransfer.dropEffect = 'move'
-                      }}
-                      onDrop={(event) => {
-                        if (!user.eligible) return
-                        event.preventDefault()
-                        const caseId = event.dataTransfer.getData('text/plain') || draggedInboxCaseId
-                        const record = inboxCases.find((item) => item.id === caseId)
-                        if (record && record.operatorAuthUserId !== user.authUserId) {
-                          void transferCase(record, user.authUserId)
-                        }
-                      }}
-                    >
-                      <header className="inbox-column__header">
-                        <div>
-                          <strong>{user.displayName}</strong>
-                          <span>{user.eligible ? 'Seal 已开通' : '当前不可接收'}</span>
-                        </div>
-                        <b>{userCases.length}</b>
-                      </header>
-                      <div className="inbox-column__cases">
-                        {userCases.length > 0 ? userCases.map((record) => (
-                          <article
-                            aria-label={`待办 ${caseDisplayTitle(record)}`}
-                            className="inbox-task-card"
-                            draggable={!isSaving}
-                            key={record.id}
-                            onDragEnd={() => setDraggedInboxCaseId('')}
-                            onDragStart={(event) => {
-                              setDraggedInboxCaseId(record.id)
-                              event.dataTransfer.effectAllowed = 'move'
-                              event.dataTransfer.setData('text/plain', record.id)
-                            }}
-                          >
-                            <div className="inbox-task-card__content">
-                              <strong className="inbox-task-reason">{caseDisplayReason(record) || caseDisplayTitle(record)}</strong>
-                              <TaskAttachmentNames attachments={taskAttachments(record)} />
-                              <span>{inboxTaskStatus(record)}，{formatSealDateTime(record.updatedAt)}</span>
-                            </div>
-                            <div className="inbox-task-card__actions">
-                              {record.operatorAuthUserId === currentAuthUserId ? (
-                                <TextAction aria-label={`开始用印 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>开始用印</TextAction>
-                              ) : null}
-                              {transferControls(record)}
-                              {canCloseTask(record) ? (
-                                taskIsCompleted(record)
-                                  ? <TextAction aria-label={`移出收件箱 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => void dismissCompletedTask(record)}>移出收件箱</TextAction>
-                                  : <TextAction danger aria-label={`关闭任务 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => startClosingTask(record)}>关闭任务</TextAction>
-                              ) : null}
-                            </div>
-                          </article>
-                        )) : <span className="inbox-column__empty">暂无待办</span>}
-                      </div>
-                    </section>
-                  ))}
-                </div>
-              ) : (
-              <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                <table className="archive-table">
-                  <thead>
-                    <tr>
-                      <th>{feishuOnly ? '用印事由' : '标题'}</th>
-                      <th>状态</th>
-                      <th>操作人</th>
-                      {feishuOnly ? null : <th>用印事由</th>}
-                      <th>文件</th>
-                      <th>更新时间</th>
-                      <th>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleDraftCases.length > 0 ? (
-                      visibleDraftCases.map((record) => (
-                        <tr key={record.id}>
-                          <td className="inbox-task-reason">{feishuOnly ? caseDisplayReason(record) || caseDisplayTitle(record) : caseDisplayTitle(record)}</td>
-                          <td>{inboxTaskStatus(record)}</td>
-                          <td>{record.operatorDisplayName}</td>
-                          {feishuOnly ? null : <td>{caseDisplayReason(record)}</td>}
-                          <td><TaskAttachmentNames attachments={taskAttachments(record)} /></td>
-                          <td>{formatSealDateTime(record.updatedAt)}</td>
-                          <td>
-                            <TableActions>
-                              <TextAction aria-label={`${feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'} ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
-                                {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
-                              </TextAction>
-                              {record.source === 'feishu' ? transferControls(record) : null}
-                              {record.source === 'feishu' && canCloseTask(record) ? taskIsCompleted(record)
-                                ? <TextAction aria-label={`移出收件箱 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => void dismissCompletedTask(record)}>移出收件箱</TextAction>
-                                : <TextAction danger aria-label={`关闭任务 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => startClosingTask(record)}>关闭任务</TextAction> : null}
-                              {canDeleteCases && record.source !== 'feishu' ? <TextAction aria-label={`删除草稿 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
-                            </TableActions>
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <TableEmptyState colSpan={feishuOnly ? 6 : 7} title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'} />
-                    )}
-                  </tbody>
-                </table>
-              </ScrollArea>
-              )}
-            </Panel>
-          </section>
-        ) : null}
-
-        {activeView === 'archive' && activeViewAccessible ? (
-          <section className="archive-view" aria-label="操作日志">
-            <Panel title="历史用印文件">
-              <div className="archive-toolbar">
-                <SearchField
-                  ariaLabel="搜索用印事由、操作人、文件名"
-                  className="search-box"
-                  placeholder="搜索用印事由、操作人、文件名"
-                  value={query}
-                  onValueChange={setQuery}
-                />
-              </div>
-              <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                <table className="archive-table">
-                  <thead>
-                    <tr>
-                      <th>用印事由</th>
-                      {feishuOnly ? <th>状态</th> : null}
-                      <th>操作人</th>
-                      <th>调用资产</th>
-                      <th>文件</th>
-                      <th>OA 截图</th>
-                      <th>处理时间</th>
-                      <th>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredArchivedCases.length > 0 ? (
-                      filteredArchivedCases.map((record) => (
-                        <tr key={record.id}>
-                          <td>
-                            {record.status === 'closed' ? (
-                              <div className="archive-record-summary">
-                                <strong>{caseDisplayReason(record) || caseDisplayTitle(record)}</strong>
-                                <small>{record.companyName || '未记录公司主体'}，审批编号 {record.feishuInstanceCode || '-'}</small>
-                                {typeof record.summaryJson?.closeReason === 'string' ? <small>关闭原因：{record.summaryJson.closeReason}</small> : null}
-                              </div>
-                            ) : caseDisplayReason(record)}
-                          </td>
-                          {feishuOnly ? <td>{statusLabel(record.status)}</td> : null}
-                          <td>{record.operatorDisplayName}</td>
-                          <td>
-                            {caseAssetUsage(record).length > 0 ? (
-                              <div className="usage-list">
-                                {caseAssetUsage(record).map((asset) => (
-                                  <span className="usage-pill" key={asset.id}>
-                                    {asset.summary}
-                                  </span>
-                                ))}
-                              </div>
-                            ) : (
-                              '-'
-                            )}
-                          </td>
-                          <td className="task-file-name">{record.sourceFileName || '-'}</td>
-                          <td>
-                            {record.approvalProofFileName ? (
-                              <a
-                                className="archive-proof-link"
-                                href={caseApprovalProofUrl(record.id, record.updatedAt)}
-                                rel="noreferrer"
-                                target="_blank"
-                              >
-                                <img alt={`OA 审批截图：${caseDisplayReason(record) || caseDisplayTitle(record)}`} src={caseApprovalProofUrl(record.id, record.updatedAt)} />
-                              </a>
-                            ) : (
-                              '-'
-                            )}
-                          </td>
-                          <td>{formatSealDateTime(record.archivedAt || record.updatedAt)}</td>
-                          <td>
-                            {record.status === 'archived' && canDownloadArchivedPdfs
-                              ? <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
-                              : record.status === 'closed' && record.sourceFileName && bootstrap && hasSealPermission(bootstrap.currentUser, 'case.read')
-                                ? <TextActionLink href={casePdfUrl(record.id, record.updatedAt)} target="_blank" rel="noreferrer">查看附件</TextActionLink>
-                                : <span className="muted">{record.status === 'archived' ? '无下载权限' : record.status === 'closed' && !record.sourceFileName ? '仅文字记录' : '仅供查阅'}</span>}
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <TableEmptyState colSpan={feishuOnly ? 8 : 7} title="暂无历史用印记录" />
-                    )}
-                  </tbody>
-                </table>
-              </ScrollArea>
-            </Panel>
-          </section>
-        ) : null}
+        {activeView === 'archive' && activeViewAccessible ? <ArchiveView
+            query={query}
+            setQuery={setQuery}
+            feishuOnly={feishuOnly}
+            filteredArchivedCases={filteredArchivedCases}
+            canDownloadArchivedPdfs={canDownloadArchivedPdfs}
+            bootstrap={bootstrap}
+          /> : null}
 
 
 
-        {activeView === 'assets' && activeViewAccessible ? (
-          <section className="assets-view">
-            <section className="asset-folder-panel" aria-label="印章文件夹">
-              <Panel title="印章文件夹">
-                {!canMaintainStampLibrary ? (
-                  <p className="permission-note">公共印章和印章文件夹只能由管理员添加、编辑和删除。</p>
-                ) : null}
-                <ScrollArea className="asset-folder-list-scroll-area" viewportClassName="asset-folder-list" >
-                  <button
-                    className={selectedStampFolderId === ALL_STAMP_FOLDER_ID ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
-                    type="button"
-                    onClick={() => setSelectedStampFolderId(ALL_STAMP_FOLDER_ID)}
-                  >
-                    <span>全部印章</span>
-                    <strong>{stampLibraryAssets.length}</strong>
-                  </button>
-                  {assetFolders.map((folder) => (
-                    <span className="asset-folder-control" key={folder.id}>
-                      <button
-                        className={selectedStampFolderId === folder.id ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
-                        type="button"
-                        onClick={() => setSelectedStampFolderId(folder.id)}
-                      >
-                        <span>{folder.name}</span>
-                        <strong>{stampFolderCounts.get(folder.id) ?? 0}</strong>
-                      </button>
-                      {canManageAssetFolders ? (
-                        <button
-                          aria-label={`编辑文件夹 ${folder.name}`}
-                          className="asset-folder-edit-button"
-                          disabled={isSaving}
-                          title="编辑文件夹名称"
-                          type="button"
-                          onClick={() => openEditFolderDialog(folder)}
-                        >
-                          <Pencil size={12} />
-                        </button>
-                      ) : null}
-                    </span>
-                  ))}
-                  <button
-                    className={selectedStampFolderId === UNFILED_STAMP_FOLDER_ID ? 'asset-folder-item asset-folder-item--active' : 'asset-folder-item'}
-                    type="button"
-                    onClick={() => setSelectedStampFolderId(UNFILED_STAMP_FOLDER_ID)}
-                  >
-                    <span>未分类</span>
-                    <strong>{stampFolderCounts.get(UNFILED_STAMP_FOLDER_ID) ?? 0}</strong>
-                  </button>
-                </ScrollArea>
-              </Panel>
-            </section>
-            <section className="asset-list-panel" aria-label="印章清单">
-              <Panel title="印章清单">
-                <StampAssetList assets={visibleStampLibraryAssets} folders={assetFolders} showFolders={selectedStampFolderId === ALL_STAMP_FOLDER_ID} selectedAssetId={selectedLibraryAssetId} editingAssetId={editingAssetId} saving={isSaving} canManage={(asset) => canManageAsset(asset, bootstrap.currentUser)} renderEditor={(asset) => (
-                        <form
-                          className="asset-edit-form"
-                          onSubmit={(event) => {
-                            event.preventDefault()
-                            void saveAssetMetadata(asset)
-                          }}
-                        >
-                          <label>
-                            名称
-                            <input
-                              aria-label={`编辑 ${asset.name} 名称`}
-                              value={editingAssetName}
-                              onChange={(event) => setEditingAssetName(event.target.value)}
-                            />
-                          </label>
-                          {asset.kind === 'stamp' ? (
-                            <SelectField ariaLabel={`移动 ${asset.name} 到文件夹`} emptyLabel="未分类" label="文件夹" options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} sortOptions={false} value={editingAssetFolderId} onChange={setEditingAssetFolderId} />
-                          ) : null}
-                          <Button disabled={isSaving} icon={<Save size={13} />} type="submit" loading={isSaving}>保存</Button>
-                          <Button
-                            disabled={isSaving}
-                            onClick={() => {
-                              setEditingAssetFolderId('')
-                              setEditingAssetId('')
-                              setEditingAssetName('')
-                            }}
-                          >
-                            取消
-                          </Button>
-                        </form>
-                )} onSelect={setSelectedLibraryAssetId} onPaste={pasteAssetImageFromLibrary} onEdit={startEditingAsset} onImageSettings={openAssetImageSettings} onReplace={(asset, file) => void replaceAssetImageFromLibrary(asset, file)} onDelete={(asset) => void deleteAssetFromLibrary(asset)} onReject={setError} />
-              </Panel>
-            </section>
-            <Modal className="asset-modal"
-              closeOnEscape={!isSaving}
-              hideCloseButton={isSaving}
-              open={assetDialog === 'folder'}
-              title={editingFolderId ? '编辑文件夹' : '新增文件夹'}
-              onClose={isSaving ? () => undefined : closeAssetDialog}
-            >
-              <p className="muted">{editingFolderId ? '修改后会同步显示在印章清单和筛选中。' : '用于按公司整理公共印章。'}</p>
-              <form
-                className="asset-dialog-form"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  void submitAssetFolder()
-                }}
-              >
-                <label>
-                  文件夹名称
-                  <input
-                    aria-label="文件夹名称"
-                    data-modal-initial-focus="true"
-                    placeholder="例如：亚太公司"
-                    value={newFolderName}
-                    onChange={(event) => setNewFolderName(event.target.value)}
-                  />
-                </label>
-                <div className="asset-dialog-actions">
-                  <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
-                  <Button disabled={isSaving} icon={editingFolderId ? <Save size={14} /> : <FolderPlus size={14} />} type="submit" variant="primary" loading={isSaving}>
-                    {editingFolderId ? '保存名称' : '创建文件夹'}
-                  </Button>
-                </div>
-              </form>
-            </Modal>
-            <Modal className="asset-modal"
-              closeOnEscape={!isSaving}
-              hideCloseButton={isSaving}
-              open={assetDialog === 'stamp'}
-              title="新增印章"
-              onClose={isSaving ? () => undefined : closeAssetDialog}
-            >
-              <p className="muted">支持 PNG、JPG、JPEG，保存后进入所选文件夹。</p>
-              <form
-                className="asset-dialog-form"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  void submitStampAsset()
-                }}
-              >
-                <label>
-                  印章名称
-                  <input
-                    aria-label="印章名称"
-                    data-modal-initial-focus="true"
-                    placeholder="例如：亚太合同章"
-                    value={newStampName}
-                    onChange={(event) => setNewStampName(event.target.value)}
-                  />
-                </label>
-                <SelectField ariaLabel="所属文件夹" emptyLabel="未分类" label="所属文件夹" options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} sortOptions={false} value={newStampFolderId} onChange={setNewStampFolderId} />
-                <FileInput
-                  accept="image/png,image/jpeg"
-                  disabled={isSaving}
-                  file={newStampFile}
-                  instruction="选择、拖拽或粘贴图片"
-                  label="印章图片"
-                  placeholder="尚未选择图片"
-                  onFileSelect={setNewStampFile}
-                  onReject={setError}
-                />
-                <label>
-                  默认旋转角度（度）
-                  <input
-                    aria-label="新增印章默认旋转角度"
-                    max="180"
-                    min="-180"
-                    step="1"
-                    type="number"
-                    value={newStampDefaultRotation}
-                    onChange={(event) => setNewStampDefaultRotation(Number(event.target.value))}
-                  />
-                </label>
-                <div className="asset-dialog-actions">
-                  <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
-                  <Button disabled={isSaving} icon={<Stamp size={14} />} type="submit" variant="primary" loading={isSaving}>保存印章</Button>
-                </div>
-              </form>
-            </Modal>
-            {assetDialog === 'image' && editingImageAsset ? (
-              <AssetImageSettingsDialog
-                key={editingImageAsset.id}
-                asset={editingImageAsset}
-                onClose={closeAssetDialog}
-                onError={setError}
-                onSaved={onAssetImageSaved}
-                onSavingChange={setIsSaving}
-              />
-            ) : null}
-          </section>
-        ) : null}
+        {activeView === 'assets' && activeViewAccessible ? <AssetsView
+            canMaintainStampLibrary={canMaintainStampLibrary}
+            selectedStampFolderId={selectedStampFolderId}
+            ALL_STAMP_FOLDER_ID={ALL_STAMP_FOLDER_ID}
+            setSelectedStampFolderId={setSelectedStampFolderId}
+            stampLibraryAssets={stampLibraryAssets}
+            assetFolders={assetFolders}
+            stampFolderCounts={stampFolderCounts}
+            canManageAssetFolders={canManageAssetFolders}
+            isSaving={isSaving}
+            openEditFolderDialog={openEditFolderDialog}
+            UNFILED_STAMP_FOLDER_ID={UNFILED_STAMP_FOLDER_ID}
+            visibleStampLibraryAssets={visibleStampLibraryAssets}
+            selectedLibraryAssetId={selectedLibraryAssetId}
+            editingAssetId={editingAssetId}
+            bootstrap={bootstrap}
+            saveAssetMetadata={saveAssetMetadata}
+            editingAssetName={editingAssetName}
+            setEditingAssetName={setEditingAssetName}
+            editingAssetFolderId={editingAssetFolderId}
+            setEditingAssetFolderId={setEditingAssetFolderId}
+            setEditingAssetId={setEditingAssetId}
+            setSelectedLibraryAssetId={setSelectedLibraryAssetId}
+            pasteAssetImageFromLibrary={pasteAssetImageFromLibrary}
+            startEditingAsset={startEditingAsset}
+            openAssetImageSettings={openAssetImageSettings}
+            replaceAssetImageFromLibrary={replaceAssetImageFromLibrary}
+            deleteAssetFromLibrary={deleteAssetFromLibrary}
+            setError={setError}
+            assetDialog={assetDialog}
+            editingFolderId={editingFolderId}
+            closeAssetDialog={closeAssetDialog}
+            submitAssetFolder={submitAssetFolder}
+            newFolderName={newFolderName}
+            setNewFolderName={setNewFolderName}
+            submitStampAsset={submitStampAsset}
+            newStampName={newStampName}
+            setNewStampName={setNewStampName}
+            newStampFolderId={newStampFolderId}
+            setNewStampFolderId={setNewStampFolderId}
+            newStampFile={newStampFile}
+            setNewStampFile={setNewStampFile}
+            newStampDefaultRotation={newStampDefaultRotation}
+            setNewStampDefaultRotation={setNewStampDefaultRotation}
+            editingImageAsset={editingImageAsset}
+            onAssetImageSaved={onAssetImageSaved}
+            setIsSaving={setIsSaving}
+          /> : null}
         <Modal
           className="feishu-binding-modal"
           closeOnEscape={pendingFeishuBindings.length === 0 && !isSaving}

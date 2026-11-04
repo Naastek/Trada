@@ -7,9 +7,9 @@ import type { BootstrapPayload } from '../../src/api/client'
 
 export const appSource = [
   readFileSync(resolve(__dirname, '../../src/App.tsx'), 'utf8'),
-  ...readdirSync(resolve(__dirname, '../../src/workspaces'))
+  ...['workspaces', 'views'].flatMap((dir) => readdirSync(resolve(__dirname, '../../src', dir))
     .filter((file) => file.endsWith('.tsx') && !file.includes('.test.'))
-    .map((file) => readFileSync(resolve(__dirname, '../../src/workspaces', file), 'utf8')),
+    .map((file) => readFileSync(resolve(__dirname, '../../src', dir, file), 'utf8'))),
 ].join('\n')
 export const appStyles = readSealAppStyles()
 export const pdfWorkspaceSource = readFileSync(resolve(__dirname, '../../src/components/PdfWorkspace.tsx'), 'utf8')
