@@ -6,7 +6,7 @@ import ts from 'typescript'
 import {selectRecoveryCases} from './scaffold-recovery-shard.mjs'
 
 test('recovery partitions are nonempty, disjoint and retain every real fault boundary',()=>{
-  const source=ts.createSourceFile('suite.ts',readFileSync(new URL('./scaffold-trada-app.test.mjs',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true)
+  const source=ts.createSourceFile('suite.ts',readFileSync(new URL('./scaffold-trada-recovery.test.mjs',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true)
   const groups=[]
   const visit=node=>{if(ts.isCallExpression(node)&&node.expression.getText(source)==='selectRecoveryCases'&&ts.isArrayLiteralExpression(node.arguments[0]))groups.push(node.arguments[0].elements.map(item=>item.text));ts.forEachChild(node,visit)}
   visit(source)
@@ -26,7 +26,7 @@ test('recovery partitions are nonempty, disjoint and retain every real fault bou
 test('ambient partitioning cannot silently reduce ordinary full verification',()=>{
  const env={...process.env,TRADA_SCAFFOLD_RECOVERY_SHARD:'0/2',npm_lifecycle_event:'verify:full'}
  delete env.NODE_TEST_CONTEXT
- const result=spawnSync(process.execPath,['--test','--test-name-pattern=recovery matrix scheduler',new URL('./scaffold-trada-app.test.mjs',import.meta.url).pathname],{encoding:'utf8',env})
+ const result=spawnSync(process.execPath,['--test','--test-name-pattern=recovery matrix scheduler',new URL('./scaffold-trada-cli.test.mjs',import.meta.url).pathname],{encoding:'utf8',env})
  assert.notEqual(result.status,0)
  assert.match(result.stderr+result.stdout,/full verification cannot be partitioned implicitly/)
 })
