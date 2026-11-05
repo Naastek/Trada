@@ -7,8 +7,8 @@
     "trada/design-system/src/styles/components.css": 1015,
     "trada/design-system/src/styles/fonts/noto-serif-sc/face.css": 1009,
     "trada/design-system/src/styles/fonts/noto-sans-sc/face.css": 1009,
-    "trada/tooling/scripts/ops/deploy-production.test.mjs": 5511,
-    "trada/tooling/scripts/ops/verify-forward-compatible-schema.mjs": 2181,
+    "trada/tooling/scripts/ops/deploy-production.test.mjs": 4770,
+    "trada/tooling/scripts/ops/verify-forward-compatible-schema.mjs": 1767,
     "trada/tooling/scripts/scaffold-trada-app.mjs": 3952,
     "trada/tooling/scripts/scaffold-trada-app.test.mjs": 1825
   },
