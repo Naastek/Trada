@@ -41,13 +41,23 @@ export function relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, 
     if (baseline.files[sourcePath] === entry || !/\.(?:ts|mjs|js|sql)$/i.test(sourcePath)) continue
     const app = manifest.apps.find((candidateApp) => candidateApp.runtimeEnabled && sourcePath.startsWith(`${candidateApp.backend.workspace}/`))
     if (!app || !isMigrationOrSeedPath(sourcePath, app)) continue
+    const [mode, expected] = entry.split(':')
+    if (mode !== '100644' && mode !== '100755') continue
+    let bytes
+    try {
+      bytes = readFileSync(path.join(candidateRoot, sourcePath))
+    } catch (error) {
+      if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'EISDIR'].includes(error?.code)) continue
+      throw error
+    }
+    if (blobSha1(bytes) !== expected) continue
     const baselineTexts = []
     for (const [file, fileEntry] of Object.entries(baseline.files)) {
       if (file === sourcePath || !file.startsWith(`${app.backend.workspace}/`) || !/\.(?:ts|mjs|js|sql)$/i.test(file)) continue
       const text = baselineText(baselineRoots, file, fileEntry)
       if (text !== null) baselineTexts.push(text)
     }
-    if (isRelocatedSource(readFileSync(path.join(candidateRoot, sourcePath), 'utf8'), baselineTexts)) relocated.push(sourcePath)
+    if (isRelocatedSource(bytes.toString('utf8'), baselineTexts)) relocated.push(sourcePath)
   }
   return relocated
 }
