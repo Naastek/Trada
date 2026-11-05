@@ -1,37 +1,11 @@
 import { tuplePredicate } from './delete-auth-user-core.mjs'
-import { eraseAccountCapabilities, validateCapabilityTables } from './account-capability-erasure.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import {
-  closeSync,
-  constants,
-  fchmodSync,
-  fstatSync,
-  fsyncSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-  readSync,
-  readdirSync,
-  realpathSync,
-  statSync,
-  writeSync,
-} from 'node:fs'
+import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import {
-  pathEntryExistsNoFollow,
-  readPrivateRegularFileStable,
-  securePrivateDirectory,
-  verifyStokaPostgresPlainDump,
-  verifyStokaPostgresPlainDumpFile,
-} from './backup-integrity.mjs'
-import { acquireFeishuIdentityLifecycleLock } from './feishu-identity-lifecycle.mjs'
-import { normalizeAuthUserId, pgLiteral, stokaAuthSqlExpression, stokaPseudonymSqlExpression, pseudonymizedAuthUserId, buildStokaTargetSnapshotSql, buildStokaSummarySql, buildStokaOperationLogScrubSql, buildStokaRetiredModelAuditScrubSql, buildStokaApplySql } from './delete-auth-user.stoka-sql.mjs'
-import { STOKA_USER_REFERENCE_CONTRACT, stokaUserReferenceDiscoveryFromSql, stokaUserReferenceContractExpression, buildStokaUserReferenceContractSql, stokaUserReferenceContract, assertStokaUserReferenceContract, assertStokaErasureSummary } from './delete-auth-user.stoka-contract.mjs'
 
 
 import { ACCOUNT_ERASURE_TERMINAL_ROOT_NAME, FINAL_ENTRY_MUTATION_PROGRAM, TERMINAL_ENTRY_PREFIX, TERMINAL_MARKER_PREFIX, assertExpensesCoreSchema, expensesFeishuEventSelector, expensesStorageFileStatus, likePattern, sqliteRowsForFingerprint, sqliteTableExists } from './delete-auth-user-core.mjs'

@@ -1,70 +1,14 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { linkSync, mkdirSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 
-import {
-  assertAccountErasureIdentityCoverage,
-  assertStokaErasureSummary,
-  assertStokaUserReferenceContract,
-  backupExpensesBatchFiles,
-  backupBeforeApply,
-  backupSqliteDatabase,
-  buildStokaApplySql,
-  buildStokaOperationLogScrubSql,
-  buildStokaRetiredModelAuditScrubSql,
-  buildStokaSummarySql,
-  buildStokaTargetSnapshotSql,
-  expensesTargetFingerprint,
-  freezePlatformAccountForDeletion,
-  inspectFapiaoRetirementState,
-  parseArgs,
-  pseudonymizedAuthUserId,
-  purgeFormdeskSqlite,
-  purgeExpensesSqlite as purgeExpensesSqliteWithDirfd,
-  purgePlatformSqlite,
-  purgeCalculatorSqlite,
-  purgeLabelSqlite,
-  purgeSealSqlite,
-  readExpensesQuarantineJournal,
-  runCli,
-  runStokaPsql,
-  stokaUserReferenceContract,
-  writeAccountErasureCheckpoint,
-} from './delete-auth-user.mjs'
-import { acquireFeishuIdentityLifecycleLock } from './feishu-identity-lifecycle.mjs'
+import { backupExpensesBatchFiles, backupBeforeApply, backupSqliteDatabase, pseudonymizedAuthUserId, purgeFormdeskSqlite, purgePlatformSqlite, purgeSealSqlite, runCli } from './delete-auth-user.mjs'
 
 
-import {
-  targetAuthUserId,
-  realGit,
-  productionDeployArgs,
-  purgeExpensesSqlite,
-  withTempSqlite,
-  scalar,
-  stableMutationPath,
-  regularFilesBelow,
-  rewriteExpensesJournalPayload,
-  runExpensesPurgeCrashChild,
-  runAccountErasureCheckpointCrashChild,
-  releaseCrashedFixtureLifecycleLock,
-  initializeExpensesSchemaFromRuntime,
-  currentStokaUserReferenceContractFromSchema,
-  createExpensesCoreSchema,
-  createPlatformErasureSchema,
-  createFormdeskErasureSchema,
-  createSealErasureSchema,
-  createMinimalAccountErasureFixture,
-  shellSingleQuote,
-  deployTestEnv,
-  writeCommittedDeployGitFixture,
-  readDeleteAuthUserSources
-} from './delete-auth-user.test-helpers.mjs'
+import { targetAuthUserId, withTempSqlite, scalar, runExpensesPurgeCrashChild, createExpensesCoreSchema, createPlatformErasureSchema, createFormdeskErasureSchema, createSealErasureSchema } from './delete-auth-user.test-helpers.mjs'
 
 test('delete-auth backup workflow rejects a symlink backup directory before writing artifacts', async () => {
   const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-symlink-backup-dir-'))

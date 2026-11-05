@@ -1,36 +1,10 @@
-import { eraseAccountCapabilities, validateCapabilityTables } from './account-capability-erasure.mjs'
-import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import {
-  closeSync,
-  constants,
-  fchmodSync,
-  fstatSync,
-  fsyncSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-  readSync,
-  readdirSync,
-  realpathSync,
-  statSync,
-  writeSync,
-} from 'node:fs'
+import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import {
-  pathEntryExistsNoFollow,
-  readPrivateRegularFileStable,
-  securePrivateDirectory,
-  verifyStokaPostgresPlainDump,
-  verifyStokaPostgresPlainDumpFile,
-} from './backup-integrity.mjs'
-import { acquireFeishuIdentityLifecycleLock } from './feishu-identity-lifecycle.mjs'
-import { normalizeAuthUserId, pgLiteral, stokaAuthSqlExpression, stokaPseudonymSqlExpression, pseudonymizedAuthUserId, buildStokaTargetSnapshotSql, buildStokaSummarySql, buildStokaOperationLogScrubSql, buildStokaRetiredModelAuditScrubSql, buildStokaApplySql } from './delete-auth-user.stoka-sql.mjs'
-import { STOKA_USER_REFERENCE_CONTRACT, stokaUserReferenceDiscoveryFromSql, stokaUserReferenceContractExpression, buildStokaUserReferenceContractSql, stokaUserReferenceContract, assertStokaUserReferenceContract, assertStokaErasureSummary } from './delete-auth-user.stoka-contract.mjs'
+import { securePrivateDirectory } from './backup-integrity.mjs'
+import { normalizeAuthUserId } from './delete-auth-user.stoka-sql.mjs'
 
 
 import { EXPENSES_JOURNAL_ENVELOPE_HEADER_SIZE, EXPENSES_QUARANTINE_JOURNAL_LEGACY_SCHEMA_VERSION, EXPENSES_QUARANTINE_JOURNAL_NAME, EXPENSES_SNAPSHOT_MAX_ATTEMPTS, assertExpensesCoreSchema, expensesFeishuEventSelector, expensesStorageFileStatus, likePattern, openSqlite, sameStoredPathSet, scalar, snapshotAttemptPath, sqliteLiteral, sqliteTableExists, waitBeforeExpensesSnapshotRetry, withPrivateCreationUmask } from './delete-auth-user-core.mjs'
