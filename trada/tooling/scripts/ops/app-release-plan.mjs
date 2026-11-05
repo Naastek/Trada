@@ -12,6 +12,8 @@ const MARKDOWN = /\.(?:md|mdx)$/i
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/i
 const TEST_FILE = /(?:\.(?:test|spec)|(?:^|\/)tests?\/).*[cm]?[jt]sx?$/i
 const SHIPPED_DOCS_FILE = 'docs/ops/postgres-logging.override.yml'
+// Repository files that never reach an App runtime or the production build.
+const INERT_REPOSITORY_FILE = /^(?:\.github\/|trada\/design-system\/catalog\.json$|trada\/design-system\/test\/catalog-v2-audit\.json$|trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$)/
 // Only the commands the deployment actually executes stay gated: the remote
 // release runs `npm run build` and npm installs run lifecycle hooks. Named
 // aliases such as `build:web` are convenience entry points; adding or removing
@@ -189,12 +191,8 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       return blocked([], ['changed-symbolic-link'])
     }
     // Markdown is documentation wherever it lives; symlinks were rejected above.
-    if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath, candidate.files[sourcePath] === undefined)
-      || apps.some(app => sourcePath === `${app.frontendWorkspace}/README.md` || sourcePath === `${app.backendWorkspace}/README.md`)
-      || /^trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$/.test(sourcePath)
-      || sourcePath === 'trada/design-system/catalog.json'
-      || sourcePath === 'trada/design-system/test/catalog-v2-audit.json'
-      || sourcePath.startsWith('.github/')) continue
+    if (INERT_REPOSITORY_FILE.test(sourcePath) || TEST_FILE.test(sourcePath)
+      || ordinaryDocumentation(sourcePath, candidate.files[sourcePath] === undefined)) continue
     const packagePath = sourcePath.endsWith('/package.json')
     if (packagePath) {
       const workspace = sourcePath.slice(0,-'/package.json'.length)
@@ -220,7 +218,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       continue
     }
     if (reviewedNonruntimePaths.includes(sourcePath) && (
-      reviewedPassauthFull && (sourcePath === 'trada/README.md' || sourcePath === 'trada/tooling/file-size-baseline.json' || /^packages\/[^/]+\/README\.md$/.test(sourcePath))
+      reviewedPassauthFull && sourcePath === 'trada/tooling/file-size-baseline.json'
       || reviewedPrimaryFull && ['backend/apps/folio/.env.example', 'trada/tooling/file-size-baseline.json'].includes(sourcePath)
     )) continue
     if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {
@@ -246,7 +244,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     }
     const backend = appForPath(sourcePath, apps, 'backend')
     if (backend) {
-      if (!SOURCE_FILE.test(sourcePath)) return blocked([backend.key], ['unknown-backend-source-changed'])
+      if (!SOURCE_FILE.test(sourcePath)) return blocked([backend.key], ['unknown-path-changed'])
       if (isMigrationOrSeedPath(sourcePath, backend)) {
         // A file assembled entirely from lines that already existed elsewhere in
         // the baseline tree is a relocation, not a schema or seed change.

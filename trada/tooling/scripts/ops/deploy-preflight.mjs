@@ -130,30 +130,6 @@ export function isPrimarilyChinese(subject) {
   return han >= 2 && han >= latin
 }
 
-function packageJsonWithoutScripts(commit) {
-  const value = JSON.parse(gitText(['show', commit + ':package.json']))
-  delete value.scripts
-  return JSON.stringify(value)
-}
-
-export function toolingOnlyState(paths, baseline, candidate) {
-  const tooling = paths.some((path) => path.startsWith('trada/tooling/') || path.startsWith('scripts/'))
-  let packageScriptsOnly = false
-  if (paths.includes('package.json')) {
-    try {
-      packageScriptsOnly = packageJsonWithoutScripts(baseline) === packageJsonWithoutScripts(candidate)
-    } catch {
-      packageScriptsOnly = false
-    }
-  }
-  const allowed = paths.every((path) => path.startsWith('trada/tooling/') || path.startsWith('scripts/')
-    || path.startsWith('.githooks/') || path === '.gitmessage'
-    || path.startsWith('docs/') || path.startsWith('trada/docs/') || /\.(?:md|mdx)$/i.test(path)
-    || /(?:\.(?:test|spec)\.[cm]?[jt]sx?|(?:^|\/)(?:test|tests|__tests__)\/)/.test(path)
-    || (path === 'package.json' && packageScriptsOnly))
-  return { tooling, docsOnly: paths.length > 0 && allowed && !tooling, toolsOnly: allowed && tooling }
-}
-
 function describeJournal(journal) {
   if (!journal) return 'none'
   return journal.phase + (journal.commit ? ' @ ' + journal.commit.slice(0, 8) : '')
@@ -178,16 +154,10 @@ function relocatedMigrationPaths(baselineCommit, head, changedPaths, manifest) {
   return relocated
 }
 
-export function suggestDeployCommand({ plan, production, noteError, dirty, baseline, head = baseline, toolingState, reviewedFull, reviewedPrimaryFull = false }) {
+export function suggestDeployCommand({ plan, production, noteError, dirty, baseline, head = baseline, reviewedFull, reviewedPrimaryFull = false }) {
   if (dirty) return { ready: false, blockers: ['工作区不干净：先提交或切换到干净 worktree'], maintenance: false }
   if (noteError) return { ready: false, blockers: [noteError + '（提交正文补 Release-Note-Zh: 中文更新说明）'], hint: '在提交正文补 Release-Note-Zh: 中文更新说明', maintenance: false }
   if (reviewedPrimaryFull && !production.journal) return { ready: false, blockers: ['folio-primary-active-journal-required'], maintenance: false }
-  if (plan && plan.mode !== 'blocked' && toolingState && toolingState.docsOnly) {
-    return { ready: true, command: null, message: '仅文档/本地工具变更，无需生产发布；提交并推送 GitHub 即可。', maintenance: false }
-  }
-  if (plan && plan.mode !== 'blocked' && toolingState && toolingState.toolsOnly) {
-    return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --tools-only', message: '仅本地工具/发布工具变更；如需更新服务器发布工具，使用 --tools-only。', maintenance: false }
-  }
   if (!plan) return { ready: false, blockers: ['无法计算发布范围（缺少生产基线）'], maintenance: false }
   if (reviewedFull && plan.mode === 'blocked' && plan.reasons.length === 1 && plan.reasons[0] === 'deployment-tools-update-required') {
     return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --tools-only', message: '先安装并核验同一提交的发布工具，再重新审查生产源码并生成新的审查记录。', maintenance: false }
@@ -218,7 +188,6 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
   const baselineCommit = baseline || (production.online ? production.releaseCommit : null)
   let plan = null
   let noteError = null
-  let toolingState = null
   let reviewedPrimaryFull = false
   let changed = []
   if (reviewedFull && (command !== 'plan' || offline || baseline || !production.online || !production.sourceInventory || production.maintenanceGates !== 0 || production.deployLockUsers !== 0 || (production.journal && (production.journal.phase !== 'active' || production.journal.commit !== production.releaseCommit)))) {
@@ -243,7 +212,6 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
       changed = [...new Set([...Object.keys(baselineInventory.files),...Object.keys(candidateInventory.files)])].filter(file=>baselineInventory.files[file]!==candidateInventory.files[file]).sort()
       const relocated = relocatedMigrationPaths(baselineInventory.commit, head, changed, manifest)
       plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull,reviewedNonruntimePaths,relocatedMigrationPaths: relocated})
-      toolingState = toolingOnlyState(changed,baselineInventory.commit,head)
     } else if (command === 'plan') {
       plan = {mode:'blocked',apps:[],reasons:[production.sourceError || 'production-effective-source-unavailable']}
     }
@@ -253,8 +221,8 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
   } catch (error) {
     noteError = error instanceof Error ? error.message : String(error)
   }
-  const suggestion = suggestDeployCommand({ plan, production, noteError, dirty: dirty.length > 0, baseline: baselineCommit || '<production-sha>', head, toolingState, reviewedFull, reviewedPrimaryFull })
-  return { head, branch, dirty, production, baseline: baselineCommit, plan, changed, noteError, toolingState, suggestion }
+  const suggestion = suggestDeployCommand({ plan, production, noteError, dirty: dirty.length > 0, baseline: baselineCommit || '<production-sha>', head, reviewedFull, reviewedPrimaryFull })
+  return { head, branch, dirty, production, baseline: baselineCommit, plan, changed, noteError, suggestion }
 }
 
 export function formatStatus(report) {
@@ -277,9 +245,7 @@ export function formatReport(report) {
     : 'unavailable (' + report.production.reason + ')'))
   lines.push('baseline: ' + (report.baseline ? report.baseline.slice(0, 8) : 'unknown'))
   if (report.production.sourceInventory) lines.push('baseline source: verified runtime + App overlays + tooling overlay')
-  if (report.plan?.mode !== 'blocked' && report.toolingState && report.toolingState.docsOnly) lines.push('scope: documentation-only (no production deploy)')
-  else if (report.plan?.mode !== 'blocked' && report.toolingState && report.toolingState.toolsOnly) lines.push('scope: tooling-only (local; production tools optional)')
-  else if (report.plan) {
+  if (report.plan) {
     lines.push('scope: ' + report.plan.mode + (report.plan.apps.length ? ' [' + report.plan.apps.join(', ') + ']' : ''))
     if (report.plan.reasons.length) lines.push('reasons: ' + report.plan.reasons.join(', '))
   }

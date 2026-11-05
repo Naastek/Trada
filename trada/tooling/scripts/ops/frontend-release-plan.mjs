@@ -10,10 +10,6 @@ export const INVENTORY_SCHEMA_VERSION = 1
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/
 const FILE_ENTRY_PATTERN = /^(100644|100755|120000):([0-9a-f]{40})$/
-const ORDINARY_MARKDOWN_PATTERN = /\.(?:md|mdx)$/i
-const ROOT_DOCUMENT_NAMES = new Set(['README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'SECURITY.md'])
-const SELECTOR_TYPOGRAPHY_PATH = 'trada/design-system/src/styles/typography.css'
-const SELECTOR_FONT_PREFIX = 'trada/design-system/src/styles/fonts/'
 
 function fail(message) {
   throw new Error(`Frontend release plan: ${message}`)
@@ -143,124 +139,6 @@ export function validateInventory(value) {
   }
 }
 
-function validateManifest(manifest) {
-  if (!isPlainObject(manifest) || manifest.schemaVersion !== 1 || !Array.isArray(manifest.apps)) fail('manifest is invalid')
-  const frontends = []
-  const keys = new Set()
-  const roots = new Set()
-  for (const entry of manifest.apps) {
-    if (!isPlainObject(entry)) fail('manifest app entry is invalid')
-    if (entry.runtimeEnabled !== true) continue
-    if (typeof entry.key !== 'string' || !/^[a-z0-9-]+$/.test(entry.key) || keys.has(entry.key)) fail('manifest business app key is invalid')
-    if (!isPlainObject(entry.frontend) || !validRepositoryPath(entry.frontend.workspace) || !Array.isArray(entry.frontend.sourceRoots) || entry.frontend.sourceRoots.length === 0) {
-      fail(`manifest frontend configuration for ${entry.key} is invalid`)
-    }
-    const sourceRoots = entry.frontend.sourceRoots.map((sourceRoot) => {
-      if (!validRepositoryPath(sourceRoot)) fail(`manifest frontend source root for ${entry.key} is invalid`)
-      return sourceRoot
-    })
-    const sourcePrefixes = sourceRoots.map((sourceRoot) => `${entry.frontend.workspace}/${sourceRoot}/`)
-    for (const sourcePrefix of sourcePrefixes) {
-      if (roots.has(sourcePrefix)) fail(`manifest frontend source root is duplicated: ${sourcePrefix}`)
-      roots.add(sourcePrefix)
-    }
-    keys.add(entry.key)
-    frontends.push({ key: entry.key, kind: entry.kind, sourcePrefixes })
-  }
-  if (frontends.length === 0) fail('manifest contains no runtime frontend')
-  return frontends
-}
-
-function sourceAppForPath(sourcePath, apps) {
-  const matched = apps.filter((app) => app.sourcePrefixes.some((prefix) => sourcePath.startsWith(prefix)))
-  if (matched.length > 1) fail(`manifest source roots overlap for ${sourcePath}`)
-  return matched[0] ?? null
-}
-
-function changedPaths(baseline, candidate) {
-  const paths = new Set([...Object.keys(baseline.files), ...Object.keys(candidate.files)])
-  return [...paths].filter((sourcePath) => baseline.files[sourcePath] !== candidate.files[sourcePath]).sort()
-}
-
-function isAccompanyingDocumentation(sourcePath) {
-  if (!ORDINARY_MARKDOWN_PATTERN.test(sourcePath)) return false
-  if (sourcePath.startsWith('trada/docs/')) return !sourcePath.startsWith('trada/docs/ops/')
-  if (sourcePath.startsWith('docs/')) return !sourcePath.startsWith('docs/ops/')
-  return !sourcePath.includes('/') && ROOT_DOCUMENT_NAMES.has(sourcePath)
-}
-
-function full(reasons) {
-  return { mode: 'full', apps: [], reasons: [...new Set(reasons)].sort() }
-}
-
-/**
- * Decide whether a source-only candidate is eligible for a batch static
- * frontend release. Business-App source changes select just those Apps;
- * shared UI source changes select every runtime frontend. Any uncertainty
- * deliberately selects the complete release controller.
- */
-export function planFrontendRelease(baselineValue, candidateValue, manifestValue) {
-  let baseline
-  let candidate
-  let frontends
-  try {
-    baseline = validateInventory(baselineValue)
-  } catch (error) {
-    return full(['baseline-inventory-invalid'])
-  }
-  try {
-    candidate = validateInventory(candidateValue)
-  } catch (error) {
-    return full(['candidate-inventory-invalid'])
-  }
-  try {
-    frontends = validateManifest(manifestValue)
-  } catch (error) {
-    return full(['manifest-invalid'])
-  }
-  if (baseline.nginxHash !== candidate.nginxHash) return full(['nginx-config-changed'])
-
-  const paths = changedPaths(baseline, candidate)
-  if (paths.length === 0) return full(['no-source-changes'])
-
-  const selectedApps = new Set()
-  const reasons = new Set()
-  for (const sourcePath of paths) {
-    if (baseline.files[sourcePath]?.startsWith('120000:') || candidate.files[sourcePath]?.startsWith('120000:')) return full(['changed-symbolic-link'])
-    // The independent root selector copies this shared typography stylesheet and
-    // its fonts at build time. A frontend-only release does not replace that
-    // selector, so these source changes must use the complete controller.
-    if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {
-      return full(['shared-ui-selector-typography-changed'])
-    }
-    // Only actual shared UI source is eligible. Package metadata, tests, and
-    // build configuration can alter every bundle's behavior and stay full.
-    if (sourcePath.startsWith('trada/design-system/src/')) {
-      for (const frontend of frontends) selectedApps.add(frontend.key)
-      reasons.add('shared-ui-frontend-source')
-      continue
-    }
-    const app = sourceAppForPath(sourcePath, frontends)
-    // Markdown inside a declared source root can be an imported build asset, so
-    // classify it as source before considering the narrow documentation exception.
-    if (app?.kind === 'business-app') {
-      selectedApps.add(app.key)
-      reasons.add('business-frontend-source')
-      continue
-    }
-    // Documentation may accompany a source change, except operational runbooks:
-    // those are part of the deployment contract and require full validation.
-    if (isAccompanyingDocumentation(sourcePath)) continue
-    return full(['changed-path-outside-eligible-frontend'])
-  }
-  if (selectedApps.size === 0) return full(['no-eligible-frontend-source-changes'])
-  return {
-    mode: 'frontend',
-    apps: frontends.filter((frontend) => selectedApps.has(frontend.key)).map((frontend) => frontend.key),
-    reasons: [...reasons].sort(),
-  }
-}
-
 function readJson(filename, label) {
   const absolute = verifiedReadableFile(filename, label)
   try {
@@ -285,10 +163,6 @@ function writeInventory(filename, inventory) {
   writeFileSync(output, `${JSON.stringify(inventory)}\n`, { encoding: 'utf8', mode: 0o600 })
 }
 
-function printPlan(plan) {
-  process.stdout.write(`${JSON.stringify(plan)}\n`)
-}
-
 function runCli(argv) {
   const [command, ...args] = argv
   if (command === 'inventory' && args.length === 4) {
@@ -296,17 +170,12 @@ function runCli(argv) {
     writeInventory(output, createInventory(repoRoot, confirmedSHA, nginxConfig))
     return
   }
-  if (command === 'plan' && args.length === 3) {
-    const [baseline, candidate, manifest] = args
-    printPlan(planFrontendRelease(readJson(baseline, 'baseline inventory'), readJson(candidate, 'candidate inventory'), readJson(manifest, 'app manifest')))
-    return
-  }
   if (command === 'commit' && args.length === 1) {
     const inventory = validateInventory(readJson(args[0], 'inventory'))
     process.stdout.write(`${inventory.commit}\n`)
     return
   }
-  fail('usage: frontend-release-plan.mjs inventory <repoRoot> <confirmedSHA> <nginxConfig> <output> | plan <baselineInventory> <candidateInventory> <manifest> | commit <inventory>')
+  fail('usage: frontend-release-plan.mjs inventory <repoRoot> <confirmedSHA> <nginxConfig> <output> | commit <inventory>')
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
