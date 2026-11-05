@@ -122,6 +122,11 @@ deployment_helpers=(
   release-coverage.json
   backup-integrity.mjs
   verify-forward-compatible-schema.mjs
+  forward-schema-sql.mjs
+  forward-schema-sqlite.mjs
+  forward-schema-stoka.mjs
+  forward-schema-typescript-analysis.mjs
+  forward-schema-typescript-bindings.mjs
   create-trada-maintenance-nginx.mjs
   verify-preserved-nginx-locations.mjs
   install-nginx-config.sh
