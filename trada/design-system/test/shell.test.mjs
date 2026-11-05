@@ -29,13 +29,32 @@ test('shared shell owns the consistent mobile logout action while apps own the l
   assert.match(source, /<span>\{label\}<\/span>/)
 })
 
+// A dev server that is missing from the allowlist resolves the login redirect
+// against its own origin, so the expected ports come from each App's config.
+async function frontendDevPort(workspace) {
+  const pkg = JSON.parse(await readFile(new URL(`${workspace}/package.json`, repoRoot), 'utf8'))
+  const fromScript = /--port\s+(\d+)/.exec(pkg.scripts?.dev ?? '')?.[1]
+  if (fromScript) return fromScript
+  const vite = await readFile(new URL(`${workspace}/vite.config.ts`, repoRoot), 'utf8')
+  const fromConfig = /server\s*:\s*\{[^}]*?\bport\s*:\s*(\d+)/s.exec(vite)?.[1]
+  assert.ok(fromConfig, `${workspace} must declare a development server port`)
+  return fromConfig
+}
+
 test('PassAuth redirect supports manifest apps while keeping development origins explicit', async () => {
   const source = await readFile(authScreensUrl, 'utf8')
+  const manifest = JSON.parse(await readFile(appManifestUrl, 'utf8'))
 
   assert.match(source, /import type \{ AppKey \} from '@trada\/shared\/appManifest'/)
   assert.doesNotMatch(source, /export type TradaModule/)
-  assert.match(source, /\['5174', '5175', '5177', '5179', '5181'\]/)
-  assert.doesNotMatch(source, /5178/)
+
+  const declared = source.match(/\[([^\]]*?)\]\s*\.includes\(window\.location\.port\)/)?.[1]
+  assert.ok(declared, 'authScreens must declare the development origin allowlist')
+  const allowed = new Set([...declared.matchAll(/'(\d+)'/g)].map(match => match[1]))
+  for (const app of manifest.apps.filter(entry => entry.runtimeEnabled)) {
+    const port = await frontendDevPort(app.frontend.workspace)
+    assert.ok(allowed.has(port), `${app.key} dev port ${port} must resolve the login redirect to PassAuth`)
+  }
 })
 
 test('every runtime-enabled app consumes the shared mobile logout chrome without sharing logout policy', async () => {

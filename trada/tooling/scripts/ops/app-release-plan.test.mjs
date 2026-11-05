@@ -152,8 +152,8 @@ test('mixed deployment tooling and business source requires an explicit tooling 
   })
 })
 
-test('Design System audit catalogs remain non-runtime while shared sources and unknown JSON retain their gates', () => {
-  const catalogs = ['trada/design-system/catalog.json', 'trada/design-system/test/catalog-v2-audit.json']
+test('Design System catalog remains non-runtime while shared sources and unknown JSON retain their gates', () => {
+  const catalogs = ['trada/design-system/catalog.json']
   for (const catalog of catalogs) {
     assert.equal(planAppRelease(...changed(catalog), manifest).mode, 'noop')
     assert.deepEqual(planAppRelease(...changed(catalog, 'trada/design-system/src/scrollArea.tsx'), manifest), {

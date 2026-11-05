@@ -13,7 +13,7 @@ const SOURCE_FILE = /\.[cm]?[jt]sx?$/i
 const TEST_FILE = /(?:\.(?:test|spec)|(?:^|\/)tests?\/).*[cm]?[jt]sx?$/i
 const SHIPPED_DOCS_FILE = 'docs/ops/postgres-logging.override.yml'
 // Repository files that never reach an App runtime or the production build.
-const INERT_REPOSITORY_FILE = /^(?:\.github\/|trada\/design-system\/catalog\.json$|trada\/design-system\/test\/catalog-v2-audit\.json$|trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$)/
+const INERT_REPOSITORY_FILE = /^(?:\.github\/|trada\/design-system\/catalog\.json$|trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$)/
 // Only the commands the deployment actually executes stay gated: the remote
 // release runs `npm run build` and npm installs run lifecycle hooks. Named
 // aliases such as `build:web` are convenience entry points; adding or removing
