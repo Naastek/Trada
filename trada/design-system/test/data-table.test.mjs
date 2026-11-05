@@ -1,3 +1,4 @@
+import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -12,7 +13,7 @@ test('shared operational tables expose a deliberately small semantic column cont
   const [table, packageJson, css] = await Promise.all([
     source('trada/design-system/src/table.tsx'),
     source('trada/design-system/package.json'),
-    source('trada/design-system/src/styles/components.css'),
+    readCssBundle(new URL('trada/design-system/src/styles/components.css', repoRoot)),
   ])
 
   assert.match(table, /export type DataTableColumnWidth\s*=/)

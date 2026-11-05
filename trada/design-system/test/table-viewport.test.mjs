@@ -29,7 +29,7 @@ function count(value, pattern) {
 
 test('shared table viewport preserves intrinsic table geometry and scrolls both axes', async () => {
   const [css, foundation] = await Promise.all([
-    source('trada/design-system/src/styles/components.css'),
+    readCssBundle(new URL('trada/design-system/src/styles/components.css', repoRoot)),
     readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)),
   ])
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
-import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
+import { collectCssRules, readCssBundle, splitSelectorList } from './css-test-utils.mjs'
 
 const repo = new URL('../../../', import.meta.url)
 const read = path => readFile(new URL(path, repo), 'utf8')
@@ -21,7 +21,7 @@ const sources = (await Promise.all(apps.map(async app => {
 }))).flat()
 
 test('both shared style entry points deliver floating styles to every runtime app', async () => {
-  const components = await read('trada/design-system/src/styles/components.css')
+  const components = await readCssBundle(new URL('trada/design-system/src/styles/components.css', repo))
   const aggregate = await read('trada/design-system/src/styles.css')
   // CSS imports must precede style rules or the browser silently drops them.
   assert.match(components.trimStart(), /^@import ['"]\.\/floating\.css['"];/)

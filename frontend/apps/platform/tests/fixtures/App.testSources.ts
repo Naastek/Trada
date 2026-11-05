@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { readPlatformAppStyles } from './readAppStyles'
+import { readPlatformAppStyles, readPlatformSharedComponentStyles } from './readAppStyles'
 
 export const appStyles = readPlatformAppStyles()
 
 export const sharedShellStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/shell.css'), 'utf8')
 
-export const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/components.css'), 'utf8')
+export const sharedComponentStyles = readPlatformSharedComponentStyles()
 
 export const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/floating.css'), 'utf8')
 

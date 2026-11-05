@@ -1,0 +1,164 @@
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--trada-z-modal);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 20px;
+  background: color-mix(in srgb, var(--color-brand-strong) 36%, transparent);
+}
+
+.session-expired-backdrop {
+  z-index: var(--trada-z-session-gate);
+}
+
+.modal-panel {
+  --modal-body-gap: 16px;
+  width: min(880px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow: hidden;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-floating);
+}
+
+.modal-panel__scroll { height: 100%; }
+.modal-panel__viewport { height: auto; max-height: calc(100dvh - 42px); padding: 16px; overscroll-behavior: contain; }
+
+.modal-panel .stack,
+.modal-panel .stack.stack--compact {
+  gap: var(--modal-body-gap);
+}
+
+.modal-panel .form-grid {
+  align-items: start;
+  gap: var(--modal-body-gap);
+  --form-field-min-width: 240px;
+  --form-field-width: 280px;
+  --form-field-max-width: 360px;
+}
+
+.modal-panel .form-grid > .field--display {
+  flex: 1 0 100%;
+  max-width: 100%;
+}
+
+.modal-panel__viewport > .modal-actions {
+  margin-top: var(--modal-body-gap);
+  padding-top: var(--modal-body-gap);
+  border-top: 1px solid var(--color-border-subtle);
+  gap: 8px;
+}
+
+.session-expired-modal {
+  width: min(420px, 100%);
+}
+
+.session-expired-modal h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.session-expired-modal .summary-copy {
+  margin: 0 0 14px;
+}
+
+.session-expired-modal .form-actions {
+  justify-content: center;
+}
+
+.session-expired-modal .primary-button {
+  text-decoration: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modal-backdrop {
+    animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-standard);
+  }
+
+  .modal-panel {
+    animation: trada-motion-dialog-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
+  }
+}
+
+.modal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.modal-heading__title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-heading h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.modal-actions--center {
+  justify-content: center;
+}
+
+.modal-actions--end {
+  justify-content: flex-end;
+}
+
+.confirm-dialog {
+  width: min(520px, 100%);
+}
+
+.confirm-dialog__message {
+  margin: 0;
+  color: var(--color-text-secondary);
+  line-height: 1.55;
+}
+
+.confirm-dialog__impact {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding-left: 20px;
+  color: var(--color-text-secondary);
+}
+
+.confirm-dialog__field {
+  margin-top: 12px;
+}
+
+.logout-error-banner {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: calc(var(--trada-z-modal) - 1);
+  width: min(420px, calc(100vw - 36px));
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-danger-border, var(--color-border-medium));
+  border-radius: 8px;
+  background: var(--color-danger-surface, var(--color-surface));
+  color: var(--color-danger-strong, var(--color-danger));
+  box-shadow: var(--shadow-panel);
+}
+
+.logout-error-banner .secondary-button {
+  justify-self: end;
+}
+
+@media (max-width: 1023px) {
+  .logout-error-banner {
+    top: auto;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: calc(100vw - 24px);
+  }
+}
+

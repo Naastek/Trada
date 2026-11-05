@@ -1,0 +1,67 @@
+/* Ordinary operational tables opt into a small, semantic column vocabulary.
+   Application code owns data and cell renderers; this layer only owns the
+   visual skeleton and the geometry contracts that make dense tables scan well. */
+.table-viewport > .trada-data-table {
+  width: 100%;
+  min-width: var(--trada-data-table-min-width, 100%);
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+
+.trada-data-table th,
+.trada-data-table td {
+  border-bottom: 1px solid var(--color-divider);
+  padding: var(--trada-table-cell-padding);
+  color: var(--color-text);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.trada-data-table th {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.trada-data-table tbody tr:hover {
+  background: color-mix(in srgb, var(--color-brand-soft) 42%, transparent);
+}
+
+.trada-data-table__column--identity {
+  width: 9.5rem;
+}
+
+.trada-data-table__column--status {
+  width: 5.5rem;
+}
+
+.trada-data-table__column--compact-control {
+  width: 4.5rem;
+}
+
+.trada-data-table__column--date {
+  width: 9.5rem;
+}
+
+.trada-data-table__column--quantity {
+  width: 7.5rem;
+}
+
+.trada-data-table__column--actions {
+  width: 10rem;
+}
+
+.trada-data-table__column--wide-actions {
+  width: 14rem;
+}
+
+.trada-data-table__column--content {
+  width: 8rem;
+}
+
+.trada-data-table__column--wide-content {
+  width: 14rem;
+}
+

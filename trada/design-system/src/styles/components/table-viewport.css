@@ -1,0 +1,71 @@
+/* Interactive tables preserve readable column geometry as space contracts. */
+.table-viewport {
+  width: 100%;
+  max-width: 100%;
+  max-height: var(--trada-table-viewport-max-height, min(70vh, 720px));
+  overflow: auto;
+  overscroll-behavior: auto;
+  scrollbar-gutter: stable;
+  container-type: inline-size;
+}
+
+.table-viewport > table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+}
+
+.table-viewport > table:not(.trada-table-own-sticky-header) > thead {
+  background: var(--color-surface-subtle);
+  position: sticky;
+  z-index: var(--trada-z-table-header);
+  top: 0;
+}
+
+.table-viewport > table:not(.trada-table-own-sticky-header) > tfoot {
+  background: var(--color-surface-subtle);
+  position: sticky;
+  z-index: var(--trada-z-table-header);
+  bottom: 0;
+}
+
+/* Keep an empty dataset inside its table geometry instead of attaching a
+   generic state directly below the header. The stronger hover selector keeps
+   app-owned row hover rules from turning this durable state into an action. */
+.trada-table-empty-state > .trada-table-empty-state__cell,
+.trada-table-empty-state:hover > .trada-table-empty-state__cell {
+  padding: 0;
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface-alt);
+  color: var(--color-text-secondary);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.trada-table-empty-state__content {
+  position: sticky;
+  left: 0;
+  width: 100cqi;
+  max-width: 100%;
+  min-height: var(--trada-table-empty-state-min-height);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+}
+
+.trada-table-empty-state__content > strong {
+  color: var(--color-heading);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.trada-table-empty-state__content > span {
+  max-width: 48rem;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+

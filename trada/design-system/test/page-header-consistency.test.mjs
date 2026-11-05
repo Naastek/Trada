@@ -36,7 +36,7 @@ test('shared Page owns the compact default title and description behavior', asyn
 test('shared Page enforces one vertical rhythm for all page children', async () => {
   const [foundation, components] = await Promise.all([
     readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)),
-    readRepoFile('trada/design-system/src/styles/components.css'),
+    readCssBundle(new URL('trada/design-system/src/styles/components.css', repoRoot)),
   ])
 
   assert.match(foundation, /--page-content-gap:\s*var\(--panel-gap\);/)

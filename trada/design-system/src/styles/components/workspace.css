@@ -1,0 +1,67 @@
+.workspace {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 100vh;
+  overflow-x: hidden;
+  padding: var(--page-padding-y) var(--page-padding-x) 24px;
+}
+
+.workspace-content {
+  min-width: 0;
+  display: grid;
+  gap: var(--page-content-gap);
+}
+
+.workspace-header {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 4px 2px 8px;
+  background: transparent;
+}
+
+.workspace-header__copy {
+  min-width: 0;
+  max-width: 820px;
+}
+
+.workspace-header h1 {
+  margin: 0;
+  color: var(--color-heading);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: 0;
+}
+
+.workspace-header__description {
+  max-width: 760px;
+  margin: 9px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.page-actions {
+  display: inline-flex;
+  /* Mixed anatomy: SelectField/ChoiceSelectField stack a visible label above
+     their control, while SearchField/Button render a single control row.
+     Bottom-aligning keeps every control's actionable edge level instead of
+     letting the taller labeled control's control row sink below the others. */
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.workspace-header__actions {
+  margin-left: auto;
+  padding-top: 6px;
+}
+

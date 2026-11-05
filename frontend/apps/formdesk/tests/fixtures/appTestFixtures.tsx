@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import type { ReactElement } from 'react'
 import { vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
-import { readFormDeskAppStyles, readFormDeskSharedInputStyles } from './readAppStyles'
+import { readFormDeskAppStyles, readFormDeskSharedComponentStyles, readFormDeskSharedInputStyles } from './readAppStyles'
 import type { BootstrapPayload } from '../../shared/types'
 import { FORMDESK_TOAST_EVENT } from '../../src/components/toastEvents'
 
@@ -21,7 +21,7 @@ export const appEntrySource = readFileSync(resolve(__dirname, '../../src/main.ts
 export const toastEventsSource = readFileSync(resolve(__dirname, '../../src/components/toastEvents.ts'), 'utf8')
 export const documentPreviewSource = readFileSync(resolve(__dirname, '../../src/components/DocumentPreview.tsx'), 'utf8')
 export const sharedShellStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/shell.css'), 'utf8')
-export const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/components.css'), 'utf8')
+export const sharedComponentStyles = readFormDeskSharedComponentStyles()
 export const sharedInputStyles = readFormDeskSharedInputStyles()
 export const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/floating.css'), 'utf8')
 export const CARGO_RAW_INPUT_TEMPLATE_FOR_TEST = `产品：

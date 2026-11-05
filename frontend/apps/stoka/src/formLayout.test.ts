@@ -25,8 +25,8 @@ const formGridFieldRule = appStyles.match(/\.form-grid > \.field \{[^}]+\}/)?.[0
 const modalBackdropRule = appStyles.match(/\.modal-backdrop \{[^}]+\}/)?.[0] ?? ''
 const sessionExpiredActionsRule = appStyles.match(/\.session-expired-modal \.form-actions \{[^}]+\}/)?.[0] ?? ''
 const primaryButtonRule = appStyles.match(/\.primary-button \{[^}]+\}/)?.[0] ?? ''
-const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/components.css'), 'utf8')
-const sharedModalPanelRule = sharedComponentStyles.match(/\.modal-panel \{[^}]+\}/)?.[0] ?? ''
+const sharedComponentStyles = readCssWithImports(resolve(__dirname, '../../../../trada/design-system/src/styles/components.css'))
+const sharedModalPanelRule = sharedComponentStyles.match(/(?:^|\n)\.modal-panel \{[^}]+\}/)?.[0] ?? ''
 
 function listTsxFiles(dirPath: string): string[] {
   return readdirSync(dirPath).flatMap((entry) => {

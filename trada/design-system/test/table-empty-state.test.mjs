@@ -39,7 +39,7 @@ test('TableEmptyState owns the semantic empty table row behind a small interface
 
 test('TableEmptyState is centered on a shared subtle table-body surface', async () => {
   const [css, foundation] = await Promise.all([
-    source('trada/design-system/src/styles/components.css'),
+    readCssBundle(new URL('trada/design-system/src/styles/components.css', repoRoot)),
     readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)),
   ])
 

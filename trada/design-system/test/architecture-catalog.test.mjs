@@ -104,6 +104,7 @@ function validate(input) {
   const { catalog, pkg, manifest, sources } = input
   const errors = [], add = (rule, detail) => errors.push(`${rule}: ${detail}`)
   const parsed = Object.fromEntries(Object.entries(sources).map(([path, source]) => [path, inspect(path, source)]))
+  const moduleFor = path => catalog.modules[path] ?? (path.startsWith(`${sourceRoot}styles/components/`) && path.endsWith('.css') ? catalog.modules[`${sourceRoot}styles/components.css`] : undefined)
   // Product-owned integrations may be the adapter between an App and a public UI entry.
   // Keep them out of the Design System module/network scan below.
   const adapterParsed = Object.fromEntries(Object.entries(input.adapterSources ?? {}).map(([path, source]) => [path, inspect(path, source)]))
@@ -158,7 +159,7 @@ function validate(input) {
   const declaredPolicy = Object.fromEntries(Object.entries(allowedDependencies).map(([layer, values]) => [layer, [...values]]))
   if (JSON.stringify(catalog.layerPolicy) !== JSON.stringify(declaredPolicy)) add('catalog.layer-policy', 'dependency policy must match reviewed contract')
   for (const [path, detail] of Object.entries(parsed)) {
-    const module = catalog.modules[path]
+    const module = moduleFor(path)
     if (!module || !layers.has(module.layer)) { add('graph.module', `unclassified ${path}`); continue }
     if (!module.owner) add('catalog.owner', path)
     if (module.layer !== 'integration' && detail.appDispatch.some(key => runtimeApps.has(key))) add('ui.no-app-dispatch', path)
@@ -175,7 +176,7 @@ function validate(input) {
       if (target && !target.startsWith(sourceRoot)) { add('graph.reverse-app', `${path} -> ${specifier}`); continue }
       if (target && !input.exists(target) && !(target in sources)) add('graph.path', `${path} -> ${specifier}`)
       if (target && parsed[target]) {
-        const targetLayer = catalog.modules[target]?.layer
+        const targetLayer = moduleFor(target)?.layer
         if (targetLayer && !allowedDependencies[module.layer].has(targetLayer)) add('graph.direction', `${path} (${module.layer}) -> ${target} (${targetLayer})`)
       }
       if (specifier.startsWith('@trada/shared/')) {

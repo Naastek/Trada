@@ -22,3 +22,7 @@ export function readFormDeskAppStyles(): string {
 export function readFormDeskSharedInputStyles(): string {
   return expandCss(resolve(__dirname, '../../../../../trada/design-system/src/styles/inputs.css'), [])
 }
+
+export function readFormDeskSharedComponentStyles(): string {
+  return expandCss(resolve(__dirname, '../../../../../trada/design-system/src/styles/components.css'), [])
+}

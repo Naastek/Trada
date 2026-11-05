@@ -96,7 +96,7 @@ test('shared text actions support links without local class wiring', async () =>
 
 test('shared text buttons preserve complete action labels in flex toolbars', async () => {
   const foundation = stripComments(await readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)))
-  const components = stripComments(await readFile(new URL('../src/styles/components.css', import.meta.url), 'utf8'))
+  const components = stripComments(await readCssBundle(new URL('../src/styles/components.css', import.meta.url)))
   const textButtonRule = foundation.match(
     /\.primary-button,\s*\.secondary-button,\s*\.danger-button,\s*\.black-button\s*\{([^}]*)\}/s,
   )?.[1] ?? ''

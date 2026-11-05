@@ -18,3 +18,7 @@ function expandCss(filePath: string, stack: string[]): string {
 export function readPlatformAppStyles(): string {
   return expandCss(entryPath, [])
 }
+
+export function readPlatformSharedComponentStyles(): string {
+  return expandCss(resolve(__dirname, '../../../../../trada/design-system/src/styles/components.css'), [])
+}

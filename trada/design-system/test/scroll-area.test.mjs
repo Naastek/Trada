@@ -70,7 +70,7 @@ test('ScrollArea owns visible scrollbar chrome and hides it after idle scrolling
   const [component, foundation, components, packageJson] = await Promise.all([
     source('../src/scrollArea.tsx'),
     readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)),
-    source('../src/styles/components.css'),
+    readCssBundle(new URL('../src/styles/components.css', import.meta.url)),
     source('../package.json'),
   ])
 
