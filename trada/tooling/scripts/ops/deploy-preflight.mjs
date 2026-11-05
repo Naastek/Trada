@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import {dirname, join, resolve} from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { isMigrationOrSeedPath, isRelocatedSource, planAppRelease } from './app-release-plan.mjs'
