@@ -5,8 +5,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Weekly drift check for pinned external inputs; PR and main already run on push.
   schedule:
-    - cron: '30 18 * * *'
+    - cron: '30 18 * * 1'
 
 permissions:
   contents: read
@@ -46,7 +47,6 @@ jobs:
       - run: npm run check:file-size
       - run: npm run build:packages
       - run: npm run check:architecture
-      - run: npm run check:boundaries
       - run: npm run lint:packages
       - run: npm run test:packages
       - run: npm run test:tooling
@@ -100,6 +100,7 @@ jobs:
       - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
       - run: npm run build:packages
       - run: npm run test:ops
+      - run: npm run test:ops:integration
   verify:
     needs: [shared, web, api, ops]
     if: always()

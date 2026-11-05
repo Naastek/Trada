@@ -64,9 +64,9 @@ if (base) {
     const commands = []
     // App tests commonly import built package exports, even when the package itself did not change.
     if (selected.length) commands.push(npm('run', 'build:packages'))
-    // Cross-App imports are invisible from a single workspace, so the boundary
-    // guard always runs with an incremental plan.
-    commands.push(npm('run', 'check:boundaries'))
+    // Cross-App imports are invisible from a single workspace, so the architecture
+    // guard (which runs the same boundary evaluation) always runs incrementally too.
+    commands.push(npm('run', 'check:architecture'))
     for (const dir of selected) {
       if (!existsSync(path.join(root, dir, 'package.json'))) {
         if (dir === 'frontend/integrations/themePreference') commands.push(npm('run', 'test:theme-integration'))
@@ -88,8 +88,14 @@ else {
   const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --no-experimental-webstorage`.trim() }
   for (const [command, ...argv] of plan.commands) {
     console.log(`\n$ ${[command, ...argv].join(' ')}`)
+    const startedAt = Date.now()
     const result = spawnSync(command, argv, { cwd: root, stdio: 'inherit', env })
+    const seconds = ((Date.now() - startedAt) / 1000).toFixed(1)
     if (result.error) throw result.error
-    if (result.status !== 0) process.exit(result.status ?? 1)
+    if (result.status !== 0) {
+      console.error(`\nFailed after ${seconds}s: ${[command, ...argv].join(' ')}`)
+      process.exit(result.status ?? 1)
+    }
+    console.log(`Completed in ${seconds}s`)
   }
 }

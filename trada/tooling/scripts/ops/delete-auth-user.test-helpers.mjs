@@ -587,6 +587,17 @@ function deployTestEnv({ binDir, committedDeploy, keyPath, nginxPath, tmpdir, ov
   }
 }
 
+// The launcher refuses to deploy unless every helper is present in the confirmed
+// commit. Read that declaration instead of keeping a second copy in the fixture,
+// so a new helper cannot silently break every deployment test.
+function deploymentHelperNames(launcher) {
+  const block = /deployment_helpers=\(\n([\s\S]*?)\n\)/.exec(launcher)
+  assert.ok(block, 'deploy-production.sh must declare a deployment_helpers array')
+  const names = block[1].split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
+  assert.ok(names.length > 0, 'deployment_helpers must not be empty')
+  return names
+}
+
 async function writeCommittedDeployGitFixture(binDir) {
   const repository = path.join(path.dirname(binDir), 'deploy-repository')
   await mkdir(path.join(repository, 'trada', 'tooling', 'scripts', 'ops'), { recursive: true })
@@ -602,30 +613,14 @@ async function writeCommittedDeployGitFixture(binDir) {
       source: { commit: args[args.indexOf('--revision') + 1], dirty: false }
     }));
   `)
+  const deployLauncher = await readFile(new URL('./deploy-production.sh', import.meta.url), 'utf8')
   await Promise.all([
     readFile('package.json').then((contents) => writeFile(path.join(repository, 'package.json'), contents)),
-    readFile(new URL('./deploy-production.sh', import.meta.url)).then((contents) => (
-      writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', 'deploy-production.sh'), contents)
-    )),
+    writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', 'deploy-production.sh'), deployLauncher),
     readFile(new URL('./deploy-production-remote.sh', import.meta.url)).then((contents) => (
       writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', 'deploy-production-remote.sh'), contents)
     )),
-    ...[
-      'prebuilt-container-bundle.py',
-      'frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh',
-      'app-release-bundle.mjs', 'release-dependency-context.mjs', '../verification-dependencies.mjs', 'app-release-plan.mjs', 'reviewed-full-receipt.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'app-release-schema.mjs', 'tooling-release-state.mjs',
-      'container-runtime-proof.mjs',
-      'create-app-maintenance-nginx.mjs', 'deploy-app-remote.sh',
-      'verify-release-coverage.mjs', 'release-coverage.json',
-      'create-deploy-backups.mjs', 'backup-integrity.mjs', 'verify-forward-compatible-schema.mjs', 'prepare-capability-env.mjs',
-      'forward-schema-sql.mjs', 'forward-schema-sqlite.mjs', 'forward-schema-stoka.mjs',
-      'forward-schema-typescript-analysis.mjs', 'forward-schema-typescript-bindings.mjs',
-      'create-trada-maintenance-nginx.mjs', 'verify-preserved-nginx-locations.mjs', 'install-nginx-config.sh',
-      'passauth-production-preflight.mjs', 'expenses-production-preflight.mjs',
-      'feishu-identity-storage.mjs', 'feishu-identity-lifecycle.mjs', 'bootstrap-feishu-identity.mjs',
-      'folio-production-preflight.mjs',
-      'folio-read-model-cutover.mjs', 'folio-release-retention.mjs', 'folio-read-model-deploy.sh', 'folio-read-model-probe.mjs', 'stoka-projection-lock.py',
-    ].map(async (name) => (
+    ...deploymentHelperNames(deployLauncher).map(async (name) => (
       writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', name), await readFile(new URL(name, import.meta.url)))
     )),
     writeFile(path.join(repository, 'docs', 'ops', 'fixture.md'), 'committed deploy fixture\n'),

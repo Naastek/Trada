@@ -32,7 +32,7 @@ test('incremental plans classify changes and include untracked files', async t =
   assert.deepEqual(app.workspaces, ['frontend/apps/seal'])
   assert.ok(app.commands.some(command => command.includes('test:run')))
   assert.ok(app.commands.some(command => command.includes('build:workspace')))
-  assert.ok(app.commands.some(command => command.includes('check:boundaries')))
+  assert.ok(app.commands.some(command => command.includes('check:architecture')))
   const integration = plan('frontend/integrations/themePreference/index.tsx')
   assert.ok(integration.commands.some(command => command.includes('test:theme-integration')))
 })

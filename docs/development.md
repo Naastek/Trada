@@ -30,7 +30,7 @@
 | 纯文档 | 链接/路径检查、`git diff --check`；规范类文档再跑相关治理测试 |
 | 单应用 | 目标应用聚焦测试 + `lint` 或 `build`，按风险补齐另一项 |
 | `@trada/ui` 或跨应用 UI | `npm run test:web`、`npm run lint:web`、`npm run build:web:apps`、`npm run check:architecture` |
-| 跨应用/共享 package/架构 | `npm run check:architecture`、`npm run check:boundaries`，再运行受影响的 test/lint/build |
+| 跨应用/共享 package/架构 | `npm run check:architecture`（内部已含边界判定），再运行受影响的 test/lint/build |
 | 数据迁移、seed、财务、库存、权限、认证 | 对应回归测试 + 服务端校验/事务/越权检查；严格遵守 `AGENTS.md` 的数据安全硬约束 |
 | 部署或生产配置 | 对应 ops 测试、备份/回滚准备、部署后独立健康与受保护路由验证 |
 
@@ -43,12 +43,13 @@
 本地验证入口：
 
 ```bash
-npm run verify                         # 完整验证，等同 npm test
+npm run verify                         # 日常完整验证，等同 npm test
+npm run verify:release                 # 发布前：日常验证 + ops 集成套件
 npm run verify:affected -- --base HEAD~1 # 对基线以来的变更做增量验证
 node trada/tooling/scripts/verify.mjs --base HEAD~1 --json # 查看计划
 ```
 
-增量验证按工作区选择 lint、test 和 App 构建；基础设施、工具链、根配置和未知路径回退完整验证。纯文档或测试变更输出 docs-only。增量检查是本地便利工具，不能保证覆盖所有跨 App 契约；按风险补充检查。CI 对所有事件运行完整 shared、web、api、ops 四条并行 lane，由 verify 汇总结果。
+增量验证按工作区选择 lint、test 和 App 构建；基础设施、工具链、根配置和未知路径回退完整验证。纯文档或测试变更输出 docs-only。增量检查是本地便利工具，不能保证覆盖所有跨 App 契约；按风险补充检查。`test:ops` 只保留分钟级的 ops 契约测试；启动器与部署控制器的集成套件（含 SIGKILL 恢复场景）在 `test:ops:integration`，由 `verify:release` 和 CI 的 ops lane 执行。CI 对所有事件运行完整 shared、web、api、ops 四条并行 lane，由 verify 汇总结果。
 
 Stoka 后端的内存数据库 fixture 会在当前测试 worker 内复用已完成真实迁移和 seed 的初始数据快照，以避免每个用例重复计算相同示例账号的密码哈希。每次借用先恢复基线，同时借用的数据库相互独立；关闭后的 pool、client 和快照句柄不能再访问下一次借用的数据。未 seed 的数据库、模拟时钟用例及发生 DDL/非普通数据语句的数据库不复用。生产迁移、seed、密码算法和真实 PostgreSQL 回归保持原路径；这只是测试准备数据的复用，不保存或跳过测试结果。隔离、密码校验、schema 与 seed 回归入口：
 
