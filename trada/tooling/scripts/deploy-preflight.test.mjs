@@ -12,7 +12,6 @@ import {
   parseRemoteState,
   remoteStateScript,
   suggestDeployCommand,
-  toolingOnlyState,
 } from './ops/deploy-preflight.mjs'
 
 const SHA = 'a'.repeat(40)
@@ -55,15 +54,6 @@ test('recognizes Chinese release notes without counting product names', () => {
   assert.equal(isPrimarilyChinese('Trada PDF'), false)
 })
 
-test('classifies documentation, tests and tooling as non-runtime changes', () => {
-  assert.deepEqual(toolingOnlyState(['docs/ops/readme.md', 'trada/docs/development.md'], SHA, SHA),
-    { tooling: false, docsOnly: true, toolsOnly: false })
-  assert.deepEqual(toolingOnlyState(['docs/ops/readme.md', 'trada/tooling/scripts/ops/deploy-preflight.mjs'], SHA, SHA),
-    { tooling: true, docsOnly: false, toolsOnly: true })
-  assert.deepEqual(toolingOnlyState(['frontend/apps/stoka/src/App.tsx'], SHA, SHA),
-    { tooling: false, docsOnly: false, toolsOnly: false })
-})
-
 test('suggests a scoped app release for one-app changes', () => {
   const result = suggestDeployCommand({
     plan: { mode: 'app', apps: ['expenses'], reasons: ['business-backend-source'] },
@@ -71,7 +61,6 @@ test('suggests a scoped app release for one-app changes', () => {
     noteError: null,
     dirty: false,
     baseline: SHA,
-    toolingState: null,
   })
   assert.equal(result.ready, true)
   assert.match(result.command, /--app expenses$/)
@@ -98,7 +87,6 @@ test('suggests a frontend release without a mode flag', () => {
     noteError: null,
     dirty: false,
     baseline: SHA,
-    toolingState: null,
   })
   assert.equal(result.ready, true)
   assert.equal(result.command, 'npm run deploy:production -- --confirm-production-head ' + SHA)
@@ -111,7 +99,6 @@ test('blocked scope is not bypassed by an active read-model journal', () => {
     noteError: null,
     dirty: false,
     baseline: SHA,
-    toolingState: null,
   })
   assert.equal(result.ready, false)
   assert.equal(result.command, undefined)
@@ -125,7 +112,6 @@ test('configuration review cannot be bypassed with full release', () => {
     noteError: null,
     dirty: false,
     baseline: SHA,
-    toolingState: null,
   })
   assert.equal(result.ready, false)
   assert.equal(result.command, undefined)
@@ -138,7 +124,6 @@ test('blocked scope requires review before failed read-model recovery', () => {
     noteError: null,
     dirty: false,
     baseline: SHA,
-    toolingState: null,
   })
   assert.equal(result.ready, false)
   assert.equal(result.command, undefined)
@@ -151,7 +136,6 @@ test('blocks release when a commit lacks Release-Note-Zh', () => {
     noteError: 'Release metadata: commit ' + SHA + ' requires a Chinese update note',
     dirty: false,
     baseline: SHA,
-    toolingState: null,
   })
   assert.equal(result.ready, false)
   assert.match(result.blockers.join('\n'), /Release-Note-Zh/)
@@ -164,7 +148,6 @@ test('blocks release from a dirty worktree', () => {
     noteError: null,
     dirty: true,
     baseline: SHA,
-    toolingState: null,
   })
   assert.equal(result.ready, false)
   assert.match(result.blockers.join('\n'), /工作区不干净/)
@@ -177,7 +160,6 @@ test('does not require production deployment for documentation-only changes', ()
     noteError: null,
     dirty: false,
     baseline: SHA,
-    toolingState: { tooling: false, docsOnly: true, toolsOnly: false },
   })
   assert.equal(result.ready, true)
   assert.equal(result.command, null)
@@ -203,13 +185,4 @@ test('read-only remote plan script quotes configured paths and uses the same ret
   assert.doesNotMatch(remoteStateScript(env),/source-inventory/)
   assert.match(script,/a'"'"'b\$\(bad\)/)
   assert.doesNotMatch(script,/\b(?:rm|mv|cp|systemctl|install)\b/)
-})
-
-
-test('local tooling descriptions never override the controller configuration gate',()=>{
-  for(const paths of [['package.json'],['package.json','trada/tooling/scripts/ops/deploy-preflight.mjs']]){
-    const result=suggestDeployCommand({plan:{mode:'blocked',apps:[],reasons:['configuration-or-root-dependency-changed']},production,noteError:null,dirty:false,head:SHA,toolingState:{tooling:paths.length>1,docsOnly:paths.length===1,toolsOnly:paths.length>1}})
-    assert.equal(result.ready,false)
-    assert.equal(result.command,undefined)
-  }
 })

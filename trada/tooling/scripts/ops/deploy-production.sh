@@ -117,6 +117,7 @@ deployment_helpers=(
   create-app-maintenance-nginx.mjs
   deploy-app-remote.sh
   create-deploy-backups.mjs
+  prepare-capability-env.mjs
   verify-release-coverage.mjs
   release-coverage.json
   backup-integrity.mjs

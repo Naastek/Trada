@@ -617,7 +617,7 @@ async function writeCommittedDeployGitFixture(binDir) {
       'container-runtime-proof.mjs',
       'create-app-maintenance-nginx.mjs', 'deploy-app-remote.sh',
       'verify-release-coverage.mjs', 'release-coverage.json',
-      'create-deploy-backups.mjs', 'backup-integrity.mjs', 'verify-forward-compatible-schema.mjs',
+      'create-deploy-backups.mjs', 'backup-integrity.mjs', 'verify-forward-compatible-schema.mjs', 'prepare-capability-env.mjs',
       'create-trada-maintenance-nginx.mjs', 'verify-preserved-nginx-locations.mjs', 'install-nginx-config.sh',
       'passauth-production-preflight.mjs', 'expenses-production-preflight.mjs',
       'feishu-identity-storage.mjs', 'feishu-identity-lifecycle.mjs', 'bootstrap-feishu-identity.mjs',
