@@ -111,6 +111,9 @@ export function isMigrationOrSeedPath(sourcePath, app) {
   const relative = sourcePath.slice(workspace.length + 1)
   if (/(?:^|\/)(?:migrations?|seeds?)(?:\/|$)/.test(relative)) return true
   if (/\.sql$/i.test(relative)) return true
+  // Drizzle's journal and per-migration snapshots are schema artefacts: they
+  // describe the migration that ships beside them, so they need the same review.
+  if (/^drizzle\/meta\/[^/]+\.json$/i.test(relative)) return true
   return /^(?:migrate|schema|schemaSql|[A-Za-z]*[Ss]eed)(?:\.[a-z]+)+$/i.test(relative.split('/').pop() ?? '')
 }
 
@@ -160,9 +163,13 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   } catch {
     return blocked([], ['manifest-invalid'])
   }
-  if (baseline.nginxHash !== candidate.nginxHash) return blocked([], ['nginx-config-changed'])
-
   const paths = changedPaths(baseline, candidate)
+  const blockers = new Map()
+  const addBlocker = (reason, appKeys = []) => {
+    if (!blockers.has(reason)) blockers.set(reason, new Set())
+    for (const key of appKeys) blockers.get(reason).add(key)
+  }
+  if (baseline.nginxHash !== candidate.nginxHash) addBlocker('nginx-config-changed')
   const dependencyPaths = paths.some(sourcePath => sourcePath === 'package.json' || sourcePath === 'package-lock.json' || sourcePath.endsWith('/package.json'))
   let dependencyImpact = null
   // Root build and lifecycle commands determine the production artifacts, so
@@ -171,13 +178,13 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   let buildScriptsChanged = false
   if (dependencyPaths && dependencyContext) {
     dependencyImpact = analyzeDependencyChanges({ ...dependencyContext, manifest: manifestValue })
-    if (!dependencyImpact.safe) return blocked([], ['configuration-or-root-dependency-changed'])
+    if (!dependencyImpact.safe) addBlocker('configuration-or-root-dependency-changed')
     buildScriptsChanged = productionScriptsChanged(dependencyContext.basePackage.scripts, dependencyContext.headPackage.scripts)
     const lifecycleChanged = Object.keys({...dependencyContext.baseLock.packages,...dependencyContext.headLock.packages}).some(key => (dependencyContext.baseLock.packages[key]?.hasInstallScript || dependencyContext.headLock.packages[key]?.hasInstallScript) && JSON.stringify(dependencyContext.baseLock.packages[key]) !== JSON.stringify(dependencyContext.headLock.packages[key]))
-    if (lifecycleChanged || buildScriptsChanged) return blocked([], ['configuration-or-root-dependency-changed'])
+    if (lifecycleChanged || buildScriptsChanged) addBlocker('configuration-or-root-dependency-changed')
   }
   const effectivePaths = [...new Set([...paths, ...(dependencyImpact?.safe ? dependencyImpact.files : [])])].sort()
-  if (paths.length === 0) return plan('noop', [], ['no-source-changes'])
+  if (paths.length === 0 && blockers.size === 0) return plan('noop', [], ['no-source-changes'])
 
   const frontendApps = new Set()
   const backendApps = new Set()
@@ -188,11 +195,15 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   for (const sourcePath of effectivePaths) {
     if (dependencyImpact?.safe && (sourcePath === 'package.json' || sourcePath === 'package-lock.json')) continue
     if (baseline.files[sourcePath]?.startsWith('120000:') || candidate.files[sourcePath]?.startsWith('120000:')) {
-      return blocked([], ['changed-symbolic-link'])
+      addBlocker('changed-symbolic-link'); continue
     }
     // Markdown is documentation wherever it lives; symlinks were rejected above.
     if (INERT_REPOSITORY_FILE.test(sourcePath) || TEST_FILE.test(sourcePath)
       || ordinaryDocumentation(sourcePath, candidate.files[sourcePath] === undefined)) continue
+    // This retired audit fixture had only test consumers. Do not generalize to
+    // other JSON files or to a future addition or modification of this path.
+    // Remove this exception once all production baselines no longer contain it.
+    if (sourcePath === 'trada/design-system/test/catalog-v2-audit.json' && candidate.files[sourcePath] === undefined) continue
     const packagePath = sourcePath.endsWith('/package.json')
     if (packagePath) {
       const workspace = sourcePath.slice(0,-'/package.json'.length)
@@ -203,13 +214,13 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
         for (const key of ['dependencies','devDependencies','optionalDependencies','peerDependencies','peerDependenciesMeta','version','description']) delete result[key]
         return JSON.stringify(Object.fromEntries(Object.entries(result).sort(([a],[b])=>a.localeCompare(b))))
       }
-      if (!dependencyImpact?.safe || !pair?.before || !pair?.after || withoutDependencies(pair.before) !== withoutDependencies(pair.after)) return blocked([], ['configuration-or-root-dependency-changed'])
+      if (!dependencyImpact?.safe || !pair?.before || !pair?.after || withoutDependencies(pair.before) !== withoutDependencies(pair.after)) { addBlocker('configuration-or-root-dependency-changed'); continue }
       if (workspace === 'trada/design-system') { sharedUiSource = true; reasons.add('shared-ui-dependency-changed'); continue }
       const frontendOwner = apps.find(app=>app.frontendWorkspace===workspace)
       const backendOwner = apps.find(app=>app.backendWorkspace===workspace)
       if (frontendOwner) { frontendApps.add(frontendOwner.key); reasons.add('app-workspace-dependency-changed'); continue }
       if (backendOwner) {
-        if (backendOwner.kind !== BUSINESS_KIND) return blocked([backendOwner.key],['passauth-backend-changed'])
+        if (backendOwner.kind !== BUSINESS_KIND) { addBlocker('passauth-backend-changed', [backendOwner.key]); continue }
         backendApps.add(backendOwner.key); reasons.add('app-workspace-dependency-changed'); continue
       }
     }
@@ -222,10 +233,10 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       || reviewedPrimaryFull && ['backend/apps/folio/.env.example', 'trada/tooling/file-size-baseline.json'].includes(sourcePath)
     )) continue
     if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {
-      return blocked(orderedApps(apps, new Set(apps.map((app) => app.key))), ['shared-ui-selector-typography-changed'])
+      addBlocker('shared-ui-selector-typography-changed', apps.map((app) => app.key)); continue
     }
     if (sourcePath.startsWith('frontend/integrations/themePreference/') || sourcePath.startsWith('frontend/integrations/feishuIdentity/')) {
-      if (!SOURCE_FILE.test(sourcePath) && !TEST_FILE.test(sourcePath)) return blocked([], ['unknown-path-changed'])
+      if (!SOURCE_FILE.test(sourcePath) && !TEST_FILE.test(sourcePath)) { addBlocker('unknown-path-changed'); continue }
       sharedUiSource = true
       reasons.add('shared-frontend-integration-source')
       continue
@@ -244,15 +255,15 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     }
     const backend = appForPath(sourcePath, apps, 'backend')
     if (backend) {
-      if (!SOURCE_FILE.test(sourcePath)) return blocked([backend.key], ['unknown-path-changed'])
       if (isMigrationOrSeedPath(sourcePath, backend)) {
         // A file assembled entirely from lines that already existed elsewhere in
         // the baseline tree is a relocation, not a schema or seed change.
-        if (relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); backendApps.add(backend.key); continue }
-        return blocked([backend.key], ['migration-review-required'])
+        if (!/\.json$/i.test(sourcePath) && relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); backendApps.add(backend.key); continue }
+        addBlocker('migration-review-required', [backend.key]); continue
       }
+      if (!SOURCE_FILE.test(sourcePath)) { addBlocker('unknown-path-changed', [backend.key]); continue }
       if (backend.kind !== BUSINESS_KIND) {
-        if (!reviewedPassauthFull) return blocked([backend.key], ['passauth-backend-changed'])
+        if (!reviewedPassauthFull) { addBlocker('passauth-backend-changed', [backend.key]); continue }
         reviewedFull = true
         backendApps.add(backend.key)
         reasons.add('passauth-backend-changed')
@@ -264,26 +275,26 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     }
     const backendWorkspace = appForBackendWorkspacePath(sourcePath, apps)
     if (backendWorkspace && isMigrationOrSeedPath(sourcePath, backendWorkspace)) {
-      if (relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); continue }
-      return blocked([backendWorkspace.key], ['migration-review-required'])
+      if (!/\.json$/i.test(sourcePath) && relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); continue }
+      addBlocker('migration-review-required', [backendWorkspace.key]); continue
     }
     const localPackage = [
       ['packages/formdesk-domain/', ['formdesk'], ['formdesk']],
       ['packages/document-text/', [], ['expenses','buttercheck']],
     ].find(([prefix]) => sourcePath.startsWith(prefix) && (sourcePath.startsWith(prefix+'src/') || packagePath))
     if (localPackage) {
-      if (!packagePath && !SOURCE_FILE.test(sourcePath)) return blocked([],['owned-runtime-input-review-required'])
+      if (!packagePath && !SOURCE_FILE.test(sourcePath)) { addBlocker('owned-runtime-input-review-required'); continue }
       for (const key of localPackage[1]) if (apps.some(app=>app.key===key)) frontendApps.add(key)
       for (const key of localPackage[2]) if (apps.some(app=>app.key===key)) backendApps.add(key)
       reasons.add('owned-runtime-package-source')
       continue
     }
     if (sourcePath.startsWith('trada/foundation/') || sourcePath.startsWith('packages/')) {
-      return blocked([], ['shared-runtime-changed'])
+      addBlocker('shared-runtime-changed'); continue
     }
     if (sourcePath === 'package.json' || sourcePath === 'package-lock.json'
       || /(?:^|\/)package\.json$/.test(sourcePath) || /(?:^|\/)(?:vite|tsconfig|eslint|vitest|docker-compose)[^/]*\.(?:[cm]?js|json|ya?ml)$/.test(sourcePath)) {
-      return blocked([], ['configuration-or-root-dependency-changed'])
+      addBlocker('configuration-or-root-dependency-changed'); continue
     }
     // Local development tooling outside the deployed overlay never reaches production.
     // Host patch files keep their own review rule above. Build config presets are
@@ -292,13 +303,20 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     if ((sourcePath.startsWith('trada/tooling/') || sourcePath.startsWith('scripts/'))
       && !sourcePath.startsWith('trada/tooling/config-presets/')
       && !sourcePath.startsWith('trada/tooling/scripts/ops/host-patches/')) continue
-    return blocked([], ['unknown-path-changed'])
+    addBlocker('unknown-path-changed')
   }
 
   if (sharedUiSource) for (const app of apps) frontendApps.add(app.key)
   const selected = new Set([...frontendApps, ...backendApps])
   const ordered = orderedApps(apps, selected)
-  if (toolingChanged && ordered.length > 0) return blocked(ordered, ['deployment-tools-update-required'])
+  const touched = new Set([...selected, ...[...blockers.values()].flatMap((keys) => [...keys])])
+  if (toolingChanged && touched.size > 0) addBlocker('deployment-tools-update-required', touched)
+  if (blockers.size > 0) {
+    // Only gating reasons belong here: ordinary change reasons describe what the
+    // release would do, not what stops it.
+    const blockedApps = new Set([...blockers.values()].flatMap((keys) => [...keys]))
+    return blocked(orderedApps(apps, blockedApps), blockers.keys())
+  }
   if (toolingChanged) return plan('tooling', [], ['deployment-tools-changed'])
   if (reviewedPrimaryFull) {
     if (!candidate.files['backend/apps/folio/server/primaryRuntime.ts']) return blocked(ordered, ['folio-primary-runtime-missing'])

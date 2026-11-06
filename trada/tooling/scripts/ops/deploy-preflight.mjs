@@ -174,7 +174,7 @@ export function suggestDeployCommand({ plan, production, noteError, dirty, basel
     return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head, message: '多 App 批次自动计划；确认候选范围后执行。', maintenance: false }
   }
   if (plan.reasons.includes('deployment-tools-update-required')) {
-    return { ready: false, blockers: plan.reasons, hint: '同一 SHA 先 --tools-only，再发布业务范围。', maintenance: false }
+    return { ready: false, blockers: plan.reasons, hint: plan.reasons.length === 1 ? '同一 SHA 先 --tools-only，再发布业务范围。' : '先处理全部阻断项；工具更新与业务发布仍须分阶段进行。', maintenance: false }
   }
   if (plan.reasons.some(reason=>reason.startsWith('production-effective-source'))) return { ready: false, blockers: plan.reasons, hint: '核对生产源码状态；旧工具不支持时，先安装同一 SHA 的 --tools-only，再重新运行 deploy:plan。', maintenance: false }
   return {ready:false,blockers:plan.reasons,hint:'先处理列出的归属、配置或迁移审查项；blocked 不能用完整发布参数绕过。',maintenance:false}

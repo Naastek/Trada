@@ -82,6 +82,18 @@ test('migration and seed paths stop for a migration review instead of choosing f
   }
 })
 
+test('Drizzle journals and snapshots belong to the migration they describe', () => {
+  for (const [path, app] of [
+    ['backend/apps/richer/drizzle/meta/_journal.json', 'richer'],
+    ['backend/apps/stoka/drizzle/meta/0058_snapshot.json', 'stoka'],
+  ]) {
+    assert.deepEqual(planAppRelease(...changed(path), manifest), {
+      mode: 'blocked', apps: [app], reasons: ['migration-review-required'],
+    })
+    assert.equal(planAppRelease(...changed(path), manifest, { relocatedMigrationPaths: [path] }).mode, 'blocked')
+  }
+})
+
 test('migration detection accepts both plan apps and raw manifest entries', () => {
   const platform = manifest.apps.find((app) => app.key === 'passauth')
   const cases = [
@@ -152,7 +164,57 @@ test('mixed deployment tooling and business source requires an explicit tooling 
   })
 })
 
+test('reports migration, tooling and frontend changes together in manifest order', () => {
+  const result = planAppRelease(...changed(
+    'backend/apps/richer/drizzle/0001_init.sql',
+    'trada/tooling/scripts/ops/app-release-plan.mjs',
+    'frontend/apps/expenses/src/App.tsx',
+  ), manifest)
+  assert.deepEqual(result, {
+    mode: 'blocked', apps: ['expenses', 'richer'],
+    reasons: ['deployment-tools-update-required', 'migration-review-required'],
+  })
+})
+
+test('reports unknown paths alongside migration and tooling blockers', () => {
+  const result = planAppRelease(...changed(
+    'backend/apps/richer/drizzle/0001_init.sql',
+    'trada/tooling/scripts/ops/app-release-plan.mjs',
+    'unknown-release-input.txt',
+  ), manifest)
+  assert.deepEqual(result, {
+    mode: 'blocked', apps: ['richer'],
+    reasons: ['deployment-tools-update-required', 'migration-review-required', 'unknown-path-changed'],
+  })
+})
+
+test('a migration alone retains the exact blocked plan', () => {
+  assert.deepEqual(planAppRelease(...changed('backend/apps/richer/drizzle/0001_init.sql'), manifest), {
+    mode: 'blocked', apps: ['richer'], reasons: ['migration-review-required'],
+  })
+})
+
+test('aggregates Nginx and configuration blockers with migration review', () => {
+  const [baseline, candidate] = changed('package.json', 'backend/apps/stoka/drizzle/0058.sql')
+  candidate.nginxHash = `sha256:${'e'.repeat(64)}`
+  assert.deepEqual(planAppRelease(baseline, candidate, manifest), {
+    mode: 'blocked', apps: ['stoka'],
+    reasons: ['configuration-or-root-dependency-changed', 'migration-review-required', 'nginx-config-changed'],
+  })
+  const same = inventory({ 'README.md': sha('1') })
+  assert.deepEqual(planAppRelease(same, { ...same, nginxHash: candidate.nginxHash }, manifest), {
+    mode: 'blocked', apps: [], reasons: ['nginx-config-changed'],
+  })
+})
+
 test('Design System catalog remains non-runtime while shared sources and unknown JSON retain their gates', () => {
+  const retiredAudit = 'trada/design-system/test/catalog-v2-audit.json'
+  const [auditBaseline, auditCandidate] = changed(retiredAudit)
+  auditBaseline.files['README.md'] = auditCandidate.files['README.md'] = sha('1')
+  delete auditCandidate.files[retiredAudit]
+  assert.equal(planAppRelease(auditBaseline, auditCandidate, manifest).mode, 'noop')
+  assert.equal(planAppRelease(...changed(retiredAudit), manifest).mode, 'blocked')
+  assert.equal(planAppRelease(auditCandidate, auditBaseline, manifest).mode, 'blocked')
   const catalogs = ['trada/design-system/catalog.json']
   for (const catalog of catalogs) {
     assert.equal(planAppRelease(...changed(catalog), manifest).mode, 'noop')

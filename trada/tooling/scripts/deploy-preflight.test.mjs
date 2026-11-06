@@ -17,6 +17,15 @@ import {
 const SHA = 'a'.repeat(40)
 const production = { online: true, releaseCommit: SHA, journal: null, maintenanceGates: 0, deployLockUsers: 0 }
 
+test('mixed tooling and migration blockers do not suggest an executable release', () => {
+  const reasons = ['deployment-tools-update-required', 'migration-review-required']
+  const result = suggestDeployCommand({ plan: { mode: 'blocked', apps: ['richer'], reasons }, production, dirty: false, noteError: null, baseline: SHA })
+  assert.equal(result.ready, false)
+  assert.equal(result.command, undefined)
+  assert.deepEqual(result.blockers, reasons)
+  assert.match(result.hint, /全部阻断项/)
+})
+
 test('online planning reads the launcher private Nginx input while offline planning keeps the repository template', t => {
   const directory = mkdtempSync(join(tmpdir(), 'trada-preflight-nginx-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
