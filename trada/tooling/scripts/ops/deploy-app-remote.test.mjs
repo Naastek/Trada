@@ -74,7 +74,7 @@ async function writeRelease(root, releaseCommit) {
     readFile(artifacts).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-artifacts.mjs'), contents)),
     readFile('trada/tooling/scripts/ops/reviewed-full-receipt.mjs').then(contents => writeFile(path.join(root, 'trada/tooling/scripts/ops/reviewed-full-receipt.mjs'), contents)),
     readFile('trada/tooling/scripts/ops/tooling-release-state.mjs').then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'tooling-release-state.mjs'), contents)),
-    ...['folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs'].map(file => readFile(path.join('trada/tooling/scripts/ops', file)).then(contents => writeFile(path.join(root, 'trada/tooling/scripts/ops', file), contents))),
+    ...['folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'reviewed-migration-release.mjs'].map(file => readFile(path.join('trada/tooling/scripts/ops', file)).then(contents => writeFile(path.join(root, 'trada/tooling/scripts/ops', file), contents))),
     readFile(runtime).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-runtime.mjs'), contents)),
     readFile('trada/tooling/scripts/verification-dependencies.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/verification-dependencies.mjs'),contents)),
     readFile('trada/tooling/scripts/ops/release-dependency-context.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/ops/release-dependency-context.mjs'),contents)),

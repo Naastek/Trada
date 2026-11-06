@@ -189,12 +189,14 @@ export async function writeSchemaFixture(root, { destructiveMigration = false, r
     formdesk: path.join(root, 'backend/apps/formdesk/server/repository.ts'),
     seal: path.join(root, 'backend/apps/seal/server/repository.ts'),
     stoka: path.join(root, 'backend/apps/stoka/drizzle'),
+    richer: path.join(root, 'backend/apps/richer/drizzle'),
   }
   await Promise.all([
     mkdir(path.dirname(files.platformSchema), { recursive: true }),
     mkdir(path.dirname(files.formdesk), { recursive: true }),
     mkdir(path.dirname(files.seal), { recursive: true }),
     mkdir(files.stoka, { recursive: true }),
+    mkdir(files.richer, { recursive: true }),
   ])
   await writeFile(files.platformSchema, `export const SQL = \`create table if not exists shared_accounts (id text primary key);\`\n`)
   await writeFile(files.platformMigrate, `db.exec(SQL)\n`)
@@ -203,6 +205,7 @@ export async function writeSchemaFixture(root, { destructiveMigration = false, r
     removeSqliteTable ? `db.exec(\`create table if not exists other_table (id text);\`)\n` : `db.exec(\`create table if not exists users (id text primary key);\`)\n`,
   )
   await writeFile(files.seal, `db.exec(\`create table if not exists seal_cases (id text primary key);\`)\n`)
+  await writeFile(path.join(files.richer, '0001_base.sql'), 'CREATE TABLE "users" ("id" text PRIMARY KEY NOT NULL);\n')
   await writeFile(path.join(files.stoka, '0001_base.sql'), 'CREATE TABLE "users" ("id" text PRIMARY KEY NOT NULL);\n')
   if (destructiveMigration) {
     await writeFile(path.join(files.stoka, '0002_bad.sql'), 'DROP TABLE "users";\n')
@@ -460,6 +463,22 @@ exec /usr/bin/install "\${args[@]}"
 set -euo pipefail
 state="$TRADA_TEST_STATE"
 printf 'node:%s\n' "$*" >> "$state/log"
+if [[ "\${TRADA_TEST_REAL_REVIEW_GATE:-}" == 1 ]]; then
+  case "\${1:-}" in
+    *frontend-release-artifacts.mjs)
+      if [[ "\${2:-}" == reviewed-full-plan ]]; then
+        /usr/bin/python3 -c 'import fcntl,sys; f=open(sys.argv[1],"r");
+try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+except BlockingIOError: sys.exit(0)
+sys.exit("deployment flock was not held")' "$4/../../deploy.lock"
+        printf 'flock:contender-blocked\n' >> "$state/log"
+        exec "${process.execPath}" "$@"
+      fi
+      [[ "\${2:-}" != nginx ]] || exec "${process.execPath}" "$@" ;;
+    *folio-read-model-cutover.mjs|-e|-p) exec "${process.execPath}" "$@" ;;
+    --input-type=module) [[ "\${2:-}" != -e ]] || exec "${process.execPath}" "$@" ;;
+  esac
+fi
 if [[ "\${1:-}" == --input-type=module ]]; then exit 0; fi
 case "\${1:-}" in
   *feishu-identity-lifecycle.mjs)
@@ -532,6 +551,9 @@ case "\${1:-}" in
         [[ -n "$richer_backup" && -s "$richer_backup/backup-manifest.json" ]] || { echo "Missing verified Richer backup directory" >&2; exit 83; }
       fi
       (umask 077; printf '{"schemaVersion":2}\n' > "$directory/backup-manifest.json")
+      if [[ "\${TRADA_TEST_FAIL_QUIESCED_BACKUP:-}" == 1 && "$*" == *"--operation production-deploy-quiesced:test-release"* ]]; then
+        echo 'synthetic quiesced backup failure' >&2; exit 86
+      fi
     fi
     if [[ "\${TRADA_TEST_BACKUP_BLOCK:-}" == 1 && ! -e "$state/backup-block-consumed" ]]; then
       : > "$state/backup-block-consumed"
@@ -553,7 +575,25 @@ esac
 exit 0
 `)
   await executable(path.join(bin, 'soffice'), '#!/usr/bin/env bash\nexit 0\n')
-  await executable(path.join(bin, 'flock'), '#!/usr/bin/env bash\nexit 0\n')
+  // macOS has flock(2), but no flock(1). Lock the inherited descriptor so the
+  // controller itself keeps the kernel lock for its entire lifetime.
+  await executable(path.join(bin, 'flock'), `#!/usr/bin/python3
+import fcntl, os, sys
+assert sys.argv[1] == '-n'
+try:
+    fcntl.flock(int(sys.argv[2]), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with open(os.path.join(os.environ['TRADA_TEST_STATE'], 'log'), 'a') as log:
+        log.write('flock:acquired\\n')
+except BlockingIOError:
+    sys.exit(1)
+`)
+  // The test sandbox denies ps(1); retain the controller's liveness checks
+  // using a signal-zero probe against the synthetic service process.
+  await executable(path.join(bin, 'ps'), `#!/usr/bin/env bash
+[[ "$1" == -o && "$2" == stat= && "$3" == -p ]] || exit 2
+builtin kill -0 "$4" 2>/dev/null || exit 1
+printf 'S\\n'
+`)
   await executable(path.join(bin, 'nginx'), '#!/usr/bin/env bash\nexit 0\n')
   await executable(path.join(bin, 'curl'), `#!/usr/bin/env bash
 url="\${!#}"

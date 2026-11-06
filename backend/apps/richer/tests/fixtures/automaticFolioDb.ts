@@ -1,4 +1,4 @@
-import { newDb } from 'pg-mem'
+import { DataType, newDb } from 'pg-mem'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Pool } from 'pg'
@@ -6,6 +6,9 @@ import type { Pool } from 'pg'
 /** Real isolated SQL for the master-data portion of the PostgreSQL contract. */
 export function createAutomaticFolioTestPool() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
+  db.public.registerFunction({ name: 'hashtext', args: [DataType.text], returns: DataType.integer, implementation: () => 1 })
+  db.public.registerFunction({ name: 'pg_advisory_xact_lock', args: [DataType.integer], returns: DataType.integer, implementation: () => 1 })
+  db.public.registerOperator({ operator: '~', left: DataType.text, right: DataType.text, returns: DataType.bool, implementation: (value: string, pattern: string) => new RegExp(pattern).test(value) })
   const wanted = ['audit_events', 'categories', 'customer_groups', 'own_entities', 'parties', 'party_roles', 'party_contacts', 'products']
   for (const file of ['0000_easy_madripoor.sql', '0001_regular_sage.sql', '0007_tough_bloodaxe.sql', '0016_yielding_revanche.sql']) {
     const sql = readFileSync(fileURLToPath(new URL(`../../drizzle/${file}`, import.meta.url)), 'utf8')

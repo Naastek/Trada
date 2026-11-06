@@ -2,10 +2,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { normalizeSql } from './forward-schema-sql.mjs'
 
-export function migrationFiles(root) {
-  const directory = path.join(root, 'backend/apps/stoka/drizzle')
+export function migrationFiles(root, database = 'stoka') {
+  const directory = path.join(root, `backend/apps/${database}/drizzle`)
   if (!existsSync(directory)) {
-    throw new Error('Forward-compatible schema gate is missing Stoka migrations')
+    throw new Error(`Forward-compatible schema gate is missing ${database === 'stoka' ? 'Stoka' : 'Richer'} migrations`)
   }
   return new Map(
     readdirSync(directory)
@@ -70,17 +70,18 @@ export function allowedAdditiveStoka(statement, newlyCreatedTables) {
   return false
 }
 
-export function verifyStokaMigrations(previousRoot, releaseRoot) {
-  const previous = migrationFiles(previousRoot)
-  const release = migrationFiles(releaseRoot)
+export function verifyPostgresMigrations(previousRoot, releaseRoot, database) {
+  const label = database === 'stoka' ? 'Stoka' : 'Richer'
+  const previous = migrationFiles(previousRoot, database)
+  const release = migrationFiles(releaseRoot, database)
   const added = []
 
   for (const [filename, contents] of previous) {
     if (!release.has(filename)) {
-      throw new Error(`Forward-only Stoka schema removed an applied migration: ${filename}`)
+      throw new Error(`Forward-only ${label} schema removed an applied migration: ${filename}`)
     }
     if (release.get(filename) !== contents) {
-      throw new Error(`Forward-only Stoka schema rewrote an applied migration: ${filename}`)
+      throw new Error(`Forward-only ${label} schema rewrote an applied migration: ${filename}`)
     }
   }
 
@@ -95,7 +96,7 @@ export function verifyStokaMigrations(previousRoot, releaseRoot) {
     if (previous.has(filename)) continue
     const statements = stokaStatements(contents)
     if (statements.length === 0) {
-      throw new Error(`Forward-only Stoka migration is empty: ${filename}`)
+      throw new Error(`Forward-only ${label} migration is empty: ${filename}`)
     }
     for (const statement of statements) {
       if (/^create\s+table\s+/.test(statement)) {
@@ -113,14 +114,18 @@ export function verifyStokaMigrations(previousRoot, releaseRoot) {
       const removesUnreleasedConstraint = Boolean(table && newlyCreatedTables.has(table)
         && droppedKey && newlyAddedConstraints.has(droppedKey))
       if (!allowedAdditiveStoka(statement, newlyCreatedTables) && !removesUnreleasedConstraint) {
-        throw new Error(`Forward-only Stoka migration contains destructive or unsafe SQL in ${filename}: ${statement}`)
+        throw new Error(`Forward-only ${label} migration contains destructive or unsafe SQL in ${filename}: ${statement}`)
       }
       if (table && newlyCreatedTables.has(table) && addedConstraint) {
         newlyAddedConstraints.add(JSON.stringify([table, addedConstraint[1] ?? addedConstraint[2]]))
       }
       if (removesUnreleasedConstraint) newlyAddedConstraints.delete(droppedKey)
-      added.push({ database: 'stoka', filename, statement })
+      added.push({ database, filename, statement })
     }
   }
   return added
+}
+
+export function verifyStokaMigrations(previousRoot, releaseRoot) {
+  return verifyPostgresMigrations(previousRoot, releaseRoot, 'stoka')
 }

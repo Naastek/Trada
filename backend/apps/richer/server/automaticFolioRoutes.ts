@@ -8,7 +8,7 @@ import { requireRicherActor, type RicherAuthenticatedRequest } from './auth.js'
 import { hasRicherPermission } from './permissions.js'
 import { describeSource, materializeSource, refreshPendingSource, assertPendingSourceSnapshot, type SourceRecord } from './automaticFolioDomain.js'
 
-type Binding = { source_id: string; status: string; folio_record_id: string; field_bindings: { origin?: string; automaticSnapshot?: { fields: Record<string, string | null>; configuration: Record<string, unknown> }; fields: Record<string, { recordId: string; fieldName: string }>; recordLinks: unknown[] }; binding_fingerprint: string | null }
+type Binding = { source_id: string; status: string; folio_record_id: string; field_bindings: { origin?: string; automaticSnapshot?: { fields: Record<string, string | null>; configuration: Record<string, unknown>; code?: string }; fields: Record<string, { recordId: string; fieldName: string }>; recordLinks: unknown[] }; binding_fingerprint: string | null }
 export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: string; pool: Pick<Pool, 'connect'> }) {
   const internal = Router(), api = Router()
   const waiting = new Map<string, Promise<unknown>>()
@@ -64,21 +64,22 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
         const plan = intake ? await describeSource(client, catalog.records, resource, record, intake.configuration, catalog.mappings) : description
         if (existing && !isDeepStrictEqual(existing.field_bindings.fields, plan.fieldBindings)) throw new HttpError(409, '自动登记的共同身份已变化，请核对')
         const canonical = intake && (await client.query(`select id from ${resource} where id=$1 for update`, [sourceId])).rows[0]
+        let code = existing?.field_bindings.automaticSnapshot?.code
         if (!plan.missingFields.length) {
           if (canonical) {
             const snapshot = existing?.field_bindings.automaticSnapshot
             if (existing?.status !== 'pending' || !snapshot) throw new HttpError(409, '来源已激活或缺少原初始化快照，请核对')
             await refreshPendingSource(client, resource, sourceId, plan, snapshot)
-          } else await materializeSource(client, resource, sourceId, plan)
+          } else code = await materializeSource(client, resource, sourceId, plan)
         }
         const metadata = { origin: 'automatic', fields: plan.fieldBindings, recordLinks: plan.recordLinks,
-          automaticSnapshot: !plan.missingFields.length ? { fields: plan.fields, configuration: plan.configuration } : existing?.field_bindings.automaticSnapshot }
+          automaticSnapshot: !plan.missingFields.length ? { fields: plan.fields, configuration: plan.configuration, ...(code === undefined ? {} : { code }) } : existing?.field_bindings.automaticSnapshot }
         const fingerprint = JSON.stringify({ fields: plan.fields, metadata, versions: plan.recordVersions })
         if (!existing) await client.query(`insert into folio_source_bindings(id,source_table,source_id,folio_record_id,field_bindings,record_versions,binding_fingerprint,status) values($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,'pending')`, [randomUUID(), resource, sourceId, id, JSON.stringify(metadata), JSON.stringify(plan.recordVersions), fingerprint])
         else await client.query("update folio_source_bindings set field_bindings=$3::jsonb,record_versions=$4::jsonb,binding_fingerprint=$5,status='pending',updated_at=now() where source_table=$1 and source_id=$2", [resource, sourceId, JSON.stringify(metadata), JSON.stringify(plan.recordVersions), fingerprint])
         await client.query(`insert into folio_intake_sources(source_id,source_table,fields,configuration,missing_fields,business_ready) values($1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6)
           on conflict(source_id) do update set fields=excluded.fields,missing_fields=excluded.missing_fields,business_ready=excluded.business_ready,updated_at=now()`, [sourceId, resource, JSON.stringify(plan.fields), JSON.stringify(intake?.configuration ?? {}), JSON.stringify(plan.missingFields), !plan.missingFields.length])
-        return { sourceId, active: false, plan, fingerprint }
+        return { sourceId, active: false, plan, fingerprint, snapshot: metadata.automaticSnapshot }
       }, true)
       if (!staged.active && staged.plan) {
         const receipt = await folio(`/internal/consumers/${app}/bindings`, { sourceTable: resource, sourceRecordId: staged.sourceId, fields: staged.plan.fields, fieldBindings: staged.plan.fieldBindings, recordLinks: staged.plan.recordLinks, recordVersions: staged.plan.recordVersions })
@@ -86,7 +87,7 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
         await sql(async client => {
           const pending = await client.query("select source_id from folio_source_bindings where source_table=$1 and source_id=$2 and status='pending' and binding_fingerprint=$3 for update", [resource, staged.sourceId, staged.fingerprint])
           if (!pending.rowCount) throw new HttpError(409, '登记期间来源状态发生变化，请重试')
-          if (!staged.plan!.missingFields.length) await assertPendingSourceSnapshot(client, resource, staged.sourceId, { fields: staged.plan!.fields, configuration: staged.plan!.configuration })
+          if (!staged.plan!.missingFields.length) await assertPendingSourceSnapshot(client, resource, staged.sourceId, staged.snapshot!)
           const result = await client.query("update folio_source_bindings set status='active',updated_at=now() where source_table=$1 and source_id=$2 and status='pending' and binding_fingerprint=$3 returning source_id", [resource, staged.sourceId, staged.fingerprint])
           if (!result.rowCount) throw new HttpError(409, '登记期间资料发生变化，请重试')
         }, true)

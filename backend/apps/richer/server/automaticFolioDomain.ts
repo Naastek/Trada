@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { HttpError } from './httpError.js'
+import { nextProductCode } from './productCode.js'
 
 export type SourceRecord = { id: string; kind: string; version: number; availability: string; fields: Record<string, unknown> }
 export type SourcePlan = { fields: Record<string, string | null>; fieldBindings: Record<string, { recordId: string; fieldName: string }>; recordLinks: Array<{ recordId: string; kind: string }>; recordVersions: Record<string, number>; missingFields: string[]; configuration: Record<string, unknown> }
@@ -42,20 +43,26 @@ export async function describeSource(client: PoolClient, records: SourceRecord[]
 }
 export async function materializeSource(client: PoolClient, resource: string, id: string, plan: SourcePlan) {
   const f = plan.fields, c = plan.configuration
+  let code: string | undefined
   if (resource === 'customer_groups') await client.query('insert into customer_groups(id,name) values($1,$2)', [id, f.name])
   else if (resource === 'own_entities') await client.query('insert into own_entities(id,name,short_name,tax_id) values($1,$2,$3,$4)', [id, f.name, f.shortName, f.taxId])
   else if (resource === 'parties') {
     await client.query('insert into parties(id,name,tax_id,customer_group_id) values($1,$2,$3,$4)', [id, f.name, f.taxId, c.customerGroupId ?? null])
     for (const role of c.roles as string[]) await client.query('insert into party_roles(id,party_id,role) values($1,$2,$3)', [randomUUID(), id, role])
-  } else await client.query('insert into products(id,code,name,category_id,specification,unit) values($1,$2,$3,$4,$5,$6)', [id, id, f.name, c.categoryId, f.specification, ''])
+  } else {
+    await client.query("select pg_advisory_xact_lock(hashtext('richer.product-code'))")
+    code = nextProductCode((await client.query<{ code: string }>("select code from products where code ~ '^PRD-[0-9]+$'")).rows.map(row => row.code))
+    await client.query('insert into products(id,code,name,category_id,specification,unit) values($1,$2,$3,$4,$5,$6)', [id, code, f.name, c.categoryId, f.specification, ''])
+  }
   await client.query('insert into audit_events(id,action,actor_auth_user_id,target_type,target_id,reason) values($1,$2,$3,$4,$5,$6)', [randomUUID(), 'folio_automatic_intake.created', 'folio:service', resource, id, JSON.stringify({ service: 'folio', recordVersions: plan.recordVersions })])
+  return code
 }
 
 const pendingColumns: Record<string, Record<string, string>> = {
   customer_groups: { name: 'name' }, own_entities: { name: 'name', shortName: 'short_name', taxId: 'tax_id' },
   parties: { name: 'name', taxId: 'tax_id' }, products: { name: 'name', specification: 'specification' },
 }
-type InitialSnapshot = { fields: Record<string, string | null>; configuration?: Record<string, unknown> }
+type InitialSnapshot = { fields: Record<string, string | null>; configuration?: Record<string, unknown>; code?: string }
 
 /** Compare before recovery and again under the activation transaction's locks. */
 export async function assertPendingSourceSnapshot(client: PoolClient, resource: string, id: string, snapshot: InitialSnapshot) {
@@ -72,7 +79,7 @@ export async function assertPendingSourceSnapshot(client: PoolClient, resource: 
     const original = configuration.roles
     if (!Array.isArray(original) || !original.length || original.some(role => !['customer', 'supplier', 'carrier'].includes(String(role))) ||
       !isDeepStrictEqual(roles, [...original].sort()) || row.customer_group_id !== (configuration.customerGroupId ?? null)) throw new HttpError(409, '自动待登记往来角色或客户集团已在本地变化，请核对')
-  } else if (resource === 'products' && (typeof configuration.categoryId !== 'string' || row.category_id !== configuration.categoryId || row.unit !== '' || row.code !== id)) {
+  } else if (resource === 'products' && (typeof configuration.categoryId !== 'string' || row.category_id !== configuration.categoryId || row.unit !== '' || row.code !== (snapshot.code ?? id))) {
     throw new HttpError(409, '自动待登记产品初始化配置已在本地变化，请核对')
   }
   return roles

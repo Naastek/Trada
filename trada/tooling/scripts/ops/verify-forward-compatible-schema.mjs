@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url'
 import { verifyForwardCompatibleSqliteSchema } from './forward-schema-sqlite.mjs'
-import { verifyStokaMigrations } from './forward-schema-stoka.mjs'
+import { verifyFolioConsumerReadiness } from './forward-schema-folio.mjs'
+import { verifyStokaMigrations, verifyPostgresMigrations } from './forward-schema-stoka.mjs'
 
 export function verifyForwardCompatibleSchema(previousRoot, releaseRoot) {
   if (!previousRoot || !releaseRoot) {
@@ -10,6 +11,8 @@ export function verifyForwardCompatibleSchema(previousRoot, releaseRoot) {
   const additions = [
     ...verifyForwardCompatibleSqliteSchema(previousRoot, releaseRoot).additions,
     ...verifyStokaMigrations(previousRoot, releaseRoot),
+    ...verifyPostgresMigrations(previousRoot, releaseRoot, 'richer'),
+    ...verifyFolioConsumerReadiness(previousRoot, releaseRoot),
   ]
   return {
     compatibility: 'forward-only-additive',

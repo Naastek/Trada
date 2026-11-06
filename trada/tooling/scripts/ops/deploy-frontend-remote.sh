@@ -12,6 +12,11 @@ try_frontend_release() {
     if [[ -e "$release_root/.trada-reviewed-full.json" || -L "$release_root/.trada-reviewed-full.json" ]]; then
       node "$helper" reviewed-full-plan "$previous_active_release" "$release_root" "$state" "$confirmed_release_head" "$release_root/.trada-reviewed-full.json" \
         passauth "$passauth_web_root" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" folio "$folio_web_root" buttercheck "$buttercheck_web_root" label "$label_web_root" > "$rollback_root/frontend-plan.json"
+      node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1])); const fs=require("fs"); if (!!p.reviewPrimary !== fs.existsSync(process.argv[2]) || (p.reviewPurpose === "forward-migration" && !fs.existsSync(process.argv[3]))) { console.error("Review purpose and release mode mismatch"); process.exit(1) }' "$rollback_root/frontend-plan.json" "$release_root/.trada-folio-primary" "$release_root/.trada-folio-read-model"
+      reviewed_migration_release="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).reviewPurpose === "forward-migration" ? 1 : 0' "$rollback_root/frontend-plan.json")"
+      if [[ "$reviewed_migration_release" == 1 ]]; then
+        sudo node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1])); if(j.phase!=="active" || j.runtimeMode!=="primary" || j.primaryBackupInitialized!==true) { console.error("Migration requires initialized active Folio primary"); process.exit(1) }' "$folio_read_model_journal"
+      fi
       sudo cat -- "$nginx_site" > "$rollback_root/frontend-nginx.conf"
       node "$helper" nginx "$release_root/.trada-source.json" "$rollback_root/frontend-nginx.conf"
       cat "$rollback_root/frontend-plan.json"

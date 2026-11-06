@@ -96,6 +96,6 @@ npm run check:boundaries
 
 [公共层](trada/README.md) 集中 `trada/foundation/`、`trada/design-system/`、`trada/tooling/` 和当前规范。FormDesk 专属解析留在 `packages/formdesk-domain/`；通用文字提取留在 `packages/document-text/`，由 Expenses 与 Buttercheck 消费；飞书个人身份留在独立的 `packages/feishu-identity/` SQLite，由 PassAuth 托管接口。身份共享不改变 App grant、业务权限、审批和收款配置的归属。
 
-真实密码、token、密钥、证书、生产连接串、真实 `.env`、数据库、备份、上传、日志、`.private/` 与 `.codex-local/` 不进入 Git。`.env.example` 可作为占位模板；`.env.production` 必须逐项确认没有敏感值。服务器资料只保存在 [AGENTS 指定的仓库外目录](AGENTS.md#安全和私密信息)，不要复制到项目文档或提交中。
+真实密码、token、密钥、证书、生产连接串、真实 `.env`、数据库、备份、上传、日志、`.private/` 与 `.codex-local/` 不进入 Git。`.env.example` 可作为占位模板；`.env.production` 必须逐项确认没有敏感值。服务器资料只保存在 [AGENTS 指定的仓库外目录](AGENTS.md#硬约束违反会损坏数据或生产)，不要复制到项目文档或提交中。
 
 使用 coding agent 前阅读 [AGENTS.md](AGENTS.md)；[CLAUDE.md](CLAUDE.md) 指向同一份仓库约束。

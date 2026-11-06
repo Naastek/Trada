@@ -144,7 +144,7 @@ function orderedApps(apps, selected) {
  * `blocked` is deliberately distinct from `full`: callers must make the
  * explicit full-release decision after handling the stated safety condition.
  */
-export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, reviewedPassauthFull = false, reviewedPrimaryFull = false, reviewedNonruntimePaths = [], relocatedMigrationPaths = [] } = {}) {
+export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, reviewedPassauthFull = false, reviewedPrimaryFull = false, reviewedNonruntimePaths = [], relocatedMigrationPaths = [], reviewedMigrationPaths = [] } = {}) {
   let baseline
   let candidate
   let apps
@@ -255,7 +255,9 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     }
     const backend = appForPath(sourcePath, apps, 'backend')
     if (backend) {
+      if (reviewedMigrationPaths.includes(sourcePath)) reviewedFull = true
       if (isMigrationOrSeedPath(sourcePath, backend)) {
+        if (reviewedMigrationPaths.includes(sourcePath)) { reviewedFull = true; backendApps.add(backend.key); reasons.add('forward-migration-reviewed'); continue }
         // A file assembled entirely from lines that already existed elsewhere in
         // the baseline tree is a relocation, not a schema or seed change.
         if (!/\.json$/i.test(sourcePath) && relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); backendApps.add(backend.key); continue }
@@ -275,6 +277,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     }
     const backendWorkspace = appForBackendWorkspacePath(sourcePath, apps)
     if (backendWorkspace && isMigrationOrSeedPath(sourcePath, backendWorkspace)) {
+      if (reviewedMigrationPaths.includes(sourcePath)) { reviewedFull = true; backendApps.add(backendWorkspace.key); reasons.add('forward-migration-reviewed'); continue }
       if (!/\.json$/i.test(sourcePath) && relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); continue }
       addBlocker('migration-review-required', [backendWorkspace.key]); continue
     }

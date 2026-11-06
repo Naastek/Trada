@@ -825,3 +825,90 @@ test('forward-only schema gate separates imported class methods from constructio
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('forward-only schema gate checks Richer migration additions and rejects unsafe or rewritten history', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-richer-schema-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    for (const tree of [previous, release]) {
+      const directory = path.join(tree, 'backend/apps/richer/drizzle')
+      await mkdir(directory, { recursive: true })
+      await writeFile(path.join(directory, '0001_base.sql'), 'CREATE TABLE "users" ("id" text PRIMARY KEY);')
+    }
+    const next = path.join(release, 'backend/apps/richer/drizzle/0002_added.sql')
+    await writeFile(next, 'CREATE TABLE "new_records" ("id" text PRIMARY KEY);')
+    const run = () => spawnSync(process.execPath, [forwardSchemaScript, previous, release], { encoding: 'utf8' })
+    const accepted = run()
+    assert.equal(accepted.status, 0, accepted.stderr)
+    assert.ok(JSON.parse(accepted.stdout).additions.some(item => item.database === 'richer' && item.filename === '0002_added.sql'))
+    await writeFile(next, 'DROP TABLE "users";')
+    assert.notEqual(run().status, 0)
+    await writeFile(next, 'CREATE TABLE "new_records" ("id" text PRIMARY KEY);')
+    await writeFile(path.join(release, 'backend/apps/richer/drizzle/0001_base.sql'), 'CREATE TABLE "users" ("id" integer);')
+    assert.notEqual(run().status, 0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('Folio consumer readiness initialization admits only static additive table creation', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-folio-schema-'))
+  const previous = path.join(root, 'previous'), release = path.join(root, 'release')
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    const dir = path.join(release, 'backend/apps/folio/server')
+    await mkdir(dir, { recursive: true })
+    const file = path.join(dir, 'consumerReadiness.ts')
+    const repository = path.join(dir, 'repository.ts')
+    const beforeRepository = `import { DatabaseSync } from 'node:sqlite'
+export function createRepository(path) { const db = new DatabaseSync(path); db.exec('create table if not exists old (id text)'); return {} }`
+    const afterRepository = beforeRepository.replace("import { DatabaseSync }", "import { createConsumerReadiness } from './consumerReadiness.js'\nimport { DatabaseSync }").replace('return {}', 'const consumerReadiness = createConsumerReadiness(db); return { ready: consumerReadiness.ready }')
+    const previousDir = path.join(previous, 'backend/apps/folio/server')
+    await mkdir(previousDir, { recursive: true })
+    await writeFile(path.join(previousDir, 'repository.ts'), beforeRepository)
+    await writeFile(repository, afterRepository)
+    const source = sql => `export function createConsumerReadiness(db) { db.exec(${sql}); return { record() { db.prepare('insert into x values (?)').run(1) } } }`
+    const run = () => spawnSync(process.execPath, [forwardSchemaScript, previous, release], { encoding: 'utf8' })
+    await writeFile(file, source('`create table if not exists a (id text); create table if not exists b (id text)`'))
+    const accepted = run()
+    assert.equal(accepted.status, 0, accepted.stderr)
+    assert.equal(JSON.parse(accepted.stdout).additions.filter(x => x.database === 'folio').length, 2)
+    for (const [label, changed] of [
+      ['missing call', afterRepository.replace('createConsumerReadiness(db)', 'undefined')],
+      ['dynamic call', afterRepository.replace('createConsumerReadiness(db)', 'globalThis["createConsumerReadiness"](db)')],
+      ['wrong connection', afterRepository.replace('createConsumerReadiness(db)', 'createConsumerReadiness(other)')],
+      ['reassigned connection', afterRepository.replace('const db =', 'let db =').replace('const consumerReadiness', 'db = other; const consumerReadiness')],
+      ['unknown alias', afterRepository.replace('createConsumerReadiness(db)', 'createConsumerReadiness(alias)')],
+      ['wrong import', afterRepository.replace('./consumerReadiness.js', './other.js')],
+      ['extra call', afterRepository.replace('const consumerReadiness', 'dangerous(); const consumerReadiness')],
+      ['historical DDL rewrite', afterRepository.replace('old (id text)', 'old (id integer)')],
+      ['conditional call', afterRepository.replace('const consumerReadiness = createConsumerReadiness(db);', 'if (path) createConsumerReadiness(db);')],
+      ['unreachable call', afterRepository.replace('const consumerReadiness = createConsumerReadiness(db); return { ready: consumerReadiness.ready }', 'return {}; const consumerReadiness = createConsumerReadiness(db);')],
+      ['return side effect', afterRepository.replace('return { ready:', 'return { extra: dangerous(), ready:')],
+    ]) {
+      await writeFile(repository, changed)
+      assert.notEqual(run().status, 0, label)
+    }
+    await writeFile(repository, afterRepository)
+    await writeFile(path.join(previousDir, 'repository.ts'), afterRepository)
+    await writeFile(path.join(previousDir, 'consumerReadiness.ts'), source('`create table if not exists a (id text)`'))
+    await writeFile(file, source('`create table if not exists a (id integer)`'))
+    assert.notEqual(run().status, 0, 'historical helper DDL rewrite')
+    await rm(path.join(previousDir, 'consumerReadiness.ts'))
+    await writeFile(path.join(previousDir, 'repository.ts'), beforeRepository)
+    for (const sql of ['`create table if not exists a (id text); delete from a`', '`create table if not exists ${name} (id text)`', 'sql']) {
+      await writeFile(file, source(sql))
+      assert.notEqual(run().status, 0, sql)
+    }
+    await writeFile(file, source('`create table if not exists a (id text)`').replace('return {', 'db.exec("delete from a"); return {'))
+    assert.notEqual(run().status, 0)
+    await writeFile(file, source('`create table if not exists a (id text)`') + '\ndb.exec("delete from a")')
+    assert.notEqual(run().status, 0, 'top-level execution')
+    await writeFile(file, source('`create table if not exists a (id text)`').replace('db)', 'db = dangerous())'))
+    assert.notEqual(run().status, 0, 'parameter initializer')
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

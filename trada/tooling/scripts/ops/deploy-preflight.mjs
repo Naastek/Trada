@@ -8,6 +8,7 @@ import { isMigrationOrSeedPath, isRelocatedSource, planAppRelease } from './app-
 import { createInventory, validateInventory } from './frontend-release-plan.mjs'
 import { loadGitReleaseDependencyContext } from './release-dependency-context.mjs'
 import { resolveReleaseMetadata } from '../release/resolve-release-metadata.mjs'
+import { createMigrationReviewedReceipt, validateMigrationReviewedReceipt } from './reviewed-migration-release.mjs'
 import { createReviewedReceipt, createPrimaryReviewedReceipt, readReviewedReceipt, validateReviewedReceipt } from './reviewed-full-receipt.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
@@ -207,11 +208,15 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
     if (baselineInventory) {
       const dependencyContext = loadGitReleaseDependencyContext(REPO_ROOT,baselineInventory,candidateInventory,manifest)
       const receipt = reviewedFull ? readReviewedReceipt(reviewedFull) : null
-      const reviewedNonruntimePaths = receipt ? validateReviewedReceipt(receipt,production.releaseCommit,baselineInventory,candidateInventory) : []
+      const migration = receipt?.purpose === 'forward-migration'
+      if (migration && !production.journal) throw new Error('Migration review requires an active Folio journal')
+      const gitReader = (file, entry) => { const result = git(['cat-file', 'blob', entry.split(':')[1]], { encoding: null }); if (result.status !== 0) throw new Error('Effective source Git blob unavailable: ' + file); return result.stdout }
+      const reviewedMigrationPaths = migration ? validateMigrationReviewedReceipt(receipt, production.releaseCommit, baselineInventory, candidateInventory, manifest, [gitReader, gitReader], REPO_ROOT) : []
+      const reviewedNonruntimePaths = receipt && !migration ? validateReviewedReceipt(receipt,production.releaseCommit,baselineInventory,candidateInventory) : []
       reviewedPrimaryFull = receipt?.purpose === 'folio-primary'
       changed = [...new Set([...Object.keys(baselineInventory.files),...Object.keys(candidateInventory.files)])].filter(file=>baselineInventory.files[file]!==candidateInventory.files[file]).sort()
       const relocated = relocatedMigrationPaths(baselineInventory.commit, head, changed, manifest)
-      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull,reviewedNonruntimePaths,relocatedMigrationPaths: relocated})
+      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull,reviewedNonruntimePaths,reviewedMigrationPaths,relocatedMigrationPaths: relocated})
     } else if (command === 'plan') {
       plan = {mode:'blocked',apps:[],reasons:[production.sourceError || 'production-effective-source-unavailable']}
     }
@@ -270,6 +275,7 @@ function parseArgs(argv) {
     else if (argument === '--baseline' && rest[index + 1]) options.baseline = rest[++index]
     else if (argument === '--env-file' && rest[index + 1]) options.envFile = rest[++index]
     else if (argument === '--reviewed-full' && rest[index + 1]) options.reviewedFull = rest[++index]
+    else if (argument === '--prepare-migration-full' && rest[index + 1]) options.prepareMigrationFull = rest[++index]
     else if (argument === '--prepare-primary-full' && rest[index + 1]) options.preparePrimaryFull = rest[++index]
     else if (argument === '--prepare-reviewed-full' && rest[index + 1]) options.prepareReviewedFull = rest[++index]
     else if (argument === '--reviewed-input' && rest[index + 1]) options.reviewedInputs.push(rest[++index])
@@ -285,19 +291,25 @@ function main() {
     process.exitCode = 2
     return
   }
-  if (options.prepareReviewedFull || options.preparePrimaryFull) {
-    if (options.prepareReviewedFull && options.preparePrimaryFull) throw new Error('Choose one reviewed release purpose')
-    const output = options.preparePrimaryFull || options.prepareReviewedFull
+  if (options.prepareReviewedFull || options.preparePrimaryFull || options.prepareMigrationFull) {
+    if ([options.prepareReviewedFull, options.preparePrimaryFull, options.prepareMigrationFull].filter(Boolean).length !== 1) throw new Error('Choose one reviewed release purpose')
+    const output = options.preparePrimaryFull || options.prepareReviewedFull || options.prepareMigrationFull
     if (options.command !== 'plan' || options.offline || options.baseline || options.reviewedFull || options.json || !/^\/[A-Za-z0-9_./-]+$/.test(output) || resolve(output) !== output) throw new Error('Review receipt preparation requires an absolute normalized output path and an online production plan')
     if (gitText(['status','--porcelain'])) throw new Error('Review receipt preparation requires a clean working tree')
     const production = readProductionState({ envFile: options.envFile, includeSource: true })
     if (!production.online || !production.sourceInventory || production.maintenanceGates !== 0 || production.deployLockUsers !== 0 || (production.journal && (production.journal.phase !== 'active' || production.journal.commit !== production.releaseCommit))) throw new Error('Review receipt preparation requires online, idle production and a valid active journal')
+    if (options.prepareMigrationFull && !production.journal) throw new Error('Migration review requires an active Folio journal')
     if (options.preparePrimaryFull && !production.journal) throw new Error('Primary cutover requires an active Folio journal')
     const head = gitText(['rev-parse','HEAD'])
     resolveReleaseMetadata({ repoRoot: REPO_ROOT, revision: 'HEAD', includeWorkingTree: false })
     const deployEnv = parseEnvFile(readFileSync(options.envFile,'utf8'))
     const nginxConfig = deployEnv.TRADA_DEPLOY_NGINX_CONFIG || process.env.TRADA_DEPLOY_NGINX_CONFIG || join(SERVER_INFO_DIR,'trada/nginx-trada-dual-app.conf')
-    const receipt = (options.preparePrimaryFull ? createPrimaryReviewedReceipt : createReviewedReceipt)(production.releaseCommit,production.sourceInventory,createInventory(REPO_ROOT,head,nginxConfig),options.reviewedInputs)
+    const candidate = createInventory(REPO_ROOT,head,nginxConfig)
+    const manifest = JSON.parse(gitText(['show', head + ':' + MANIFEST_PATH]))
+    const gitReader = (file, entry) => { const result = git(['cat-file', 'blob', entry.split(':')[1]], { encoding: null }); if (result.status !== 0) throw new Error('Effective source Git blob unavailable: ' + file); return result.stdout }
+    const receipt = options.prepareMigrationFull
+      ? createMigrationReviewedReceipt(production.releaseCommit, production.sourceInventory, candidate, manifest, options.reviewedInputs, [gitReader, gitReader], REPO_ROOT)
+      : (options.preparePrimaryFull ? createPrimaryReviewedReceipt : createReviewedReceipt)(production.releaseCommit,production.sourceInventory,candidate,options.reviewedInputs)
     writeFileSync(output,JSON.stringify(receipt,null,2)+'\n',{flag:'wx',mode:0o600})
     process.stdout.write('Reviewed release receipt written: '+output+'\nCandidate: '+head+'\nRuntime: '+production.releaseCommit+'\nExplicit non-runtime inputs: '+receipt.inputs.map(input=>input.path).join(', ')+'\n')
     return

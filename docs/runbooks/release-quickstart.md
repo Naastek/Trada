@@ -60,6 +60,7 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 | 只改多个 App 工作区 | 自动 `app` 批次 |
 | 只改根 `package.json` 的开发者命令、`trada/tooling/` 本地工具、根 `scripts/` 或 `.github/workflows/` | 非运行路径，通常 `noop` |
 | 改了 `trada/foundation/shared/`、依赖 / engines / lockfile 顶层、根 `build`/生命周期命令、迁移、Nginx、未知路径 | `blocked`；先完成针对性方案，不用完整发布绕过 |
+| 经逐路径人工审查并确认有限 schema 兼容的新增迁移 / SQLite 初始化 | 按[迁移审查记录流程](scoped-release.md#审查后的向前兼容迁移)进入完整发布；工具先单独更新 |
 | 经独立审查的 PassAuth 普通后端变更 | 按[审查记录流程](scoped-release.md#审查后的-passauth-完整发布)生成可执行计划 |
 | 只改发布工具 | `--tools-only`（是否需要安装到服务器由发布人确认） |
 | Folio 正式资料模式切换 | 先按[专用流程](folio-primary-cutover.md)生成 primary 审查记录，再执行计划给出的 `--folio-primary` 命令 |
@@ -76,7 +77,7 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 | `shared-runtime-changed` / `configuration-or-root-dependency-changed` | 改了共享包或根配置 | 先制定并验证专门方案；不能用 `--full` 绕过 |
 | `Folio is persistently fenced` | 后端发布遇到生产 read-model journal | 按计划显式处理 read-model；失败态用 `--recover-failed-commit`。正常 `active` 保护记录允许经过校验的纯前端发布 |
 | `deployment-tools-update-required` | 同一提交混合工具和业务改动 | 同一 SHA 先 `--tools-only`，再发布业务 |
-| `migration-review-required` | 改了迁移/seed；同一 App 基线内容的逐字搬迁除外（记录为 `migration-source-relocated`） | 单独发布计划、备份和恢复演练 |
+| `migration-review-required` | 改了迁移/seed；同一 App 基线内容的逐字搬迁除外（记录为 `migration-source-relocated`） | 支持的增量 SQL / SQLite 初始化经有限 schema 兼容检查和逐路径人工审查后，按[迁移审查记录流程](scoped-release.md#审查后的向前兼容迁移)处理；seed / 执行器变化按现有审查要求处理 |
 | `deploy.lock` / 维护门未释放 | 有发布进行中或中断 | 先跑 `deploy:status`，核对 journal 和证据，不要手工删锁 |
 
 ## 生产只读状态

@@ -37,6 +37,9 @@ requested_recovery_commit="${5:-}"
 if [[ -n "$reviewed_full_receipt" ]]; then
   [[ ( "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model || "$requested_release_mode" == --folio-primary ) && -z "$requested_recovery_commit" && "$prebuilt_requested" == 0 && -f "$reviewed_full_receipt" && ! -L "$reviewed_full_receipt" ]] || { echo 'Reviewed full release requires a regular receipt and an explicit full or read-model mode.' >&2; exit 2; }
 fi
+if [[ -n "$reviewed_full_receipt" ]]; then
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); const mode=process.argv[2]; if ((r.purpose === "forward-migration" && mode !== "--folio-read-model") || (r.purpose === "folio-primary" && mode !== "--folio-primary")) process.exit(1)' "$reviewed_full_receipt" "$requested_release_mode" || { echo 'Reviewed receipt purpose and release mode mismatch.' >&2; exit 2; }
+fi
 if [[ "$requested_release_mode" == --folio-primary && -z "$requested_recovery_commit" ]]; then
   [[ -n "$reviewed_full_receipt" ]] || { echo 'Primary cutover requires its reviewed full receipt.' >&2; exit 2; }
   node --input-type=module -e 'import{readFileSync}from"node:fs";const r=JSON.parse(readFileSync(process.argv[1],"utf8"));if(r.schemaVersion!==2||r.purpose!=="folio-primary")process.exit(1)' "$reviewed_full_receipt" || { echo 'Primary cutover receipt purpose mismatch.' >&2; exit 2; }
@@ -108,6 +111,8 @@ deployment_helpers=(
   deploy-frontend-remote.sh
   app-release-plan.mjs
   reviewed-full-receipt.mjs
+  reviewed-migration-release.mjs
+  reviewed-migration-loader.mjs
   app-release-bundle.mjs
   app-release-build.mjs
   app-release-runtime.mjs
@@ -122,6 +127,7 @@ deployment_helpers=(
   release-coverage.json
   backup-integrity.mjs
   verify-forward-compatible-schema.mjs
+  forward-schema-folio.mjs
   forward-schema-sql.mjs
   forward-schema-sqlite.mjs
   forward-schema-stoka.mjs

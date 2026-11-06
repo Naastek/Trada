@@ -44,7 +44,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 
 Folio 持久保护记录经校验且处于 `active` 时，经过源码范围校验的纯前端发布可以继续；不修改保护记录、后端服务或数据库。未完成的保护记录恢复仍在前端构建和切换之前阻断。后端或完整发布继续要求显式 read-model / primary 处理，不能用前端路径绕过。
 
-范围判定不降低验证强度：按应用后端仍需 schema guard、目标备份、维护、身份、健康和授权验证；前端仍需构建、文件哈希、版本与匿名门禁验证。`blocked` 不是完整发布的别名；普通完整发布在锁内也会检查范围。迁移和 seed 尚未支持自动按 App 发布，任何此类候选必须有单独的执行、备份、恢复和验证计划。Folio 没有白名单或例外。Stoka 继续通过原后端容器和 Nginx 路由提供只读挂载的宿主机静态文件。应用切换器的独立 selector 复制共享排版与字体，因此这些源文件不能局部切换。纯文档或测试不构成发布；无需上线时不要调用部署命令。
+范围判定不降低验证强度：按应用后端仍需 schema guard、目标备份、维护、身份、健康和授权验证；前端仍需构建、文件哈希、版本与匿名门禁验证。`blocked` 不是完整发布的别名；普通完整发布在锁内也会检查范围。迁移和 seed 不支持自动按 App 发布；经过人工逐路径审查的向前兼容迁移可使用下方完整发布回执，仍须有单独的执行、备份、恢复和验证计划。Stoka 继续通过原后端容器和 Nginx 路由提供只读挂载的宿主机静态文件。应用切换器的独立 selector 复制共享排版与字体，因此这些源文件不能局部切换。纯文档或测试不构成发布；无需上线时不要调用部署命令。
 
 ## 审查后的 PassAuth 完整发布
 
@@ -64,6 +64,18 @@ npm run deploy:plan -- --reviewed-full /private/tmp/trada-review-before.json
 尚未建立后端运行身份或 Stoka 静态拓扑基线时，需要专门初始化计划；已有可信基线的部署可先发布工具，再直接按应用发布，无需为工具升级重复完整发布。先在仓库外私有部署配置中设置绝对路径 `TRADA_STOKA_STATIC_PARENT`，其父目录必须已存在，目标应为专用、空的目录或尚未创建的路径，不能与其它静态目录、业务数据或项目资源重叠。发布器创建 `.trada-stoka-static` 所有权标记，非空且无有效标记的目录会被拒绝。`live` 子目录保存当前静态文件，稳定父目录只读挂入容器 `/app/frontend-static`，容器读取 `/app/frontend-static/live`；不要直接绑定会被更名的 `live` 子目录。Compose 使用 long syntax 和 `create_host_path:false`，避免配置错误时自动创建任意路径。
 
 首次完整发布会记录 `.trada-static-topology.json`；后续修改静态父目录参数会被拒绝，须另行受控迁移，不能借发布命令隐式迁移。完整发布保留旧镜像和旧静态树，既支持首次从内置静态文件迁移失败的回滚，也支持之后已挂载容器的回滚。后续按**已上线源码组合到候选完整提交**比较全部路径及删除项，既不只看最后一个 commit，也不使用本地未提交 diff 代替生产基线。部分发布后再次发布另一个 App，仍检查所有此前部分发布 App 的实际静态版本与文件哈希；漂移时输出 `blocked`，先核实并恢复可信基线，不能用 `--full` 绕过。
+
+## 审查后的向前兼容迁移
+
+此路径仅适用于已有 `active`、`runtimeMode=primary`、`primaryBackupInitialized=true` 的 Folio 持久记录，并使用既有 `--folio-read-model` 后续换版。先独立审查有效线上源码到候选的全部差异、启动影响、兼容性、备份和恢复；机械 schema 检查不能替代代码审查。逐个传入**全部变化的运行中 App 后端 workspace 路径**（包括删除、测试和文档），不得把变更清单自动当作已审查。示例中的路径须替换为实际逐一审查过的完整清单：
+
+```bash
+npm run deploy:plan -- --prepare-migration-full /private/tmp/trada-migration-review.json \
+  --reviewed-input backend/apps/stoka/drizzle/0058_example.sql
+npm run deploy:plan -- --reviewed-full /private/tmp/trada-migration-review.json
+```
+
+回执绑定完整候选和有效线上库存、每个后端变化路径的前后 Git blob 以及现有 forward schema verifier 输出；读取缺失、符号链接、漏项或不一致均拒绝。混合工具和业务变化先按计划发布同一 SHA 的 `--tools-only`，然后重新读取线上状态、重新审查并生成新回执；旧回执不能复用。只有计划 ready 且获得生产授权后执行其 `--folio-read-model --reviewed-full` 命令。服务器在部署锁内从实际保留源码重建前后输入，再运行候选 verifier 并比较回执，同时确认 Folio primary 已初始化；普通 `--full` 和其他 purpose 不能借此放宽。维护期间备份或后续操作失败时保留维护门、候选、备份和证据，不自动恢复数据库，须按现场制定恢复计划。此迁移回执机制在该批向前兼容迁移完成并不再有同类需求时删除。
 
 ## 按应用前后端模式
 

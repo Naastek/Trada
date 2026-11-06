@@ -8,6 +8,7 @@ import { isMigrationOrSeedPath, isRelocatedSource, planAppRelease } from './app-
 import { loadReleaseDependencyContext, captureReleaseDependencySources, validateReleaseDependencySources } from './release-dependency-context.mjs'
 import { applyToolingState, retainedToolingRoots } from './tooling-release-state.mjs'
 import { assertRuntimeConfig, captureBackend, verifyBackendEntries, readBackends, rewriteBackendUnit } from './app-release-runtime.mjs'
+import { retainedBlobReader, validateMigrationReviewedReceipt } from './reviewed-migration-release.mjs'
 import { readReviewedReceipt, validateReviewedReceipt, verifyCandidateFiles } from './reviewed-full-receipt.mjs'
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
@@ -134,9 +135,15 @@ function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, revie
   }
   const dependencyContext = loadReleaseDependencyContext(baseline,candidate,manifest,{baselineRoots,candidateRoot,baselineSources:overlay?.dependencySources})
   const receipt = reviewedReceipt ? readReviewedReceipt(reviewedReceipt) : null
-  const reviewedNonruntimePaths = receipt ? validateReviewedReceipt(receipt,runtime.commit,baseline,candidate) : []
+  const migration = receipt?.purpose === 'forward-migration'
+  const baselineReader = (file, entry) => {
+    const app = manifest.apps.find(app => file.startsWith(`${app.backend.workspace}/`))
+    return retainedBlobReader(app ? [overlay?.backends?.[app.key]?.root ?? runtimeRoot] : baselineRoots)(file, entry)
+  }
+  const reviewedMigrationPaths = migration ? validateMigrationReviewedReceipt(receipt, runtime.commit, baseline, candidate, manifest, [baselineReader, retainedBlobReader([candidateRoot])], runtimeRoot) : []
+  const reviewedNonruntimePaths = receipt && !migration ? validateReviewedReceipt(receipt,runtime.commit,baseline,candidate) : []
   if (receipt) verifyCandidateFiles(candidateRoot,candidate)
-  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull:receipt?.purpose === 'folio-primary',reviewedNonruntimePaths,relocatedMigrationPaths:relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, candidate, manifest)})
+  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull:receipt?.purpose === 'folio-primary',reviewedNonruntimePaths,reviewedMigrationPaths,relocatedMigrationPaths:relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, candidate, manifest)})
   let backends = {}
   if (plan.mode === 'app' || Object.keys(overlay?.backends ?? {}).length) {
     try {
@@ -146,7 +153,7 @@ function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, revie
     } catch { return { mode: 'blocked', apps: [], reasons: ['backend-state-unavailable-or-drifted'] } }
   }
   if (plan.apps.includes('stoka') && (!roots.stoka || !existsSync(roots.stoka))) return { mode: 'blocked', apps: [], reasons: ['stoka-static-baseline-unavailable'] }
-  return { ...plan, runtimeCommit: runtime.commit, ...(plan.mode === 'app' ? { expectedBackends: backends } : {}), expectedFrontendCommits: Object.fromEntries((plan.frontendApps ?? plan.apps).map((app) => [app, frontends[app]?.commit ?? runtime.commit])) }
+  return { ...plan, ...(migration ? { reviewPurpose: 'forward-migration' } : {}), ...(receipt?.purpose === 'folio-primary' ? { reviewPrimary: true } : {}), runtimeCommit: runtime.commit, ...(plan.mode === 'app' ? { expectedBackends: backends } : {}), expectedFrontendCommits: Object.fromEntries((plan.frontendApps ?? plan.apps).map((app) => [app, frontends[app]?.commit ?? runtime.commit])) }
 }
 
 export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs) {

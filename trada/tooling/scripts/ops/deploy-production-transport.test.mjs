@@ -8,8 +8,50 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { createTradaMaintenanceNginx } from './create-trada-maintenance-nginx.mjs'
-import { launcherUrl, remoteUrl, createCommittedDeployRepository, executable, productionDeployArgs, realGit, deployFixture, runRemote, createPreparedFeishuIdentitySqlite } from './deploy-production-fixtures.mjs'
+import { launcherUrl, remoteUrl, createCommittedDeployRepository, executable, productionDeployArgs, realGit, deployFixture, runRemote, createPreparedFeishuIdentitySqlite, writeSchemaFixture, productionHead } from './deploy-production-fixtures.mjs'
 import { liveSnapshot, runRemoteAsync, waitForPath } from './deploy-production-remote-fixtures.mjs'
+
+async function prepareReviewedMigration(fixture) {
+  const { createMigrationReviewedReceipt } = await import('./reviewed-migration-release.mjs')
+  const { createRequire } = await import('node:module')
+  const oldRoot = fixture.remoteRoot
+  const candidate = path.join(oldRoot, '.trada-deploy/incoming-test-release')
+  for (const root of [oldRoot, candidate]) {
+    await writeSchemaFixture(root)
+    const dir = path.join(root, 'trada/foundation/shared/src')
+    await mkdir(dir, { recursive: true })
+    await writeFile(path.join(dir, 'app-manifest.json'), await readFile('trada/foundation/shared/src/app-manifest.json'))
+  }
+  const changed = 'backend/apps/stoka/drizzle/0002_add.sql'
+  await writeFile(path.join(candidate, changed), 'CREATE TABLE "extra" ("id" text PRIMARY KEY NOT NULL);\n')
+  const files = ['backend/apps/platform/server/db/schema.ts', 'backend/apps/platform/server/db/migrate.ts', 'backend/apps/formdesk/server/repository.ts', 'backend/apps/seal/server/repository.ts', 'backend/apps/stoka/drizzle/0001_base.sql', 'backend/apps/richer/drizzle/0001_base.sql', 'trada/foundation/shared/src/app-manifest.json']
+  const nginxHash = `sha256:${createHash('sha256').update(await readFile(fixture.nginx)).digest('hex')}`
+  async function inventory(root, commit, paths) {
+    const entries = {}
+    for (const file of paths) {
+      const bytes = await readFile(path.join(root, file))
+      entries[file] = `100644:${createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')}`
+    }
+    return { schemaVersion: 1, commit, files: entries, nginxHash }
+  }
+  const previous = 'a'.repeat(40)
+  const before = await inventory(oldRoot, previous, files), after = await inventory(candidate, productionHead, [...files, changed])
+  const manifest = JSON.parse(await readFile(path.join(candidate, files.at(-1)), 'utf8'))
+  const readers = [oldRoot, candidate].map(root => file => readFileSync(path.join(root, file)))
+  const receipt = createMigrationReviewedReceipt(previous, before, after, manifest, [changed], readers, process.cwd())
+  for (const [root, value] of [[oldRoot, before], [candidate, after]]) {
+    await writeFile(path.join(root, '.trada-source.json'), JSON.stringify(value))
+    await writeFile(path.join(root, '.trada-release.json'), JSON.stringify({ source: { commit: value.commit, dirty: false } }))
+  }
+  await writeFile(path.join(candidate, '.trada-reviewed-full.json'), JSON.stringify(receipt))
+  await writeFile(path.join(candidate, '.trada-folio-read-model'), '')
+  await mkdir(path.join(oldRoot, 'node_modules'), { recursive: true })
+  await symlink(path.dirname(createRequire(import.meta.url).resolve('typescript/package.json')), path.join(oldRoot, 'node_modules/typescript'))
+  const cutover = path.join(fixture.root, 'folio-cutover')
+  await mkdir(cutover)
+  await writeFile(path.join(cutover, 'pending.json'), JSON.stringify({ schemaVersion: 1, phase: 'active', runtimeMode: 'primary', primaryBackupInitialized: true, commit: previous, sourceIdentity: 'b'.repeat(64), backupDigest: 'c'.repeat(64), releasePath: oldRoot, previousRelease: oldRoot, sqlitePath: path.join(fixture.root, 'folio-data/folio.sqlite'), history: ['prepared', 'initializing', 'validating', 'active'].map(phase => ({ phase })) }))
+  return { candidate, changed, env: { TRADA_TEST_REAL_REVIEW_GATE: '1', TRADA_FOLIO_CUTOVER_DIR: cutover } }
+}
 
 test('deployment uploads into an isolated incoming tree and validates the full release before live mutation', async () => {
   const [launcher, remote] = await Promise.all([
@@ -541,6 +583,89 @@ test('quiesced backup failure restores every stopped old service before any code
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }
+})
+
+test('reviewed migration backup failure retains maintenance and evidence in the full controller', async () => {
+  const fixture = await deployFixture()
+  try {
+    const { env } = await prepareReviewedMigration(fixture)
+    const before = await liveSnapshot(fixture)
+    const database = path.join(fixture.root, 'folio-data/folio.sqlite')
+    const databaseBefore = await readFile(database)
+    const result = runRemote(fixture, '', { ...env, TRADA_TEST_FAIL_QUIESCED_BACKUP: '1' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /synthetic quiesced backup failure/, result.stderr)
+    assert.match(result.stderr, /retaining gate and evidence/, result.stderr)
+    const after = await liveSnapshot(fixture)
+    assert.match(after.nginx, /TRADA_MAINTENANCE_GATE/)
+    assert.deepEqual({ ...after, nginx: before.nginx }, before)
+    assert.deepEqual(await readFile(database), databaseBefore)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /flock:acquired/)
+    assert.match(log, /flock:contender-blocked/)
+    assert.match(log, /--operation production-deploy-quiesced:test-release/)
+    assert.match(log, /nginx-install:maintenance/)
+    assert.doesNotMatch(log, /retirement-database-restore|--single-transaction|nginx-install:final|docker:start old-/)
+    await readFile(path.join(fixture.state, 'maintenance-active'))
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/releases/test-release/.trada-reviewed-full.json'))
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/rollbacks/test-release/frontend-plan.json'))
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/backup-manifest.json'))
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/.stage-test-release-quiesced/backup-manifest.json'))
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('reviewed migration receipt is revalidated under the controller lock', async () => {
+  const fixture = await deployFixture()
+  try {
+    const { candidate, changed, env } = await prepareReviewedMigration(fixture)
+    await writeFile(path.join(candidate, changed), 'DROP TABLE users;\n')
+    const result = runRemote(fixture, '', env)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /drifted|differs/, result.stderr)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /flock:acquired/)
+    assert.match(log, /flock:contender-blocked/)
+    assert.doesNotMatch(log, /nginx-install:maintenance|create-deploy-backups\.mjs|systemctl:stop/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('reviewed migration reaches the real Folio fence after both backups', async () => {
+  const fixture = await deployFixture()
+  try {
+    const { env } = await prepareReviewedMigration(fixture)
+    const result = runRemote(fixture, '', env)
+    assert.equal(result.status, 1, result.stdout + result.stderr)
+    assert.match(result.stderr, /Root installation required/)
+    assert.match(result.stderr, /Folio read-model recovery required/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /flock:acquired/)
+    assert.match(log, /--operation production-deploy:test-release/)
+    assert.match(log, /--operation production-deploy-quiesced:test-release/)
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/backup-manifest.json'))
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release-quiesced/backup-manifest.json'))
+    await readFile(path.join(fixture.state, 'maintenance-active'))
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('ordinary full controller rolls back service state when the quiesced backup command fails', async () => {
+  const fixture = await deployFixture()
+  try {
+    const before = await liveSnapshot(fixture)
+    const database = path.join(fixture.root, 'folio-data/folio.sqlite')
+    const databaseBefore = await readFile(database)
+    const result = runRemote(fixture, '', { TRADA_TEST_FAIL_QUIESCED_BACKUP: '1' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /synthetic quiesced backup failure/)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    assert.deepEqual(await readFile(database), databaseBefore)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /flock:acquired/)
+    assert.match(log, /--operation production-deploy-quiesced:test-release/)
+    assert.match(log, /docker:start old-stoka-container/)
+    assert.doesNotMatch(log, /retirement-database-restore|--single-transaction/)
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/backup-manifest.json'))
+    await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 
 test('maintenance activation failure stops before any application stack mutation and retains evidence', async () => {
