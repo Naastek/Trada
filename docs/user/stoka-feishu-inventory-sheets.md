@@ -26,21 +26,3 @@
 库存数据不能留空：空库存表示实盘未知，会阻止确认，不能按零处理。明确没有在途时，D 列之后可全部为空或为零；系统将它视为本期在途为零，并在确认后替换当前完整在途快照。未纳入本次来源的旧库存与旧在途会列入预览的移除清单。完整 SKU 工作表没有某仓库行时，该仓按工作表日期认定无库存；空数量或读取错误仍阻止同步。在飞书源表中维护并核对原始数据。
 
 合计行默认忽略。选择读取后，合计行也必须填写来源仓库并完成匹配，同时参与库存与在途预览；明细和合计若映射到同一 SKU、同一仓库，会报重复并阻止确认，不会自动累加。说明页和不参与业务的工作表应显式忽略。无法识别日期、SKU、仓库、周数或数量时，预览会列出工作表和位置；修正电子表格或匹配后重新读取。
-
-## 本地验收示例
-
-在仓库根目录分别启动以下两个进程：
-
-```bash
-NODE_ENV=development env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-feishu-inventory-sheets.ts
-```
-
-```bash
-STOKA_DEV_SERVER_URL=http://127.0.0.1:3168 PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:3168 VITE_PASSAUTH_WEB_ORIGIN=http://127.0.0.1:3168 VITE_API_BASE_PATH=/api npm --workspace ./frontend/apps/stoka run dev -- --port 3169 --strictPort
-```
-
-进入 <http://127.0.0.1:3169/api/feishu-inventory-demo/login>，使用本地示例管理员工作区，无须输入密码。示例包含两张工作表各自不同的库存和船期日期、黄色油库存 80 → 100 吨、紫色油库存 20 → 0 吨，以及组合仓库匹配和周度到港。另含独立的多维表格示例客户、16kg/箱产品和上海仓；统一同步会写入 1 条 1000 箱计划和 1 条 100 箱订单。可在系统设置检查匹配，再点击右上角「同步飞书」直接更新，再核对库存和船期列表各自的日期。
-
-普通权限入口为 <http://127.0.0.1:3169/api/feishu-inventory-demo/login?role=inventory-only>，使用本地账号 `feishu-inventory-only`。它可以查看库存和设置状态，但没有船期编辑权限，不能读取预览或确认整批库存与在途。
-
-示例只使用内存数据库和模拟飞书读取，不调用真实飞书，也不读取或写入现有业务数据库。脚本拒绝配置了 `DATABASE_URL` 的环境。可用 `NODE_ENV=test env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-feishu-inventory-sheets.ts --verify-bitable` 在临时端口单独验证两套标准路由和实际写入。重复启动前停止前一进程；重新启动会恢复固定示例。清理时对这两个进程各按 Ctrl+C，内存示例随 API 进程停止销毁，不需要删除业务文件。

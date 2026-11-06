@@ -4,9 +4,11 @@
 
 ## 制品来源与身份
 
-1. 从 clean HEAD H 的 `codex/prebuilt-release-*` 分支向 `codex/platform-integration` 建同仓库 PR。`Prebuilt release rehearsal` 的 producer 使用 H 的 Git archive 构建两镜像，输出 `prebuilt-images-H`。它的 manifest SHA 是 producer job 的独立输出，不从下载目录自行计算后当作可信输入。
-2. 发布者核对仓库、PR head H、成功的 Verify 和 rehearsal run、workflow commit、run attempt、artifact ID/digest，保留这些记录及 producer 输出的 manifest SHA。制品中的 SHA/标签只能证明自洽，不能代替这一来源核对。
-3. 消费者必须是独立 cold job。下载前开始测量，使用生产对应 Node 24.19.0 / Docker 29.1.3 containerd image store；不复用 producer 的 build cache。真实加载后的本机 image ID 用于 CMD、ABI、隔离 PG 和回滚验收。
+特定分支的自动演练工作流已退役；仓库保留镜像构建器和正式导入校验。不能再依赖该工作流生成制品或提供验收证据。
+
+1. 在受控 Linux/amd64 builder 上使用 `trada/tooling/scripts/ops/build-prebuilt-container-bundle.py` 从 clean HEAD H 构建镜像，保留构建器独立输出的 manifest SHA，不能从下载目录自行计算后当作可信输入。
+2. 发布者核对源码提交 H、Verify 结果、构建环境、制品来源和可信 manifest SHA。制品中的 SHA/标签只能证明自洽，不能代替来源核对。
+3. 发布前仍需提供独立冷环境的容量、实际运行和回滚验收证据；仓库不再提供原自动演练脚本。缺少这些证据时不得把导入校验通过当作发布就绪。
 4. 部署本地 checkout、归档源、release metadata、lockfile/Dockerfile、manifest、OCI revision 标签均须对应 H。工具改动也是新 H，不得把旧镜像重新贴上新源码标签。完整发布要求两个镜像齐全；显式 `--app stoka` / `--app richer` 使用只含目标 App 的 bundle。不能混用不同提交。
 
 归档是有界 gzip/USTAR Docker-save 格式，只允许一个 linux/amd64 镜像、一枚任务 import tag、原始配置与逐层 diffID。验证器不向宿主提取层。PAX/GNU 扩展、外层链接、路径穿越、重复成员、额外载荷、稳定标签、错误层顺序和配置均拒绝。producer 能流式规范化普通 tar 和 gzip OCI 层；zstd 明确拒绝。
@@ -15,11 +17,11 @@ Docker classic 的 inspect ID 与 containerd 的 manifest/index ID 含义不同�
 
 ## 容量准入
 
-工作流只给测量证据，不授予发布权限，也不会自动发布。发布前必须确认：
+构建和验收证据不授予发布权限，也不会自动发布。发布前必须确认：
 
-- producer/consumer/Verify 对同一个 H 全部成功；artifact 可下载且 manifest digest 与可信 producer 输出一致。
+- 构建、独立冷环境验收和 Verify 对同一个 H 全部成功；制品可取得且 manifest digest 与可信构建器输出一致。
 - 新鲜生产 `df` 按实际涉及的文件系统计算可用量，始终保留 6 GiB 运行储备及额外 1 GiB 余量；不得以删除既有缓存、备份、镜像或恢复点换取通过。
-- 对比从下载开始的采样峰值，以及宿主/静态/导入镜像持续占用加本次完整备份、附件和发布期间增长。消费者实际分配 0.9 GiB 备份预算和 0.75 GiB 增长预算；它们是容量假设，发布者需以新鲜生产数据确认仍覆盖。100 ms 采样不是严格瞬时上界，另评估导入的未观测暂存与环境差异；不能仅比较最终 `docker images Size`。
+- 对比从下载开始的采样峰值，以及宿主/静态/导入镜像持续占用加本次完整备份、附件和发布期间增长。原演练使用的 0.9 GiB 备份预算和 0.75 GiB 增长预算只是历史假设，发布者需以新鲜生产数据重新确认。容量采样不是严格瞬时上界，另评估导入的未观测暂存与环境差异；不能仅比较最终 `docker images Size`。
 - 混合工具/业务变更按原门禁先做同 SHA 的 tools-only 批准，再做完整发布。测量额外保留一份源码目录及 1 MiB 工具收据预算，覆盖这两个阶段的源码持续共存；工具批准清单精确包含本 Python 验证器，不能只批准 shell 调用方。
 - 既有 schema 门禁仍判断 ordinary/controlled-retirement。如果模式或备份范围变化，重新计算，不复用普通发布预算。
 - 首次 Folio 采集/发布和长期数据增长不包含在本次镜像导入测量中，需要独立预算和原有准入。

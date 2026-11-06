@@ -14,7 +14,6 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx server/db/migrate.ts",
     "db:migrate:server": "node dist-server/server/db/migrate.js",
-    "preview:workspace-redesign": "tsx scripts/preview-workspace-redesign.ts",
     "test": "vitest",
     "test:run": "vitest run --fileParallelism=false",
     "test:ops": "node --test scripts/backup-manifest.node-test.mjs",

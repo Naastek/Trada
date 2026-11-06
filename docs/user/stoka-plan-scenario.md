@@ -26,31 +26,3 @@
 计划及订单列表默认是浏览模式，点击「批量操作」才显示选择框；退出后清空选择。删除统一在飞书源表进行，再同步移除对应记录，Stoka 不提供本地删除按钮。已有内容仍可按权限编辑，后续同步以飞书源数据为准。
 
 飞书状态默认收起为横条，异常提示展开查看；连接入口原位打开设置弹窗。同步只用右上角的全局按钮；「重新读取状态」只读状态、不执行同步。
-
-## 隔离本地验收
-
-从仓库根目录在两个终端运行：
-
-```bash
-NODE_ENV=development node --import tsx backend/apps/stoka/scripts/preview-plan-scenario.ts
-STOKA_DEV_SERVER_URL=http://127.0.0.1:3186 PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:3186 npm --workspace ./frontend/apps/stoka run dev -- --config vite.scenario-preview.config.ts --port 5186 --strictPort
-```
-
-打开 [管理员示例入口](http://127.0.0.1:5186/api/scenario-demo/login) 或 [只读示例入口](http://127.0.0.1:5186/api/scenario-demo/login?role=reader)。无需密码，使用仅用于本地演示的 httpOnly 会话。同一浏览器共享会话，切换角色后需刷新其它示例标签。
-
-API 只监听本地 3186，使用独立内存数据库；必须显式设置 development/test，存在 `DATABASE_URL` 时拒绝启动。它不读取或修改已有数据库，不运行自动备份，不使用真实 PassAuth 或飞书凭据。专用前端配置仅允许连接本地 3186，正式构建不使用此配置。
-
-可先运行 `NODE_ENV=test node --import tsx backend/apps/stoka/scripts/preview-plan-scenario.ts --verify-transactions`；它不启动监听，检查共享保存与重算提交，以及失败时比例、版本、审计和计算结果全部回滚。
-
-示例均使用 `SCENARIO-*` 标识，包含启动当月整月和下月整月：
-
-- 示例仓库存 70 吨，当月甲客户计划 30 吨、乙客户 20 吨。
-- 示例港口大仓乙库存 20 吨，当月甲客户计划 10 吨。
-- 甲客户下月另一条计划 8 吨，落在示例仓；可验证逐计划调整不影响同客户其它计划。
-- 两条 `feishu_bitable` 来源的 Mock 订单：甲客户在示例仓 250 箱（4 吨，`SCENARIO-FEISHU-ORDER-A`），乙客户在示例仓 125 箱（2 吨，`SCENARIO-FEISHU-ORDER-B`）。它们分别在启动当日后第 3、7 天出货，只用于验收订单默认浏览和批量操作，不会连接真实飞书。
-- 起酥油规格 16 kg/箱；历史 120% 元数据特意保留，用于验证不会叠加。另有旧计算批次，可检查重算提示。
-- 剩余量随验收当天日期变化，按界面实际剩余量核对公式，不能把完整月总量当作月中剩余量。
-
-建议流程：全部客户 → 确认月份/规格/大仓直接显示且计划与两条 SCENARIO 订单默认都没有勾选框 → 分别开启及退出计划、订单的批量操作 → 打开放大设置 → 对甲客户当月计划加 10 后保存 → 核对下月和乙客户未变 → 切换只读账号查看相同比例及矩阵 → 原位飞书设置打开/关闭。飞书为本地 Mock，不能据此宣称真实飞书连接或源表同步已验证。
-
-停止 API 进程即清除全部示例数据；重启重建同一组独立示例，不会累积记录或覆盖用户数据。停止前端进程释放 5186 端口。

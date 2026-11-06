@@ -231,5 +231,5 @@ Cross-App imports at the frontend or backend App layer are forbidden. The strict
 
 - Several App entry modules remain intentionally large; decompose them only through focused, tested changes rather than broad rewrites.
 - Shared-package admission requires multiple long-lived adapters and a stable invariant; similar files or a common vendor do not justify sharing.
-- App activation is separate from scaffolding: a new App starts with `runtimeEnabled=false` and `grantable=false` and must not be wired into Nginx, systemd, deployment, or the App switch automatically.
+- App activation is separate from workspace creation: a new App starts with `runtimeEnabled=false` and `grantable=false` and must not be wired into Nginx, systemd, deployment, or the App switch automatically.
 - Dated plans and audit reports may describe historical layouts. This file, the App manifest, current package manifests, and current source are authoritative for the present repository map.

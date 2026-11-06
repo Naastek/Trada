@@ -83,18 +83,6 @@ consecutive stamps rotate the full image before clipping each fixed slice.
 Image fitting matches the workbench's `object-fit: contain`. Archived PDFs remain
 immutable; a renderer fix does not rewrite previously generated files.
 
-## Isolated geometry acceptance fixture
-
-From this package, run `NODE_ENV=development npx tsx server/scripts/pdfGeometryDemo.ts`.
-The test-only API binds `127.0.0.1:18892`, uses a synthetic operator without login,
-and stores only fake data in the repository's `.codex-local/seal-pdf-geometry-demo/`.
-It never loads production credentials or contacts Feishu. Point a local Seal
-frontend at it with `SEAL_DEV_SERVER_URL=http://127.0.0.1:18892`.
-The inbox includes a mixed-page PDF with asymmetric stamp markers for checking
-rotation, shape, linked resizing and archive output. Restarting preserves edits.
-Stop the fixture before running the same command with `--reset` to remove its
-isolated data. Start it again to recreate the examples.
-
 ## Feishu approval flow
 
 1. Configure one connection for each Feishu tenant. The same Seal backend can
