@@ -1,72 +1,118 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import test from 'node:test'
+import test, { beforeEach, afterEach } from 'node:test'
+import React, { act } from 'react'
+import { JSDOM } from 'jsdom'
+import { tsImport } from 'tsx/esm/api'
+import ts from 'typescript'
+import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
 
-const toastUrl = new URL('../src/toast.tsx', import.meta.url)
-const toastCssUrl = new URL('../src/toast.css', import.meta.url)
 const repoRoot = new URL('../../../', import.meta.url)
-
-test('shared toast owns queue lifecycle, accessibility, and a business-neutral event adapter', async () => {
-  const source = await readFile(toastUrl, 'utf8')
-
-  assert.match(source, /export type ToastTone = 'info' \| 'loading' \| 'success' \| 'error'/)
-  assert.match(source, /export const DEFAULT_TOAST_DURATION_MS = 3200/)
-  assert.match(source, /export type ToastDispatcher/)
-  assert.match(source, /dispatch\.update =/)
-  assert.match(source, /dispatch\.dismiss =/)
-  assert.match(source, /tone === 'loading' \? null : durationMs/)
-  assert.match(source, /const id = options\.id\?\.trim\(\) \|\| nextToastId\(\)/)
-  assert.match(source, /window\.setTimeout\(/)
-  assert.match(source, /window\.clearTimeout\(timer\)/)
-  assert.match(source, /window\.removeEventListener\(eventName, handleToast\)/)
-  assert.match(source, /aria-live="polite"/)
-  assert.match(source, /aria-busy=\{toast\.tone === 'loading' \|\| undefined\}/)
-  assert.match(source, /role=\{toast\.tone === 'error' \? 'alert' : 'status'\}/)
-  assert.doesNotMatch(source, /if \(toasts\.length === 0\) return null/)
-  assert.match(source, /<MotionList/)
-  assert.match(source, /<MotionSurface/)
-  assert.match(source, /`trada-toast--\$\{toast\.tone\}`/)
-  assert.match(source, /lastEmissionRef/)
-  assert.match(source, /export function ToastProvider/)
-  assert.match(source, /<ToastViewport toasts=\{controller\.toasts\} \/>/)
+const initial = new JSDOM('<!doctype html>')
+globalThis.window = initial.window; globalThis.document = initial.window.document
+const { createRoot } = await import('react-dom/client')
+const { ToastProvider, ToastMessage, useToast, createToastDispatcher, DEFAULT_TOAST_DURATION_MS } = await tsImport('../src/toast.tsx', import.meta.url)
+const h = React.createElement
+let dom, root
+beforeEach(() => {
+  dom = new JSDOM('<!doctype html><div id="root"></div>', { pretendToBeVisual: true })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'CustomEvent']) globalThis[name] = name === 'window' ? dom.window : dom.window[name]
+  root = createRoot(document.getElementById('root'))
 })
-
-test('toast viewport geometry is shared while apps can retain palette variables', async () => {
-  const source = await readFile(toastCssUrl, 'utf8')
-
-  assert.match(source, /\.trada-toast-viewport\s*\{[\s\S]*z-index:\s*var\(--trada-z-popover\)/)
-  assert.match(source, /\.trada-toast\s*\{[\s\S]*--trada-toast-border/)
-  assert.match(source, /\.trada-toast--loading/)
-  assert.match(source, /@media \(prefers-reduced-motion: reduce\)/)
-  assert.match(source, /\.trada-toast--success/)
-  assert.match(source, /\.trada-toast--error/)
+afterEach(async () => { await act(async () => root.unmount()); dom.window.close() })
+test('toast dispatcher and provider deliver, update, dismiss and isolate accessible messages', async () => {
+  await act(async () => root.render(h(ToastProvider, { eventName: 'app:toast' }, h('div', null, 'App'))))
+  const viewport = document.querySelector('[aria-live="polite"]')
+  assert.ok(viewport); assert.equal(viewport.children.length, 0)
+  assert.equal(DEFAULT_TOAST_DURATION_MS, 3200)
+  const dispatch = createToastDispatcher('app:toast'); const other = createToastDispatcher('other:toast')
+  let id
+  await act(async () => { id = dispatch(' Working ', 'loading'); other('Invisible') })
+  assert.ok(id); assert.equal(viewport.textContent, 'Working')
+  assert.equal(viewport.querySelector('[role="status"]').getAttribute('aria-busy'), 'true')
+  await act(async () => dispatch.update(id, 'Failed', 'error', { durationMs: null }))
+  assert.equal(viewport.querySelectorAll('[role="alert"]').length, 1); assert.equal(viewport.textContent, 'Failed')
+  await act(async () => dispatch.dismiss(id))
+  assert.equal(viewport.textContent, '')
+  assert.equal(dispatch('  '), false); assert.equal(dispatch.dismiss(' '), false)
 })
-
-test('all active apps mount one shared toast provider with an App-owned event adapter', async () => {
-  const apps = [
-    { name: 'platform', eventAdapter: 'components/toastEvents.ts' },
-    { name: 'formdesk', eventAdapter: 'components/toastEvents.ts' },
-    { name: 'stoka', eventAdapter: 'components/toastEvents.ts' },
-    { name: 'seal', eventAdapter: 'components/toastEvents.ts' },
-    { name: 'expenses', eventAdapter: 'components/toastEvents.ts' },
-    { name: 'richer', eventAdapter: 'toast.ts' },
-  ]
-  const eventNames = []
-
-  for (const app of apps) {
-    const adapter = `frontend/apps/${app.name}/src`
-    const main = await readFile(new URL(`${adapter}/main.tsx`, repoRoot), 'utf8')
-    const events = await readFile(new URL(`${adapter}/${app.eventAdapter}`, repoRoot), 'utf8')
-    const eventName = events.match(/_TOAST_EVENT\s*=\s*'([^']+)'/)?.[1]
-
-    assert.match(main, /ToastProvider/)
-    assert.match(main, /<ToastProvider eventName=\{/)
-    assert.match(main, /@trada\/ui\/toast\.css/)
-    assert.doesNotMatch(main, /useToast|ToastViewport/)
-    assert.match(events, /createToastDispatcher/)
-    assert.ok(eventName, `${app.name} must declare an App-owned toast event name`)
-    eventNames.push(eventName)
+test('toast expires after its requested duration', async () => {
+  await act(async () => root.render(h(ToastProvider, { eventName: 'expiry' }, 'App')))
+  await act(async () => createToastDispatcher('expiry')('Temporary', 'success', { durationMs: 0 }))
+  await act(async () => new Promise(resolve => setTimeout(resolve, 15)))
+  assert.equal(document.querySelector('[aria-live="polite"]').textContent, '')
+})
+test('loading persists and updates cancel a previous expiry', async () => {
+  let controller
+  function Example() { controller = useToast({ durationMs: 5 }); return h('div', null, controller.toasts.map(t => h('span', { key: t.id }, t.message))) }
+  await act(async () => root.render(h(Example)))
+  await act(async () => controller.pushToast('Loading', 'loading', { id: 'task' }))
+  await act(async () => new Promise(resolve => setTimeout(resolve, 20)))
+  assert.equal(document.getElementById('root').textContent, 'Loading')
+  await act(async () => controller.updateToast('task', 'Soon', 'success', { durationMs: 10 }))
+  await act(async () => controller.updateToast('task', 'Still here', 'loading'))
+  await act(async () => new Promise(resolve => setTimeout(resolve, 25)))
+  assert.equal(document.getElementById('root').textContent, 'Still here')
+})
+test('ToastMessage avoids repeated emissions for unchanged content', async () => {
+  const calls = []; const dispatch = (...args) => calls.push(args)
+  await act(async () => root.render(h(ToastMessage, { dispatch, message: 'Saved', tone: 'success' })))
+  await act(async () => root.render(h(ToastMessage, { dispatch, message: 'Saved', tone: 'success' })))
+  assert.deepEqual(calls, [['Saved', 'success']])
+})
+test('toast styles supply layering, tone palettes and reduced motion', async () => {
+  const rules = collectCssRules(await readFile(new URL('../src/toast.css', import.meta.url), 'utf8'))
+  const rule = selector => rules.find(r => splitSelectorList(r.selector).includes(selector) && !r.atRules.length)
+  const viewport = rule('.trada-toast-viewport'); const toast = rule('.trada-toast')
+  assert.ok(viewport && toast)
+  assert.ok(viewport.body.includes('var(--trada-z-popover)'))
+  assert.ok(toast.body.includes('var(--trada-toast-border'))
+  for (const tone of ['loading', 'success', 'error']) assert.ok(rule(`.trada-toast--${tone}`))
+  assert.ok(rules.some(r => splitSelectorList(r.selector).includes('.trada-toast--loading::before') && r.atRules.some(a => a.includes('prefers-reduced-motion')) && /animation\s*:\s*none\s*;/.test(r.body)))
+})
+const parse = (path, source) => ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+function nodes(root, predicate) { const found = []; function visit(n) { if (predicate(n)) found.push(n); ts.forEachChild(n, visit) } visit(root); return found }
+test('runtime apps each mount one shared provider with isolated event names', async () => {
+  const manifest = JSON.parse(await readFile(new URL('trada/foundation/shared/src/app-manifest.json', repoRoot), 'utf8'))
+  const names = []
+  const adapters = { passauth: 'components/toastEvents.ts', formdesk: 'components/toastEvents.ts', stoka: 'components/toastEvents.ts', seal: 'components/toastEvents.ts', expenses: 'components/toastEvents.ts', richer: 'toast.ts' }
+  for (const app of manifest.apps.filter(a => a.runtimeEnabled)) {
+    const mainUrl = new URL(`${app.frontend.workspace}/src/main.tsx`, repoRoot)
+    const tree = parse(mainUrl.pathname, await readFile(mainUrl, 'utf8'))
+    const imports = nodes(tree, n => ts.isImportDeclaration(n) && n.moduleSpecifier.text === '@trada/ui/toast')
+    const providerNames = imports.flatMap(n => n.importClause?.namedBindings && ts.isNamedImports(n.importClause.namedBindings) ? n.importClause.namedBindings.elements.filter(e => (e.propertyName ?? e.name).text === 'ToastProvider').map(e => e.name.text) : [])
+    const providers = nodes(tree, n => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName) && providerNames.includes(n.tagName.text))
+    assert.equal(providers.length, 1, `${app.key} must mount exactly one provider`)
+    let ancestor = providers[0].parent
+    while (ancestor && !(ts.isCallExpression(ancestor) && ts.isPropertyAccessExpression(ancestor.expression) && ancestor.expression.name.text === 'render')) ancestor = ancestor.parent
+    assert.ok(ancestor, `${app.key} provider must be passed to render`)
+    const attr = providers[0].attributes.properties.find(p => ts.isJsxAttribute(p) && p.name.text === 'eventName')
+    assert.ok(attr?.initializer, `${app.key} must supply an event name`)
+    let value = ts.isStringLiteral(attr.initializer) ? attr.initializer.text : undefined
+    const expr = ts.isJsxExpression(attr.initializer) ? attr.initializer.expression : undefined
+    if (expr && ts.isIdentifier(expr)) {
+      const declaration = nodes(tree, n => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === expr.text && n.initializer && ts.isStringLiteral(n.initializer))[0]
+      value = declaration?.initializer.text
+      if (!value) {
+        const imp = nodes(tree, n => ts.isImportDeclaration(n) && n.importClause?.namedBindings && ts.isNamedImports(n.importClause.namedBindings) && n.importClause.namedBindings.elements.some(e => e.name.text === expr.text))[0]
+        assert.ok(imp && imp.moduleSpecifier.text.startsWith('.'), `${app.key} event must be a local constant`)
+        const element = imp.importClause.namedBindings.elements.find(e => e.name.text === expr.text)
+        const importedName = (element.propertyName ?? element.name).text
+        const adapterUrl = new URL(`${imp.moduleSpecifier.text}.ts`, mainUrl)
+        const adapter = parse(adapterUrl.pathname, await readFile(adapterUrl, 'utf8'))
+        value = nodes(adapter, n => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === importedName && n.initializer && ts.isStringLiteral(n.initializer))[0]?.initializer.text
+      }
+    }
+    assert.ok(value, `${app.key} must use a statically identifiable event name`); names.push(value)
+    if (adapters[app.key]) {
+      assert.ok(nodes(tree, n => ts.isImportDeclaration(n) && n.moduleSpecifier.text === '@trada/ui/toast.css').length, `${app.key} must load toast styles`)
+      const adapterUrl = new URL(`${app.frontend.workspace}/src/${adapters[app.key]}`, repoRoot)
+      const adapter = parse(adapterUrl.pathname, await readFile(adapterUrl, 'utf8'))
+      const factoryNames = nodes(adapter, n => ts.isImportDeclaration(n) && n.moduleSpecifier.text === '@trada/ui/toast').flatMap(n => n.importClause?.namedBindings && ts.isNamedImports(n.importClause.namedBindings) ? n.importClause.namedBindings.elements.filter(e => (e.propertyName ?? e.name).text === 'createToastDispatcher').map(e => e.name.text) : [])
+      const constants = nodes(adapter, n => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && ts.isStringLiteral(n.initializer) && n.initializer.text === value).map(n => n.name.text)
+      assert.ok(nodes(adapter, n => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && factoryNames.includes(n.expression.text) && n.arguments[0] && ts.isIdentifier(n.arguments[0]) && constants.includes(n.arguments[0].text)).length, `${app.key} dispatcher must use the provider event`)
+    }
   }
-
-  assert.equal(new Set(eventNames).size, apps.length, 'App toast event names must stay isolated')
+  assert.equal(new Set(names).size, names.length, 'event names must be isolated')
 })

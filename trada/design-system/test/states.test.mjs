@@ -1,40 +1,35 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { JSDOM } from 'jsdom'
+import { tsImport } from 'tsx/esm/api'
 
-const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const source = readFileSync(new URL('../src/states.tsx', import.meta.url), 'utf8')
+const { LoadingState, EmptyState, ErrorState, SuccessState, PermissionGate } = await tsImport('../src/states.tsx', import.meta.url)
+const h = React.createElement
+const render = (element) => new JSDOM(renderToStaticMarkup(element)).window.document
 
-test('@trada/ui exports shared state and permission display helpers', () => {
-  assert.deepEqual(packageJson.exports?.['./states'], {
-    types: './src/states.tsx',
-    default: './src/states.tsx',
-  })
+test('shared states render their content and accessibility semantics', () => {
+  const doc = render(h('div', null,
+    h(LoadingState, { message: 'Loading' }),
+    h(EmptyState, { title: 'Empty', message: 'No items', action: h('button', null, 'Add') }),
+    h(ErrorState, { message: 'Failed' }), h(SuccessState, { message: 'Saved' })))
+  assert.equal(doc.querySelector('.loading-state[aria-live="polite"]').textContent, 'Loading')
+  assert.equal(doc.querySelector('.empty-state').textContent, 'EmptyNo itemsAdd')
+  assert.equal(doc.querySelector('.error-message[role="alert"]').textContent, 'Failed')
+  assert.equal(doc.querySelector('.success-message[aria-live="polite"]').textContent, 'Saved')
+})
 
-  for (const symbol of [
-    'LoadingState',
-    'EmptyState',
-    'ErrorState',
-    'SuccessState',
-    'PermissionGate',
-  ]) {
-    assert.match(source, new RegExp(`export function ${symbol}\\b`))
+test('PermissionGate renders only the permitted branch', () => {
+  for (const allowed of [true, false]) {
+    const doc = render(h(PermissionGate, { allowed, fallback: h('span', null, 'Denied') }, h('span', null, 'Allowed')))
+    assert.equal(doc.body.textContent, allowed ? 'Allowed' : 'Denied')
   }
+  assert.equal(render(h(PermissionGate, { allowed: false }, 'Allowed')).body.textContent, '')
 })
 
-test('shared states keep the existing compact state class hooks', () => {
-  assert.match(source, /export interface LoadingStateProps/)
-  assert.match(source, /export interface EmptyStateProps/)
-  assert.match(source, /export interface ErrorStateProps/)
-  assert.match(source, /className=\{classNames\(\['loading-state'/)
-  assert.match(source, /className=\{classNames\(\['empty-state'/)
-  assert.match(source, /className=\{classNames\(\['error-message'/)
-})
-
-test('PermissionGate is display-only and preserves the caller supplied predicate', () => {
-  assert.match(source, /export interface PermissionGateProps/)
-  assert.match(source, /allowed: boolean/)
-  assert.match(source, /children: ReactNode/)
-  assert.match(source, /fallback\?: ReactNode/)
-  assert.ok(source.includes('return allowed ? <>{children}</> : <>{fallback ?? null}</>'))
+test('states public package entry resolves to its implementation', () => {
+  const entry = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).exports['./states']
+  assert.deepEqual(entry, { types: './src/states.tsx', default: './src/states.tsx' })
 })

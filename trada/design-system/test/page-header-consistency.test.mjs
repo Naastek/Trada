@@ -1,84 +1,64 @@
-import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { JSDOM } from 'jsdom'
+import { tsImport } from 'tsx/esm/api'
+import ts from 'typescript'
+import { collectCssRules, readCssBundle, splitSelectorList, stripCssComments } from './css-test-utils.mjs'
 
 const repoRoot = new URL('../../../', import.meta.url)
-const sharedPageUrl = new URL('../src/surfaces.tsx', import.meta.url)
-
-async function readRepoFile(path) {
-  return readFile(new URL(path, repoRoot), 'utf8')
+const { Page } = await tsImport('../src/surfaces.tsx', import.meta.url)
+const h = React.createElement
+const render = props => new JSDOM(renderToStaticMarkup(h(Page, props, h('p', null, 'Content')))).window.document
+const parse = (file, source) => ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+function nodes(root, predicate) { const found = []; function visit(n) { if (predicate(n)) found.push(n); ts.forEachChild(n, visit) } visit(root); return found }
+async function appSourceFiles(dir) {
+  const entries = await readdir(dir, { withFileTypes: true })
+  return (await Promise.all(entries.map(e => e.isDirectory() ? appSourceFiles(new URL(`${e.name}/`, dir)) : e.isFile() && /\.(ts|tsx)$/.test(e.name) && !/\.test\./.test(e.name) ? [new URL(e.name, dir)] : []))).flat()
 }
 
-async function appSourceFiles(dirUrl) {
-  const entries = await readdir(dirUrl, { withFileTypes: true })
-  const files = await Promise.all(
-    entries.map((entry) => {
-      const entryUrl = new URL(entry.name, dirUrl)
-      if (entry.isDirectory()) return appSourceFiles(new URL(`${entry.name}/`, dirUrl))
-      if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name)) return [entryUrl]
-      return []
-    }),
-  )
-  return files.flat()
-}
-
-test('shared Page owns the compact default title and description behavior', async () => {
-  const source = await readFile(sharedPageUrl, 'utf8')
-
-  assert.match(source, /export interface PageProps/)
-  assert.match(source, /showTitle\s*=\s*false/)
-  assert.match(source, /<h1 className="sr-only">\{title\}<\/h1>/)
-  assert.match(source, /showTitle && description \? <p className="workspace-header__description">\{description\}<\/p> : null/)
-  assert.match(source, /<div className="workspace-content">\{children\}<\/div>/)
+test('Page renders accessible compact and visible title variants', () => {
+  const compact = render({ title: 'Title', description: 'Description' })
+  assert.equal(compact.querySelector('h1').textContent, 'Title')
+  assert.ok(compact.querySelector('h1').classList.contains('sr-only'))
+  assert.equal(compact.body.textContent.includes('Description'), false)
+  assert.equal(compact.querySelector('.workspace-content').textContent, 'Content')
+  const visible = render({ title: 'Title', description: 'Description', showTitle: true })
+  assert.equal(visible.querySelector('h1').textContent, 'Title')
+  assert.equal(visible.querySelector('h1').classList.contains('sr-only'), false)
+  assert.equal(visible.querySelector('.workspace-header__description').textContent, 'Description')
 })
-
-test('shared Page enforces one vertical rhythm for all page children', async () => {
-  const [foundation, components] = await Promise.all([
-    readCssBundle(new URL('../src/styles/foundation.css', import.meta.url)),
-    readCssBundle(new URL('trada/design-system/src/styles/components.css', repoRoot)),
-  ])
-
-  assert.match(foundation, /--page-content-gap:\s*var\(--panel-gap\);/)
-  assert.match(components, /\.workspace-content\s*\{[^}]*display:\s*grid;[^}]*gap:\s*var\(--page-content-gap\);/s)
+test('Page content uses the shared vertical rhythm', () => {
+  const foundation = collectCssRules(readCssBundle(new URL('../src/styles/tokens.css', import.meta.url)))
+  const components = collectCssRules(readCssBundle(new URL('../src/styles/components.css', import.meta.url)))
+  const content = components.find(r => splitSelectorList(r.selector).includes('.workspace-content'))
+  assert.ok(content)
+  const declarations = body => Object.fromEntries(stripCssComments(body).split(';').map(d => d.split(/:(.+)/s).map(x => x.trim())).filter(d => d.length >= 2))
+  assert.equal(declarations(content.body).display, 'grid')
+  assert.equal(declarations(content.body).gap, 'var(--page-content-gap)')
+  assert.ok(foundation.some(r => declarations(r.body)['--page-content-gap'] === 'var(--panel-gap)'))
 })
-
-test('Stoka re-exports the shared Page instead of shadowing it locally', async () => {
-  const source = await readRepoFile('frontend/apps/stoka/src/components/Primitives.ts')
-
-  assert.match(source, /export \{[^}]*\bPage\b[^}]*\} from '@trada\/ui\/surfaces'/)
-  assert.doesNotMatch(source, /export function Page/)
+test('Stoka re-exports Page from shared surfaces', async () => {
+  const tree = parse('Primitives.ts', await readFile(new URL('frontend/apps/stoka/src/components/Primitives.ts', repoRoot), 'utf8'))
+  assert.ok(nodes(tree, n => ts.isExportDeclaration(n) && n.moduleSpecifier?.text === '@trada/ui/surfaces' && n.exportClause && ts.isNamedExports(n.exportClause) && n.exportClause.elements.some(e => e.name.text === 'Page')).length === 1)
 })
-
-test('all app page-header entry points import and render shared Page', async () => {
-  const entryPointRoots = [
-    'frontend/apps/formdesk/src/',
-    'frontend/apps/seal/src/',
-    'frontend/apps/expenses/src/',
-    'frontend/apps/richer/src/',
-    'frontend/apps/platform/src/',
-  ]
-
-  for (const path of entryPointRoots) {
-    const files = await appSourceFiles(new URL(path, repoRoot))
-    const sources = await Promise.all(files.map(async (file) => ({ file, source: await readFile(file, 'utf8') })))
-    const pageEntryPoints = sources.filter(({ source }) => /<Page[\s>]/.test(source))
-    assert.ok(pageEntryPoints.length, `${path} must render shared Page`)
-    for (const { file, source } of pageEntryPoints) {
-      assert.match(source, /from ["']@trada\/ui\/surfaces["']/, `${file.pathname} must import shared Page`)
+test('app Page entry points use the shared component and do not hand-code its header', async () => {
+  const roots = ['formdesk', 'seal', 'expenses', 'richer', 'platform']
+  for (const app of roots) {
+    let count = 0
+    for (const file of await appSourceFiles(new URL(`frontend/apps/${app}/src/`, repoRoot))) {
+      const tree = parse(file.pathname, await readFile(file, 'utf8'))
+      const imports = nodes(tree, n => ts.isImportDeclaration(n) && n.moduleSpecifier.text === '@trada/ui/surfaces').flatMap(n => n.importClause?.namedBindings && ts.isNamedImports(n.importClause.namedBindings) ? n.importClause.namedBindings.elements.filter(e => (e.propertyName ?? e.name).text === 'Page').map(e => e.name.text) : [])
+      const pages = nodes(tree, n => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && ts.isIdentifier(n.tagName) && n.tagName.text === 'Page')
+      if (pages.length) { count += pages.length; assert.ok(imports.includes('Page'), `${file.pathname} must import shared Page`) }
     }
+    assert.ok(count, `${app} must render shared Page`)
   }
-})
-
-test('apps do not hardcode workspace-header page headers outside shared Page', async () => {
-  const violations = []
-  const appSrcUrl = new URL('frontend/apps/', repoRoot)
-
-  for (const fileUrl of await appSourceFiles(appSrcUrl)) {
-    const source = await readFile(fileUrl, 'utf8')
-    if (!source.includes('className="workspace-header"')) continue
-    violations.push(fileUrl.pathname.replace(repoRoot.pathname, ''))
+  for (const file of await appSourceFiles(new URL('frontend/apps/', repoRoot))) {
+    const tree = parse(file.pathname, await readFile(file, 'utf8'))
+    const headers = nodes(tree, n => ts.isJsxAttribute(n) && n.name.text === 'className' && n.initializer && ts.isStringLiteral(n.initializer) && n.initializer.text.split(/\s+/).includes('workspace-header'))
+    assert.equal(headers.length, 0, file.pathname)
   }
-
-  assert.deepEqual(violations, [])
 })
