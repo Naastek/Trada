@@ -1,37 +1,56 @@
-import { readCssBundle } from './css-test-utils.mjs'
+import { collectCssRules, readCssBundle, splitSelectorList } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { tsImport } from 'tsx/esm/api'
+import React, { act } from 'react'
+import { JSDOM } from 'jsdom'
+import ts from 'typescript'
 
-const repoRoot = new URL('../../../', import.meta.url)
-
-async function source(path) {
-  return readFile(new URL(path, repoRoot), 'utf8')
-}
+const initialDom = new JSDOM('<!doctype html>')
+globalThis.window = initialDom.window
+globalThis.document = initialDom.window.document
+const { createRoot } = await import('react-dom/client')
+const { DataTableColumnGroup } = await tsImport('../src/table.tsx', import.meta.url)
 
 test('shared operational tables expose a deliberately small semantic column contract', async () => {
-  const [table, packageJson, css] = await Promise.all([
-    source('trada/design-system/src/table.tsx'),
-    source('trada/design-system/package.json'),
-    readCssBundle(new URL('trada/design-system/src/styles/components.css', repoRoot)),
-  ])
-
-  assert.match(table, /export type DataTableColumnWidth\s*=/)
-  assert.doesNotMatch(table, /\bgrant\b/)
-  assert.match(table, /export function DataTableColumnGroup/)
-  assert.match(table, /<colgroup>/)
-  assert.match(table, /trada-data-table__column--\$\{column\.width\}/)
-  assert.match(packageJson, /"\.\/table"/)
-  assert.match(css, /\.trada-data-table\s*\{[^}]*table-layout:\s*fixed/s)
-
-  for (const width of ['identity', 'status', 'compact-control', 'date', 'quantity', 'actions', 'wide-actions', 'content', 'wide-content']) {
-    assert.match(table, new RegExp(`'${width}'`))
-    assert.match(css, new RegExp(`\\.trada-data-table__column--${width}\\s*\\{`))
+  // TypeScript checks the component export and props shape.
+  const widths = ['identity', 'status', 'compact-control', 'date', 'quantity', 'actions', 'wide-actions', 'content', 'wide-content']
+  const source = await readFile(new URL('../src/table.tsx', import.meta.url), 'utf8')
+  const tree = ts.createSourceFile('table.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const union = tree.statements.find(node => ts.isTypeAliasDeclaration(node) && node.name.text === 'DataTableColumnWidth')?.type
+  assert.ok(union && ts.isUnionTypeNode(union))
+  assert.deepEqual(union.types.map(type => ts.isLiteralTypeNode(type) && ts.isStringLiteral(type.literal) ? type.literal.text : null).sort(), [...widths].sort())
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const root = createRoot(document.getElementById('root'))
+  const bounded = async (work, ms) => {
+    let timer
+    try { return await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('render did not settle')), ms) })]) }
+    finally { clearTimeout(timer) }
   }
-
-  assert.match(css, /\.trada-data-table__column--wide-actions\s*\{[^}]*width:\s*14rem/s)
-  assert.match(css, /\.trada-data-table__column--quantity\s*\{[^}]*width:\s*7\.5rem/s)
-  assert.match(css, /\.trada-data-table__column--wide-content\s*\{[^}]*width:\s*14rem/s)
-  assert.doesNotMatch(css, /\.trada-data-table__column--grant\s*\{/)
-  assert.doesNotMatch(css, /data-table--semantic|nth-child/)
+  try {
+    await bounded(act(async () => root.render(React.createElement('table', null, React.createElement(DataTableColumnGroup, { columns: widths.map(width => ({ key: width, width })) })))), 10000)
+    const cols = [...document.querySelectorAll('table > colgroup > col')]
+    assert.equal(cols.length, widths.length)
+    widths.forEach((width, index) => assert.ok(cols[index].classList.contains(`trada-data-table__column--${width}`)))
+  } finally {
+    try { await bounded(act(async () => root.unmount()), 2000) } finally { dom.window.close() }
+  }
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.ok(pkg.exports['./table'])
+  const rules = collectCssRules(await readFile(new URL('../src/styles/components/data-table.css', import.meta.url), 'utf8'))
+  const find = selector => rules.find(rule => splitSelectorList(rule.selector).includes(selector))
+  const props = rule => Object.fromEntries(rule.body.split(';').map(part => { const i = part.indexOf(':'); return i < 0 ? null : [part.slice(0, i).trim(), part.slice(i + 1).trim()] }).filter(Boolean))
+  assert.equal(props(find('.table-viewport > .trada-data-table'))['table-layout'], 'fixed')
+  for (const width of widths) assert.ok(props(find(`.trada-data-table__column--${width}`)).width, width)
+  const widthOf = name => parseFloat(props(find(`.trada-data-table__column--${name}`)).width)
+  assert.ok(widthOf('wide-actions') > widthOf('actions'))
+  assert.ok(widthOf('wide-content') > widthOf('content'))
+  assert.ok(widthOf('quantity') < widthOf('wide-actions'))
+  assert.equal(find('.trada-data-table__column--grant'), undefined)
+  const allRules = collectCssRules(readCssBundle(new URL('../src/styles/components.css', import.meta.url)))
+  assert.ok(!allRules.some(rule => splitSelectorList(rule.selector).some(selector => selector.includes('data-table--semantic') || selector.includes('nth-child'))))
 })

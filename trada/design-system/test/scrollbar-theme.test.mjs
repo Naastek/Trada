@@ -1,4 +1,4 @@
-import { readCssBundle } from './css-test-utils.mjs'
+import { collectCssRules, splitSelectorList, readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -20,18 +20,32 @@ async function collectCssFiles(dirUrl) {
 }
 
 test('shared styles theme every horizontal, vertical, and root scrollbar', async () => {
-  const css = await readCssBundle(foundationCssUrl)
+  const rules = collectCssRules(await readCssBundle(foundationCssUrl))
+  const declarations = rule => Object.fromEntries(rule.body.split(';').map(part => {
+    const colon = part.indexOf(':')
+    return colon < 0 ? null : [part.slice(0, colon).trim(), part.slice(colon + 1).trim()]
+  }).filter(Boolean))
+  const ruleFor = selector => {
+    const rule = rules.find(item => splitSelectorList(item.selector).includes(selector))
+    assert.ok(rule, `missing scrollbar selector ${selector}`)
+    return declarations(rule)
+  }
+  const tokens = Object.assign({}, ...collectCssRules(await readFile(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')).map(declarations))
+  for (const token of ['size', 'track', 'thumb', 'thumb-hover']) assert.ok(tokens[`--trada-scrollbar-${token}`])
+  for (const selector of ['html', '*', '*::before', '*::after']) {
+    const properties = declarations(rules.find(item => splitSelectorList(item.selector).includes(selector) && declarations(item)['scrollbar-width']))
+    assert.equal(properties['scrollbar-width'], 'thin')
+    assert.ok(properties['scrollbar-color'].includes('var(--trada-scrollbar-thumb)'))
+    assert.ok(properties['scrollbar-color'].includes('var(--trada-scrollbar-track)'))
+  }
+  const scrollbar = ruleFor('*::-webkit-scrollbar')
+  assert.equal(scrollbar.width, 'var(--trada-scrollbar-size)')
+  assert.equal(scrollbar.height, scrollbar.width)
+  assert.ok(ruleFor('*::-webkit-scrollbar-thumb').background.includes('var(--trada-scrollbar-thumb)'))
+  assert.ok(ruleFor('*::-webkit-scrollbar-thumb:hover').background.includes('var(--trada-scrollbar-thumb-hover)'))
+  assert.equal(ruleFor('*::-webkit-scrollbar-button').display, 'none')
+  assert.ok(ruleFor('*::-webkit-scrollbar-corner').background)
 
-  assert.match(css, /--trada-scrollbar-size:\s*10px;/)
-  assert.match(css, /--trada-scrollbar-track:/)
-  assert.match(css, /--trada-scrollbar-thumb:/)
-  assert.match(css, /--trada-scrollbar-thumb-hover:/)
-  assert.match(css, /html,\s*\n\*,\s*\n\*::before,\s*\n\*::after\s*\{[^}]*scrollbar-width:\s*thin;[^}]*scrollbar-color:/s)
-  assert.match(css, /\*::-webkit-scrollbar\s*\{[^}]*width:\s*var\(--trada-scrollbar-size\);[^}]*height:\s*var\(--trada-scrollbar-size\);/s)
-  assert.match(css, /\*::-webkit-scrollbar-thumb\s*\{[^}]*background:/s)
-  assert.match(css, /\*::-webkit-scrollbar-thumb:hover\s*\{[^}]*background:/s)
-  assert.match(css, /\*::-webkit-scrollbar-button\s*\{[^}]*display:\s*none;/s)
-  assert.match(css, /\*::-webkit-scrollbar-corner\s*\{[^}]*background:/s)
 })
 
 test('scrollbar appearance cannot be overridden outside the shared foundation', async () => {
@@ -41,7 +55,7 @@ test('scrollbar appearance cannot be overridden outside the shared foundation', 
   for (const fileUrl of cssFiles) {
     if (fileUrl.href === foundationCssUrl.href) continue
     const css = await readFile(fileUrl, 'utf8')
-    if (/scrollbar-(?:width|color)\s*:|::-webkit-scrollbar/.test(css)) {
+    if (collectCssRules(css).some(rule => splitSelectorList(rule.selector).some(selector => selector.includes('::-webkit-scrollbar')) || rule.body.split(';').some(declaration => ['scrollbar-width', 'scrollbar-color'].includes(declaration.split(':')[0].trim())))) {
       violations.push(fileUrl.pathname.replace(frontendRootUrl.pathname, 'frontend/'))
     }
   }

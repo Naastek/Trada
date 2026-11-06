@@ -1,19 +1,45 @@
 import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
-import { readdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
+import { JSDOM } from 'jsdom'
 import test from 'node:test'
 import ts from 'typescript'
 
 import {
   collectCssRules,
-  escapeRegExp,
   lineNumberAt,
-  selectorTargetsClass,
   splitSelectorList,
   stripCssComments,
 } from './css-test-utils.mjs'
 
-import { repoRoot, appSourceRoot, appManifestUrl, sharedUiSourceRoot, sharedShellCssUrl, sharedShellSourceUrl, shellSelectors, allowedExistingShellSelectorDefinitions, migratedDialogRootClasses, sharedLayoutSpacingSelectors, retiredOutsideHeadingClasses, collectFiles, collectAppSrcFiles, collectRuntimeEnabledFrontendFiles, repoPath, countOccurrences, selectorTargetsAnyClass, collectRuleSpacingDeclarations, collectTopLevelSelectorDefinitions, formatList, collectJsxOpeningTags, hasJsxProp } from './ui-unification-guard-helpers.mjs'
+import { repoRoot, appSourceRoot, appManifestUrl, sharedUiSourceRoot, sharedShellCssUrl, sharedShellSourceUrl, shellSelectors, allowedExistingShellSelectorDefinitions, migratedDialogRootClasses, sharedLayoutSpacingSelectors, retiredOutsideHeadingClasses, collectFiles, collectAppSrcFiles, collectRuntimeEnabledFrontendFiles, repoPath, countOccurrences, selectorTargetsAnyClass, collectRuleSpacingDeclarations, collectTopLevelSelectorDefinitions, formatList } from './ui-unification-guard-helpers.mjs'
+
+function walk(source, path, visit) {
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  function traverse(node) { visit(node, file); ts.forEachChild(node, traverse) }
+  traverse(file)
+}
+function opening(node, name) {
+  return (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText() === name
+}
+function attr(node, name) {
+  return node.attributes.properties.find(p => ts.isJsxAttribute(p) && p.name.getText() === name)
+}
+function strings(node) {
+  const values = []
+  if (node) {
+    function visit(n) { if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n)) values.push(n.text); ts.forEachChild(n, visit) }
+    visit(node)
+  }
+  return values
+}
+function calls(node, receiver, method, arg) {
+  return ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.expression.getText() === receiver && node.expression.name.text === method && node.arguments[0] && strings(node.arguments[0]).includes(arg)
+}
+function reactCreate(node, tag) {
+  return ts.isCallExpression(node) && (node.expression.getText() === 'createElement' || node.expression.getText() === 'React.createElement') && node.arguments[0] && strings(node.arguments[0]).includes(tag)
+}
+function line(file, node) { return file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1 }
 
 test('app CSS leaves ChoiceSelect popover positioning, stacking, and motion to shared UI', async () => {
   const cssFiles = await collectAppSrcFiles((name) => /\.css$/.test(name))
@@ -35,11 +61,10 @@ test('app CSS leaves ChoiceSelect popover positioning, stacking, and motion to s
     for (const rule of collectCssRules(source)) {
       if (!splitSelectorList(rule.selector).includes('.choice-select-popover')) continue
 
-      for (const match of rule.body.matchAll(/(^|[;\n])\s*([-\w]+)\s*:/g)) {
-        const property = match[2]
+      for (const declaration of rule.body.split(';')) {
+        const property = declaration.split(':', 1)[0].trim()
         if (!sharedOwnedProperties.has(property)) continue
-        const propertyIndex = rule.bodyStart + match.index + match[0].lastIndexOf(property)
-        violations.push(`${path}:${lineNumberAt(source, propertyIndex)} .choice-select-popover { ${property} }`)
+        violations.push(`${path}:${rule.line} .choice-select-popover { ${property} }`)
       }
     }
   }
@@ -80,19 +105,12 @@ test('apps do not redeclare local form wrappers that duplicate @trada/ui/form pr
     appSourceRoot,
     (name) => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && !/\.d\.ts$/.test(name),
   )
-  const localFormWrapperPatterns = [
-    { name: 'TextField', pattern: /function\s+TextField\s*\(/ },
-    { name: 'SelectField', pattern: /function\s+SelectField\s*\(/ },
-  ]
   const violations = []
-
   for (const fileUrl of files) {
-    const source = await readFile(fileUrl, 'utf8')
-    for (const { name, pattern } of localFormWrapperPatterns) {
-      if (pattern.test(source)) {
-        violations.push(`${repoPath(fileUrl)} defines local function ${name}`)
-      }
-    }
+    walk(await readFile(fileUrl, 'utf8'), repoPath(fileUrl), node => {
+      if (ts.isFunctionDeclaration(node) && ['TextField', 'SelectField'].includes(node.name?.text))
+        violations.push(`${repoPath(fileUrl)} defines local function ${node.name.text}`)
+    })
   }
 
   assert.deepEqual(
@@ -112,17 +130,11 @@ test('apps use the shared custom choice controls instead of native selects', asy
     const source = await readFile(fileUrl, 'utf8')
     const path = repoPath(fileUrl)
 
-    for (const match of source.matchAll(/<select\b/g)) {
-      violations.push(`${path}:${lineNumberAt(source, match.index)} renders <select>`)
-    }
-
-    for (const match of source.matchAll(/\bNativeSelectField\b/g)) {
-      violations.push(`${path}:${lineNumberAt(source, match.index)} references NativeSelectField`)
-    }
-
-    for (const match of source.matchAll(/(?:\bReact\.)?\bcreateElement\s*\(\s*['"]select['"]/g)) {
-      violations.push(`${path}:${lineNumberAt(source, match.index)} creates a select element imperatively`)
-    }
+    walk(source, path, (node, file) => {
+      if (opening(node, 'select')) violations.push(`${path}:${line(file, node)} renders <select>`)
+      if (ts.isIdentifier(node) && node.text === 'NativeSelectField') violations.push(`${path}:${line(file, node)} references NativeSelectField`)
+      if (reactCreate(node, 'select')) violations.push(`${path}:${line(file, node)} creates a select element imperatively`)
+    })
   }
 
   assert.deepEqual(
@@ -150,35 +162,30 @@ test('runtime frontends render no native checkbox controls', async () => {
     const source = await readFile(fileUrl, 'utf8')
     const path = repoPath(fileUrl)
 
-    if (/\.(?:[cm]?[jt]sx?|html)$/.test(fileUrl.pathname)) {
-      for (const tag of collectJsxOpeningTags(source, 'input')) {
-        const hasCheckboxLiteralType = /\btype\s*=\s*(?:["']checkbox["']|\{\s*["']checkbox["']\s*\})/i.test(tag.source)
-        const hasCheckboxInStaticExpression = /\btype\s*=\s*\{[^}]*["']checkbox["'][^}]*\}/i.test(tag.source)
-        if (hasCheckboxLiteralType || hasCheckboxInStaticExpression) {
-          violations.push(`${path}:${tag.line} renders <input type="checkbox">`)
+    if (!fileUrl.pathname.endsWith('.css')) {
+      const html = fileUrl.pathname.endsWith('.html') ? new JSDOM(source) : null
+      if (html) {
+        for (const input of html.window.document.querySelectorAll('input')) {
+          if (input.getAttribute('type')?.toLowerCase() === 'checkbox') violations.push(`${path} renders <input type="checkbox">`)
         }
       }
-
-      for (const match of source.matchAll(/(?:\bReact\.)?\bcreateElement\s*\(\s*["']input["']\s*,\s*\{[^}]*\btype\s*:\s*["']checkbox["']/gi)) {
-        violations.push(`${path}:${lineNumberAt(source, match.index)} creates an input checkbox imperatively`)
+      const scripts = html ? [...html.window.document.querySelectorAll('script:not([src])')].map(script => script.textContent) : [source]
+      for (const script of scripts) {
+        const created = new Set()
+        walk(script, path, node => {
+          if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && calls(node.initializer, 'document', 'createElement', 'input')) created.add(node.name.text)
+          if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left) && calls(node.right, 'document', 'createElement', 'input')) created.add(node.left.text)
+        })
+        walk(script, path, (node, file) => {
+          const report = message => violations.push(`${path}:${line(file, node)} ${message}`)
+          if (opening(node, 'input') && strings(attr(node, 'type')?.initializer).some(v => v.toLowerCase() === 'checkbox')) report('renders <input type="checkbox">')
+          if (reactCreate(node, 'input') && node.arguments[1] && ts.isObjectLiteralExpression(node.arguments[1]) && node.arguments[1].properties.some(p => ts.isPropertyAssignment(p) && p.name.getText() === 'type' && strings(p.initializer).some(v => v.toLowerCase() === 'checkbox'))) report('creates an input checkbox imperatively')
+          const isCreated = n => (ts.isIdentifier(n) && created.has(n.text)) || calls(n, 'document', 'createElement', 'input')
+          if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && node.left.name.text === 'type' && isCreated(node.left.expression) && strings(node.right).some(v => v.toLowerCase() === 'checkbox')) report('assigns checkbox to a document-created input')
+          if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'setAttribute' && isCreated(node.expression.expression) && strings(node.arguments[0]).some(v => v.toLowerCase() === 'type') && strings(node.arguments[1]).some(v => v.toLowerCase() === 'checkbox')) report('sets checkbox on a document-created input')
+        })
       }
-
-      for (const match of source.matchAll(/\b([A-Za-z_$][\w$]*)\s*=\s*document\.createElement\s*\(\s*["']input["']\s*\)/g)) {
-        const [statement, variableName] = match
-        const remainder = source.slice(match.index + statement.length)
-        const assignment = new RegExp(`\\b${escapeRegExp(variableName)}\\.type\\s*=\\s*["']checkbox["']`, 'i').exec(remainder)
-        const attribute = new RegExp(`\\b${escapeRegExp(variableName)}\\.setAttribute\\s*\\(\\s*["']type["']\\s*,\\s*["']checkbox["']`, 'i').exec(remainder)
-        if (assignment) violations.push(`${path}:${lineNumberAt(source, match.index + statement.length + assignment.index)} assigns checkbox to a document-created input`)
-        if (attribute) violations.push(`${path}:${lineNumberAt(source, match.index + statement.length + attribute.index)} sets checkbox on a document-created input`)
-      }
-
-      for (const match of source.matchAll(/\bdocument\.createElement\s*\(\s*["']input["']\s*\)\s*\.\s*type\s*=\s*["']checkbox["']/gi)) {
-        violations.push(`${path}:${lineNumberAt(source, match.index)} assigns checkbox to a document-created input`)
-      }
-
-      for (const match of source.matchAll(/\bdocument\.createElement\s*\(\s*["']input["']\s*\)\s*\.\s*setAttribute\s*\(\s*["']type["']\s*,\s*["']checkbox["']/gi)) {
-        violations.push(`${path}:${lineNumberAt(source, match.index)} sets checkbox on a document-created input`)
-      }
+      html?.window.close()
     }
 
     if (fileUrl.pathname.endsWith('.css')) {
@@ -227,21 +234,11 @@ test('app Page descriptions and eyebrows are only used with visible titles', asy
   for (const fileUrl of files) {
     const source = await readFile(fileUrl, 'utf8')
 
-    // This pragmatic scan checks literal <Page ...> opening tags in non-test app TSX.
-    // It intentionally does not expand prop spreads or aliases; production pages are
-    // expected to use the shared Page name directly so guard failures stay low-noise.
-    for (const tag of collectJsxOpeningTags(source, 'Page')) {
-      const hasDeadDescription = hasJsxProp(tag.source, 'description')
-      const hasDeadEyebrow = hasJsxProp(tag.source, 'eyebrow')
-      if (!hasDeadDescription && !hasDeadEyebrow) continue
-      if (hasJsxProp(tag.source, 'showTitle')) continue
-
-      const props = [
-        hasDeadDescription ? 'description' : null,
-        hasDeadEyebrow ? 'eyebrow' : null,
-      ].filter(Boolean)
-      violations.push(`${repoPath(fileUrl)}:${tag.line} <Page> passes ${props.join(' + ')} without showTitle`)
-    }
+    walk(source, repoPath(fileUrl), (node, file) => {
+      if (!opening(node, 'Page')) return
+      const props = ['description', 'eyebrow'].filter(name => attr(node, name))
+      if (props.length && !attr(node, 'showTitle')) violations.push(`${repoPath(fileUrl)}:${line(file, node)} <Page> passes ${props.join(' + ')} without showTitle`)
+    })
   }
 
   assert.deepEqual(
@@ -256,18 +253,11 @@ test('apps do not define a local Page component that shadows @trada/ui/surfaces'
     appSourceRoot,
     (name) => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && !/\.d\.ts$/.test(name),
   )
-  const pageDefinitionPatterns = [
-    /\bexport\s+(?:default\s+)?function\s+Page\s*\(/,
-    /(?<![\w$])function\s+Page\s*\(/,
-    /\b(?:export\s+)?const\s+Page\b\s*(?::[^=]+)?=/,
-  ]
   const violations = []
-
   for (const fileUrl of files) {
-    const source = await readFile(fileUrl, 'utf8')
-    if (pageDefinitionPatterns.some((pattern) => pattern.test(source))) {
-      violations.push(repoPath(fileUrl))
-    }
+    walk(await readFile(fileUrl, 'utf8'), repoPath(fileUrl), node => {
+      if ((ts.isFunctionDeclaration(node) && node.name?.text === 'Page') || (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'Page' && node.initializer && (node.parent.flags & ts.NodeFlags.Const))) violations.push(repoPath(fileUrl))
+    })
   }
 
   assert.deepEqual(
@@ -285,10 +275,16 @@ test('retired local outside-heading classes do not reappear in app source', asyn
 
   for (const fileUrl of files) {
     const source = await readFile(fileUrl, 'utf8')
+    const values = []
+    if (fileUrl.pathname.endsWith('.css')) {
+      for (const rule of collectCssRules(source)) values.push(rule.selector, rule.body)
+    } else {
+      walk(source, repoPath(fileUrl), node => {
+        if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) values.push(node.text)
+      })
+    }
     for (const className of retiredOutsideHeadingClasses) {
-      if (source.includes(className)) {
-        violations.push(`${repoPath(fileUrl)} contains ${className}`)
-      }
+      if (values.some(value => value.includes(className))) violations.push(`${repoPath(fileUrl)} contains ${className}`)
     }
   }
 
@@ -341,19 +337,19 @@ test('migrated simple dialog root classes are only applied to shared Modal', asy
     appSourceRoot,
     (name) => /\.tsx$/.test(name) && !/\.(test|spec)\./.test(name),
   )
-  const classAttributePattern = /<([A-Za-z][\w.]*)\b[^<>]*\bclassName=\{?["'`]([^"'`}]*)["'`]\}?/g
   const forbiddenClasses = new Set(migratedDialogRootClasses)
   const violations = []
 
   for (const fileUrl of files) {
     const source = await readFile(fileUrl, 'utf8')
-    for (const match of source.matchAll(classAttributePattern)) {
-      const [, tagName, className] = match
-      const classes = className.split(/\s+/).filter(Boolean)
-      const matchedClass = classes.find((classNamePart) => forbiddenClasses.has(classNamePart))
-      if (!matchedClass || tagName === 'Modal') continue
-      violations.push(`${repoPath(fileUrl)} uses ${matchedClass} on <${tagName}>`)
-    }
+    walk(source, repoPath(fileUrl), node => {
+      if (!(ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) return
+      const tagName = node.tagName.getText()
+      if (tagName === 'Modal') return
+      for (const value of strings(attr(node, 'className')?.initializer)) {
+        for (const className of value.split(/\s+/)) if (forbiddenClasses.has(className)) violations.push(`${repoPath(fileUrl)} uses ${className} on <${tagName}>`)
+      }
+    })
   }
 
   assert.deepEqual(
@@ -371,11 +367,9 @@ test('app upload flows use shared FileInput instead of native file controls', as
 
   for (const fileUrl of files) {
     const source = await readFile(fileUrl, 'utf8')
-    for (const tag of collectJsxOpeningTags(source, 'input')) {
-      if (/\btype\s*=\s*["']file["']/.test(tag.source)) {
-        violations.push(`${repoPath(fileUrl)}:${tag.line}`)
-      }
-    }
+    walk(source, repoPath(fileUrl), (node, file) => {
+      if (opening(node, 'input') && strings(attr(node, 'type')?.initializer).includes('file')) violations.push(`${repoPath(fileUrl)}:${line(file, node)}`)
+    })
   }
 
   assert.deepEqual(

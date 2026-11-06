@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -16,7 +15,6 @@ for (const [app, entry] of [
   ['stoka', 'frontend/apps/stoka/src/components/StokaFeishuPullStatus.tsx'],
 ]) {
   test(`${app} sync adapter compiles when the other Apps are unavailable`, async () => {
-    assert.match(readFileSync(path.join(root, entry), 'utf8'), /from ['"]@trada\/ui\/syncStatus['"]/)
     const result = await build({
       absWorkingDir: root,
       entryPoints: [entry],
@@ -38,6 +36,7 @@ for (const [app, entry] of [
         },
       }],
     })
+    assert.ok(result.metafile.inputs[entry].imports.some(item => item.path === 'trada/design-system/src/syncStatus.tsx'), `${entry} must directly import @trada/ui/syncStatus`)
     const inputs = Object.keys(result.metafile.inputs)
     assert.ok(inputs.includes('trada/design-system/src/syncStatus.tsx'))
     assert.ok(inputs.every(file => !file.startsWith('frontend/apps/') || file.startsWith(`frontend/apps/${app}/`)))

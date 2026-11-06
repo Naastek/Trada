@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
+import ts from 'typescript'
+import { JSDOM } from 'jsdom'
 
 const repo = new URL('../../../', import.meta.url)
 const read = (path) => readFile(new URL(path, repo), 'utf8')
@@ -23,6 +25,20 @@ async function walk(directory) {
   }))).flat()
 }
 
+// Read @import targets from the CSSOM a browser would build for this source.
+function cssImports(source) {
+  const dom = new JSDOM('<!doctype html><style></style>', { url: 'https://example.test/' })
+  try {
+    const style = dom.window.document.querySelector('style')
+    style.textContent = source
+    return Array.from(style.sheet.cssRules)
+      .filter(rule => rule.type === dom.window.CSSRule.IMPORT_RULE)
+      .map(rule => rule.href)
+  } finally {
+    dom.window.close()
+  }
+}
+
 function resolveSpecifier(specifier, importer) {
   if (specifier.startsWith('@trada/ui/')) {
     const target = uiExports['./' + specifier.slice('@trada/ui/'.length)]
@@ -41,8 +57,8 @@ async function reachableCss(roots) {
     if (reached.has(url.href)) continue
     reached.add(url.href)
     const css = await readFile(url, 'utf8')
-    for (const match of css.matchAll(/@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g)) {
-      const target = resolveSpecifier(match[1], url)
+    for (const specifier of cssImports(css)) {
+      const target = resolveSpecifier(specifier, url)
       if (target) queue.push(target)
     }
   }
@@ -58,10 +74,15 @@ for (const app of apps) {
     const roots = []
     for (const { url, text } of contents) {
       if (url.pathname.endsWith('.css')) continue
-      for (const match of text.matchAll(/import\s+['"]([^'"]+\.css)['"]/g)) {
-        const target = resolveSpecifier(match[1], url)
-        if (target) roots.push(target)
+      const ast = ts.createSourceFile(url.pathname, text, ts.ScriptTarget.Latest, true, url.pathname.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+      function visit(node) {
+        if (ts.isImportDeclaration(node) && !node.importClause && ts.isStringLiteralLike(node.moduleSpecifier) && node.moduleSpecifier.text.endsWith('.css')) {
+          const target = resolveSpecifier(node.moduleSpecifier.text, url)
+          if (target) roots.push(target)
+        }
+        ts.forEachChild(node, visit)
       }
+      visit(ast)
     }
     const reached = await reachableCss(roots)
     for (const [moduleKey, component] of used) {

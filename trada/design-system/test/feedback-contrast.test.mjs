@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
+import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
 const css = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')
-const declarations = text => Object.fromEntries([...text.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, key, value]) => [key, value.trim()]))
-const base = declarations(css.match(/:root\s*\{([\s\S]*?)\}/)[1])
+const rules = collectCssRules(css)
+const declarations = selector => Object.fromEntries(rules.filter(rule => rule.atRules.length === 0 && splitSelectorList(rule.selector).includes(selector)).flatMap(rule => rule.body.split(';').map(declaration => {
+  const colon = declaration.indexOf(':')
+  return colon < 0 ? null : [declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim()]
+}).filter(Boolean)))
+const base = declarations(':root')
 function color(key, tokens) {
   const value = tokens[key]
   const variable = /^var\((--[\w-]+)\)$/.exec(value)
@@ -17,10 +22,10 @@ function luminance(hex) {
 function ratio(a, b) { const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y); return (light + .05) / (dark + .05) }
 for (const scheme of ['light', 'dark']) for (const preset of ['turquoise', 'indigo', 'terracotta', 'graphite']) {
   test(`${scheme}/${preset} small feedback text and primary labels meet 4.5:1 on declared surfaces`, () => {
-    const override = css.match(new RegExp(`:root\\[data-theme="${preset}"\\]\\s*\\{([\\s\\S]*?)\\}`))
-    const dark = scheme === 'dark' ? css.match(/:root\[data-theme-scheme="dark"\]\s*\{([\s\S]*?)\}/)?.[1] : ''
-    const darkBrand = scheme === 'dark' ? css.match(new RegExp(`:root\\[data-theme-scheme="dark"\\]\\[data-theme="${preset}"\\]\\s*\\{([\\s\\S]*?)\\}`))?.[1] : ''
-    const tokens = { ...base, ...declarations(override?.[1] ?? ''), ...declarations(dark ?? ''), ...declarations(darkBrand ?? '') }
+    const override = declarations(`:root[data-theme="${preset}"]`)
+    const dark = scheme === 'dark' ? declarations(':root[data-theme-scheme="dark"]') : {}
+    const darkBrand = scheme === 'dark' ? declarations(`:root[data-theme-scheme="dark"][data-theme="${preset}"]`) : {}
+    const tokens = { ...base, ...override, ...dark, ...darkBrand }
     for (const [foreground, background] of [
       ['--color-text-muted', '--color-surface'], ['--color-text-muted', '--color-surface-muted'], ['--color-text-muted', '--color-app-bg'],
       ['--color-warning', '--color-warning-soft'], ['--color-ok', '--color-ok-soft'], ['--color-danger', '--color-danger-soft'],

@@ -76,6 +76,13 @@ export function collectCssRules(source) {
       continue
     }
 
+    // A statement at-rule (`@import "./x.css";`) opens no block. Treat its
+    // terminator as a boundary so it cannot leak into the next selector prelude.
+    if (character === ';' && !stack.some((entry) => entry.isStyleRule)) {
+      lastBoundary = index + 1
+      continue
+    }
+
     if (character === '}') {
       const rule = stack.pop()
 

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
-import { collectCssRules, readCssBundle, splitSelectorList } from './css-test-utils.mjs'
+import { JSDOM } from 'jsdom'
+import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
 
 const repo = new URL('../../../', import.meta.url)
 const read = path => readFile(new URL(path, repo), 'utf8')
@@ -21,14 +22,29 @@ const sources = (await Promise.all(apps.map(async app => {
 }))).flat()
 
 test('both shared style entry points deliver floating styles to every runtime app', async () => {
-  const components = await readCssBundle(new URL('trada/design-system/src/styles/components.css', repo))
-  const aggregate = await read('trada/design-system/src/styles.css')
-  // CSS imports must precede style rules or the browser silently drops them.
-  assert.match(components.trimStart(), /^@import ['"]\.\/floating\.css['"];/)
-  assert.match(aggregate, /@import ['"]\.\/styles\/components\.css['"];/)
+  const cssImports = css => {
+    const dom = new JSDOM('<!doctype html><style></style>', { url: 'https://example.test/' })
+    const style = dom.window.document.querySelector('style')
+    style.textContent = css
+    const rules = Array.from(style.sheet.cssRules)
+    const imports = rules.filter(rule => rule.type === dom.window.CSSRule.IMPORT_RULE)
+    const result = { imports: imports.map(rule => rule.href), firstIsImport: rules[0]?.type === dom.window.CSSRule.IMPORT_RULE }
+    dom.window.close()
+    return result
+  }
+  const components = cssImports(await read('trada/design-system/src/styles/components.css'))
+  const aggregate = cssImports(await read('trada/design-system/src/styles.css'))
+  // Imports must precede style rules or the browser silently drops them.
+  assert.equal(components.firstIsImport, true)
+  assert.equal(components.imports[0], './floating.css')
+  assert.ok(aggregate.imports.includes('./styles/components.css'))
   for (const app of apps) {
-    const imports = sources.filter(entry => entry.app === app.key).map(entry => entry.source).join('\n')
-    assert.match(imports, /(?:import\s+|@import\s+)['"]@trada\/ui\/(?:styles\.css|styles\/components\.css)['"]/, app.key)
+    const imports = sources.filter(entry => entry.app === app.key).flatMap(entry => {
+      if (entry.path.pathname.endsWith('.css')) return cssImports(entry.source).imports
+      const tree = ts.createSourceFile(entry.path.pathname, entry.source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+      return tree.statements.filter(ts.isImportDeclaration).map(node => node.moduleSpecifier.text)
+    })
+    assert.ok(imports.some(specifier => ['@trada/ui/styles.css', '@trada/ui/styles/components.css'].includes(specifier)), app.key)
   }
 })
 
@@ -68,7 +84,10 @@ test('floating infrastructure has no dependency on an application lifecycle or b
   const imports = tree.statements.filter(ts.isImportDeclaration).map(node => node.moduleSpecifier.text)
   assert.deepEqual(imports.filter(specifier => !['react', 'react-dom', './scrollArea'].includes(specifier)), [])
   for (const app of ['formdesk', 'stoka', 'expenses', 'richer']) {
-    const appSources = sources.filter(entry => entry.app === app).map(entry => entry.source).join('\n')
-    assert.match(appSources, /from ['"]@trada\/ui\/floating['"]/, `${app} source tree`)
+    const imports = sources.filter(entry => entry.app === app && entry.path.pathname.endsWith('.tsx')).flatMap(entry => {
+      const tree = ts.createSourceFile(entry.path.pathname, entry.source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+      return tree.statements.filter(ts.isImportDeclaration).map(node => node.moduleSpecifier.text)
+    })
+    assert.ok(imports.includes('@trada/ui/floating'), `${app} source tree`)
   }
 })

@@ -5,6 +5,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
+import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
 
 const { FloatingInteractionScope, FloatingPopover } = await tsImport('../src/floating.tsx', import.meta.url)
 const { SyncStatusReadout } = await tsImport('../src/syncStatus.tsx', import.meta.url)
@@ -187,7 +188,14 @@ test('sync readout does not open details while they are suspended', async () => 
 
 test('sync readouts keep a touch-sized target on narrow or coarse-pointer screens', async () => {
   const css = await readFile(new URL('../src/styles/floating.css', import.meta.url), 'utf8')
-  assert.match(css, /@media \(max-width: 1023px\), \(pointer: coarse\) \{\s*\.trada-floating-action, \.trada-sync-status-readout,[\s\S]*?\{ min-height: 44px; \}/)
+  const rule = collectCssRules(css).find(item => splitSelectorList(item.selector).includes('.trada-sync-status-readout') && item.atRules.some(at => at.includes('pointer: coarse') && /max-width:\s*(\d+)px/.test(at) && Number(at.match(/max-width:\s*(\d+)px/)[1]) >= 1023))
+  assert.ok(rule)
+  assert.ok(splitSelectorList(rule.selector).includes('.trada-floating-action'))
+  const conditions = rule.atRules[0].split(',')
+  assert.ok(conditions.some(condition => condition.includes('pointer: coarse')))
+  assert.ok(conditions.some(condition => /max-width:\s*(\d+)px/.test(condition) && Number(condition.match(/max-width:\s*(\d+)px/)[1]) >= 1023))
+  const height = rule.body.split(';').map(part => part.split(':').map(value => value.trim())).find(([name]) => name === 'min-height')?.[1]
+  assert.ok(height?.endsWith('px') && parseFloat(height) >= 44)
 })
 
 test('dialog fields support Tab and menu navigation skips disabled items', async () => {

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
+import ts from 'typescript'
 
 const root = new URL('../../../', import.meta.url)
 const manifest = JSON.parse(await readFile(new URL('trada/foundation/shared/src/app-manifest.json', root), 'utf8'))
@@ -30,7 +31,14 @@ test('the independent launcher matches shared Chinese categories, brands and ord
       groups[i].options.map(option => [option.href, option.label]))
   }
   const shell = await readFile(new URL('../src/shell.tsx', import.meta.url), 'utf8')
-  assert.doesNotMatch(shell, /group\.englishLabel/)
+  const ast = ts.createSourceFile('shell.tsx', shell, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  let usesEnglishLabel = false
+  function visit(node) {
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'group' && node.name.text === 'englishLabel') usesEnglishLabel = true
+    ts.forEachChild(node, visit)
+  }
+  visit(ast)
+  assert.equal(usesEnglishLabel, false)
   for (const category of TRADA_APP_CATEGORIES) assert.match(category.label, /[\u4e00-\u9fff]/)
   dom.window.close()
 })

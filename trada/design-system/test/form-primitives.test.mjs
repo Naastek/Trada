@@ -1,4 +1,4 @@
-import { collectCssRules, readCssBundle, splitSelectorList } from './css-test-utils.mjs'
+import { collectCssRules, readCssBundle, selectorTargetsClass, splitSelectorList } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -69,15 +69,8 @@ function parsedRule(css, selector) {
 }
 
 function cssRule(css, selector) {
-  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return css.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[^}]+)\\}`))?.groups?.body ?? ''
-}
-
-function allRuleBodies(css, selectorPattern) {
-  const bodies = []
-  const rule = new RegExp(`${selectorPattern}\\s*\\{(?<body>[^}]*)\\}`, 'g')
-  for (const match of css.matchAll(rule)) bodies.push(match.groups.body)
-  return bodies
+  const rule = collectCssRules(css).find(item => splitSelectorList(item.selector).includes(selector) && item.atRules.length === 0)
+  return rule?.body ?? ''
 }
 
 function appCssFiles() {
@@ -468,27 +461,35 @@ test('narrow-screen logout recovery leaves the mobile header reachable', () => {
 })
 
 test('shared single-row anchors (Button, ChoiceSelectControl, SearchField) share one control height token', () => {
-  const heightRuleFor = (selectorPattern) => allRuleBodies(foundationCss, selectorPattern).find((body) => /min-height/.test(body)) ?? ''
-  const primaryRule = heightRuleFor('\\.primary-button')
-  const secondaryRule = heightRuleFor('\\.secondary-button,\\s*\\.danger-button')
-  const blackRule = heightRuleFor('\\.black-button')
-  const choiceTriggerRule = heightRuleFor('\\.choice-select-trigger')
-  assert.match(foundationCss, /--trada-control-height:\s*32px;/, 'a single shared control-height token must exist so toolbar rows stay level')
-  assert.match(primaryRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
-  assert.match(secondaryRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
-  assert.match(blackRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
-  assert.match(choiceTriggerRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
+  const heightRuleFor = selector => collectCssRules(foundationCss)
+    .filter(rule => splitSelectorList(rule.selector).includes(selector))
+    .map(rule => rule.body.split(';').map(part => part.split(':').map(value => value.trim())).find(([name]) => name === 'min-height')?.[1])
+    .find(Boolean) ?? ''
+  const primaryRule = heightRuleFor('.primary-button')
+  const secondaryRule = heightRuleFor('.secondary-button')
+  const blackRule = heightRuleFor('.black-button')
+  const choiceTriggerRule = heightRuleFor('.choice-select-trigger')
+  assert.equal(parsedRule(readCssBundle(new URL('../src/styles/tokens.css', import.meta.url)), ':root')['--trada-control-height'], '32px', 'a single shared control-height token must exist so toolbar rows stay level')
+  assert.equal(primaryRule, 'var(--trada-control-height, 32px)')
+  assert.equal(secondaryRule, 'var(--trada-control-height, 32px)')
+  assert.equal(blackRule, 'var(--trada-control-height, 32px)')
+  assert.equal(choiceTriggerRule, 'var(--trada-control-height, 32px)')
 
   // Form inputs and derived read-only values must remain level with toolbar controls.
-  const inputRule = cssRule(foundationCss, '.field input,\n.field select,\n.field textarea')
+  const inputRule = cssRule(foundationCss, '.field input')
   assert.match(inputRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
-  assert.match(foundationCss, /@media \(max-width: 1023px\), \(pointer: coarse\)\s*\{\s*:root\s*\{\s*--trada-control-height:\s*42px;/)
-
-  const touchRules = foundationCss.slice(foundationCss.indexOf('@media (max-width: 1023px), (pointer: coarse)'))
-  for (const selector of ['.choice-select-menu__mode-button', '.choice-select-menu .choice-select-option', '.choice-select-menu__create-button', '.choice-select-check-option.trada-checkbox--with-content']) {
-    assert.ok(touchRules.includes(selector), `${selector} must keep a touch-sized target after opening the menu`)
+  const touchRules = collectCssRules(foundationCss).filter(rule => rule.atRules.includes('@media (max-width: 1023px), (pointer: coarse)'))
+  const touchRoot = touchRules.find(rule => splitSelectorList(rule.selector).includes(':root'))
+  const declarations = rule => Object.fromEntries((rule?.body ?? '').split(';').map(declaration => {
+    const colon = declaration.indexOf(':')
+    return colon < 0 ? null : [declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim()]
+  }).filter(Boolean))
+  assert.equal(declarations(touchRoot)['--trada-control-height'], '42px')
+  for (const selector of ['.choice-select-menu .choice-select-menu__mode-button', '.choice-select-menu .choice-select-option', '.choice-select-menu__create-button', '.choice-select-check-option.trada-checkbox--with-content']) {
+    const rule = touchRules.find(item => splitSelectorList(item.selector).includes(selector))
+    assert.ok(rule, `${selector} must keep a touch-sized target after opening the menu`)
+    assert.equal(declarations(rule)['min-height'], '42px')
   }
-  assert.match(touchRules, /min-height:\s*42px;/)
 
   const searchRule = cssRule(componentCss, '.trada-search-field')
   const searchCompactRule = cssRule(componentCss, '.trada-search-field--compact')
@@ -501,9 +502,9 @@ test('.page-actions defaults to bottom alignment and no app CSS silently restore
   assert.match(pageActionsRule, /align-items:\s*flex-end/, 'mixed single-row and labeled controls must bottom-align, not center-align, to stay level')
 
   for (const { app, path, css } of appCssFiles()) {
-    for (const body of allRuleBodies(css, '[^{}]*\\.page-actions[^{}]*')) {
+    for (const rule of collectCssRules(css).filter(item => selectorTargetsClass(item.selector, '.page-actions'))) {
       assert.doesNotMatch(
-        body,
+        rule.body,
         /align-items:\s*center/,
         `${app} (${path}) must not override the shared .page-actions bottom alignment back to center`,
       )

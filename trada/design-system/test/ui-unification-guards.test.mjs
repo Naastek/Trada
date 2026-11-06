@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
+import React, { act } from 'react'
+import { JSDOM } from 'jsdom'
+import { tsImport } from 'tsx/esm/api'
 
 import {
   collectCssRules,
@@ -14,6 +17,34 @@ import {
 } from './css-test-utils.mjs'
 
 import { repoRoot, appSourceRoot, appManifestUrl, sharedUiSourceRoot, sharedShellCssUrl, sharedShellSourceUrl, shellSelectors, allowedExistingShellSelectorDefinitions, migratedDialogRootClasses, sharedLayoutSpacingSelectors, retiredOutsideHeadingClasses, collectFiles, collectAppSrcFiles, collectRuntimeEnabledFrontendFiles, repoPath, countOccurrences, selectorTargetsAnyClass, collectRuleSpacingDeclarations, collectTopLevelSelectorDefinitions, formatList, collectJsxOpeningTags, hasJsxProp } from './ui-unification-guard-helpers.mjs'
+
+const initialDom = new JSDOM('<!doctype html>')
+globalThis.window = initialDom.window
+globalThis.document = initialDom.window.document
+const { createRoot } = await import('react-dom/client')
+const { AppShell } = await tsImport('../src/shell.tsx', import.meta.url)
+async function withDom(run) {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { pretendToBeVisual: true })
+  dom.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'Element', 'Node', 'File']) globalThis[name] = name === 'window' ? dom.window : dom.window[name]
+  const root = createRoot(document.getElementById('root'))
+  const bounded = async (work, ms) => { let timer; try { return await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('render did not settle')), ms) })]) } finally { clearTimeout(timer) } }
+  try { await bounded(run(element => act(async () => root.render(element))), 10000) }
+  finally { try { await bounded(act(async () => root.unmount()), 2000) } finally { dom.window.close() } }
+}
+
+function ast(source) { return ts.createSourceFile('app.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX) }
+function nodes(tree, predicate) {
+  const found = []
+  const visit = node => { if (predicate(node)) found.push(node); ts.forEachChild(node, visit) }
+  visit(tree)
+  return found
+}
+function opening(tree) { return nodes(tree, node => ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) }
+function attr(node, name) { return node.attributes.properties.find(item => ts.isJsxAttribute(item) && item.name.text === name)?.initializer }
+function literal(node) { return node && ts.isStringLiteral(node) ? node.text : '' }
+function cssProperties(rule) { return Object.fromEntries(rule.body.split(';').map(part => { const i = part.indexOf(':'); return i < 0 ? null : [part.slice(0, i).trim(), part.slice(i + 1).trim()] }).filter(Boolean)) }
 
 // Phase F coverage note:
 // - z-index ladder and .modal-backdrop token usage are covered below in this file.
@@ -36,13 +67,15 @@ test('AppShell-adopting apps use the shared shell skeleton via slots', async () 
     const source = await readFile(appFileUrl, 'utf8')
     const path = repoPath(appFileUrl)
 
-    if (!source.includes('<AppShell')) {
+    const tree = ast(source)
+    const tags = opening(tree)
+    if (!tags.some(tag => tag.tagName.getText(tree) === 'AppShell')) {
       violations.push(`${path} must render <AppShell`)
     }
-    if (source.includes('<aside className="sidebar"')) {
+    if (tags.some(tag => tag.tagName.getText(tree) === 'aside' && literal(attr(tag, 'className')) === 'sidebar')) {
       violations.push(`${path} must not hand-write <aside className="sidebar"`)
     }
-    if (source.includes('<header className="mobile-header"')) {
+    if (tags.some(tag => tag.tagName.getText(tree) === 'header' && literal(attr(tag, 'className')) === 'mobile-header')) {
       violations.push(`${path} must not hand-write <header className="mobile-header"`)
     }
   }
@@ -81,11 +114,9 @@ test('app CSS does not re-own shared AppShell and sidebar structure', async () =
       const selectors = splitSelectorList(rule.selector)
       if (!selectors.includes('.app-shell') && !selectors.includes('.sidebar')) continue
 
-      for (const match of rule.body.matchAll(/(^|[;\n])\s*([-\w]+)\s*:/g)) {
-        const property = match[2]
+      for (const property of Object.keys(cssProperties(rule))) {
         if (!structuralProperties.has(property)) continue
-        const propertyIndex = rule.bodyStart + match.index + match[0].lastIndexOf(property)
-        violations.push(`${path}:${lineNumberAt(source, propertyIndex)} ${rule.selector} { ${property} }`)
+        violations.push(`${path}:${rule.line} ${rule.selector} { ${property} }`)
       }
     }
   }
@@ -98,13 +129,14 @@ test('app CSS does not re-own shared AppShell and sidebar structure', async () =
 })
 
 test('AppShell chooses the visible mobile toggle contrast without changing IconButton defaults', async () => {
-  const shellSource = await readFile(sharedShellSourceUrl, 'utf8')
+  await withDom(async render => {
+    const props = { collapsed: false, onToggleCollapsed() {}, brand: { title: '测试' }, nav: null, footer: null, appSwitchOptions: [], version: '1.0.0', mobile: { menuOpen: false, onToggleMenu() {}, menu: null } }
+    await render(React.createElement(AppShell, props, '内容'))
+    assert.ok(!document.querySelector('.mobile-menu-toggle').classList.contains('icon-button--light'))
+    await render(React.createElement(AppShell, { ...props, mobile: { ...props.mobile, light: true } }, '内容'))
+    assert.ok(document.querySelector('.mobile-menu-toggle').classList.contains('icon-button--light'))
+  })
 
-  assert.match(
-    shellSource,
-    /light=\{mobile\.light \?\? false\}/,
-    'AppShell mobile toggles must opt into the dark-background icon contrast explicitly',
-  )
 })
 
 test('Richer leaves shared desktop navigation and footer chrome intact', async () => {
@@ -115,12 +147,15 @@ test('Richer leaves shared desktop navigation and footer chrome intact', async (
     readFile(appStylesUrl, 'utf8'),
   ])
 
-  assert.match(appSource, /className="nav-list richer-nav"/)
-  assert.doesNotMatch(appSource, /footer=\{\s*<div className="richer-user">/s)
-  assert.doesNotMatch(appSource, /richer-nav-group--business-center/)
-  assert.doesNotMatch(appStyles, /\.richer-nav\s+\.nav-item\s*\{[^}]*background\s*:/s)
-  assert.doesNotMatch(appStyles, /richer-nav-group--business-center/)
-  assert.doesNotMatch(appStyles, /\.richer-user\b/)
+  const tree = ast(appSource)
+  const tags = opening(tree)
+  assert.ok(tags.some(tag => literal(attr(tag, 'className')).split(/\s+/).includes('richer-nav') && literal(attr(tag, 'className')).split(/\s+/).includes('nav-list')))
+  assert.ok(!tags.some(tag => literal(attr(tag, 'className')).split(/\s+/).includes('richer-user')))
+  assert.ok(!tags.some(tag => literal(attr(tag, 'className')).includes('richer-nav-group--business-center')))
+  const rules = collectCssRules(appStyles)
+  assert.ok(!rules.some(rule => splitSelectorList(rule.selector).some(selector => selector.includes('.richer-nav .nav-item')) && cssProperties(rule).background))
+  assert.ok(!rules.some(rule => splitSelectorList(rule.selector).some(selector => selectorTargetsAnyClass(selector, ['.richer-nav-group--business-center', '.richer-user']))))
+
 })
 
 test('mobile navigation keeps native nav, link, and button semantics instead of incomplete ARIA menu roles', async () => {
@@ -141,10 +176,13 @@ test('mobile navigation keeps native nav, link, and button semantics instead of 
     const visit = (node, insideMobileNavigation = false) => {
       const opening = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null
       const attrs = opening?.attributes.properties ?? []
-      const attr = (name) => attrs.find((item) => ts.isJsxAttribute(item) && item.name.getText(tree) === name)?.initializer?.getText(tree) ?? ''
-      const mobile = insideMobileNavigation || /mobile-menu(?:__|[\s"'])/.test(attr('className'))
-      if (mobile && /^["']menu(?:item)?["']$/.test(attr('role'))) {
-        violations.push(`${repoPath(fileUrl)}:${lineNumberAt(source, node.getStart(tree))} mobile navigation cannot use ${attr('role')}`)
+      const attribute = name => attrs.find(item => ts.isJsxAttribute(item) && item.name.text === name)?.initializer
+      const classValue = attribute('className')
+      const strings = classValue ? nodes(classValue, item => ts.isStringLiteral(item) || ts.isNoSubstitutionTemplateLiteral(item)).map(item => item.text) : []
+      const mobile = insideMobileNavigation || strings.some(value => value.split(/\s+/).some(name => name === 'mobile-menu' || name.startsWith('mobile-menu__')))
+      const role = literal(attribute('role'))
+      if (mobile && ['menu', 'menuitem'].includes(role)) {
+        violations.push(`${repoPath(fileUrl)}:${lineNumberAt(source, node.getStart(tree))} mobile navigation cannot use ${role}`)
       }
       ts.forEachChild(node, (child) => visit(child, mobile))
     }
@@ -159,85 +197,60 @@ test('mobile navigation keeps native nav, link, and button semantics instead of 
 })
 
 test('Platform and FormDesk reserve native confirmation for registered dirty beforeunload handlers only', async () => {
-  const checkedFiles = [
-    new URL('platform/src/', appSourceRoot),
-    new URL('formdesk/src/', appSourceRoot),
-  ]
-  const files = (
-    await Promise.all(checkedFiles.map((root) => collectFiles(
-      root,
-      (name) => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && name !== 'designMode.ts',
-    )))
-  ).flat()
-  const formDeskAppPath = 'frontend/apps/formdesk/src/App.tsx'
-  const allowedBeforeUnloadAssignment = "event.returnValue = '你确认要离开吗？'"
+  const roots = [new URL('platform/src/', appSourceRoot), new URL('formdesk/src/', appSourceRoot)]
+  const files = (await Promise.all(roots.map(root => collectFiles(root, name => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && name !== 'designMode.ts')))).flat()
+  const allowed = new Map([
+    ['frontend/apps/formdesk/src/App.tsx', ['hasUnsavedDraftWork', 'handleBeforeUnload']],
+    ['frontend/apps/formdesk/src/components/FolioRecordModal.tsx', ['dirty', 'warn']],
+    ['frontend/apps/platform/src/routes/IdManager.tsx', ['hasUnsavedDetailChanges', 'handleBeforeUnload']],
+  ])
   const violations = []
-  let formDeskAppSource = ''
-
-  for (const fileUrl of files) {
-    const source = await readFile(fileUrl, 'utf8')
-    const lines = source.split('\n')
-    const path = repoPath(fileUrl)
-
-    if (path === formDeskAppPath) {
-      formDeskAppSource = source
+  const seen = new Map()
+  for (const file of files) {
+    const path = repoPath(file)
+    const tree = ast(await readFile(file, 'utf8'))
+    for (const call of nodes(tree, node => ts.isCallExpression(node))) {
+      if (ts.isPropertyAccessExpression(call.expression) && call.expression.expression.getText(tree) === 'window' && call.expression.name.text === 'confirm') violations.push(`${path}: window.confirm`)
     }
-
-    for (const [index, line] of lines.entries()) {
-      if (line.includes('window.confirm(')) {
-        violations.push(`${path}:${index + 1} window.confirm`)
-      }
-      if (!line.includes('.returnValue =')) {
-        continue
-      }
-      if (path === formDeskAppPath && line.trim() === allowedBeforeUnloadAssignment) {
-        continue
-      }
-      if (path === 'frontend/apps/formdesk/src/components/FolioRecordModal.tsx' && line.trim() === "const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }") {
-        assert.ok(source.includes("window.addEventListener('beforeunload', warn)"))
-        assert.ok(source.includes("window.removeEventListener('beforeunload', warn)"))
-        assert.ok(source.includes('if (!open || !dirty) return'))
-        continue
-      }
-      if (path === 'frontend/apps/platform/src/routes/IdManager.tsx' && line.trim() === "event.returnValue = ''") {
-        assert.match(source, /useEffect\(\(\) => \{\s*if \(!hasUnsavedDetailChanges\) return\s*const handleBeforeUnload = \(event: BeforeUnloadEvent\) => \{\s*event\.preventDefault\(\)\s*event\.returnValue = ''\s*\}\s*window\.addEventListener\('beforeunload', handleBeforeUnload\)\s*return \(\) => window\.removeEventListener\('beforeunload', handleBeforeUnload\)\s*\}, \[hasUnsavedDetailChanges\]\)/,
-          'PassAuth native confirmation must remain inside the dirty account detail unload effect with cleanup')
-        assert.equal(source.match(/\.returnValue =/g)?.length, 1, 'PassAuth has exactly one registered unload assignment')
-        continue
-      }
-      violations.push(`${path}:${index + 1} returnValue`)
+    for (const assignment of nodes(tree, node => ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && node.left.name.text === 'returnValue')) {
+      const contract = allowed.get(path)
+      if (!contract) { violations.push(`${path}: returnValue`); continue }
+      const expectedValue = path === 'frontend/apps/formdesk/src/App.tsx' ? '你确认要离开吗？' : ''
+      if (!ts.isPropertyAccessExpression(assignment.left) || assignment.left.expression.getText(tree) !== 'event' || literal(assignment.right) !== expectedValue) violations.push(`${path}: unexpected unload value`)
+      seen.set(path, (seen.get(path) ?? 0) + 1)
+      let effect = assignment.parent
+      while (effect && !(ts.isCallExpression(effect) && effect.expression.getText(tree) === 'useEffect')) effect = effect.parent
+      if (!effect) { violations.push(`${path}: missing effect`); continue }
+      const [dirty, handler] = contract
+      const calls = nodes(effect, node => ts.isCallExpression(node))
+      const listener = method => calls.find(call => ts.isPropertyAccessExpression(call.expression) && call.expression.expression.getText(tree) === 'window' && call.expression.name.text === method && call.arguments[0] && literal(call.arguments[0]) === 'beforeunload' && call.arguments[1]?.getText(tree) === handler)
+      const add = listener('addEventListener')
+      const remove = listener('removeEventListener')
+      const cleanup = remove && (() => { let node = remove.parent; while (node && node !== effect) { if (ts.isReturnStatement(node)) return true; node = node.parent } return false })()
+      const dirtyGuard = nodes(effect, node => ts.isIfStatement(node)).some(node => nodes(node.expression, item => ts.isPrefixUnaryExpression(item) && item.operator === ts.SyntaxKind.ExclamationToken && ts.isIdentifier(item.operand) && item.operand.text === dirty).length && nodes(node.thenStatement, ts.isReturnStatement).length)
+      const deps = effect.arguments[1] && ts.isArrayLiteralExpression(effect.arguments[1]) && effect.arguments[1].elements.some(node => ts.isIdentifier(node) && node.text === dirty)
+      let handlerNode = assignment.parent
+      while (handlerNode && handlerNode !== effect && !(ts.isFunctionDeclaration(handlerNode) || ts.isArrowFunction(handlerNode))) handlerNode = handlerNode.parent
+      const handlerName = ts.isFunctionDeclaration(handlerNode) ? handlerNode.name?.text : ts.isArrowFunction(handlerNode) && ts.isVariableDeclaration(handlerNode.parent) ? handlerNode.parent.name.getText(tree) : ''
+      const prevent = handlerNode && nodes(handlerNode, ts.isCallExpression).some(call => ts.isPropertyAccessExpression(call.expression) && call.expression.expression.getText(tree) === 'event' && call.expression.name.text === 'preventDefault')
+      if (!dirtyGuard || !deps || !add || !cleanup || !prevent || handlerName !== handler) violations.push(`${path}: incomplete dirty unload effect`)
     }
   }
-
-  assert.deepEqual(
-    violations,
-    [],
-    `Common confirmations must use shared useConfirmDialog; only registered dirty beforeunload handlers may request native confirmation:${formatList(violations)}`,
-  )
-  assert.match(
-    formDeskAppSource,
-    /function handleBeforeUnload\(event: BeforeUnloadEvent\) \{\s*event\.preventDefault\(\)\s*event\.returnValue = '你确认要离开吗？'\s*\}/,
-    'FormDesk native confirmation must stay tightly scoped to the registered beforeunload handler',
-  )
+  assert.deepEqual(violations, [])
+  assert.deepEqual([...seen.entries()].sort(), [...allowed.keys()].sort().map(path => [path, 1]))
 })
 
 test('apps use shared transient notifications instead of browser or system alerts', async () => {
   const files = await collectAppSrcFiles(
     (name) => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && name !== 'designMode.ts',
   )
-  const forbiddenPatterns = [
-    { label: 'browser alert()', pattern: /\b(?:window\.)?alert\s*\(/g },
-    { label: 'system Notification constructor', pattern: /\bnew\s+Notification\s*\(/g },
-    { label: 'system Notification permission', pattern: /\bNotification\.requestPermission\s*\(/g },
-  ]
   const violations = []
-
   for (const fileUrl of files) {
-    const source = await readFile(fileUrl, 'utf8')
-    for (const { label, pattern } of forbiddenPatterns) {
-      for (const match of source.matchAll(pattern)) {
-        violations.push(`${repoPath(fileUrl)}:${lineNumberAt(source, match.index)} ${label}`)
-      }
+    const tree = ast(await readFile(fileUrl, 'utf8'))
+    for (const node of nodes(tree, node => ts.isCallExpression(node) || ts.isNewExpression(node))) {
+      const expression = node.expression
+      const name = ts.isIdentifier(expression) ? expression.text : ts.isPropertyAccessExpression(expression) ? `${expression.expression.getText(tree)}.${expression.name.text}` : ''
+      if ((ts.isCallExpression(node) && ['alert', 'window.alert', 'Notification.requestPermission'].includes(name)) || (ts.isNewExpression(node) && name === 'Notification')) violations.push(`${repoPath(fileUrl)} ${name}`)
     }
   }
 

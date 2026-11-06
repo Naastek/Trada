@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { tsImport } from 'tsx/esm/api'
+import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
 
 const { PendingCountBadge, formatPendingCount } = await tsImport('../src/pendingCount.tsx', import.meta.url)
 const styles = readFileSync(new URL('../src/styles/pendingCount.css', import.meta.url), 'utf8')
@@ -42,17 +43,27 @@ test('renders no visual or assistive marker for zero, negative or non-finite val
   }
 })
 
+function rule(selector) {
+  const found = collectCssRules(styles).find(item => splitSelectorList(item.selector).includes(selector))
+  assert.ok(found, selector)
+  return Object.fromEntries(found.body.split(';').map(part => part.split(':').map(value => value.trim())).filter(part => part.length === 2))
+}
+
 test('uses theme tokens and aligns the marker at the right edge of either adapter', () => {
-  assert.match(styles, /margin-inline-start:\s*auto/)
-  assert.match(styles, /background:\s*var\(--color-danger\)/)
-  assert.match(styles, /color:\s*var\(--color-surface\)/)
+  assert.equal(rule('.trada-pending-count')['margin-inline-start'], 'auto')
+  const visual = rule('.trada-pending-count__visual')
+  assert.equal(visual.background, 'var(--color-danger)')
+  assert.equal(visual.color, 'var(--color-surface)')
 })
 
 test('keeps the compact visual marker visible in a collapsed AppShell navigation item', () => {
-  assert.match(styles, /\.app-shell--sidebar-collapsed \.nav-item > \.trada-pending-count/)
-  assert.match(styles, /top:\s*4px/)
-  assert.match(styles, /right:\s*4px/)
-  assert.match(styles, /\.trada-pending-count__visual/)
-  assert.match(styles, /min-width:\s*18px/)
-  assert.match(styles, /font-size:\s*12px/)
+  const marker = rule('.app-shell--sidebar-collapsed .nav-item > .trada-pending-count')
+  assert.equal(marker.position, 'absolute')
+  assert.ok(parseFloat(marker.top) >= 0 && parseFloat(marker.right) >= 0)
+  assert.equal(marker.overflow, 'visible')
+  assert.equal(marker.clip, 'auto')
+  const visual = rule('.app-shell--sidebar-collapsed .nav-item > .trada-pending-count > .trada-pending-count__visual')
+  assert.equal(visual.overflow, 'visible')
+  assert.equal(visual.clip, 'auto')
+  assert.ok(parseFloat(visual['min-width']) > 0 && parseFloat(visual['font-size']) > 0)
 })

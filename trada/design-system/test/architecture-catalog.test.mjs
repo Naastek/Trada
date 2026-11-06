@@ -5,6 +5,7 @@ import { dirname, posix, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import ts from 'typescript'
+import { JSDOM } from 'jsdom'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const packageRoot = 'trada/design-system/'
@@ -23,14 +24,25 @@ function walk(path) {
 function parse(path, source) {
   return ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
 }
+// CSS imports come from the CSSOM, not from text scanning, so comments cannot fabricate edges.
+function cssImports(source) {
+  const dom = new JSDOM('<!doctype html><style></style>', { url: 'https://example.test/' })
+  try {
+    const style = dom.window.document.querySelector('style')
+    style.textContent = source
+    return Array.from(style.sheet.cssRules)
+      .filter(rule => rule.type === dom.window.CSSRule.IMPORT_RULE)
+      .map(rule => rule.href)
+  } finally {
+    dom.window.close()
+  }
+}
 function inspect(path, source) {
   const cacheKey = `${path}\0${source}`
   if (inspectionCache.has(cacheKey)) return inspectionCache.get(cacheKey)
   const imports = [], runtimeImports = [], members = new Set(), namedReexports = [], namedImports = [], starExports = [], appDispatch = [], network = [], businessApis = []
   if (path.endsWith('.css')) {
-    // CSS imports are a separate language; comments cannot fabricate edges.
-    const css = source.replace(/\/\*[\s\S]*?\*\//g, '')
-    for (const match of css.matchAll(/@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g)) { imports.push(match[1]); runtimeImports.push(match[1]) }
+    for (const specifier of cssImports(source)) { imports.push(specifier); runtimeImports.push(specifier) }
     const result = { imports, runtimeImports, members, namedReexports, namedImports, starExports, appDispatch, network, businessApis }; inspectionCache.set(cacheKey, result); return result
   }
   const ast = parse(path, source)

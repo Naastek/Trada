@@ -5,6 +5,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
+import { collectCssRules } from './css-test-utils.mjs'
 
 const { FileInput } = await tsImport('../src/form.tsx', import.meta.url)
 const h = React.createElement
@@ -66,8 +67,11 @@ test('shared screen styles keep auxiliary text at least 12px', () => {
   const cssFiles = readdirSync(base, { recursive: true }).filter((name) => name.endsWith('.css'))
   for (const file of cssFiles) {
     const css = readFileSync(new URL(file, base), 'utf8')
-    for (const match of css.matchAll(/font-size:\s*([\d.]+)px/g)) {
-      assert.ok(Number(match[1]) >= 12, `${file} has ${match[1]}px screen text`)
+    for (const rule of collectCssRules(css)) for (const declaration of rule.body.split(';')) {
+      const [property, value] = declaration.split(':').map(part => part.trim())
+      if (property !== 'font-size') continue
+      const match = /^(\d*\.?\d+)px$/.exec(value)
+      if (match) assert.ok(Number(match[1]) >= 12, `${file} has ${value} screen text`)
     }
   }
 })

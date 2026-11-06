@@ -1,19 +1,57 @@
 import { readCssBundle } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
-import { readdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
 
 import {
   collectCssRules,
-  escapeRegExp,
-  lineNumberAt,
-  selectorTargetsClass,
   splitSelectorList,
-  stripCssComments,
 } from './css-test-utils.mjs'
 
-import { repoRoot, appSourceRoot, appManifestUrl, sharedUiSourceRoot, sharedShellCssUrl, sharedShellSourceUrl, shellSelectors, allowedExistingShellSelectorDefinitions, migratedDialogRootClasses, sharedLayoutSpacingSelectors, retiredOutsideHeadingClasses, collectFiles, collectAppSrcFiles, collectRuntimeEnabledFrontendFiles, repoPath, countOccurrences, selectorTargetsAnyClass, collectRuleSpacingDeclarations, collectTopLevelSelectorDefinitions, formatList, collectJsxOpeningTags, hasJsxProp } from './ui-unification-guard-helpers.mjs'
+import { repoRoot, appSourceRoot, appManifestUrl, sharedUiSourceRoot, sharedShellCssUrl, sharedShellSourceUrl, shellSelectors, allowedExistingShellSelectorDefinitions, migratedDialogRootClasses, sharedLayoutSpacingSelectors, retiredOutsideHeadingClasses, collectFiles, collectAppSrcFiles, collectRuntimeEnabledFrontendFiles, repoPath, countOccurrences, selectorTargetsAnyClass, collectRuleSpacingDeclarations, collectTopLevelSelectorDefinitions, formatList } from './ui-unification-guard-helpers.mjs'
+
+function walk(source, path, visit) {
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  function traverse(node) { visit(node, file); ts.forEachChild(node, traverse) }
+  traverse(file)
+}
+function opening(node, name) {
+  return (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText() === name
+}
+function attr(node, name) {
+  return node.attributes.properties.find(p => ts.isJsxAttribute(p) && p.name.getText() === name)
+}
+function strings(node) {
+  const values = []
+  if (node) {
+    function visit(n) { if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n)) values.push(n.text); ts.forEachChild(n, visit) }
+    visit(node)
+  }
+  return values
+}
+function labeledView(node) {
+  return ts.isJsxElement(node) && ['Button', 'TextAction'].includes(node.openingElement.tagName.getText()) && node.children.some((child, index) => ts.isJsxText(child) && child.text.trim() === '查看' && (index === node.children.length - 1 || ts.isJsxElement(node.children[index + 1]) || ts.isJsxSelfClosingElement(node.children[index + 1])))
+}
+function declaration(css, selector, property) {
+  for (const rule of collectCssRules(css.split('\n').filter(line => !line.trim().startsWith('@import ')).join('\n'))) {
+    if (!splitSelectorList(rule.selector).includes(selector)) continue
+    for (const item of rule.body.split(';')) {
+      const colon = item.indexOf(':')
+      if (colon >= 0 && item.slice(0, colon).trim() === property) return item.slice(colon + 1).trim()
+    }
+  }
+  return null
+}
+function readTokenValue(css, name) {
+  for (const rule of collectCssRules(css.split('\n').filter(line => !line.trim().startsWith('@import ')).join('\n'))) {
+    for (const item of rule.body.split(';')) {
+      const colon = item.indexOf(':')
+      if (colon >= 0 && item.slice(0, colon).trim() === name) return Number(item.slice(colon + 1).trim())
+    }
+  }
+  return null
+}
 
 const foundationCssUrl = new URL('../src/styles/foundation.css', import.meta.url)
 test('business date, month and radio controls use shared components', async () => {
@@ -21,30 +59,13 @@ test('business date, month and radio controls use shared components', async () =
   const violations = []
   for (const fileUrl of files) {
     const source = await readFile(fileUrl, 'utf8')
-    for (const tag of collectJsxOpeningTags(source, 'input')) {
-      if (/\btype\s*=\s*["'](?:date|month|radio)["']/.test(tag.source)) violations.push(`${repoPath(fileUrl)}:${tag.line}`)
-    }
+    walk(source, repoPath(fileUrl), (node, file) => {
+      if (opening(node, 'input') && strings(attr(node, 'type')?.initializer).some(value => ['date', 'month', 'radio'].includes(value))) violations.push(`${repoPath(fileUrl)}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`)
+    })
   }
   assert.deepEqual(violations, [], `Use shared Field / RadioGroup:${formatList(violations)}`)
 })
 const componentsCssUrl = new URL('../src/styles/components.css', import.meta.url)
-
-function readTokenValue(css, name) {
-  const match = css.match(new RegExp(`${escapeRegExp(name)}\\s*:\\s*(\\d+)`))
-  return match ? Number(match[1]) : null
-}
-
-function readSelectorDeclarationValue(css, selector, property) {
-  const rulePattern = new RegExp(`${escapeRegExp(selector)}\\s*\\{([^}]*)\\}`, 'g')
-  const declarationPattern = new RegExp(`(?:^|;)\\s*${escapeRegExp(property)}\\s*:\\s*([^;]+)`)
-
-  for (const match of stripCssComments(css).matchAll(rulePattern)) {
-    const declaration = match[1].match(declarationPattern)
-    if (declaration) return declaration[1].trim()
-  }
-
-  return null
-}
 
 function resolveZIndexValue(value, foundation) {
   const numeric = value.match(/^\d+$/)
@@ -75,13 +96,9 @@ test('shared modal z-index sits above the mobile header but below the popover la
   assert.ok(mobileHeader, 'foundation.css must define --trada-z-mobile-header')
 
   // .modal-backdrop must consume the modal token (not a hardcoded z-index).
-  assert.match(
-    components,
-    /\.modal-backdrop\s*\{[^}]*z-index:\s*var\(--trada-z-modal\)/s,
-    '.modal-backdrop must use var(--trada-z-modal)',
-  )
+  assert.equal(declaration(components, '.modal-backdrop', 'z-index'), 'var(--trada-z-modal)')
 
-  const mobileHeaderValue = readSelectorDeclarationValue(shell, '.mobile-header', 'z-index')
+  const mobileHeaderValue = declaration(shell, '.mobile-header', 'z-index')
   assert.ok(mobileHeaderValue, 'shell.css .mobile-header z-index expected')
   assert.ok(
     !mobileHeaderValue.includes('--trada-z-popover'),
@@ -106,77 +123,55 @@ test('expired-session hard gate sits above every normal popover layer', async ()
     `expired-session gate z (${sessionGate}) must be > every normal popover (${popover})`,
   )
   assert.ok(sessionGate <= 2147483647, 'expired-session gate must stay within the maximum portable z-index')
-  assert.match(
-    components,
-    /\.session-expired-backdrop\s*\{[^}]*z-index:\s*var\(--trada-z-session-gate\)/s,
-    '.session-expired-backdrop must use var(--trada-z-session-gate)',
-  )
+  assert.equal(declaration(components, '.session-expired-backdrop', 'z-index'), 'var(--trada-z-session-gate)')
 })
 
 test('shared expired-session dialog uses compact responsive sizing', async () => {
   const components = await readCssBundle(componentsCssUrl)
 
-  assert.match(
-    components,
-    /\.session-expired-modal\s*\{[^}]*width:\s*min\(420px,\s*100%\)/s,
-    'SessionExpiredDialog must not inherit the generic 880px modal width',
-  )
-  assert.match(
-    components,
-    /\.session-expired-modal \.form-actions\s*\{[^}]*justify-content:\s*center/s,
-    'SessionExpiredDialog actions should stay centered at compact widths',
-  )
+  assert.equal(declaration(components, '.session-expired-modal', 'width')?.replace(/\s+/g, ''), 'min(420px,100%)')
+  assert.equal(declaration(components, '.session-expired-modal .form-actions', 'justify-content'), 'center')
 })
 
 test('modal form stacks and grids use a 16px body gap, including nested compact stacks', async () => {
   const components = await readCssBundle(componentsCssUrl)
-  assert.match(
-    components,
-    /\.modal-panel\s*\{[^}]*--modal-body-gap:\s*16px/s,
-    'Modal panels must define --modal-body-gap: 16px',
-  )
-  assert.match(
-    components,
-    /\.modal-panel \.stack,\s*\.modal-panel \.stack\.stack--compact\s*\{[^}]*gap:\s*var\(--modal-body-gap\)/s,
-    'Every stack inside a Modal, including compact, must use --modal-body-gap rather than --panel-gap',
-  )
-  assert.match(
-    components,
-    /\.modal-panel \.form-grid\s*\{[^}]*align-items:\s*start[^}]*gap:\s*var\(--modal-body-gap\)/s,
-    'Modal FormGrid must start-align and use --modal-body-gap',
-  )
-  assert.match(
-    components,
-    /\.modal-panel__viewport > \.modal-actions\s*\{[^}]*margin-top:\s*var\(--modal-body-gap\)/s,
-    'ModalActions must sit at least --modal-body-gap below fields',
-  )
-  assert.match(
-    components,
-    /\.text-action\s*\{[^}]*white-space:\s*nowrap/s,
-    'Row TextAction labels must stay on one line',
-  )
+  assert.equal(declaration(components, '.modal-panel', '--modal-body-gap'), '16px')
+  assert.equal(declaration(components, '.modal-panel .stack', 'gap'), 'var(--modal-body-gap)')
+  assert.equal(declaration(components, '.modal-panel .stack.stack--compact', 'gap'), 'var(--modal-body-gap)')
+  assert.equal(declaration(components, '.modal-panel .form-grid', 'align-items'), 'start')
+  assert.equal(declaration(components, '.modal-panel .form-grid', 'gap'), 'var(--modal-body-gap)')
+  assert.equal(declaration(components, '.modal-panel__viewport > .modal-actions', 'margin-top'), 'var(--modal-body-gap)')
+  assert.equal(declaration(components, '.text-action', 'white-space'), 'nowrap')
 })
 
 test('Folio consumes shared sync status and does not fork a second freshness pill', async () => {
   const folioApp = await readFile(new URL('folio/src/App.tsx', appSourceRoot), 'utf8')
   const folioTable = await readFile(new URL('folio/src/FolioCatalogTable.tsx', appSourceRoot), 'utf8')
-  assert.match(folioApp, /from ['"]@trada\/ui\/syncStatus['"]/)
-  assert.match(folioApp, /detailsSuspended/)
-  assert.doesNotMatch(folioApp, /FolioSyncStatus|folio-sync-/)
-  assert.doesNotMatch(folioApp, /<Stack compact/)
-  assert.doesNotMatch(folioTable, /<(?:Button|TextAction)\b[^>]*>\s*查看\s*</)
+  let sharedImport = false
+  let suspended = false
+  const violations = []
+  walk(folioApp, 'App.tsx', node => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === '@trada/ui/syncStatus') sharedImport = true
+    if (ts.isIdentifier(node) && node.text === 'detailsSuspended') suspended = true
+    if (ts.isIdentifier(node) && node.text === 'FolioSyncStatus') violations.push('FolioSyncStatus')
+    if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) && (node.text.includes('folio-sync-') || node.text.includes('FolioSyncStatus'))) violations.push('retired Folio sync status')
+    if (opening(node, 'Stack') && attr(node, 'compact')) violations.push('Stack compact')
+  })
+  walk(folioTable, 'FolioCatalogTable.tsx', node => { if (labeledView(node)) violations.push('labeled 查看') })
+  assert.ok(sharedImport, 'Folio must import shared sync status')
+  assert.ok(suspended, 'Folio must use detailsSuspended')
+  assert.deepEqual(violations, [])
 })
 
 test('operational tables do not use labeled wrapping 查看 buttons', async () => {
   const files = await collectAppSrcFiles((name) => /\.(tsx|jsx)$/.test(name))
   const violations = []
-  const labeledView = /<(?:Button|TextAction)\b[^>]*>\s*查看\s*</g
   for (const fileUrl of files) {
     const source = await readFile(fileUrl, 'utf8')
     const path = repoPath(fileUrl)
-    for (const match of source.matchAll(labeledView)) {
-      violations.push(`${path}: ${match[0].replace(/\s+/g, ' ')}`)
-    }
+    walk(source, path, (node, file) => {
+      if (labeledView(node)) violations.push(`${path}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1} labeled 查看`)
+    })
   }
   assert.deepEqual(
     violations,
@@ -191,7 +186,7 @@ test('runtime App multiline editors use the shared native textarea viewport', as
   const violations = []
   for (const fileUrl of files) {
     const source = await readFile(fileUrl, 'utf8')
-    for (const tag of collectJsxOpeningTags(source, 'textarea')) violations.push(`${repoPath(fileUrl)}:${tag.line}`)
+    walk(source, repoPath(fileUrl), (node, file) => { if (opening(node, 'textarea')) violations.push(`${repoPath(fileUrl)}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`) })
   }
   assert.deepEqual(violations, [], `Use TextAreaField or TextAreaControl for editable native textareas:${formatList(violations)}`)
 })
