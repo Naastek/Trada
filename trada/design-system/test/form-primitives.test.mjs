@@ -4,12 +4,43 @@ import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { tsImport } from 'tsx/esm/api'
 import ts from 'typescript'
+import React, { act } from 'react'
+import { JSDOM } from 'jsdom'
+
+const initialDom = new JSDOM('<!doctype html>')
+globalThis.window = initialDom.window
+globalThis.document = initialDom.window.document
+const { createRoot } = await import('react-dom/client')
+const checkboxExports = await tsImport('../src/checkbox.tsx', import.meta.url)
+const { Checkbox, Switch } = checkboxExports
+const { HelpTip, Panel } = await tsImport('../src/surfaces.tsx', import.meta.url)
+const { ChoiceSelectControl } = await tsImport('../src/choiceSelect.tsx', import.meta.url)
+const h = React.createElement
+async function withDom(run) {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { pretendToBeVisual: true })
+  dom.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'Element', 'Node', 'File']) globalThis[name] = name === 'window' ? dom.window : dom.window[name]
+  const root = createRoot(document.getElementById('root'))
+  const render = async element => act(async () => root.render(element))
+  // A regressed floating layer can leave act() pending forever, which would hang the
+  // whole file instead of failing the one test. Bound both the body and the unmount.
+  const bounded = async (work, ms, stage) => {
+    let timer
+    try {
+      return await Promise.race([
+        work,
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${stage} did not settle in ${ms}ms`)), ms) }),
+      ])
+    } finally { clearTimeout(timer) }
+  }
+  try { await bounded(run(render, dom.window), 10000, 'test body') } finally {
+    try { await bounded(act(async () => root.unmount()), 2000, 'unmount') }
+    finally { dom.window.close() }
+  }
+}
 
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const source = readFileSync(new URL('../src/form.tsx', import.meta.url), 'utf8')
-const fieldFrameSource = readFileSync(new URL('../src/fieldFeedback.tsx', import.meta.url), 'utf8')
-const checkboxSource = readFileSync(new URL('../src/checkbox.tsx', import.meta.url), 'utf8')
-const surfacesSource = readFileSync(new URL('../src/surfaces.tsx', import.meta.url), 'utf8')
 const foundationCss = readCssBundle(new URL('../src/styles/foundation.css', import.meta.url))
 const componentCss = readCssBundle(new URL('../src/styles/components.css', import.meta.url))
 const formExports = await tsImport('../src/form.tsx', import.meta.url)
@@ -27,6 +58,15 @@ test('checked and mixed Checkbox marks keep brand contrast without recoloring th
   const labelRule = rules.find(rule => splitSelectorList(rule.selector).includes('.trada-checkbox--with-content'))
   assert.match(labelRule.body, /color:\s*var\(--color-text-secondary\);/)
 })
+
+function parsedRule(css, selector) {
+  const rule = collectCssRules(css).find(item => splitSelectorList(item.selector).includes(selector) && item.atRules.length === 0)
+  assert.ok(rule, `missing CSS rule for ${selector}`)
+  return Object.fromEntries(rule.body.split(';').map(declaration => {
+    const colon = declaration.indexOf(':')
+    return colon < 0 ? null : [declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim()]
+  }).filter(Boolean))
+}
 
 function cssRule(css, selector) {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -76,6 +116,25 @@ function appSource(app) {
   return sources.join('\n')
 }
 
+function nodes(text, predicate) {
+  const ast = ts.createSourceFile('fixture.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const result = []
+  function visit(node) { if (predicate(node)) result.push(node); ts.forEachChild(node, visit) }
+  visit(ast)
+  return result
+}
+function jsx(text, name) {
+  return nodes(text, node => (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText() === name)
+}
+function attr(node, name) {
+  return node.attributes.properties.find(item => ts.isJsxAttribute(item) && item.name.getText() === name)?.initializer
+}
+function attrText(node, name) { const value = attr(node, name); return value && ts.isStringLiteral(value) ? value.text : undefined }
+function imports(text, module) {
+  return nodes(text, node => ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === module)
+}
+function checkboxInput(text) { return jsx(text, 'input').filter(node => attrText(node, 'type') === 'checkbox') }
+
 test('@trada/ui/form is exported and exposes the shared primitive set', () => {
   assert.deepEqual(packageJson.exports?.['./form'], {
     types: './src/form.tsx',
@@ -99,25 +158,32 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
   ]) {
     assert.equal(typeof formExports[symbol], 'function', `missing public export: ${symbol}`)
   }
-  assert.match(source, /export \{ CheckboxField \} from '\.\/checkbox'/)
-  assert.match(source, /export type FieldHighlight = false \| 'required' \| 'optional'/)
-  assert.match(packageJson.exports?.['./checkbox']?.default ?? '', /checkbox\.tsx/)
-  assert.match(checkboxSource, /export function Checkbox\b/)
-  assert.match(checkboxSource, /export function CheckboxField\b/)
-  assert.match(checkboxSource, /export function Switch\b/)
-  assert.match(checkboxSource, /export function SwitchField\b/)
+  // Type exports and prop shapes are enforced by tsc and app compilation.
+  assert.equal(typeof formExports.CheckboxField, 'function')
+  assert.equal(packageJson.exports?.['./checkbox']?.default, './src/checkbox.tsx')
+  for (const name of ['Checkbox', 'CheckboxField', 'Switch', 'SwitchField']) assert.equal(typeof checkboxExports[name], 'function')
 })
 
-test('HelpTip exposes a business-neutral body-ported disclosure contract', () => {
-  assert.deepEqual(packageJson.exports?.['./surfaces'], {
-    types: './src/surfaces.tsx',
-    default: './src/surfaces.tsx',
+test('HelpTip exposes a business-neutral body-ported disclosure contract', async () => {
+  assert.deepEqual(packageJson.exports?.['./surfaces'], { types: './src/surfaces.tsx', default: './src/surfaces.tsx' })
+  // Export and prop shapes are enforced by tsc and app compilation.
+  await withDom(async (render, window) => {
+    await render(h(HelpTip, { label: '说明', content: '帮助内容' }))
+    const trigger = document.querySelector('button')
+    await act(async () => trigger.focus())
+    let tip = document.querySelector('[role="tooltip"]')
+    assert.equal(tip.textContent, '帮助内容'); assert.ok(document.body.contains(tip) && !document.getElementById('root').contains(tip))
+    assert.equal(trigger.getAttribute('aria-describedby'), tip.id)
+    // Escape closing belongs to FloatingPopover and is covered by floating.test.mjs;
+    // HelpTip owns pointer/focus disclosure only.
+    await act(async () => { trigger.blur(); trigger.parentElement.dispatchEvent(new window.MouseEvent('pointerover', { bubbles: true })) })
+    tip = document.querySelector('[role="tooltip"]'); assert.ok(tip)
+    await act(async () => { tip.dispatchEvent(new window.MouseEvent('pointerout', { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 130)) })
+    assert.equal(document.querySelector('[role="tooltip"]'), null)
+    await render(h(Panel, { title: '标题', titleHint: '提示内容' }))
+    await act(async () => document.querySelector('button[aria-label="标题说明"]').click())
+    assert.equal(document.querySelector('[role="tooltip"]').textContent, '提示内容')
   })
-  assert.match(surfacesSource, /export function HelpTip\(\{ content, label, triggerText \}/)
-  assert.match(surfacesSource, /content: ReactNode; label: string/)
-  assert.match(surfacesSource, /<FloatingPopover open=\{open\} onClose=\{close\} anchorRef=\{triggerRef\} role="tooltip"/)
-  assert.match(surfacesSource, /onPointerLeave=\{schedulePointerLeaveClose\}/)
-  assert.match(surfacesSource, /<HelpTip content=\{titleHint\} label=\{`\$\{title\}说明`\} \/>/)
 })
 
 test('ordinary search and checkbox seams are adopted without absorbing business semantics', () => {
@@ -132,57 +198,32 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
   const expensesRules = sourceFor('expenses/src/components/RuleWorkspace.tsx')
   const folioApp = appSource('folio')
 
-  for (const [name, appSource] of [
-    ['PassAuth account search', platformIdentityManager],
-    ['Seal draft/archive search', sealApp],
-    ['Stoka inventory search', inventoryPage],
-    ['Stoka transit search', transitPanel],
-    ['Folio catalog search', folioApp],
-  ]) {
-    assert.match(appSource, /<SearchField\b/, `${name} must use the shared search seam`)
-  }
-  const hasCustomerSearchInput = /<SearchField\b|<input\b[^>]*(?:type=["']search|aria-label=["'][^"']*搜索|placeholder=["'][^"']*搜索)/.test(customerCenter)
-  if (hasCustomerSearchInput) {
-    assert.match(customerCenter, /<SearchField\b/, 'Stoka customer filters must use the shared search seam when a search input is present')
-  }
-  assert.match(sealApp, /<CheckboxField\b/, 'Seal connection enabled is an ordinary boolean presentation')
-  assert.match(formdeskApp, /@trada\/ui\/checkbox/, 'FormDesk uses the shared checkbox entry point')
-  assert.match(formdeskApp, /<CheckboxField\b/, 'FormDesk ordinary booleans use the shared checkbox')
-  assert.match(expensesRules, /<CheckboxField\b/, 'Expenses rule explanation toggle uses the shared checkbox')
-
+  for (const [name, text] of [
+    ['PassAuth account search', platformIdentityManager], ['Seal draft/archive search', sealApp],
+    ['Stoka inventory search', inventoryPage], ['Stoka transit search', transitPanel], ['Folio catalog search', folioApp],
+  ]) assert.ok(jsx(text, 'SearchField').length, `${name} must use the shared search seam`)
+  const customerSearch = jsx(customerCenter, 'input').some(node => attrText(node, 'type') === 'search' || ['aria-label', 'placeholder'].some(key => attrText(node, key)?.includes('搜索')))
+  if (customerSearch) assert.ok(jsx(customerCenter, 'SearchField').length)
+  assert.ok(jsx(sealApp, 'CheckboxField').length)
+  assert.ok(imports(formdeskApp, '@trada/ui/checkbox').length); assert.ok(jsx(formdeskApp, 'CheckboxField').length)
+  assert.ok(jsx(expensesRules, 'CheckboxField').length)
   const accountTable = sourceFor('platform/src/components/AccountTable.tsx')
   const tableSystem = sourceFor('stoka/src/components/TableSystem.tsx')
   const systemSettings = sourceFor('stoka/src/pages/system/SystemSettingsPage.tsx')
   const stokaRedesignCss = sourceFor('stoka/src/styles/trada-redesign.css')
-  // R1 moves editable account flags out of the six-column list into its detail sections.
-  for (const path of ['platform/src/App.tsx', 'platform/src/routes/AccountDetail.tsx',
-    'platform/src/routes/AccountAccessSections.tsx', 'platform/src/routes/BusinessPermissionPanel.tsx']) {
-    const source = sourceFor(path)
-    assert.match(source, /@trada\/ui\/checkbox/, `${path} must use the shared checkbox entry point`)
-    assert.match(source, /<Checkbox\b/, `${path} must render ordinary booleans with the shared checkbox`)
-    assert.doesNotMatch(source, /<input[^>]+type=["']checkbox["']/, `${path} cannot reintroduce native checkbox presentation`)
+  for (const path of ['platform/src/App.tsx', 'platform/src/routes/AccountDetail.tsx', 'platform/src/routes/AccountAccessSections.tsx', 'platform/src/routes/BusinessPermissionPanel.tsx']) {
+    const text = sourceFor(path)
+    assert.ok(imports(text, '@trada/ui/checkbox').length, path)
+    assert.ok(jsx(text, 'Checkbox').length, path)
+    assert.equal(checkboxInput(text).length, 0, path)
   }
-  assert.doesNotMatch(accountTable, /<Checkbox\b/, 'Account list flags belong in the guarded account detail')
-  assert.doesNotMatch(accountTable, /<input[^>]+type="checkbox"/)
-  assert.match(tableSystem, /<Checkbox\b/)
-  const booleanParameterKeys = systemSettings.match(/const BOOLEAN_PARAMETER_KEYS = new Set(?:<string>)?\(\[([\s\S]*?)\]\)/)?.[1]?.trim() ?? ''
-  if (booleanParameterKeys) {
-    assert.match(systemSettings, /<SwitchField\b/, 'Stoka boolean parameters must use the shared switch seam')
-  }
-  assert.match(fullMatrix, /<SwitchField\b/)
-  assert.doesNotMatch(stokaRedesignCss, /full-matrix-toggle input/)
-
-  assert.match(checkboxSource, /export type CheckedState = boolean \| 'mixed'/)
-  assert.match(checkboxSource, /role="checkbox"/)
-  assert.match(checkboxSource, /aria-checked=\{checked\}/)
-  assert.match(checkboxSource, /data-trada-checkbox="true"/)
-  assert.match(checkboxSource, /onCheckedChange\?\.\(checked !== true\)/)
-  assert.match(checkboxSource, /<Check size=\{13\}/)
-  assert.match(checkboxSource, /<Minus size=\{13\}/)
-  assert.match(checkboxSource, /role="switch"/)
-  assert.match(checkboxSource, /onCheckedChange\?\.\(!checked\)/)
-  assert.doesNotMatch(checkboxSource, /<input[\s\S]*?type="checkbox"/)
-  assert.doesNotMatch(source, /<input[\s\S]*?type="checkbox"/)
+  assert.equal(jsx(accountTable, 'Checkbox').length, 0); assert.equal(checkboxInput(accountTable).length, 0)
+  assert.ok(jsx(tableSystem, 'Checkbox').length)
+  const booleanKeys = nodes(systemSettings, node => ts.isVariableDeclaration(node) && node.name.getText() === 'BOOLEAN_PARAMETER_KEYS')[0]
+  if (booleanKeys && nodes(booleanKeys.getText(), node => ts.isStringLiteral(node)).length) assert.ok(jsx(systemSettings, 'SwitchField').length)
+  assert.ok(jsx(fullMatrix, 'SwitchField').length)
+  assert.ok(!collectCssRules(stokaRedesignCss).some(rule => splitSelectorList(rule.selector).includes('.full-matrix-toggle input')))
+  // CheckedState is enforced by tsc; checkbox and switch behavior is exercised below.
 
   const searchFocusRule = cssRule(componentCss, '.trada-search-field:focus-within')
   assert.match(searchFocusRule, /border-color:\s*var\(--color-brand\)/)
@@ -204,195 +245,199 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
   assert.match(labelledSwitchTrackRule, /flex:\s*0 0 44px/)
 })
 
-test('ChoiceSelect uses the shared checkbox instead of native checkbox inputs', () => {
-  const choiceSource = readFileSync(new URL('../src/choiceSelect.tsx', import.meta.url), 'utf8')
-  assert.match(choiceSource, /import \{ Checkbox \} from '\.\/checkbox'/)
-  assert.match(choiceSource, /<Checkbox[\s\S]*?size="compact"/)
-  assert.match(choiceSource, /\[role="checkbox"\]/)
-  assert.match(choiceSource, /\[role="checkbox"\]\[aria-checked="true"\]/)
-  assert.doesNotMatch(choiceSource, /<input[\s\S]*?type="checkbox"/)
-  assert.doesNotMatch(choiceSource, /input\[type="checkbox"\]/)
+test('ChoiceSelect uses the shared checkbox instead of native checkbox inputs', async () => {
+  await withDom(async render => {
+    await render(h(ChoiceSelectControl, { label: '分类', selectedValues: ['a'], onSelectedValuesChange: () => {}, options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }], allowMultiSelect: true }))
+    await act(async () => document.querySelector('button').click())
+    const dialog = document.querySelector('[role="dialog"]')
+    await act(async () => dialog.querySelector('button[aria-label="启用分类多选"]').click())
+    assert.ok(dialog.querySelector('[data-trada-checkbox="true"][aria-checked="true"]'))
+    assert.equal(dialog.querySelector('input[type="checkbox"]'), null)
+  })
 })
 
-test('shared checkbox and switch require an explicit editable or inactive contract', () => {
-  assert.match(checkboxSource, /type EditableCheckboxProps[\s\S]*?onCheckedChange: \(checked: boolean\) => void/)
-  assert.match(checkboxSource, /type ReadOnlyCheckboxProps[\s\S]*?readOnly: true[\s\S]*?onCheckedChange\?: never/)
-  assert.match(checkboxSource, /type DisabledCheckboxProps[\s\S]*?disabled: true[\s\S]*?onCheckedChange\?: never/)
-  assert.match(checkboxSource, /type EditableSwitchProps[\s\S]*?onCheckedChange: \(checked: boolean\) => void/)
-  assert.match(checkboxSource, /type ReadOnlySwitchProps[\s\S]*?readOnly: true[\s\S]*?onCheckedChange\?: never/)
-  assert.match(checkboxSource, /type DisabledSwitchProps[\s\S]*?disabled: true[\s\S]*?onCheckedChange\?: never/)
-
-  // Native buttons provide consistent Space/Enter activation. The role supplies
-  // checkbox/switch state to assistive technology without reintroducing native inputs.
-  assert.match(checkboxSource, /<button[\s\S]*?role="checkbox"[\s\S]*?type="button"[\s\S]*?onClick=/)
-  assert.match(checkboxSource, /<button[\s\S]*?role="switch"[\s\S]*?type="button"[\s\S]*?onClick=/)
-  assert.match(checkboxSource, /checked === true \? <Check[\s\S]*?checked === 'mixed' \? <Minus/)
-  assert.match(checkboxSource, /if \(!readOnly\) onCheckedChange\?\.\(checked !== true\)/)
-  assert.match(checkboxSource, /if \(!readOnly\) onCheckedChange\?\.\(!checked\)/)
-  assert.match(checkboxSource, /disabled=\{disabled\}/)
+test('shared checkbox and switch require an explicit editable or inactive contract', async () => {
+  // Editable, read-only and disabled prop shapes are enforced by tsc.
+  await withDom(async render => {
+    const changes = []
+    await render(h(Checkbox, { checked: 'mixed', onCheckedChange: value => changes.push(value), ariaLabel: '选择' }))
+    let control = document.querySelector('[role="checkbox"]')
+    assert.equal(control.type, 'button'); assert.equal(control.getAttribute('aria-checked'), 'mixed')
+    assert.ok(control.querySelector('svg')); await act(async () => control.click())
+    assert.deepEqual(changes, [true])
+    await render(h(Checkbox, { checked: true, onCheckedChange: value => changes.push(value) }))
+    control = document.querySelector('[role="checkbox"]'); assert.equal(control.getAttribute('aria-checked'), 'true')
+    await act(async () => control.click()); assert.deepEqual(changes, [true, false])
+    await render(h(Checkbox, { checked: false, readOnly: true, onCheckedChange: value => changes.push(value) }))
+    control = document.querySelector('[role="checkbox"]'); assert.equal(control.getAttribute('aria-readonly'), 'true')
+    await act(async () => control.click()); assert.deepEqual(changes, [true, false])
+    await render(h(Switch, { checked: true, onCheckedChange: value => changes.push(value) }))
+    control = document.querySelector('[role="switch"]'); assert.equal(control.type, 'button'); assert.equal(control.getAttribute('aria-checked'), 'true')
+    await act(async () => control.click()); assert.deepEqual(changes, [true, false, false])
+    await render(h(Switch, { checked: false, disabled: true, onCheckedChange: value => changes.push(value) }))
+    control = document.querySelector('[role="switch"]'); assert.equal(control.disabled, true)
+    await act(async () => control.click()); assert.deepEqual(changes, [true, false, false])
+  })
 })
 
-test('FieldFrame owns the .field wrapper + missing/optional state classes', () => {
-  assert.match(fieldFrameSource, /'field'/)
-  assert.match(fieldFrameSource, /field--missing/)
-  assert.match(fieldFrameSource, /field--optional/)
-  // Historical DOM preserved: label.field > span(label) > control
-  assert.match(fieldFrameSource, /<label className=\{fieldStateClassName/)
+test('FieldFrame owns the .field wrapper + missing/optional state classes', async () => {
+  await withDom(async render => {
+    await render(h(formExports.FieldFrame, { label: '名称', highlight: 'required' }, h('input')))
+    let label = document.querySelector('label.field')
+    assert.ok(label.classList.contains('field--missing')); assert.equal(label.querySelector('span').textContent, '名称'); assert.ok(label.querySelector('input'))
+    await render(h(formExports.FieldFrame, { label: '名称', highlight: 'optional' }, h('input')))
+    label = document.querySelector('label.field'); assert.ok(label.classList.contains('field--optional')); assert.equal(label.classList.contains('field--missing'), false)
+  })
 })
 
-test('DisplayField expresses derived or preselected values without impersonating an input', () => {
-  const ast = ts.createSourceFile('form.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-  const declaration = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'DisplayField')
-  assert.ok(declaration, 'DisplayField must remain an exported function')
-  const block = declaration.getText(ast)
-  assert.match(block, /label: ReactNode/)
-  assert.match(block, /value\?: ReactNode/)
-  assert.match(block, /emptyText = '—'/)
-  assert.match(block, /<output aria-labelledby=\{labelId\} className="display-field__value">/)
-  assert.match(block, /value === undefined \|\| value === null \|\| value === '' \? emptyText : value/)
-  assert.doesNotMatch(block, /<input|<textarea|<select|onChange|readOnly/)
-  assert.doesNotMatch(block, /\bdisabled\??\s*:/)
-
-  const displayRule = cssRule(foundationCss, '.display-field__value')
-  assert.match(displayRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
-  assert.match(displayRule, /background:\s*var\(--color-surface-subtle\)/)
-  assert.match(displayRule, /overflow-wrap:\s*anywhere/)
-  assert.match(displayRule, /white-space:\s*pre-wrap/)
-  assert.doesNotMatch(displayRule, /:disabled|opacity:\s*0\./)
+test('DisplayField expresses derived or preselected values without impersonating an input', async () => {
+  // DisplayField prop shapes are enforced by tsc; its rendered output is checked below.
+  await withDom(async render => {
+    for (const value of [undefined, null, '']) {
+      await render(h(formExports.DisplayField, { label: '合计', value }))
+      const output = document.querySelector('output')
+      assert.equal(output.textContent, '—'); assert.equal(document.getElementById(output.getAttribute('aria-labelledby')).textContent, '合计')
+      assert.equal(document.querySelector('input, textarea, select'), null)
+    }
+    await render(h(formExports.DisplayField, { label: '合计', value: 0, emptyText: '空' }))
+    assert.equal(document.querySelector('output').textContent, '0')
+    await render(h(formExports.DisplayField, { label: '合计', value: '', emptyText: '空' }))
+    assert.equal(document.querySelector('output').textContent, '空')
+  })
+  const displayRule = parsedRule(foundationCss, '.display-field__value')
+  assert.ok(displayRule['min-height']?.includes('var(--trada-control-height'))
+  assert.equal(displayRule.background, 'var(--color-surface-subtle)')
+  assert.equal(displayRule['overflow-wrap'], 'anywhere')
+  assert.equal(displayRule['white-space'], 'pre-wrap')
+  assert.equal(displayRule.opacity, undefined)
 })
 
-test('SelectField renders the shared ChoiceSelect popover instead of a native select', () => {
-  assert.match(source, /export function SelectField[\s\S]*?ChoiceSelectField/)
-  const selectBlock = source.slice(source.indexOf('export function SelectField'), source.indexOf('export function TextAreaField'))
-  assert.doesNotMatch(selectBlock, /<select/)
+test('SelectField renders the shared ChoiceSelect popover instead of a native select', async () => {
+  await withDom(async render => {
+    await render(h(formExports.SelectField, { label: '分类', value: '', onChange: () => {}, options: [{ value: 'a', label: '甲' }] }))
+    assert.equal(document.querySelector('select'), null)
+    await act(async () => document.querySelector('button').click())
+    assert.ok(document.querySelector('[role="dialog"]'))
+  })
 })
 
-test('ChoiceSelect owns shared option styling and supports long ordered form choices', () => {
-  const choiceSource = readFileSync(new URL('../src/choiceSelect.tsx', import.meta.url), 'utf8')
-  assert.match(choiceSource, /sortOptions\?: boolean/)
-  assert.match(choiceSource, /wrapOptionLabels\?: boolean/)
-  assert.match(choiceSource, /choice-select-option/)
-  assert.match(choiceSource, /choice-select-menu--wrap-labels/)
-  assert.match(foundationCss, /\.choice-select-option\s*\{/)
-  assert.match(foundationCss, /\.choice-select-menu--wrap-labels \.choice-select-option\s*\{/)
-  assert.match(foundationCss, /\.choice-select--wrap-labels \.choice-select-trigger span,/)
+test('ChoiceSelect owns shared option styling and supports long ordered form choices', async () => {
+  // Option prop shapes are enforced by tsc.
+  await withDom(async render => {
+    await render(h(ChoiceSelectControl, { label: '分类', selectedValues: [], onSelectedValuesChange: () => {}, options: [{ value: 'b', label: '乙' }, { value: 'a', label: '甲' }], sortOptions: false, wrapOptionLabels: true }))
+    await act(async () => document.querySelector('button').click())
+    const menu = document.querySelector('.choice-select-menu--wrap-labels')
+    assert.ok(menu); assert.deepEqual([...menu.querySelectorAll('.choice-select-option')].map(node => node.textContent), ['全部', '乙', '甲'])
+  })
+  for (const selector of ['.choice-select-option', '.choice-select-menu--wrap-labels .choice-select-option', '.choice-select--wrap-labels .choice-select-trigger span']) assert.ok(Object.keys(parsedRule(foundationCss, selector)).length)
 })
 
-test('ChoiceSelect exposes an accessible in-menu create action', () => {
-  const choiceSource = readFileSync(new URL('../src/choiceSelect.tsx', import.meta.url), 'utf8')
-  assert.match(choiceSource, /export type ChoiceSelectCreateAction/)
-  assert.match(choiceSource, /choice-select-menu__create-button/)
-  assert.match(choiceSource, /<Plus aria-hidden="true" size=\{14\} \/>/)
-  assert.match(foundationCss, /\.choice-select-menu__create-button\s*\{/)
-  assert.match(foundationCss, /\.choice-select-menu__create-button:disabled\s*\{/)
+test('ChoiceSelect exposes an accessible in-menu create action', async () => {
+  await withDom(async render => {
+    let created = 0
+    await render(h(ChoiceSelectControl, { label: '分类', selectedValues: [], onSelectedValuesChange: () => {}, options: [{ value: 'a', label: '甲' }], createAction: { label: '新建分类', onSelect: () => created++ } }))
+    const trigger = document.querySelector('button[aria-label="选择分类"]')
+    await act(async () => trigger.click())
+    const dialog = document.querySelector('[role="dialog"]'); assert.ok(dialog)
+    const create = [...dialog.querySelectorAll('button')].find(button => button.textContent.includes('新建分类'))
+    assert.ok(create); assert.equal(create.type, 'button'); assert.equal(create.querySelector('svg').getAttribute('aria-hidden'), 'true')
+    await act(async () => create.click()); assert.equal(created, 1)
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+  })
+  const normal = parsedRule(foundationCss, '.choice-select-menu__create-button')
+  const disabled = parsedRule(foundationCss, '.choice-select-menu__create-button:disabled')
+  assert.ok(Object.keys(normal).length); assert.ok(Object.keys(disabled).length)
 })
 
-test('inputs support readOnly + invalid + native passthrough props', () => {
-  // DateInput honors readOnly (so migrated read-only date fields stay read-only)
-  // but renders an app-owned text trigger + calendar popover, not the browser date picker.
-  assert.match(source, /export function DateInput[\s\S]*?readOnly/)
-  const dateInputBlock = source.slice(source.indexOf('export function DateInput'), source.indexOf('export function Field({'))
-  assert.match(dateInputBlock, /ariaInvalid\?: boolean/)
-  assert.match(dateInputBlock, /aria-invalid=\{ariaInvalid \|\| undefined\}/)
-  assert.match(dateInputBlock, /type="text"/)
-  assert.doesNotMatch(dateInputBlock, /type="date"/)
-  assert.match(dateInputBlock, /date-input-popover/)
-  assert.match(dateInputBlock, /autoFocus\?: boolean/)
-  assert.match(dateInputBlock, /onCommit\?: \(value: string\) => void/)
-  assert.match(dateInputBlock, /onClick=\{\(\) => \{\s*onChange\(cell\.iso\)\s*onCommit\?\.\(cell\.iso\)/)
-  assert.match(dateInputBlock, /popoverPointerInteractionRef\.current = true/)
-  assert.match(dateInputBlock, /const continuesInCalendar = isDateInputFocusTarget\(nextTarget\) \|\| popoverPointerInteractionRef\.current/)
-  assert.match(dateInputBlock, /if \(!continuesInCalendar\) onCommit\?\.\(committedValue\)/)
-  // Field exposes the native passthrough surface required for safe migrations
-  for (const prop of ['readOnly', 'name', 'id', 'autoComplete', 'maxLength', 'inputMode', 'highlight']) {
-    assert.match(source, new RegExp(`\\b${prop}\\b`), `Field should support ${prop}`)
-  }
-  // invalid state is expressed via aria-invalid on the control, driven by highlight
-  assert.match(source, /aria-invalid=\{isRequiredHighlight \|\| undefined\}/)
-  const fieldDateBranch = source.match(/\{type === 'date' \? \(\s*<DateInput[\s\S]*?\/>\s*\) : \(/)?.[0] ?? ''
-  assert.match(fieldDateBranch, /ariaInvalid=\{isRequiredHighlight\}/)
+test('inputs support readOnly + invalid + native passthrough props', async () => {
+  // Prop types are enforced by tsc and app compilation.
+  await withDom(async render => {
+    const commits = []; const changes = []
+    await render(h(formExports.DateInput, { value: '2026-11-06', onChange: value => changes.push(value), onCommit: value => commits.push(value), ariaInvalid: true, readOnly: true }))
+    let input = document.querySelector('input'); assert.equal(input.type, 'text'); assert.equal(input.readOnly, true); assert.equal(input.getAttribute('aria-invalid'), 'true')
+    await act(async () => input.focus()); assert.equal(document.querySelector('[role="dialog"]'), null)
+    await render(h(formExports.DateInput, { value: '2026-11-06', onChange: value => changes.push(value), onCommit: value => commits.push(value) }))
+    input = document.querySelector('input'); await act(async () => input.click())
+    const day = document.querySelector('.date-input-day[aria-pressed="true"]'); assert.ok(day)
+    await act(async () => day.click()); assert.deepEqual(changes, ['2026-11-06']); assert.deepEqual(commits, ['2026-11-06'])
+    await render(h(formExports.Field, { label: '名称', value: '', onChange: () => {}, readOnly: true, name: 'n', id: 'i', autoComplete: 'off', maxLength: 12, inputMode: 'text', highlight: 'required' }))
+    input = document.querySelector('input'); assert.equal(input.readOnly, true); assert.equal(input.name, 'n'); assert.equal(input.id, 'i'); assert.equal(input.autocomplete, 'off'); assert.equal(input.maxLength, 12); assert.equal(input.inputMode, 'text'); assert.equal(input.getAttribute('aria-invalid'), 'true')
+    await render(h(formExports.Field, { label: '日期', type: 'date', value: '', onChange: () => {}, highlight: 'required' }))
+    assert.equal(document.querySelector('input').getAttribute('aria-invalid'), 'true')
+  })
 })
 
-test('DateInput and ChoiceSelect use the shared stable floating popover layer', () => {
-  const dateInputBlock = source.slice(source.indexOf('export function DateInput'), source.indexOf('export function Field({'))
-  const choiceSource = readFileSync(new URL('../src/choiceSelect.tsx', import.meta.url), 'utf8')
-
-  assert.match(source, /import \{ FloatingPopover \} from '\.\/floating'/)
-  assert.match(dateInputBlock, /<FloatingPopover[\s\S]*?role="dialog"[\s\S]*?width=\{276\}/)
-  assert.match(dateInputBlock, /contentRef=\{popoverRef\}/)
-  assert.match(dateInputBlock, /if \(!disabled && !readOnly\) return[\s\S]*?setOpen\(false\)/)
-  assert.doesNotMatch(dateInputBlock, /\.focus\(\)(?!\s*=>)/)
-  assert.doesNotMatch(dateInputBlock, /createPortal|updatePopoverPosition|setPopoverPosition|dateInputPopoverPosition/)
-
-  assert.match(choiceSource, /import \{ FloatingPopover \} from '\.\/floating'/)
-  assert.match(choiceSource, /<FloatingPopover[\s\S]*?role="dialog"[\s\S]*?width=\{220\}/)
-  assert.match(choiceSource, /matchAnchorWidth/)
-  assert.match(choiceSource, /contentRef=\{popoverRef\}/)
-  assert.match(choiceSource, /if \(disabled && open\) closePopover\(false\)/)
-  assert.doesNotMatch(choiceSource, /\.focus\(\)(?!\s*=>)/)
-  assert.doesNotMatch(choiceSource, /createPortal|choiceSelectPopoverPosition|updatePopoverPosition|setPopoverPosition/)
-
+test('DateInput and ChoiceSelect use the shared stable floating popover layer', async () => {
+  await withDom(async render => {
+    await render(h(formExports.DateInput, { value: '', onChange: () => {} }))
+    await act(async () => document.querySelector('input').click())
+    let dialog = document.querySelector('[role="dialog"]'); assert.ok(dialog); assert.ok(document.body.contains(dialog) && !document.getElementById('root').contains(dialog))
+    await render(h(formExports.DateInput, { value: '', onChange: () => {}, disabled: true }))
+    assert.equal(document.querySelector('[role="dialog"]'), null)
+    const props = { label: '分类', selectedValues: [], onSelectedValuesChange: () => {}, options: [{ value: 'a', label: '甲' }] }
+    await render(h(ChoiceSelectControl, props)); await act(async () => document.querySelector('button').click())
+    dialog = document.querySelector('[role="dialog"]'); assert.ok(dialog); assert.ok(document.body.contains(dialog) && !document.getElementById('root').contains(dialog))
+    await render(h(ChoiceSelectControl, { ...props, disabled: true })); assert.equal(document.querySelector('[role="dialog"]'), null)
+  })
   for (const selector of ['.date-input-popover', '.choice-select-popover']) {
-    const body = cssRule(foundationCss, selector)
-    assert.doesNotMatch(body, /z-index|position|box-shadow|animation|transform-origin/)
+    const rule = parsedRule(foundationCss, selector)
+    for (const property of ['z-index', 'position', 'box-shadow', 'animation', 'transform-origin']) assert.equal(rule[property], undefined)
   }
 })
 
-test('FileInput owns click, keyboard, drag, and paste while hiding native browser chrome', () => {
-  const block = source.slice(source.indexOf('export function FileInput'), source.indexOf('type FormGridVariant'))
-  assert.match(block, /type="file"/)
-  assert.match(block, /className="sr-only file-input-native"/)
-  assert.match(block, /file-input-control/)
-  assert.match(block, /role="button"/)
-  assert.match(block, /onDrop=\{handleDrop\}/)
-  assert.match(block, /onPaste=\{handlePaste\}/)
-  assert.match(block, /event\.key !== 'Enter' && event\.key !== ' '/)
-  assert.match(block, /instruction = '选择、拖拽或粘贴文件'/)
-  assert.match(block, /description\?: ReactNode/)
-  assert.match(block, /formats\?: readonly string\[\]/)
-  assert.match(block, /description \? <small className="file-input-description" id=\{descriptionId\}>\{description\}<\/small> : null/)
-  assert.match(block, /visibleFormats\.map\(\(format\) => <b className="file-input-format" key=\{format\}>\{format\}<\/b>\)/)
-  assert.match(block, /multiple=\{multiple\}/)
-  assert.match(block, /selectedText \? <span aria-live="polite" className="file-input-name" id=\{statusId\}>/)
-  assert.doesNotMatch(block, /selectedText \|\| placeholder\}\s*<\/span>/)
-  assert.match(block, /onClick=\{\(event\) => event\.stopPropagation\(\)\}/)
-  assert.match(block, /const visibleError = localError \|\| error/)
-  assert.match(block, /visibleError \? <span className="field-error" id=\{`\$\{statusId\}-error`\} role="alert">/)
-  assert.match(block, /aria-describedby=\{\[visibleError \? `\$\{statusId\}-error` : '', description \? descriptionId : '', visibleFormats\.length \? formatsId : '', statusId\]\.filter\(Boolean\)\.join\(' '\)\}/)
-  assert.match(block, /namePastedFile/)
-  assert.match(block, /粘贴的\$\{noun\}/)
-
-  const hiddenRule = foundationCss.match(/\.file-input-native\s*\{(?<body>[\s\S]*?)\}/)?.groups?.body ?? ''
-  assert.notEqual(hiddenRule, '', 'FileInput must own a robust native-input hiding rule')
-  for (const declaration of [
-    ['position', 'absolute'],
-    ['width', '1px'],
-    ['height', '1px'],
-    ['min-width', '0'],
-    ['min-height', '0'],
-    ['margin', '-1px'],
-    ['padding', '0'],
-    ['overflow', 'hidden'],
-    ['clip-path', 'inset\\(50%\\)'],
-    ['white-space', 'nowrap'],
-    ['border', '0'],
-  ]) {
-    const [property, value] = declaration
-    assert.match(
-      hiddenRule,
-      new RegExp(`(?:^|\\n)\\s*${property}\\s*:\\s*${value}\\s*!important\\s*;`),
-      `${property} must resist later .field input rules`,
-    )
+test('FileInput owns click, keyboard, drag, and paste while hiding native browser chrome', async () => {
+  // FileInput prop shapes are enforced by tsc.
+  await withDom(async (render, window) => {
+    const selected = []; const rejected = []
+    await render(h(formExports.FileInput, { label: '附件', placeholder: '请选择文件', accept: 'image/*', description: '上传图片', formats: ['PNG'], onFileSelect: file => selected.push(file), onReject: message => rejected.push(message) }))
+    const zone = document.querySelector('[role="button"]'); const input = document.querySelector('input[type="file"]')
+    assert.equal(zone.getAttribute('aria-label'), '附件上传区'); assert.equal(zone.tabIndex, 0); assert.equal(input.getAttribute('aria-hidden'), 'true')
+    assert.ok(zone.textContent.includes('选择、拖拽或粘贴文件')); assert.doesNotMatch(zone.textContent, /\.\.\.|…/); assert.ok(zone.textContent.includes('上传图片')); assert.ok(zone.textContent.includes('PNG'))
+    const described = zone.getAttribute('aria-describedby').split(' ').map(id => document.getElementById(id)?.textContent).join(' ')
+    assert.ok(described.includes('上传图片')); assert.ok(described.includes('PNG')); assert.ok(described.includes('请选择文件'))
+    let clicks = 0; input.click = () => clicks++
+    await act(async () => { zone.click(); zone.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); zone.dispatchEvent(new window.KeyboardEvent('keydown', { key: ' ', bubbles: true })) })
+    assert.equal(clicks, 3)
+    const image = new window.File(['image'], 'long-name.png', { type: 'image/png' })
+    const drop = new window.Event('drop', { bubbles: true, cancelable: true }); Object.defineProperty(drop, 'dataTransfer', { value: { files: [image] } })
+    await act(async () => zone.dispatchEvent(drop)); assert.equal(selected[0], image)
+    const paste = new window.Event('paste', { bubbles: true, cancelable: true }); Object.defineProperty(paste, 'clipboardData', { value: { items: [{ kind: 'file', getAsFile: () => image }] } })
+    await act(async () => zone.dispatchEvent(paste)); assert.equal(selected[1], image)
+    const bad = new window.File(['bad'], 'bad.txt', { type: 'text/plain' })
+    const badDrop = new window.Event('drop', { bubbles: true, cancelable: true }); Object.defineProperty(badDrop, 'dataTransfer', { value: { files: [bad] } })
+    await act(async () => zone.dispatchEvent(badDrop)); assert.deepEqual(rejected, ['文件格式不支持。']); assert.equal(selected.length, 2)
+    const unnamed = new window.File(['image'], '', { type: 'image/jpeg' })
+    const unnamedPaste = new window.Event('paste', { bubbles: true, cancelable: true }); Object.defineProperty(unnamedPaste, 'clipboardData', { value: { items: [{ kind: 'file', getAsFile: () => unnamed }] } })
+    await act(async () => zone.dispatchEvent(unnamedPaste)); assert.equal(selected[2].name, '粘贴的图片.jpg')
+    await render(h(formExports.FileInput, { label: '附件', placeholder: '请选择文件', accept: 'image/*', error: '外部错误', onFileSelect: () => {} }))
+    assert.equal(document.querySelector('[role="alert"]').textContent, '外部错误')
+    await act(async () => document.querySelector('[role="button"]').dispatchEvent(badDrop))
+    assert.equal(document.querySelector('[role="alert"]').textContent, '文件格式不支持。')
+    await render(h(formExports.FileInput, { label: '附件', placeholder: '请选择文件', file: image, onFileSelect: file => selected.push(file) }))
+    assert.equal(document.querySelector('[aria-live="polite"]').textContent, 'long-name.png')
+  })
+  const hiddenRule = parsedRule(foundationCss, '.file-input-native')
+  for (const property of ['position', 'width', 'height', 'min-width', 'min-height', 'margin', 'padding', 'overflow', 'clip-path', 'white-space', 'border']) {
+    assert.ok(hiddenRule[property]?.endsWith('!important'), `${property} must resist later field input rules`)
   }
-  assert.doesNotMatch(hiddenRule, /display\s*:\s*none|visibility\s*:\s*hidden/)
+  assert.ok(hiddenRule.position.startsWith('absolute'))
+  assert.ok(hiddenRule.overflow.startsWith('hidden'))
+  for (const property of ['width', 'height']) assert.ok(parseFloat(hiddenRule[property]) > 0 && parseFloat(hiddenRule[property]) <= 1)
+  for (const property of ['min-width', 'min-height', 'padding', 'border']) assert.equal(parseFloat(hiddenRule[property]), 0)
+  assert.ok(parseFloat(hiddenRule.margin) < 0); assert.ok(hiddenRule['clip-path'].startsWith('inset(') && parseFloat(hiddenRule['clip-path'].slice(6)) >= 50); assert.ok(hiddenRule['white-space'].startsWith('nowrap'))
+  assert.notEqual(hiddenRule.display, 'none'); assert.notEqual(hiddenRule.visibility, 'hidden')
 })
 
-test('TextAreaField is a native textarea with blur-commit + readOnly support', () => {
-  const block = source.slice(source.indexOf('export function TextAreaField'))
-  assert.match(block, /<TextAreaControl/)
-  assert.match(source, /viewportAs="textarea"/)
-  assert.match(block, /onBlur=\{onBlur\}/)
-  assert.match(block, /readOnly=\{readOnly\}/)
+test('TextAreaField is a native textarea with blur-commit + readOnly support', async () => {
+  await withDom(async (render, window) => {
+    let blurs = 0
+    await render(h(formExports.TextAreaField, { label: '备注', value: '原文', onChange: () => {}, onBlur: () => blurs++, readOnly: true }))
+    const textarea = document.querySelector('textarea')
+    assert.ok(textarea); assert.equal(textarea.value, '原文'); assert.equal(textarea.readOnly, true)
+    assert.equal(document.getElementById(textarea.getAttribute('aria-labelledby')).textContent, '备注')
+    await act(async () => { textarea.focus(); textarea.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })) })
+    assert.equal(blurs, 1)
+  })
 })
 
 test('logout errors stay below hard dialogs and every app suppresses them after session expiry', () => {
@@ -403,11 +448,11 @@ test('logout errors stay below hard dialogs and every app suppresses them after 
 
   for (const app of ['formdesk', 'platform', 'seal', 'stoka', 'expenses']) {
     const appSource = readFileSync(new URL(`../../../frontend/apps/${app}/src/App.tsx`, import.meta.url), 'utf8')
-    assert.match(
-      appSource,
-      /\{logoutError && !sessionExpired \? \(/,
-      `${app} must hide its retry banner while the session-expired hard gate is open`,
-    )
+    const gates = nodes(appSource, node => ts.isConditionalExpression(node) && ts.isBinaryExpression(node.condition)
+      && node.condition.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+      && node.condition.left.getText() === 'logoutError' && ts.isPrefixUnaryExpression(node.condition.right)
+      && node.condition.right.operator === ts.SyntaxKind.ExclamationToken && node.condition.right.operand.getText() === 'sessionExpired')
+    assert.ok(gates.length, `${app} must hide its retry banner while session expired`)
   }
 })
 
@@ -467,52 +512,41 @@ test('.page-actions defaults to bottom alignment and no app CSS silently restore
 })
 
 test('Stoka weekly-arrival toolbar uses label-less ChoiceSelectControl and stays free of import implementation jargon', () => {
-  const transitPanel = readFileSync(new URL('../../../frontend/apps/stoka/src/pages/entry/TransitSchedulePanel.tsx', import.meta.url), 'utf8')
-  const inventoryPage = readFileSync(new URL('../../../frontend/apps/stoka/src/pages/entry/InventoryPage.tsx', import.meta.url), 'utf8')
-  const jargonPattern = /Sheet\s*名|[A-Z]\s*列(?:为|同步|起)|ISO\s*周度|每周二更新/
-
-  // TransitSchedulePanel has no data-entry form, so the whole file must stay label-less/jargon-free.
-  assert.doesNotMatch(transitPanel, /<SelectField\b/, 'Stoka weekly-arrival toolbar must use ChoiceSelectControl, not a labeled SelectField, next to SearchField/Button')
-  assert.doesNotMatch(transitPanel, jargonPattern, 'Stoka weekly-arrival panel must not expose Excel sheet/column/ISO implementation detail in the main workspace')
-  assert.match(transitPanel, /titleHint="默认于到港周周日可入仓发货，保存延迟后按调整日期计算。每次同步新快照后延迟归零。"/, 'Stoka weekly-arrival panel hint must preserve the approved business explanation')
-
-  // The Feishu-only inventory page is read-only; its retired import modal no longer
-  // needs an exception for labeled fields or source-column implementation details.
-  assert.match(inventoryPage, /<Panel\b[^>]*title="当前库存"/, 'expected the current Stoka inventory panel')
-  assert.match(inventoryPage, /<SearchField\b[^>]*ariaLabel="搜索库存"/, 'the inventory panel must keep its shared search control')
-  assert.doesNotMatch(inventoryPage, /<SelectField\b/, 'Stoka inventory must not mix a labeled SelectField with the unlabeled SearchField')
-  assert.doesNotMatch(inventoryPage, jargonPattern, 'Stoka inventory must not expose source sheet/column/ISO implementation detail')
+  const transit = readFileSync(new URL('../../../frontend/apps/stoka/src/pages/entry/TransitSchedulePanel.tsx', import.meta.url), 'utf8')
+  const inventory = readFileSync(new URL('../../../frontend/apps/stoka/src/pages/entry/InventoryPage.tsx', import.meta.url), 'utf8')
+  for (const text of [transit, inventory]) {
+    assert.equal(jsx(text, 'SelectField').length, 0)
+    const visibleText = nodes(text, node => ts.isJsxText(node) || ts.isStringLiteral(node)).map(node => node.text).join(' ')
+    assert.doesNotMatch(visibleText, /Sheet\s*名|[A-Z]\s*列(?:为|同步|起)|ISO\s*周度|每周二更新/)
+  }
+  assert.ok(jsx(transit, 'ChoiceSelectControl').length)
+  assert.ok(jsx(transit, 'Panel').some(node => attrText(node, 'titleHint') === '默认于到港周周日可入仓发货，保存延迟后按调整日期计算。每次同步新快照后延迟归零。'))
+  assert.ok(jsx(inventory, 'Panel').some(node => attrText(node, 'title') === '当前库存'))
+  assert.ok(jsx(inventory, 'SearchField').some(node => attrText(node, 'ariaLabel') === '搜索库存'))
 })
 
 test('Platform account filters and Richer contract/order filters use label-less ChoiceSelectControl next to SearchField', () => {
   const idManager = readFileSync(new URL('../../../frontend/apps/platform/src/routes/IdManager.tsx', import.meta.url), 'utf8')
   const richerApp = appSource('richer')
-
-  const filtersBarSection = idManager.slice(idManager.indexOf('className="filters-bar" aria-label="账号筛选"'), idManager.indexOf('</section>', idManager.indexOf('className="filters-bar" aria-label="账号筛选"')))
-  assert.doesNotMatch(filtersBarSection, /<SelectField\b/, 'Platform account filter row must not mix a labeled SelectField with the unlabeled SearchField')
-  assert.match(filtersBarSection, /<ChoiceSelectControl\b[\s\S]*<ChoiceSelectControl\b/, 'Platform account filter row must keep both status and module filters as ChoiceSelectControl')
-
-  for (const marker of ['richer-filters"><SearchField ariaLabel="搜索订单"', 'richer-filters"><SearchField ariaLabel="搜索对账"']) {
-    const start = richerApp.indexOf(marker)
-    assert.notEqual(start, -1, `expected to find Richer filter row: ${marker}`)
-    const rowEnd = richerApp.indexOf('</div>', start)
-    const row = richerApp.slice(start, rowEnd)
-    assert.doesNotMatch(row, /<SelectField\b/, 'Richer filter row must not mix a labeled SelectField with the unlabeled SearchField')
-    assert.match(row, /<ChoiceSelectControl\b/)
+  function filterRow(text, tag, predicate) {
+    return nodes(text, node => ts.isJsxElement(node) && node.openingElement.tagName.getText() === tag && predicate(node.openingElement)).find(Boolean)
+  }
+  const platform = filterRow(idManager, 'section', node => attrText(node, 'className') === 'filters-bar' && attrText(node, 'aria-label') === '账号筛选')
+  assert.ok(platform); assert.equal(jsx(platform.getText(), 'SelectField').length, 0); assert.ok(jsx(platform.getText(), 'ChoiceSelectControl').length >= 2)
+  for (const label of ['搜索订单', '搜索对账']) {
+    const row = filterRow(richerApp, 'div', node => attrText(node, 'className') === 'richer-filters' && node.parent.children.some(child => ts.isJsxSelfClosingElement(child) && child.tagName.getText() === 'SearchField' && attrText(child, 'ariaLabel') === label))
+    assert.ok(row, label); assert.equal(jsx(row.getText(), 'SelectField').length, 0); assert.ok(jsx(row.getText(), 'ChoiceSelectControl').length)
   }
 })
 
 test('FileInput copy and filename styles do not use truncation ellipses', () => {
-  const block = source.slice(source.indexOf('export function FileInput'), source.indexOf('type FormGridVariant'))
-  const styleBlock = foundationCss.slice(
-    foundationCss.indexOf('.file-input-control'),
-    foundationCss.indexOf('.choice-select-field'),
-  )
-
-  assert.doesNotMatch(block, /\.\.\.|…/)
-  assert.doesNotMatch(styleBlock, /text-overflow\s*:\s*ellipsis/)
-  assert.match(styleBlock, /overflow-wrap\s*:\s*anywhere/)
-  assert.match(styleBlock, /\.file-input-description\s*\{[\s\S]*?min-width:\s*0[\s\S]*?font-size:\s*12px[\s\S]*?overflow-wrap:\s*anywhere[\s\S]*?text-align:\s*left/)
-  assert.match(styleBlock, /\.file-input-formats\s*\{[\s\S]*?border-top:\s*1px solid var\(--color-border-subtle\)/)
-  assert.match(styleBlock, /\.file-input-format\s*\{[\s\S]*?background:\s*var\(--color-surface\)[\s\S]*?font-weight:\s*800/)
+  const fileRules = collectCssRules(foundationCss).filter(rule => rule.selector.includes('.file-input-'))
+  assert.ok(fileRules.length)
+  for (const rule of fileRules) assert.doesNotMatch(rule.body, /text-overflow\s*:\s*ellipsis/)
+  const description = parsedRule(foundationCss, '.file-input-description')
+  assert.equal(description['min-width'], '0'); assert.equal(description['font-size'], '12px')
+  assert.equal(description['overflow-wrap'], 'anywhere'); assert.equal(description['text-align'], 'left')
+  assert.equal(parsedRule(foundationCss, '.file-input-formats')['border-top'], '1px solid var(--color-border-subtle)')
+  const format = parsedRule(foundationCss, '.file-input-format')
+  assert.equal(format.background, 'var(--color-surface)'); assert.equal(format['font-weight'], '800')
 })
