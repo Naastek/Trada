@@ -37,6 +37,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 **后端**
 - 鉴权、RBAC、IDOR 校验在服务端强制；前端隐藏按钮不算鉴权。
 - 财务、库存、计划、月结类写入在后端校验输入，多表写入用事务；锁账期间拒绝历史写入。
+- 金额、状态、权限的口径在数据库、API 与界面三层保持一致；改其中一层时同步核对另两层。
 - 成本、价格、利润、提成、密码、token 不进入普通响应、导出或审计明文。
 - 生产拒绝默认/占位/弱密钥；生产 cookie 必须 `Secure`。
 
@@ -49,7 +50,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 - 不手改 `dist/`、`dist-server/`。
 - 提交信息用英文祈使句；影响 App 版本的提交正文写 `Release-Note-Zh: [app-key] 中文更新说明`（commit-msg 钩子会检查，`npm run setup:hooks` 安装）。
 - 不删除生产上的 Folio journal、维护门、部署锁或 pending 标记；发布失败保留现场，不把部分完成说成成功。
-- 提交、push、生产部署是三个独立动作，各自需要明确授权。发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，按 plan 执行；plan 报 blocked 时先处理原因。
+- 本地提交无需单独授权；用户说“合并”即包含提交和合并；push 与生产部署视为一组，需明确授权。发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，按 plan 执行；plan 报 blocked 时先处理原因。
 - 不自行 pull、建 PR、强推或删分支。修改 Nginx、部署脚本或共享服务器资源前先确认。服务器信息在仓库外：`/Users/junyu/DevProjects/SC Server Info/`。
 
 ## 工作方式
