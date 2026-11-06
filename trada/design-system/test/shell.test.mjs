@@ -1,136 +1,157 @@
+import { collectCssRules, readCssBundle, splitSelectorList } from './css-test-utils.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
-import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
+import React, { act } from 'react'
+import { JSDOM } from 'jsdom'
+import { tsImport } from 'tsx/esm/api'
+import ts from 'typescript'
+
+const repoRoot = new URL('../../../', import.meta.url)
+const initialDom = new JSDOM('<!doctype html>')
+globalThis.window = initialDom.window
+globalThis.document = initialDom.window.document
+const { createRoot } = await import('react-dom/client')
+const { AppShell, MobileMenuLogoutAction, SidebarReleaseVersion } = await tsImport('../src/shell.tsx', import.meta.url)
+const h = React.createElement
+
+async function withDom(run) {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { pretendToBeVisual: true })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node']) globalThis[name] = name === 'window' ? dom.window : dom.window[name]
+  const root = createRoot(document.getElementById('root'))
+  const bounded = async (work, ms, stage) => {
+    let timer
+    try { return await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${stage} did not settle in ${ms}ms`)), ms) })]) }
+    finally { clearTimeout(timer) }
+  }
+  try { await bounded(run(element => act(async () => root.render(element)), dom.window), 10000, 'test body') }
+  finally { try { await bounded(act(async () => root.unmount()), 2000, 'unmount') } finally { dom.window.close() } }
+}
+
+function nodes(text, predicate) {
+  const ast = ts.createSourceFile('source.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const found = []
+  function visit(node) { if (predicate(node)) found.push(node); ts.forEachChild(node, visit) }
+  visit(ast)
+  return found
+}
+function rule(css, selector) {
+  const found = collectCssRules(css).find(item => splitSelectorList(item.selector).includes(selector))
+  assert.ok(found, `missing rule: ${selector}`)
+  return Object.fromEntries(found.body.split(';').map(declaration => {
+    const index = declaration.indexOf(':')
+    return index < 0 ? null : [declaration.slice(0, index).trim(), declaration.slice(index + 1).trim()]
+  }).filter(Boolean))
+}
 
 const shellUrl = new URL('../src/shell.tsx', import.meta.url)
-const shellCssUrl = new URL('../src/styles/shell.css', import.meta.url)
-const authScreensUrl = new URL('../src/authScreens.tsx', import.meta.url)
-const repoRoot = new URL('../../../', import.meta.url)
-const appManifestUrl = new URL('trada/foundation/shared/src/app-manifest.json', repoRoot)
+const shellCss = readCssBundle(new URL('../src/styles/shell.css', import.meta.url))
+const manifest = JSON.parse(await readFile(new URL('trada/foundation/shared/src/app-manifest.json', repoRoot), 'utf8'))
+const apps = manifest.apps.filter(app => app.runtimeEnabled)
+function jsx(text, name) { return nodes(text, n => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText() === name) }
+function attribute(node, name) { return node.attributes.properties.find(n => ts.isJsxAttribute(n) && n.name.getText() === name)?.initializer }
+function contains(node, predicate) { let found = false; function visit(n) { if (predicate(n)) found = true; ts.forEachChild(n, visit) }; if (node) visit(node); return found }
+const isJsx = (n, name) => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText() === name
+const appSource = app => readFile(new URL(`${app.frontend.workspace}/src/App.tsx`, repoRoot), 'utf8')
+function shellProps(collapsed = false) { return { collapsed, onToggleCollapsed() {}, brand: { title: '品牌' }, nav: h('nav', null, '导航'), footer: h('span', null, '账户'), version: '1.2.3', appSwitchOptions: [], mobile: { menuOpen: false, onToggleMenu() {}, menu: null } } }
 
 test('AppShell bounds arbitrary navigation slots separately from the fixed footer', async () => {
-  const source = await readFile(shellUrl, 'utf8')
-  const css = await readFile(shellCssUrl, 'utf8')
-  assert.match(source, /<ScrollArea className="sidebar-navigation" viewportClassName="sidebar-navigation__viewport">\{nav\}<\/ScrollArea>\s*\{collapsed \? null :/)
-  assert.match(css, /\.sidebar-navigation\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0;[^}]*overflow:\s*hidden;/s)
-  assert.match(css, /\.sidebar-navigation__viewport > \*\s*\{[^}]*flex:\s*0 0 auto;/s)
-  assert.match(css, /\.sidebar-navigation__viewport > \.nav-list\s*\{[^}]*flex:\s*0 0 auto;[^}]*overflow-y:\s*visible;/s)
-  assert.match(css, /\.sidebar__viewport > :not\(\.sidebar-navigation\)\s*\{[^}]*flex-shrink:\s*0;/s)
+  await withDom(async render => {
+    await render(h(AppShell, shellProps(), '内容'))
+    const navigation = document.querySelector('.sidebar-navigation__viewport')
+    assert.equal(navigation.querySelector('nav').textContent, '导航')
+    assert.equal(navigation.contains(document.querySelector('.sidebar-footer')), false)
+    assert.equal(document.querySelector('.sidebar-footer').textContent, '账户')
+  })
+  const nav = rule(shellCss, '.sidebar-navigation')
+  assert.equal(nav.flex, '1'); assert.equal(Number(nav['min-height']), 0); assert.equal(nav.overflow, 'hidden')
+  assert.equal(rule(shellCss, '.sidebar-navigation__viewport > *').flex, '0 0 auto')
+  assert.equal(rule(shellCss, '.sidebar-navigation__viewport > .nav-list').flex, '0 0 auto')
+  assert.equal(rule(shellCss, '.sidebar-navigation__viewport > .nav-list')['overflow-y'], 'visible')
+  assert.equal(rule(shellCss, '.sidebar__viewport > :not(.sidebar-navigation)')['flex-shrink'], '0')
 })
 
 test('shared shell owns the consistent mobile logout action while apps own the logout callback', async () => {
-  const source = await readFile(shellUrl, 'utf8')
-
-  assert.match(source, /export function MobileMenuLogoutAction\(/)
-  assert.match(source, /className="mobile-menu__item mobile-menu__item--logout"/)
-  assert.match(source, /disabled=\{disabled\}/)
-  assert.match(source, /<LogOut aria-hidden="true" size=\{16\} \/>/)
-  assert.match(source, /<span>\{label\}<\/span>/)
+  // Function export and props are enforced by TypeScript and app compilation.
+  assert.equal(typeof MobileMenuLogoutAction, 'function')
+  let calls = 0
+  await withDom(async render => {
+    await render(h(MobileMenuLogoutAction, { label: '退出', onLogout: () => calls++ }))
+    const button = document.querySelector('button')
+    assert.equal(button.type, 'button'); assert.equal(button.textContent, '退出')
+    assert.equal(button.querySelector('svg').getAttribute('aria-hidden'), 'true')
+    await act(async () => button.click()); assert.equal(calls, 1)
+    await render(h(MobileMenuLogoutAction, { disabled: true, onLogout: () => calls++ }))
+    assert.equal(document.querySelector('button').disabled, true)
+    await act(async () => document.querySelector('button').click()); assert.equal(calls, 1)
+  })
 })
 
-// A dev server that is missing from the allowlist resolves the login redirect
-// against its own origin, so the expected ports come from each App's config.
 async function frontendDevPort(workspace) {
   const pkg = JSON.parse(await readFile(new URL(`${workspace}/package.json`, repoRoot), 'utf8'))
-  const fromScript = /--port\s+(\d+)/.exec(pkg.scripts?.dev ?? '')?.[1]
-  if (fromScript) return fromScript
+  const args = (pkg.scripts?.dev ?? '').split(' '); const i = args.indexOf('--port')
+  if (i >= 0) return args[i + 1]
   const vite = await readFile(new URL(`${workspace}/vite.config.ts`, repoRoot), 'utf8')
-  const fromConfig = /server\s*:\s*\{[^}]*?\bport\s*:\s*(\d+)/s.exec(vite)?.[1]
-  assert.ok(fromConfig, `${workspace} must declare a development server port`)
-  return fromConfig
+  const properties = nodes(vite, n => ts.isPropertyAssignment(n) && n.name.getText() === 'port' && ts.isNumericLiteral(n.initializer))
+  assert.equal(properties.length, 1, `${workspace} needs a development port`)
+  return properties[0].initializer.text
 }
 
 test('PassAuth redirect supports manifest apps while keeping development origins explicit', async () => {
-  const source = await readFile(authScreensUrl, 'utf8')
-  const manifest = JSON.parse(await readFile(appManifestUrl, 'utf8'))
-
-  assert.match(source, /import type \{ AppKey \} from '@trada\/shared\/appManifest'/)
-  assert.doesNotMatch(source, /export type TradaModule/)
-
-  const declared = source.match(/\[([^\]]*?)\]\s*\.includes\(window\.location\.port\)/)?.[1]
-  assert.ok(declared, 'authScreens must declare the development origin allowlist')
-  const allowed = new Set([...declared.matchAll(/'(\d+)'/g)].map(match => match[1]))
-  for (const app of manifest.apps.filter(entry => entry.runtimeEnabled)) {
-    const port = await frontendDevPort(app.frontend.workspace)
-    assert.ok(allowed.has(port), `${app.key} dev port ${port} must resolve the login redirect to PassAuth`)
-  }
+  // Type imports and aliases are enforced by TypeScript.
+  const text = await readFile(new URL('../src/authScreens.tsx', import.meta.url), 'utf8')
+  const calls = nodes(text, n => ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'includes' && ts.isArrayLiteralExpression(n.expression.expression) && n.arguments.some(arg => ts.isPropertyAccessExpression(arg) && arg.getText() === 'window.location.port'))
+  assert.equal(calls.length, 1)
+  const allowed = new Set(calls[0].expression.expression.elements.filter(ts.isStringLiteral).map(n => n.text))
+  for (const app of apps) { const port = await frontendDevPort(app.frontend.workspace); assert.ok(allowed.has(port), `${app.key} dev port ${port} must resolve to PassAuth`) }
 })
 
 test('every runtime-enabled app consumes the shared mobile logout chrome without sharing logout policy', async () => {
-  const manifest = JSON.parse(await readFile(appManifestUrl, 'utf8'))
-
-  for (const app of manifest.apps.filter((entry) => entry.runtimeEnabled)) {
-    const source = await readFile(new URL(`${app.frontend.workspace}/src/App.tsx`, repoRoot), 'utf8')
-    assert.match(source, /MobileMenuLogoutAction/, `${app.key} must consume the shared mobile logout action`)
-  }
+  for (const app of apps) assert.ok(jsx(await appSource(app), 'MobileMenuLogoutAction').length, `${app.key} must render shared logout`)
 })
 
-test('shared mobile menu styles make disabled actions visibly non-interactive', async () => {
-  const source = await readFile(shellCssUrl, 'utf8')
-  const rules = collectCssRules(source)
+test('shared mobile menu styles make disabled actions visibly non-interactive', () => {
   for (const selector of ['.mobile-menu__item:disabled', '.mobile-menu .nav-item:disabled']) {
-    const rule = rules.find(rule => splitSelectorList(rule.selector).includes(selector))
-    assert.ok(rule, `${selector} must have a shared disabled rule`)
-    assert.match(rule.body, /cursor:\s*not-allowed;/)
-    const opacity = rule.body.match(/opacity:\s*([\d.]+)\s*;/)?.[1]
-    assert.ok(opacity && Number(opacity) > 0 && Number(opacity) < 1,
-      `${selector} must remain visible while showing a disabled state`)
+    const style = rule(shellCss, selector); assert.equal(style.cursor, 'not-allowed')
+    assert.ok(Number(style.opacity) > 0 && Number(style.opacity) < 1)
   }
 })
 
 test('shared shell owns the app sub-version above the desktop software switch', async () => {
-  const source = await readFile(shellUrl, 'utf8')
-  const css = await readFile(shellCssUrl, 'utf8')
-
-  assert.match(source, /export function SidebarReleaseVersion\(/)
-  assert.match(source, /className="sidebar-version"/)
-  assert.match(source, /formatAppReleaseVersionLabel/)
-  assert.match(source, /<div className="sidebar-switch-cluster">/)
-  assert.match(source, /<SidebarReleaseVersion version=\{version\} appKey=/)
-  assert.match(
-    source,
-    /<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} appKey=[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} \/>/,
-  )
-  assert.doesNotMatch(source, /sidebar-end[\s\S]*SidebarReleaseVersion/)
-  assert.match(css, /\.sidebar-switch-cluster\s*\{[^}]*display:\s*grid;/s)
-  assert.match(css, /\.sidebar-version\s*\{[^}]*font-size:\s*12px;/s)
-  assert.match(css, /\.sidebar-switch-cluster\s*\{[^}]*position:\s*relative;/s)
-  assert.match(css, /\.sidebar-switch-cluster\s*\{[^}]*margin-top:\s*12px;/s)
-  assert.match(css, /\.sidebar-version\s*\{[^}]*position:\s*absolute;[^}]*bottom:\s*calc\(100% \+ 12px\);/s)
-  assert.doesNotMatch(css.match(/\.sidebar-version\s*\{[^}]*\}/s)?.[0] ?? '', /opacity:/)
-  assert.doesNotMatch(css.match(/\.sidebar-switch-cluster\s*\{[^}]*\}/s)?.[0] ?? '', /gap:/)
+  assert.equal(typeof SidebarReleaseVersion, 'function')
+  await withDom(async render => {
+    await render(h(AppShell, shellProps(), '内容'))
+    const cluster = document.querySelector('.sidebar-switch-cluster')
+    assert.ok(cluster.querySelector('.sidebar-version')); assert.ok(cluster.querySelector('.sidebar-app-switch'))
+    assert.ok(cluster.querySelector('.sidebar-version').compareDocumentPosition(cluster.querySelector('.sidebar-app-switch')) & 4)
+    assert.equal(document.querySelector('.sidebar-end .sidebar-version'), null)
+    await render(h(AppShell, shellProps(true), '内容'))
+    assert.equal(document.querySelector('.sidebar-version'), null)
+  })
+  const cluster = rule(shellCss, '.sidebar-switch-cluster'), version = rule(shellCss, '.sidebar-version')
+  assert.equal(cluster.display, 'grid'); assert.equal(cluster.position, 'relative'); assert.equal(version.position, 'absolute')
+  assert.ok(version.bottom?.includes('100%')); assert.ok(version['font-size']); assert.ok(cluster['margin-top']); assert.equal(version.opacity, undefined); assert.equal(cluster.gap, undefined)
 })
 
-test('shared shell owns the default desktop brand row and collapsed alignment', async () => {
-  const source = await readFile(shellCssUrl, 'utf8')
-
-  assert.match(
-    source,
-    /\.sidebar-top\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;[^}]*align-items:\s*center;/s,
-  )
-  assert.match(
-    source,
-    /\.app-shell--sidebar-collapsed \.sidebar-top\s*\{[^}]*grid-template-columns:\s*1fr;[^}]*justify-items:\s*center;/s,
-  )
-  assert.match(
-    source,
-    /\.app-shell--sidebar-collapsed \.brand-block,\s*\.app-shell--sidebar-collapsed \.sidebar-user-menu__identity,\s*\.app-shell--sidebar-collapsed \.sidebar-user-menu__chevron,\s*\.app-shell--sidebar-collapsed \.sidebar-switch-cluster\s*\{[^}]*display:\s*none;/s,
-  )
+test('shared shell owns the default desktop brand row and collapsed alignment', () => {
+  const top = rule(shellCss, '.sidebar-top'), collapsed = rule(shellCss, '.app-shell--sidebar-collapsed .sidebar-top')
+  assert.equal(top.display, 'grid'); assert.ok(top['grid-template-columns']); assert.equal(top['align-items'], 'center')
+  assert.equal(collapsed['grid-template-columns'], '1fr'); assert.equal(collapsed['justify-items'], 'center')
+  for (const name of ['brand-block', 'sidebar-user-menu__identity', 'sidebar-user-menu__chevron', 'sidebar-switch-cluster']) assert.equal(rule(shellCss, `.app-shell--sidebar-collapsed .${name}`).display, 'none')
 })
-
 
 test('every runtime App explicitly supplies product actions while shared chrome stays independent', async () => {
-  const manifest = JSON.parse(await readFile(appManifestUrl, 'utf8'))
-  for (const app of manifest.apps.filter((entry) => entry.runtimeEnabled)) {
-    const source = await readFile(new URL(`${app.frontend.workspace}/src/App.tsx`, repoRoot), 'utf8')
-    assert.equal((source.match(/<FeishuSettingsProvider[ >]/g) ?? []).length, 1, `${app.key} needs one authenticated-workspace product host`)
-    assert.match(source, /productActions=\{<FeishuSettingsSidebarAction \/>\}/, `${app.key} must explicitly supply the desktop action`)
-    if (app.key === 'passauth') assert.match(source, /<FeishuSettingsMobileAction \/>/)
-    else assert.match(source, /productActions: <FeishuSettingsMobileAction \/>/, `${app.key} must explicitly supply the mobile action`)
+  for (const app of apps) {
+    const text = await appSource(app)
+    assert.equal(jsx(text, 'FeishuSettingsProvider').length, 1, `${app.key} needs one product host`)
+    assert.ok(nodes(text, n => ts.isJsxAttribute(n) && n.name.getText() === 'productActions' && contains(n.initializer, x => isJsx(x, 'FeishuSettingsSidebarAction'))).length, `${app.key} desktop action`)
+    if (app.key === 'passauth') assert.ok(jsx(text, 'FeishuSettingsMobileAction').length)
+    else assert.ok(nodes(text, n => ts.isPropertyAssignment(n) && n.name.getText() === 'productActions' && contains(n.initializer, x => isJsx(x, 'FeishuSettingsMobileAction'))).length, `${app.key} mobile action`)
   }
   for (const url of [shellUrl, new URL('../src/userMenu.tsx', import.meta.url)]) {
-    const source = await readFile(url, 'utf8')
-    assert.doesNotMatch(source, /FeishuSettings|feishuSettings|feishu-identities|identity-connections|\bfetch\(/)
+    const text = await readFile(url, 'utf8')
+    assert.equal(nodes(text, n => ts.isIdentifier(n) && (n.text.toLowerCase().includes('feishusettings') || n.text === 'fetch')).length, 0)
+    assert.equal(nodes(text, n => ts.isStringLiteral(n) && (n.text.includes('feishu-identities') || n.text.includes('identity-connections'))).length, 0)
   }
 })

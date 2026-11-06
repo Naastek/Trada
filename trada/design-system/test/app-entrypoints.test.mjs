@@ -2,126 +2,105 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { tsImport } from 'tsx/esm/api'
+import { JSDOM } from 'jsdom'
+import ts from 'typescript'
 
 const repoRoot = new URL('../../../', import.meta.url)
 const appManifest = JSON.parse(readFileSync(new URL('trada/foundation/shared/src/app-manifest.json', repoRoot), 'utf8'))
-const runtimeEnabledApps = appManifest.apps.filter((app) => app.runtimeEnabled)
-const appIndexes = new Map(runtimeEnabledApps.map((app) => [
-  app.key,
-  readFileSync(new URL(`${app.frontend.workspace}/index.html`, repoRoot), 'utf8'),
-]))
+const runtimeEnabledApps = appManifest.apps.filter(app => app.runtimeEnabled)
 const { TRADA_APP_SWITCH_OPTIONS } = await tsImport('../src/appSwitch.ts', import.meta.url)
-const appSwitchOptions = new Map(TRADA_APP_SWITCH_OPTIONS.map((option) => [option.key, option]))
-
-function readFrontendSource(app) {
-  const sourceRoot = new URL(`${app.frontend.workspace}/src/`, repoRoot)
-  const pending = [sourceRoot]
-  let source = ''
-
+const appSwitchOptions = new Map(TRADA_APP_SWITCH_OPTIONS.map(option => [option.key, option]))
+function nodes(text, predicate) {
+  const ast = ts.createSourceFile('source.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const result = []
+  function visit(node) { if (predicate(node)) result.push(node); ts.forEachChild(node, visit) }
+  visit(ast); return result
+}
+function jsx(text, name) { return nodes(text, n => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText() === name) }
+function attr(node, name) { return node.attributes.properties.find(n => ts.isJsxAttribute(n) && n.name.getText() === name)?.initializer }
+function contains(node, predicate) { let found = false; function visit(n) { if (predicate(n)) found = true; ts.forEachChild(n, visit) }; if (node) visit(node); return found }
+function sources(app) {
+  const pending = [new URL(`${app.frontend.workspace}/src/`, repoRoot)], result = []
   while (pending.length) {
     const directory = pending.pop()
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const url = new URL(entry.name, directory)
-      if (entry.isDirectory()) pending.push(new URL(`${entry.name}/`, directory))
-      else if (/\.(?:ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name)) source += `\n${readFileSync(url, 'utf8')}`
+      const url = new URL(entry.name + (entry.isDirectory() ? '/' : ''), directory)
+      if (entry.isDirectory()) pending.push(url)
+      else if (/\.(?:ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name)) result.push(readFileSync(url, 'utf8'))
     }
   }
-
-  return source
+  return result
 }
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
+function hasCall(text, name) { return nodes(text, n => ts.isCallExpression(n) && (ts.isIdentifier(n.expression) ? n.expression.text === name : ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === name)).length > 0 }
+function index(app) { return new JSDOM(readFileSync(new URL(`${app.frontend.workspace}/index.html`, repoRoot), 'utf8')).window.document }
 
 test('every Trada app entrypoint declares an icon without relying on /favicon.ico', () => {
-  assert.equal(appIndexes.size, runtimeEnabledApps.length)
-
   for (const app of runtimeEnabledApps) {
-    const source = appIndexes.get(app.key)
-    assert.match(source, /<link\s+rel="icon"(?:\s|>)[^>]*>/, `${app.key} must declare its app icon`)
-    assert.doesNotMatch(source, /href=["']\/?favicon\.ico["']/, `${app.key} must not rely on an implicit favicon`)
+    const icons = [...index(app).querySelectorAll('link[rel~="icon"]')]
+    assert.ok(icons.length, `${app.key} must declare its app icon`)
+    assert.ok(icons.every(icon => !['favicon.ico', '/favicon.ico'].includes(icon.getAttribute('href'))))
   }
 })
 
 test('runtime-enabled app icons use the inspectable shared browser-identity asset contract', () => {
   const iconSources = new Set()
-
   for (const app of runtimeEnabledApps) {
-    const source = appIndexes.get(app.key)
-    const option = appSwitchOptions.get(app.key)
+    const doc = index(app), option = appSwitchOptions.get(app.key)
+    const icon = doc.querySelector('link[rel~="icon"]')
+    assert.equal(icon.getAttribute('type'), 'image/svg+xml')
+    assert.equal(icon.getAttribute('href'), './assets/favicon.svg')
     const iconUrl = new URL(`${app.frontend.workspace}/public/assets/favicon.svg`, repoRoot)
-    assert.match(
-      source,
-      /<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href="\.\/assets\/favicon\.svg"\s*\/?>/,
-      `${app.key} must use its routed public/assets/favicon.svg browser identity asset`,
-    )
-    assert.equal(
-      existsSync(iconUrl),
-      true,
-      `${app.key} must provide public/assets/favicon.svg`,
-    )
-    assert.ok(option, `${app.key} must have shared App switch presentation metadata`)
-    assert.match(
-      source,
-      new RegExp(`<title>${escapeRegExp(option.label)}｜${escapeRegExp(option.description)}<\\/title>`),
-    )
-
+    assert.ok(existsSync(iconUrl)); assert.ok(option)
+    assert.equal(doc.title, `${option.label}｜${option.description}`)
     const iconSource = readFileSync(iconUrl, 'utf8')
-    assert.match(iconSource, /viewBox="0 0 32 32"/)
-    assert.match(iconSource, /<rect\b[^>]*rx="7"[^>]*fill="#15241f"/)
-    assert.match(iconSource, /(?:fill|stroke)="#f1f5ec"/)
-    assert.doesNotMatch(iconSource, /<text\b/, `${app.key} favicon must not depend on a browser font`)
+    const svg = new JSDOM(iconSource, { contentType: 'image/svg+xml' }).window.document
+    assert.equal(svg.documentElement.getAttribute('viewBox'), '0 0 32 32')
+    assert.ok(svg.querySelector('rect[rx="7"][fill="#15241f"]'))
+    assert.ok(svg.querySelector('[fill="#f1f5ec"], [stroke="#f1f5ec"]'))
+    assert.equal(svg.querySelector('text'), null, `${app.key} favicon must not depend on a browser font`)
     iconSources.add(iconSource)
   }
-
   assert.equal(iconSources.size, runtimeEnabledApps.length, 'every runtime-enabled App needs a distinct glyph')
 })
 
 test('every runtime-enabled App shows the shared app sub-version in the desktop sidebar', () => {
   for (const app of runtimeEnabledApps) {
-    const source = readFrontendSource(app)
-    assert.match(
-      source,
-      /from ['"]@trada\/shared\/releaseVersions['"]/,
-      `${app.key} must read its release version from the shared semver source`,
-    )
-    assert.match(
-      source,
-      new RegExp(`getAppReleaseVersion\\(['"]${escapeRegExp(app.key)}['"]\\)`),
-      `${app.key} must pass getAppReleaseVersion('${app.key}') into the shared sidebar version chrome`,
-    )
+    const files = sources(app)
+    assert.ok(files.some(text => nodes(text, n => ts.isImportDeclaration(n) && n.moduleSpecifier.text === '@trada/shared/releaseVersions').length), `${app.key} release import`)
+    const matches = files.flatMap(text => nodes(text, n => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'getAppReleaseVersion' && ts.isStringLiteral(n.arguments[0]) && n.arguments[0].text === app.key))
+    assert.ok(matches.length, `${app.key} release version`)
     if (app.key === 'passauth') {
-      assert.match(source, /SidebarReleaseVersion/, `${app.key} must render the shared sidebar version component`)
-      assert.match(source, /sidebar-switch-cluster/, `${app.key} must place the app sub-version above the software switch`)
-      assert.doesNotMatch(source, /className="sidebar-version"/, `${app.key} must not hand-write sidebar version markup`)
+      assert.ok(files.some(text => jsx(text, 'SidebarReleaseVersion').length))
+      assert.ok(files.some(text => nodes(text, n => ts.isJsxAttribute(n) && n.name.getText() === 'className' && ts.isStringLiteral(n.initializer) && n.initializer.text === 'sidebar-switch-cluster').length))
+      assert.ok(!files.some(text => nodes(text, n => ts.isJsxAttribute(n) && n.name.getText() === 'className' && ts.isStringLiteral(n.initializer) && n.initializer.text === 'sidebar-version').length))
     } else {
-      assert.match(source, /version=\{getAppReleaseVersion\(/, `${app.key} must pass version into AppShell`)
+      assert.ok(files.some(text => jsx(text, 'AppShell').some(n => contains(attr(n, 'version'), x => ts.isCallExpression(x) && ts.isIdentifier(x.expression) && x.expression.text === 'getAppReleaseVersion'))), `${app.key} must pass version to AppShell`)
     }
   }
 })
 
 test('every runtime-enabled App enforces the shared session lifecycle contract', () => {
   for (const app of runtimeEnabledApps) {
-    const source = readFrontendSource(app)
-    assert.match(source, /SessionExpiredDialog/, `${app.key} must render the non-dismissible expired-session gate`)
-    assert.match(source, /use(?:Idle)?SessionGuard/, `${app.key} must enable idle and 401 session guarding`)
-    assert.match(source, /notifySessionRevoked/, `${app.key} must broadcast successful logout to every tab`)
-    assert.match(source, /auth\/logout/, `${app.key} must revoke PassAuth before leaving the workspace`)
+    const files = sources(app)
+    assert.ok(files.some(text => jsx(text, 'SessionExpiredDialog').length), `${app.key} session gate`)
+    assert.ok(files.some(text => hasCall(text, 'useSessionGuard') || hasCall(text, 'useIdleSessionGuard')), `${app.key} session guard`)
+    assert.ok(files.some(text => hasCall(text, 'notifySessionRevoked')), `${app.key} logout broadcast`)
+    assert.ok(files.some(text => nodes(text, n => (ts.isStringLiteral(n) || ts.isTemplateTail(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.text.includes('auth/logout')).length), `${app.key} revoke endpoint`)
   }
 })
 
 test('every runtime-enabled App implements and tests refresh-safe URL navigation', () => {
   for (const app of runtimeEnabledApps) {
-    const sourceRoot = new URL(`${app.frontend.workspace}/src/`, repoRoot)
-    const implementation = readFileSync(new URL('App.tsx', sourceRoot), 'utf8')
-    const tests = readFileSync(new URL('App.test.tsx', sourceRoot), 'utf8')
-
-    assert.match(implementation, /(?:window\.location\.(?:search|hash)|readAllowedSearchParam|readStoredActiveView)/, `${app.key} App entry must read its navigation position from the URL`)
-    assert.match(implementation, /(?:history\.replaceState|replaceSearchParams|window\.location\.hash\s*=)/, `${app.key} must write its navigation position to the URL`)
-    assert.match(tests, /(?:keeps the current page selected when the app reloads|opens the module named by the URL hash|restores[^'"\n]*URL|keeps the current navigation value in the URL)/, `${app.key} App test must name an explicit refresh-navigation regression`)
-    assert.match(tests, /window\.history\.replaceState/, `${app.key} must arrange a refresh URL in a regression test`)
-    assert.match(tests, /window\.location\.(?:search|hash)/, `${app.key} must assert the normalized refresh URL`)
-    assert.match(tests, /(?:aria-current|aria-selected|findByRole|getByRole|findByText|getByText|toHaveClass)/, `${app.key} must assert the real selected page, tab, record, or drilldown`)
+    const root = new URL(`${app.frontend.workspace}/src/`, repoRoot)
+    const implementation = readFileSync(new URL('App.tsx', root), 'utf8')
+    const tests = readFileSync(new URL('App.test.tsx', root), 'utf8')
+    const property = (text, names) => nodes(text, n => ts.isPropertyAccessExpression(n) && names.includes(n.getText())).length > 0
+    assert.ok(property(implementation, ['window.location.search', 'window.location.hash']) || hasCall(implementation, 'readAllowedSearchParam') || hasCall(implementation, 'readStoredActiveView'), `${app.key} reads navigation`)
+    assert.ok(hasCall(implementation, 'replaceState') || hasCall(implementation, 'replaceSearchParams') || nodes(implementation, n => ts.isBinaryExpression(n) && n.left.getText() === 'window.location.hash' && n.operatorToken.kind === ts.SyntaxKind.EqualsToken).length, `${app.key} writes navigation`)
+    const titles = nodes(tests, n => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && ['it', 'test'].includes(n.expression.text) && ts.isStringLiteral(n.arguments[0])).map(n => n.arguments[0].text)
+    assert.ok(titles.some(title => title.includes('keeps the current page selected when the app reloads') || title.includes('opens the module named by the URL hash') || (title.includes('restores') && title.includes('URL')) || title.includes('keeps the current navigation value in the URL')), `${app.key} names refresh regression`)
+    assert.ok(hasCall(tests, 'replaceState'), `${app.key} arranges refresh URL`)
+    assert.ok(property(tests, ['window.location.search', 'window.location.hash']), `${app.key} checks refresh URL`)
+    assert.ok(nodes(tests, n => ts.isStringLiteral(n) && ['aria-current', 'aria-selected'].includes(n.text)).length || ['findByRole', 'getByRole', 'findByText', 'getByText', 'toHaveClass'].some(name => hasCall(tests, name)), `${app.key} checks selected page`)
   }
 })
