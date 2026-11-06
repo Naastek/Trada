@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
   AppData,
   Binding,
@@ -21,6 +21,7 @@ import { CUSTOMER_OPERATION_ROLES } from '../demandOrderWorkspace'
 export function useAppData({ user, ready = true }: { user: User; ready?: boolean }) {
   const [data, setData] = useState<AppData>(emptyData)
   const [loading, setLoading] = useState(true)
+  const [commonDataError, setCommonDataError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [planLoadError, setPlanLoadError] = useState('')
   const [planReadRejected, setPlanReadRejected] = useState(false)
@@ -158,5 +159,30 @@ export function useAppData({ user, ready = true }: { user: User; ready?: boolean
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
 
-  return { data, loading, loadError: loadError || (planReadRejected ? planLoadError : ''), planLoadError, reload, refreshSharedPlans }
+  const refreshCommon = useEffectEvent(async (signal: AbortSignal) => {
+    if (loading || !ready || reloadInFlight.current) return
+    try {
+      const readsCustomers = readsFullWorkbench || canAccessView('demands', user) || canAccessView('outbound_registration', user) || canAccessView('customer_workbench', user)
+      const [products, warehouses, customers] = await Promise.all([
+        rows<Product>('/api/products', { signal }), rows<WarehouseRow>('/api/warehouses', { signal }),
+        readsCustomers ? rows<Customer>('/api/customers', { signal }) : Promise.resolve(undefined),
+      ])
+      if (signal.aborted) return
+      setData(previous => ({ ...previous, products, warehouses, ...(customers ? { customers } : {}) }))
+      setCommonDataError('')
+    } catch (error) { if (!signal.aborted) setCommonDataError(requestErrorMessage(error, '共同资料刷新失败')) }
+  })
+  useEffect(() => {
+    const controller = new AbortController()
+    let inFlight = false
+    const run = async () => {
+      if (inFlight || document.visibilityState === 'hidden') return
+      inFlight = true
+      try { await refreshCommon(controller.signal) } finally { inFlight = false }
+    }
+    const timer = window.setInterval(() => { void run() }, 30000)
+    window.addEventListener('focus', run)
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', run) }
+  }, [])
+  return { data, loading, commonDataError, loadError: loadError || (planReadRejected ? planLoadError : ''), planLoadError, reload, refreshSharedPlans }
 }

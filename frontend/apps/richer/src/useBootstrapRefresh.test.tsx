@@ -78,3 +78,23 @@ it.each(['replace', 'unmount'] as const)('cancels customer-title enrichment on %
   expect(result.current.boot?.actor.displayName).toBe(mode === 'replace' ? 'latest' : 'initial')
   expect(await quiet).toMatchObject({ name: 'AbortError' })
 })
+
+it('refreshes shared directories on focus while retaining business collections and showing refresh errors without discarding the workspace', async () => {
+  const initial = { ...boot('reader'), products: [], parties: [], ownEntities: [], customerGroups: [], categories: [], deals: [{ id: 'draft-deal' }] } as unknown as Bootstrap
+  vi.spyOn(richerApi, 'bootstrap').mockResolvedValue(initial)
+  vi.spyOn(richerApi, 'products').mockResolvedValue([{ id: 'new-product' }] as Bootstrap['products'])
+  vi.spyOn(richerApi, 'parties').mockResolvedValue([])
+  vi.spyOn(richerApi, 'ownEntities').mockResolvedValue([])
+  vi.spyOn(richerApi, 'customerGroups').mockResolvedValue([])
+  vi.spyOn(richerApi, 'categories').mockResolvedValue([])
+  const { result } = renderHook(() => useBootstrapRefresh())
+  await act(async () => { await result.current.refresh() })
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(result.current.boot?.products).toEqual([{ id: 'new-product' }])
+  expect(result.current.boot?.deals).toBe(initial.deals)
+  vi.mocked(richerApi.products).mockRejectedValue(new Error('shared read failed'))
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(result.current.commonDataError).toBe('shared read failed')
+  expect(result.current.boot?.products).toEqual([{ id: 'new-product' }])
+  expect(result.current.failure).toBeNull()
+})

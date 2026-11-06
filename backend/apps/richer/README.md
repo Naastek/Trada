@@ -21,7 +21,7 @@ npm run db:migrate
 
 ## Folio common-master integration
 
-`FOLIO_SERVICE_TOKEN` is a dedicated service credential. When it is set, development defaults `FOLIO_API_BASE_URL` to `http://127.0.0.1:8797`; Docker and production must set an explicit HTTPS, host-gateway, or private-network Folio address. Shared parties, customer groups, own entities, and products are selected from Folio through `POST /api/folio-bindings`, which creates a pending local identity and activates it only after Folio returns the exact registered source receipt. Users also require their own Folio PassAuth grant to read the consumer catalog or configure a new binding.
+`FOLIO_SERVICE_TOKEN` is a dedicated service credential. When it is set, development defaults `FOLIO_API_BASE_URL` to `http://127.0.0.1:8797`; Docker and production must set an explicit HTTPS, host-gateway, or private-network Folio address. Shared parties, customer groups, own entities, and product SKUs automatically arrive through service-authenticated `POST /internal/folio/ensure/:resource`. Products without a real category and parties without explicit roles/group enter `/api/folio-intake`; business writes reject incomplete identities. Normal sync promotes the same ID after valid domain configuration.
 
 The old common-master `POST`, `PATCH`, and `DELETE` routes return 409. Richer keeps only local business settings: `PATCH /api/parties/:id/business-settings` accepts roles, customer-group relation, contacts, and status; customer groups and own entities accept status; products accept category and status. Contracts, business groups, categories, relations, and historical evidence remain Richer-owned. Pending or Folio-archived sources cannot become new business candidates.
 
@@ -165,6 +165,10 @@ Production Docker consumers use `FOLIO_API_BASE_URL=http://host.docker.internal/
 
 Trade-deal lists retain all historical terms, cost order, frozen Folio references and actor visibility. Terms, legs, costs and contract closure inputs are grouped once per response; this does not change SQL, pagination, reporting scope or the public DTO. Deterministic row-work regression coverage is in `dealListPerformance.test.ts` and `contractClosureStatus.test.ts`; `postgresIntegration.test.ts` additionally covers ordered historical terms and owner-scoped HTTP lists against an explicitly named `richer_test` database.
 
-### Pending binding recovery
+### Historical manual pending binding recovery
 
 A retry reuses the original source ID and must preserve the creator, common fields, field bindings, record links and local business settings. It may advance versions for exactly the same Folio IDs, after checking the current catalog and obtaining a new matching registration receipt. Missing/corrupt fingerprints, version rollback or changed fields/settings return 409; another creator returns 403. Activation compares the original pending fingerprint, so a late concurrent request cannot overwrite an already changed binding. An active replay returns the existing source rather than creating another identity.
+
+## Folio 自动接入
+
+共同资料在 Folio 新增、编辑，普通同步自动加入本应用或待配置目录，不再需要人工首次选用/激活。待配置资料明确显示缺失项，补齐前不能用于业务。本地业务配置、权限及历史引用保留；旧资料身份对账仍走显式关联。页面可见时每 30 秒及重新聚焦刷新共同资料，保留未保存草稿并显示真实错误。类型、HTTP、存储与权限边界见 [自动消费者契约](../../../docs/product/master-data-center/FOLIO_AUTOMATIC_CONSUMERS.md)。

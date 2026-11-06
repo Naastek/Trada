@@ -37,6 +37,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   constructor(readonly pool: Pool | PoolClient) {}
 
    async assertFolioSourceAvailable(client: Queryable, sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products', sourceId: string) {
+    if ((await client.query('select 1 from folio_intake_sources where source_table=$1 and source_id=$2 and business_ready=false', [sourceTable, sourceId])).rowCount) throw new HttpError(409, '该共同资料尚缺业务配置，不能用于新业务')
     const [availability, pending] = await Promise.all([
       client.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', [sourceTable, sourceId]),
       client.query("select 1 from folio_source_bindings where source_table=$1 and source_id=$2 and status=$3 and coalesce(field_bindings->>'origin','')<>'existing'", [sourceTable, sourceId, 'pending']),

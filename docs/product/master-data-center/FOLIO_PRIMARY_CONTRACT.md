@@ -1,6 +1,6 @@
 # Folio 正式资料与飞书单向备份
 
-2026-11-02 用户确认：共同资料在 Folio 新增、编辑；飞书只接收单向备份，业务 App 从 Folio 选用。此决定取代原“飞书录入、Folio 只读采集”的产品方向。
+共同资料在 Folio 新增、编辑；飞书只接收单向备份。Folio 是资料基础设施，有效资料默认自动进入支持该类型的引用 App，无需重复建档、手动选用或激活。此决定取代原“飞书录入、Folio 只读采集”及 FormDesk 新资料手工接入要求。
 
 ## 实现与上线边界
 
@@ -21,12 +21,22 @@
 ## 应用选用与界面
 
 - Folio 分别维护往来集团和主体，主体可填写客户/供应商多选标签；桌面与窄屏复用共享 Modal、Field、SelectField、FileInput 和状态组件。
-- FormDesk 提供“添加资料”选择弹窗和“在 Folio 新增”链接，选用后才建立本地身份。仓库仍选择服务客户，客户/我方主体接入仍限管理员。客户权限、默认抬头等不因关联被覆盖。
-- Stoka/Richer 保留自己的业务配置弹窗，候选按角色、用途、规格父项筛选，提供刷新入口。去 Folio 新增使用新标签保留原页；返回后明确刷新和选用，切回焦点不等于新增成功。
+- FormDesk 的主体按用途及客户/供应商角色自动接入；产品无规格时接入产品，有规格时分别接入各个有效 SKU 及其产品字段。仓库自动接入为可单独配置服务客户的共同仓库，不从集团推导客户。自动接入不授予任何账号客户或主体权限，也不覆盖默认抬头、产品设置、仓库服务客户。历史未关联资料仍可由管理员核对稳定身份，但不是新资料进入应用的必要步骤。
+- Stoka/Richer 已支持自动接入，缺少业务配置时进入可见待配置目录并由服务端拒绝业务使用。详见 [自动消费者契约](FOLIO_AUTOMATIC_CONSUMERS.md)。中央接入服务可注册各消费端适配器，复用独立令牌、逐记录版本和回执核验。
 - Label 从窄目录读取主体/联系人，提供刷新与 Folio 维护入口；不因增加入口放宽资料维护授权。
 - FormDesk 编号列仅显示编号，未映射状态显示在操作区“未关联 Folio”，管理员通过“关联 Folio”明确选择稳定资料。
 - 同一业务概念统一称呼，不能把所有 App 的客户目录统一为集团。FormDesk 目录为往来主体（客户用途）、我方主体、上游主体（供应商用途）、产品和仓库；集团仅为组织归属，不作为其客户选用对象。
 - 应用同步、飞书备份分别显示完成/待处理/失败及时间，后台更新只刷新状态、不覆盖编辑草稿。primary 不提供“采用飞书/采用来源”反向覆盖操作。
+
+### 自动接入与恢复
+
+primary 每轮正常同步重新扫描当前有效资料，包括过去已被标记为投影成功、但没有来源映射的记录。FormDesk 接收 `POST /internal/folio/ensure/:resource`（customers、upstreamCompanies、serviceCompanies、products、warehouses），独立服务令牌放在 `x-folio-service-token`，请求仅为 `{folioRecordId,recordVersion}`，不能传用户角色、权限或共同字段。消费端从 Folio 回读真实资料，校验用途、角色、状态、版本及规格父项。
+
+消费端以稳定 ID 查询已有映射，新建资料先持久化 pending；通过原 `/internal/consumers/formdesk/bindings` 登记及来源字段读回后再激活。回执包含 `{app,resource,sourceTable,sourceRecordId,folioRecordId,recordVersion,state:'active'}`；Folio 再检查本地映射/基线和消费端读回。重试复用原 ID，自动接入的 pending 可恢复最新共同字段；人工发起的未完成历史关联不被服务接手。名称冲突报告失败，不合并历史客户。接入不伪装管理员，不创建用户资料或新增用户授权。
+
+自动接入和既有字段投影任一步失败，应用同步均不报全部完成；其他独立资料和飞书备份仍可继续。未配置消费者连接、投递或核验失败时报告未完成；只对实际配置的消费 App 投递。FormDesk 新增 `folio_shared_warehouses` 保存无需预先分配客户的仓库，旧仓库表、外键及历史业务关系不迁移。未分配客户的仓库只在管理员资料范围内出现；服务客户配置继续受现有权限控制。
+
+FormDesk 页面可见时定期刷新 bootstrap，并在重新聚焦时读取新增资料和权限；刷新不重建草稿、不覆盖未保存输入。旧资料的身份核对入口只用于存量明确关联，不再作为自动接入前置条件。
 
 ## 飞书备份协议
 
@@ -41,14 +51,14 @@
 ## 验证入口
 
 ```bash
-npm --workspace backend/apps/folio run test:run -- server/primaryStore.test.ts server/primaryRuntime.test.ts server/primaryService.test.ts
+npm --workspace backend/apps/folio run test:run -- server/automaticConsumers.test.ts server/primaryStore.test.ts server/primaryRuntime.test.ts server/primaryService.test.ts
 npm --workspace frontend/apps/folio run test:run
-npm --workspace frontend/apps/formdesk run test:run -- src/components/FolioSelectionDialog.test.tsx
+npm --workspace frontend/apps/formdesk run test:run -- src/App.liveMasterData.test.tsx src/components/FolioMasterDataActions.test.tsx src/components/FolioSelectionDialog.test.tsx
 node trada/tooling/scripts/verify.mjs --base HEAD~1 --json
 npm run verify:affected
 ```
 
-合成回归覆盖离线录入、编号/附件、权限拒绝、重复提交、重启、回执丢失、发送中升版、远端误改/删除、联系人与父项关联。浏览器验收另外覆盖新增→改名→应用选用、旧客户关联、资料用途、桌面/窄屏和失败后草稿保留。真实飞书、真实 PostgreSQL 和生产切换必须另列证据，不由内存夹具代替。
+合成回归覆盖离线录入、编号/附件、权限拒绝、自动接入全部支持类型、历史漏接补齐、并发/重复同步、回执丢失、失败重试、发送中升版、旧业务设置与权限保护、远端误改/删除、联系人与父项关联。浏览器验收另外覆盖新增→改名→自动进入应用、旧客户关联、资料用途、桌面/窄屏和失败后草稿保留。真实飞书、真实 PostgreSQL 和生产切换必须另列证据，不由内存夹具代替。
 
 ## 资料编号与旧资料关联
 

@@ -95,6 +95,7 @@ export function createFolioProjectionRoutes(repository: Repository, token: strin
       ...(metadata ? {
         registeredBinding: {
           status: metadata.status,
+          ...(metadata.automatic ? { automatic: true } : {}),
           ...(metadata.legacyGroupId ? { legacyGroupId: metadata.legacyGroupId } : {}),
           folioRecordId: metadata.folioRecordId,
           fieldRecords: metadata.fieldRecords,

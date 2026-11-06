@@ -1,3 +1,4 @@
+import { createConsumerReadiness } from './consumerReadiness.js'
 import { createCapabilityPermissions, type CapabilityPermissions } from './capabilityPermissions.js'
 import { assertReadModelPermit, type ReadModelStartupPermit } from './readModelPermit.js'
 import { randomUUID } from 'node:crypto'
@@ -67,6 +68,10 @@ export interface ExternalDeletionEvidence {
   occurredAt?: string | null; detectedAt?: string; beforeFields?: Record<string, unknown> | null; restoreBlockReason?: string | null
 }
 export interface Repository {
+  isAutomaticConsumerSource(app: string, table: string, id: string): boolean
+  recordAutomaticConsumerSource(app: string, table: string, id: string): void
+  isConsumerBusinessReady(app: string, table: string, id: string): boolean
+  recordConsumerBusinessReady(app: string, table: string, id: string, ready: boolean): void
   permissions: CapabilityPermissions
   readonly readModel?: ReadModelStore
   readonly primary?: PrimaryStore
@@ -232,6 +237,7 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
     create table if not exists folio_deletion_dependencies (deletion_id text not null references folio_deletion_events(id), record_id text not null references folio_records(id), primary key(deletion_id,record_id));
     create table if not exists folio_deletion_notice_reads (event_id text not null references folio_deletion_events(id), auth_user_id text not null, app text not null, read_at text not null, primary key(event_id,auth_user_id));
   `)
+  const consumerReadiness = createConsumerReadiness(db)
   const recordColumns = new Set((db.prepare('pragma table_info(folio_records)').all() as DbRow[]).map((row) => String(row.name)))
   if (!recordColumns.has('availability')) db.exec("alter table folio_records add column availability text not null default 'available' check(availability in ('available','archived'))")
   const changeColumns = new Set((db.prepare('pragma table_info(folio_record_changes)').all() as DbRow[]).map((row) => String(row.name)))
@@ -408,8 +414,8 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
   const stokaLockedSkuFields = skuPackagingFields
   const readonlyFieldsFor = (row: DbRow) => {
     if (String(row.kind) !== 'skus') return []
-    const mappings = db.prepare("select source_system from folio_source_mappings where record_id=? and kind='skus' and source_table='products'").all(String(row.id)) as DbRow[]
-    return [...(mappings.some((mapping) => String(mapping.source_system) === 'stoka') ? stokaLockedSkuFields : []), ...(mappings.length ? ['所属产品'] : [])]
+    const mappings = db.prepare("select source_system,source_table,source_record_id from folio_source_mappings where record_id=? and kind='skus' and source_table='products'").all(String(row.id)) as DbRow[]
+    return [...(mappings.some((mapping) => String(mapping.source_system) === 'stoka' && consumerReadiness.ready('stoka', String(mapping.source_table), String(mapping.source_record_id))) ? stokaLockedSkuFields : []), ...(mappings.length ? ['所属产品'] : [])]
   }
   const presentRecord = (row: DbRow) => withReadModelState(publicRecord(row, readonlyFieldsFor(row)))
   const assertBoundSkuFactsUnchanged = (record: SyncRecord, fields: CatalogFields) => {
@@ -464,6 +470,10 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
     })
   }
   return {
+    isAutomaticConsumerSource: consumerReadiness.automatic,
+    recordAutomaticConsumerSource: consumerReadiness.recordAutomatic,
+    isConsumerBusinessReady: consumerReadiness.ready,
+    recordConsumerBusinessReady: consumerReadiness.record,
     permissions: createCapabilityPermissions(db),
     ...(readModel ? { readModel } : {}),
     ...(primary ? { primary } : {}),

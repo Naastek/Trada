@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { postJson, putJson, requestJson } from '../../api/client'
+import { postJson, putJson } from '../../api/client'
 import { emptyData, type AppData } from '../../types'
 import { CustomerCenterPage } from './CustomerCenterPage'
 
@@ -109,112 +109,16 @@ describe('CustomerCenterPage', () => {
     expect(screen.queryByRole('button', { name: '选用共同客户' })).not.toBeInTheDocument()
   })
 
-  it('selects a Folio customer in the existing customer tab control and binds it once', async () => {
-    vi.mocked(requestJson).mockImplementation(async (url) => {
-      if (url.includes('sourceTable=customers')) return {
-        records: [{ id: 'folio-customer', kind: 'groups', availability: 'available', fields: { 集团名称: '共同客户', 往来角色: ['客户'] } }],
-        mappings: [],
-      }
-      return { records: [], mappings: [] }
-    })
-    vi.mocked(postJson).mockResolvedValue({ sourceId: 'CUST-002' })
+  it('shows newly received customers and products on refresh while preserving an unsaved supply draft', async () => {
     const user = userEvent.setup()
-    render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
-
-    const folioCustomer = await screen.findByRole('button', { name: '选用 Folio 往来集团 共同客户' })
-    expect(within(screen.getByRole('group', { name: '当前往来集团' })).getByRole('button', { name: '选用 Folio 往来集团 共同客户' })).toBe(folioCustomer)
-    await user.click(folioCustomer)
-
-    await waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/folio-bindings', {
-      sourceTable: 'customers', folioRecordId: 'folio-customer',
-    }))
-    expect(screen.queryByRole('dialog', { name: '选用 Folio 往来集团' })).not.toBeInTheDocument()
-  })
-
-  it('keeps the Folio customer selector available when product catalog access is denied', async () => {
-    vi.mocked(requestJson).mockImplementation(async (url) => {
-      if (url.includes('sourceTable=customers')) return {
-        records: [{ id: 'folio-customer', kind: 'groups', availability: 'available', fields: { 集团名称: '共同客户', 往来角色: ['客户'] } }],
-        mappings: [],
-      }
-      throw Object.assign(new Error('没有资料配置权限'), { status: 403 })
-    })
-
-    render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
-
-    expect(await screen.findByRole('button', { name: '选用 Folio 往来集团 共同客户' })).toBeInTheDocument()
-    expect(screen.queryByText('Folio 共同产品')).not.toBeInTheDocument()
-  })
-
-  it('adds a directly selected Folio SKU from the supply product control without granting it until save', async () => {
-    vi.mocked(requestJson).mockImplementation(async (url) => {
-      if (url.includes('sourceTable=products')) return {
-        records: [
-          { id: 'folio-product', kind: 'products', availability: 'available', fields: { 产品名称: '共同产品' } },
-          { id: 'folio-sku', kind: 'skus', availability: 'available', fields: { 所属产品: ['folio-product'], 规格名称: '16kg/箱' } },
-        ],
-        mappings: [],
-      }
-      return { records: [], mappings: [] }
-    })
-    vi.mocked(postJson).mockResolvedValue({ sourceId: 'SKU-004' })
-    const user = userEvent.setup()
-    render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
-
-    const folioSku = await screen.findByLabelText('Folio：共同产品 / 16kg/箱')
-    expect(folioSku).toHaveClass('customer-product-chip')
-    await user.click(folioSku)
-
-    await waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/folio-bindings', {
-      sourceTable: 'products', folioRecordId: 'folio-product', folioSkuRecordId: 'folio-sku',
-    }))
-    expect(screen.getByLabelText('裹粉')).toHaveAttribute('aria-checked', 'true')
+    const view = render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByLabelText('裹粉'))
     expect(screen.getByRole('button', { name: '保存供应产品' })).toBeEnabled()
+    view.rerender(<CustomerCenterPage data={{ ...customerCenterData, customers: [...customerCenterData.customers, { id: 'qa-new', customer_code: 'qa-new', customer_name: 'QA 自动集团' }] }} reload={vi.fn(async () => undefined)} />)
+    expect(screen.getByRole('button', { name: 'QA 自动集团0 SKU' })).toBeInTheDocument()
+    expect(screen.getByLabelText('裹粉')).toHaveAttribute('aria-checked', 'true')
+    expect(postJson).not.toHaveBeenCalled()
     expect(putJson).not.toHaveBeenCalled()
-    expect(screen.queryByRole('dialog', { name: '选用 Folio 产品规格' })).not.toBeInTheDocument()
-  })
-
-  it('keeps the originating customer selected while a Folio SKU binding is pending', async () => {
-    let resolveBinding: ((value: { sourceId: string }) => void) | undefined
-    vi.mocked(requestJson).mockImplementation(async (url) => {
-      if (url.includes('sourceTable=products')) return {
-        records: [
-          { id: 'folio-product', kind: 'products', availability: 'available', fields: { 产品名称: '共同产品' } },
-          { id: 'folio-sku', kind: 'skus', availability: 'available', fields: { 所属产品: ['folio-product'], 规格名称: '16kg/箱' } },
-        ],
-        mappings: [],
-      }
-      return { records: [], mappings: [] }
-    })
-    vi.mocked(postJson).mockImplementation(() => new Promise((resolve) => { resolveBinding = resolve }))
-    const user = userEvent.setup()
-    const twoCustomers: AppData = {
-      ...customerCenterData,
-      customers: [...customerCenterData.customers, { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' }],
-    }
-    render(<CustomerCenterPage data={twoCustomers} reload={vi.fn(async () => undefined)} />)
-
-    await user.click(await screen.findByLabelText('Folio：共同产品 / 16kg/箱'))
-    await waitFor(() => expect(postJson).toHaveBeenCalledTimes(1))
-
-    const otherCustomer = screen.getByRole('button', { name: '正新鸡排0 SKU' })
-    expect(otherCustomer).toBeDisabled()
-    await user.click(otherCustomer)
-    expect(screen.getByRole('button', { name: '塔斯汀1 SKU' })).toHaveAttribute('aria-pressed', 'true')
-
-    await act(async () => {
-      window.history.replaceState(null, '', '?view=customer_workbench&customerId=CUST-002&customerSection=priorities&keep=yes#anchor')
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    })
-    expect(window.location.search).toContain('customerId=CUST-001')
-    expect(window.location.search).toContain('customerSection=supply-products')
-    expect(window.location.search).toContain('keep=yes')
-    expect(window.location.hash).toBe('#anchor')
-
-    await act(async () => { resolveBinding?.({ sourceId: 'SKU-004' }) })
-    await waitFor(() => expect(screen.getByLabelText('裹粉')).toHaveAttribute('aria-checked', 'true'))
-    expect(screen.getByRole('button', { name: '塔斯汀1 SKU' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: '正新鸡排0 SKU' })).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('switches customers from the horizontal tabs and preserves the compact product chips', async () => {

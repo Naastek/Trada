@@ -6,6 +6,7 @@ import { ensureFolioSourceBindingStorage,folioSourceBindingSchemaSql } from './f
 import type { CreateRepositoryOptions,InitialPasswordEntropyProvider,InitialPasswordProvider,Repository } from './repositoryContracts.js'
 import { FormDeskRuntimeRepository } from './repositoryRuntime.js'
 import { seedDefaults } from './repositorySeed.js'
+import { automaticWarehouseSchema } from './automaticFolioStorage.js'
 
 export type { CreateRepositoryOptions,CustomerPermissionAuditActor,CustomerPermissionAuditLog,DocumentEvidenceAccess,DocumentExportEvidence,DocumentExportFileEvidence,FormDeskPermissionAuditLog,InitialPasswordEntropyProvider,InitialPasswordProvider,PermissionAuditActor,Repository } from './repositoryContracts.js'
 
@@ -596,7 +597,8 @@ export function createBootstrapDataFingerprint(db: DatabaseSync): string {
     warehouses: db
       .prepare(
         `select id, customer_id, destination_name, warehouse_name, receiver_name, receiver_phone, receiver_address
-         from warehouses
+         from (select id,customer_id,destination_name,warehouse_name,receiver_name,receiver_phone,receiver_address from warehouses
+           union all select id,customer_id,destination_name,warehouse_name,receiver_name,receiver_phone,receiver_address from folio_shared_warehouses)
          order by id asc`,
       )
       .all(),
@@ -620,6 +622,7 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
   ensureSchema(db, initialPasswordForUsername)
   ensureDocumentEvidenceStorage(db)
   seedDefaults(db, initialPasswordForUsername)
+  db.exec(automaticWarehouseSchema)
   const runtime = new FormDeskRuntimeRepository(db, initialPasswordForUsername, evidenceDeduplicationEnabled)
   return {
     close: runtime.close.bind(runtime),

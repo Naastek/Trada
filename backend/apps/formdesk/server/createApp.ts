@@ -34,6 +34,7 @@ import { registerFormdeskDocumentRoutes } from './registerFormdeskDocumentRoutes
 import { registerFormdeskMasterDataRoutes } from './registerFormdeskMasterDataRoutes.js'
 import { registerFormdeskPreferenceRoutes } from './registerFormdeskPreferenceRoutes.js'
 import type { Repository } from './repository.js'
+import { createAutomaticFolioRoutes } from './automaticFolioRoutes.js'
 
 
 export interface CreateAppOptions {
@@ -116,6 +117,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
   app.use('/internal/folio', createFolioProjectionRoutes(repository, options.folioServiceToken, folioManagedSources))
+  app.use('/internal/folio', createAutomaticFolioRoutes(repository, folioConnection, folioManagedSources))
   app.use('/internal', createModuleAdminRoutes(repository, internalPlatformToken))
   app.use('/api', (request, response, next) => {
     if (isRetiredApiPath(request.path)) {

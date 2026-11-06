@@ -4,29 +4,16 @@ import { Field,SelectField } from "@trada/ui/form";
 import { useConfirmDialog } from "@trada/ui/surfaces";
 import { Plus,Trash2 } from "lucide-react";
 import { useEffect,useRef,useState } from "react";
-import { ApiError,fileToBase64,richerApi,type Bootstrap,type Category,type ContractRecognition,type Currency,type CustomerGroup,type FolioCatalog,type FolioCatalogRecord,type FolioReferenceSnapshot,type LinkedType,type OwnEntity,type Party,type Product,type RecognitionDocumentType } from "../api";
+import { ApiError,fileToBase64,richerApi,type Bootstrap,type Category,type ContractRecognition,type Currency,type CustomerGroup,type FolioReferenceSnapshot,type LinkedType,type OwnEntity,type Party,type Product,type RecognitionDocumentType } from "../api";
 import { useDeleteResolution } from "../deleteContext";
-import { folioUrl,type RicherBindingTable } from "../folioNavigation";
+import { folioUrl,openFolioCreate,type RicherBindingTable } from "../folioNavigation";
 import { folioReferenceLabel } from '../folioReferenceLabel';
 import { notify } from "../toast";
 import { useInputDraft } from "../useInputDraft";
 import { restoreWorkflowForm,workflowDraftContext,workflowDraftFields,workflowDraftSubmitAction } from "../workflowDraftState";
 import { type Selection } from "../workflowTypes";
 import { dealDisplayName,errorMessage,labelOfDeal,labelOfExecution } from "../workspaceModel";
-import { CONTRACT_RECOGNITION_COMMERCIAL_FIELDS,CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,RECOGNITION_DOCUMENT_TYPE_LABELS,STANDARD_TAX_RATE_OPTIONS,emptyWorkflowForm,folioOptionSelection,folioOptionValue,recognitionDocumentKind,type FolioSelection } from "./workflowModalModel";
-function folioAvailableRecords(catalog: FolioCatalog | undefined, kind: string) {
-  return (catalog?.records ?? []).filter((row) => row.kind === kind && row.availability === "available" && row.fields["资料状态"] !== "停用");
-}
-function folioRecordMapped(catalog: FolioCatalog | undefined, sourceTable: RicherBindingTable, recordId: string) {
-  return catalog?.mappings.some((mapping) => {
-    const row = mapping as Record<string, unknown>;
-    return row.sourceTable === sourceTable && row.recordId === recordId;
-  }) ?? false;
-}
-
-function folioRecordName(record: FolioCatalogRecord, field: string) {
-  return String(record.fields[field] ?? record.id);
-}
+import { CONTRACT_RECOGNITION_COMMERCIAL_FIELDS,CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,RECOGNITION_DOCUMENT_TYPE_LABELS,STANDARD_TAX_RATE_OPTIONS,emptyWorkflowForm,folioOptionSelection,recognitionDocumentKind,type FolioSelection } from "./workflowModalModel";
 
 export function useWorkflowModalState({
   boot,
@@ -85,7 +72,7 @@ export function useWorkflowModalState({
   const [parties, setParties] = useState<Party[]>(boot.parties);
   const [ownEntities, setOwnEntities] = useState<OwnEntity[]>(boot.ownEntities);
   const [customerGroups, setCustomerGroups] = useState<CustomerGroup[]>(boot.customerGroups);
-  const [folioCatalogs, setFolioCatalogs] = useState<Partial<Record<RicherBindingTable, FolioCatalog>>>({});
+
   const [folioBinding, setFolioBinding] = useState<{
     table: RicherBindingTable;
     generation: number;
@@ -116,25 +103,7 @@ export function useWorkflowModalState({
     setFolioBinding(null);
     setInlineSaving(false);
   }, [folioBindingScope]);
-  useEffect(() => {
-    let cancelled = false;
-    const tables: RicherBindingTable[] = [
-      ...(boot.capabilities.createCustomers ? ["customer_groups" as const] : []),
-      ...(boot.capabilities.manageMasterData ? ["own_entities" as const] : []),
-      ...(boot.capabilities.createParties ? ["parties" as const] : []),
-      ...(boot.capabilities.createProducts ? ["products" as const] : []),
-    ];
-    // A user can be allowed to configure only some kinds of business data.
-    // Keep the successfully authorized catalogs when another kind is denied or
-    // temporarily unavailable; a single 403 must not empty every selector.
-    void Promise.all(tables.map(async (table) => {
-      try { return [table, await richerApi.folioCatalog(table)] as const; }
-      catch { return null; }
-    })).then((entries) => {
-      if (!cancelled) setFolioCatalogs(Object.fromEntries(entries.filter((entry): entry is readonly [RicherBindingTable, FolioCatalog] => entry !== null)));
-    });
-    return () => { cancelled = true; };
-  }, [boot.capabilities.createCustomers, boot.capabilities.createParties, boot.capabilities.createProducts, boot.capabilities.manageMasterData]);
+
   useEffect(() => {
     autoRecognizeSkipRef.current = 2;
     recognitionRequestIdRef.current += 1;
@@ -204,7 +173,12 @@ export function useWorkflowModalState({
     setNewCategory("");
     setNewTaxRate("");
     setFormReady(true);
-  }, [boot.categories, boot.deals, boot.documents, boot.legalContracts, boot.parties, boot.products, selection.kind, selection.contractDirection, selection.period, selection.deal, selection.party, selection.customerGroup, selection.businessPortfolio, selection.ownEntity, selection.category, selection.product, selection.contract, selection.contractLink, selection.executionBasis, selection.otherCost, selection.document]);
+  // Shared-directory refreshes must not initialize an open workflow again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection.kind, selection.contractDirection, selection.period, selection.deal, selection.party, selection.customerGroup, selection.businessPortfolio, selection.ownEntity, selection.category, selection.product, selection.contract, selection.contractLink, selection.executionBasis, selection.otherCost, selection.document]);
+  useEffect(() => { setProducts(boot.products); }, [boot.products]);
+  useEffect(() => { setParties(boot.parties); }, [boot.parties]);
+  useEffect(() => { setCategories(boot.categories); }, [boot.categories]);
   const draftContext = workflowDraftContext(selection, form, selectedExecutionIds.map(id => boot.executions.find(row => row.id === id)?.dealId ?? ""));
   const draftEnabled = Boolean(draftContext.formKind) && formReady;
   const draftDirection = form.contractDirection === "sale" ? "sale" : "purchase";
@@ -286,17 +260,9 @@ export function useWorkflowModalState({
     fixedConfiguration?: { roles?: Party["roles"]; customerGroupId?: string },
     initialSelection?: FolioSelection,
   ) => {
-    const generation = folioBindingGeneration.current;
-    setFolioBinding({
-      table,
-      generation,
-      fixedConfiguration,
-      initialSelection,
-      onBound: async (sourceId) => {
-        if (folioBindingGeneration.current !== generation) return;
-        await onBound(sourceId);
-      },
-    });
+    void onBound; void fixedConfiguration; void initialSelection;
+    openFolioCreate(table);
+    setError('Folio 有效资料会自动加入；缺少本地业务配置时请在资料中心补齐。');
   };
   const clearFolioBinding = () => {
     folioBindingGeneration.current += 1;
@@ -339,30 +305,16 @@ export function useWorkflowModalState({
   const supplierOptions = parties
     .filter((row) => row.status === "active" && row.roles.includes("supplier"))
     .map((row) => ({ value: row.id, label: row.name }));
-  const customerGroupFolioOptions = folioAvailableRecords(folioCatalogs.customer_groups, "groups")
-    .filter((row) => Array.isArray(row.fields["往来角色"]) && row.fields["往来角色"].includes("客户") && !folioRecordMapped(folioCatalogs.customer_groups, "customer_groups", row.id))
-    .map((row) => ({ value: folioOptionValue({ folioRecordId: row.id }), label: `${folioRecordName(row, "集团名称")}（Folio）` }));
-  const customerGroupOptions = prependFrozen([
-    ...customerGroups.filter((row) => row.status === "active" || row.id === selection.customerGroup?.id).map((row) => ({ value: row.id, label: row.name })),
-    ...customerGroupFolioOptions,
-  ], 'customer_groups', form.customerGroupId);
+  const customerGroupOptions = prependFrozen(customerGroups.filter(row => row.status === 'active' || row.id === selection.customerGroup?.id).map(row => ({ value: row.id, label: row.name })), 'customer_groups', form.customerGroupId);
   const businessPortfolioOptions = boot.businessPortfolios
     .filter((row) => row.customerGroupId === form.customerGroupId && (row.status === "active" || row.id === selection.deal?.businessPortfolioId))
     .map((row) => ({ value: row.id, label: row.name }));
   const carrierOptions = parties
     .filter((row) => row.status === "active" && row.roles.includes("carrier"))
     .map((row) => ({ value: row.id, label: row.name }));
-  const partyFolioOptions = (role: Party["roles"][number], customerGroupId?: string) => folioAvailableRecords(folioCatalogs.parties, "entities")
-    .filter((row) => Array.isArray(row.fields["主体用途"]) && row.fields["主体用途"].includes("往来主体") && !folioRecordMapped(folioCatalogs.parties, "parties", row.id))
-    .map((row) => ({ value: folioOptionValue({ folioRecordId: row.id }), label: `${folioRecordName(row, "全名")}（Folio）`, fixedConfiguration: { roles: [role] as Party["roles"], ...(customerGroupId ? { customerGroupId } : {}) } }));
-  const supplierOptionsWithFolio = prependFrozen([...supplierOptions, ...partyFolioOptions("supplier")], 'parties', form.contractPartyId);
-  const carrierOptionsWithFolio = prependFrozen([...carrierOptions, ...partyFolioOptions("carrier")], 'parties', form.carrierPartyId);
-  const ownEntityOptions = [
-    ...ownEntities.filter((row) => row.status === "active" || row.id === selection.contract?.ownEntityId).map((row) => ({ value: row.id, label: row.shortName ? `${row.shortName}，${row.name}` : row.name })),
-    ...folioAvailableRecords(folioCatalogs.own_entities, "entities")
-      .filter((row) => Array.isArray(row.fields["主体用途"]) && row.fields["主体用途"].includes("我方主体") && !folioRecordMapped(folioCatalogs.own_entities, "own_entities", row.id))
-      .map((row) => ({ value: folioOptionValue({ folioRecordId: row.id }), label: `${folioRecordName(row, "全名")}（Folio）` })),
-  ];
+  const supplierOptionsWithFolio = prependFrozen(supplierOptions, 'parties', form.contractPartyId);
+  const carrierOptionsWithFolio = prependFrozen(carrierOptions, 'parties', form.carrierPartyId);
+  const ownEntityOptions = ownEntities.filter(row => row.status === 'active' || row.id === selection.contract?.ownEntityId).map(row => ({ value: row.id, label: row.shortName ? `${row.shortName}，${row.name}` : row.name }));
   const ownEntityOptionsWithFrozen = prependFrozen(ownEntityOptions, 'own_entities', form.ownEntityId);
   const dealOptions = boot.deals.map((row) => ({
     value: row.id,
@@ -383,12 +335,7 @@ export function useWorkflowModalState({
   const activeProducts = products.filter((product) => product.status === "active");
   const selectedProduct = activeProducts.find((product) => product.id === form.productId);
   const selectedProductCategory = categories.find((category) => category.id === selectedProduct?.categoryId);
-  const productOptions = prependFrozen([
-    ...activeProducts.map((product) => ({ value: product.id, label: product.name })),
-    ...folioAvailableRecords(folioCatalogs.products, "products").flatMap((product) => folioAvailableRecords(folioCatalogs.products, "skus")
-      .filter((sku) => (Array.isArray(sku.fields["所属产品"]) ? sku.fields["所属产品"].includes(product.id) : sku.fields["所属产品"] === product.id) && !folioRecordMapped(folioCatalogs.products, "products", sku.id))
-      .map((sku) => ({ value: folioOptionValue({ folioRecordId: product.id, folioSkuRecordId: sku.id }), label: `${folioRecordName(product, "产品名称")}，${folioRecordName(sku, "规格名称")}（Folio）` }))),
-  ], 'products', form.productId);
+  const productOptions = prependFrozen(activeProducts.map(product => ({ value: product.id, label: product.name })), 'products', form.productId);
   const taxRateOptions = (selected: string) => STANDARD_TAX_RATE_OPTIONS.some((option) => option.value === selected) || !selected
     ? STANDARD_TAX_RATE_OPTIONS
     : [...STANDARD_TAX_RATE_OPTIONS, { value: selected, label: `${selected}%` }];
@@ -475,7 +422,6 @@ export function useWorkflowModalState({
     ...parties
     .filter((row) => row.customerGroupId === selectedContractDeal?.customerGroupId && row.roles.includes("customer") && (row.status === "active" || row.id === selection.contract?.partyId))
     .map((row) => ({ value: row.id, label: row.taxId ? `${row.name}，${row.taxId}` : row.name })),
-    ...(selectedContractDeal?.customerGroupId ? partyFolioOptions("customer", selectedContractDeal.customerGroupId) : []),
   ], 'parties', form.contractPartyId);
   const chooseOwnEntity = (value: string) => {
     const selected = folioOptionSelection(value);

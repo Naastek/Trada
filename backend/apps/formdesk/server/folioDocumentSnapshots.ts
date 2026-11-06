@@ -23,7 +23,7 @@ export type FolioSourceSnapshot = {
   revisions: FolioRevision[]
   resolvedAt: string
   fieldRefs: FolioDocumentSnapshotReference['fieldRefs']
-  selectionIssues: Array<{ recordId: string; reason: 'archived' | 'inactive' | 'needs-review' }>
+  selectionIssues: Array<{ recordId: string; reason: 'archived' | 'inactive' | 'needs-review' | 'ineligible-purpose' }>
 }
 
 type Options = {
@@ -98,7 +98,7 @@ function snapshot(value: unknown): FolioSourceSnapshot {
     fieldRefs: referenceFields(item.fieldRefs),
     selectionIssues: item.selectionIssues.map(value => {
       const issue = object(value)
-      if (!['archived', 'inactive', 'needs-review'].includes(String(issue.reason))) throw new HttpError(503, 'Folio 资料返回不完整')
+      if (!['archived', 'inactive', 'needs-review', 'ineligible-purpose'].includes(String(issue.reason))) throw new HttpError(503, 'Folio 资料返回不完整')
       return { recordId: text(issue.recordId), reason: issue.reason as FolioSourceSnapshot['selectionIssues'][number]['reason'] }
     }),
   }

@@ -1,6 +1,6 @@
 # Folio 资料中心后端
 
-当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；正式切换走[专用发布入口](../../../docs/runbooks/folio-primary-cutover.md)，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
+当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 正常同步自动接入 FormDesk、Stoka、Richer 各自支持的有效资料，并扫描补齐以往漏接记录；不以已有 baseline 或旧任务成功作为跳过新资料的依据。接入和原字段投影都完成后才报告应用同步成功，飞书备份独立执行。自动接入适配器按消费端登记；已支持 FormDesk、Stoka、Richer，按已配置连接投递，缺失连接和接入失败如实报未完成；缺本地业务配置的资料先进入可见待配置目录。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；正式切换走[专用发布入口](../../../docs/runbooks/folio-primary-cutover.md)，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
 
 Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体关系、来源映射、飞书同步基线、冲突、任务、附件登记与最小审计元数据。它不访问或写入 FormDesk、Stoka、Richer 的业务数据库。
 
@@ -35,7 +35,7 @@ npm run dev:folio
 
 默认本地地址为 `http://127.0.0.1:8797`。开发数据库默认位于本应用工作目录下的 `data/folio.sqlite`；测试使用系统临时目录的合成资料，不会写入生产 seed 或真实飞书资料。
 
-生产环境必须提供有效飞书应用凭据、绝对配置路径和独立来源投影令牌。来源应用的逐记录字段映射与 Folio 投影基线由同一审核产物生成；新增受管来源后须原子更新各应用配置并重启相应服务。未绑定字段继续在原应用维护。
+生产环境必须提供有效飞书应用凭据、绝对配置路径和独立来源投影令牌。来源应用的逐记录字段映射与 Folio 投影基线由同一审核产物生成；旧静态受管清单仅用于历史身份核对，新资料通过动态自动接入登记，无需逐条修改配置。未绑定字段继续在原应用维护。
 
 ## SKU 包装字段（catalog v3）
 

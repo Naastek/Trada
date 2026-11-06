@@ -5,6 +5,7 @@ import { createId,hashPassword,hashToken,nowIso,usesLegacyWeakInitialPassword,ve
 
 import type { FormDeskRuntimeRepository } from './repositoryRuntime.js'
 import { mapUser,validateName,validateUserRole,validateUsername } from './repositoryRuntimeHelpers.js'
+import { warehouseTable } from './automaticFolioStorage.js'
 
 export class RepositoryRuntimeSigningAccounts {
 normalizeSigningServiceCompanyId(this: FormDeskRuntimeRepository, value: string | undefined): string {
@@ -293,6 +294,13 @@ projectFolioRecord<K extends MasterDataResourceName>(this: FormDeskRuntimeReposi
           validateName(next.name, '我方抬头不能为空'), next.shortName?.trim() ?? '', id,
         )
         updated = this.listRecords(resource).find((record) => record.id === id)!
+      } else if (resource === 'warehouses' && warehouseTable(this.db, id) === 'folio_shared_warehouses') {
+        const next = { ...values, ...fields }
+        this.db.prepare('update folio_shared_warehouses set warehouse_name=?,destination_name=?,receiver_name=?,receiver_phone=?,receiver_address=? where id=?').run(
+          String(next.warehouseName), String(Object.hasOwn(fields, 'warehouseName') ? next.warehouseName : next.destinationName), String(next.receiverName), String(next.receiverPhone), String(next.receiverAddress), id,
+        )
+        updated = this.listRecords(resource).find(record => record.id === id)!
+        this.bumpDataVersion()
       } else {
         const updateFields = resource === 'warehouses' && Object.hasOwn(fields, 'warehouseName')
           ? { ...fields, destinationName: fields.warehouseName }

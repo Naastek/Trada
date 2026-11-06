@@ -1,6 +1,6 @@
+import { FolioIntakePanel } from '../../components/FolioIntakePanel'
 import { WarehouseFeishuMappings } from './WarehouseFeishuMappings'
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
-import { Plus } from 'lucide-react'
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { type AppData, type Product, type WarehouseRow } from '../../types'
 import { n, boxRate, formatWarehouseName, formatWarehouseType, kg, productPackageUnit } from '../../utils/format'
@@ -76,15 +76,16 @@ function MasterDataPage({ data, reload, section, canManage = true }: { data: App
     if (section === 'products') replaceSearchParams({ productId: selectedProductId || null, productFamily: activeProductFamily === 'all' ? null : activeProductFamily, productSection: null })
   }, [activeProductFamily, section, selectedProductId])
 
-  const actions = canManage ? <TableActions><Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => setBindingTable(section)}>选用共同资料</Button><Button onClick={() => goToFolioCreate(section === 'products' ? 'products' : 'warehouses')}>去 Folio 新增</Button></TableActions> : undefined
+  const actions = canManage ? <TableActions><Button onClick={() => goToFolioCreate(section === 'products' ? 'products' : 'warehouses')}>去 Folio 新增</Button></TableActions> : undefined
   const pageContent = <Stack>
+    <FolioIntakePanel resource={section} canConfigure={canManage} />
     <FolioBindingDialog existing={existing} sourceTable={bindingTable} open={Boolean(bindingTable)} onClose={() => { setBindingTable(null); setExisting(undefined); }} onSaved={reload} onBound={section === 'products' ? setSelectedProductId : undefined} />
     <BusinessSettingsDialog target={businessSettingsTarget} open={Boolean(businessSettingsTarget)} onClose={() => setBusinessSettingsTarget(null)} onSaved={reload} />
     {section === 'products' ? <div className="product-management-workspace">
       {visibleProductRows.length ? <ul className="product-management-cards" aria-label="产品列表">{visibleProductRows.map((row) => {
         const active = row.id === selectedProductId
         return <li key={row.id}><button aria-current={active ? 'true' : undefined} className={active ? 'product-management-card product-management-card--active' : 'product-management-card'} type="button" onClick={() => setSelectedProductId(row.id)}><span className="product-management-card__copy"><strong>{row.product_name}</strong><small>{productSpecification(row)}</small></span>{row.storage_state === 'pending' ? <Badge value="待配置" /> : <SupplyBadge value={row.status} />}</button></li>
-      })}</ul> : <EmptyState title="还没有产品规格" message="请在 Folio 新增资料，再返回选用。" />}
+      })}</ul> : <EmptyState title="还没有产品规格" message="请在 Folio 新增有效资料，应用同步后自动加入。" />}
       <div className="product-management-detail">{selectedProduct ? <>
         <Panel title={selectedProduct.product_name}>
           <dl className="product-management-detail-grid"><div><dt>Folio 产品编号</dt><dd><FolioNumber table="products" sourceId={selectedProduct.id} kind="products" onAssociate={canManage ? () => associate('products', selectedProduct) : undefined} /></dd></div><div><dt>Folio 规格编号</dt><dd><FolioNumber table="products" sourceId={selectedProduct.id} kind="skus" onAssociate={canManage ? () => associate('products', selectedProduct) : undefined} /></dd></div><div><dt>业务产品编号</dt><dd>{selectedProduct.product_code}</dd></div><div><dt>规格说明</dt><dd>{productSpecification(selectedProduct)}</dd></div><div><dt>每包装数值</dt><dd>{kg(productQuantityText(selectedProduct))}</dd></div><div><dt>计量单位</dt><dd>{selectedProduct.measure_unit || '待配置'}</dd></div><div><dt>包装单位</dt><dd>{productPackageUnit(selectedProduct)}</dd></div></dl>

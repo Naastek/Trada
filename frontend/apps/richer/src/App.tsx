@@ -188,7 +188,7 @@ function apiStatus(cause: unknown) {
 
 export default function App() {
   const [initialNavigation] = useState(readNavigationState);
-  const { boot, setBoot, loading, failure, refresh } = useBootstrapRefresh();
+  const { boot, setBoot, loading, failure, commonDataError, refresh } = useBootstrapRefresh();
   const [view, setView] = useState<View>(initialNavigation.requestedView ?? "analysis");
   const [businessLedgerView, setBusinessLedgerView] = useState<BusinessLedgerView>(initialNavigation.subviews.business);
   const [globalLedgerTab, setGlobalLedgerTab] = useState<GlobalLedgerTab>(initialNavigation.subviews.globalLedger);
@@ -459,6 +459,7 @@ export default function App() {
     </PageActions>
   );
   const viewNotices = <>
+    {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}
     {draftResumeError ? <ErrorState message={draftResumeError} action={<Button onClick={() => { setDraftResumeError(""); setDraftsOpen(true); }}>查看我的草稿</Button>} /> : null}
     {draftCompletionMessage ? <SuccessState message={draftCompletionMessage} /> : null}
   </>;

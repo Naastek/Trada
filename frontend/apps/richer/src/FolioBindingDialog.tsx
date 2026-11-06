@@ -163,7 +163,7 @@ export function FolioBindingDialog({
       onClose={() => { if (!saving) onClose(); }}
     >
       <p>
-        请选择可用资料。首次选用会自动接入 Richer；共同字段仍由 Folio 管理。
+        有效共同资料会自动加入 Richer；缺少本地配置时请在资料中心补齐。历史身份关联仍须明确核对。
       </p>
       {existing ? <p>当前资料：{existing.name}。确认后公共字段采用所选 Folio 档案，业务编号、业务配置及历史记录保留。</p> : null}
       {error ? <ErrorState message={error} /> : null}

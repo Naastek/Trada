@@ -1,3 +1,4 @@
+import { FolioIntakePanel } from './components/FolioIntakePanel'
 import { readStoredRestoreReloginMarker, writeStoredRestoreReloginMarker, clearStoredRestoreReloginMarker } from './restoreReloginMarker'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
@@ -261,7 +262,7 @@ function StokaWorkspace({
   const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
   useFeishuIntegrationEmbed({ enabled: integrationEmbed, sessionExpired, sessionExpiredEvent: SESSION_EXPIRED_EVENT })
   const eventsReady = useStokaDataEvents(user.id, !loggingOut && !restoreReloginRequired && !sessionExpired)
-  const { data, loading, loadError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: eventsReady })
+  const { data, loading, loadError, commonDataError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: eventsReady })
   const [personalPlanActive, setPersonalPlanActive] = useState(false)
   const planPublication = usePlanPublication(user.id, eventsReady && !isReadOnlyPreviewActive())
   const deletionNoticeAdapter = useMemo<DeletionNoticeAdapter>(() => ({
@@ -882,6 +883,8 @@ function StokaWorkspace({
       </FloatingToolbar>
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
         <Suspense fallback={<PageLoadingFallback />}>
+          {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}
+          {activeView !== 'products' && activeView !== 'warehouses' ? <FolioIntakePanel resource="all" canConfigure={false} /> : null}
           {renderActiveView()}
         </Suspense>
       </ContentRefreshTransition>

@@ -232,6 +232,13 @@
       "when": 1789897607453,
       "tag": "0032_friendly_omega_sentinel",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1793865600000,
+      "tag": "0033_folio_automatic_intake",
+      "breakpoints": true
     }
   ]
 }

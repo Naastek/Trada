@@ -28,7 +28,7 @@ npm run dev:stoka
 
 When `FOLIO_SERVICE_TOKEN` is configured, local development defaults `FOLIO_API_BASE_URL` to `http://127.0.0.1:8797`. Docker and production must set `FOLIO_API_BASE_URL` explicitly to an HTTPS, host-gateway, or private-network Folio address; do not use a container-local loopback address. The service token is dedicated to Folio and is not a PassAuth credential.
 
-Products, customers, and warehouses are created and named only through Folio. Stoka rejects their old `POST`, common-field `PATCH`, and `DELETE` endpoints with 409. `POST /api/folio-bindings` creates a pending local identity from an existing Folio ID and activates it only after Folio records the exact source receipt. Pending or Folio-archived sources cannot be selected for new business.
+Products, customers, and warehouses are created and named only through Folio. Stoka rejects their old `POST`, common-field `PATCH`, and `DELETE` endpoints with 409. Folio normal synchronization automatically receives supported identities through service-authenticated `POST /internal/folio/ensure/:resource`; incomplete warehouse or mass facts enter `/api/folio-intake` without fictitious business defaults. Pending or Folio-archived sources cannot be selected for new business.
 
 Stoka-only settings remain available with `config.master_data.write`: `PATCH /api/products/:id/business-settings` permits only `productFamily`, `specificationNotes`, `shelfLifeDays`, and `minProductionQty`; `PATCH /api/warehouses/:id/business-settings` permits only `portName` and `warehouseType`. Product-customer relations remain Stoka business configuration. These writes retain Stoka audit records.
 
@@ -206,6 +206,10 @@ STOKA_DEV_SERVER_URL=http://127.0.0.1:3231 PASSAUTH_DEV_SERVER_URL=http://127.0.
 
 启动后管理员入口为 `http://127.0.0.1:5231/api/order-plan-demo/login`，只读入口为 `/api/order-plan-demo/readonly`，无需密码。`ORDER-PLAN-RISK` 数据覆盖完整计划断供、订单断供、完整周进度的超出/正好/不足，以及高风险/风险。停止两个本任务进程即可关闭服务，内存数据随进程结束清空；重启可重复生成。
 
-### Pending binding recovery
+### Historical manual pending binding recovery
 
 A retry reuses the original source ID and must preserve the creator, common fields, field bindings, record links and local business settings. It may advance versions for exactly the same Folio IDs, after checking the current catalog and obtaining a new matching registration receipt. Missing/corrupt fingerprints, version rollback or changed fields/settings return 409; another creator returns 403. Activation compares the original pending fingerprint, so a late concurrent request cannot overwrite an already changed binding. An active replay returns the existing source rather than creating another identity.
+
+## Folio 自动接入
+
+共同资料在 Folio 新增、编辑，普通同步自动加入本应用或待配置目录，不再需要人工首次选用/激活。待配置资料明确显示缺失项，补齐前不能用于业务。本地业务配置、权限及历史引用保留；旧资料身份对账仍走显式关联。页面可见时每 30 秒及重新聚焦刷新共同资料，保留未保存草稿并显示真实错误。类型、HTTP、存储与权限边界见 [自动消费者契约](../../../docs/product/master-data-center/FOLIO_AUTOMATIC_CONSUMERS.md)。

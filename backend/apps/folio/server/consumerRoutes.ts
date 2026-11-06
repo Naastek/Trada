@@ -32,6 +32,7 @@ function matchesToken(provided: string | undefined, expected: string | undefined
   return a.length === b.length && timingSafeEqual(a, b)
 }
 function consumerValue(app: ConsumerApp, name: string, value: unknown) {
+  if (value === null && app === 'stoka' && name === 'region') return ''
   if (value === null && app === 'formdesk' && ['shortName', 'specification', 'receiverName', 'receiverPhone', 'receiverAddress'].includes(name)) return ''
   return value
 }
@@ -122,6 +123,8 @@ export function createConsumerRoutes(repository: Repository, service: Registrati
         if (!current) repository.registerSourceMapping({ kind, recordId, sourceSystem: app, sourceTable, sourceRecordId, externalId: record.externalId, actorAuthUserId: `service:${app}` })
       }
       const result = service.registerBaseline(input)
+      repository.recordConsumerBusinessReady(app, sourceTable, sourceRecordId, source.businessReady !== false)
+      if (app === 'formdesk' && source.registeredBinding && object(source.registeredBinding).automatic === true) repository.recordAutomaticConsumerSource(app, sourceTable, sourceRecordId)
       response.status(result.created ? 201 : 200).json({ registered: true, sourceSystem: app, sourceTable, sourceRecordId })
     } catch (error) { next(error) }
   })

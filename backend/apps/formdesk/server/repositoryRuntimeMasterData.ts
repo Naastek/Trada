@@ -7,6 +7,7 @@ import { masterDataPreferenceResources } from './repositoryPreferenceModel.js'
 
 import type { FormDeskRuntimeRepository } from './repositoryRuntime.js'
 import { insertProduct,sameFolioFieldRecords,tableForResource,validateName,validateSigningPresetKind } from './repositoryRuntimeHelpers.js'
+import { refreshAutomaticPending, warehouseTable } from './automaticFolioStorage.js'
 
 export class RepositoryRuntimeMasterData {
 setUsersMasterDataPreferenceVisibility(this: FormDeskRuntimeRepository,
@@ -155,7 +156,7 @@ updateWarehouseSettings(this: FormDeskRuntimeRepository, id: string, input: Ware
     }
     const customerId = validateName(input.customerId, '绑定客户不能为空')
     this.assertCustomerAccess(user, customerId)
-    this.db.prepare('update warehouses set customer_id = ? where id = ?').run(customerId, id)
+    this.db.prepare(`update ${warehouseTable(this.db, id)} set customer_id = ? where id = ?`).run(customerId, id)
     const updated = this.listWarehouses().find((warehouse) => warehouse.id === id)
     if (!updated) throw new HttpError(404, '仓库不存在')
     this.bumpDataVersion()
@@ -274,6 +275,7 @@ provisionFolioRecord<K extends FolioManagedMasterDataResource>(this: FormDeskRun
     payload: CreateRecordInputMap[K],
     fieldRecords: Record<string, string>,
     user?: UserRecord,
+    automatic = false,
   ): { record: MasterDataSet[K][number]; created: boolean } {
     this.assertFolioManagedResource(resource)
     const normalizedFolioRecordId = validateName(folioRecordId, 'Folio 资料 ID 不能为空')
@@ -303,6 +305,7 @@ provisionFolioRecord<K extends FolioManagedMasterDataResource>(this: FormDeskRun
       if (!sameFolioFieldRecords(existingFieldRecords, normalizedFieldRecords)) {
         throw new HttpError(409, 'Folio 资料已选择不同字段绑定，请刷新后重试')
       }
+      if (automatic) refreshAutomaticPending(this.db, resource, existing.sourceId, payload as unknown as Record<string, unknown>)
       const record = this.rawMasterDataRecord(resource, existing.sourceId)
       if (!record) {
         throw new HttpError(409, 'Folio 资料绑定不完整，请重新绑定')
@@ -352,11 +355,11 @@ provisionFolioRecord<K extends FolioManagedMasterDataResource>(this: FormDeskRun
         insertProduct(this.db, id, payload as CreateRecordInputMap['products'])
       } else {
         const body = payload as CreateRecordInputMap['warehouses']
-        const customerId = validateName(body.customerId, '绑定客户不能为空')
-        this.assertCustomerAccess(user, customerId)
+        const customerId = automatic ? null : validateName(body.customerId, '绑定客户不能为空')
+        if (customerId) this.assertCustomerAccess(user, customerId)
         const destinationName = validateName(body.destinationName, '目的地仓库不能为空')
         this.db.prepare(
-          `insert into warehouses(
+          `insert into ${automatic ? 'folio_shared_warehouses' : 'warehouses'}(
              id, customer_id, destination_name, warehouse_name,
              receiver_name, receiver_phone, receiver_address
            ) values(?, ?, ?, ?, ?, ?, ?)`,
@@ -381,7 +384,7 @@ provisionFolioRecord<K extends FolioManagedMasterDataResource>(this: FormDeskRun
            id, resource_type, source_id, folio_record_id, actor_user_id,
            action_type, field_records_json, created_at
          ) values(?, ?, ?, ?, ?, 'provisioned', ?, ?)`,
-      ).run(createId('FSBA'), resource, id, normalizedFolioRecordId, user?.id ?? '', JSON.stringify(normalizedFieldRecords), timestamp)
+      ).run(createId('FSBA'), resource, id, normalizedFolioRecordId, automatic ? 'folio:service' : user?.id ?? '', JSON.stringify(normalizedFieldRecords), timestamp)
       this.db.exec('commit')
     } catch (error) {
       this.db.exec('rollback')
@@ -428,11 +431,11 @@ getFolioBindingMetadata(this: FormDeskRuntimeRepository, resource: FolioManagedM
     return readFolioBindingMetadata(this.db, resource, sourceId)
 }
 
-activateFolioRecord(this: FormDeskRuntimeRepository, resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord, expectedValues?: Record<string, string>): void {
+activateFolioRecord(this: FormDeskRuntimeRepository, resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord, expectedValues?: Record<string, string>, serviceActor?: 'folio:service'): void {
     const activated = activateFolioSourceBinding(this.db, {
       resource,
       sourceId,
-      actorUserId: actor?.id ?? '',
+      actorUserId: serviceActor ?? actor?.id ?? '',
       timestamp: nowIso(),
       duplicateCustomerMessage: this.duplicateCustomerMessage(),
       expectedValues,
@@ -528,7 +531,8 @@ listWarehouses(this: FormDeskRuntimeRepository): WarehouseRecord[] {
            receiver_name as receiverName,
            receiver_phone as receiverPhone,
            receiver_address as receiverAddress
-         from warehouses
+         from (select id,customer_id,destination_name,warehouse_name,receiver_name,receiver_phone,receiver_address from warehouses
+           union all select id,coalesce(customer_id, ''),destination_name,warehouse_name,receiver_name,receiver_phone,receiver_address from folio_shared_warehouses)
          order by destination_name asc, warehouse_name asc`,
       )
       .all() as unknown as WarehouseRecord[]

@@ -1,3 +1,4 @@
+import { createAutomaticFolioRoutes } from './automaticFolioRoutes.js'
 import express from 'express'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
@@ -103,6 +104,8 @@ export function createApp(options: CreateAppOptions = {}) {
     response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled })
   })
 
+  const automaticFolio = options.folioProjectionPool ? createAutomaticFolioRoutes({ token: options.folioServiceToken, baseUrl: options.folioApiBaseUrl, pool: options.folioProjectionPool }) : null
+  if (automaticFolio) app.use('/internal/folio', automaticFolio.internal)
   if (options.folioProjectionPool && options.createBusinessRepositoryForTransaction) {
     app.use('/internal/folio', createFolioProjectionRoutes({
       token: options.folioServiceToken,
@@ -120,6 +123,7 @@ export function createApp(options: CreateAppOptions = {}) {
         next()
       } catch (error) { next(error) }
     })
+    if (automaticFolio) app.use('/api', automaticFolio.api)
     if (options.folioManagedSourcesPath || (options.folioProjectionPool && options.createBusinessRepositoryForTransaction)) {
       if (!options.folioProjectionPool || !options.createBusinessRepositoryForTransaction) throw new Error('Folio 受管来源需要 Richer 事务连接')
       app.use('/api/:collection/:sourceId', createFolioManagedSourceGuard({

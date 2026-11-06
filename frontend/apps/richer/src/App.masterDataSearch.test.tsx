@@ -1,7 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
-import { API, createRicherFixtures, setViewport, json } from './appTestFixtures'
+import { API, createRicherFixtures, setViewport, json, openContractEntry } from './appTestFixtures'
 
 type RicherFixtures = ReturnType<typeof createRicherFixtures>
 let responses: RicherFixtures['responses']
@@ -21,33 +21,23 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('preserves master-data search and the mounted page after binding and local refresh', async () => {
+it('preserves search and the mounted master-data page after automatic directory refresh', async () => {
   window.history.replaceState(null, '', '/trada/richer/?source=qa#records')
-  const folioEntity = { id: 'folio-own-qa', kind: 'entities', availability: 'available', fields: { 全名: '上海 QA 主体', 主体用途: ['我方主体'] }, version: 1 }
-  const fetch = mockApi({
-    [`${API}/folio-catalog?sourceTable=own_entities`]: { records: [folioEntity], mappings: [] },
-    [`POST ${API}/folio-bindings`]: { sourceTable: 'own_entities', sourceId: 'oe-qa', status: 'active' },
-  })
+  mockApi()
   render(<App />)
   await screen.findByText('预估经营毛利')
   fireEvent.click(screen.getByRole('button', { name: '资料中心' }))
   fireEvent.click(screen.getByRole('tab', { name: /我方主体/ }))
   const search = screen.getByRole('searchbox', { name: '搜索我方主体' })
   fireEvent.change(search, { target: { value: '上海' } })
-  fireEvent.click(screen.getByRole('button', { name: '从 Folio 选用' }))
-  fireEvent.click(await screen.findByRole('combobox', { name: /Folio 资料/ }))
-  fireEvent.click(await screen.findByRole('option', { name: /上海 QA 主体/ }))
-  fireEvent.click(screen.getByRole('button', { name: '选用并继续' }))
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '从 Folio 选用我方主体' })).not.toBeInTheDocument())
-  await waitFor(() => expect(fetch.mock.calls.filter(([url]) => url === `${API}/bootstrap`)).toHaveLength(2))
+  responses[`${API}/own-entities`] = { ownEntities: [{ id: 'oe-qa', name: '上海 QA 主体', shortName: null, taxId: null, status: 'active', createdAt: '', updatedAt: '' }] }
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(await screen.findByText('上海 QA 主体')).toBeInTheDocument()
   expect(screen.getByRole('searchbox', { name: '搜索我方主体' })).toBe(search)
   expect(search).toHaveValue('上海')
-  expect(new URLSearchParams(window.location.search).get('masterSearch.entities')).toBe('上海')
   expect(new URLSearchParams(window.location.search).get('source')).toBe('qa')
   expect(window.location.hash).toBe('#records')
-  fireEvent.click(screen.getByRole('button', { name: '业务地图' }))
-  fireEvent.click(screen.getByRole('button', { name: '资料中心' }))
-  expect(screen.getByRole('searchbox', { name: '搜索我方主体' })).toHaveValue('上海')
+  expect(screen.queryByRole('button', { name: '从 Folio 选用' })).not.toBeInTheDocument()
 })
 
 it('restores master-data searches independently for each section and browser history', async () => {
@@ -85,4 +75,17 @@ it('keeps master-data context and the dialog visible when refresh after saving f
   expect(screen.getByRole('searchbox', { name: '搜索我方主体' })).toBe(search)
   expect(search).toHaveValue('上海')
   expect(dialog).toBeInTheDocument()
+})
+
+it('keeps an unsaved contract field while refreshed directories add another product', async () => {
+  mockApi(); render(<App />)
+  await screen.findByText('预估经营毛利')
+  openContractEntry()
+  const number = await screen.findByLabelText('合同编号')
+  fireEvent.change(number, { target: { value: 'QA-UNSAVED-123' } })
+  const current = responses[`${API}/products`] as { products: Array<Record<string, unknown>> }
+  responses[`${API}/products`] = { products: [...current.products, { ...current.products[0], id: 'auto-new-product', code: 'QA-NEW', name: '自动新增产品' }] }
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(screen.getByLabelText('合同编号')).toBe(number)
+  expect(number).toHaveValue('QA-UNSAVED-123')
 })

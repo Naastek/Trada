@@ -49,7 +49,7 @@ describe('App', () => {
     const emptyCell = container.querySelector('.trada-table-empty-state__cell')
     expect(emptyCell).toHaveAttribute('colspan', '10')
     expect(emptyCell).toHaveTextContent('暂无往来主体')
-    expect(emptyCell).toHaveTextContent('从 Folio 选用后会显示在这里。')
+    expect(emptyCell).toHaveTextContent('Folio 中的有效资料会自动同步，使用范围由账号权限决定。')
   })
 
   it('distinguishes empty warehouse filters from an empty warehouse dataset', async () => {

@@ -279,20 +279,15 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByLabelText('识别结果：合同编号')).toHaveValue('PO-OLD-FILE')
   })
 
-  it('shows applicable Folio entities in the contract selector and automatically binds the selected entity', async () => {
-    const folioEntity = { id: 'folio-own-1', kind: 'entities', availability: 'available', fields: { 全名: 'Folio 华东贸易有限公司', 主体用途: ['我方主体'] }, version: 1 }
+  it('uses automatically received own entities without a first-use binding request', async () => {
     const source = { id: 'oe-folio-1', name: 'Folio 华东贸易有限公司', shortName: null, taxId: null, status: 'active', createdAt: '', updatedAt: '' }
-    const fetch = mockApi({
-      [`${API}/folio-catalog?sourceTable=own_entities`]: { records: [folioEntity], mappings: [] },
-      [`POST ${API}/folio-bindings`]: { sourceTable: 'own_entities', sourceId: source.id, status: 'active' },
-      [`${API}/own-entities`]: { ownEntities: [...(responses[`${API}/own-entities`] as { ownEntities: unknown[] }).ownEntities, source] },
-    }); render(<App />); await screen.findByText('预估经营毛利'); openContractEntry()
-    const dialog = screen.getByRole('dialog', { name: '新增一份合同' }); fireEvent.click(within(dialog).getByRole('combobox', { name: '选择我方签约主体' }))
-    fireEvent.click(await screen.findByRole('option', { name: 'Folio 华东贸易有限公司（Folio）' }))
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/folio-bindings`, expect.objectContaining({ method: 'POST' })))
-    const request = fetch.mock.calls.find(([url, init]) => String(url) === `${API}/folio-bindings` && init?.method === 'POST')![1]!
-    expect(JSON.parse(String(request.body))).toEqual({ sourceTable: 'own_entities', folioRecordId: folioEntity.id, configuration: {} })
-    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择我方签约主体' })).toHaveTextContent('Folio 华东贸易有限公司'))
+    const fetch = mockApi({ [`${API}/own-entities`]: { ownEntities: [...(responses[`${API}/own-entities`] as { ownEntities: unknown[] }).ownEntities, source] } })
+    render(<App />); await screen.findByText('预估经营毛利'); openContractEntry()
+    const dialog = screen.getByRole('dialog', { name: '新增一份合同' })
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '选择我方签约主体' }))
+    fireEvent.click(screen.getByRole('option', { name: source.name }))
+    expect(within(dialog).getByRole('combobox', { name: '选择我方签约主体' })).toHaveTextContent(source.name)
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/folio-bindings'))).toBe(false)
   })
 
   it('saves one contract side without forcing the back-to-back peer and refreshes on completion', async () => {

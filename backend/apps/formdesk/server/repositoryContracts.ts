@@ -134,6 +134,7 @@ export interface Repository {
     payload: CreateRecordInputMap[K],
     fieldRecords: Record<string, string>,
     user?: UserRecord,
+    automatic?: boolean,
   ): { record: MasterDataSet[K][number]; created: boolean }
   provisionExistingFolioRecord<K extends FolioManagedMasterDataResource>(resource: K, sourceId: string, folioRecordId: string, fields: Record<string, string>, expectedSource: Record<string, unknown>, fieldRecords: Record<string, string>, user: UserRecord, legacyGroupId?: string): { record: MasterDataSet[K][number]; created: false }
 
@@ -141,7 +142,7 @@ export interface Repository {
   getFolioBindings(resource: FolioManagedMasterDataResource, sourceId: string): Record<string, string> | undefined
   getFolioBindingMetadata(resource: FolioManagedMasterDataResource, sourceId: string): FolioBindingMetadata | undefined
   getFolioSourceRecord<K extends FolioManagedMasterDataResource>(resource: K, sourceId: string): MasterDataSet[K][number] | null
-  activateFolioRecord(resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord, expectedValues?: Record<string, string>): void
+  activateFolioRecord(resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord, expectedValues?: Record<string, string>, serviceActor?: 'folio:service'): void
   setFolioAvailability(resource: FolioManagedMasterDataResource, sourceId: string, availability: FolioAvailability, fieldRecords: Record<string, string>): void
   createRecord<K extends MasterDataResourceName>(
     resource: K,

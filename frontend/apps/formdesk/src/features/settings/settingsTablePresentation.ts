@@ -123,9 +123,9 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
 }
 
 export const settingsTableEmptyCopy: Record<MasterDataSettingsPanel, { title: string; message: string }> = {
-  customers: { title: '暂无往来主体', message: '从 Folio 选用后会显示在这里。' },
-  serviceCompanies: { title: '暂无我方主体', message: '从 Folio 选用后会显示在这里。' },
-  upstreamCompanies: { title: '暂无上游主体', message: '从 Folio 选用后会显示在这里。' },
+  customers: { title: '暂无往来主体', message: 'Folio 中的有效资料会自动同步，使用范围由账号权限决定。' },
+  serviceCompanies: { title: '暂无我方主体', message: 'Folio 中的有效资料会自动同步，使用范围由账号权限决定。' },
+  upstreamCompanies: { title: '暂无上游主体', message: 'Folio 中的有效资料会自动同步，使用范围由账号权限决定。' },
   products: { title: '暂无产品', message: '新增产品后会显示在这里。' },
   contracts: { title: '暂无合同', message: '新增合同后会显示在这里。' },
   warehouses: { title: '暂无仓库', message: '新增仓库后会显示在这里。' },

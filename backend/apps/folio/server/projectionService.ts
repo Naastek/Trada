@@ -40,6 +40,7 @@ const formdeskEmptyTextFields: Record<string, readonly string[]> = {
   warehouses: ['receiverAddress', 'receiverName', 'receiverPhone'],
 }
 function projectionTargetValue(source: Pick<BaselineInput, 'sourceSystem' | 'sourceTable'>, fieldName: string, value: string | null): string | null {
+  if (value === null && source.sourceSystem === 'stoka' && source.sourceTable === 'warehouses' && fieldName === 'region') return ''
   return value === null && source.sourceSystem === 'formdesk' && formdeskEmptyTextFields[source.sourceTable]?.includes(fieldName) ? '' : value
 }
 const now = () => new Date().toISOString()
@@ -200,7 +201,8 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
   async function read(source: BaselineInput): Promise<JsonFields> {
     const response = await request(source.sourceSystem, source, 'GET')
     if (response.app !== source.sourceSystem || response.collection !== source.sourceTable || response.sourceId !== source.sourceRecordId) throw new Error('投影读取身份不匹配')
-    const registration = response.registeredBinding as { status?: string; legacyGroupId?: string } | undefined
+    const registration = response.registeredBinding as { status?: string; legacyGroupId?: string; automatic?: boolean } | undefined
+    if (source.sourceSystem === 'formdesk' && registration?.automatic === true) repository.recordAutomaticConsumerSource(source.sourceSystem, source.sourceTable, source.sourceRecordId)
     if (source.sourceSystem === 'formdesk' && source.sourceTable === 'customers' && registration?.legacyGroupId && registration.status === 'pending') throw new HttpError(409, '客户主体核对尚未完成，请先重试核对')
     const fields = object(response.fields)
     for (const name of Object.keys(source.fieldBindings)) if (!Object.hasOwn(fields, name) || !textValue(fields[name])) throw new Error('投影读取字段不完整')

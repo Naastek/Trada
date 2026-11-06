@@ -9,7 +9,7 @@ import { createDocumentFolioSnapshotResolver } from './documentFolioSnapshots.js
 
 const cleanup: Array<() => void> = []
 afterEach(() => cleanup.splice(0).reverse().forEach(fn => fn()))
-function fixture(kind: 'groups' | 'entities', staticOnly = false) {
+function fixture(kind: 'groups' | 'entities', staticOnly = false, automatic = false) {
   const directory = mkdtempSync(join(tmpdir(), 'formdesk-entity-snapshot-'))
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const repository = createRepository({ sqlitePath: join(directory, 'fixture.sqlite') })
@@ -17,7 +17,7 @@ function fixture(kind: 'groups' | 'entities', staticOnly = false) {
   const user = repository.createUser({ username: 'compat-reader', name: 'Synthetic reader', role: 'admin' })
   const customer = staticOnly
     ? repository.createRecord('customers', { name: '当前本地名称', shortName: '当前', pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
-    : repository.provisionFolioRecord('customers', 'folio-customer', { name: '当前本地名称', shortName: '当前' }, { name: 'folio-customer', shortName: 'folio-customer' }).record
+    : repository.provisionFolioRecord('customers', 'folio-customer', { name: '当前本地名称', shortName: '当前' }, { name: 'folio-customer', shortName: 'folio-customer' }, undefined, automatic).record
   if (!staticOnly) repository.activateFolioRecord('customers', customer.id)
   const fieldName = kind === 'groups' ? '集团名称' : '全名'
   const reference: FolioDocumentSnapshotReference = { sourceTable: 'customers', sourceRecordId: customer.id, fieldRefs: {
@@ -104,4 +104,11 @@ it('preserves a name-only historical group snapshot when the reviewed entity als
   const result = await f.resolver.resolve(f.draft, f.user, [historical])
   expect(result.masterData.customers.find(row => row.id === f.customer.id)?.name).toBe('历史冻结名称')
   expect(result.folioSnapshots).toEqual([historical])
+})
+
+it('rejects automatic customer capture without current role evidence even when an older Folio response claims it selectable', async () => {
+  const f = fixture('entities', false, true)
+  await expect(f.resolver.capture(f.draft, f.user, [{ sourceTable: 'customers', sourceRecordId: f.customer.id }])).rejects.toMatchObject({ status: 409 })
+  const frozen = await f.resolver.resolve(f.draft, f.user, [f.reference])
+  expect(frozen.masterData.customers.find(row => row.id === f.customer.id)?.name).toBe('历史冻结名称')
 })

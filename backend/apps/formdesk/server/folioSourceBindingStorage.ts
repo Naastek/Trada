@@ -49,6 +49,7 @@ export const folioSourceBindingSchemaSql = `
 `
 
 export interface FolioBindingMetadata {
+  automatic?: true
   status: 'pending' | 'active'
   folioRecordId: string
   fieldRecords: Record<string, string>
@@ -123,11 +124,15 @@ export function readFolioBindingMetadata(
      from folio_source_bindings where resource_type = ? and source_id = ?`,
   ).get(resource, sourceId) as StoredBindingRow | undefined
   if (!row) return undefined
+  const automatic = row.bindingOrigin === 'new' && Boolean(db.prepare(
+    "select 1 from folio_source_binding_audit_logs where resource_type=? and source_id=? and action_type='provisioned' and actor_user_id='folio:service' limit 1",
+  ).get(resource, sourceId))
   const review = resource === 'customers' ? db.prepare('select legacy_group_id,legacy_field_records_json from folio_customer_identity_reviews where source_id = ?').get(sourceId) as { legacy_group_id: string; legacy_field_records_json: string } | undefined : undefined
   return {
     status: row.status,
     folioRecordId: row.folioRecordId,
     bindingOrigin: row.bindingOrigin,
+    ...(automatic ? { automatic: true as const } : {}),
     fieldRecords: parseStringRecord(row.fieldRecords, 'Folio 资料绑定不完整，请重新核对'),
     pendingValues: parseStringRecord(row.pendingValues, 'Folio 资料绑定不完整，请重新核对'),
     ...(review ? { legacyGroupId: review.legacy_group_id, legacyFieldRecords: parseStringRecord(review.legacy_field_records_json, '历史主体关联不完整') } : {}),

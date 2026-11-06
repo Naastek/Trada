@@ -1,8 +1,14 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { FolioMasterDataActions } from './FolioMasterDataActions'
+import type { BootstrapPayload } from '../../shared/types'
 
 describe('FolioMasterDataActions', () => {
+  it('creates shared records in Folio instead of requiring a second manual FormDesk intake', () => {
+    render(<FolioMasterDataActions resource="customers" selection={{ bootstrap: {} as BootstrapPayload, onSaved: () => {} }} />)
+    expect(screen.getByRole('link', { name: '在 Folio 新增往来主体' })).toHaveAttribute('href', expect.stringContaining('action=create'))
+    expect(screen.queryByRole('button', { name: '添加往来主体' })).not.toBeInTheDocument()
+  })
   it('routes common-data lookup to Folio without exposing a FormDesk create action', () => {
     render(<FolioMasterDataActions resource="customers" />)
 

@@ -84,7 +84,7 @@ export function createInitialUsers() {
 }
 
 export function rowsResponse(rows: unknown[] = []) {
-  return jsonResponse({ rows, pagination: { page: 1, pageSize: 50, total: rows.length, totalPages: 1 } })
+  return jsonResponse({ rows, records: [], pagination: { page: 1, pageSize: 50, total: rows.length, totalPages: 1 } })
 }
 
 export function jsonResponse(body: unknown, status = 200) {

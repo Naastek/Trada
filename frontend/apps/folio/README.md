@@ -1,6 +1,6 @@
 # Folio 资料中心前端
 
-当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；正式切换走[专用发布入口](../../../docs/runbooks/folio-primary-cutover.md)，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
+当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 保存后的正常同步自动接入 FormDesk 支持的有效主体、产品规格和仓库，无需返回 FormDesk 手工选用；资料进入应用与用户取得使用权限分别处理。应用同步包含自动接入、登记激活和既有共同字段投影，失败可通过正常同步重试补齐；飞书备份状态独立显示。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；正式切换走[专用发布入口](../../../docs/runbooks/folio-primary-cutover.md)，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
 
 Folio 使用共享 AppShell、Page、表格、表单和会话保护。兼容模式下，往来集团、主体、产品、产品规格和仓库资料提供查看、新增、编辑、修改记录、附件、引用影响及同步冲突处理；普通编辑直接保存，无修改申请或审批流程。历史集团主体关系仅保留读取与追溯，不作为日常维护类别。manifest 已开启运行与模块授权，生产发布结果另由部署记录证明。
 

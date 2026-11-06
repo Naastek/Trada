@@ -16,7 +16,7 @@ type Projection = { run(): Promise<ProjectionSummary>; status(): ProjectionStatu
 const scalar = (value: unknown) => value === undefined || value === null ? null : textCell(value)
 
 /** Outbound only. Remote reads verify backup receipts; they never update master data. */
-export function createPrimaryService(repository: Repository, client: FeishuClient | null, projection?: Projection) {
+export function createPrimaryService(repository: Repository, client: FeishuClient | null, projection?: Projection, automatic?: { run(): Promise<{ errors: number; error: string }> }) {
   const store = repository.primary
   if (!store || repository.readModel) throw new Error('Folio 正式资料服务要求独立的正式资料库')
   let inFlight: Promise<unknown> | null = null
@@ -28,13 +28,14 @@ export function createPrimaryService(repository: Repository, client: FeishuClien
     }
   }
   async function project() {
-    const jobs = store!.jobs().filter(job => job.target === 'projection' && job.state !== 'succeeded')
+    const jobs = store!.jobs().filter(job => job.target === 'projection' && (automatic || job.state !== 'succeeded'))
     if (!jobs.length) return { status: 'succeeded', errors: 0, conflicts: 0 }
     try {
+      const intake = await automatic?.run()
       const result = await projection?.run()
-      const success = result?.status === 'succeeded'
-      for (const job of jobs) store!.finish(job.recordId, 'projection', job.version, success ? 'succeeded' : 'failed', success ? null : projection ? '应用同步未完成，请重试' : '应用同步尚未配置')
-      return result ?? { status: 'unconfigured', errors: 0, conflicts: 0 }
+      const success = result?.status === 'succeeded' && !intake?.errors
+      for (const job of jobs) store!.finish(job.recordId, 'projection', job.version, success ? 'succeeded' : 'failed', success ? null : intake?.error || (projection ? '应用同步未完成，请重试' : '应用同步尚未配置'))
+      return intake?.errors ? { ...result, status: 'failed', errors: (result?.errors ?? 0) + intake.errors, conflicts: result?.conflicts ?? 0 } : result ?? { status: 'unconfigured', errors: 0, conflicts: 0 }
     } catch { for (const job of jobs) store!.finish(job.recordId, 'projection', job.version, 'failed', '应用同步失败，请重试'); return { status: 'failed', errors: 1, conflicts: 0 } }
   }
   function assertSchema(kind: Kind, fields: ExternalField[]) {

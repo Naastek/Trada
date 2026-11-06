@@ -33,6 +33,7 @@ import { LocalUserPreviewDialog } from "./components/LocalUserPreviewDialog"
 import { previewUserId, setPreviewUserId } from "./api/userPreview"
 import { DraftWorkbench } from "./features/draft/DraftWorkbench"
 import { SettingsWorkspace } from "./features/settings/SettingsWorkspace"
+import { useLiveBootstrap } from './useLiveBootstrap'
 
 type NavItem = { id: ViewKey; label: string; icon: typeof FileText; permissionKey: FormDeskPagePermissionKey }
 
@@ -356,6 +357,7 @@ export default function App() {
   })
   const { confirm, confirmDialog } = useConfirmDialog()
   const sessionExpired = useSessionGuard(Boolean(bootstrap) && !needsLogin && !loggingOut)
+  useLiveBootstrap(bootstrap, setBootstrap, !loading && !loggingOut && !sessionExpired && !needsLogin && !previewSwitchBusy)
   const deletionNoticeAdapter = useMemo<DeletionNoticeAdapter>(() => ({
     load: (signal) => requestJson('/trada/folio/api/deletion-notices?app=formdesk', { signal }),
     markRead: (id) => requestJson(`/trada/folio/api/deletion-notices/${encodeURIComponent(id)}/read?app=formdesk`, { method: 'POST', body: JSON.stringify({}) }),

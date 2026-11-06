@@ -407,6 +407,13 @@
       "when": 1790091470431,
       "tag": "0057_youthful_silver_centurion",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1793865600000,
+      "tag": "0058_folio_automatic_intake",
+      "breakpoints": true
     }
   ]
 }

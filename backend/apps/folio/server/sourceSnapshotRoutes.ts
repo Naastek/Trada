@@ -25,7 +25,7 @@ const sourceKinds: Record<ConsumerApp, Record<string, readonly string[]>> = {
   richer: { customer_groups: ['groups'], own_entities: ['entities'], parties: ['entities'], products: ['products', 'skus'] },
 }
 
-function hasSourcePurpose(app: ConsumerApp, sourceTable: string, revision: ConsumerRecordVersion) {
+function hasSourcePurpose(app: ConsumerApp, sourceTable: string, revision: ConsumerRecordVersion, automatic = false) {
   if (revision.kind === 'groups' && ['customers', 'customer_groups'].includes(sourceTable)) {
     const roles = revision.fields['往来角色']
     return Array.isArray(roles) && roles.some(value => value === '客户')
@@ -37,7 +37,16 @@ function hasSourcePurpose(app: ConsumerApp, sourceTable: string, revision: Consu
   if (revision.kind === 'entities') {
     const purposes = revision.fields['主体用途']
     const ownEntity = app === 'formdesk' && sourceTable === 'service_companies' || app === 'richer' && sourceTable === 'own_entities'
-    return Array.isArray(purposes) && purposes.some(value => value === (ownEntity ? '我方主体' : '往来主体'))
+    if (!Array.isArray(purposes) || !purposes.some(value => value === (ownEntity ? '我方主体' : '往来主体'))) return false
+    if (automatic && app === 'formdesk' && ['customers', 'upstream_companies'].includes(sourceTable)) {
+      const roles = revision.fields['往来角色']
+      return Array.isArray(roles) && roles.some(value => value === (sourceTable === 'customers' ? '客户' : '供应商'))
+    }
+    if (app === 'richer' && sourceTable === 'parties') {
+      const roles = revision.fields['往来角色']
+      return Array.isArray(roles) && roles.some(value => value === '客户' || value === '供应商')
+    }
+    return true
   }
   return true
 }
@@ -120,9 +129,10 @@ export function createSourceSnapshotRoutes(repository: Repository, baselines: Ba
           if (record.availability !== 'available') return [{ recordId: record.id, reason: 'archived' as const }]
           if (record.fields['资料状态'] === '停用') return [{ recordId: record.id, reason: 'inactive' as const }]
           if (!['pending', 'synced'].includes(record.syncStatus)) return [{ recordId: record.id, reason: 'needs-review' as const }]
-          if (!hasSourcePurpose(app, sourceTable, revisions.find(item => item.recordId === record.id)!)) return [{ recordId: record.id, reason: 'ineligible-purpose' as const }]
+          if (!hasSourcePurpose(app, sourceTable, revisions.find(item => item.recordId === record.id)!, repository.isAutomaticConsumerSource(app, sourceTable, sourceRecordId))) return [{ recordId: record.id, reason: 'ineligible-purpose' as const }]
           return []
         })
+        if (!repository.isConsumerBusinessReady(app, sourceTable, sourceRecordId)) selectionIssues.push({ recordId: records[0]!.id, reason: 'needs-review' })
         return { ...identity, managed: true, selectable: !selectionIssues.length, fields, revisions, fieldRefs, selectionIssues, resolvedAt }
       })
       // No I/O is awaited between reading identities, current versions and their

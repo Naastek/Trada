@@ -268,7 +268,7 @@ describe('Richer management accounting workspace', () => {
     const brand = screen.getAllByText('Richer', { selector: 'strong' })[0].parentElement
     expect(brand).toHaveTextContent('Richer')
     expect(brand).toHaveTextContent('管理会计')
-    for (const path of Object.keys(responses).filter((path) => path !== `${API}/settings/api` && path !== `${API}/customer-titles`)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
+    for (const path of Object.keys(responses).filter((path) => path !== `${API}/settings/api` && path !== `${API}/customer-titles` && path !== `${API}/folio-intake`)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
     expect(screen.getByRole('toolbar', { name: '全局台账分类切换' })).toBeInTheDocument()
   })
   it('uses a business-facing label for an audited execution without a reference', async () => {

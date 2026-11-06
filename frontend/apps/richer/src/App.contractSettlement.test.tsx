@@ -310,34 +310,29 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '资料中心' })); fireEvent.click(screen.getByRole('tab', { name: /产品/ })); const row = screen.getByRole('row', { name: /未使用产品/ })
     expect(within(row).getByRole('button', { name: '编辑业务资料' })).toBeInTheDocument(); expect(within(row).queryByRole('button', { name: '删除' })).not.toBeInTheDocument(); expect(fetch.mock.calls.some(([input, init]) => String(input).includes('/products/prod-unused') && init?.method === 'DELETE')).toBe(false)
   })
-  it('binds a Folio customer party directly under the current deal group', async () => {
-    const folioParty = { id: 'folio-customer-1', kind: 'entities', availability: 'available', fields: { 全名: 'Folio 华南客户公司', 主体用途: ['往来主体'] }, version: 1 }
+  it('uses an automatically received customer party under the current group without first-use binding', async () => {
     const source = { id: 'p-folio-customer-1', name: 'Folio 华南客户公司', taxId: null, customerGroupId: 'cg-1', customerGroupName: '广州往来集团', roles: ['customer'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
-    const fetch = mockApi({
-      [`${API}/folio-catalog?sourceTable=parties`]: { records: [folioParty], mappings: [] },
-      [`POST ${API}/folio-bindings`]: { sourceTable: 'parties', sourceId: source.id, status: 'active' },
-      [`${API}/parties`]: { parties: [...(responses[`${API}/parties`] as { parties: unknown[] }).parties, source] },
-    }); render(<App />); await screen.findByText('预估经营毛利'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
-    expect(screen.getByLabelText('往来集团')).toHaveTextContent('广州往来集团'); fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来主体' })); fireEvent.click(await screen.findByRole('option', { name: 'Folio 华南客户公司（Folio）' }))
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/folio-bindings`, expect.objectContaining({ method: 'POST' })))
-    const request = fetch.mock.calls.find(([url, init]) => String(url) === `${API}/folio-bindings` && init?.method === 'POST')![1]!
-    expect(JSON.parse(String(request.body))).toEqual({ sourceTable: 'parties', folioRecordId: folioParty.id, configuration: { roles: ['customer'], customerGroupId: 'cg-1' } })
+    const fetch = mockApi({ [`${API}/parties`]: { parties: [...(responses[`${API}/parties`] as { parties: unknown[] }).parties, source] } })
+    render(<App />); await screen.findByText('预估经营毛利'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
+    expect(screen.getByLabelText('往来集团')).toHaveTextContent('广州往来集团')
+    fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来主体' })); fireEvent.click(screen.getByRole('option', { name: source.name }))
+    expect(screen.getByRole('combobox', { name: '选择客户往来主体' })).toHaveTextContent(source.name)
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/folio-bindings'))).toBe(false)
   })
-  it('does not select an active Folio party whose existing Richer role conflicts with this contract', async () => {
-    const folioParty = { id: 'folio-customer-conflict', kind: 'entities', availability: 'available', fields: { 全名: 'Folio 角色冲突公司', 主体用途: ['往来主体'] }, version: 1 }
-    mockApi({
-      [`${API}/folio-catalog?sourceTable=parties`]: { records: [folioParty], mappings: [] },
-      [`POST ${API}/folio-bindings`]: { sourceTable: 'parties', sourceId: 'p-s', status: 'active' },
-    }); render(<App />); await screen.findByText('预估经营毛利'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
-    fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来主体' })); fireEvent.click(await screen.findByRole('option', { name: 'Folio 角色冲突公司（Folio）' }))
-    expect(await screen.findByText('该 Folio 资料已接入的往来主体不符合当前业务角色或往来集团，请先核对 Richer 业务资料。')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择客户往来主体' })).not.toHaveTextContent('上海供应商')
+  it('excludes an already received supplier from a customer contract selector', async () => {
+    mockApi(); render(<App />); await screen.findByText('预估经营毛利'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来主体' }))
+    expect(screen.queryByRole('option', { name: '上海供应商' })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /广州客户华南分公司/ })).toBeInTheDocument()
   })
-  it('shows Folio supplier parties in the sales user’s standard contract selector', async () => {
-    const salesActor = { ...actor, authUserId: 'u-sales', displayName: '李子钊', role: 'sales' as const }; const defaultBootstrap = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }; const salesCapabilities = { ...defaultBootstrap.capabilities, manageMasterData: false, assignDealOwners: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false }
-    const folioParty = { id: 'folio-supplier-1', kind: 'entities', availability: 'available', fields: { 全名: 'Folio 华东供应商', 主体用途: ['往来主体'] }, version: 1 }
-    mockApi({ [`${API}/bootstrap`]: { ...defaultBootstrap, actor: salesActor, capabilities: salesCapabilities }, [`${API}/folio-catalog?sourceTable=parties`]: { records: [folioParty], mappings: [] } }); render(<App />); expect((await screen.findAllByRole('heading', { name: '业务地图' })).length).toBeGreaterThan(0); openGlobalLedger(); openContractEntry(); selectContractBusiness()
-    fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来主体' })); expect(await screen.findByRole('option', { name: 'Folio 华东供应商（Folio）' })).toBeInTheDocument()
+  it('shows automatically received suppliers to sales readers without master-data maintenance permission', async () => {
+    const salesActor = { ...actor, authUserId: 'u-sales', displayName: '李子钊', role: 'sales' as const }
+    const base = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
+    const source = { id: 'qa-auto-supplier', name: 'Folio 华东供应商', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
+    mockApi({ [`${API}/bootstrap`]: { ...base, actor: salesActor, capabilities: { ...base.capabilities, manageMasterData: false, createParties: false, assignDealOwners: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false } }, [`${API}/parties`]: { parties: [...(responses[`${API}/parties`] as { parties: unknown[] }).parties, source] } })
+    render(<App />); await screen.findAllByRole('heading', { name: '业务地图' }); openGlobalLedger(); openContractEntry(); selectContractBusiness()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来主体' }))
+    expect(screen.getByRole('option', { name: source.name })).toBeInTheDocument()
   })
   it('hides every party-create entry when the user override denies that capability', async () => {
     const salesActor = { ...actor, authUserId: 'u-sales', displayName: '李子钊', role: 'sales' as const }

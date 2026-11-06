@@ -190,3 +190,27 @@ describe('useAppData', () => {
     expect(result.current.data.products).toEqual(status >= 500 ? previous.products : [])
   })
 })
+
+it('updates common data on focus without replacing operational collections or clearing drafts on a read failure', async () => {
+  const user: User = { id: 'admin', username: 'admin', displayName: '管理员', role: 'admin' }
+  let fresh = false, fail = false
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    if (String(input).endsWith('/products')) {
+      if (fail) return new Response(JSON.stringify({ message: '共同资料读取失败' }), { status: 503 })
+      return new Response(JSON.stringify({ rows: fresh ? [{ id: 'new-product' }] : [] }), { status: 200 })
+    }
+    return rowsResponse()
+  })
+  const { result } = renderHook(() => useAppData({ user }))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  const plans = result.current.data.customerPlans
+  fresh = true
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(result.current.data.products).toEqual([{ id: 'new-product' }])
+  expect(result.current.data.customerPlans).toBe(plans)
+  fail = true
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(result.current.commonDataError).toBe('共同资料读取失败')
+  expect(result.current.data.products).toEqual([{ id: 'new-product' }])
+  expect(result.current.loadError).toBe('')
+})

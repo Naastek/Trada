@@ -18,6 +18,14 @@ const tableResources = {
 
 type SupportedTable = keyof typeof tableResources
 
+// Local service provenance also protects captures during a mixed-version Folio rollout.
+function assertAutomaticCustomerRole(resource: FolioManagedMasterDataResource, metadata: { automatic?: boolean; folioRecordId: string }, snapshot: FolioSourceSnapshot) {
+  if (resource !== 'customers' || !metadata.automatic) return
+  const entity = snapshot.revisions.find(revision => revision.kind === 'entities' && revision.recordId === metadata.folioRecordId)
+  const roles = entity?.fields['往来角色']
+  if (!Array.isArray(roles) || !roles.includes('客户')) throw new HttpError(409, '共同客户当前缺少客户角色，请在资料中心处理')
+}
+
 function sourceTable(resource: FolioManagedMasterDataResource): string {
   return resource === 'serviceCompanies' ? 'service_companies' : resource
 }
@@ -121,6 +129,7 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
     }
     if (!fieldRefsMatchLocalBinding(resource, snapshot.fieldRefs, metadata.fieldRecords)) throw new HttpError(409, '共同资料字段关联需要核对')
     if (resource === 'customers' && Object.values(snapshot.fieldRefs).some(reference => reference.kind === 'groups')) throw new HttpError(409, '集团关联待核对，请先选用具体往来主体')
+    assertAutomaticCustomerRole(resource, metadata, snapshot)
     if (!snapshot.selectable) throw new HttpError(409, '共同资料当前不可选用，请在资料中心处理')
     return {
       reference: { sourceTable: table, sourceRecordId: sourceId, fieldRefs: snapshot.fieldRefs },
@@ -217,6 +226,7 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
           throw new HttpError(409, '共同资料登记不完整，请刷新后重试')
         }
         if (resource === 'customers' && Object.values(snapshot.fieldRefs).some(reference => reference.kind === 'groups')) throw new HttpError(409, '集团关联待核对，请先选用具体往来主体')
+        assertAutomaticCustomerRole(resource, metadata, snapshot)
         if (!snapshot.selectable) throw new HttpError(409, '共同资料当前不可选用，请在资料中心处理')
         return {
           sourceTable: snapshot.sourceTable, sourceRecordId: snapshot.sourceRecordId, fieldRefs: snapshot.fieldRefs,

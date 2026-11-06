@@ -1,3 +1,4 @@
+import { FolioIntakePanel } from '../FolioIntakePanel'
 import { useDeferredValue, useEffect, useState, type ReactNode } from "react"
 import { Plus } from "lucide-react"
 import { Button, TextAction } from "@trada/ui/controls"
@@ -78,11 +79,11 @@ export function MasterDataView({
   const includes = (...values: Array<string | null | undefined>) => !deferred || values.join(" ").toLowerCase().includes(deferred);
   const counts: Record<MasterDataSection, number> = { entities: boot.ownEntities.length, customerGroups: boot.customerGroups.length, parties: boot.parties.length, categories: boot.categories.length, products: boot.products.length };
   const sectionActions: Partial<Record<MasterDataSection, { label: string; selection: Selection }>> = {
-    entities: { label: "从 Folio 选用", selection: { kind: "ownEntity" } },
-    customerGroups: { label: "从 Folio 选用", selection: { kind: "customerGroup" } },
-    parties: { label: "从 Folio 选用", selection: { kind: "party" } },
+    entities: { label: "去 Folio 新增", selection: { kind: "ownEntity" } },
+    customerGroups: { label: "去 Folio 新增", selection: { kind: "customerGroup" } },
+    parties: { label: "去 Folio 新增", selection: { kind: "party" } },
     categories: { label: "新增品类", selection: { kind: "category" } },
-    products: { label: "从 Folio 选用", selection: { kind: "product" } },
+    products: { label: "去 Folio 新增", selection: { kind: "product" } },
   };
   const action = sectionActions[section];
   const canCreateAction = section === "customerGroups"
@@ -101,6 +102,7 @@ export function MasterDataView({
     <WorkspaceTabsPage title="资料中心" label="基础资料分类" options={MASTER_DATA_SECTIONS.map((item) => ({ ...item, label: `${item.label}${counts[item.value]}` }))} value={section} onChange={selectSection} actions={actions}>
     <Stack>
       {notices}
+      {section !== "categories" ? <FolioIntakePanel resource={section === "entities" ? "own_entities" : section === "customerGroups" ? "customer_groups" : section} categories={boot.categories} canConfigure={section === "products" && boot.capabilities.createProducts} /> : null}
       <Panel title="资料中心">
         <div className="richer-master-summary">
           {MASTER_DATA_SECTIONS.filter((item) => item.value !== "parties").map((item) => <Metric key={item.value} label={item.label} value={`${counts[item.value]} 条`} />)}
@@ -109,7 +111,7 @@ export function MasterDataView({
       <Panel
         title={sectionLabel}
         titleHint={section === "customerGroups" ? "集团仅用于归总；签约主体在往来主体维护。" : undefined}
-        actions={<div className="richer-master-actions"><SearchField clearable ariaLabel={`搜索${sectionLabel}`} placeholder="搜索当前清单" value={query} onValueChange={setQuery} />{canCreateAction && action ? section === "categories" ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen(action.selection)}>{action.label}</Button> : <><Button icon={<Plus size={15} />} variant="primary" onClick={() => setBindingTable(section === "entities" ? "own_entities" : section === "customerGroups" ? "customer_groups" : section === "parties" ? "parties" : "products")}>{action.label}</Button><TextAction onClick={() => openFolioCreate(section === "entities" ? "own_entities" : section === "customerGroups" ? "customer_groups" : section === "parties" ? "parties" : "products")}>去 Folio 新增</TextAction></> : null}</div>}
+        actions={<div className="richer-master-actions"><SearchField clearable ariaLabel={`搜索${sectionLabel}`} placeholder="搜索当前清单" value={query} onValueChange={setQuery} />{canCreateAction && action ? section === "categories" ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen(action.selection)}>{action.label}</Button> : <><TextAction onClick={() => openFolioCreate(section === "entities" ? "own_entities" : section === "customerGroups" ? "customer_groups" : section === "parties" ? "parties" : "products")}>去 Folio 新增</TextAction></> : null}</div>}
       >
         {section === "entities" ? <OwnEntitiesTable onAssociate={boot.capabilities.manageMasterData ? associate : undefined} canManage={canCreateAction} rows={boot.ownEntities.filter((row) => includes(row.name, row.shortName, row.taxId))} onEdit={(row) => setBusinessSettingsTarget({ table: "own_entities", row })} /> : null}
         {section === "customerGroups" ? <CustomerGroupsTable onAssociate={boot.capabilities.manageMasterData ? associate : undefined} boot={boot} canManage={canCreateAction} rows={boot.customerGroups.filter((row) => includes(row.name))} onEdit={(row) => setBusinessSettingsTarget({ table: "customer_groups", row })} /> : null}
@@ -128,17 +130,17 @@ function FolioRowAction({ onEdit }: { table: string; sourceId: string; kind?: st
 }
 
 function OwnEntitiesTable({ rows, canManage, onEdit, onAssociate }: { rows: OwnEntity[]; canManage: boolean; onEdit: (row: OwnEntity) => void; onAssociate?: Associate }) {
-  if (!rows.length) return <EmptyState title="暂无我方主体" message="请从 Folio 选用可用主体。" />;
+  if (!rows.length) return <EmptyState title="暂无我方主体" message="请在 Folio 维护有效我方主体，应用同步后自动加入。" />;
   return <Table label="我方主体"><thead><tr><th>Folio 资料编号</th><th>主体名称</th><th>简称</th><th>税号</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><FolioNumber table="own_entities" sourceId={row.id} onAssociate={onAssociate ? () => onAssociate('own_entities', row) : undefined} /></td><td><strong>{row.name}</strong></td><td>{row.shortName || "—"}</td><td>{row.taxId || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td><FolioRowAction table="own_entities" sourceId={row.id} onEdit={canManage ? () => onEdit(row) : undefined} /></td></tr>)}</tbody></Table>;
 }
 
 function CustomerGroupsTable({ boot, rows, canManage, onEdit, onAssociate }: { boot: Bootstrap; rows: CustomerGroup[]; canManage: boolean; onEdit: (row: CustomerGroup) => void; onAssociate?: Associate }) {
-  if (!rows.length) return <EmptyState title="暂无往来集团" message="请从 Folio 选用可用往来集团。" />;
+  if (!rows.length) return <EmptyState title="暂无往来集团" message="请在 Folio 维护有效客户集团，应用同步后自动加入。" />;
   return <Table label="往来集团"><thead><tr><th>Folio 资料编号</th><th>集团名称</th><th>往来主体</th><th>进行中业务</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><FolioNumber table="customer_groups" sourceId={row.id} onAssociate={onAssociate ? () => onAssociate('customer_groups', row) : undefined} /></td><td><strong>{row.name}</strong></td><td>{boot.parties.filter((party) => party.customerGroupId === row.id).length} 个</td><td>{boot.deals.filter((deal) => deal.customerGroupId === row.id && deal.status === "active").length} 笔</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td><FolioRowAction table="customer_groups" sourceId={row.id} onEdit={canManage ? () => onEdit(row) : undefined} /></td></tr>)}</tbody></Table>;
 }
 
 function PartiesTable({ rows, canManage, onEdit, onAssociate }: { rows: Party[]; canManage: boolean; onEdit: (row: Party) => void; onAssociate?: Associate }) {
-  if (!rows.length) return <EmptyState title="暂无往来主体" message="请从 Folio 选用可用往来主体。" />;
+  if (!rows.length) return <EmptyState title="暂无往来主体" message="请在 Folio 维护有效往来主体，应用同步后自动加入或显示待配置。" />;
   return <Table label="往来主体"><thead><tr><th>Folio 资料编号</th><th>名称 / 税号</th><th>角色</th><th>往来集团</th><th>联系人</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><FolioNumber table="parties" sourceId={row.id} onAssociate={onAssociate ? () => onAssociate('parties', row) : undefined} /></td><td><strong>{row.name}</strong><br/><span className="richer-cell-muted">{row.taxId || "未填写税号"}</span></td><td>{row.roles.map((role) => PARTY_ROLE_LABELS[role]).join("、")}</td><td>{row.roles.includes("customer") ? row.customerGroupName || "未归组" : "—"}</td><td>{row.contactName || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td><FolioRowAction table="parties" sourceId={row.id} onEdit={canManage ? () => onEdit(row) : undefined} /></td></tr>)}</tbody></Table>;
 }
 
@@ -148,6 +150,6 @@ function CategoriesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Catego
 }
 
 function ProductsTable({ boot, rows, canManage, onEdit, onAssociate }: { boot: Bootstrap; rows: Product[]; canManage: boolean; onEdit: (row: Product) => void; onAssociate?: Associate }) {
-  if (!rows.length) return <EmptyState title="暂无产品" message="请从 Folio 选用可用产品。" />;
+  if (!rows.length) return <EmptyState title="暂无产品" message="请在 Folio 维护有效规格，应用同步后自动加入或显示待配置。" />;
   return <Table label="产品"><thead><tr><th>Folio 资料编号</th><th>业务产品编号</th><th>品名</th><th>品类</th><th>规格</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><span>产品：<FolioNumber table="products" sourceId={row.id} kind="products" onAssociate={onAssociate ? () => onAssociate('products', row) : undefined} /></span><br/><span>规格：<FolioNumber table="products" sourceId={row.id} kind="skus" onAssociate={onAssociate ? () => onAssociate('products', row) : undefined} /></span></td><td><strong>{row.code}</strong></td><td>{row.name}</td><td>{boot.categories.find((category) => category.id === row.categoryId)?.name ?? "—"}</td><td>{row.specification || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td><FolioRowAction table="products" sourceId={row.id} kind="products" onEdit={canManage ? () => onEdit(row) : undefined} /></td></tr>)}</tbody></Table>;
 }

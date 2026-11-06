@@ -222,8 +222,8 @@ assertExistingRecordAccess(this: FormDeskRuntimeRepository, resource: MasterData
 
     if (resource === 'warehouses') {
       const row = this.db
-        .prepare('select customer_id as customerId from warehouses where id = ?')
-        .get(id) as { customerId: string } | undefined
+        .prepare("select customer_id as customerId from warehouses where id = ? union all select coalesce(customer_id, '') as customerId from folio_shared_warehouses where id = ?")
+        .get(id, id) as { customerId: string } | undefined
 
       if (row) {
         this.assertCustomerAccess(user, row.customerId)

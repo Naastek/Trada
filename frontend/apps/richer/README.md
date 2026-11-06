@@ -59,4 +59,8 @@ Base64 文件上传、往来单位多角色维护、合同草稿/主件/启用/�
 
 `useBootstrapRefresh` owns initial loading, post-save refresh, master-data refresh and deletion-resolution refresh. Replacing or unmounting a read cancels its bootstrap requests; late successes and failures cannot replace newer workspace state. A failed bootstrap cancels its sibling reads. Business writes retain their own lifecycle. Authenticated 401 responses still trigger the shared session gate; initial unauthorized loading still redirects through PassAuth. Quiet dialog refresh errors remain available to the calling dialog instead of reporting success.
 
-资料中心按分类将关键词保存在 URL 的 `masterSearch.<section>` 参数中，切换分类、返回 Folio 前的页面及刷新后均保留各自筛选。Folio 选用和本地业务配置保存后重新读取 bootstrap，不整页刷新；刷新失败留在当前弹窗显示错误，筛选继续保留。当前“去 Folio 新增”仍为兼容入口，尚未切换飞书原生录入，见 [单向主档契约](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md)。
+资料中心按分类将关键词保存在 URL 的 `masterSearch.<section>` 参数中，切换分类、返回 Folio 前的页面及刷新后均保留各自筛选。新增有效共同资料由普通同步自动接入，目录定期/聚焦刷新；本地业务配置保存后更新，不整页刷新。读取或保存失败显示真实错误，筛选和未保存草稿继续保留；共同资料仍在 Folio 维护。
+
+## Folio 自动接入
+
+共同资料在 Folio 新增、编辑，普通同步自动加入本应用或待配置目录，不再需要人工首次选用/激活。待配置资料明确显示缺失项，补齐前不能用于业务。本地业务配置、权限及历史引用保留；旧资料身份对账仍走显式关联。页面可见时每 30 秒及重新聚焦刷新共同资料，保留未保存草稿并显示真实错误。类型、HTTP、存储与权限边界见 [自动消费者契约](../../../docs/product/master-data-center/FOLIO_AUTOMATIC_CONSUMERS.md)。

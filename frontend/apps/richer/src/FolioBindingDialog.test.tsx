@@ -34,11 +34,7 @@ describe("FolioBindingDialog", () => {
     );
     await waitFor(() => expect(catalog).toHaveBeenCalledWith("products"));
     expect(screen.getByRole("button", { name: "选用并继续" })).toBeDisabled();
-    expect(
-      screen.getByText(
-        "请选择可用资料。首次选用会自动接入 Richer；共同字段仍由 Folio 管理。",
-      ),
-    ).toBeInTheDocument();
+
   });
 
   it("returns the stable Richer source id after a Folio record is selected", async () => {

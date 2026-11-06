@@ -3,11 +3,11 @@ import { HelpTip } from '@trada/ui/surfaces'
 import { FolioNumber } from '../../components/FolioNumber'
 import { FolioBindingDialog } from '../../components/FolioBindingDialog'
 import { goToFolioCreate } from '../../components/folioNavigation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { AppData, Product } from '../../types'
-import { postJson, putJson, requestErrorStatus, requestJson } from '../../api/client'
+import { putJson } from '../../api/client'
 import { activeProducts } from '../../utils/format'
 import {
   Button,
@@ -28,24 +28,6 @@ import './customerCenter.css'
 type AcceptedProductDraft = {
   productId: string
   substituteProductIds: string[]
-}
-
-type FolioRecord = {
-  code?: string | null
-  id: string
-  kind: string
-  availability: string
-  fields: Record<string, unknown>
-}
-
-type FolioCatalog = {
-  records: FolioRecord[]
-  mappings?: Array<{ sourceTable?: unknown; recordId?: unknown }>
-}
-
-type FolioProductCandidate = {
-  product: FolioRecord
-  sku: FolioRecord
 }
 
 const CUSTOMER_SECTIONS = ['supply-products', 'priorities'] as const
@@ -98,21 +80,6 @@ function productFallback(productId: string): Product {
   }
 }
 
-function isUsableFolioRecord(record: FolioRecord) {
-  return record.availability === 'available' && record.fields['资料状态'] !== '停用'
-}
-
-function folioLabel(record: FolioRecord, field: string) {
-  const value = record.fields[field]
-  return typeof value === 'string' && value.trim() ? value.trim() : '未命名资料'
-}
-
-function catalogMappedRecordIds(catalog: FolioCatalog | null, sourceTable: 'customers' | 'products') {
-  return new Set((catalog?.mappings ?? [])
-    .filter((mapping) => mapping.sourceTable === sourceTable && typeof mapping.recordId === 'string')
-    .map((mapping) => mapping.recordId as string))
-}
-
 const supplyPriorityHelp = '备选产品配置仅保留为参考。当前库存预测和缺口计算按各产品独立计算，不自动替代。'
 
 export function CustomerCenterPage({ data, reload, title = '客户中心', canManage = true }: { data: AppData; reload: () => Promise<void>; title?: string; canManage?: boolean }) {
@@ -122,15 +89,12 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
     return data.customers.some((row) => row.id === requestedCustomerId) ? requestedCustomerId : data.customers[0]?.id ?? ''
   })
   const [activeSection, setActiveSection] = useState<CustomerSection>(() => readCustomerSection())
-  const [folioCatalogs, setFolioCatalogs] = useState<{ customers: FolioCatalog | null; products: FolioCatalog | null }>({ customers: null, products: null })
-  const [folioCatalogErrors, setFolioCatalogErrors] = useState<{ customers: string; products: string }>({ customers: '', products: '' })
-  const [bindingFolioRecordId, setBindingFolioRecordId] = useState<string | null>(null)
+
   const [acceptedDrafts, setAcceptedDrafts] = useState<AcceptedProductDraft[]>([])
   const [draggedSubstitute, setDraggedSubstitute] = useState<{ productId: string; substituteProductId: string } | null>(null)
   const [message, setMessage] = useState('')
   const [savingAcceptedProducts, setSavingAcceptedProducts] = useState(false)
-  const mountedRef = useRef(false)
-  const selectedCustomerIdRef = useRef(selectedCustomerId)
+
   const { confirm, confirmDialog } = useConfirmDialog()
   const selectedCustomer = data.customers.find((row) => row.id === selectedCustomerId)
   const productOptions = activeProducts(data)
@@ -153,63 +117,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
   }, [productOptions])
   const customerOptions = [...data.customers]
     .sort((left, right) => left.customer_name.localeCompare(right.customer_name, 'zh-Hans-CN'))
-  const folioCustomerCandidates = useMemo(() => {
-    const mapped = catalogMappedRecordIds(folioCatalogs.customers, 'customers')
-    return (folioCatalogs.customers?.records ?? []).filter((record) =>
-      record.kind === 'groups' &&
-      isUsableFolioRecord(record) &&
-      Array.isArray(record.fields['往来角色']) &&
-      record.fields['往来角色'].includes('客户') &&
-      !mapped.has(record.id),
-    )
-  }, [folioCatalogs.customers])
-  const folioProductCandidates = useMemo(() => {
-    const catalog = folioCatalogs.products
-    const mapped = catalogMappedRecordIds(catalog, 'products')
-    const usableProducts = new Map((catalog?.records ?? [])
-      .filter((record) => record.kind === 'products' && isUsableFolioRecord(record))
-      .map((record) => [record.id, record]))
-    return (catalog?.records ?? []).flatMap((sku): FolioProductCandidate[] => {
-      if (sku.kind !== 'skus' || !isUsableFolioRecord(sku) || mapped.has(sku.id)) return []
-      const productIds = sku.fields['所属产品']
-      if (!Array.isArray(productIds) || productIds.length !== 1 || typeof productIds[0] !== 'string') return []
-      const product = usableProducts.get(productIds[0])
-      return product ? [{ product, sku }] : []
-    })
-  }, [folioCatalogs.products])
 
-  useEffect(() => {
-    mountedRef.current = true
-    return () => { mountedRef.current = false }
-  }, [])
-
-  useEffect(() => {
-    selectedCustomerIdRef.current = selectedCustomerId
-  }, [selectedCustomerId])
-
-  useEffect(() => {
-    if (!canManage) return
-    let cancelled = false
-    const loadCatalog = async (sourceTable: 'customers' | 'products') => {
-      try {
-        const catalog = await requestJson<FolioCatalog>(`/api/folio-catalog?sourceTable=${sourceTable}`)
-        if (cancelled) return
-        setFolioCatalogs((current) => ({ ...current, [sourceTable]: catalog }))
-        setFolioCatalogErrors((current) => ({ ...current, [sourceTable]: '' }))
-      } catch (error) {
-        if (cancelled) return
-        setFolioCatalogErrors((current) => ({
-          ...current,
-          [sourceTable]: requestErrorStatus(error) === 403
-            ? `无权使用 Folio ${sourceTable === 'customers' ? '客户' : '产品'}资料。请确认已开通相应资料维护权限。`
-            : error instanceof Error ? error.message : `Folio ${sourceTable === 'customers' ? '客户' : '产品'}目录加载失败`,
-        }))
-      }
-    }
-    void loadCatalog('customers')
-    void loadCatalog('products')
-    return () => { cancelled = true }
-  }, [canManage])
 
   useEffect(() => {
     if (data.customers.some((row) => row.id === selectedCustomerId)) return
@@ -239,10 +147,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
   }, [selectedCustomerId, selectedBindingKey])
 
   const requestCustomerSelection = useCallback(async (nextCustomerId: string, nextSection = activeSection) => {
-    if (bindingFolioRecordId) {
-      replaceSearchParams({ customerId: selectedCustomerId || null, customerSection: activeSection })
-      return
-    }
     if (nextCustomerId === selectedCustomerId) {
       setActiveSection(nextSection)
       return
@@ -262,78 +166,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
 
     setSelectedCustomerId(nextCustomerId)
     setActiveSection(nextSection)
-  }, [activeSection, bindingFolioRecordId, confirm, hasUnsavedAcceptedProducts, selectedCustomerId])
+  }, [activeSection, confirm, hasUnsavedAcceptedProducts, selectedCustomerId])
 
-  function markFolioRecordBound(sourceTable: 'customers' | 'products', recordId: string) {
-    setFolioCatalogs((current) => {
-      const catalog = current[sourceTable]
-      if (!catalog) return current
-      return {
-        ...current,
-        [sourceTable]: {
-          ...catalog,
-          mappings: [...(catalog.mappings ?? []), { sourceTable, recordId }],
-        },
-      }
-    })
-  }
-
-  async function selectFolioCustomer(record: FolioRecord) {
-    if (!canManage || bindingFolioRecordId) return
-    if (hasUnsavedAcceptedProducts) {
-      const confirmed = await confirm({
-        title: '放弃未保存的客户配置？',
-        message: '当前客户的供应产品或备选顺序尚未保存。切换客户后，这些修改会丢失。',
-        confirmLabel: '放弃并切换',
-      })
-      if (!confirmed) return
-    }
-    setBindingFolioRecordId(record.id)
-    setMessage('')
-    try {
-      const result = await postJson<{ sourceId: string }>('/api/folio-bindings', {
-        sourceTable: 'customers',
-        folioRecordId: record.id,
-      })
-      await reload()
-      if (!mountedRef.current) return
-      markFolioRecordBound('customers', record.id)
-      setSelectedCustomerId(result.sourceId)
-      setMessage('已选用共同客户')
-    } catch (error) {
-      if (mountedRef.current) setMessage(requestErrorStatus(error) === 403
-        ? '无权配置业务资料。请确认已开通 Folio 和 Stoka 资料维护权限。'
-        : error instanceof Error ? error.message : '共同客户选用失败')
-    } finally {
-      if (mountedRef.current) setBindingFolioRecordId(null)
-    }
-  }
-
-  async function selectFolioProduct(candidate: FolioProductCandidate) {
-    if (!canManage || bindingFolioRecordId || !selectedCustomerId) return
-    const customerId = selectedCustomerId
-    setBindingFolioRecordId(candidate.sku.id)
-    setMessage('')
-    try {
-      const result = await postJson<{ sourceId: string }>('/api/folio-bindings', {
-        sourceTable: 'products',
-        folioRecordId: candidate.product.id,
-        folioSkuRecordId: candidate.sku.id,
-      })
-      await reload()
-      if (!mountedRef.current || selectedCustomerIdRef.current !== customerId) return
-      markFolioRecordBound('products', candidate.sku.id)
-      setAcceptedDrafts((drafts) => drafts.some((draft) => draft.productId === result.sourceId)
-        ? drafts
-        : [...drafts, { productId: result.sourceId, substituteProductIds: [] }])
-    } catch (error) {
-      if (mountedRef.current) setMessage(requestErrorStatus(error) === 403
-        ? '无权配置业务资料。请确认已开通 Folio 和 Stoka 资料维护权限。'
-        : error instanceof Error ? error.message : '共同产品选用失败')
-    } finally {
-      if (mountedRef.current) setBindingFolioRecordId(null)
-    }
-  }
 
   useEffect(() => {
     const onPopState = () => {
@@ -485,27 +319,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
             </div>
           </div>
         ))}
-        {canManage && folioProductCandidates.length ? (
-          <div className="customer-product-family">
-            <h3>Folio 共同产品</h3>
-            <div className="customer-product-grid">
-              {folioProductCandidates.map((candidate) => {
-                const label = `Folio：${folioLabel(candidate.product, '产品名称')} / ${folioLabel(candidate.sku, '规格名称')}`
-                return <CheckboxField
-                  checked={false}
-                  className="customer-product-chip"
-                  description="选中后加入当前未保存的供应产品"
-                  disabled={Boolean(bindingFolioRecordId)}
-                  key={candidate.sku.id}
-                  label={label}
-                  onCheckedChange={(checked) => {
-                    if (checked) void selectFolioProduct(candidate)
-                  }}
-                />
-              })}
-            </div>
-          </div>
-        ) : null}
+
       </div>
     )
   }
@@ -628,8 +442,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
     >
       <Stack>
         <Message value={message} />
-        <Message value={folioCatalogErrors.customers} />
-        <Message value={folioCatalogErrors.products} />
         {confirmDialog}
         <div className="customer-center-content">
           <div className="customer-center-toolbar">
@@ -639,7 +451,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                 return <button
                   aria-pressed={selected}
                   className={selected ? 'customer-center-customer-tab customer-center-customer-tab--selected' : 'customer-center-customer-tab'}
-                  disabled={Boolean(bindingFolioRecordId)}
                   key={customer.id}
                   type="button"
                   onClick={() => void requestCustomerSelection(customer.id)}
@@ -648,18 +459,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                   <small>{customerSkuCount(customer.id)} SKU</small>
                 </button>
               })}
-              {canManage ? folioCustomerCandidates.map((customer) => <button
-                aria-label={`选用 Folio 往来集团 ${folioLabel(customer, '集团名称')}`}
-                aria-pressed={false}
-                className="customer-center-customer-tab"
-                disabled={Boolean(bindingFolioRecordId)}
-                key={customer.id}
-                type="button"
-                onClick={() => void selectFolioCustomer(customer)}
-              >
-                <span>{folioLabel(customer, '集团名称')}</span>
-                <small>{customer.code?.trim() || '待补号'}</small>
-              </button>) : null}
+
             </ScrollArea>
           </div>
             {selectedCustomer ? <>
@@ -694,7 +494,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                   </Button>
                 </FormActions></div> : null}
               </Panel> : null}
-            </> : <EmptyState title="还没有客户" message="请在 Folio 新增资料，或在上方直接选用共同客户。" />}
+            </> : <EmptyState title="还没有客户" message="请在 Folio 新增有效客户集团，应用同步后按已有客户权限自动显示。" />}
         </div>
       </Stack>
     </WorkspaceTabsPage></>

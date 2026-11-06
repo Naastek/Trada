@@ -1,8 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyData, type AppData } from "../../types";
-import { postJson, requestJson } from "../../api/client";
+import { requestJson } from "../../api/client";
 import { ProductPage, WarehousePage } from "./MasterDataPage";
 
 vi.mock("../../api/client", () => ({
@@ -48,7 +47,6 @@ describe("MasterDataPage", () => {
   });
 
   it("keeps shared product data view-only and exposes Folio configuration", async () => {
-    const user = userEvent.setup();
     render(<ProductPage data={data} reload={vi.fn(async () => undefined)} />);
     expect(screen.getAllByText("棕榈液油").length).toBeGreaterThan(0);
     expect(
@@ -57,68 +55,17 @@ describe("MasterDataPage", () => {
     expect(
       screen.queryByRole("button", { name: "删除" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "选用共同资料" }));
-    expect(
-      screen.getByRole("dialog", { name: "选用 Folio 产品规格" }),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '选用共同资料' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '去 Folio 新增' })).toBeInTheDocument();
+    expect(await screen.findByText(/暂无待配置资料/)).toBeInTheDocument();
   });
 
-  it("excludes Folio candidates marked as stopped", async () => {
-    vi.mocked(requestJson).mockResolvedValue({
-      records: [
-        {
-          id: "folio-live",
-          kind: "products",
-          availability: "available",
-          fields: { 产品名称: "可选产品" },
-        },
-        {
-          id: "folio-stopped",
-          kind: "products",
-          availability: "available",
-          fields: { 产品名称: "停用产品", 资料状态: "停用" },
-        },
-      ],
-      mappings: [],
-    });
-    const user = userEvent.setup();
-    render(<ProductPage data={data} reload={vi.fn(async () => undefined)} />);
-    await user.click(screen.getByRole("button", { name: "选用共同资料" }));
-    const source = screen.getByRole("combobox", { name: "选择Folio 资料" });
-    await user.click(source);
-    expect(
-      await screen.findByRole("option", { name: "待补号，可选产品" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("option", { name: "待补号，停用产品" }),
-    ).not.toBeInTheDocument();
+  it('shows automatically received incomplete SKUs without asking readers to activate them', async () => {
+    vi.mocked(requestJson).mockResolvedValue({ records: [{ sourceId: 'qa-stage', resource: 'products', fields: { productName: 'QA 容积规格' }, missingFields: ['每包装净重'], registrationStatus: 'active' }] });
+    render(<ProductPage data={data} canManage={false} reload={vi.fn(async () => undefined)} />);
+    expect(await screen.findByText(/QA 容积规格.*每包装净重/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存业务配置' })).not.toBeInTheDocument();
   });
-
-  it('selects a Folio SKU without collecting local configuration', async () => {
-    vi.mocked(requestJson).mockResolvedValue({
-      records: [
-        { id: 'folio-product', kind: 'products', availability: 'available', fields: { 产品名称: '共同产品' } },
-        { id: 'folio-sku', kind: 'skus', availability: 'available', fields: { 所属产品: ['folio-product'], 规格名称: '10 kg/箱' } },
-      ],
-      mappings: [],
-    })
-    vi.mocked(postJson).mockResolvedValue({ sourceId: 'SKU-NEW' })
-    const user = userEvent.setup()
-    const reload = vi.fn(async () => undefined)
-    render(<ProductPage data={data} reload={reload} />)
-
-    await user.click(screen.getByRole('button', { name: '选用共同资料' }))
-    await user.click(screen.getByRole('combobox', { name: '选择Folio 资料' }))
-    await user.click(await screen.findByRole('option', { name: '待补号，共同产品' }))
-    await user.click(screen.getByRole('combobox', { name: '选择Folio 产品规格' }))
-    await user.click(await screen.findByRole('option', { name: '待补号，10 kg/箱' }))
-    await user.click(within(screen.getByRole('dialog', { name: '选用 Folio 产品规格' })).getByRole('button', { name: '选用共同资料' }))
-
-    expect(postJson).toHaveBeenCalledWith('/api/folio-bindings', {
-      sourceTable: 'products', folioRecordId: 'folio-product', folioSkuRecordId: 'folio-sku',
-    })
-    expect(reload).toHaveBeenCalledOnce()
-  })
 
   it("keeps common warehouse data read-only while retaining its local configuration", () => {
     render(<WarehousePage data={data} reload={vi.fn(async () => undefined)} />);

@@ -1,3 +1,4 @@
+import { createAutomaticFolioRoutes } from './modules/masterData/automaticFolioRoutes.js'
 import { authorizePassAuthPreviewRequest } from '@trada/backend-kit/passauthRequest'
 import { READ_ONLY_PREVIEW_COOKIE } from '@trada/shared/moduleAccess'
 import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
@@ -263,6 +264,8 @@ export function createApp(options: CreateAppOptions = {}) {
     }),
   )
   app.use(loadCurrentUser)
+  const automaticFolio = createAutomaticFolioRoutes({ token: options.folioServiceToken ?? env.FOLIO_SERVICE_TOKEN, baseUrl: options.folioApiBaseUrl ?? env.FOLIO_API_BASE_URL, pool })
+  app.use('/internal/folio', automaticFolio.internal)
   app.use('/internal/folio', createFolioProjectionRoutes(options.folioServiceToken ?? env.FOLIO_SERVICE_TOKEN, options.folioManagedSourcesPath ?? env.FOLIO_MANAGED_SOURCES_PATH))
   app.use('/internal', createPlatformAdminRoutes(internalPlatformToken))
   app.use('/api', async (request, response, next) => {
@@ -377,6 +380,7 @@ export function createApp(options: CreateAppOptions = {}) {
     sessionCookiePath: env.SESSION_COOKIE_PATH,
   }))
   app.use('/api', createUserPreferencesRoutes())
+  app.use('/api', automaticFolio.api)
   app.use('/api', createFolioBindingRoutes({
     token: options.folioServiceToken ?? env.FOLIO_SERVICE_TOKEN,
     baseUrl: options.folioApiBaseUrl ?? env.FOLIO_API_BASE_URL,

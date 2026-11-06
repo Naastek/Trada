@@ -396,3 +396,11 @@ export const documentCleanupJobs = pgTable('document_cleanup_jobs', {
 export const auditEvents = pgTable('audit_events', {
   id: text('id').primaryKey(), action: text('action').notNull(), actorAuthUserId: text('actor_auth_user_id').notNull(), targetType: text('target_type').notNull(), targetId: text('target_id').notNull(), reason: text('reason').notNull().default(''), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index('idx_audit_events_actor_created').on(table.actorAuthUserId, table.createdAt), index('idx_audit_events_target').on(table.targetType, table.targetId)])
+
+export const folioIntakeSources = pgTable('folio_intake_sources', {
+  sourceId: text('source_id').primaryKey(), sourceTable: text('source_table').notNull(), fields: jsonb('fields').notNull(),
+  configuration: jsonb('configuration').notNull().default({}), missingFields: jsonb('missing_fields').notNull().default([]),
+  businessReady: boolean('business_ready').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})

@@ -964,3 +964,11 @@ export const planAmplificationReceipts = pgTable('plan_amplification_receipts', 
   seenRevision: text('seen_revision').notNull(),
   seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const folioIntakeSources = pgTable('folio_intake_sources', {
+  sourceId: text('source_id').primaryKey(), sourceTable: text('source_table').notNull(), fields: jsonb('fields').notNull(),
+  configuration: jsonb('configuration').notNull().default({}), missingFields: jsonb('missing_fields').notNull().default([]),
+  businessReady: boolean('business_ready').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})

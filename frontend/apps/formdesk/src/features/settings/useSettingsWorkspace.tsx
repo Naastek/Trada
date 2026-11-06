@@ -175,7 +175,10 @@ export function useSettingsWorkspace({
     setEditingRecord(null)
   }, [bootstrap.currentUser, bootstrap.masterData.customers])
 
+  const formScope = useRef<{ panel: SettingsPanel; userId: string } | null>(null)
   useEffect(() => {
+    if (formScope.current?.panel === activePanel && formScope.current.userId === bootstrap.currentUser.id) return
+    formScope.current = { panel: activePanel, userId: bootstrap.currentUser.id }
     resetForms()
 
     if (activePanel === 'warehouses') {

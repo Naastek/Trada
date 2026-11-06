@@ -9,6 +9,7 @@ import { prepareProjectionService, type ProjectionConfig } from './projectionSer
 import { createConsumerRoutes } from './consumerRoutes.js'
 import { createSourceSnapshotRoutes } from './sourceSnapshotRoutes.js'
 import { createVersionRoutes } from './versionRoutes.js'
+import { createAutomaticConsumers } from './automaticConsumers.js'
 
 export function createPrimaryRuntime(options: {
   sqlitePath: string; config: FeishuConfig | null; projectionConfig: ProjectionConfig | null;
@@ -25,7 +26,8 @@ export function createPrimaryRuntime(options: {
     projection = prepareProjectionService(options.sqlitePath, repository, options.projectionConfig, fetcher)
     const ownedProjection = projection
     const client = options.config ? createFeishuClient(options.config, fetcher) : null
-    const service = createPrimaryService(repository, client, { run: projection.runAfterChanges, status: projection.status })
+    const automatic = createAutomaticConsumers(repository, options.projectionConfig, projection.getBaseline, fetcher)
+    const service = createPrimaryService(repository, client, { run: projection.runAfterChanges, status: projection.status }, automatic)
     const consumerRouter = createConsumerRoutes(repository, projection, options.projectionConfig, fetcher)
     consumerRouter.use(createSourceSnapshotRoutes(repository, projection, options.projectionConfig))
     const app = createApp(repository, {
