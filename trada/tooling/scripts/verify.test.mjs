@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -44,4 +44,66 @@ test('incremental plans classify changes and include untracked files', async t =
   assert.ok(!shared.workspaces.includes('backend/apps/stoka'))
   const integration = plan('frontend/integrations/themePreference/index.tsx')
   assert.ok(integration.commands.some(command => command.includes('test:theme-integration')))
+})
+
+test('valid root dependency and metadata changes retain known checks and report gaps', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-verify-dependencies-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const put = async (file, value) => {
+    await mkdir(path.dirname(path.join(root, file)), { recursive: true })
+    await writeFile(path.join(root, file), JSON.stringify(value))
+  }
+  for (const file of ['verify.mjs', 'verify-plan.mjs', 'verification-dependencies.mjs']) {
+    await mkdir(path.join(root, 'trada/tooling/scripts'), { recursive: true })
+    await copyFile(new URL(file, import.meta.url), path.join(root, 'trada/tooling/scripts', file))
+  }
+  const pkg = { name: 'fixture', private: true, workspaces: ['packages/consumer', 'packages/unrelated'], dependencies: { shared: '1' } }
+  await put('package.json', pkg)
+  await put('trada/foundation/shared/src/app-manifest.json', { apps: [] })
+  await put('packages/consumer/package.json', { name: 'consumer', dependencies: { shared: '1' }, scripts: { test: 'node -e "console.log(12345)"' } })
+  await put('packages/unrelated/package.json', { name: 'unrelated', scripts: { test: 'exit 99' } })
+  const before = { lockfileVersion: 3, requires: false, packages: {
+    '': pkg, 'packages/consumer': { dependencies: { shared: '1' } },
+    'packages/unrelated': {}, 'node_modules/shared': { version: '1' },
+  } }
+  await put('package-lock.json', before)
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+  git('init', '--quiet')
+  git('add', '.')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture')
+  const base = git('rev-parse', 'HEAD')
+  const run = (...args) => spawnSync(process.execPath, [path.join(root, 'trada/tooling/scripts/verify.mjs'), '--base', base, ...args], { encoding: 'utf8' })
+  const after = structuredClone(before)
+  after.packages['node_modules/shared'].version = '2'
+  after.packages[''].dependencies.shared = '2'
+  after.packages['node_modules/orphan'] = { version: '1' }
+  await put('package.json', { ...pkg, dependencies: { shared: '2' } })
+  await put('package-lock.json', after)
+  let result = run('--json')
+  assert.equal(result.status, 0, result.stderr)
+  let plan = JSON.parse(result.stdout)
+  assert.deepEqual(plan.workspaces, ['packages/consumer'])
+  for (const reason of ['root-lock-entry', 'root-config:dependencies', 'root-dependency:node_modules/shared', 'unowned-dependency:node_modules/orphan']) assert.ok(plan.unmapped.includes(reason))
+  result = run()
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /12345/)
+  assert.match(result.stdout, /未映射检查入口/)
+  // Metadata alone is valid but cannot be represented as a workspace check.
+  await put('package.json', pkg)
+  await put('package-lock.json', { ...before, requires: true })
+  result = run('--json')
+  assert.equal(result.status, 0, result.stderr)
+  plan = JSON.parse(result.stdout)
+  assert.deepEqual(plan.workspaces, [])
+  assert.ok(plan.unmapped.includes('lock-metadata:requires'))
+  // Metadata must not discard independently known consumers.
+  after.requires = true
+  await put('package-lock.json', after)
+  result = run('--json')
+  assert.equal(result.status, 0, result.stderr)
+  plan = JSON.parse(result.stdout)
+  assert.deepEqual(plan.workspaces, ['packages/consumer'])
+  assert.ok(plan.unmapped.includes('lock-metadata:requires'))
+  await put('package-lock.json', { lockfileVersion: 3, packages: [] })
+  assert.notEqual(run('--json').status, 0)
 })

@@ -153,66 +153,50 @@ function collectChangedPaths(basePackages, headPackages) {
 }
 
 /**
- * Determines whether a package-lock-only change can safely be handed back to
- * the normal path classifier. It deliberately returns workspace package.json
- * paths instead of an application decision, so the classifier remains the
- * single owner of app, shared-package, and tooling policy.
+ * Compute known workspace consumers independently of release classification.
+ * Unmapped changes remain visible without discarding the known impact.
+ * Invalid lockfile structures or dependency edges throw.
  */
-export function analyzeDependencyChanges({
-  baseLock,
-  headLock,
-  basePackage,
-  headPackage,
-  manifest,
+export function calculateDependencyImpact({
+  baseLock, headLock, basePackage, headPackage, manifest,
 } = {}) {
+  if (manifest !== undefined && !isRecord(manifest)) throw new Error('invalid-manifest')
+  const basePackages = validateLock(baseLock, 'base')
+  const headPackages = validateLock(headLock, 'head')
   const files = new Set()
+  const unmapped = new Set(lockMetadataChanges(baseLock, headLock))
   const reasons = new Set()
-
-  try {
-    // Keep the argument in the public contract. Workspace discovery comes from
-    // the lockfile because it also includes non-App packages such as @trada/ui.
-    if (manifest !== undefined && !isRecord(manifest)) throw new Error('invalid-manifest')
-
-    const basePackages = validateLock(baseLock, 'base')
-    const headPackages = validateLock(headLock, 'head')
-    const changedPaths = new Set(collectChangedPaths(basePackages, headPackages))
-
-    for (const reason of lockMetadataChanges(baseLock, headLock)) reasons.add(reason)
-    for (const field of rootPackageChanges(basePackage, headPackage)) {
-      reasons.add(`root-config:${field}`)
+  for (const field of rootPackageChanges(basePackage, headPackage)) unmapped.add(`root-config:${field}`)
+  const changedPaths = new Set(collectChangedPaths(basePackages, headPackages))
+  if (changedPaths.has('')) unmapped.add('root-lock-entry')
+  const workspaces = new Set([...workspacePaths(basePackages), ...workspacePaths(headPackages)])
+  for (const changedPath of changedPaths) {
+    if (!changedPath) continue
+    const individualChange = new Set([changedPath])
+    const reachesRoot = reachesChangedPackage(basePackages, '', individualChange)
+      || reachesChangedPackage(headPackages, '', individualChange)
+    if (reachesRoot) unmapped.add(`root-dependency:${changedPath}`)
+    let owned = false
+    for (const workspace of workspaces) {
+      const reachesBase = Object.hasOwn(basePackages, workspace) && reachesChangedPackage(basePackages, workspace, individualChange)
+      const reachesHead = Object.hasOwn(headPackages, workspace) && reachesChangedPackage(headPackages, workspace, individualChange)
+      if (!reachesBase && !reachesHead) continue
+      owned = true
+      files.add(`${workspace}/package.json`)
     }
-    if (changedPaths.has('')) reasons.add('root-lock-entry')
-    if (reasons.size > 0) return { safe: false, files: [], reasons: [...reasons].sort() }
-    if (changedPaths.size === 0) return { safe: true, files: [], reasons: [] }
-
-    const workspaces = new Set([...workspacePaths(basePackages), ...workspacePaths(headPackages)])
-    for (const changedPath of changedPaths) {
-      if (!changedPath) continue
-      const individualChange = new Set([changedPath])
-      const reachesRoot = reachesChangedPackage(basePackages, '', individualChange)
-        || reachesChangedPackage(headPackages, '', individualChange)
-      if (reachesRoot) throw new Error(`root-dependency:${changedPath}`)
-
-      let owned = false
-      for (const workspace of workspaces) {
-        const baseHasWorkspace = Object.hasOwn(basePackages, workspace)
-        const headHasWorkspace = Object.hasOwn(headPackages, workspace)
-        const reachesBase = baseHasWorkspace && reachesChangedPackage(basePackages, workspace, individualChange)
-        const reachesHead = headHasWorkspace && reachesChangedPackage(headPackages, workspace, individualChange)
-        if (!reachesBase && !reachesHead) continue
-        owned = true
-        files.add(`${workspace}/package.json`)
-      }
-      if (!owned) throw new Error(`unowned-dependency:${changedPath}`)
-      reasons.add(`dependency:${changedPath}`)
-    }
-  } catch (error) {
-    return {
-      safe: false,
-      files: [],
-      reasons: [error instanceof Error ? error.message : 'dependency-analysis-failed'],
-    }
+    if (!owned && !reachesRoot) unmapped.add(`unowned-dependency:${changedPath}`)
+    reasons.add(`dependency:${changedPath}`)
   }
+  return { files: [...files].sort(), unmapped: [...unmapped].sort(), reasons: [...reasons].sort() }
+}
 
-  return { safe: true, files: [...files].sort(), reasons: [...reasons].sort() }
+/** Release policy: only fully workspace-owned changes return to path classification. */
+export function analyzeDependencyChanges(input = {}) {
+  try {
+    const impact = calculateDependencyImpact(input)
+    if (impact.unmapped.length) return { safe: false, files: [], reasons: impact.unmapped }
+    return { safe: true, files: impact.files, reasons: impact.reasons }
+  } catch (error) {
+    return { safe: false, files: [], reasons: [error instanceof Error ? error.message : 'dependency-analysis-failed'] }
+  }
 }

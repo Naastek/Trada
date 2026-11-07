@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { analyzeDependencyChanges } from './verification-dependencies.mjs'
+import { calculateDependencyImpact } from './verification-dependencies.mjs'
 import { fullPlan, npm } from './verify-plan.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
@@ -56,8 +56,9 @@ if (base) {
   const packages = new Map(workspaces.filter(dir => existsSync(path.join(root, dir, 'package.json')))
     .map(dir => [dir, readJson(`${dir}/package.json`)]))
   const dependencyFiles = []
+  const dependencyUnmapped = []
   if (files.includes('package-lock.json')) {
-    const analysis = analyzeDependencyChanges({
+    const analysis = calculateDependencyImpact({
       baseLock: JSON.parse(execFileSync('git', ['show', `${base}:package-lock.json`], {cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})),
       headLock: readJson('package-lock.json'),
       basePackage: JSON.parse(execFileSync('git', ['show', `${base}:package.json`], {cwd: root, encoding: 'utf8'})),
@@ -65,7 +66,7 @@ if (base) {
       manifest,
     })
     dependencyFiles.push(...analysis.files)
-    if (!analysis.safe) throw new Error(`依赖变化需按实际用途核对：${analysis.reasons.join(', ')}`)
+    dependencyUnmapped.push(...analysis.unmapped)
   }
   const owners = [...files, ...dependencyFiles].filter(file => !documentationOnly(file)).map(file => workspaces.find(dir => file.startsWith(`${dir}/`))).filter(Boolean)
   const selected = new Set(owners)
@@ -114,7 +115,7 @@ if (base) {
   }))
   if (tests.size) commands.push(['node', '--test', ...tests])
   const unmapped = files.filter(file => !documentationOnly(file) && !workspaces.some(dir => file.startsWith(`${dir}/`)) && !tooling.includes(file))
-  plan = { scope: files.every(documentationOnly) ? 'docs-only' : 'affected', workspaces: [...selected].sort(), commands, unmapped }
+  plan = { scope: files.every(documentationOnly) ? 'docs-only' : 'affected', workspaces: [...selected].sort(), commands, unmapped: [...unmapped, ...dependencyUnmapped] }
 
 }
 if (json) console.log(JSON.stringify(plan, null, 2))
