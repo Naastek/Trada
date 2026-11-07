@@ -334,10 +334,13 @@ export function validateAppReleaseNotes(message, paths, { apps, policy }) {
   for (const key of Object.keys(appSubjects)) {
     if (!affected.includes(key)) fail(`App [${key}] has an update note but no corresponding runtime change`)
   }
+  const direct = classifyReleasePaths(paths, { apps, policy: { ...policy, allAppsPaths: [] } })
+  // Shared/tooling changes without App notes do not create user releases.
+  // Deployment scope is independently derived from the actual source diff.
+  if (!direct.length && !Object.keys(appSubjects).length) return appSubjects
   if (!Object.keys(appSubjects).length && !internal.length) {
     fail('requires App update notes: Release-Note-Zh: [app-key] 用户可见的变化；App 内部调整使用 Release-Internal: [app-key] 中文原因')
   }
-  const direct = classifyReleasePaths(paths, { apps, policy: { ...policy, allAppsPaths: [] } })
   const missing = direct.filter((key) => !appSubjects[key] && !internalApps.includes(key))
   if (missing.length) fail(`missing App update notes for ${missing.join(', ')}; explain internal-only changes with Release-Internal: [app-key] 中文原因`)
   return appSubjects
