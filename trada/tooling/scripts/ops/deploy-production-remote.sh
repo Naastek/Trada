@@ -918,7 +918,8 @@ prepare_trada_maintenance() {
   if [[ -n "$folio_read_model_recovery_expected" ]]; then
     # The live site is already the verified maintenance gate. Reuse its exact
     # bytes; the normal generator rejects an existing reserved gate by design.
-    cp -- "$nginx_readable_snapshot" "$maintenance_candidate"
+    node "$release_root/trada/tooling/scripts/ops/create-trada-maintenance-nginx.mjs" \
+      "$release_root/docs/ops/nginx-trada-dual-app.conf" "$maintenance_candidate"
   else
     node "$release_root/trada/tooling/scripts/ops/create-trada-maintenance-nginx.mjs" \
       "$nginx_readable_snapshot" "$maintenance_candidate"

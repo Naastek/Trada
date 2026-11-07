@@ -176,7 +176,7 @@ export function createTradaMaintenanceNginx(source) {
   const locations = locationBlocks(source)
   const internalPath = '/trada/folio/internal/consumers/'
   // Preserve the existing authenticated consumer transport, never a public route.
-  // ^~ keeps the universal maintenance regex from shadowing its original ACL.
+  // The maintenance regex leaves this original ACL-protected location reachable.
   const internal = locations.filter(block => {
     if (!['location ' + internalPath, 'location ^~ ' + internalPath].includes(block.headerValues.join(' '))) return false
     const directives = tokenizeNginx(source.slice(block.openEnd, block.closeStart)).map(token => token.value).join(' ')
@@ -188,12 +188,12 @@ export function createTradaMaintenanceNginx(source) {
       && directives.includes('proxy_pass http://127.0.0.1:8797/internal/consumers/ ;')
   })
   const managed = locations.filter(block => block.managed && !internal.includes(block))
-  if (managed.length === 0) throw new Error('live Nginx config has no /trada location to gate')
+  if (!locations.some(block => block.managed)) throw new Error('live Nginx config has no /trada location to gate')
   if (isUniversalMaintenanceLocation(source)) {
     throw new Error('live Nginx config already contains the reserved universal Trada maintenance location')
   }
   const servers = namedBlocks(source, 'server')
-  const managedServers = servers.filter((server) => managed.some((block) => (
+  const managedServers = servers.filter((server) => locations.filter(block => block.managed).some((block) => (
     server.openStart < block.openStart && block.closeEnd < server.closeEnd
   )))
   if (managedServers.length === 0) {
@@ -222,7 +222,7 @@ export function createTradaMaintenanceNginx(source) {
   const universalGate = [
     '',
     '  # TRADA_MAINTENANCE_UNIVERSAL_GATE',
-    '  location ~ ^/trada(?:/|$) {',
+    '  location ~ ^/trada(?:/|$)(?!folio/internal/consumers/) {',
     '    # TRADA_MAINTENANCE_GATE',
     '    add_header Retry-After "60" always;',
     '    add_header Cache-Control "no-store" always;',
@@ -238,7 +238,6 @@ export function createTradaMaintenanceNginx(source) {
   ].join('\n')
 
   const edits = [
-    ...internal.map(block => ({ start: block.headerStart, end: block.openStart, replacement: `location ^~ ${internalPath} ` })),
     ...outermost.map((block) => ({ end: block.closeStart, replacement, start: block.openEnd })),
     ...managedServers.map((server) => ({ end: server.openEnd, replacement: universalGate, start: server.openEnd })),
   ].sort((left, right) => right.start - left.start)
