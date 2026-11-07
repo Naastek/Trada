@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { Field, SelectField } from '@trada/ui/form'
-import { Modal, ModalActions } from '@trada/ui/surfaces'
+import { Page } from '@trada/ui/surfaces'
 import { ErrorState } from '@trada/ui/states'
 import type { BootstrapPayload } from '../../shared/types'
 import { requestJson, requestErrorMessage, requestErrorStatus } from '../api/client'
@@ -10,7 +10,6 @@ import { MasterDataPreferenceControls } from './MasterDataPreferenceControls'
 import { preferenceOptions } from './preferenceOptions'
 
 export function PersonalPreferences({ bootstrap, onBootstrapChange }: { bootstrap: BootstrapPayload; onBootstrapChange: (value: BootstrapPayload) => void }) {
-  const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [customerId, setCustomerId] = useState('')
   const [pickup, setPickup] = useState('')
@@ -44,9 +43,7 @@ export function PersonalPreferences({ bootstrap, onBootstrapChange }: { bootstra
     } catch (cause) { const status = requestErrorStatus(cause); setError(status && status >= 400 && status < 500 ? requestErrorMessage(cause, '默认抬头保存失败，请重试。') : '默认抬头保存失败，请重试。') }
     finally { setSaving(false) }
   }
-  return <>
-    <Button onClick={() => setOpen(true)}>个人偏好</Button>
-    <Modal open={open} title="个人偏好 · 仅影响我" onClose={() => { if (!saving) setOpen(false) }}>
+  return <Page title="个人偏好">
       <h3>按客户设置默认抬头</h3>
       <p>保存仅影响以后新建或切换客户的单据，不修改当前草稿和历史单据。未配置时每次手选。</p>
       <Field readOnly={saving} label="搜索客户 / 往来主体" value={query} onChange={setQuery} />
@@ -60,7 +57,5 @@ export function PersonalPreferences({ bootstrap, onBootstrapChange }: { bootstra
       <h3>我的资料显示</h3>
       <p>取消勾选仅对我隐藏，其他用户不受影响；合同选单仍限原业务权限。</p>
       <MasterDataPreferenceControls allOptions={displayOptions} />
-      <ModalActions><Button disabled={saving} onClick={() => setOpen(false)}>完成</Button></ModalActions>
-    </Modal>
-  </>
+    </Page>
 }

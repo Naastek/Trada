@@ -17,7 +17,6 @@ it('按选中的客户保存本人默认，保存失败如实显示', async () =
     ? Promise.resolve(Response.json({ defaults: { 'customer-fresh': { pickupServiceCompanyId: '', deliveryServiceCompanyId: '' } } }))
     : original(input, init))
   render(<PersonalPreferences bootstrap={bootstrap} onBootstrapChange={saved} />)
-  await userEvent.click(screen.getByRole('button', { name: '个人偏好' }))
   await userEvent.click(screen.getByRole('combobox', { name: '配置客户' }))
   await userEvent.click(screen.getByRole('option', { name: '鲜生活' }))
   await userEvent.click(screen.getByRole('button', { name: '保存我的默认' }))
@@ -37,7 +36,6 @@ it('隐藏默认后提示冲突，恢复显示不改写个人默认', async () =
     return <MasterDataPreferencesContext.Provider value={{ hiddenKeys, loading: false, error: '', saving: false, showAll: false, setShowAll: vi.fn(), reload: vi.fn(), options: { customers: [], products: [], upstreamCompanies: [], contracts: [], warehouses: [], serviceCompanies: [{ keys: ['local:service-giverny', 'folio:company'], label: '吉维尼' }] }, setVisible: async () => setHidden(emptyHiddenKeys()) }}><PersonalPreferences bootstrap={bootstrap} onBootstrapChange={vi.fn()} /></MasterDataPreferencesContext.Provider>
   }
   render(<Harness />)
-  await userEvent.click(screen.getByRole('button', { name: '个人偏好' }))
   await userEvent.click(screen.getByRole('combobox', { name: '配置客户' }))
   await userEvent.click(screen.getByRole('option', { name: '塔斯汀' }))
   expect(screen.getByText(/默认抬头已隐藏、归档或失效/)).toBeInTheDocument()
@@ -97,7 +95,6 @@ it('保存请求未完成时锁定配置，避免把未提交的新选择标成�
   vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/customer-header-preferences/')
     ? new Promise<Response>(resolve => { finish = resolve }) : original(input, init))
   render(<PersonalPreferences bootstrap={bootstrap} onBootstrapChange={vi.fn()} />)
-  await userEvent.click(screen.getByRole('button', { name: '个人偏好' }))
   await userEvent.click(screen.getByRole('combobox', { name: '配置客户' }))
   await userEvent.click(screen.getByRole('option', { name: '塔斯汀' }))
   await userEvent.click(screen.getByRole('button', { name: '保存我的默认' }))

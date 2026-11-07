@@ -1,10 +1,11 @@
+import { PersonalPreferences } from './components/PersonalPreferences'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, Settings, Signature, UserRound, Warehouse } from "lucide-react"
+import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, Settings, SlidersHorizontal, Signature, UserRound, Warehouse } from "lucide-react"
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
@@ -50,6 +51,7 @@ const viewKeys: readonly ViewKey[] = [
   'signingPresets',
   'settings',
   'accounts',
+  'preferences',
 ]
 
 const APP_NAME = 'FormDesk'
@@ -139,7 +141,7 @@ const settingsNavItems: NavItem[] = [
 ]
 
 function isSettingsPanel(view: ViewKey): view is SettingsPanel {
-  return view !== 'draft' && view !== 'settings' && view !== 'accounts'
+  return view !== 'draft' && view !== 'settings' && view !== 'accounts' && view !== 'preferences'
 }
 
 function firstAccessibleFormDeskView(user: UserRecord): ViewKey {
@@ -151,6 +153,7 @@ function createNavigationItems(user: UserRecord): NavItem[] {
     { id: 'draft', label: '制单台', icon: FileText, permissionKey: 'formdesk.page.draft' },
     ...settingsNavItems,
     { id: 'settings', label: '设置', icon: Settings, permissionKey: 'formdesk.page.settings' },
+    { id: 'preferences', label: '个人偏好', icon: SlidersHorizontal, permissionKey: 'formdesk.page.accounts' },
     { id: 'accounts', label: '账号', icon: UserRound, permissionKey: 'formdesk.page.accounts' },
   ]
 
@@ -172,6 +175,7 @@ function viewLabel(view: ViewKey): string {
   if (isCounterpartyView(view)) return '往来主体'
   if (view === 'draft') return '制单台'
   if (view === 'settings') return '设置'
+  if (view === 'preferences') return '个人偏好'
   if (view === 'accounts') return '账号'
   return settingsPanelLabels[view]
 }
@@ -756,6 +760,7 @@ export default function App() {
               onToast={pushToast}
             />
           ) : null}
+          {activeView === 'preferences' ? <PersonalPreferences key={bootstrap.currentUser.id} bootstrap={bootstrap} onBootstrapChange={replaceBootstrapForActiveUser} /> : null}
           {activeView === 'accounts' ? (
             <AccountsWorkspace
               bootstrap={bootstrap}

@@ -10,7 +10,7 @@ export type MasterDataSettingsPanel =
 
 export type SettingsPanel = MasterDataSettingsPanel | 'signingPresets'
 
-export type ViewKey = 'draft' | SettingsPanel | 'settings' | 'accounts'
+export type ViewKey = 'draft' | SettingsPanel | 'settings' | 'accounts' | 'preferences'
 
 export type DocumentSide = 'pickup' | 'delivery'
 
@@ -93,6 +93,7 @@ export function canAccessFormDeskPermission(user: UserRecord, permissionKey: str
 function viewPermissionKey(view: ViewKey): FormDeskPagePermissionKey {
   if (view === 'draft') return 'formdesk.page.draft'
   if (view === 'settings') return 'formdesk.page.settings'
+  if (view === 'preferences') return 'formdesk.page.accounts'
   if (view === 'accounts') return 'formdesk.page.accounts'
   return `formdesk.page.${view}` as FormDeskPagePermissionKey
 }

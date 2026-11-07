@@ -23,6 +23,24 @@ describe('App', () => {
     installAppTestMocks(bootstrap)
   })
 
+  it('opens personal preferences from sidebar and mobile navigation without duplicate workspace entries', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    const nav = screen.getByRole('navigation', { name: '主导航' })
+    await userEvent.click(within(nav).getByRole('button', { name: '个人偏好' }))
+    expect(await screen.findByRole('heading', { name: '个人偏好' })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: '个人偏好' })).toHaveAttribute('aria-current', 'page')
+    expect(window.location.hash).toBe('#preferences')
+    expect(screen.getByRole('button', { name: '保存我的默认' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '账号' }))
+    expect(screen.getAllByRole('button', { name: '个人偏好' })).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
+    const mobile = screen.getByRole('navigation', { name: '手机导航' })
+    await userEvent.click(within(mobile).getByRole('button', { name: '个人偏好' }))
+    expect(await screen.findByRole('heading', { name: '个人偏好' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
+  })
+
   it('does not duplicate the shared read-only simulation entry in the workspace', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
