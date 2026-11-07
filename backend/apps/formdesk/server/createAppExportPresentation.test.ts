@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { adminUsername, initialPasswordFor, attachmentFilename, buildExportDraft, registerCreateAppTestFixture } from '../tests/fixtures/createAppTestFixture'
 
 let repository: Repository
-const { createTestApp } = registerCreateAppTestFixture({
+const { createTestApp, setFormDeskAuthUserId } = registerCreateAppTestFixture({
   onSetup: (state) => {
     repository = state.repository
   },
@@ -13,6 +13,21 @@ const { createTestApp } = registerCreateAppTestFixture({
 })
 
 describe('createApp', () => {
+  it('共同目录可见不扩大未绑定本地客户的导出业务范围', async () => {
+    setFormDeskAuthUserId('jessie', 'synthetic-export-user')
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
+    const app = await createTestApp(repository, { renderPdf })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+    const draft = buildExportDraft({ serviceCompanyId: 'unused-legacy-header', pickupServiceCompanyId: 'service-giverny', deliveryServiceCompanyId: 'service-giverny' })
+    await agent.post('/api/document-export/pdf/pickup').send({ draft }).expect(200)
+    repository.setUserCustomerPermissionsByAuthUserId('synthetic-export-user', [])
+    const catalog = await agent.get('/api/bootstrap').expect(200)
+    expect(catalog.body.masterData.customers.some((row: { id: string }) => row.id === draft.customerId)).toBe(true)
+    await agent.post('/api/document-export/pdf/pickup').send({ draft }).expect(403)
+    expect(renderPdf).toHaveBeenCalledTimes(1)
+  })
+
   it('names pickup PDF exports with document type, service company short name, origin, and pickup date', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
     const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
@@ -316,7 +331,7 @@ describe('createApp', () => {
     expect(response.headers['content-disposition'].length).toBeLessThan(400)
   })
 
-  it('sanitizes export PDF filename parts and uses fallbacks for missing parts', async () => {
+  it('rejects a nonexistent header before rendering an export', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
     const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
@@ -332,8 +347,8 @@ describe('createApp', () => {
       }),
     })
 
-    expect(response.status).toBe(200)
-    expect(attachmentFilename(response)).toBe('提货单-未填抬头-天_津_港-未填日期.pdf')
+    expect(response.status).toBe(403)
+    expect(renderPdf).not.toHaveBeenCalled()
   })
 
   it('applies service-company linked stamp presets during temporary PDF export', async () => {
@@ -412,10 +427,10 @@ describe('createApp', () => {
     const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: 'lizizhao', password: initialPasswordFor('lizizhao') })
-    const bootstrap = await agent.get('/api/bootstrap')
-    const customerId = bootstrap.body.masterData.customers[0].id
-    const serviceCompanyId = bootstrap.body.masterData.serviceCompanies[0].id
-    const productId = bootstrap.body.masterData.products[0].id
+    const scoped = repository.listMasterData(repository.getUserByUsername('lizizhao')!)
+    const customerId = scoped.customers[0].id
+    const serviceCompanyId = scoped.serviceCompanies[0].id
+    const productId = scoped.products[0].id
 
     const response = await agent.post('/api/document-export/pdf/pickup').send({
       draft: {

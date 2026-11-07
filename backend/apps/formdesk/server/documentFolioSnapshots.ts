@@ -37,7 +37,7 @@ function isSupportedTable(value: string): value is SupportedTable {
 function selectedSourceIds(draft: DraftFormValues, resource: FolioManagedMasterDataResource): Set<string> {
   if (resource === 'customers') return new Set(draft.customerId ? [draft.customerId] : [])
   if (resource === 'serviceCompanies') {
-    return new Set([draft.serviceCompanyId, draft.pickupServiceCompanyId, draft.deliveryServiceCompanyId].filter((value): value is string => Boolean(value?.trim())))
+    return new Set([draft.pickupServiceCompanyId || draft.serviceCompanyId, draft.deliveryServiceCompanyId || draft.serviceCompanyId].filter((value): value is string => Boolean(value?.trim())))
   }
   if (resource === 'products') {
     return new Set([draft.productId, ...draft.lineItems.map(item => item.productId)].filter(Boolean))
@@ -163,7 +163,7 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
       for (const resource of Object.values(tableResources) as FolioManagedMasterDataResource[]) {
         const visible = new Set(repository.listRecords(resource, user).map(record => record.id))
         for (const sourceId of selectedSourceIds(draft, resource)) {
-          if (repository.getFolioBindingMetadata(resource, sourceId) && !visible.has(sourceId)) throw new HttpError(403, '无权使用当前制单资料')
+          if (!visible.has(sourceId)) throw new HttpError(403, '无权使用当前制单资料')
         }
       }
     },
@@ -180,6 +180,7 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
       for (const [table, resource] of Object.entries(tableResources) as Array<[SupportedTable, FolioManagedMasterDataResource]>) {
         const visible = new Set(repository.listRecords(resource, user).map(record => record.id))
         for (const sourceId of selectedSourceIds(draft, resource)) {
+          if (!visible.has(sourceId)) throw new HttpError(403, '无权使用当前制单资料')
           const metadata = repository.getFolioBindingMetadata(resource, sourceId)
           const reference = references.get(`${table}:${sourceId}`)
           if (!metadata) {
@@ -187,7 +188,6 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, clie
             if (resource === 'customers') await assertStaticCustomer(sourceId)
             continue
           }
-          if (!visible.has(sourceId)) throw new HttpError(403, '无权使用当前制单资料')
           if (resource === 'customers' && reference && options.allowLegacyGroupReferences === false && Object.values(reference.fieldRefs).some(field => field.kind === 'groups')) throw new HttpError(409, '集团关联待核对，请先选用具体往来主体')
           const resolved = reference
             ? await exactSnapshot(resource, sourceId, reference)
