@@ -32,7 +32,7 @@ test('documentation and tests do not deploy; mixed tools no longer require two r
   assert.equal(plan('docs/development.md').mode,'noop')
   assert.equal(plan('backend/apps/seal/server/routes.test.ts').mode,'noop')
   assert.equal(plan('trada/tooling/scripts/ops/deploy-app-remote.sh').mode,'tooling')
-  assert.equal(plan('trada/tooling/scripts/ops/deploy-app-remote.sh','backend/apps/seal/server/routes.ts').mode,'full')
+  assert.equal(plan('trada/tooling/scripts/ops/deploy-app-remote.sh','backend/apps/seal/server/routes.ts').mode,'app')
 })
 test('invalid inventories, symlinks and actual Nginx changes remain protected',()=>{
   assert.equal(planAppRelease({},inventory({}),manifest).mode,'blocked')
@@ -40,4 +40,11 @@ test('invalid inventories, symlinks and actual Nginx changes remain protected',(
   assert.equal(planAppRelease(before,after,manifest).mode,'blocked')
   after.files={};before.files={};after.nginxHash=`sha256:${'1'.repeat(64)}`
   assert.equal(planAppRelease(before,after,manifest).mode,'blocked')
+})
+
+test('workspace compiler and bundler configuration use the scoped build executor',()=>{
+ assert.deepEqual(plan('frontend/apps/seal/vite.config.ts').apps,['seal'])
+ assert.equal(plan('frontend/apps/seal/vite.config.ts').mode,'frontend')
+ assert.equal(plan('backend/apps/seal/tsconfig.json').mode,'app')
+ assert.equal(plan('trada/tooling/config-presets/vite.mjs').mode,'full')
 })

@@ -75,7 +75,6 @@ require_systemd_unquoted_path() { [[ "$2" != *' '* ]]; }
 source ${quote(path.join(here, 'folio-read-model-deploy.sh'))}
 folio_read_model_requested=1
 folio_read_model_fenced=1
-folio_primary_requested=${primary ? 1 : 0}
 folio_read_model_recovery_expected=${primary === 'recovery' ? quote('d'.repeat(40)) : "''"}
 folio_read_model_prepare
 printf 'consumers-healthy\\n' >> ${quote(path.join(root, 'events'))}
@@ -143,25 +142,15 @@ test('full controller arms persistent-cutover failure handling outside its guard
   assert.ok(source.indexOf('run_with_stoka_lock_watchdog folio_read_model_verify_ready') < source.lastIndexOf('run_with_stoka_lock_watchdog install_final_nginx'))
 })
 
-test('primary full preparation preserves the old binding, promotes before readiness, and never restores read-model', () => {
- const f=fixture(true)
+test('historical primary recovery cannot open traffic after backup initialization failure',()=>{
+ const f=fixture('recovery')
  try {
-  const r=f.run('folio_read_model_verify_ready\n');assert.equal(r.status,0,r.stderr)
-  const journal=readJournal(f.journal);assert.equal(journal.runtimeMode,'primary');assert.equal(journal.phase,'active');assert.equal(journal.previousBindings[0].commit,'d'.repeat(40))
-  const events=readFileSync(path.join(f.root,'events'),'utf8')
-  assert.ok(events.indexOf('daemon-reload')<events.indexOf('primary:database:initializing'))
-  assert.ok(events.indexOf('consumers-healthy')<events.indexOf('primary:database:initializing'))
-  assert.ok(events.indexOf('primary:backup-configuration:initializing')<events.indexOf('checkpoint:folio-read-model-ready'))
-  assert.match(readFileSync(path.join(f.state,'runtime.env'),'utf8'),/FOLIO_RUNTIME_MODE=primary/)
- } finally {f.close()}
-})
-test('failed primary preparation retains the primary fence and never reports readiness',()=>{
- const f=fixture(true)
- try {
-  const r=f.run('',{TEST_PRIMARY_FAIL:'1'});assert.notEqual(r.status,0)
-  assert.equal(readJournal(f.journal).runtimeMode,'primary');assert.equal(readJournal(f.journal).phase,'initializing')
-  assert.doesNotMatch(readFileSync(path.join(f.root,'events'),'utf8'),/checkpoint:folio-read-model-ready/)
- } finally {f.close()}
+  const result=f.run('folio_read_model_verify_ready\n',{TEST_PRIMARY_FAIL:'1'})
+  assert.notEqual(result.status,0)
+  assert.equal(readJournal(f.journal).runtimeMode,'primary')
+  assert.equal(readJournal(f.journal).phase,'initializing')
+  assert.doesNotMatch(readFileSync(path.join(f.root,'events'),'utf8'),/folio-read-model-ready/)
+ }finally{f.close()}
 })
 
 for(const mode of ['upgrade','recovery'])test(`primary ${mode} is initialized before restart without a startup deadlock`,()=>{

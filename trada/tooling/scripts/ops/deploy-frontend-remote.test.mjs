@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
@@ -757,7 +757,7 @@ for (const phase of ['active', 'prepared', 'initializing', 'validating', 'recove
 }
 
 for (const full of [false, true]) {
-  test(`persistent Folio fence rejects unapproved ${full ? 'full' : 'backend'} release after scope planning`, async () => {
+  test(`persistent Folio fence ${full ? 'blocks full release' : 'allows unrelated backend'} after scope planning`, async () => {
     const fixture = await createFixture()
     try {
       await installPersistentFolioFence(fixture)
@@ -767,10 +767,10 @@ for (const full of [false, true]) {
         `if(process.argv[2] !== 'plan') process.exit(93); console.log(JSON.stringify({mode:'app',apps:['expenses'],backendApps:['expenses'],frontendApps:[],reasons:[]}))`)
       if (full) await writeFile(path.join(fixture.releaseRoot, '.trada-force-full'), '')
       const result = runFixture(fixture)
-      assert.notEqual(result.status, 0)
-      assert.match(result.stderr, /persistently fenced/)
+      assert.equal(result.status === 0, !full, result.stderr)
+      if (full) { assert.match(result.stderr, /persistently fenced/); assert.doesNotMatch(result.stdout, /backend-path-reached/) }
+      else { assert.doesNotMatch(result.stderr, /persistently fenced/); assert.match(result.stdout, /backend-path-reached/) }
       assert.equal(await contentsOrEmpty(fixture.npmLog), '')
-      assert.doesNotMatch(result.stdout, /backend-path-reached/)
     } finally { await rm(fixture.root, { recursive: true, force: true }) }
   })
 }
@@ -782,4 +782,27 @@ test('production controller keeps journal validation before frontend and backend
   const gate = source.indexOf('\nfolio_read_model_require_backend_mode\n')
   const backend = source.indexOf('\ntry_app_release\n')
   assert.ok(preflight > 0 && preflight < frontend && frontend < gate && gate < backend)
+})
+
+for (const failBuild of [false,true]) test(`mixed tools install independently of frontend build ${failBuild?'failure':'success'}`,async()=>{
+ const f=await createFixture()
+ try {
+  const releases=path.join(f.deployRoot,'releases');await mkdir(releases)
+  const previous=path.join(releases,'previous'),candidate=path.join(releases,'candidate')
+  await rename(f.previous,previous);await rename(f.releaseRoot,candidate)
+  const tool='trada/tooling/scripts/ops/example.mjs',contents='export const value=1\n'
+  await writeFile(path.join(candidate,tool),contents)
+  const inventoryFile=path.join(candidate,'.trada-source.json'),inventory=JSON.parse(await readFile(inventoryFile,'utf8'))
+  inventory.files[tool]='100644:'+createHash('sha1').update('blob '+Buffer.byteLength(contents)+'\0'+contents).digest('hex')
+  await writeFile(inventoryFile,JSON.stringify(inventory))
+  const fixture={...f,previous,releaseRoot:candidate,environment:{...f.environment,previous_active_release:previous,release_root:candidate,...(failBuild?{TRADA_TEST_NPM_FAIL_APP:'richer'}:{})}}
+  const result=runFixture(fixture)
+  assert.equal(result.status===0,!failBuild,result.stderr)
+  const tools=JSON.parse(await readFile(path.join(f.deployRoot,'tooling-source.json'),'utf8'))
+  assert.equal(tools.toolRoot,candidate)
+  assert.equal(await readFile(path.join(candidate,tool),'utf8'),contents)
+  assert.equal(tools.files[tool],inventory.files[tool])
+  assert.match(await staticLabel(f.webRoots.seal),/seal baseline/)
+  assert.match(await staticLabel(f.webRoots.richer),failBuild?/richer baseline/:/richer candidate/)
+ }finally{await rm(f.root,{recursive:true,force:true})}
 })

@@ -262,6 +262,14 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       reasons.add('business-backend-source')
       continue
     }
+    // Workspace-local compiler/bundler inputs are consumed by the same scoped
+    // build as source files. Root presets still require the coordinated installer.
+    const frontendConfig = apps.find(app => sourcePath.startsWith(`${app.frontendWorkspace}/`)
+      && /^(?:vite\.config\.[cm]?[jt]s|tsconfig[^/]*\.json)$/.test(sourcePath.slice(app.frontendWorkspace.length + 1)))
+    if (frontendConfig) { frontendApps.add(frontendConfig.key); reasons.add('app-build-configuration-changed'); continue }
+    const backendConfig = apps.find(app => app.kind === BUSINESS_KIND && sourcePath.startsWith(`${app.backendWorkspace}/`)
+      && /^tsconfig[^/]*\.json$/.test(sourcePath.slice(app.backendWorkspace.length + 1)))
+    if (backendConfig) { backendApps.add(backendConfig.key); reasons.add('app-build-configuration-changed'); continue }
     const backendWorkspace = appForBackendWorkspacePath(sourcePath, apps)
     if (backendWorkspace && isMigrationOrSeedPath(sourcePath, backendWorkspace)) {
       if (!/\.json$/i.test(sourcePath) && relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); continue }
@@ -299,19 +307,19 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   const selected = new Set([...frontendApps, ...backendApps])
   const ordered = orderedApps(apps, selected)
   const touched = new Set([...selected, ...[...blockers.values()].flatMap((keys) => [...keys])])
-  if (toolingChanged && touched.size > 0) addBlocker('deployment-tools-update-required', touched)
   // These categories describe executor requirements, not an approval workflow.
   // The full executor is needed when a shared runtime/build input cannot be
   // installed by the App overlay executor. Verification remains affected-only.
   const fullReasons = new Set(['shared-runtime-changed', 'configuration-or-root-dependency-changed',
     'passauth-backend-changed', 'shared-ui-selector-typography-changed', 'unknown-path-changed',
-    'owned-runtime-input-review-required', 'deployment-tools-update-required', 'migration-review-required'])
+    'owned-runtime-input-review-required', 'migration-review-required'])
   const remaining = [...blockers.keys()].filter(reason => !fullReasons.has(reason))
   if (remaining.length) return blocked(orderedApps(apps, touched), remaining)
   if (blockers.size) return plan('full', orderedApps(apps, touched), [...reasons, ...blockers.keys()], {
     ...(blockers.has('migration-review-required') ? { requiresConfirmation: true } : {}),
   })
-  if (toolingChanged) return plan('tooling', [], ['deployment-tools-changed'])
+  if (toolingChanged && ordered.length === 0) return plan('tooling', [], ['deployment-tools-changed'])
+  if (toolingChanged) reasons.add('deployment-tools-changed')
   if (ordered.length === 0) return plan('noop', [], ['documentation-or-test-only-changes'])
   if (backendApps.size === 0) return plan('frontend', ordered, reasons)
   return plan('app', ordered, reasons, {

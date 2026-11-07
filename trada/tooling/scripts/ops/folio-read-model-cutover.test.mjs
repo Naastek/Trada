@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { prepare, preparePrimary, prepareNext, prepareFailedCommit, recovery, secureDirectory, installFence, advance, assertStart, readJournal } from './folio-read-model-cutover.mjs'
+import { prepare, prepareNext, prepareFailedCommit, recovery, secureDirectory, installFence, advance, assertStart, readJournal } from './folio-read-model-cutover.mjs'
 const helper = fileURLToPath(new URL('./folio-read-model-cutover.mjs', import.meta.url))
 function fixture(fn) {
  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'folio-cutover-')))
@@ -127,16 +127,15 @@ test('secure directory rejects symlink ancestors and writable parents before mut
  assert.throws(()=>secureDirectory(path.join(root,'good'),{...trust,uid:trust.uid+1}),/Unsafe/)
 }))
 
-test('primary cutover preserves the old binding and future upgrades cannot restore read-model',()=>fixture((file,b)=>{
+test('existing primary journal preserves its mode across future upgrades',()=>fixture((file,b)=>{
  prepare(file,b);advance(file,'prepared','initializing');advance(file,'initializing','validating');advance(file,'validating','active')
- const next=path.join(path.dirname(b.releasePath),'primary');fs.mkdirSync(next)
- const primary={...b,releasePath:next,commit:'d'.repeat(40),backupDigest:'e'.repeat(64),mode:'primary'}
- fs.writeFileSync(path.join(next,'.trada-release.json'),JSON.stringify({source:{commit:primary.commit,dirty:false}}))
- const j=preparePrimary(file,primary,b.commit);assert.equal(j.runtimeMode,'primary');assert.equal(j.previousBindings[0].commit,b.commit)
+ const primary={...b,mode:'primary'}
+ const j=readJournal(file);j.runtimeMode='primary';j.phase='prepared';j.primaryRetained=path.join(path.dirname(file),'retained');j.history.push({phase:'prepared'})
+ fs.writeFileSync(file,JSON.stringify(j))
  advance(file,'prepared','initializing');assertStart(file,primary)
  assert.throws(()=>assertStart(file,{...primary,mode:'read-model'}),/mode differs/)
  advance(file,'initializing','validating');advance(file,'validating','active')
- const upgrade=path.join(path.dirname(next),'upgrade');fs.mkdirSync(upgrade)
+ const upgrade=path.join(path.dirname(b.releasePath),'upgrade');fs.mkdirSync(upgrade)
  fs.writeFileSync(path.join(upgrade,'.trada-release.json'),JSON.stringify({source:{commit:'f'.repeat(40),dirty:false}}))
  prepareNext(file,{...primary,releasePath:upgrade,commit:'f'.repeat(40)},primary.commit)
  assert.equal(readJournal(file).runtimeMode,'primary')

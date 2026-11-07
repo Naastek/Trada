@@ -73,20 +73,6 @@ export function prepareNext(file, binding, expectedCommit) {
     persist(file, j); return j
   })
 }
-export function preparePrimary(file, binding, expectedCommit) {
-  return locked(file, () => {
-    const j = readJournal(file)
-    if (j.phase !== 'active' || j.commit !== expectedCommit || (j.runtimeMode ?? 'read-model') !== 'read-model') throw new Error('Primary cutover requires matching active read-model')
-    const release = releaseIdentity(binding.releasePath)
-    if (release.commit !== binding.commit || binding.commit === j.commit || release.root === j.releasePath || !hex.test(binding.backupDigest) || binding.sourceIdentity !== j.sourceIdentity || canonicalPath(binding.sqlitePath) !== j.sqlitePath) throw new Error('Primary cutover binding mismatch')
-    const previousBinding = { commit: j.commit, releasePath: j.releasePath, sqlitePath: j.sqlitePath, sourceIdentity: j.sourceIdentity, backupDigest: j.backupDigest, runtimeMode: 'read-model' }
-    j.previousBindings = [...(j.previousBindings ?? []), previousBinding]
-    j.previousRelease = j.releasePath; j.releasePath = release.root; j.commit = binding.commit; j.backupDigest = binding.backupDigest
-    j.primaryRetained = canonicalPath(binding.retainedPath ?? path.join(path.dirname(file), `primary-original-${binding.commit}`))
-    j.runtimeMode = 'primary'; j.phase = 'prepared'; j.history.push({ phase: 'prepared', at: new Date().toISOString(), previousBinding })
-    persist(file, j); return j
-  })
-}
 export function prepareFailedCommit(file, binding, expectedCommit) {
   return locked(file, () => {
     const j = readJournal(file)
@@ -207,14 +193,13 @@ export function installFence(options, trust = { root: '/', uid: 0, gid: 0 }) {
 function main(args) {
   const [command, ...rest] = args; const options = {}
   for (let i = 0; i < rest.length; i += 2) { if (!rest[i].startsWith('--') || !rest[i + 1] || options[rest[i].slice(2)]) throw new Error('Invalid arguments'); options[rest[i].slice(2)] = rest[i + 1] }
-  const accepted = { 'secure-directory': ['directory'], 'install-fence': ['journal', 'guard', 'drop-in', 'runtime-env', 'database', 'source'], prepare: ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup'], 'prepare-primary': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit', 'retained'], 'prepare-next': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], 'prepare-failed-commit': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], recovery: ['journal'], inspect: ['journal'], 'inspect-recovery': ['journal'], verify: ['journal'], advance: ['journal', 'expected', 'phase'], 'assert-start': ['journal', 'mode', 'database', 'source', 'release', 'commit'] }
+  const accepted = { 'secure-directory': ['directory'], 'install-fence': ['journal', 'guard', 'drop-in', 'runtime-env', 'database', 'source'], prepare: ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup'], 'prepare-next': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], 'prepare-failed-commit': ['journal', 'release', 'previous', 'commit', 'database', 'source', 'backup', 'expected-commit'], recovery: ['journal'], inspect: ['journal'], 'inspect-recovery': ['journal'], verify: ['journal'], advance: ['journal', 'expected', 'phase'], 'assert-start': ['journal', 'mode', 'database', 'source', 'release', 'commit'] }
   if (!accepted[command] || Object.keys(options).some(key => !accepted[command].includes(key))) throw new Error('Unsupported command or option')
   const file = options.journal
   const binding = { commit: options.commit, releasePath: options.release, previousRelease: options.previous, sqlitePath: options.database, sourceIdentity: options.source, backupDigest: options.backup, mode: options.mode, retainedPath: options.retained }
   if (command === 'secure-directory') { if (process.getuid?.() !== 0) throw new Error('Root installation required'); secureDirectory(options.directory) }
   else if (command === 'install-fence') { if (process.getuid?.() !== 0) throw new Error('Root installation required'); installFence({ journal: file, guard: options.guard, dropIn: options['drop-in'], runtimeEnv: options['runtime-env'], database: options.database, source: options.source }) }
   else if (command === 'prepare') prepare(file, binding)
-  else if (command === 'prepare-primary') preparePrimary(file, binding, options['expected-commit'])
   else if (command === 'prepare-next') prepareNext(file, binding, options['expected-commit'])
   else if (command === 'prepare-failed-commit') prepareFailedCommit(file, binding, options['expected-commit'])
   else if (command === 'recovery') recovery(file)

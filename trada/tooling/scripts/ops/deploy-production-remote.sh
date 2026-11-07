@@ -1041,7 +1041,8 @@ cleanup_failed_release() {
   [[ "$folio_data_dir_created" == 1 ]] && sudo rmdir -- "$folio_data_dir" 2>/dev/null || true
   [[ "$label_data_dir_created" == 1 ]] && sudo rmdir -- "$label_data_dir" 2>/dev/null || true
   [[ "$buttercheck_data_dir_created" == 1 ]] && sudo rmdir -- "$buttercheck_data_dir" 2>/dev/null || true
-  rm -rf -- "$incoming_release" "$release_root" "$rollback_root" || cleanup_status=1
+  if [[ "${mixed_tooling_committed:-0}" != 1 ]]; then rm -rf -- "$release_root" || cleanup_status=1; fi
+  rm -rf -- "$incoming_release" "$rollback_root" || cleanup_status=1
   if [[ "$stoka_candidate_image_built" == 1 ]] &&
     ! sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1; then
     echo "Candidate image cleanup failed: $stoka_candidate_image" >&2
@@ -1698,7 +1699,6 @@ acquire_identity_lifecycle_lock
 feishu_identity_state="$(preflight_feishu_identity_storage)"
 preflight_passauth_production_env
 folio_read_model_probe_preflight
-folio_primary_backup_preflight
 preflight_expenses_production_env
 preflight_richer_production_env
 sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge env must exist before deployment' >&2; exit 1; }

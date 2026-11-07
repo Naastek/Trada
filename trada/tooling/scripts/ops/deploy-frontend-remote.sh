@@ -43,6 +43,13 @@ try_frontend_release() {
     exit 1
   fi
   [[ "$mode" == frontend || "$mode" == app ]] || { echo 'Unknown release plan; refusing execution.' >&2; exit 1; }
+  # Tools are an independent immutable overlay, not an application installer.
+  # Commit them before building; App rollback leaves the verified tools installed.
+  if node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1]));process.exit(p.reasons.includes("deployment-tools-changed")?0:1)' "$rollback_root/frontend-plan.json"; then
+    mixed_tooling_committed=1
+    node "$release_root/trada/tooling/scripts/ops/tooling-release-state.mjs" commit "$deploy_root" "$previous_active_release" "$release_root" "$confirmed_release_head"
+    node "$release_root/trada/tooling/scripts/ops/tooling-release-state.mjs" proof "$deploy_root" "$previous_active_release" "$confirmed_release_head"
+  fi
   [[ "$mode" == frontend ]] || return 0
 
   frontend_helper="$helper"
@@ -178,7 +185,8 @@ try_frontend_release() {
       fi
     done
   done
-  rm -rf -- "$release_root" "$rollback_root" || cleanup_status=1
+  if [[ "${mixed_tooling_committed:-0}" != 1 ]]; then rm -rf -- "$release_root" || cleanup_status=1; fi
+  rm -rf -- "$rollback_root" || cleanup_status=1
   if [[ "$cleanup_status" != 0 ]]; then echo "Frontend release is committed; temporary artifact cleanup needs attention under $rollback_root / $release_root" >&2; fi
   exit 0
 }

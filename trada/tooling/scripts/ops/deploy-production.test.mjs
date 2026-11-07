@@ -41,6 +41,7 @@ test('production launcher rejects implicit or stale confirmation before loading 
       productionDeployArgs(committedDeploy.head.slice(0, 12)),
       productionDeployArgs('0'.repeat(40)),
       [...productionDeployArgs(committedDeploy.head), '--skip-checks'],
+      [...productionDeployArgs(committedDeploy.head), '--folio-primary', '--confirm-risky-change'],
       [...productionDeployArgs(committedDeploy.head), '--full', '--prebuilt-images', '', '--prebuilt-manifest-sha256', 'f'.repeat(64)],
       [...productionDeployArgs(committedDeploy.head), '--full', '--prebuilt-images', root, '--prebuilt-manifest-sha256', ''],
       [...productionDeployArgs(committedDeploy.head), '--app'],

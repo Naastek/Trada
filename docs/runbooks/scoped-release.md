@@ -36,15 +36,16 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 | manifest 中一个或多个 `runtimeEnabled` App 的前端 sourceRoots 变化，可附带文档或测试 | `frontend` |
 | 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端或普通业务后端变化；排版 selector 与字体资源除外 | `frontend`，或含后端的 `app`（manifest 中全部运行前端 + 实际业务后端） |
 | 当前按应用发布链路支持的业务 App 的普通后端源码变化，可附带实际前端变化；启动/结构 guard 与运行基线均通过 | `app` |
+| 应用本地 Vite / TypeScript 配置 | 对应应用的 `frontend` / `app` |
 | 仅发布工具或其受控 wrapper/测试变化 | `tooling`；必须显式 `--tools-only` |
-| 工具与业务源码混合 | `full`：同一提交一次协调发布 |
-| 共享运行时、根依赖、构建配置、PassAuth 后端、selector 字体、未知路径 | `full`，无需额外审批 |
+| 工具与可局部发布的业务源码混合 | 先安装独立工具 overlay，再按实际业务范围执行 `frontend` / `app` |
+| 共享运行时、根依赖、根构建配置、PassAuth 后端、selector 字体、未知路径 | `full`，无需额外审批 |
 | 迁移 / seed | `full`，一次人工确认 |
 | Nginx、符号链接、基线或叠加状态漂移 | `blocked`，先处理真实资源或恢复问题 |
 | 显式 `--full` | 完整 |
 | 上次切换留下 `frontend-pending`、`app-pending` 或 `stoka-retirement-pending.json` | 拒绝所有发布模式，先恢复 |
 
-Folio 持久保护记录经校验且处于 `active` 时，经过源码范围校验的纯前端发布可以继续；不修改保护记录、后端服务或数据库。未完成的保护记录恢复仍在前端构建和切换之前阻断。后端或完整发布继续要求显式 read-model / primary 处理，不能用前端路径绕过。
+Folio 持久保护记录经校验且处于 `active` 时，经过源码范围校验的纯前端发布可以继续；不修改保护记录、后端服务或数据库。未完成的保护记录恢复仍在前端构建和切换之前阻断。不含 Folio 后端的局部发布也可继续，保留 Folio 的原运行目录、服务和 fence；涉及 Folio 后端或完整发布仍要求显式 `--folio-read-model` 处理。
 
 验证只覆盖实际影响。发布器继续执行目标备份、维护、身份、健康、构建文件哈希与匿名门禁验证，保护正在运行的数据。纯文档或测试不构成发布；无需上线时不要调用部署命令。
 
@@ -227,3 +228,9 @@ FormDesk domain 归属 FormDesk 双端；document-text 归属 Expenses/Butterche
 后端守卫允许新增/移除仅含类型、函数、字面量常量及可解析静态导入的声明模块；引入模块的依赖也须满足边界。已确认 Express 实例上、字面量路径和延迟 handler 的普通路由可局部发布。receiver 别名/逃逸、factory 遮蔽、动态加载、DDL、顶层 I/O、构造/初始化变化及未知注册工厂会停止并列出目标 App 的 schema/startup 审查项。`createApp` 是具名启动入口；不会以全量测试成功替代启动判断。原有目标备份、授权、schema、候选健康、原子切换和故障恢复门禁继续执行。
 
 本地、CI 与普通上线复用受影响检查；完整检查仅按实际需要显式运行。
+
+## 已收拢的安装范围
+
+工具与应用混合变更先独立安装并验证不可变工具 overlay，再执行目标前端或后端发布。后续构建失败时应用保持原版本，已验证的工具保留，重试仍从有效组合计划；工具变更本身不再触发全部应用维护。应用自己的 Vite 与 TypeScript 配置由同一个 workspace 构建器消费，按该应用发布。
+
+根构建/lifecycle、根共享配置仍由完整安装器处理：它们决定安装钩子、systemd/容器和所有应用构建输入，现有局部安装器不能证明只影响一个 workspace。`backend-kit`、contracts/shared 的源码同时供 PassAuth 和业务应用使用；PassAuth 还包含飞书 ingress 生命周期，尚不属于业务后端 overlay 执行器，因此保留完整安装。已明确消费者的 formdesk-domain、document-text 继续局部安装；共享 UI 源码继续只发布前端。未知输入和 Nginx 配置变化不静默缩小范围。

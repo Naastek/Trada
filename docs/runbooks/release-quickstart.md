@@ -55,7 +55,7 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 | 共享运行时、依赖、根构建配置、PassAuth 后端、未知路径、工具与业务混合 | `full`；无需签名或审查回执，验证仍只覆盖实际影响 |
 | 迁移 / seed 或内联启动结构变化 | 说明影响并取得一次人工确认；使用 `--confirm-risky-change`，见[迁移确认](scoped-release.md#迁移与一次人工确认) |
 | 只改发布工具 | `--tools-only`（是否需要安装到服务器由发布人确认） |
-| Folio 正式资料模式切换 | 按[专用流程](folio-primary-cutover.md)取得一次确认后执行 `--folio-primary --confirm-risky-change` |
+| Folio primary 升级与恢复 | 按[运行与恢复](folio-primary-cutover.md)保留现有 journal 模式；首次切换入口已退役 |
 | 上次 read-model 发布失败 | `--folio-read-model --recover-failed-commit <失败 SHA>` |
 
 完整发布和 read-model 发布都会进入维护门，全部 Trada 应用短时返回 503。

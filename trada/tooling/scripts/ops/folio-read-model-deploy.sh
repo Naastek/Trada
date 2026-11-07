@@ -1,7 +1,5 @@
 # Sourced only by the confirmed full-release controller. No action on source.
 folio_read_model_requested=0
-folio_primary_requested=0
-folio_primary_transition=0
 folio_read_model_fenced=0
 folio_read_model_state_dir="${TRADA_FOLIO_CUTOVER_DIR:-/var/lib/trada-folio-cutover}"
 folio_read_model_journal="$folio_read_model_state_dir/pending.json"
@@ -13,12 +11,6 @@ folio_read_model_failed_release=""
 folio_read_model_preflight() {
   [[ "$folio_read_model_state_dir" == /* ]] || return 1
   require_systemd_unquoted_path TRADA_FOLIO_CUTOVER_DIR "$folio_read_model_state_dir"
-  if [[ -f "$release_root/.trada-folio-primary" ]]; then
-    folio_primary_requested=1
-    if [[ ! -f "$release_root/.trada-folio-read-model-recovery" ]]; then
-      [[ "$(cat "$release_root/.trada-confirm-risky-change" 2>/dev/null)" == "$confirmed_release_head" ]] || return 1
-    fi
-  fi
   if [[ -f "$release_root/.trada-folio-read-model" ]]; then
     [[ -f "$release_root/.trada-force-full" ]] || {
       echo 'Read-model cutover requires an explicit full release.' >&2; return 1;
@@ -58,10 +50,16 @@ folio_read_model_preflight() {
   fi
 }
 
-# A verified frontend-only plan exits before this gate. All backend paths still
-# require explicit read-model handling, including an explicitly forced full release.
+# Unrelated scoped Apps keep the existing Folio fence. Folio backend and full
+# releases still require explicit read-model handling.
 folio_read_model_require_backend_mode() {
   if sudo test -e "$folio_read_model_journal" || sudo test -L "$folio_read_model_journal"; then
+    # A scoped release that leaves Folio untouched cannot invalidate its bound
+    # release directory or startup fence. Pending recovery was checked above.
+    if [[ ! -f "$release_root/.trada-force-full" && -f "$rollback_root/frontend-plan.json" ]] &&
+      node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1]));process.exit(p.mode==="app"&&!p.backendApps.includes("folio")?0:1)' "$rollback_root/frontend-plan.json"; then
+      return 0
+    fi
     [[ "$folio_read_model_requested" == 1 ]] || {
       echo 'Folio is persistently fenced; backend releases require explicit read-model handling.' >&2; return 1;
     }
@@ -145,16 +143,6 @@ folio_read_model_probe_preflight() {
   sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-probe.mjs" preflight "$passauth_env_file" "$folio_env_file"
 }
 
-# Additive backup schema can be prepared while the old read-model still serves
-# traffic. A missing Feishu structure permission must not create downtime.
-folio_primary_backup_preflight() {
-  [[ "$folio_primary_requested" == 1 ]] || return 0
-  local initialized
-  initialized="$(sudo node --input-type=module -e 'import{readFileSync}from"node:fs";console.log(JSON.parse(readFileSync(process.argv[1],"utf8")).primaryBackupInitialized===true?"yes":"no")' "$folio_read_model_journal")"
-  [[ "$initialized" != yes ]] || return 0
-  sudo bash -c 'set -euo pipefail; set -a; source "$1"; set +a; cd "$2"; node backend/apps/folio/dist-server/server/primaryCutover.js backup-configuration "$3"' primary-backup-preflight "$folio_env_file" "$release_root" "$rollback_root/folio-primary-configuration"
-}
-
 verify_stoka_projection_locks() {
   local operation="$1" marker
   [[ "$stoka_lock_input_fd" == 8 ]] || return 1
@@ -202,16 +190,6 @@ folio_read_model_prepare() {
     [[ "$existing_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
     prepare_command=prepare-next
     prepare_args+=(--expected-commit "$existing_commit")
-  fi
-  if [[ "$folio_primary_requested" == 1 && -z "$folio_read_model_recovery_expected" ]]; then
-    local runtime_mode
-    runtime_mode="$(sudo node --input-type=module -e 'import{readFileSync}from"node:fs";console.log(JSON.parse(readFileSync(process.argv[1],"utf8")).runtimeMode??"read-model")' "$folio_read_model_journal")"
-    if [[ "$runtime_mode" == read-model ]]; then
-      sudo test -s "$folio_read_model_state_dir/primary-approved.json" || { echo 'Approved primary identities are missing.' >&2; return 1; }
-      prepare_command=prepare-primary
-      prepare_args+=(--retained "$quiesced_backup_root/folio-primary-original")
-      folio_primary_transition=1
-    fi
   fi
   sudo node "$candidate_guard" "$prepare_command" "${prepare_args[@]}"
   # Prepared denies all read-model startup until the independent fence is durable.
