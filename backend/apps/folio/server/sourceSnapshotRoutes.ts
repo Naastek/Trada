@@ -127,7 +127,7 @@ export function createSourceSnapshotRoutes(repository: Repository, baselines: Ba
         if (sku && (!product || !Array.isArray(sku.fields['所属产品']) || sku.fields['所属产品'].length !== 1 || sku.fields['所属产品'][0] !== product.id)) throw new HttpError(409, '产品与规格关联需要核对')
         const selectionIssues = records.flatMap((record): ConsumerSourceSnapshot['selectionIssues'] => {
           if (record.availability !== 'available') return [{ recordId: record.id, reason: 'archived' as const }]
-          if (record.fields['资料状态'] === '停用') return [{ recordId: record.id, reason: 'inactive' as const }]
+          if (record.fields['资料状态'] === '归档') return [{ recordId: record.id, reason: 'inactive' as const }]
           if (!['pending', 'synced'].includes(record.syncStatus)) return [{ recordId: record.id, reason: 'needs-review' as const }]
           if (!hasSourcePurpose(app, sourceTable, revisions.find(item => item.recordId === record.id)!, repository.isAutomaticConsumerSource(app, sourceTable, sourceRecordId))) return [{ recordId: record.id, reason: 'ineligible-purpose' as const }]
           return []

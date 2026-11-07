@@ -35,12 +35,12 @@ describe('Folio HTTP 边界', () => {
   })
   it('creates and updates full fields with a version CAS', async () => {
     const created = await request(server).post('/api/records/groups').send({ fields: { '集团名称': '合成集团', '资料状态': null } }).expect(201)
-    expect(created.body.record.fields['资料状态']).toBe('使用中')
-    await request(server).put(`/api/records/groups/${created.body.record.id}`).send({ version: created.body.record.version, fields: { '集团名称': '合成集团二号', '集团类型': null, '简称': null, '资料状态': '使用中' } }).expect(200)
-    await request(server).put(`/api/records/groups/${created.body.record.id}`).send({ version: created.body.record.version, fields: { '集团名称': '过期写入', '集团类型': null, '简称': null, '资料状态': '使用中' } }).expect(409)
+    expect(created.body.record.fields['资料状态']).toBe('正常')
+    await request(server).put(`/api/records/groups/${created.body.record.id}`).send({ version: created.body.record.version, fields: { '集团名称': '合成集团二号', '集团类型': null, '简称': null, '资料状态': '正常' } }).expect(200)
+    await request(server).put(`/api/records/groups/${created.body.record.id}`).send({ version: created.body.record.version, fields: { '集团名称': '过期写入', '集团类型': null, '简称': null, '资料状态': '正常' } }).expect(409)
   })
   it('keeps contacts versioned and gives Label only active entity and contact fields with a separate token', async () => {
-    const entity = repository.createRecord({ kind: 'entities', fields: { 全名: '样品主体甲', 简称: null, 主体用途: ['我方主体'], 所属集团: [], 税号: 'private-tax', 登记地址: 'private-address', 营业执照: [], 其他资质: [], 资料状态: '使用中' }, actorAuthUserId: 'admin' })
+    const entity = repository.createRecord({ kind: 'entities', fields: { 全名: '样品主体甲', 简称: null, 主体用途: ['我方主体'], 所属集团: [], 税号: 'private-tax', 登记地址: 'private-address', 营业执照: [], 其他资质: [], 资料状态: '正常' }, actorAuthUserId: 'admin' })
     const labelServer = await startServer(createApp(repository, { labelToken: 'local-label-service-token' }))
     await request(labelServer).get('/internal/label/catalog').expect(401)
     await request(labelServer).get('/internal/label/catalog').set('x-folio-service-token', 'wrong').expect(401)
@@ -53,12 +53,12 @@ describe('Folio HTTP 边界', () => {
     expect(revisions.body.revisions.map((item: { contact: { version: number } }) => item.contact.version)).toEqual([2, 1])
     const impact = await request(server).get(`/api/records/entities/${entity.id}/impact`).expect(200)
     expect(impact.body.references).toEqual([{ id: contact.id, kind: 'contacts', code: null, label: '联系人乙' }])
-    await request(server).put(`/api/records/entities/${entity.id}`).send({ fields: { ...entity.fields, 资料状态: '停用' }, version: entity.version }).expect(409)
+    await request(server).put(`/api/records/entities/${entity.id}`).send({ fields: { ...entity.fields, 资料状态: '归档' }, version: entity.version }).expect(409)
     const catalog = await request(labelServer).get('/internal/label/catalog').set('x-folio-service-token', 'local-label-service-token').expect(200)
     expect(catalog.body).toEqual({ entities: [{ id: entity.id, version: entity.version, code: entity.code, name: '样品主体甲', usage: ['我方主体'] }], contacts: [{ id: contact.id, version: updated.body.contact.version, name: '联系人乙', phone: '13800000000', entityId: entity.id, entityVersion: entity.version }] })
     expect(JSON.stringify(catalog.body)).not.toContain('private-tax')
-    await request(server).put(`/api/contacts/${contact.id}`).send({ ...updated.body.contact, status: '停用', version: updated.body.contact.version }).expect(409)
-    await request(server).put(`/api/contacts/${contact.id}`).send({ ...updated.body.contact, status: '停用', version: updated.body.contact.version, confirmDeactivate: true }).expect(200)
+    await request(server).put(`/api/contacts/${contact.id}`).send({ ...updated.body.contact, status: '归档', version: updated.body.contact.version }).expect(409)
+    await request(server).put(`/api/contacts/${contact.id}`).send({ ...updated.body.contact, status: '归档', version: updated.body.contact.version, confirmDeactivate: true }).expect(200)
     const afterStop = await request(labelServer).get('/internal/label/catalog').set('x-folio-service-token', 'local-label-service-token').expect(200)
     expect(afterStop.body.contacts).toEqual([])
   })
@@ -72,7 +72,7 @@ describe('Folio HTTP 边界', () => {
     await request(granted).get('/api/projection').set('cookie', 'passauth_session=synthetic').expect(403)
   })
   it('exposes global history and validates task assignees before persisting a transfer', async () => {
-    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '全局事项资料', 集团类型: null, 简称: null, 资料状态: '使用中' }, actorAuthUserId: 'admin', actorDisplayName: '管理员' })
+    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '全局事项资料', 集团类型: null, 简称: null, 资料状态: '正常' }, actorAuthUserId: 'admin', actorDisplayName: '管理员' })
     const conflict = repository.createSyncConflict({ recordId: record.id, fieldName: '集团名称', localValue: '全局事项资料', externalValue: '飞书资料', baselineValue: '旧资料', expectedRecordVersion: record.version })
     const app = await startServer(createApp(repository, { authOverride: { authUserId: 'editor', username: 'editor', displayName: '编辑者', isPlatformAdmin: false, canEdit: true }, taskAssignees: async () => [{ id: 'editor', displayName: '编辑者' }, { id: 'other', displayName: '另一编辑者' }] }))
     const history = await request(app).get('/api/history').query({ q: '全局事项', actor: '管理' }).expect(200)
@@ -87,7 +87,7 @@ describe('Folio HTTP 边界', () => {
     expect(assigned.body.task.events).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'assigned', note: '请处理' })]))
   })
   it('resolves an old Folio actor ID through the authorized account directory without claiming it was the recorded historical name', async () => {
-    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '待解析操作者', 集团类型: null, 简称: null, 资料状态: '使用中' }, actorAuthUserId: 'former-editor' })
+    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '待解析操作者', 集团类型: null, 简称: null, 资料状态: '正常' }, actorAuthUserId: 'former-editor' })
     const directory = vi.fn(async () => [{ id: 'former-editor', displayName: '原维护人' }])
     const app = await startServer(createApp(repository, { authOverride: { authUserId: 'reader', username: 'reader', displayName: '阅读者', isPlatformAdmin: false, canEdit: false }, actorDirectory: directory }))
     const response = await request(app).get(`/api/records/groups/${record.id}/history`).expect(200)
@@ -98,7 +98,7 @@ describe('Folio HTTP 边界', () => {
     expect(directory).toHaveBeenCalledTimes(2)
   })
   it('keeps history readable when the account directory is unavailable', async () => {
-    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '目录不可用资料', 集团类型: null, 简称: null, 资料状态: '使用中' }, actorAuthUserId: 'former-editor' })
+    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '目录不可用资料', 集团类型: null, 简称: null, 资料状态: '正常' }, actorAuthUserId: 'former-editor' })
     const app = await startServer(createApp(repository, { authOverride: { authUserId: 'reader', username: 'reader', displayName: '阅读者', isPlatformAdmin: false, canEdit: false }, actorDirectory: async () => { throw new Error('directory unavailable') } }))
     const response = await request(app).get(`/api/records/groups/${record.id}/history`).expect(200)
     expect(response.body.changes).toEqual(expect.arrayContaining([expect.objectContaining({ actor: { authUserId: 'former-editor', displayName: null } })]))
@@ -120,7 +120,7 @@ describe('Folio HTTP 边界', () => {
     await request(editor).post(`/api/tasks/${projectionTask.id}/transfer`).send({ expectedVersion: projectionTask.version, assigneeAuthUserId: 'admin' }).expect(403)
   })
   it('lets viewers assign and transfer a visible conflict without granting resolution or record-edit permission', async () => {
-    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '分派资料', 资料状态: '使用中' }, actorAuthUserId: 'admin' })
+    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '分派资料', 资料状态: '正常' }, actorAuthUserId: 'admin' })
     repository.createSyncConflict({ recordId: record.id, fieldName: '集团名称', localValue: '分派资料', externalValue: '飞书资料', baselineValue: '旧资料', expectedRecordVersion: record.version })
     const viewer = await startServer(createApp(repository, { authOverride: { authUserId: 'viewer', username: 'viewer', displayName: '查看者', isPlatformAdmin: false, canEdit: false }, taskAssignees: async () => [{ id: 'editor-a', displayName: '维护甲' }, { id: 'editor-b', displayName: '维护乙' }] }))
     const task = (await request(viewer).get('/api/tasks').expect(200)).body.tasks[0]
@@ -137,8 +137,8 @@ describe('Folio HTTP 边界', () => {
   it('propagates local deactivation and missing archival without requiring Feishu', async () => {
     const run = vi.fn(async () => ({ status: 'unconfigured', errors: 0, conflicts: 0 }))
     const projectionServer = await startServer(createApp(repository, { authOverride: { authUserId: 'editor', username: 'editor', displayName: '维护人', isPlatformAdmin: false, canEdit: true }, projection: { run, status: () => ({ configured: true, running: false, lastRun: null, conflicts: [] }), getManagedFields: () => [], resolveConflict: async () => ({ recordId: '', recordVersion: 1, choice: 'folio' }) } }))
-    const record = repository.createRecord({ kind: 'products', fields: { 产品名称: '同步验收产品', 品牌: null, 资料状态: '使用中' }, actorAuthUserId: 'editor' })
-    const updated = await request(projectionServer).put(`/api/records/products/${record.id}`).send({ version: record.version, fields: { ...record.fields, 资料状态: '停用' } }).expect(200)
+    const record = repository.createRecord({ kind: 'products', fields: { 产品名称: '同步验收产品', 品牌: null, 资料状态: '正常' }, actorAuthUserId: 'editor' })
+    const updated = await request(projectionServer).put(`/api/records/products/${record.id}`).send({ version: record.version, fields: { ...record.fields, 资料状态: '归档' } }).expect(200)
     expect(updated.body.projection).toMatchObject({ status: 'unconfigured', errors: 0 })
     expect(run).toHaveBeenCalledTimes(1)
     run.mockRejectedValueOnce(new Error('synthetic projection failure'))
@@ -161,7 +161,7 @@ describe('Folio HTTP 边界', () => {
       resolveConflict,
     }
     const admin = await startServer(createApp(repository, { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true }, projection }))
-    const mapped = repository.createRecord({ kind: 'groups', fields: { '集团名称': '投影资料', '集团类型': null, '简称': null, '资料状态': '使用中' }, actorAuthUserId: 'admin' })
+    const mapped = repository.createRecord({ kind: 'groups', fields: { '集团名称': '投影资料', '集团类型': null, '简称': null, '资料状态': '正常' }, actorAuthUserId: 'admin' })
     repository.registerSourceMapping({ kind: 'groups', sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'C-1', recordId: mapped.id, externalId: 'source-C-1' })
     const mappedSource = await request(admin).get('/api/source').query({ app: 'formdesk', table: 'customers', id: 'C-1' }).expect(200)
     expect(mappedSource.body.managedFields).toEqual(['name'])

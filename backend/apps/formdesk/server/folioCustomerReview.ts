@@ -25,7 +25,7 @@ export function registerFolioCustomerReview(router: Router, repository: Reposito
       if (ownMappings.length !== 1 || !(ownMappings[0].recordId === groupId || retry && ownMappings[0].recordId === targetId)) throw new HttpError(409, '原集团关联已变化，请刷新后重新核对')
       if (!data.records.some(record => record.id === groupId && record.kind === 'groups')) throw new HttpError(409, '原集团资料不存在，请先核对资料来源')
       const target = data.records.find(record => record.id === targetId)
-      if (!target || target.kind !== 'entities' || target.availability !== 'available' || target.fields['资料状态'] === '停用' || !Array.isArray(target.fields['主体用途']) || !target.fields['主体用途'].includes('往来主体') || !Array.isArray(target.fields['往来角色']) || !target.fields['往来角色'].includes('客户')) throw new HttpError(409, '请选择使用中的客户公司主体')
+      if (!target || target.kind !== 'entities' || target.availability !== 'available' || ['停用', '归档'].includes(String(target.fields['资料状态'])) || !Array.isArray(target.fields['主体用途']) || !target.fields['主体用途'].includes('往来主体') || !Array.isArray(target.fields['往来角色']) || !target.fields['往来角色'].includes('客户')) throw new HttpError(409, '请选择使用中的客户公司主体')
       if (!Number.isSafeInteger(body.recordVersion) || body.recordVersion !== target.version) throw new HttpError(409, '公司资料已变化，请刷新后重新核对')
       if (data.mappings.some(item => item.sourceSystem === 'formdesk' && item.sourceTable === 'customers' && item.recordId === targetId && item.sourceRecordId !== sourceId)) throw new HttpError(409, '所选公司已关联其他客户，请先核对')
       const fields = { name: target.fields['全名'], shortName: target.fields['简称'] ?? '' }

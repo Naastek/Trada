@@ -8,11 +8,11 @@ Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体
 
 整合候选的正式入口支持受持久许可约束的 `FOLIO_RUNTIME_MODE=read-model`，默认仍是 `legacy`。只读装配不构造旧同步 writer，主档 mutation 被拒绝，联系人、任务状态与 App 选用登记仍由本地权限控制。隔离测试模式不能代替生产许可；存量对账、启动屏障和发布证明见 [单向主档契约](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md) 与 [切换门槛](../../../docs/runbooks/folio-read-model-cutover.md)。
 
-日常资料类别是 `groups`（往来集团）、`entities`（主体）、`products`、`skus` 和 `locations`（仓库资料）。`memberships` 只保留历史记录、来源映射和修订供读取，不再新增、编辑或同步。维护字段由 `server/catalog.ts` 定义；自动编号、飞书记录 ID、旧仓库客户/收货主体关联和来源证据仍独立保存，不用名称合并，也不把客户关联推断为仓库所属。空标量值是 `null`，可选单条关联是 `[]`，资料状态可为 `null`（待确认），新建记录默认明确写入“使用中”。
+日常资料类别是 `groups`（往来集团）、`entities`（主体）、`products`、`skus` 和 `locations`（仓库资料）。`memberships` 只保留历史记录、来源映射和修订供读取，不再新增、编辑或同步。维护字段由 `server/catalog.ts` 定义；自动编号、飞书记录 ID、旧仓库客户/收货主体关联和来源证据仍独立保存，不用名称合并，也不把客户关联推断为仓库所属。空标量值是 `null`，可选单条关联是 `[]`，资料状态可为 `null`（待确认），新建记录默认明确写入“正常”。
 
 只读模型兼容切换前已可用的空状态资料：须在首批冻结基线中保持同一外部身份，基线修订有可用性证据（旧修订缺字段时须有切换前同身份消费映射），且基础记录未归档。历史修订或任一完整持久快照（包括拒收批次）出现明确状态决定、真实归档/删除或身份变化后，不再享有空值兼容；新记录及未知状态仍不可用。该兼容只恢复读模型可用性和正常投影，不改飞书空字段，不绕过必需父项或应用权限。
 
-联系人使用独立的 `folio_contacts` 与不可变版本表，按稳定主体 ID 关联姓名、联系电话和使用状态，由 Folio 授权账号在“联系人”页维护。在 legacy/read-model 兼容模式中该资料只存在 Folio SQLite，未加入原五表飞书同步；primary 模式另有专用联系人单向备份表，也不进入 FormDesk/Stoka/Richer 旧 consumer 目录。停用联系人或主体会立即退出 Label 新标签候选，已保存的标签应保留所选 ID、版本和文字快照。`GET /internal/label/catalog` 使用独立 `FOLIO_LABEL_TOKEN` 的 `x-folio-service-token` 头，仅返回可用主体 `{id,version,name,usage}` 与联系人 `{id,version,name,phone,entityId,entityVersion}`；未配置令牌时路由拒绝所有请求，既有 Folio 服务仍可运行。预发和生产环境配置非空令牌时必须满足共享强密钥校验。此路由只能经内网调用，公网反代不得开放 `/internal/*`。
+联系人使用独立的 `folio_contacts` 与不可变版本表，按稳定主体 ID 关联姓名、联系电话和使用状态，由 Folio 授权账号在“联系人”页维护。在 legacy/read-model 兼容模式中该资料只存在 Folio SQLite，未加入原五表飞书同步；primary 模式另有专用联系人单向备份表，也不进入 FormDesk/Stoka/Richer 旧 consumer 目录。归档联系人或主体会立即退出 Label 新标签候选，已保存的标签应保留所选 ID、版本和文字快照。`GET /internal/label/catalog` 使用独立 `FOLIO_LABEL_TOKEN` 的 `x-folio-service-token` 头，仅返回可用主体 `{id,version,name,usage}` 与联系人 `{id,version,name,phone,entityId,entityVersion}`；未配置令牌时路由拒绝所有请求，既有 Folio 服务仍可运行。预发和生产环境配置非空令牌时必须满足共享强密钥校验。此路由只能经内网调用，公网反代不得开放 `/internal/*`。
 
 旧资料库必须先在停止 Folio 写入与同步、完成 SQLite 在线备份和飞书字段核对后，使用显式迁移计划升级。新服务对尚未迁移的非空旧库拒绝启动，不在启动时改写业务数据。计划中的每条资料和来源基线都带版本及内容摘要；人工逐条核对新集团角色、主体归属、仓库所属和联系人后才将 `reviewed` 设为 `true`。计划文件包含真实资料，应存放在私有目录、权限 0600，不能提交。
 
@@ -109,3 +109,13 @@ node --import tsx backend/apps/folio/scripts/verifyFeishuRead.ts
 超预算的 stage/setSnapshot 整体回滚，单独持久化固定一行阻止原因，不无限新增失败批次；后续采集与投影暂停，`GET /api/sync` 报告失败，内部就绪为 false，即使上次批次仍是 published。重启或省略环境覆盖不会清除阻止状态；核对可用磁盘后，显式提高合法预算且现有计数低于两项上限，再重启，才可解除阻止。额度内已预留批次可完成发布；重新打开时若计数已达到上限会提前阻止下一次采集。无自动删除、压缩或 VACUUM。
 
 新增表共两张：`folio_read_model_payloads` 与 `folio_read_model_storage`；与 `folio_read_model_source`、`folio_read_model_batches`、`folio_read_model_states` 合计五张读模型表。复算逻辑记账时，应按历史 inline JSON 的 UTF-8 长度、所有 batch 行数和 payload UTF-8 长度加上述行预留计算；已经引用化的新 batch 的短引用字符串由每行预留覆盖，不再重复计费。不要把重算工具写成自动删除或重写历史数据的维护任务。
+
+## 正常与归档
+
+日常资料和联系人只提供“正常”“归档”两个生命周期选项。旧“使用中”读取为“正常”，旧“停用”读取为“归档”；接口兼容旧输入，不批量重写历史记录或修订。联系人 SQLite 的旧枚举保留为存储编码，由仓库边界转换，因此无需删表或不可逆迁移。
+
+`availability` 是接口可选用标志：正常且未被归档保护的记录为 `available`，主动归档或已有删除/读模型保护的记录为 `archived`。Folio 目录显示并可筛选归档资料；归档不删除 ID、来源绑定、修订或历史单据引用。主动归档后可编辑回正常；因来源删除而归档的身份仍走既有恢复核对，不能仅改资料字段绕过删除保护。
+
+FormDesk、Stoka、Richer 的目录、绑定和自动接入同时识别旧停用及新归档，已有投影通过原可用性通道传播归档和恢复。Label 仍只读取正常且可用的主体及联系人。飞书仅单向备份，不增加反向覆盖路径。
+
+同步错误、身份待核对、业务待配置是独立技术或业务结果，不是第三种生命周期。Stoka 的包装单位、港口和仓库类型，Richer 的客户集团和品类等缺项仍按原业务规则阻止选用。旧空状态不擅自转换成明确正常；读模型保留已有证据核对和空值兼容边界，不以改状态绕过核对。

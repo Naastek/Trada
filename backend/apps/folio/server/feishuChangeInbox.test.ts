@@ -19,7 +19,7 @@ describe('Feishu change inbox', () => {
   afterEach(async () => { repository.close(); await rm(directory, { recursive: true, force: true }) })
 
   it('deduplicates a verified callback and attaches it by external identity instead of name', async () => {
-    const fields = { 集团名称: '当前集团', 集团类型: null, 简称: null, 资料状态: '使用中' }
+    const fields = { 集团名称: '当前集团', 集团类型: null, 简称: null, 资料状态: '正常' }
     const record = repository.upsertSyncRecord({ kind: 'groups', externalId: 'rec_stable_001', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
     const client = { resolveUserName: async () => ({ openId: 'ou-editor-1', name: '飞书编辑者' }) } as unknown as FeishuClient
     const inbox = createFeishuChangeInbox(join(directory, 'folio.sqlite'), repository, client, config)
@@ -32,7 +32,7 @@ describe('Feishu change inbox', () => {
   })
   it('normalizes decimal strings in signed numeric snapshots without losing exact evidence', async () => {
     const product = repository.createRecord({kind:'products',fields:{产品名称:'QA 数字产品'},actorAuthUserId:'qa'})
-    const sku = repository.upsertSyncRecord({kind:'skus',externalId:'rec_numeric',fields:{所属产品:[product.id],每包装净含量:12.5,计量单位:'kg',包装单位:'箱',每包装净重:12.5,净重单位:'kg',资料状态:'使用中'},actorAuthUserId:'system:feishu'})
+    const sku = repository.upsertSyncRecord({kind:'skus',externalId:'rec_numeric',fields:{所属产品:[product.id],每包装净含量:12.5,计量单位:'kg',包装单位:'箱',每包装净重:12.5,净重单位:'kg',资料状态:'正常'},actorAuthUserId:'system:feishu'})
     const numericConfig: FeishuConfig = {...config,tables:{...config.tables,skus:{...config.tables.skus,fields:{每包装净含量:'fld_amount'}}}}
     const inbox = createFeishuChangeInbox(join(directory,'folio.sqlite'),repository,{resolveUserName:async()=>null} as unknown as FeishuClient,numericConfig)
     inbox.enqueue({eventId:'evt-numeric',actionIndex:0,appToken:config.appToken,kind:'skus',tableId:config.tables.skus.tableId,recordId:'rec_numeric',action:'record_edited',operator:null,updateTime:null,beforeValue:[{fieldId:'fld_amount',fieldValue:JSON.stringify('12.5')}],afterValue:[{fieldId:'fld_amount',fieldValue:JSON.stringify('13.5')}]})

@@ -5,8 +5,8 @@ import { FeishuError, FOLIO_KINDS, type ExternalRecord, type FeishuClient } from
 import { createRepository } from './repository.js'
 import { createSyncService } from './syncService.js'
 
-const groupFields = (name: string) => normalizeFields('groups', { 集团名称: name, 资料状态: '使用中' })
-const externalGroup = (name: string): ExternalRecord => ({ record_id: 'rec_group_1', fields: { 集团名称: name, 资料状态: '使用中' } })
+const groupFields = (name: string) => normalizeFields('groups', { 集团名称: name, 资料状态: '正常' })
+const externalGroup = (name: string): ExternalRecord => ({ record_id: 'rec_group_1', fields: { 集团名称: name, 资料状态: '正常' } })
 
 function fakeClient(records: Partial<Record<RecordKind, ExternalRecord[]>> = {}) {
   const config = { tables: Object.fromEntries(FOLIO_KINDS.map((kind) => [kind, { fields: Object.fromEntries(getCatalog(kind).fields.map((field) => [field.name, `fld_${kind}_${field.name}`])), codeFieldId: `fld_${kind}_code` }])) } as unknown as FeishuClient['config']
@@ -31,7 +31,7 @@ describe('Folio sync safety', () => {
   it('recovers an entity with the native null empty-link cell without writing to Feishu', async () => {
     const repository = createRepository(':memory:')
     try {
-      const fields = normalizeFields('entities', { 全名: '合成独立主体', 所属集团: [], 资料状态: '使用中' })
+      const fields = normalizeFields('entities', { 全名: '合成独立主体', 所属集团: [], 资料状态: '正常' })
       const local = repository.upsertSyncRecord({ kind: 'entities', externalId: 'rec_entity_empty', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
       repository.markSyncStatus(local.id, { status: 'error', error: '飞书关联字段缺少记录编号' })
       const client = fakeClient({ entities: [{ record_id: 'rec_entity_empty', fields: { ...fields, 所属集团: [{ record_ids: null, table_id: 'tbl_groups', text: null, text_arr: [], type: 'text' }] } }] })
@@ -55,7 +55,7 @@ describe('Folio sync safety', () => {
     const repository = createRepository(':memory:')
     try {
       const group = repository.upsertSyncRecord({ kind: 'groups', externalId: 'rec_group_1', fields: groupFields('旧名'), baseline: groupFields('旧名'), actorAuthUserId: 'system:feishu' })
-      const fields = normalizeFields('entities', { 全名: '合成关联主体', 所属集团: [group.id], 资料状态: '使用中' })
+      const fields = normalizeFields('entities', { 全名: '合成关联主体', 所属集团: [group.id], 资料状态: '正常' })
       const local = repository.upsertSyncRecord({ kind: 'entities', externalId: 'rec_entity_linked', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
       const client = fakeClient({ groups: [externalGroup('旧名')], entities: [{ record_id: 'rec_entity_linked', fields: { ...fields, 所属集团: [cell] } }] })
       const result = await createSyncService(repository, client).run('admin')
@@ -85,9 +85,9 @@ describe('Folio sync safety', () => {
   it('archives a confirmed deleted product and dependent SKU without treating a cleared parent link as a sync failure', async () => {
     const repository = createRepository(':memory:')
     try {
-      const productFields = normalizeFields('products', { 产品名称: '飞书已删除产品', 资料状态: '使用中' })
+      const productFields = normalizeFields('products', { 产品名称: '飞书已删除产品', 资料状态: '正常' })
       const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-product', fields: productFields, baseline: productFields, actorAuthUserId: 'system:feishu' })
-      const skuFields = normalizeFields('skus', { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '使用中' })
+      const skuFields = normalizeFields('skus', { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '正常' })
       const sku = repository.upsertSyncRecord({ kind: 'skus', externalId: 'rec-sku', fields: skuFields, baseline: skuFields, actorAuthUserId: 'system:feishu' })
       // Existing production data may have been manually archived before this
       // deletion-event workflow is introduced. A later full snapshot must
@@ -152,7 +152,7 @@ describe('Folio sync safety', () => {
       const evidence = repository.recordExternalDeletionEvidence({ recordId: local.id, externalId: 'rec-deleted', beforeFields: { 自定义备注: '保留' } })
       const deleted = repository.confirmExternalDeletionEvidence(evidence.id)
       const client = fakeClient()
-      const restoredExternal = { record_id: 'rec-restored', fields: { 集团名称: '恢复产品', 资料状态: '使用中', 自定义备注: '保留' } }
+      const restoredExternal = { record_id: 'rec-restored', fields: { 集团名称: '恢复产品', 资料状态: '正常', 自定义备注: '保留' } }
       vi.mocked(client.createRecord).mockResolvedValue(restoredExternal)
       vi.mocked(client.getRecord).mockResolvedValue(restoredExternal)
       const projection = { run: vi.fn().mockResolvedValueOnce({ status: 'failed', checked: 1, updated: 0, conflicts: 0, errors: 1 }).mockResolvedValueOnce({ status: 'succeeded', checked: 1, updated: 1, conflicts: 0, errors: 0 }), status: vi.fn(() => ({ configured: true, running: false, lastRun: null, conflicts: [] })) }
@@ -194,8 +194,8 @@ describe('Folio sync safety', () => {
       const event = repository.recordExternalDeletionEvidence({ recordId: local.id, externalId: 'rec-deleted', beforeFields: { 历史备注: '必须保留' } })
       const deleted = repository.confirmExternalDeletionEvidence(event.id)
       const client = fakeClient()
-      vi.mocked(client.createRecord).mockResolvedValue({ record_id: 'rec-restored', fields: { 集团名称: '扩展字段恢复', 资料状态: '使用中', 历史备注: '必须保留' } })
-      vi.mocked(client.getRecord).mockResolvedValue({ record_id: 'rec-restored', fields: { 集团名称: '扩展字段恢复', 资料状态: '使用中' } })
+      vi.mocked(client.createRecord).mockResolvedValue({ record_id: 'rec-restored', fields: { 集团名称: '扩展字段恢复', 资料状态: '正常', 历史备注: '必须保留' } })
+      vi.mocked(client.getRecord).mockResolvedValue({ record_id: 'rec-restored', fields: { 集团名称: '扩展字段恢复', 资料状态: '正常' } })
       const sync = createSyncService(repository, client)
       await expect(sync.restoreDeletion(event.id, deleted.version, { authUserId: 'platform-admin', displayName: '平台管理员' })).rejects.toThrow('扩展字段“历史备注”未保留')
       const failed = repository.listDeletionNotices('reader', 'folio').find((notice) => notice.id === event.id)!
@@ -214,9 +214,9 @@ describe('Folio sync safety', () => {
       const started = repository.beginDeletionRestore(event.id, deleted.version, { authUserId: 'platform-admin', displayName: '平台管理员' })
       repository.markRestoreCreateStarted(event.id)
       const uncertain = repository.markRestoreCreationUncertain(event.id, started.notice.version, '飞书恢复新增结果待核对')
-      const candidate = { record_id: 'rec-candidate', fields: { 集团名称: '人工核对恢复', 资料状态: '使用中', 历史备注: '保留' } }
+      const candidate = { record_id: 'rec-candidate', fields: { 集团名称: '人工核对恢复', 资料状态: '正常', 历史备注: '保留' } }
       const client = fakeClient()
-      vi.mocked(client.getRecord).mockResolvedValueOnce({ record_id: 'rec-candidate', fields: { 集团名称: '人工核对恢复', 资料状态: '使用中', 历史备注: '错误值' } }).mockResolvedValue(candidate)
+      vi.mocked(client.getRecord).mockResolvedValueOnce({ record_id: 'rec-candidate', fields: { 集团名称: '人工核对恢复', 资料状态: '正常', 历史备注: '错误值' } }).mockResolvedValue(candidate)
       const projection = { run: vi.fn().mockResolvedValue({ status: 'succeeded', checked: 1, updated: 1, conflicts: 0, errors: 0 }), status: vi.fn(() => ({ configured: true, running: false, lastRun: null, conflicts: [] })) }
       const sync = createSyncService(repository, client, projection)
       await expect(sync.resolveUncertainDeletionRestore(event.id, uncertain.version, 'rec-candidate', { authUserId: 'platform-admin', displayName: '平台管理员' })).rejects.toThrow('扩展字段“历史备注”未保留')
@@ -240,7 +240,7 @@ describe('Folio sync safety', () => {
       repository.markRestoreCreateStarted(event.id)
       const uncertain = repository.markRestoreCreationUncertain(event.id, started.notice.version, '飞书恢复新增结果待核对')
       const client = fakeClient()
-      vi.mocked(client.getRecord).mockResolvedValue({ record_id: 'rec-other', fields: { 集团名称: '不可误绑', 资料状态: '使用中' } })
+      vi.mocked(client.getRecord).mockResolvedValue({ record_id: 'rec-other', fields: { 集团名称: '不可误绑', 资料状态: '正常' } })
       await expect(createSyncService(repository, client).resolveUncertainDeletionRestore(event.id, uncertain.version, other.externalId!, { authUserId: 'platform-admin', displayName: '平台管理员' })).rejects.toThrow('已关联其他 Folio 资料')
       expect(repository.listDeletionNotices('reader', 'folio').find((notice) => notice.id === event.id)).toMatchObject({ status: 'restore_failed', needsRestoreBinding: true })
     } finally { repository.close() }

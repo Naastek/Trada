@@ -5,6 +5,7 @@ import type { FolioCatalogRecord } from './folioCatalog'
 it('requires a customer counterparty entity for a new FormDesk customer choice', () => {
   const base: FolioCatalogRecord = { id: 'entity', kind: 'entities', version: 1, availability: 'available', fields: { 主体用途: ['往来主体'], 往来角色: ['客户', '供应商'] } }
   expect(isDirectFolioRecord('customers', base)).toBe(true)
+  for (const status of ['停用', '归档']) expect(isDirectFolioRecord('customers', { ...base, fields: { ...base.fields, 资料状态: status } })).toBe(false)
   expect(isDirectFolioRecord('customers', { ...base, kind: 'groups' })).toBe(false)
   expect(isDirectFolioRecord('customers', { ...base, fields: { 主体用途: ['往来主体'], 往来角色: ['供应商'] } })).toBe(false)
   expect(isDirectFolioRecord('customers', { ...base, fields: { 主体用途: ['我方主体'], 往来角色: ['客户'] } })).toBe(false)

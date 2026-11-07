@@ -17,7 +17,7 @@ export function FolioCustomerReviewDialog({ group, customer, catalog, onClose, o
   const [error, setError] = useState('')
   const pending = catalog.pendingBindings?.find(item => item.sourceRecordId === customer.id && item.legacyGroupId === group.id)
   const targetId = pending?.folioRecordId || selectedId
-  const candidates = catalog.records.filter(item => item.kind === 'entities' && item.availability === 'available' && item.fields['资料状态'] !== '停用' && folioPurposeMatches('customers', item) &&
+  const candidates = catalog.records.filter(item => item.kind === 'entities' && item.availability === 'available' && !['停用', '归档'].includes(String(item.fields['资料状态'])) && folioPurposeMatches('customers', item) &&
     (!catalog.boundRecordIds.includes(item.id) || pending?.folioRecordId === item.id) &&
     !catalog.pendingBindings?.some(binding => binding.folioRecordId === item.id && binding.sourceRecordId !== customer.id) &&
     (!pending || item.id === pending.folioRecordId))

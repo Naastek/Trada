@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { ApiError, folioApi, type Bootstrap, type ContactRevision, type FolioContact } from './api'
 
 type Draft = Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'status'>
-const emptyDraft: Draft = { entityId: '', name: '', phone: '', status: '使用中' }
+const emptyDraft: Draft = { entityId: '', name: '', phone: '', status: '正常' }
 const nameOf = (record: Bootstrap['records'][number]) => String(record.fields['全名'] ?? '未命名主体')
 
 export function FolioContactsPage({ boot, onDirtyChange, onSaved }: { boot: Bootstrap; onDirtyChange: (dirty: boolean) => void; onSaved: () => void }) {
@@ -27,7 +27,7 @@ export function FolioContactsPage({ boot, onDirtyChange, onSaved }: { boot: Boot
   const [revisions, setRevisions] = useState<ContactRevision[] | null>(null)
   const [revisionError, setRevisionError] = useState('')
   const { confirm, confirmDialog } = useConfirmDialog()
-  const entities = useMemo(() => boot.records.filter((record) => record.kind === 'entities' && record.availability === 'available' && record.fields['资料状态'] === '使用中'), [boot.records])
+  const entities = useMemo(() => boot.records.filter((record) => record.kind === 'entities' && record.availability === 'available' && record.fields['资料状态'] === '正常'), [boot.records])
   const entityName = (id: string) => { const entity = boot.records.find((record) => record.kind === 'entities' && record.id === id); return entity ? nameOf(entity) : '所属主体已失效' }
   const visible = (contacts ?? []).filter((contact) => [contact.name, contact.phone, entityName(contact.entityId)].some((value) => value.toLocaleLowerCase('zh-CN').includes(query.trim().toLocaleLowerCase('zh-CN'))))
 
@@ -81,8 +81,8 @@ export function FolioContactsPage({ boot, onDirtyChange, onSaved }: { boot: Boot
   async function save() {
     if (busy || !canWrite) return
     let confirmDeactivate = false
-    if (selected?.status === '使用中' && draft.status === '停用') {
-      if (!(await confirm({ title: '确认停用联系人', message: '停用后将不再供 Label 选择；已保存标签需重新选择联系人才能打印。', confirmLabel: '确认停用' }))) return
+    if (selected?.status === '正常' && draft.status === '归档') {
+      if (!(await confirm({ title: '确认归档联系人', message: '归档后将不再供 Label 选择；已保存标签需重新选择联系人才能打印。', confirmLabel: '确认归档' }))) return
       confirmDeactivate = true
     }
     setBusy(true); setError('')
@@ -120,7 +120,7 @@ export function FolioContactsPage({ boot, onDirtyChange, onSaved }: { boot: Boot
         <SelectField disabled={!canWrite || busy} label="所属主体" options={entityOptions} required sortOptions={false} value={draft.entityId} onChange={(entityId) => { setDraft((current) => ({ ...current, entityId })); setDirty(true) }} />
         <Field disabled={!canWrite || busy} label="姓名" required value={draft.name} onChange={(name) => { setDraft((current) => ({ ...current, name })); setDirty(true) }} />
         <Field disabled={!canWrite || busy} label="联系电话" required type="tel" value={draft.phone} onChange={(phone) => { setDraft((current) => ({ ...current, phone })); setDirty(true) }} />
-        <ChoiceSelectField disabled={!canWrite || busy} label="资料状态" options={[{ value: '使用中', label: '使用中' }, { value: '停用', label: '停用' }]} selectedValues={[draft.status]} sortOptions={false} onSelectedValuesChange={(values) => { setDraft((current) => ({ ...current, status: values[0] === '停用' ? '停用' : '使用中' })); setDirty(true) }} />
+        <ChoiceSelectField disabled={!canWrite || busy} label="资料状态" options={[{ value: '正常', label: '正常' }, { value: '归档', label: '归档' }]} selectedValues={[draft.status]} sortOptions={false} onSelectedValuesChange={(values) => { setDraft((current) => ({ ...current, status: values[0] === '归档' ? '归档' : '正常' })); setDirty(true) }} />
       </FormGrid>
       {error ? <ErrorState message={error} /> : null}
       {selected ? <section className="folio-history"><TextAction onClick={() => void loadRevisions()}>{revisions ? '刷新资料版本' : '资料版本'}</TextAction>{revisionError ? <ErrorState message={revisionError} /> : null}{revisions ? <ScrollArea viewportClassName="folio-contacts__revisions-viewport"><ul className="folio-contacts__revisions">{revisions.map((revision) => <li key={revision.contact.version}>版本 {revision.contact.version}，{revision.contact.name}，{revision.contact.phone}，{entityName(revision.contact.entityId)}（当前名称），{revision.contact.status}，{revision.actorDisplayName ?? '未记录操作人'}，{new Date(revision.recordedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</li>)}</ul></ScrollArea> : null}</section> : null}

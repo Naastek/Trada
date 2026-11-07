@@ -16,7 +16,7 @@ describe('durable deletion evidence inbox', () => {
     const directory = mkdtempSync(join(tmpdir(), 'folio-event-inbox-'))
     const path = join(directory, 'folio.sqlite')
     const repository = createRepository(path)
-    const product = repository.upsertSyncRecord({ kind: 'products', externalId: deletion.recordId, fields: { 产品名称: 'QA 删除证据产品', 品牌: null, 资料状态: '使用中' }, actorAuthUserId: 'qa' })
+    const product = repository.upsertSyncRecord({ kind: 'products', externalId: deletion.recordId, fields: { 产品名称: 'QA 删除证据产品', 品牌: null, 资料状态: '正常' }, actorAuthUserId: 'qa' })
     const resolveUserName = vi.fn(async () => ({ openId: 'ou-synthetic', name: '合成删除人' }))
     const client = { resolveUserName } as unknown as FeishuClient
     let inbox = createDeletionEventInbox(path, repository, client, config)
@@ -44,7 +44,7 @@ describe('durable deletion evidence inbox', () => {
     const client = { resolveUserName: vi.fn(async () => { throw new Error('directory unavailable') }) } as unknown as FeishuClient
     const inbox = createDeletionEventInbox(path, repository, client, config)
     try {
-      const product = repository.upsertSyncRecord({ kind: 'products', externalId: deletion.recordId, fields: { 产品名称: 'QA 身份保留产品', 品牌: null, 资料状态: '使用中' }, actorAuthUserId: 'qa' })
+      const product = repository.upsertSyncRecord({ kind: 'products', externalId: deletion.recordId, fields: { 产品名称: 'QA 身份保留产品', 品牌: null, 资料状态: '正常' }, actorAuthUserId: 'qa' })
       inbox.enqueue(deletion); await inbox.process()
       const db = new DatabaseSync(path, { readOnly: true })
       try { expect(db.prepare('select actor_name,actor_open_id,event_id,action_index from folio_deletion_events').get()).toMatchObject({ actor_name: null, actor_open_id: 'ou-synthetic', event_id: deletion.eventId, action_index: deletion.actionIndex }) } finally { db.close() }
@@ -58,7 +58,7 @@ describe('durable deletion evidence inbox', () => {
     const resolveUserName = vi.fn()
     const inbox = createDeletionEventInbox(path, repository, { resolveUserName } as unknown as FeishuClient, config)
     try {
-      repository.createRecord({ kind: 'products', fields: { 产品名称: 'QA 同名资料', 品牌: null, 资料状态: '使用中' }, actorAuthUserId: 'qa' })
+      repository.createRecord({ kind: 'products', fields: { 产品名称: 'QA 同名资料', 品牌: null, 资料状态: '正常' }, actorAuthUserId: 'qa' })
       inbox.enqueue(deletion); await inbox.process()
       expect(resolveUserName).not.toHaveBeenCalled()
       expect(repository.listDeletionNotices('qa', 'folio')).toEqual([])

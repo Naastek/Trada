@@ -12,7 +12,11 @@ export type CatalogFields = Record<string, string | number | null | string[] | A
 export interface CatalogField { name: string; type: FieldType; required?: boolean; options?: readonly string[]; target?: RecordKind; single?: boolean; derived?: boolean }
 export interface Catalog { key: RecordKind; label: string; nameField: string; fields: readonly CatalogField[] }
 
-const status = ['使用中', '停用'] as const
+export function normalizeLifecycleStatus(value: unknown) {
+  return value === '使用中' ? '正常' : value === '停用' ? '归档' : value
+}
+
+const status = ['正常', '归档'] as const
 const text = (name: string, required = false): CatalogField => ({ name, type: 'text', ...(required ? { required: true } : {}) })
 const date = (name: string, required = false): CatalogField => ({ name, type: 'date', ...(required ? { required: true } : {}) })
 const select = (name: string, options: readonly string[], required = false): CatalogField => ({ name, type: 'select', options, ...(required ? { required: true } : {}) })
@@ -46,7 +50,7 @@ export function normalizeFields(kind: RecordKind, input: unknown): CatalogFields
   const catalog = getCatalog(kind); const allowed = new Map(catalog.fields.map((field) => [field.name, field])); const normalized: CatalogFields = {}
   for (const name of Object.keys(input)) if (!allowed.has(name)) throw new HttpError(400, `不支持字段：${name}`)
   for (const field of catalog.fields) {
-    const source = input[field.name]
+    const source = field.name === '资料状态' ? normalizeLifecycleStatus(input[field.name]) : input[field.name]
     if (field.derived) continue
     if (source === undefined || source === null) {
       if (field.required) throw new HttpError(400, `${field.name}为必填项`)

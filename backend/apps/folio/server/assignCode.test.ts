@@ -11,7 +11,7 @@ it('assigns a missing code on the original record once, versions and queues it, 
   const dir = mkdtempSync(join(tmpdir(), 'folio-numbering-'))
   const path = join(dir, 'test.sqlite')
   const legacy = createRepository(path)
-  const record = legacy.createRecord({ kind: 'groups', fields: { 集团名称: '待补号集团', 往来角色: ['客户'], 资料状态: '使用中' }, actorAuthUserId: 'admin' })
+  const record = legacy.createRecord({ kind: 'groups', fields: { 集团名称: '待补号集团', 往来角色: ['客户'], 资料状态: '正常' }, actorAuthUserId: 'admin' })
   const legacyApp = createApp(legacy, { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true } }).listen(0, '127.0.0.1')
   await once(legacyApp, 'listening')
   await request(legacyApp).post(`/api/records/groups/${record.id}/assign-code`).send({ version: 1 }).expect(409)
@@ -30,7 +30,7 @@ it('assigns a missing code on the original record once, versions and queues it, 
     expect(repository.listRecords()).toHaveLength(1)
     expect(repository.listRecordRevisions('groups', record.id).some(row => row.version === 2 && row.code === 'FOL-G-000001')).toBe(true)
     expect(repository.primary!.jobs().filter(job => job.recordId === record.id)).toEqual(expect.arrayContaining([expect.objectContaining({ target: 'backup', version: 2, state: 'pending' }), expect.objectContaining({ target: 'projection', version: 2, state: 'pending' })]))
-    const next = repository.createRecord({ kind: 'groups', fields: { 集团名称: '下一集团', 资料状态: '使用中' }, actorAuthUserId: 'admin' })
+    const next = repository.createRecord({ kind: 'groups', fields: { 集团名称: '下一集团', 资料状态: '正常' }, actorAuthUserId: 'admin' })
     expect(next.code).toBe('FOL-G-000002')
   } finally {
     await Promise.all([server, user].map(value => new Promise<void>(resolve => value.close(() => resolve()))))

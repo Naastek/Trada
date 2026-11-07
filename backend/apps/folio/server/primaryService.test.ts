@@ -10,7 +10,7 @@ it('writes only Folio values, repairs changed/deleted copies, and never imports 
   const fixture = primaryBackupFixture()
   const service = createPrimaryService(repository, createFeishuClient(fixture.config, fixture.fetcher))
   try {
-    const record = repository.createRecord({ kind: 'groups', fields: normalizeFields('groups', { 集团名称: '正式客户', 往来角色: ['客户'], 资料状态: '使用中' }), actorAuthUserId: 'admin' })
+    const record = repository.createRecord({ kind: 'groups', fields: normalizeFields('groups', { 集团名称: '正式客户', 往来角色: ['客户'], 资料状态: '正常' }), actorAuthUserId: 'admin' })
     await service.run()
     const remote = fixture.records.get('groups')!
     expect(remote).toHaveLength(1)
@@ -27,6 +27,9 @@ it('writes only Folio values, repairs changed/deleted copies, and never imports 
     await service.run()
     expect(remote).toHaveLength(1)
     expect(repository.listRecords()).toHaveLength(1)
+    repository.updateRecord({ kind: 'groups', id: record.id, expectedVersion: record.version, fields: { ...record.fields, 资料状态: '归档' }, actorAuthUserId: 'admin', confirmDeactivate: true })
+    await service.run()
+    expect(remote[0].fields).toMatchObject({ 资料状态: '归档', Folio状态: 'archived' })
     expect(service.status().primary.deliveries.find(job => job.recordId === record.id && job.target === 'backup')?.state).toBe('succeeded')
   } finally { await service.stop(); repository.close() }
 })
@@ -36,7 +39,7 @@ it('recovers an uncertain create by stable ID and leaves a newer edit pending un
   const fixture = primaryBackupFixture()
   const service = createPrimaryService(repository, createFeishuClient(fixture.config, fixture.fetcher))
   try {
-    const record = repository.createRecord({ kind: 'products', fields: normalizeFields('products', { 产品名称: '版本一', 资料状态: '使用中' }), actorAuthUserId: 'admin' })
+    const record = repository.createRecord({ kind: 'products', fields: normalizeFields('products', { 产品名称: '版本一', 资料状态: '正常' }), actorAuthUserId: 'admin' })
     fixture.loseNextCreate()
     await service.run()
     expect(fixture.records.get('products')).toHaveLength(1)
@@ -46,7 +49,7 @@ it('recovers an uncertain create by stable ID and leaves a newer edit pending un
     expect(fixture.records.get('products')).toHaveLength(1)
     expect(service.status().primary.deliveries.find(job => job.target === 'backup')?.error).toContain('暂停重复创建')
     fixture.omitListings(false)
-    fixture.duringNextWrite(() => repository.updateRecord({ kind: 'products', id: record.id, expectedVersion: 1, fields: normalizeFields('products', { 产品名称: '版本二', 资料状态: '使用中' }), actorAuthUserId: 'admin' }))
+    fixture.duringNextWrite(() => repository.updateRecord({ kind: 'products', id: record.id, expectedVersion: 1, fields: normalizeFields('products', { 产品名称: '版本二', 资料状态: '正常' }), actorAuthUserId: 'admin' }))
     await service.run()
     expect(service.status().primary.deliveries.find(job => job.target === 'backup')).toMatchObject({ version: 2, state: 'pending' })
     await service.run()
@@ -62,8 +65,8 @@ it('backs up parent links, local attachments and contacts, while network failure
   const service = createPrimaryService(repository, createFeishuClient(fixture.config, fixture.fetcher))
   try {
     const file = repository.primary!.upload({ data: Buffer.from('%PDF-1.7\nfixture'), name: '资质.pdf', type: 'application/pdf', actorAuthUserId: 'admin' })
-    const entity = repository.createRecord({ kind: 'entities', fields: normalizeFields('entities', { 全名: '主体', 主体用途: ['我方主体'], 营业执照: [file], 资料状态: '使用中' }), actorAuthUserId: 'admin' })
-    const contact = repository.createContact({ entityId: entity.id, name: '联系人', phone: '00000000', status: '使用中', actorAuthUserId: 'admin', actorDisplayName: '管理员' })
+    const entity = repository.createRecord({ kind: 'entities', fields: normalizeFields('entities', { 全名: '主体', 主体用途: ['我方主体'], 营业执照: [file], 资料状态: '正常' }), actorAuthUserId: 'admin' })
+    const contact = repository.createContact({ entityId: entity.id, name: '联系人', phone: '00000000', status: '正常', actorAuthUserId: 'admin', actorDisplayName: '管理员' })
     fixture.offline(true)
     await service.run()
     expect(repository.getRecord('entities', entity.id).availability).toBe('available')

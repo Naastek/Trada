@@ -31,10 +31,12 @@ describe('folio table controls', () => {
   })
 
   it('filters active and inactive catalog status', () => {
-    expect(matchesStatusScope({ 资料状态: '使用中' }, 'all')).toBe(true)
-    expect(matchesStatusScope({ 资料状态: '停用' }, 'active')).toBe(false)
-    expect(matchesStatusScope({ 资料状态: '停用' }, 'inactive')).toBe(true)
+    expect(matchesStatusScope({ 资料状态: '正常' }, 'all')).toBe(true)
+    expect(matchesStatusScope({ 资料状态: '归档' }, 'active')).toBe(false)
+    expect(matchesStatusScope({ 资料状态: '归档' }, 'inactive')).toBe(true)
     expect(matchesStatusScope({}, 'active')).toBe(true)
+    expect(matchesStatusScope({ 资料状态: '正常' }, 'inactive', 'archived')).toBe(true)
+    expect(matchesStatusScope({ 资料状态: '停用' }, 'active')).toBe(false)
   })
 
   it('toggles sort direction and compares Chinese identity labels', () => {

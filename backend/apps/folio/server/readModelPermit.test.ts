@@ -89,7 +89,7 @@ it.each(['read-model-first-table', 'repository-index'])('preserves records and h
 it('opens retained read-model history only with a primary permit and preserves existing identities', () => {
  const { input, journal, save } = fixture()
  const initial = createRepository(input.sqlitePath)
- const record = initial.createRecord({ kind: 'groups', code: 'FG-OLD', fields: { 集团名称: '保留集团', 集团类型: null, 简称: null, 资料状态: '使用中' }, actorAuthUserId: 'admin' })
+ const record = initial.createRecord({ kind: 'groups', code: 'FG-OLD', fields: { 集团名称: '保留集团', 集团类型: null, 简称: null, 资料状态: '正常' }, actorAuthUserId: 'admin' })
  initial.close()
  const db = new DatabaseSync(input.sqlitePath); db.exec('create table folio_read_model_batches(id text primary key)'); db.close()
  Object.assign(journal, { runtimeMode: 'primary' }); save()

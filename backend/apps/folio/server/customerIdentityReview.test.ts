@@ -22,7 +22,7 @@ async function fixture() {
   const repository = createRepository(path)
   cleanups.push(() => repository.close())
   const group = repository.createRecord({ kind: 'groups', fields: normalizeFields('groups', { 集团名称: 'QA 旧集团', 简称: '旧' }), actorAuthUserId: 'qa-admin' })
-  const entity = repository.createRecord({ kind: 'entities', fields: normalizeFields('entities', { 全名: 'QA 具体公司', 简称: '新', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '使用中' }), actorAuthUserId: 'qa-admin' })
+  const entity = repository.createRecord({ kind: 'entities', fields: normalizeFields('entities', { 全名: 'QA 具体公司', 简称: '新', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '正常' }), actorAuthUserId: 'qa-admin' })
   const config = { formdesk: { baseUrl: 'http://127.0.0.1:8791', token: 'synthetic-review-service' } }
   const body = { sourceRecordId: 'customer-1', legacyGroupId: group.id, folioRecordId: entity.id, recordVersion: entity.version, actorAuthUserId: 'qa-admin', fields: { name: 'QA 具体公司', shortName: '新' } }
   const source = { app: 'formdesk', collection: 'customers', sourceId: body.sourceRecordId, fields: body.fields, registeredBinding: { status: 'pending', folioRecordId: entity.id, legacyGroupId: group.id, fieldRecords: { name: entity.id, shortName: entity.id } } }

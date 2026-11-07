@@ -25,7 +25,7 @@ export function ensureCustomerIdentityReviews(db: DatabaseSync) {
 export function validateCustomerIdentityReview(repository: Repository, input: CustomerIdentityReview) {
   const target = repository.getRecord('entities', input.folioRecordId)
   const purposes: unknown = target.fields['主体用途']; const roles: unknown = target.fields['往来角色']
-  if (target.version !== input.recordVersion || target.availability !== 'available' || target.fields['资料状态'] === '停用' || !Array.isArray(purposes) || !purposes.includes('往来主体') || !Array.isArray(roles) || !roles.includes('客户')) throw new HttpError(409, '公司资料已变化，请重新核对')
+  if (target.version !== input.recordVersion || target.availability !== 'available' || target.fields['资料状态'] === '归档' || !Array.isArray(purposes) || !purposes.includes('往来主体') || !Array.isArray(roles) || !roles.includes('客户')) throw new HttpError(409, '公司资料已变化，请重新核对')
   if (target.fields['全名'] !== input.fields.name || (target.fields['简称'] ?? '') !== input.fields.shortName) throw new HttpError(409, '公司名称已变化，请重新核对')
   repository.getRecord('groups', input.legacyGroupId)
   return target

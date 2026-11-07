@@ -7,7 +7,7 @@ vi.mock('@trada/shared/browserTransport', async (importOriginal) => ({ ...(await
 import App from './App'
 
 const catalog = { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [{ name: '集团名称', type: 'text' }] }
-const record = { id: 'group-1', kind: 'groups', code: 'GRP-001', fields: { 集团名称: '华东集团', 资料状态: '使用中' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', availability: 'available', readonlyFields: [] }
+const record = { id: 'group-1', kind: 'groups', code: 'GRP-001', fields: { 集团名称: '华东集团', 资料状态: '正常' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', availability: 'available', readonlyFields: [] }
 const sync = { configured: true, running: false, lastRun: null, counts: { pending: 0, synced: 1, conflict: 0, error: 0, missing: 0, uncertain: 0 }, conflicts: [] }
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
 

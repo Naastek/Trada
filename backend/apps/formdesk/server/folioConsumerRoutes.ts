@@ -206,12 +206,12 @@ function purposeMatches(type: Resource, record: CenterRecord) {
 function includeInCatalog(type: Resource, record: CenterRecord) {
   if (record.availability !== 'available') return false
   if (record.kind === 'groups' && (type === 'serviceCompanies' || type === 'upstreamCompanies' || type === 'warehouses')) {
-    return record.fields['资料状态'] !== '停用'
+    return !['停用', '归档'].includes(String(record.fields['资料状态']))
   }
   if (type === 'products' && record.kind === 'skus') {
-    return record.fields['资料状态'] !== '停用'
+    return !['停用', '归档'].includes(String(record.fields['资料状态']))
   }
-  return record.kind === resourceKinds[type] && purposeMatches(type, record) && record.fields['资料状态'] !== '停用'
+  return record.kind === resourceKinds[type] && purposeMatches(type, record) && !['停用', '归档'].includes(String(record.fields['资料状态']))
 }
 
 export function createFolioConsumerRoutes(repository: Repository, options: FolioConsumerRouteOptions) {
@@ -286,7 +286,7 @@ export function createFolioConsumerRoutes(repository: Repository, options: Folio
       const selected = data.records.find((item) => item.id === body.folioRecordId && (
         item.kind === resourceKinds[type] || (type === 'products' && item.kind === 'skus')
       ))
-      if (!selected || !purposeMatches(type, selected) || selected.availability !== 'available' || selected.fields['资料状态'] === '停用') {
+      if (!selected || !purposeMatches(type, selected) || selected.availability !== 'available' || ['停用', '归档'].includes(String(selected.fields['资料状态']))) {
         throw new HttpError(409, '请选择用途匹配的可用 Folio 资料')
       }
       if (body.recordVersion !== selected.version) throw new HttpError(409, '共同资料已变化，请刷新后重试')
@@ -331,12 +331,12 @@ export function createFolioConsumerRoutes(repository: Repository, options: Folio
             throw new HttpError(409, '产品规格已变化，请重新选择')
           }
           product = data.records.find((item) => item.id === parentIds[0] && item.kind === 'products') ?? selected
-          if (product.kind !== 'products' || product.availability !== 'available' || product.fields['资料状态'] === '停用') {
+          if (product.kind !== 'products' || product.availability !== 'available' || ['停用', '归档'].includes(String(product.fields['资料状态']))) {
             throw new HttpError(409, '产品规格已变化，请重新选择')
           }
         } else if (body.skuId !== undefined && body.skuId !== '') {
           const legacySku = data.records.find((item) => item.id === body.skuId && item.kind === 'skus')
-          if (!legacySku || legacySku.availability !== 'available' || legacySku.fields['资料状态'] === '停用' || legacySku.version !== body.skuVersion || !Array.isArray(legacySku.fields['所属产品']) || legacySku.fields['所属产品'].length !== 1 || legacySku.fields['所属产品'][0] !== selected.id) {
+          if (!legacySku || legacySku.availability !== 'available' || ['停用', '归档'].includes(String(legacySku.fields['资料状态'])) || legacySku.version !== body.skuVersion || !Array.isArray(legacySku.fields['所属产品']) || legacySku.fields['所属产品'].length !== 1 || legacySku.fields['所属产品'][0] !== selected.id) {
             throw new HttpError(409, '产品规格已变化，请重新选择')
           }
           sku = legacySku

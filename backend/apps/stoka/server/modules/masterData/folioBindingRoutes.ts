@@ -67,7 +67,7 @@ async function folioRequest(baseUrl: string | null, token: string | undefined, p
 }
 function record(records: FolioRecord[], id: string, kind: string) {
   const found = records.find((row) => row.id === id)
-  if (!found || found.kind !== kind || found.availability !== 'available' || found.fields['资料状态'] === '停用') throw new HttpError(409, '所选 Folio 资料不存在、已停用或不可用于当前配置')
+  if (!found || found.kind !== kind || found.availability !== 'available' || ['停用', '归档'].includes(String(found.fields['资料状态']))) throw new HttpError(409, '所选 Folio 资料不存在、已停用或不可用于当前配置')
   return found
 }
 function includesOption(value: unknown, option: string) { return Array.isArray(value) && value.includes(option) }

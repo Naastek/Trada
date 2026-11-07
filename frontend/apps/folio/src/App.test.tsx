@@ -5,8 +5,8 @@ import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { StrictMode } from 'react'
 import App from './App'
 
-const catalog = { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [{ name: '集团名称', type: 'text', required: true }, { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商'] }, { name: '资料状态', type: 'select', options: ['使用中', '停用'] }, { name: '营业执照', type: 'attachment' }] } as const
-const record = { id: 'group-1', kind: 'groups', code: 'GRP-001', fields: { '集团名称': '华东集团', '资料状态': '使用中', '营业执照': [] }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+const catalog = { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [{ name: '集团名称', type: 'text', required: true }, { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商'] }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }, { name: '营业执照', type: 'attachment' }] } as const
+const record = { id: 'group-1', kind: 'groups', code: 'GRP-001', fields: { '集团名称': '华东集团', '资料状态': '正常', '营业执照': [] }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
 const boot = { actor: { authUserId: 'u1', displayName: '管理员', isPlatformAdmin: true, canEdit: true }, catalogs: [catalog, { key: 'entities', label: '主体', nameField: '全名', fields: [{ name: '全名', type: 'text' }, { name: '简称', type: 'text' }, { name: '所属集团', type: 'link', target: 'groups', single: true }, { name: '税号', type: 'text' }] }, { key: 'products', label: '产品', nameField: '产品名称', fields: [] }, { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [] }, { key: 'locations', label: '仓库资料', nameField: '仓库名称', fields: [{ name: '仓库名称', type: 'text' }, { name: '所属集团', type: 'link', target: 'groups', single: true }, { name: '所在地区', type: 'text' }, { name: '详细地址', type: 'text' }, { name: '联系人', type: 'text' }, { name: '联系电话', type: 'text' }] }], records: [record], sync: { configured: true, running: false, lastRun: null, counts: { pending: 0, synced: 1, conflict: 0, error: 0, missing: 0, uncertain: 0 }, conflicts: [] } }
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }) }
 function renderFolio(strict = false) {
@@ -188,8 +188,8 @@ describe('Folio runtime', () => {
     expect(within(mobile).getByRole('link', { name: /^Stoka/ })).not.toHaveAttribute('aria-current')
   })
   it('keeps a Folio contact deep link and shows its linked entity and version history', async () => {
-    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '使用中' } }
-    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '使用中', version: 1, createdAt: '2026-09-23T00:00:00Z', updatedAt: '2026-09-23T00:00:00Z' }
+    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '正常' } }
+    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '正常', version: 1, createdAt: '2026-09-23T00:00:00Z', updatedAt: '2026-09-23T00:00:00Z' }
     window.history.replaceState(null, '', '/trada/folio/?view=contacts&record=contact-1#detail')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, records: [record, entity] }) : String(url).endsWith('/contacts') ? json({ contacts: [contact] }) : json({ revisions: [{ contact, actorAuthUserId: 'u1', actorDisplayName: '管理员', recordedAt: '2026-09-23T00:00:00Z' }, { contact: { ...contact, version: 0 }, actorAuthUserId: 'internal-only-id', actorDisplayName: null, recordedAt: '2026-09-22T00:00:00Z' }] }))
     renderFolio()
@@ -208,8 +208,8 @@ describe('Folio runtime', () => {
     expect(await screen.findByRole('dialog', { name: '联系人' })).toBeInTheDocument()
   })
   it('keeps contact creation inside the contact workspace and opens a row without a 查看 action', async () => {
-    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '使用中' } }
-    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '使用中', version: 1, createdAt: '', updatedAt: '' }
+    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '正常' } }
+    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '正常', version: 1, createdAt: '', updatedAt: '' }
     window.history.replaceState(null, '', '/trada/folio/?view=contacts')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, records: [record, entity] }) : String(url).endsWith('/contacts') ? json({ contacts: [contact] }) : json({ revisions: [] }))
     renderFolio()
@@ -221,8 +221,8 @@ describe('Folio runtime', () => {
     expect(await screen.findByRole('dialog', { name: '联系人' })).toBeInTheDocument()
   })
   it('asks before leaving an unsaved contact edit from the sidebar', async () => {
-    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '使用中' } }
-    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '使用中', version: 1, createdAt: '', updatedAt: '' }
+    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '正常' } }
+    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '正常', version: 1, createdAt: '', updatedAt: '' }
     window.history.replaceState(null, '', '/trada/folio/?view=contacts&record=contact-1')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, records: [record, entity] }) : String(url).endsWith('/contacts') ? json({ contacts: [contact] }) : json({ revisions: [] }))
     renderFolio()
@@ -232,21 +232,21 @@ describe('Folio runtime', () => {
     expect(await screen.findByRole('dialog', { name: '放弃未保存修改' })).toBeInTheDocument()
   })
   it('requires an explicit impact confirmation before deactivating a contact', async () => {
-    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '使用中' } }
-    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '使用中', version: 1, createdAt: '', updatedAt: '' }
+    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '正常' } }
+    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '正常', version: 1, createdAt: '', updatedAt: '' }
     window.history.replaceState(null, '', '/trada/folio/?view=contacts&record=contact-1')
-    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json({ ...boot, records: [record, entity] }) : String(url).endsWith('/contacts') ? json({ contacts: [contact] }) : init?.method === 'PUT' ? json({ contact: { ...contact, status: '停用', version: 2 } }) : json({ revisions: [] }))
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json({ ...boot, records: [record, entity] }) : String(url).endsWith('/contacts') ? json({ contacts: [contact] }) : init?.method === 'PUT' ? json({ contact: { ...contact, status: '归档', version: 2 } }) : json({ revisions: [] }))
     renderFolio()
     await screen.findByRole('dialog', { name: '联系人' })
     fireEvent.click(screen.getByRole('combobox', { name: '选择资料状态' }))
-    fireEvent.click(await screen.findByRole('option', { name: '停用' }))
+    fireEvent.click(await screen.findByRole('option', { name: '归档' }))
     fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
-    expect(await screen.findByRole('dialog', { name: '确认停用联系人' })).toHaveTextContent('将不再供 Label 选择')
+    expect(await screen.findByRole('dialog', { name: '确认归档联系人' })).toHaveTextContent('将不再供 Label 选择')
     expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith('/contacts/contact-1') && init?.method === 'PUT')).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: '确认停用' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认归档' }))
     await waitFor(() => {
       const call = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/contacts/contact-1') && init?.method === 'PUT')
-      expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ status: '停用', version: 1, confirmDeactivate: true })
+      expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ status: '归档', version: 1, confirmDeactivate: true })
     })
   })
   it.each(['failed', 'unconfigured'])('reports saved center data and incomplete %s application sync separately', async (status) => {
@@ -353,7 +353,7 @@ describe('Folio runtime', () => {
     await waitFor(() => {
       const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/records/groups') && init?.method === 'POST')
       expect(request).toBeTruthy()
-      expect(JSON.parse(String(request?.[1]?.body)).fields['资料状态']).toBe('使用中')
+      expect(JSON.parse(String(request?.[1]?.body)).fields['资料状态']).toBe('正常')
     })
   })
   it('redirects a legacy membership URL to the first active catalog and preserves unrelated state', async () => {
@@ -400,7 +400,7 @@ describe('Folio runtime', () => {
   })
   it('submits volume packaging facts without submitting the generated SKU name', async () => {
     const productCatalog = { key: 'products', label: '产品', nameField: '产品名称', fields: [{ name: '产品名称', type: 'text', required: true }] }
-    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '所属产品', type: 'link', target: 'products', single: true, required: true }, { name: '规格名称', type: 'text', required: true, derived: true }, { name: '每包装净含量', type: 'number', required: true }, { name: '计量单位', type: 'select', options: ['kg', 'g', 'MT', 'mL', 'L'], required: true }, { name: '包装单位', type: 'select', options: ['箱', '瓶'], required: true }, { name: '每包装净重', type: 'number' }, { name: '净重单位', type: 'select', options: ['g', 'kg', 'MT'] }, { name: '资料状态', type: 'select', options: ['使用中', '停用'] }] }
+    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '所属产品', type: 'link', target: 'products', single: true, required: true }, { name: '规格名称', type: 'text', required: true, derived: true }, { name: '每包装净含量', type: 'number', required: true }, { name: '计量单位', type: 'select', options: ['kg', 'g', 'MT', 'mL', 'L'], required: true }, { name: '包装单位', type: 'select', options: ['箱', '瓶'], required: true }, { name: '每包装净重', type: 'number' }, { name: '净重单位', type: 'select', options: ['g', 'kg', 'MT'] }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }] }
     const product = { id: 'product-1', kind: 'products', code: 'PRD-001', fields: { '产品名称': '测试饮品' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
     const skuBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'products' && item.key !== 'skus'), productCatalog, skuCatalog], records: [product] }
     window.history.replaceState(null, '', '/trada/folio/?view=skus')
@@ -438,21 +438,21 @@ describe('Folio runtime', () => {
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
   })
   it('preserves an equivalent mass net-weight representation when saving an unrelated SKU field', async () => {
-    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '所属产品', type: 'link', target: 'products', single: true, required: true }, { name: '规格名称', type: 'text', derived: true }, { name: '每包装净含量', type: 'number' }, { name: '计量单位', type: 'select', options: ['kg', 'g', 'MT', 'mL', 'L'] }, { name: '包装单位', type: 'select', options: ['箱', '瓶'] }, { name: '每包装净重', type: 'number' }, { name: '净重单位', type: 'select', options: ['g', 'kg', 'MT'] }, { name: '资料状态', type: 'select', options: ['使用中', '停用'] }] }
+    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '所属产品', type: 'link', target: 'products', single: true, required: true }, { name: '规格名称', type: 'text', derived: true }, { name: '每包装净含量', type: 'number' }, { name: '计量单位', type: 'select', options: ['kg', 'g', 'MT', 'mL', 'L'] }, { name: '包装单位', type: 'select', options: ['箱', '瓶'] }, { name: '每包装净重', type: 'number' }, { name: '净重单位', type: 'select', options: ['g', 'kg', 'MT'] }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }] }
     const productCatalog = { key: 'products', label: '产品', nameField: '产品名称', fields: [{ name: '产品名称', type: 'text' }] }
     const product = { id: 'product-1', kind: 'products', code: 'PRD-001', fields: { '产品名称': '测试原料' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
-    const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { '所属产品': ['product-1'], '规格名称': '0.5 kg/箱', '每包装净含量': 0.5, '计量单位': 'kg', '包装单位': '箱', '每包装净重': 500, '净重单位': 'g', '资料状态': '使用中' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { '所属产品': ['product-1'], '规格名称': '0.5 kg/箱', '每包装净含量': 0.5, '计量单位': 'kg', '包装单位': '箱', '每包装净重': 500, '净重单位': 'g', '资料状态': '正常' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
     const skuBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'products' && item.key !== 'skus'), productCatalog, skuCatalog], records: [product, sku] }
     window.history.replaceState(null, '', '/trada/folio/?view=skus&record=sku-1')
-    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(skuBoot) : String(url).includes('/impact') ? json({ references: [] }) : init?.method === 'PUT' ? json({ record: { ...sku, fields: { ...sku.fields, '资料状态': '停用' }, version: 2 } }) : json({ record: sku }))
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(skuBoot) : String(url).includes('/impact') ? json({ references: [] }) : init?.method === 'PUT' ? json({ record: { ...sku, fields: { ...sku.fields, '资料状态': '归档' }, version: 2 } }) : json({ record: sku }))
     renderFolio(); await screen.findByRole('dialog', { name: '编辑产品规格' })
     expect(screen.getByLabelText('每包装净重')).toHaveValue('500')
-    fireEvent.click(screen.getByRole('combobox', { name: '选择资料状态' })); fireEvent.click(await screen.findByRole('option', { name: '停用' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择资料状态' })); fireEvent.click(await screen.findByRole('option', { name: '归档' }))
     fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
     await waitFor(() => {
       const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/records/skus/sku-1') && init?.method === 'PUT')
       const fields = JSON.parse(String(request?.[1]?.body)).fields
-      expect(fields).toMatchObject({ '每包装净含量': 0.5, '计量单位': 'kg', '每包装净重': 500, '净重单位': 'g', '资料状态': '停用' })
+      expect(fields).toMatchObject({ '每包装净含量': 0.5, '计量单位': 'kg', '每包装净重': 500, '净重单位': 'g', '资料状态': '归档' })
       expect(fields).not.toHaveProperty('规格名称')
     })
   })
@@ -575,13 +575,13 @@ describe('Folio runtime', () => {
     expect(screen.getAllByText('华东集团').length).toBeGreaterThan(1)
   })
   it('shows field differences before confirming an uncertain external creation', async () => {
-    const uncertain = { record, candidates: [{ externalId: 'feishu-1', code: 'FS-001', fields: { ...record.fields, '集团名称': '飞书华东集团', '资料状态': '停用' } }] }
+    const uncertain = { record, candidates: [{ externalId: 'feishu-1', code: 'FS-001', fields: { ...record.fields, '集团名称': '飞书华东集团', '资料状态': '归档' } }] }
     const uncertainBoot = { ...boot, sync: { ...boot.sync, counts: { ...boot.sync.counts, uncertain: 1 }, uncertainRecords: [uncertain] } }
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(uncertainBoot) : String(url).includes('/sync/uncertain/group-1/resolve') && init?.method === 'POST' ? json({ record }) : json({ record }))
     renderFolio(); await screen.findByText('待核对新增')
     fireEvent.click(screen.getByRole('button', { name: '核对新增结果' }))
     expect(await screen.findByText('确认所选飞书记录就是这条资料，并采用其当前内容。')).toBeInTheDocument()
-    expect(screen.getByText('集团名称：华东集团 → 飞书华东集团；资料状态：使用中 → 停用')).toBeInTheDocument()
+    expect(screen.getByText('集团名称：华东集团 → 飞书华东集团；资料状态：正常 → 归档')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '确认关联此记录' }))
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith('/trada/folio/api/sync/uncertain/group-1/resolve', expect.objectContaining({ method: 'POST', body: JSON.stringify({ version: 1, externalId: 'feishu-1' }) })))
   })
@@ -744,12 +744,12 @@ describe('Folio runtime', () => {
   })
   it('filters, sorts, and searches every Folio catalog table', async () => {
     const active = { ...record, fields: { ...record.fields, 集团名称: '东海集团' } }
-    const inactive = { ...record, id: 'group-2', code: 'GRP-002', fields: { 集团名称: '星双耀集团', 资料状态: '停用', 营业执照: [] }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'pending', readonlyFields: [] }
+    const inactive = { ...record, id: 'group-2', code: 'GRP-002', fields: { 集团名称: '星双耀集团', 资料状态: '归档', 营业执照: [] }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'pending', readonlyFields: [] }
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, records: [active, inactive] }) : json({ record }))
     renderFolio()
     await screen.findByText('东海集团')
     fireEvent.click(screen.getByRole('combobox', { name: '筛选资料状态' }))
-    fireEvent.click(await screen.findByRole('option', { name: '停用' }))
+    fireEvent.click(await screen.findByRole('option', { name: '归档' }))
     expect(screen.getByText('星双耀集团')).toBeInTheDocument()
     expect(screen.queryByText('东海集团')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('combobox', { name: '筛选资料状态' }))
@@ -763,8 +763,8 @@ describe('Folio runtime', () => {
     expect(screen.queryByText('东海集团')).not.toBeInTheDocument()
   })
   it('uses DisplayField for product codes so create and edit modals keep field spacing', async () => {
-    const productCatalog = { key: 'products', label: '产品', nameField: '产品名称', fields: [{ name: '产品名称', type: 'text', required: true }, { name: '品牌', type: 'text' }, { name: '资料状态', type: 'select', options: ['使用中', '停用'] }] }
-    const product = { id: 'product-1', kind: 'products', code: 'PRD-001', fields: { 产品名称: '棕榈液油', 品牌: '测试品牌', 资料状态: '使用中' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    const productCatalog = { key: 'products', label: '产品', nameField: '产品名称', fields: [{ name: '产品名称', type: 'text', required: true }, { name: '品牌', type: 'text' }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }] }
+    const product = { id: 'product-1', kind: 'products', code: 'PRD-001', fields: { 产品名称: '棕榈液油', 品牌: '测试品牌', 资料状态: '正常' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
     window.history.replaceState(null, '', '/trada/folio/?view=products&record=product-1')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'products'), productCatalog], records: [product] }) : json({ record: product }))
     renderFolio()
@@ -942,12 +942,12 @@ describe('Folio catalog navigation state', () => {
     const first = renderFolio()
     fireEvent.change(await screen.findByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '华东' } })
     fireEvent.click(screen.getByRole('combobox', { name: '筛选资料状态' }))
-    fireEvent.click(await screen.findByRole('option', { name: '使用中' }))
+    fireEvent.click(await screen.findByRole('option', { name: '正常' }))
     fireEvent.click(screen.getByRole('button', { name: '集团名称' }))
     expect(new URLSearchParams(window.location.search).get('q')).toBe('华东')
     first.unmount(); renderFolio()
     await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜索往来集团' })).toHaveValue('华东'))
-    expect(screen.getByRole('combobox', { name: '筛选资料状态' })).toHaveTextContent('使用中')
+    expect(screen.getByRole('combobox', { name: '筛选资料状态' })).toHaveTextContent('正常')
     expect(screen.getByRole('columnheader', { name: /集团名称/ })).toHaveAttribute('aria-sort', 'ascending')
     expect(window.location.search).toContain('keep=qa'); expect(window.location.hash).toBe('#list')
   })

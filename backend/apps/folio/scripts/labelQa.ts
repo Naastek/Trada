@@ -24,10 +24,10 @@ if (existsSync(marker)) {
 } else {
   const actorAuthUserId = 'qa:label'
   const actorDisplayName = 'Label 验收'
-  const entity = (name: string, usage: string[]) => repository.createRecord({ kind: 'entities', fields: { 全名: name, 简称: null, 主体用途: usage, 所属集团: [], 税号: null, 登记地址: null, 营业执照: [], 其他资质: [], 资料状态: '使用中' }, actorAuthUserId, actorDisplayName })
+  const entity = (name: string, usage: string[]) => repository.createRecord({ kind: 'entities', fields: { 全名: name, 简称: null, 主体用途: usage, 所属集团: [], 税号: null, 登记地址: null, 营业执照: [], 其他资质: [], 资料状态: '正常' }, actorAuthUserId, actorDisplayName })
   const own = entity('样品公司（验收）', ['我方主体'])
   const manufacturer = entity('样品生产商（验收）', ['往来主体'])
-  const contact = repository.createContact({ entityId: own.id, name: '样品联系人', phone: '13800000000', status: '使用中', actorAuthUserId, actorDisplayName })
+  const contact = repository.createContact({ entityId: own.id, name: '样品联系人', phone: '13800000000', status: '正常', actorAuthUserId, actorDisplayName })
   ids = { ownEntityId: own.id, manufacturerId: manufacturer.id, contactId: contact.id }
   writeFileSync(marker, JSON.stringify(ids, null, 2), { flag: 'wx', mode: 0o600 })
 }

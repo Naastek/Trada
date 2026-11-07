@@ -47,7 +47,7 @@ export function FolioSelectionDialog({ resource, bootstrap, onClose, onSaved, ex
     const selfPending = new Set(catalog.pendingBindings?.filter(row => row.sourceRecordId === existing?.sourceId).map(row => row.folioRecordId) ?? [])
     const selectableCatalog = { ...catalog, boundRecordIds: catalog.boundRecordIds.filter(id => !selfPending.has(id)) }
     if (resource === 'products') return directFolioProductOptions(selectableCatalog).map(option => ({ ...option, value: directFolioId('products', option.value)! }))
-    return catalog.records.filter(record => record.kind === folioCreateKind[resource] && record.availability === 'available' && record.fields['资料状态'] !== '停用' && !selectableCatalog.boundRecordIds.includes(record.id)
+    return catalog.records.filter(record => record.kind === folioCreateKind[resource] && record.availability === 'available' && !['停用', '归档'].includes(String(record.fields['资料状态'])) && !selectableCatalog.boundRecordIds.includes(record.id)
       && folioPurposeMatches(resource, record))
       .map(record => ({ value: record.id, label: `${record.code || '编号异常'}，${folioFieldText(record, resource === 'warehouses' ? '仓库名称' : '全名')}` }))
   }, [catalog, resource, existing?.sourceId])

@@ -19,11 +19,11 @@ export function createReadModelFixture() {
     }])) as FeishuConfig['tables'],
   }
   const source: Record<FeishuKind, ExternalRecord[]> = {
-    groups: [{ record_id: 'rec_group', fields: { 编号: 'QA-G01', 集团名称: 'QA 集团', 集团类型: '集团', 往来角色: ['客户'], 资料状态: '使用中' } }],
-    entities: [{ record_id: 'rec_entity', fields: { 编号: 'QA-E01', 全名: 'QA 主体', 主体用途: ['往来主体'], 所属集团: ['rec_group'], 资料状态: '使用中' } }],
-    products: [{ record_id: 'rec_product', fields: { 编号: 'QA-P01', 产品名称: 'QA 产品', 品牌: 'QA', 资料状态: '使用中' } }],
-    skus: [{ record_id: 'rec_sku', fields: { 编号: 'QA-S01', 所属产品: ['rec_product'], 每包装净含量: 500, 计量单位: 'g', 包装单位: '袋', 资料状态: '使用中' } }],
-    locations: [{ record_id: 'rec_location', fields: { 编号: 'QA-L01', 仓库名称: 'QA 仓库', 所属集团: ['rec_group'], 资料状态: '使用中' } }],
+    groups: [{ record_id: 'rec_group', fields: { 编号: 'QA-G01', 集团名称: 'QA 集团', 集团类型: '集团', 往来角色: ['客户'], 资料状态: '正常' } }],
+    entities: [{ record_id: 'rec_entity', fields: { 编号: 'QA-E01', 全名: 'QA 主体', 主体用途: ['往来主体'], 所属集团: ['rec_group'], 资料状态: '正常' } }],
+    products: [{ record_id: 'rec_product', fields: { 编号: 'QA-P01', 产品名称: 'QA 产品', 品牌: 'QA', 资料状态: '正常' } }],
+    skus: [{ record_id: 'rec_sku', fields: { 编号: 'QA-S01', 所属产品: ['rec_product'], 每包装净含量: 500, 计量单位: 'g', 包装单位: '袋', 资料状态: '正常' } }],
+    locations: [{ record_id: 'rec_location', fields: { 编号: 'QA-L01', 仓库名称: 'QA 仓库', 所属集团: ['rec_group'], 资料状态: '正常' } }],
   }
   const fields = Object.fromEntries(FOLIO_KINDS.map(kind => [kind, [
     ...getCatalog(kind).fields.map(field => ({ field_id: config.tables[kind].fields[field.name]!, field_name: field.name, type: ({ text: 1, number: 2, select: 3, multiSelect: 4, date: 5, link: 18, attachment: 17 } as const)[field.type] })),

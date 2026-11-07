@@ -90,13 +90,13 @@ describe('isolated read model publication', () => {
   })
   it('blocks required SKU dependents of an inactive product and safely re-enables them', async () => {
     const f = setup(); await f.service.run(); const sku = f.repository.findRecordByExternalId('skus', 'rec_sku')!
-    f.source.products[0].fields['资料状态'] = '停用'; await f.service.run()
+    f.source.products[0].fields['资料状态'] = '归档'; await f.service.run()
     expect(product(f).availability).toBe('archived'); expect(f.repository.getRecord('skus', sku.id).availability).toBe('archived')
-    f.source.products[0].fields['资料状态'] = '使用中'; await f.service.run()
+    f.source.products[0].fields['资料状态'] = '正常'; await f.service.run()
     expect(product(f).availability).toBe('available'); expect(f.repository.getRecord('skus', sku.id).availability).toBe('available')
   })
   it('does not invent deactivation rules for optional group associations', async () => {
-    const f = setup(); await f.service.run(); f.source.groups[0].fields['资料状态'] = '停用'; await f.service.run()
+    const f = setup(); await f.service.run(); f.source.groups[0].fields['资料状态'] = '归档'; await f.service.run()
     expect(group(f).availability).toBe('archived')
     expect(f.repository.findRecordByExternalId('entities', 'rec_entity')!.availability).toBe('available')
     expect(f.repository.findRecordByExternalId('locations', 'rec_location')!.availability).toBe('available')
@@ -140,7 +140,7 @@ describe('isolated read model publication', () => {
     const f = setup(); f.source.entities[0].fields['所属集团'] = []; await f.service.run()
     const before = f.repository.findRecordByExternalId('entities', 'rec_entity')!
     f.source.groups = []; f.source.entities[0].fields['所属集团'] = ['rec_group']
-    f.source.locations.push({ record_id: 'rec_new_location', fields: { 编号: 'QA-L02', 仓库名称: 'QA新仓库', 所属集团: ['rec_group'], 资料状态: '使用中' } })
+    f.source.locations.push({ record_id: 'rec_new_location', fields: { 编号: 'QA-L02', 仓库名称: 'QA新仓库', 所属集团: ['rec_group'], 资料状态: '正常' } })
     await expect(f.service.run()).rejects.toThrow('校验失败')
     expect(f.repository.getRecord('entities', before.id)).toMatchObject({ fields: before.fields, readModelState: { status: 'rejected' } })
     expect(f.repository.findRecordByExternalId('locations', 'rec_new_location')).toBeNull()

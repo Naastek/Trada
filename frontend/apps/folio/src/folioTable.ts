@@ -6,8 +6,8 @@ export type FolioSortDirection = 'asc' | 'desc'
 export type FolioSort = { field: string; direction: FolioSortDirection }
 
 export const FOLIO_STATUS_FILTER_OPTIONS = [
-  { value: 'active', label: '使用中' },
-  { value: 'inactive', label: '停用' },
+  { value: 'active', label: '正常' },
+  { value: 'inactive', label: '归档' },
 ] as const
 
 export function normalizeSearchQuery(value: string) {
@@ -20,10 +20,10 @@ export function matchesSearchQuery(query: string, ...fields: unknown[]) {
   return fields.some((value) => String(value ?? '').toLocaleLowerCase().includes(needle))
 }
 
-export function matchesStatusScope(fields: Record<string, unknown>, scope: FolioStatusScope) {
+export function matchesStatusScope(fields: Record<string, unknown>, scope: FolioStatusScope, availability?: string) {
   if (scope === 'all') return true
-  if (scope === 'inactive') return fields['资料状态'] === '停用'
-  return fields['资料状态'] !== '停用'
+  const archived = availability === 'archived' || fields['资料状态'] === '归档' || fields['资料状态'] === '停用'
+  return scope === 'inactive' ? archived : !archived
 }
 
 export function nextFolioSort(current: FolioSort | null, field: string): FolioSort {

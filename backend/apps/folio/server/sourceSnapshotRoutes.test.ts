@@ -26,7 +26,7 @@ function fixture() {
   const repository = createRepository(database)
   const config = { formdesk: { baseUrl: 'http://127.0.0.1:9999', token: 'formdesk-test' }, stoka: { baseUrl: 'http://127.0.0.1:9998', token: 'stoka-test' }, richer: { baseUrl: 'http://127.0.0.1:9997', token: 'richer-test' } }
   const projection = prepareProjectionService(database, repository, config)
-  const record = repository.createRecord({ kind: 'locations', fields: normalizeFields('locations', { 仓库名称: 'QA 仓库', 详细地址: '旧地址', 资料状态: '使用中' }), actorAuthUserId: 'qa' })
+  const record = repository.createRecord({ kind: 'locations', fields: normalizeFields('locations', { 仓库名称: 'QA 仓库', 详细地址: '旧地址', 资料状态: '正常' }), actorAuthUserId: 'qa' })
   repository.registerSourceMapping({ kind: 'locations', sourceSystem: 'formdesk', sourceTable: 'warehouses', sourceRecordId: 'warehouse-1', recordId: record.id, externalId: null })
   projection.registerBaseline({ sourceSystem: 'formdesk', sourceTable: 'warehouses', sourceRecordId: 'warehouse-1', fields: { warehouseName: 'QA 仓库', receiverAddress: '旧地址', receiverPhone: '' }, fieldBindings: { warehouseName: { recordId: record.id, fieldName: '仓库名称' }, receiverAddress: { recordId: record.id, fieldName: '详细地址' }, receiverPhone: { recordId: record.id, fieldName: '联系电话' } } })
   function app(repo = repository, service = projection) {
@@ -58,8 +58,8 @@ it('resolves latest by stable source identity while exact old evidence remains u
 
 it('includes SKU record links even when only parent product name is projected', async () => {
   const f = fixture()
-  const product = f.repository.createRecord({ kind: 'products', fields: normalizeFields('products', { 产品名称: 'QA 产品', 资料状态: '使用中' }), actorAuthUserId: 'qa' })
-  const sku = f.repository.createRecord({ kind: 'skus', fields: normalizeFields('skus', { 所属产品: [product.id], 每包装净含量: 10, 计量单位: 'kg', 包装单位: '箱', 资料状态: '使用中' }), actorAuthUserId: 'qa' })
+  const product = f.repository.createRecord({ kind: 'products', fields: normalizeFields('products', { 产品名称: 'QA 产品', 资料状态: '正常' }), actorAuthUserId: 'qa' })
+  const sku = f.repository.createRecord({ kind: 'skus', fields: normalizeFields('skus', { 所属产品: [product.id], 每包装净含量: 10, 计量单位: 'kg', 包装单位: '箱', 资料状态: '正常' }), actorAuthUserId: 'qa' })
   for (const item of [product, sku]) f.repository.registerSourceMapping({ kind: item.kind, recordId: item.id, sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'sku-local', externalId: null })
   f.projection.registerBaseline({ sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'sku-local', fields: { productName: 'QA 产品' }, fieldBindings: { productName: { recordId: product.id, fieldName: '产品名称' } } })
   const result = await read(await f.app(), [{ sourceTable: 'products', sourceRecordId: 'sku-local' }], 'stoka', 'stoka-test').expect(200)
@@ -93,7 +93,7 @@ it('rejects a product source missing its SKU and unrelated extra kinds', async (
 
 it('stops new selection when a mapped group loses its required customer purpose', async () => {
   const f = fixture()
-  const group = f.repository.createRecord({ kind: 'groups', fields: normalizeFields('groups', { 集团名称: 'QA 客户', 往来角色: ['客户'], 资料状态: '使用中' }), actorAuthUserId: 'qa' })
+  const group = f.repository.createRecord({ kind: 'groups', fields: normalizeFields('groups', { 集团名称: 'QA 客户', 往来角色: ['客户'], 资料状态: '正常' }), actorAuthUserId: 'qa' })
   f.repository.registerSourceMapping({ kind: 'groups', recordId: group.id, sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'customer-1', externalId: null })
   f.projection.registerBaseline({ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'customer-1', fields: { name: 'QA 客户' }, fieldBindings: { name: { recordId: group.id, fieldName: '集团名称' } } })
   const sources = [{ sourceTable: 'customers', sourceRecordId: 'customer-1' }]
@@ -124,8 +124,8 @@ it('validates limits, duplicate identities, unexpected keys and app-owned source
 
 
 it.each([
-  { consumer: 'formdesk' as const, table: 'customers', kind: 'entities' as const, field: '全名', fields: { 全名: 'QA 既有客户主体', 主体用途: ['往来主体'], 资料状态: '使用中' }, invalid: { 主体用途: ['我方主体'] } },
-  { consumer: 'richer' as const, table: 'parties', kind: 'groups' as const, field: '集团名称', fields: { 集团名称: 'QA 既有集团往来方', 往来角色: ['供应商'], 资料状态: '使用中' }, invalid: { 往来角色: [] } },
+  { consumer: 'formdesk' as const, table: 'customers', kind: 'entities' as const, field: '全名', fields: { 全名: 'QA 既有客户主体', 主体用途: ['往来主体'], 资料状态: '正常' }, invalid: { 主体用途: ['我方主体'] } },
+  { consumer: 'richer' as const, table: 'parties', kind: 'groups' as const, field: '集团名称', fields: { 集团名称: 'QA 既有集团往来方', 往来角色: ['供应商'], 资料状态: '正常' }, invalid: { 往来角色: [] } },
 ])('preserves verified legacy $consumer/$table identity while enforcing purpose', async ({ consumer, table, kind, field, fields, invalid }) => {
   const f = fixture()
   const record = f.repository.createRecord({ kind, fields: normalizeFields(kind, fields), actorAuthUserId: 'qa' })

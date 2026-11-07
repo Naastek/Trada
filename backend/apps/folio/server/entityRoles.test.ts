@@ -50,7 +50,7 @@ it('stores both entity tags through the primary HTTP editor and keeps them after
 it('reads and backs up an old untagged FE without rewriting its fields, revision or version', async () => {
   const path = databasePath()
   const legacy = createRepository(path)
-  const fields = normalizeFields('entities', { 全名: '未推断标签的历史主体', 主体用途: ['往来主体'], 资料状态: '使用中' }); delete fields['往来角色']
+  const fields = normalizeFields('entities', { 全名: '未推断标签的历史主体', 主体用途: ['往来主体'], 资料状态: '正常' }); delete fields['往来角色']
   const old = legacy.createRecord({ kind: 'entities', code: 'FE-OLD-0099', fields, actorAuthUserId: 'legacy-admin' })
   const revisions = legacy.listRecordRevisions('entities', old.id)
   const changes = legacy.listRecordChanges('entities', old.id)

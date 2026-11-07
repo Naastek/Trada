@@ -108,7 +108,7 @@ export function FolioBindingDialog({
     () =>
       (catalog?.records ?? []).filter(
         (row) =>
-          row.availability === "available" && row.fields["资料状态"] !== "停用",
+          row.availability === "available" && !["停用", "归档"].includes(String(row.fields["资料状态"])),
       ),
     [catalog],
   );

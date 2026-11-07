@@ -32,7 +32,7 @@ async function reproduceOldPublication(f: ReadModelFixture) {
   store.setSnapshot(batch.id, snapshot)
   store.publish(batch.id, context => {
     for (const row of f.repository.listRecords()) context.setState(row.id, {
-      status: 'disabled', reason: row.kind === 'skus' ? '必需的上级资料已不可用' : '来源已停用或状态尚未确认',
+      status: 'disabled', reason: row.kind === 'skus' ? '必需的上级资料已不可用' : '来源已归档或状态尚未确认',
     })
   })
 }
@@ -87,13 +87,13 @@ describe('historical empty-status compatibility', () => {
 
   it('keeps changed children disabled with their parent and restores them after parent reactivation', async () => {
     const f = fixture(); await reproduceOldPublication(f); await f.service.run()
-    f.source.products[0].fields['资料状态'] = '停用'; await f.service.run()
+    f.source.products[0].fields['资料状态'] = '归档'; await f.service.run()
     f.source.skus[0].fields['编号'] = 'QA-CHANGED-SKU'
     await f.service.run()
     expect(record(f, 'skus')).toMatchObject({ availability: 'archived', code: 'QA-CHANGED-SKU', readModelState: { status: 'disabled' } })
     const disabledVersion = record(f, 'skus').version
     await f.service.run(); expect(record(f, 'skus').version).toBe(disabledVersion)
-    f.source.products[0].fields['资料状态'] = '使用中'; await f.service.run()
+    f.source.products[0].fields['资料状态'] = '正常'; await f.service.run()
     expect(record(f, 'skus').availability).toBe('available')
     const restoredVersion = record(f, 'skus').version
     await f.service.run(); expect(record(f, 'skus')).toMatchObject({ availability: 'available', version: restoredVersion })
@@ -120,7 +120,7 @@ describe('historical empty-status compatibility', () => {
     expect(f.repository.findRecordByExternalId('products', 'rec_new_unknown')?.readModelState?.status).toBe('disabled')
   })
 
-  it.each(['停用', '使用中'])('does not revive cleared status after an explicit %s decision', async status => {
+  it.each(['归档', '正常'])('does not revive cleared status after an explicit %s decision', async status => {
     const f = fixture(); await reproduceOldPublication(f); await f.service.run()
     f.source.products[0].fields['资料状态'] = status; await f.service.run()
     f.source.products[0].fields['资料状态'] = null; await f.service.run()
@@ -130,7 +130,7 @@ describe('historical empty-status compatibility', () => {
 
   it('retains a stop observed in a rejected batch even though committed fields stayed empty', async () => {
     const f = fixture(); await reproduceOldPublication(f)
-    f.source.products[0].fields['资料状态'] = '停用'; f.source.locations[0].fields['仓库名称'] = ''
+    f.source.products[0].fields['资料状态'] = '归档'; f.source.locations[0].fields['仓库名称'] = ''
     await expect(f.service.run()).rejects.toThrow('校验失败')
     expect(record(f, 'products').fields['资料状态']).toBeNull()
     f.source.products[0].fields['资料状态'] = null; f.source.locations[0].fields['仓库名称'] = 'QA 仓库'
@@ -141,7 +141,7 @@ describe('historical empty-status compatibility', () => {
 
   it('rejects pre-cutover stop history and restored external identities as empty-status proof', async () => {
     const f = fixture(); const p = record(f, 'products')
-    f.repository.upsertSyncRecord({ kind: 'products', id: p.id, externalId: p.externalId, expectedVersion: p.version, fields: { ...p.fields, 资料状态: '停用' }, actorAuthUserId: 'legacy:stop' })
+    f.repository.upsertSyncRecord({ kind: 'products', id: p.id, externalId: p.externalId, expectedVersion: p.version, fields: { ...p.fields, 资料状态: '归档' }, actorAuthUserId: 'legacy:stop' })
     const stopped = record(f, 'products')
     f.repository.upsertSyncRecord({ kind: 'products', id: p.id, externalId: p.externalId, expectedVersion: stopped.version, fields: p.fields, actorAuthUserId: 'legacy:clear' })
     await reproduceOldPublication(f); await f.service.run()

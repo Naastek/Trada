@@ -11,7 +11,7 @@ afterEach(() => { for (const directory of directories.splice(0)) rmSync(director
 const at = '2026-09-13T00:00:00.000Z'
 const oldSku = (overrides: Record<string, unknown> = {}) => ({
   '所属产品': ['product-1'], '规格名称': '原来源规格文字', '计量单位': 'kg', '包装单位': '箱',
-  '包装内数量': 12, '每包装净重（kg）': 12, '资料状态': '使用中', ...overrides,
+  '包装内数量': 12, '每包装净重（kg）': 12, '资料状态': '正常', ...overrides,
 })
 
 function fixture(overrides: Record<string, unknown> = {}) {
@@ -32,7 +32,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
   `)
   const insert = db.prepare('insert into folio_records values(?,?,?,?,?,?,?,?,?,?)')
   const baseline = db.prepare('insert into folio_sync_baselines values(?,?,?,?,?)')
-  const product = { '产品名称': '合成产品', '品牌': null, '资料状态': '使用中' }
+  const product = { '产品名称': '合成产品', '品牌': null, '资料状态': '正常' }
   const sku = oldSku(overrides)
   insert.run('product-1', 'products', null, 'rec-product', JSON.stringify(product), 1, 'synced', null, at, at)
   insert.run('sku-1', 'skus', null, 'rec-sku', JSON.stringify(sku), 2, 'synced', null, at, at)

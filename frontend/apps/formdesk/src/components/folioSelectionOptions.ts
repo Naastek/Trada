@@ -19,7 +19,7 @@ export function directFolioKind(resource: FolioViewResource): string {
 }
 
 export function isDirectFolioRecord(resource: FolioViewResource, record: FolioCatalogRecord): boolean {
-  return record.availability === 'available' && record.fields['资料状态'] !== '停用' && folioPurposeMatches(resource, record) && (record.kind === directFolioKind(resource) || (resource === 'products' && record.kind === 'skus'))
+  return record.availability === 'available' && !['停用', '归档'].includes(String(record.fields['资料状态'])) && folioPurposeMatches(resource, record) && (record.kind === directFolioKind(resource) || (resource === 'products' && record.kind === 'skus'))
 }
 
 export function directFolioLabel(resource: FolioViewResource, record: FolioCatalogRecord): string {
@@ -36,7 +36,7 @@ export function directFolioLabel(resource: FolioViewResource, record: FolioCatal
 export function directFolioProductOptions(catalog: FolioCatalogPayload) {
   const boundIds = new Set(catalog.boundRecordIds)
   return catalog.records
-    .filter((record) => record.kind === 'products' && record.availability === 'available' && record.fields['资料状态'] !== '停用')
+    .filter((record) => record.kind === 'products' && record.availability === 'available' && !['停用', '归档'].includes(String(record.fields['资料状态'])))
     .flatMap((product) => {
       const skus = catalog.records.filter((record) => (
         record.kind === 'skus' &&
@@ -50,7 +50,7 @@ export function directFolioProductOptions(catalog: FolioCatalogPayload) {
           : [{ value: directFolioValue('products', product.id), label: directFolioLabel('products', product) }]
       }
       return skus
-        .filter((sku) => !boundIds.has(sku.id) && sku.availability === 'available' && sku.fields['资料状态'] !== '停用')
+        .filter((sku) => !boundIds.has(sku.id) && sku.availability === 'available' && !['停用', '归档'].includes(String(sku.fields['资料状态'])))
         .map((sku) => {
           const productName = folioFieldText(product, '产品名称') || '未命名产品'
           const specification = folioFieldText(sku, '规格名称') || '规格未填写'

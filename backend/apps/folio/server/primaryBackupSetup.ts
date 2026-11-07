@@ -37,7 +37,7 @@ export async function preparePrimaryBackupSchema(input: FeishuConfig, fetcher: t
     ...metadata,
     { field_name: '所属主体', type: 18, property: { table_id: entityTableId, multiple: false } },
     { field_name: '姓名', type: 1 }, { field_name: '联系电话', type: 1 },
-    { field_name: '资料状态', type: 3, property: { options: [{ name: '使用中' }, { name: '停用' }] } },
+    { field_name: '资料状态', type: 3, property: { options: [{ name: '正常' }, { name: '归档' }] } },
   ]
   const tables = await client.listTables()
   if (tables.some(table => !table.table_id || !table.name) || new Set(tables.map(table => table.table_id)).size !== tables.length) throw new FeishuError('飞书备份表清单不完整，请核对')

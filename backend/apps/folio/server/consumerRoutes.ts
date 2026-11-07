@@ -86,7 +86,7 @@ export function createConsumerRoutes(repository: Repository, service: Registrati
           const recordId = text(binding.recordId); const fieldName = text(binding.fieldName)
           const record = records.find(item => item.id === recordId)
           if (!record || record.kind === 'memberships') throw new HttpError(404, '共同资料不存在')
-          if ((record as { availability?: string }).availability === 'archived' || record.fields['资料状态'] === '停用') throw new HttpError(409, '共同资料已停用')
+          if ((record as { availability?: string }).availability === 'archived' || record.fields['资料状态'] === '归档') throw new HttpError(409, '共同资料已归档')
           if (!Number.isSafeInteger(versions[recordId]) || versions[recordId] !== record.version) throw new HttpError(409, '共同资料已变化，请刷新后重试')
           if (getCatalog(record.kind).fields.find(field => field.name === fieldName)?.type !== 'text' || !isDeepStrictEqual(fields[name], consumerValue(app, name, record.fields[fieldName]))) throw new HttpError(409, '共同资料与来源字段不一致')
           fieldBindings[name] = { recordId, fieldName }; kinds.set(recordId, record.kind)
@@ -95,7 +95,7 @@ export function createConsumerRoutes(repository: Repository, service: Registrati
           const link = object(linkValue)
           if (link.kind !== 'skus' || sourceTable !== 'products' || Object.keys(link).some(key => !['kind', 'recordId'].includes(key))) throw new HttpError(400, '规格身份关联无效')
           const recordId = text(link.recordId); const sku = records.find(item => item.id === recordId && item.kind === 'skus')
-          if (!sku || sku.availability === 'archived' || sku.fields['资料状态'] === '停用' || sku.version !== versions[recordId]) throw new HttpError(409, '规格身份已变化，请重新选择')
+          if (!sku || sku.availability === 'archived' || sku.fields['资料状态'] === '归档' || sku.version !== versions[recordId]) throw new HttpError(409, '规格身份已变化，请重新选择')
           const parents = sku.fields['所属产品']
           if (!Array.isArray(parents) || parents.length !== 1 || kinds.get(String(parents[0])) !== 'products') throw new HttpError(409, '规格与所选产品不一致')
           kinds.set(recordId, 'skus')

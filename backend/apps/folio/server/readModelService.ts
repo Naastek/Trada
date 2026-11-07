@@ -122,8 +122,8 @@ export function createReadModelService(repository: Repository, client: FeishuRea
       for (const item of raw.values()) {
         const priorState = item.prior && store!.getState(item.prior.id)
         if (priorState?.status === 'deleted' || priorState?.baseAvailability === 'archived' || item.prior?.availability === 'archived' && !priorState) block(item.id, 'deleted', '保留归档身份，恢复须另行核对')
-        else if (item.record.fields['资料状态'] !== '使用中'
-          && !(item.record.fields['资料状态'] == null && legacyEmptyStatus(item.kind, item.prior))) block(item.id, 'disabled', '来源已停用或状态尚未确认')
+        else if (item.record.fields['资料状态'] !== '正常'
+          && !(item.record.fields['资料状态'] == null && legacyEmptyStatus(item.kind, item.prior))) block(item.id, 'disabled', '来源已归档或状态尚未确认')
       }
       // Required parent dependencies only. An optional group association is not
       // a business rule that automatically deactivates an entity or warehouse.

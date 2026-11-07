@@ -21,7 +21,7 @@ function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'folio-version-routes-'))
   const repository = createRepository(join(directory, 'folio.sqlite'))
   const initial = repository.createRecord({ kind: 'products', fields: { 产品名称: '旧名称', 品牌: '不应泄露' }, actorAuthUserId: 'test' })
-  const current = repository.updateRecord({ kind: 'products', id: initial.id, expectedVersion: initial.version, fields: { 产品名称: '新名称', 品牌: '仍不应泄露', 资料状态: '使用中' }, actorAuthUserId: 'test' })
+  const current = repository.updateRecord({ kind: 'products', id: initial.id, expectedVersion: initial.version, fields: { 产品名称: '新名称', 品牌: '仍不应泄露', 资料状态: '正常' }, actorAuthUserId: 'test' })
   const config = { richer: { baseUrl: 'http://127.0.0.1:8795', token: 'test-richer-only' } }
   const app = express()
   app.use('/internal/consumers', createVersionRoutes(repository, config))

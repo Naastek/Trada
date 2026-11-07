@@ -57,7 +57,7 @@ async function fixture(configured: boolean | ProjectionConfig = true, intervalMs
   const sql = (statement: string) => { const db = new DatabaseSync(formdeskPath, { readOnly: true }); try { return db.prepare(statement).all() } finally { db.close() } }
   return { runtime, formdesk, server, formdeskServer, create, sync, sql, failRegistration(value: boolean) { failRegistration = value }, loseReceipt() { loseReceipt = true }, loseRegistrationReceipt() { loseRegistrationReceipt = true }, corruptReadback(value: boolean) { corruptReadback = value } }
 }
-const customerFields = { 全名: 'QA 新客户', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '使用中' }
+const customerFields = { 全名: 'QA 新客户', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '正常' }
 
 it('receives newly created data through normal background synchronization without a browser intake or activation', async () => {
   const f = await fixture(true, 20)
@@ -139,7 +139,7 @@ it('rejects unauthenticated, forged, stale and ineligible intake without grantin
   await post(entity.id).set('x-folio-service-token', 'wrong').expect(401)
   await post(entity.id, 999).set('x-folio-service-token', token).expect(409)
   await post('not-in-folio').set('x-folio-service-token', token).expect(409)
-  for (const fields of [{ ...customerFields, 全名: 'QA 仅供应商', 往来角色: ['供应商'] }, { ...customerFields, 全名: 'QA 停用', 资料状态: '停用' }, { ...customerFields, 全名: 'QA 我方', 主体用途: ['我方主体'] }]) {
+  for (const fields of [{ ...customerFields, 全名: 'QA 仅供应商', 往来角色: ['供应商'] }, { ...customerFields, 全名: 'QA 归档', 资料状态: '归档' }, { ...customerFields, 全名: 'QA 我方', 主体用途: ['我方主体'] }]) {
     const invalid = await f.create('entities', fields)
     await post(invalid.id).set('x-folio-service-token', token).expect(409)
   }

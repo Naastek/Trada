@@ -588,6 +588,7 @@ it('rejects groups, missing customer role, wrong purpose and inactive entities a
     { ...base, id: 'supplier-only', fields: { ...base.fields, 往来角色: ['供应商'] } },
     { ...base, id: 'own-only', fields: { ...base.fields, 主体用途: ['我方主体'] } },
     { ...base, id: 'inactive', fields: { ...base.fields, 资料状态: '停用' } },
+    { ...base, id: 'archived', fields: { ...base.fields, 资料状态: '归档' } },
   ]
   f.fetcher.mockImplementation(async () => Response.json({ records: rejected, mappings: [] }))
   for (const record of rejected) await request(f.app).post('/api/folio-bindings/customers').set('Cookie', 'passauth_session=test-only').send({ folioRecordId: record.id, recordVersion: record.version }).expect(409)

@@ -48,7 +48,7 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
       const catalog = await folio(`/internal/consumers/${app}/catalog`) as unknown as { records: SourceRecord[]; mappings: Array<{ sourceTable: string; sourceRecordId: string; recordId: string; kind: string }> }
       if (!Array.isArray(catalog.records) || !Array.isArray(catalog.mappings)) throw new HttpError(503, 'Folio 目录无效')
       const record = catalog.records.find(row => row.id === id)
-      if (!record || record.version !== version || record.availability !== 'available' || record.fields['资料状态'] === '停用') throw new HttpError(409, 'Folio 资料版本或可用状态已变化')
+      if (!record || record.version !== version || record.availability !== 'available' || ['停用', '归档'].includes(String(record.fields['资料状态']))) throw new HttpError(409, 'Folio 资料版本或可用状态已变化')
       const staged = await sql(async client => {
         const description = await describeSource(client, catalog.records, resource, record, {})
         const existing = (await client.query<Binding>('select * from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [resource, id])).rows[0]

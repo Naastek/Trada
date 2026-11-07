@@ -11,7 +11,7 @@ import { createRepository } from './repository.js'
 const config: ProjectionConfig = { formdesk: { baseUrl: 'http://127.0.0.1:9999', token: 'synthetic-only' } }
 const sourceResponse = (collection: string, fields: Record<string, unknown>, status = 200) => new Response(JSON.stringify(status === 200 ? { app: 'formdesk', collection, sourceId: 'source-1', fields } : { message: 'synthetic error' }), { status, headers: { 'content-type': 'application/json' } })
 const response = (fields: Record<string, unknown>, status = 200) => sourceResponse('customers', fields, status)
-const group = (name: string) => normalizeFields('groups', { 集团名称: name, 资料状态: '使用中' })
+const group = (name: string) => normalizeFields('groups', { 集团名称: name, 资料状态: '正常' })
 
 type Fixture = ReturnType<typeof setup>
 const fixtures: Fixture[] = []
@@ -52,7 +52,7 @@ function setupSkuProjection(fetcher: typeof fetch) {
   const sqlitePath = join(directory, 'folio.sqlite')
   const repository = createRepository(sqlitePath)
   const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { 产品名称: 'QA 产品', 品牌: null, 资料状态: null } })
-  const fields = normalizeFields('skus', { 所属产品: [product.id], 每包装净含量: 500, 计量单位: 'mL', 包装单位: '瓶', 每包装净重: null, 净重单位: null, 资料状态: '使用中' })
+  const fields = normalizeFields('skus', { 所属产品: [product.id], 每包装净含量: 500, 计量单位: 'mL', 包装单位: '瓶', 每包装净重: null, 净重单位: null, 资料状态: '正常' })
   const record = repository.upsertSyncRecord({ kind: 'skus', externalId: 'rec_sku_1', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
   repository.registerSourceMapping({ kind: 'skus', sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'source-1', recordId: record.id, externalId: 'rec_sku_1' })
   const service = prepareProjectionService(sqlitePath, repository, config, fetcher)
@@ -106,7 +106,7 @@ describe('Folio application projections', () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ app: 'wrong' })))
     const f = setup(fetcher)
     f.service.registerBaseline(f.baseline)
-    f.repository.updateRecord({ kind: 'groups', id: f.record.id, expectedVersion: f.record.version, fields: normalizeFields('groups', { 集团名称: '旧名', 资料状态: '停用' }), actorAuthUserId: 'admin', confirmDeactivate: true })
+    f.repository.updateRecord({ kind: 'groups', id: f.record.id, expectedVersion: f.record.version, fields: normalizeFields('groups', { 集团名称: '旧名', 资料状态: '归档' }), actorAuthUserId: 'admin', confirmDeactivate: true })
     expect(await f.service.run()).toMatchObject({ status: 'failed', errors: 1 })
     expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body)).availability).toBe('archived')
     expect(storedBaseline(f.sqlitePath).name).toBe('旧名')

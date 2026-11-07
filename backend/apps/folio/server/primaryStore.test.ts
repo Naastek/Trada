@@ -11,7 +11,7 @@ describe('Folio authoritative storage', () => {
     const path = join(directory, 'test.sqlite')
     let repository = createRepository(path, { primary: true })
     try {
-      const fields = normalizeFields('groups', { 集团名称: '本地客户', 往来角色: ['客户'], 资料状态: '使用中' })
+      const fields = normalizeFields('groups', { 集团名称: '本地客户', 往来角色: ['客户'], 资料状态: '正常' })
       const record = repository.createRecord({ kind: 'groups', fields, actorAuthUserId: 'admin' })
       expect(record.code).toMatch(/^FOL-G-\d{6}$/)
       expect(repository.primary!.jobs()).toEqual(expect.arrayContaining([expect.objectContaining({ recordId: record.id, version: 1, target: 'backup', state: 'pending' })]))
@@ -26,7 +26,7 @@ describe('Folio authoritative storage', () => {
   it('keeps backup errors separate from business availability and persists attachments', async () => {
     const repository = createRepository(':memory:', { primary: true })
     try {
-      const record = repository.createRecord({ kind: 'products', fields: normalizeFields('products', { 产品名称: '产品', 资料状态: '使用中' }), actorAuthUserId: 'admin' })
+      const record = repository.createRecord({ kind: 'products', fields: normalizeFields('products', { 产品名称: '产品', 资料状态: '正常' }), actorAuthUserId: 'admin' })
       repository.primary!.finish(record.id, 'backup', 1, 'failed', '飞书暂不可用')
       expect(repository.getRecord('products', record.id)).toMatchObject({ availability: 'available', syncStatus: 'pending' })
       const input = { data: Buffer.from('%PDF-1.7\nlocal fixture'), name: '资料.pdf', type: 'application/pdf', actorAuthUserId: 'admin' }

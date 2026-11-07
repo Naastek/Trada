@@ -8,7 +8,7 @@ import type { Repository } from './repository.js'
 
 type Resource = FolioManagedMasterDataResource
 const tables: Record<Resource, string> = { customers: 'customers', serviceCompanies: 'service_companies', upstreamCompanies: 'upstream_companies', products: 'products', warehouses: 'warehouses' }
-const available = (record: CenterRecord) => record.availability === 'available' && record.fields['资料状态'] !== '停用'
+const available = (record: CenterRecord) => record.availability === 'available' && !['停用', '归档'].includes(String(record.fields['资料状态']))
 function eligible(resource: Resource, record: CenterRecord) {
   if (!available(record)) return false
   if (resource === 'products') return record.kind === 'products' || record.kind === 'skus'

@@ -13,7 +13,7 @@ import type { FolioActor } from './auth.js'
 const admin: FolioActor = { authUserId: 'qa-admin', username: 'qa-admin', displayName: '合成管理员', isPlatformAdmin: true, canEdit: true }
 const reader: FolioActor = { ...admin, authUserId: 'qa-reader', username: 'qa-reader', isPlatformAdmin: false, canEdit: false }
 const editor: FolioActor = { ...admin, authUserId: 'qa-editor', username: 'qa-editor', isPlatformAdmin: false }
-const contact = (entityId: string) => ({ entityId, name: '合成联系人', phone: '13800000000', status: '使用中' })
+const contact = (entityId: string) => ({ entityId, name: '合成联系人', phone: '13800000000', status: '正常' })
 
 describe('isolated Folio read-model HTTP integration', () => {
   let fixture: ReadModelFixture

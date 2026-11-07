@@ -13,12 +13,25 @@ describe('Folio SQLite repository', () => {
   afterEach(async () => { repository.close(); await rm(directory, { recursive: true, force: true }) })
   const group = (name = '合成集团') => ({ '集团名称': name, '集团类型': null, '简称': null, '资料状态': null })
 
+  it('兼容旧状态且归档恢复不改变身份和历史引用', () => {
+    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '兼容资料', 资料状态: '使用中' }, actorAuthUserId: 'admin' })
+    expect(record.fields['资料状态']).toBe('正常')
+    const archived = repository.updateRecord({ kind: 'groups', id: record.id, expectedVersion: record.version, fields: { ...record.fields, 资料状态: '停用' }, actorAuthUserId: 'admin', confirmDeactivate: true })
+    expect(archived).toMatchObject({ id: record.id, availability: 'archived', fields: { 资料状态: '归档' } })
+    const restored = repository.updateRecord({ kind: 'groups', id: record.id, expectedVersion: archived.version, fields: { ...archived.fields, 资料状态: '正常' }, actorAuthUserId: 'admin' })
+    expect(restored).toMatchObject({ id: record.id, availability: 'available' })
+    expect(repository.listRecordRevisions('groups', record.id)).toHaveLength(3)
+    const legacy = new DatabaseSync(database)
+    legacy.prepare('update folio_records set fields_json=? where id=?').run(JSON.stringify({ 集团名称: '旧停用资料', 资料状态: '停用' }), record.id)
+    legacy.close()
+    expect(repository.getRecord('groups', record.id)).toMatchObject({ availability: 'archived', fields: { 资料状态: '归档' } })
+  })
   it('persists independently after reopening the SQLite file', () => {
     const created = repository.createRecord({ kind: 'groups', fields: group(), actorAuthUserId: 'admin' }); repository.close(); repository = createRepository(database)
     expect(repository.getRecord('groups', created.id)).toMatchObject({ id: created.id, fields: group(), syncStatus: 'pending' })
   })
   it('adds contact tables to an existing v3 database without rewriting records or contact revisions on restart', () => {
-    const fields = { 全名: '既有主体', 简称: null, 主体用途: ['我方主体'], 所属集团: [], 税号: null, 登记地址: null, 营业执照: [], 其他资质: [], 资料状态: '使用中' }
+    const fields = { 全名: '既有主体', 简称: null, 主体用途: ['我方主体'], 所属集团: [], 税号: null, 登记地址: null, 营业执照: [], 其他资质: [], 资料状态: '正常' }
     const entity = repository.createRecord({ kind: 'entities', fields, actorAuthUserId: 'admin' })
     repository.close()
     const beforeContactMigration = new DatabaseSync(database)
@@ -27,7 +40,7 @@ describe('Folio SQLite repository', () => {
 
     repository = createRepository(database)
     expect(repository.getRecord('entities', entity.id)).toEqual(entity)
-    const contact = repository.createContact({ entityId: entity.id, name: '既有联系人', phone: '13800000000', status: '使用中', actorAuthUserId: 'editor', actorDisplayName: '编辑者' })
+    const contact = repository.createContact({ entityId: entity.id, name: '既有联系人', phone: '13800000000', status: '正常', actorAuthUserId: 'editor', actorDisplayName: '编辑者' })
     repository.close()
 
     repository = createRepository(database)
@@ -59,7 +72,7 @@ describe('Folio SQLite repository', () => {
     expect(changes.some((change) => change.evidence.kind === 'snapshot' && change.actor.authUserId === undefined && change.actor.displayName === null)).toBe(true)
   })
   it('keeps a signed event as evidence when it may be a Folio write-back echo', () => {
-    const fields = { 集团名称: '写回前', 集团类型: null, 简称: null, 资料状态: '使用中' }
+    const fields = { 集团名称: '写回前', 集团类型: null, 简称: null, 资料状态: '正常' }
     const record = repository.upsertSyncRecord({ kind: 'groups', externalId: 'rec-write-echo', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
     repository.recordFeishuWriteReceipt({ kind: 'groups', externalId: 'rec-write-echo', fields: { 集团名称: '写回后' } })
     repository.recordExternalChangeEvidence({ kind: 'groups', externalId: 'rec-write-echo', eventId: 'evt-possible-echo', actionIndex: 0, action: 'record_edited', operator: { openId: 'ou-operator' }, actorName: '飞书用户', occurredAt: null, beforeFields: { 集团名称: '写回前' }, afterFields: { 集团名称: '写回后' } })
@@ -69,7 +82,7 @@ describe('Folio SQLite repository', () => {
     expect(event.evidence.note).toContain('不能证明为独立人工编辑')
   })
   it.each(['event-first', 'poll-first'] as const)('shows one transition when exact Feishu evidence and a polling snapshot arrive %s', (order) => {
-    const oldFields = { 集团名称: '同步前', 集团类型: null, 简称: null, 资料状态: '使用中' }
+    const oldFields = { 集团名称: '同步前', 集团类型: null, 简称: null, 资料状态: '正常' }
     const newFields = { ...oldFields, 集团名称: '同步后' }
     const record = repository.upsertSyncRecord({ kind: 'groups', externalId: `rec-${order}`, fields: oldFields, baseline: oldFields, actorAuthUserId: 'system:feishu' })
     const event = () => repository.recordExternalChangeEvidence({ kind: 'groups', externalId: `rec-${order}`, eventId: `evt-${order}`, actionIndex: 0, action: 'record_edited', operator: { openId: 'ou-editor' }, actorName: '飞书编辑者', occurredAt: '2026-09-20T01:00:00.000Z', detectedAt: '2026-09-20T02:00:00.000Z', beforeFields: { 集团名称: '同步前' }, afterFields: { 集团名称: '同步后' } })
@@ -81,7 +94,7 @@ describe('Folio SQLite repository', () => {
     expect(visible[0]).toMatchObject({ evidence: { kind: 'event', exactFieldEvidence: true } })
   })
   it('pairs only the first observed A→B transition to its occurred event', () => {
-    const a = { 集团名称: 'A', 集团类型: null, 简称: null, 资料状态: '使用中' }
+    const a = { 集团名称: 'A', 集团类型: null, 简称: null, 资料状态: '正常' }
     const b = { ...a, 集团名称: 'B' }
     const record = repository.upsertSyncRecord({ kind: 'groups', externalId: 'rec-repeated-a-b', fields: a, baseline: a, actorAuthUserId: 'system:feishu' })
     repository.recordExternalChangeEvidence({ kind: 'groups', externalId: 'rec-repeated-a-b', eventId: 'evt-first-a-b', actionIndex: 0, action: 'record_edited', operator: null, actorName: null, occurredAt: '2026-09-20T01:00:00.000Z', detectedAt: '2026-09-20T03:00:00.000Z', beforeFields: { 集团名称: 'A' }, afterFields: { 集团名称: 'B' } })
@@ -96,7 +109,7 @@ describe('Folio SQLite repository', () => {
     expect(visible.filter((change) => change.evidence.kind === 'snapshot' && change.fieldChanges.some((field) => field.before === 'A' && field.after === 'B'))).toHaveLength(1)
   })
   it('keeps both polling snapshots when an event has no occurrence time and the exact transition is ambiguous', () => {
-    const a = { 集团名称: 'A', 集团类型: null, 简称: null, 资料状态: '使用中' }
+    const a = { 集团名称: 'A', 集团类型: null, 简称: null, 资料状态: '正常' }
     const b = { ...a, 集团名称: 'B' }
     const record = repository.upsertSyncRecord({ kind: 'groups', externalId: 'rec-ambiguous-a-b', fields: a, baseline: a, actorAuthUserId: 'system:feishu' })
     repository.recordExternalChangeEvidence({ kind: 'groups', externalId: 'rec-ambiguous-a-b', eventId: 'evt-unknown-time', actionIndex: 0, action: 'record_edited', operator: null, actorName: null, occurredAt: null, detectedAt: '2026-09-20T01:02:00.000Z', beforeFields: { 集团名称: 'A' }, afterFields: { 集团名称: 'B' } })
@@ -108,7 +121,7 @@ describe('Folio SQLite repository', () => {
     expect(visible.filter((change) => change.evidence.kind === 'snapshot' && change.fieldChanges.some((field) => field.before === 'A' && field.after === 'B'))).toHaveLength(2)
   })
   it('does not infer a shared edit from a single nearby snapshot when the event has no occurrence time', () => {
-    const before = { 集团名称: '同步前', 集团类型: null, 简称: null, 资料状态: '使用中' }
+    const before = { 集团名称: '同步前', 集团类型: null, 简称: null, 资料状态: '正常' }
     const after = { ...before, 集团名称: '同步后' }
     const record = repository.upsertSyncRecord({ kind: 'groups', externalId: 'rec-no-event-time', fields: before, baseline: before, actorAuthUserId: 'system:feishu' })
     repository.upsertSyncRecord({ kind: 'groups', id: record.id, externalId: 'rec-no-event-time', fields: after, baseline: after, expectedVersion: record.version, actorAuthUserId: 'system:feishu', history: { detectedAt: '2026-09-20T01:01:00.000Z', beforeFields: before, afterFields: after } })
@@ -118,7 +131,7 @@ describe('Folio SQLite repository', () => {
     expect(visible.map((change) => change.evidence.kind).sort()).toEqual(['event', 'snapshot'])
   })
   it('keeps two different signed transitions on the same field', () => {
-    const first = { 集团名称: 'A', 集团类型: null, 简称: null, 资料状态: '使用中' }
+    const first = { 集团名称: 'A', 集团类型: null, 简称: null, 资料状态: '正常' }
     const second = { ...first, 集团名称: 'B' }; const third = { ...first, 集团名称: 'C' }
     const record = repository.upsertSyncRecord({ kind: 'groups', externalId: 'rec-two-events', fields: first, baseline: first, actorAuthUserId: 'system:feishu' })
     repository.recordExternalChangeEvidence({ kind: 'groups', externalId: 'rec-two-events', eventId: 'evt-a-b', actionIndex: 0, action: 'record_edited', operator: null, actorName: null, occurredAt: '2026-09-20T01:00:00.000Z', detectedAt: '2026-09-20T01:02:00.000Z', beforeFields: { 集团名称: 'A' }, afterFields: { 集团名称: 'B' } })
@@ -200,9 +213,9 @@ describe('Folio SQLite repository', () => {
     expect(repository.findRecordBySource('stoka', 'products', 'synthetic-product', 'skus')).toMatchObject({ id: sku.id })
   })
   it('archives a confirmed Feishu deletion without dropping its stable ID, mappings, or references', () => {
-    const productFields = { 产品名称: '已删除产品', 品牌: null, 资料状态: '使用中' }
+    const productFields = { 产品名称: '已删除产品', 品牌: null, 资料状态: '正常' }
     const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-product', fields: productFields, baseline: productFields, actorAuthUserId: 'system:feishu' })
-    const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '使用中' } })
+    const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '正常' } })
     repository.registerSourceMapping({ kind: 'products', sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'product-source-1', recordId: product.id, externalId: 'product-source-1' })
     const missing = repository.markSyncStatus(product.id, { status: 'missing', error: '飞书来源已缺失，等待确认移出可用资料', expectedVersion: product.version })
     const archived = repository.archiveMissingRecord({ id: missing.id, expectedVersion: missing.version, actorAuthUserId: 'admin' })
@@ -213,7 +226,7 @@ describe('Folio SQLite repository', () => {
     expect(repository.listRecordRevisions('products', product.id)[0]).toMatchObject({ source: 'feishu-missing-archive' })
   })
   it('enriches deletion evidence, confirms it once, and keeps each user read state shared across affected apps', () => {
-    const fields = { 产品名称: '待恢复产品', 品牌: null, 资料状态: '使用中' }
+    const fields = { 产品名称: '待恢复产品', 品牌: null, 资料状态: '正常' }
     const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-deleted', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
     repository.registerSourceMapping({ kind: 'products', sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'fd-product', recordId: product.id, externalId: 'rec-deleted' })
     repository.registerSourceMapping({ kind: 'products', sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'stoka-product', recordId: product.id, externalId: 'rec-deleted' })
@@ -229,11 +242,11 @@ describe('Folio SQLite repository', () => {
     expect(repository.listDeletionNotices('reader', 'formdesk')).toEqual([expect.objectContaining({ id: initial.id, status: 'deleted', actorName: '飞书操作者' })])
     repository.ackDeletionNotice(initial.id, 'reader', 'formdesk')
     expect(repository.listDeletionNotices('reader', 'stoka')[0]).toMatchObject({ id: initial.id, readAt: expect.any(String) })
-    expect(() => repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '使用中' } })).toThrow('关联目标已不可用')
+    expect(() => repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '正常' } })).toThrow('关联目标已不可用')
     expect(confirmed.affectedApps).toEqual(expect.arrayContaining(['folio', 'formdesk', 'stoka']))
   })
   it('enriches an already confirmed polling deletion with one verified event without inventing a second deletion', () => {
-    const fields = { 产品名称: '迟到删除证据产品', 品牌: null, 资料状态: '使用中' }
+    const fields = { 产品名称: '迟到删除证据产品', 品牌: null, 资料状态: '正常' }
     const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-late-delete', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
     const polling = repository.recordExternalDeletionEvidence({ recordId: product.id, externalId: 'rec-late-delete', detectedAt: '2026-09-20T01:00:00.000Z' })
     repository.confirmExternalDeletionEvidence(polling.id)
@@ -247,21 +260,21 @@ describe('Folio SQLite repository', () => {
     expect(afterConflictingCallback[0]).toMatchObject({ actor: { displayName: '迟到操作者', externalUserId: { openId: 'ou-late', unionId: 'on-late' } }, evidence: { eventId: 'evt-late-delete', actionIndex: 3 } })
   })
   it('records dependent SKU archival and recovery as explicit system history', () => {
-    const productFields = { 产品名称: '关联规格删除产品', 品牌: null, 资料状态: '使用中' }
+    const productFields = { 产品名称: '关联规格删除产品', 品牌: null, 资料状态: '正常' }
     const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-parent-delete', fields: productFields, baseline: productFields, actorAuthUserId: 'system:feishu' })
-    const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '使用中' } })
+    const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '正常' } })
     const event = repository.recordExternalDeletionEvidence({ recordId: product.id, externalId: 'rec-parent-delete' })
     const deleted = repository.confirmExternalDeletionEvidence(event.id)
     const archivedSku = repository.getSyncRecord('skus', sku.id)
-    expect(repository.listRecordChanges('skus', sku.id).find((change) => change.action === 'deleted')).toMatchObject({ origin: { system: 'system' }, fieldChanges: [expect.objectContaining({ field: '可用状态', before: '使用中', after: '已归档', beforeKnown: true, afterKnown: true })], evidence: { kind: 'resolution', exactFieldEvidence: true } })
+    expect(repository.listRecordChanges('skus', sku.id).find((change) => change.action === 'deleted')).toMatchObject({ origin: { system: 'system' }, fieldChanges: [expect.objectContaining({ field: '可用状态', before: '正常', after: '已归档', beforeKnown: true, afterKnown: true })], evidence: { kind: 'resolution', exactFieldEvidence: true } })
     repository.beginDeletionRestore(event.id, deleted.version, { authUserId: 'admin', displayName: '管理员' })
     repository.restoreDependentRecord({ deletionId: event.id, recordId: sku.id, expectedRecordVersion: archivedSku.version, actorAuthUserId: 'admin', actorDisplayName: '管理员' })
-    expect(repository.listRecordChanges('skus', sku.id).find((change) => change.action === 'restored')).toMatchObject({ origin: { system: 'system' }, actor: { authUserId: 'admin', displayName: '管理员' }, fieldChanges: [expect.objectContaining({ field: '可用状态', before: '已归档', after: '使用中', beforeKnown: true, afterKnown: true })], evidence: { kind: 'resolution', exactFieldEvidence: true } })
+    expect(repository.listRecordChanges('skus', sku.id).find((change) => change.action === 'restored')).toMatchObject({ origin: { system: 'system' }, actor: { authUserId: 'admin', displayName: '管理员' }, fieldChanges: [expect.objectContaining({ field: '可用状态', before: '已归档', after: '正常', beforeKnown: true, afterKnown: true })], evidence: { kind: 'resolution', exactFieldEvidence: true } })
   })
   it('does not register or revive a SKU that was archived before its parent deletion', () => {
-    const productFields = { 产品名称: '已有归档规格产品', 品牌: null, 资料状态: '使用中' }
+    const productFields = { 产品名称: '已有归档规格产品', 品牌: null, 资料状态: '正常' }
     const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-prearchived-parent', fields: productFields, baseline: productFields, actorAuthUserId: 'system:feishu' })
-    const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '使用中' } })
+    const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '正常' } })
     const missingSku = repository.markSyncStatus(sku.id, { status: 'missing', expectedVersion: sku.version })
     const preArchivedSku = repository.archiveMissingRecord({ id: sku.id, expectedVersion: missingSku.version, actorAuthUserId: 'admin' })
     const event = repository.recordExternalDeletionEvidence({ recordId: product.id, externalId: 'rec-prearchived-parent' })
@@ -273,7 +286,7 @@ describe('Folio SQLite repository', () => {
     expect(repository.getSyncRecord('skus', sku.id).availability).toBe('archived')
   })
   it('turns an interrupted restoring event into a retryable failure after restart', () => {
-    const fields = { 产品名称: '重启恢复产品', 品牌: null, 资料状态: '使用中' }
+    const fields = { 产品名称: '重启恢复产品', 品牌: null, 资料状态: '正常' }
     const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-restart', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
     const event = repository.recordExternalDeletionEvidence({ recordId: product.id, externalId: 'rec-restart' })
     const deleted = repository.confirmExternalDeletionEvidence(event.id)

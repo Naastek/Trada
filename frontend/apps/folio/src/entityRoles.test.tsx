@@ -7,7 +7,7 @@ const entityCatalog = { key: 'entities', label: '主体', nameField: '全名', f
   { name: '全名', type: 'text', required: true },
   { name: '主体用途', type: 'multiSelect', options: ['我方主体', '往来主体'] },
   { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商'] },
-  { name: '资料状态', type: 'select', options: ['使用中', '停用'] },
+  { name: '资料状态', type: 'select', options: ['正常', '归档'] },
 ] }
 const sync = { configured: true, running: false, conflicts: [], counts: {}, primary: { deliveries: [], backupConfigured: true } }
 beforeEach(() => window.history.replaceState(null, '', '/trada/folio/'))

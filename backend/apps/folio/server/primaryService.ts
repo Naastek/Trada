@@ -78,7 +78,7 @@ export function createPrimaryService(repository: Repository, client: FeishuClien
           const currentReceipt = store!.receipt(record.id)
           const definitions = kind === 'contacts' ? contactFields : getCatalog(kind).fields
           const values: Record<string, unknown> = kind === 'contacts' && 'entityId' in record ? { 所属主体: [record.entityId], 姓名: record.name, 联系电话: record.phone, 资料状态: record.status } : 'fields' in record ? record.fields : {}
-          const encoded: Record<string, unknown> = { [idField]: record.id, [codeField]: 'code' in record ? record.code : null, [versionField]: snapshotVersion, [availabilityField]: 'availability' in record ? record.availability : 'available' }
+          const encoded: Record<string, unknown> = { [idField]: record.id, [codeField]: 'code' in record ? record.code : null, [versionField]: snapshotVersion, [availabilityField]: values['资料状态'] === '归档' ? 'archived' : 'availability' in record ? record.availability : 'available' }
           for (const field of definitions) {
             const value = field.type === 'multiSelect' && values[field.name] == null ? [] : values[field.name]
             if (field.type === 'link') encoded[field.name] = (value as string[]).map(id => {

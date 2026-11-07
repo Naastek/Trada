@@ -288,16 +288,16 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
         const mappings = repository.listSourceMappings().filter(mapping => mapping.sourceSystem === source.sourceSystem && mapping.sourceTable === source.sourceTable && mapping.sourceRecordId === source.sourceRecordId)
         const bound = mappings.map(mapping => repository.listRecords().find(record => record.id === mapping.recordId))
         if (bound.some(record => !record)) throw new HttpError(409, '共同资料映射不完整')
-        const availability = bound.some(record => record?.availability === 'archived' || record?.fields['资料状态'] === '停用') ? 'archived' : 'available'
+        const availability = bound.some(record => record?.availability === 'archived' || record?.fields['资料状态'] === '归档') ? 'archived' : 'available'
         const previous = db.prepare('select availability from folio_projection_availability where source_system=? and source_table=? and source_record_id=?').get(source.sourceSystem, source.sourceTable, source.sourceRecordId) as Row | undefined
         if (availability === 'archived' || previous) {
           const target = config[source.sourceSystem]
           if (!target) throw new HttpError(503, '应用资料连接尚未配置')
           const fieldRecords = Object.fromEntries(Object.entries(source.fieldBindings).map(([name, binding]) => [name, binding.recordId]))
           const response = await fetcher(`${target.baseUrl}/internal/folio/projections/${encodeURIComponent(source.sourceTable)}/${encodeURIComponent(source.sourceRecordId)}/availability`, { method: 'PUT', headers: { 'x-folio-service-token': target.token, 'content-type': 'application/json' }, body: json({ app: source.sourceSystem, availability, fieldRecords }), signal: AbortSignal.timeout(15000), redirect: 'error' })
-          if (!response.ok) throw new HttpError(503, '应用停用状态同步失败，请重试')
+          if (!response.ok) throw new HttpError(503, '应用归档状态同步失败，请重试')
           const receipt = object(await response.json())
-          if (receipt.app !== source.sourceSystem || receipt.collection !== source.sourceTable || receipt.sourceId !== source.sourceRecordId || receipt.availability !== availability) throw new HttpError(409, '应用停用状态回执不一致')
+          if (receipt.app !== source.sourceSystem || receipt.collection !== source.sourceTable || receipt.sourceId !== source.sourceRecordId || receipt.availability !== availability) throw new HttpError(409, '应用归档状态回执不一致')
           if (bound.some(record => repository.getRecord(record!.kind, record!.id).version !== record!.version)) throw new HttpError(409, '共同资料已变化，请重试')
           db.prepare('insert into folio_projection_availability values(?,?,?,?,?) on conflict(source_system,source_table,source_record_id) do update set availability=excluded.availability,updated_at=excluded.updated_at').run(source.sourceSystem, source.sourceTable, source.sourceRecordId, availability, now())
         }

@@ -20,7 +20,7 @@ export async function describeSource(client: PoolClient, records: SourceRecord[]
       let customerGroupId: string | undefined
       if (roles.includes('customer')) {
         if (groups.length === 1) {
-          const group = records.find(row => row.id === groups[0] && row.kind === 'groups' && row.availability === 'available' && row.fields['资料状态'] !== '停用' && (row.fields['往来角色'] as string[])?.includes('客户'))
+          const group = records.find(row => row.id === groups[0] && row.kind === 'groups' && row.availability === 'available' && !['停用', '归档'].includes(String(row.fields['资料状态'])) && (row.fields['往来角色'] as string[])?.includes('客户'))
           if (group) {
             const dynamic = (await client.query("select source_id from folio_source_bindings where source_table='customer_groups' and folio_record_id=$1 and status='active'", [group.id])).rows[0]?.source_id
             const historical = sourceMappings.find(mapping => mapping.sourceTable === 'customer_groups' && mapping.kind === 'groups' && mapping.recordId === group.id)?.sourceRecordId
@@ -34,7 +34,7 @@ export async function describeSource(client: PoolClient, records: SourceRecord[]
     }
   } else if (resource === 'products' && record.kind === 'skus') {
     const parents = record.fields['所属产品'] as string[]
-    const parent = parents?.length === 1 && records.find(row => row.id === parents[0] && row.kind === 'products' && row.availability === 'available' && row.fields['资料状态'] !== '停用')
+    const parent = parents?.length === 1 && records.find(row => row.id === parents[0] && row.kind === 'products' && row.availability === 'available' && !['停用', '归档'].includes(String(row.fields['资料状态'])))
     if (!parent) throw new HttpError(409, 'Folio 规格所属产品不可用')
     bind('name', parent, '产品名称'); bind('specification', record, '规格名称'); recordLinks.push({ recordId: record.id, kind: 'skus' })
     if (typeof configuration.categoryId !== 'string' || !(await client.query("select id from categories where id=$1 and status='active' for share", [configuration.categoryId])).rowCount) missingFields.push('品类')

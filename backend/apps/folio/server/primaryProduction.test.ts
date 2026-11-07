@@ -33,7 +33,7 @@ function setup(pauseFirstFields = false, primaryBackupInitialized = false) {
   const backup = primaryBackupFixture()
   const consumer = createSyntheticProjectionConsumer()
   const initial = createRepository(startup.sqlitePath, { primary: true })
-  const group = initial.createRecord({ kind: 'groups', fields: normalizeFields('groups', { 集团名称: '已许可集团', 往来角色: ['客户'], 资料状态: '使用中' }), actorAuthUserId: 'synthetic-admin' })
+  const group = initial.createRecord({ kind: 'groups', fields: normalizeFields('groups', { 集团名称: '已许可集团', 往来角色: ['客户'], 资料状态: '正常' }), actorAuthUserId: 'synthetic-admin' })
   initial.registerSourceMapping({ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'qa-customer', kind: 'groups', recordId: group.id, externalId: null, actorAuthUserId: 'synthetic-admin' })
   const projection = prepareProjectionService(startup.sqlitePath, initial, consumer.config, consumer.fetcher)
   projection.registerBaseline({ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'qa-customer', fields: { name: 'QA 集团' }, fieldBindings: { name: { recordId: group.id, fieldName: '集团名称' } } })

@@ -3,7 +3,7 @@ import type { BaselineInput, ProjectionConfig } from './projectionService.js'
 
 type Candidate = { resource: string; record: FolioRecord }
 export type AutomaticConsumerAdapter = { candidates(records: FolioRecord[]): Candidate[]; sourceTable(resource: string): string }
-const available = (record: FolioRecord) => record.availability === 'available' && record.fields['资料状态'] !== '停用'
+const available = (record: FolioRecord) => record.availability === 'available' && record.fields['资料状态'] !== '归档'
 
 const formdesk: AutomaticConsumerAdapter = {
   sourceTable: resource => resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource,

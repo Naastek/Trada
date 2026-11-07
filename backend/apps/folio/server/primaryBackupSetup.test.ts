@@ -66,7 +66,7 @@ it('adds backup metadata and a linked contacts table, reads back exact IDs, and 
     expect(result.configuration.tables[kind].fields.Folio版本).toEqual(expect.any(String))
   }
   expect(mock.definitions.get('tbl_contacts_backup')?.find(item => item.field_name === '所属主体')).toMatchObject({ type: 18, property: { table_id: 'tbl_entities', multiple: false } })
-  expect(mock.definitions.get('tbl_contacts_backup')?.find(item => item.field_name === '资料状态')).toMatchObject({ type: 3, property: { options: [{ name: '使用中' }, { name: '停用' }] } })
+  expect(mock.definitions.get('tbl_contacts_backup')?.find(item => item.field_name === '资料状态')).toMatchObject({ type: 3, property: { options: [{ name: '正常' }, { name: '归档' }] } })
   const count = mock.mutations.length
   const again = await preparePrimaryBackupSchema({ ...mock.config, ...result.configuration }, mock.fetcher)
   expect(again.configuration).toEqual(result.configuration)

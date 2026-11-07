@@ -24,7 +24,7 @@ export function receiveFormDeskEntityDraft(params: URLSearchParams, onDraft: (na
       const usage = record.fields['主体用途']
       const roles = record.fields['往来角色']
       const expectedRole = params.get('role')
-      return record.kind === 'entities' && Boolean(record.code?.trim()) && record.availability === 'available' && record.fields['资料状态'] !== '停用' &&
+      return record.kind === 'entities' && Boolean(record.code?.trim()) && record.availability === 'available' && record.fields['资料状态'] !== '归档' &&
         Array.isArray(usage) && usage.includes(params.get('usage')) && (!expectedRole || Array.isArray(roles) && roles.includes(expectedRole))
     },
     complete(id: string) {

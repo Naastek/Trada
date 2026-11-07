@@ -55,7 +55,7 @@ it('assembles authorized production with contacts and consumer registration whil
   expect((await probe()).body).toMatchObject({ ready: true, batchStatus: 'published', projection: { status: 'succeeded' } })
   for (const path of ['/api/sync/run', '/api/records/groups', '/api/attachments', '/api/integrations/feishu/events', '/api/deletions/qa/restore', '/api/projection/conflicts/resolve']) await request(app).post(path).send({}).expect(409)
   const entity = boot.records.find((item: { kind: string }) => item.kind === 'entities')
-  await request(app).post('/api/contacts').send({ entityId: entity.id, name: 'Synthetic contact', phone: '13800000000', status: '使用中' }).expect(201)
+  await request(app).post('/api/contacts').send({ entityId: entity.id, name: 'Synthetic contact', phone: '13800000000', status: '正常' }).expect(201)
   const group = boot.records.find((item: { kind: string }) => item.kind === 'groups')
   await request(app).post('/internal/consumers/formdesk/bindings').set('x-folio-service-token', consumer.config.formdesk.token).send({ sourceTable: 'customers', sourceRecordId: 'qa-customer', fields: { name: 'QA 集团' }, fieldBindings: { name: { recordId: group.id, fieldName: '集团名称' } }, recordVersions: { [group.id]: group.version } }).expect(201)
   fixture.source.groups[0].fields['集团名称'] = 'QA renamed'

@@ -35,7 +35,7 @@ export function FolioExistingCustomerBinding({
     return catalog.records.filter((record) => (
       record.kind === 'entities' &&
       record.availability === 'available' &&
-      record.fields['资料状态'] !== '停用' &&
+      !['停用', '归档'].includes(String(record.fields['资料状态'])) &&
       folioPurposeMatches('customers', record) &&
       !boundIds.has(record.id) &&
       !pendingForOtherCustomers.has(record.id) &&
