@@ -116,6 +116,8 @@ function locationBlocks(source) {
     blocks.push({
       closeEnd: tokens[closingIndex].end,
       closeStart: tokens[closingIndex].start,
+      headerStart: tokens[index].start,
+      headerValues,
       managed: isTradaLocation(headerValues),
       openEnd: tokens[openingIndex].end,
       openStart: tokens[openingIndex].start,
@@ -171,7 +173,21 @@ function isUniversalMaintenanceLocation(source) {
 }
 
 export function createTradaMaintenanceNginx(source) {
-  const managed = locationBlocks(source).filter((block) => block.managed)
+  const locations = locationBlocks(source)
+  const internalPath = '/trada/folio/internal/consumers/'
+  // Preserve the existing authenticated consumer transport, never a public route.
+  // ^~ keeps the universal maintenance regex from shadowing its original ACL.
+  const internal = locations.filter(block => {
+    if (!['location ' + internalPath, 'location ^~ ' + internalPath].includes(block.headerValues.join(' '))) return false
+    const directives = tokenizeNginx(source.slice(block.openEnd, block.closeStart)).map(token => token.value).join(' ')
+    const allowed = [...directives.matchAll(/(?:^|; )allow ([^;]+) ;/g)].map(match => match[1].trim())
+    return allowed.length > 0 && allowed.every(value => ['127.0.0.1', '::1', '172.16.0.0/12'].includes(value))
+      && /(?:^|; )deny all ;/.test(directives)
+      && !/satisfy|auth_request|if|\{|\}/.test(directives)
+      && (directives.match(/proxy_pass /g) ?? []).length === 1
+      && directives.includes('proxy_pass http://127.0.0.1:8797/internal/consumers/ ;')
+  })
+  const managed = locations.filter(block => block.managed && !internal.includes(block))
   if (managed.length === 0) throw new Error('live Nginx config has no /trada location to gate')
   if (isUniversalMaintenanceLocation(source)) {
     throw new Error('live Nginx config already contains the reserved universal Trada maintenance location')
@@ -222,6 +238,7 @@ export function createTradaMaintenanceNginx(source) {
   ].join('\n')
 
   const edits = [
+    ...internal.map(block => ({ start: block.headerStart, end: block.openStart, replacement: `location ^~ ${internalPath} ` })),
     ...outermost.map((block) => ({ end: block.closeStart, replacement, start: block.openEnd })),
     ...managedServers.map((server) => ({ end: server.openEnd, replacement: universalGate, start: server.openEnd })),
   ].sort((left, right) => right.start - left.start)
