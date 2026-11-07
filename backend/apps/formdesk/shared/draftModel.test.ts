@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  applyCustomerServiceCompanyDefaults,
   createBlankDraftValues,
   createEmptyLineItem,
   getDraftExportMissingFields,
@@ -19,6 +20,10 @@ function createBootstrapForUser(username: string, name: string): BootstrapPayloa
       phone: '',
       createdAt: '',
       updatedAt: '',
+    },
+    customerHeaderDefaults: {
+      'customer-tastient': { pickupServiceCompanyId: 'service-giverny', deliveryServiceCompanyId: 'service-giverny' },
+      'customer-zhengxin': { pickupServiceCompanyId: 'service-nanjing-hengwei', deliveryServiceCompanyId: 'service-hengwei-shichuang' },
     },
     masterData: {
       customers: [
@@ -315,5 +320,29 @@ describe('getDraftAttentionMissingFields', () => {
     const completed = getDraftAttentionMissingFields({ ...draft, receiverPhone: '13800000000', receiverAddress: '验收地址' })
     expect(completed).not.toContain('收货电话')
     expect(completed).not.toContain('收货地址')
+  })
+})
+
+describe('个人客户默认', () => {
+  it('未配置时不继承共享默认或上一客户抬头，保留其他草稿内容', () => {
+    const bootstrap = createBootstrapForUser('operator', '测试用户')
+    bootstrap.customerHeaderDefaults = {}
+    const draft = { ...createBlankDraftValues(bootstrap), customerId: 'customer-zhengxin', pickupServiceCompanyId: 'service-giverny', deliveryServiceCompanyId: 'service-giverny', serviceCompanyId: 'service-giverny', receiverName: '保留草稿' }
+    const result = applyCustomerServiceCompanyDefaults(draft, bootstrap)
+    expect(result.pickupServiceCompanyId).toBe('')
+    expect(result.deliveryServiceCompanyId).toBe('')
+    expect(result.serviceCompanyId).toBe('')
+    expect(result.receiverName).toBe('保留草稿')
+    expect(draft.pickupServiceCompanyId).toBe('service-giverny')
+  })
+
+  it('隐藏或失效默认留空且不会用另一侧抬头替补', () => {
+    const bootstrap = createBootstrapForUser('operator', '测试用户')
+    bootstrap.hiddenServiceCompanyIds = ['service-nanjing-hengwei']
+    const draft = { ...createBlankDraftValues(bootstrap), customerId: 'customer-zhengxin' }
+    const result = applyCustomerServiceCompanyDefaults(draft, bootstrap)
+    expect(result.pickupServiceCompanyId).toBe('')
+    expect(result.deliveryServiceCompanyId).toBe('service-hengwei-shichuang')
+    expect(result.serviceCompanyId).toBe('')
   })
 })

@@ -117,7 +117,7 @@ export function folioCatalogForUser(
   data: FolioConsumerCatalog,
   options: { boundOnly?: boolean } = {},
 ) {
-  const visibleSources = repository.listRecords(type, user)
+  const visibleSources = repository.listSharedCatalog(user)[type]
   const visibleSourceIds = new Set(visibleSources.map((item) => item.id))
   let pendingBindings = visibleSources.flatMap((item) => {
     const metadata = repository.getFolioBindingMetadata(type, item.id)
@@ -217,13 +217,13 @@ function includeInCatalog(type: Resource, record: CenterRecord) {
 export function createFolioConsumerRoutes(repository: Repository, options: FolioConsumerRouteOptions) {
   const router = Router()
   registerFolioCustomerReview(router, repository, options)
-  // FormDesk-only identity read; never exposes Folio fields or unassigned customers.
+  // FormDesk-only identity read; exposes only shared identity metadata, never Folio fields.
   router.get('/draft-customer-catalog', async (request, response, next) => {
     try {
       if (!options.authorizeDraft) throw new HttpError(403, '无权访问制单台')
       const user = await options.authorizeDraft(request)
       const catalog = folioCatalogForUser(repository, 'customers', user, await fetchFolioConsumerCatalog(options))
-      const visible = new Set(repository.listRecords('customers', user).map(row => row.id))
+      const visible = new Set(repository.listSharedCatalog(user).customers.map(row => row.id))
       const bindings = catalog.bindings.filter(row => visible.has(row.sourceRecordId))
       for (const binding of bindings) {
         const identities = catalog.records.filter(row => row.id === binding.folioRecordId)

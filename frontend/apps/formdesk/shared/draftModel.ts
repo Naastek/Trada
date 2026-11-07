@@ -211,7 +211,7 @@ function findDefaultCustomerId(bootstrap: BootstrapPayload): string {
 }
 
 function pickServiceCompanyId(bootstrap: BootstrapPayload, serviceCompanyId: string | undefined): string {
-  return bootstrap.masterData.serviceCompanies.some((company) => company.id === serviceCompanyId)
+  return !bootstrap.hiddenServiceCompanyIds?.includes(serviceCompanyId ?? '') && bootstrap.masterData.serviceCompanies.some((company) => company.id === serviceCompanyId)
     ? serviceCompanyId ?? ''
     : ''
 }
@@ -220,16 +220,10 @@ export function applyCustomerServiceCompanyDefaults(
   values: DraftFormValues,
   bootstrap: BootstrapPayload,
 ): DraftFormValues {
-  const customer = bootstrap.masterData.customers.find((record) => record.id === values.customerId) ?? null
-  const pickupServiceCompanyId = pickServiceCompanyId(
-    bootstrap,
-    customer?.pickupServiceCompanyId || values.pickupServiceCompanyId || values.serviceCompanyId,
-  )
-  const deliveryServiceCompanyId = pickServiceCompanyId(
-    bootstrap,
-    customer?.deliveryServiceCompanyId || values.deliveryServiceCompanyId || values.serviceCompanyId,
-  )
-  const serviceCompanyId = deliveryServiceCompanyId || pickupServiceCompanyId || values.serviceCompanyId
+  const defaults = bootstrap.customerHeaderDefaults?.[values.customerId]
+  const pickupServiceCompanyId = pickServiceCompanyId(bootstrap, defaults?.pickupServiceCompanyId)
+  const deliveryServiceCompanyId = pickServiceCompanyId(bootstrap, defaults?.deliveryServiceCompanyId)
+  const serviceCompanyId = pickupServiceCompanyId && deliveryServiceCompanyId ? deliveryServiceCompanyId : ''
 
   return {
     ...values,

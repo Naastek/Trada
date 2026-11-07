@@ -47,9 +47,9 @@ describe('App', () => {
     expect(screen.getByRole('columnheader', { name: '主体名称' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Folio 资料编号' })).toBeInTheDocument()
     const emptyCell = container.querySelector('.trada-table-empty-state__cell')
-    expect(emptyCell).toHaveAttribute('colspan', '10')
+    expect(emptyCell).toHaveAttribute('colspan', '8')
     expect(emptyCell).toHaveTextContent('暂无往来主体')
-    expect(emptyCell).toHaveTextContent('Folio 中的有效资料会自动同步，使用范围由账号权限决定。')
+    expect(emptyCell).toHaveTextContent('共同资料对所有用户可见，可在个人偏好整理选单；业务操作仍按原权限。')
   })
 
   it('distinguishes empty warehouse filters from an empty warehouse dataset', async () => {

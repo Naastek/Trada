@@ -73,6 +73,20 @@ listMasterData(this: FormDeskRuntimeRepository, user?: UserRecord): MasterDataSe
       })), user)
     }
 
+// Directory reads never redefine the business scope used by listRecords/resolve/export.
+listSharedCatalog(this: FormDeskRuntimeRepository, user?: UserRecord): MasterDataSet {
+      const shared = this.listMasterData()
+      const business = this.listMasterData(user)
+      const allowed = this.customerFilterForUser(user)
+      return {
+        ...shared,
+        customers: shared.customers.map(({ id, name, shortName }) => ({ id, name, shortName })),
+        contracts: business.contracts,
+        warehouses: shared.warehouses.map(record => allowed && !allowed.has(record.customerId)
+          ? { ...record, customerId: '' } : record),
+      }
+    }
+
 listRecords<K extends MasterDataResourceName>(this: FormDeskRuntimeRepository, resource: K, user?: UserRecord): MasterDataSet[K] {
       const masterData = this.listMasterData(user)
 

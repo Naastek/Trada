@@ -34,6 +34,7 @@ export function MasterDataPreferenceControls({ resource: fixedResource, options:
           options={Object.keys(allOptions).map(key => ({ value: key, label: settingsPanelLabels[key as PreferenceResource] }))}
           sortOptions={false} onChange={value => { setSelectedResource(value as PreferenceResource); setQuery('') }} /> : null}
         {manageUsers && resource ? <AdminPreferencePanel key={resource} resource={resource} onSaved={preferences.reload} /> : <>
+        <Button disabled={!resource || preferences.saving || preferences.readOnly} onClick={() => { if (resource) void preferences.setVisible(resource, preferences.hiddenKeys[resource], true) }}>恢复该类型全部显示</Button>
         <Field label="搜索资料" value={query} onChange={setQuery} />
         <ScrollArea className="master-data-preferences-list-scroll-area" viewportClassName="master-data-preferences-list" >
           {filteredOptions.length === 0 ? <EmptyState title={null} message="暂无可选资料。" /> : null}

@@ -23,6 +23,7 @@ export function isPreferenceVisible(hidden: HiddenKeys, resource: PreferenceReso
   return !keys.some(key => hidden[resource].includes(key))
 }
 export type PreferencesState = {
+  options?: Record<PreferenceResource, Array<{ keys: string[]; label: string }>>
   hiddenKeys: HiddenKeys
   loading: boolean
   error: string

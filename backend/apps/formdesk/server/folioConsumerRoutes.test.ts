@@ -622,7 +622,7 @@ it('keeps existing group mappings and untagged entities readable without rewriti
   expect(f.repository.listRecords('customers')).toEqual(sources)
 })
 
-it('reads only visible draft customer identities without a Folio grant or exposing fields', async () => {
+it('reads all shared draft customer identities without exposing fields', async () => {
   const f = await fixture(false, false)
   const user = f.repository.getUserByUsername('consumer-test')!
   const visible = f.repository.createRecord('customers', { name: '历史集团', shortName: '历史' })
@@ -634,8 +634,8 @@ it('reads only visible draft customer identities without a Folio grant or exposi
     { sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: hidden.id, recordId: 'hidden-group' },
   ] }))
   const response = await request(f.app).get('/api/draft-customer-catalog').set('Cookie', 'passauth_session=test-only').expect(200)
-  expect(response.body.bindings).toEqual([{ sourceRecordId: visible.id, folioRecordId: group.id }])
-  expect(response.body.records).toEqual([{ id: group.id, kind: 'groups', version: 1, availability: 'available', fields: {} }])
+  expect(response.body.bindings).toEqual([{ sourceRecordId: visible.id, folioRecordId: group.id }, { sourceRecordId: hidden.id, folioRecordId: 'hidden-group' }])
+  expect(response.body.records).toEqual([{ id: group.id, kind: 'groups', version: 1, availability: 'available', fields: {} }, { id: 'hidden-group', kind: 'groups', version: 1, availability: 'available', fields: {} }])
   expect(response.headers['cache-control']).toBe('private, no-store')
   expect(f.previewCalls.some(call => call.moduleKey === 'folio')).toBe(false)
   expect(customerPermissions(f.sqlitePath, visible.id)).toEqual([{ userId: user.id, customerId: visible.id }])

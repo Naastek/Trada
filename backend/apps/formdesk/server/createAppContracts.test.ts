@@ -26,13 +26,13 @@ describe('createApp', () => {
     const created = await agent.post('/api/master-data/contracts').send({ customerId: customer.id, contractNumber: 'FD-LOCAL-001', contractType: 'general' }).expect(201)
     await agent.delete('/api/master-data/contracts/' + created.body.id).expect(204)
   })
-  it('rejects a customer default subject that the user cannot access', async () => {
+  it('rejects legacy shared default writes for ordinary users', async () => {
     const customer = repository.listRecords('customers')[0]!
     const subject = repository.listRecords('serviceCompanies')[0]!
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: 'lizizhao', password: initialPasswordFor('lizizhao') }).expect(200)
-    await agent.put('/api/customer-settings/' + customer.id).send({ pickupServiceCompanyId: subject.id, deliveryServiceCompanyId: '' }).expect(403)
+    await agent.put('/api/customer-settings/' + customer.id).send({ pickupServiceCompanyId: subject.id, deliveryServiceCompanyId: '' }).expect(410)
   })
   it('scopes signature presets to their owner, including admins', async () => {
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
@@ -380,14 +380,14 @@ describe('createApp', () => {
     ).toEqual(['Z-NEW-2026', 'A-OLD-2026'])
   })
 
-  it('saves customer default subjects through the dedicated local settings API', async () => {
+  it('retires shared default writes without changing legacy values', async () => {
     const customer = repository.listRecords('customers')[0]!
     const subject = repository.listRecords('serviceCompanies')[0]!
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
-    const updated = await agent.put('/api/customer-settings/' + customer.id).send({ pickupServiceCompanyId: subject.id, deliveryServiceCompanyId: subject.id }).expect(200)
-    expect(updated.body).toMatchObject({ pickupServiceCompanyId: subject.id, deliveryServiceCompanyId: subject.id })
+    await agent.put('/api/customer-settings/' + customer.id).send({ pickupServiceCompanyId: subject.id, deliveryServiceCompanyId: subject.id }).expect(410)
+    expect(repository.listRecords('customers').find(row => row.id === customer.id)).toEqual(customer)
   })
   it('preserves existing placeholder account signatures during seed startup', async () => {
     const sqlitePath = join(tempDir, 'test.sqlite')

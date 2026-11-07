@@ -114,3 +114,11 @@ npm --workspace ./backend/apps/formdesk run acceptance:multi-vehicle -- \
 
 The output directory must not already exist. Generated PDFs and manifests are acceptance artifacts;
 do not commit them to the repository.
+
+## 个人偏好与共同目录
+
+具备 FormDesk 访问资格的用户均可读取客户、我方主体、上游主体、产品和仓库的共同目录；个人隐藏只整理本人的目录和新建选单，不修改归档状态。共同目录使用独立的 `listSharedCatalog`，合同、文书解析、签章、历史证据和写入仍走原业务权限及客户范围。仓库目录不向无相应业务范围的用户返回 FormDesk 服务客户关联。
+
+账号页及制单台的“个人偏好”提供用户×客户的提货、送货默认抬头。未配置或明确留空均须本人手选；隐藏、归档或失效的默认不会静默替换。保存偏好不重写当前草稿、历史单据或导出证据。切换客户替换现有抬头前提示确认，同一客户的原文识别保留已编辑抬头。
+
+启动仅新增 `user_customer_header_preferences` 表，不回填所有用户、不修改已有隐藏项。旧共享默认无法确定每人的意愿，因此保留旧值供既有业务范围兼容读取，不再作为新单的动态默认；每位用户需自行保存个人默认。旧列及兼容代码的退役条件：原业务访问判断不再依赖共享默认，并通过历史访问回归后，再另行执行删列迁移。客户关联继续保护合同及业务操作，不自动转成个人隐藏清单。发布沿用 FormDesk 的 SQLite 在线备份及既有回退流程。

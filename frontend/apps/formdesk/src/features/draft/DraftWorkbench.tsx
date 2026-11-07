@@ -1,3 +1,5 @@
+import { useMasterDataPreferences, isPreferenceVisible, localPreferenceKeys } from '../../components/masterDataPreferences'
+import { PersonalPreferences } from '../../components/PersonalPreferences'
 import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button } from "@trada/ui/controls"
@@ -102,8 +104,9 @@ export function DraftWorkbench({
   onSignatureLayersChange: (layers: SignatureLayerState) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
+  const preferenceState = useMasterDataPreferences()
   const {
-    hasLineMissing, isReadOnly, isMultiLineMode, handleMultiLineModeToggle,
+    confirmDialog, hasLineMissing, isReadOnly, isMultiLineMode, handleMultiLineModeToggle,
     recognitionMode, bindingFolioResource, selectableProducts, directFolioOptions,
     selectFolioProduct, hasMissingField, setProductSelectionScope, productSelectionScope,
     vehicleGroups, expandedLineItems, toggleLineItemExpanded, updateVehicleFields,
@@ -242,6 +245,9 @@ export function DraftWorkbench({
 
   return (
     <Page title="制单台" className="workspace--draft">
+      {confirmDialog}
+      {Object.values(bootstrap.customerHeaderDefaults?.[draft.customerId] ?? {}).some(id => id && (!bootstrap.masterData.serviceCompanies.some(row => row.id === id) || !isPreferenceVisible(preferenceState.hiddenKeys, 'serviceCompanies', preferenceState.options?.serviceCompanies.find(option => option.keys.includes(`local:${id}`))?.keys ?? localPreferenceKeys(id)))) ? <ErrorState message="此客户的个人默认抬头已隐藏、归档或失效。请在个人偏好恢复显示或重新选择；当前草稿保持原样。" /> : null}
+      <PersonalPreferences key={bootstrap.currentUser.id} bootstrap={bootstrap} onBootstrapChange={onBootstrapChange} />
       <Modal
         className="unrecognized-info-dialog"
         open={unrecognizedItems.length > 0}

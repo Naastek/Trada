@@ -141,7 +141,8 @@ describe('App', () => {
       ? new Response(JSON.stringify(limited)) : base(input, init))
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    expect(screen.queryByRole('button', { name: '往来主体' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '往来主体' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '个人偏好' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '显示偏好' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '显示全部资料' })).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '资料变更通知' })).not.toBeInTheDocument()
@@ -308,7 +309,7 @@ describe('App', () => {
     }
     expect(canAccessFormDeskView(user, 'products')).toBe(true)
     expect(canAccessFormDeskView(user, 'draft')).toBe(false)
-    expect(canAccessFormDeskView(user, 'settings')).toBe(false)
+    expect(canAccessFormDeskView(user, 'settings')).toBe(true)
   })
 
   it('uses effective FormDesk action permissions instead of role-only write gates', async () => {

@@ -37,15 +37,13 @@ describe('createApp', () => {
     await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
 
     const empty = await admin.get('/api/master-data-preferences').expect(200)
-    expect(empty.body).toEqual({
-      hiddenKeys: {
+    expect(empty.body.hiddenKeys).toEqual({
         customers: [],
         serviceCompanies: [],
         upstreamCompanies: [],
         products: [],
         contracts: [],
         warehouses: [],
-      },
     })
 
     const hidden = await admin
@@ -69,7 +67,7 @@ describe('createApp', () => {
     expect(visibleAgain.body.hiddenKeys.products).toEqual(['folio:sku-expected-id'])
   })
 
-  it('validates master-data preference keys and does not use them to bypass record access', async () => {
+  it('validates preference keys while allowing all shared customers', async () => {
     const customers = repository.listRecords('customers')
     const [allowedCustomer, restrictedCustomer] = customers
     expect(allowedCustomer).toBeDefined()
@@ -80,7 +78,7 @@ describe('createApp', () => {
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
 
-    await agent.put('/api/master-data-preferences/customers').send({ key: `local:${restrictedCustomer!.id}`, visible: false }).expect(404)
+    await agent.put('/api/master-data-preferences/customers').send({ key: `local:${restrictedCustomer!.id}`, visible: false }).expect(200)
     await agent.put('/api/master-data-preferences/customers').send({ key: 'local:../../other-user', visible: false }).expect(400)
     await agent.put('/api/master-data-preferences/customers').send({ key: `local:${allowedCustomer!.id}`, visible: 'false' }).expect(400)
     await agent.put('/api/master-data-preferences/unknown').send({ key: 'folio:record', visible: false }).expect(400)
@@ -184,7 +182,7 @@ describe('createApp', () => {
     await admin.put('/api/master-data-preferences/batch').send({
       userIds: [jessie.id, lizizhao.id],
       resource: 'customers',
-      keys: [`local:${customers[0]!.id}`],
+      keys: ['local:missing-customer'],
       visible: false,
     }).expect(403)
     expect(repository.listUserMasterDataPreferenceHiddenKeys(jessie.id).customers).toEqual([])
@@ -292,10 +290,10 @@ describe('createApp', () => {
       authenticatedUser: { id: 'user-admin', username: adminUsername, role: 'admin' },
       preview: { userId: jessie.id, name: 'Jessie' },
     })
-    expect(preview.body.masterData.customers).toEqual([
+    expect(preview.body.masterData.customers).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: jessieCustomer!.id }),
-    ])
-    expect(preview.body.masterData.customers).not.toContainEqual(expect.objectContaining({ id: otherCustomer!.id }))
+    ]))
+    expect(preview.body.masterData.customers).toContainEqual(expect.objectContaining({ id: otherCustomer!.id }))
 
     const preferenceDetail = await admin.get(`/api/master-data-preferences/users/${jessie.id}`)
       .set('Cookie', 'passauth_test=admin-session')

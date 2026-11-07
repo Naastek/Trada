@@ -45,7 +45,7 @@ export function SettingsWorkspace({
     signingPresetSortValue, signingUsers, previewReadOnly, editSigningPreset,
     setDefaultSigningPreset, deleteSigningPreset, recordsForTable, folioOverlay,
     folioCatalog, displayFolioCode, isFolioSourceUnmapped, renderCustomerAssignmentCell,
-    renderRecordActions, renderMasterDataVisibilityCell, renderInlineEditRow, renderFavoriteProductCell,
+    renderRecordActions,  renderInlineEditRow, renderFavoriteProductCell,
     folioCatalogError, visibleRecords, canWriteActivePanel, setFolioCatalog,
     isEditingCurrentPanel, renderMasterDataFields, saveRecord, setSigningQuery,
     setSigningSort, toggleSigningSort, canWriteSigningPresets, signingEditorOpen,
@@ -144,12 +144,6 @@ export function SettingsWorkspace({
       const columns = settingsTableColumns.customers
 
       return recordsForTable('customers').map((record) => {
-        const pickupServiceCompany = bootstrap.masterData.serviceCompanies.find(
-          (company) => company.id === record.pickupServiceCompanyId,
-        )
-        const deliveryServiceCompany = bootstrap.masterData.serviceCompanies.find(
-          (company) => company.id === record.deliveryServiceCompanyId,
-        )
         const folio = folioOverlay('customers', record.id)
 
         return (
@@ -161,9 +155,7 @@ export function SettingsWorkspace({
               <td className={tableCellClassName(columns[3])} data-label="简称">{folioDisplay(folio?.fields['简称'], record.shortName)}</td>
               <td className={tableCellClassName(columns[4])} data-label="往来角色">{folio?.kind === 'entities' && (!Array.isArray(folio.fields['往来角色']) || !folio.fields['往来角色'].includes('客户')) ? '缺客户标签' : folioDisplay(folio?.fields['往来角色'])}</td>
               <td className={tableCellClassName(columns[5])} data-label="资料状态">{folioDisplay(folio?.fields['资料状态'])}</td>
-              <td className={tableCellClassName(columns[6])} data-label="默认提货抬头">{pickupServiceCompany?.name ?? '/'}</td>
-              <td className={tableCellClassName(columns[7])} data-label="默认送货抬头">{deliveryServiceCompany?.name ?? '/'}</td>
-              <td className={tableCellClassName(columns[8])} data-label="负责用户">{renderCustomerAssignmentCell(record.id)}</td>
+              <td className={tableCellClassName(columns[6])} data-label="合同及业务操作范围">{renderCustomerAssignmentCell(record.id)}</td>
               {renderRecordActions('customers', record, record.name)}
             </tr>
           </Fragment>
@@ -187,7 +179,6 @@ export function SettingsWorkspace({
             <td className={tableCellClassName(columns[5])} data-label="税号">{folioDisplay(folio?.fields['税号'])}</td>
             <td className={tableCellClassName(columns[6])} data-label="登记地址">{folioDisplay(folio?.fields['登记地址'])}</td>
             <td className={tableCellClassName(columns[7])} data-label="资料状态">{folioDisplay(folio?.fields['资料状态'])}</td>
-            <td className={tableCellClassName(columns[8])} data-label="可见用户">{renderMasterDataVisibilityCell('serviceCompanies', record.id)}</td>
             {renderRecordActions('serviceCompanies', record, record.name)}
           </tr>
           {renderInlineEditRow('serviceCompanies', record.id, record.name)}

@@ -596,7 +596,8 @@ listUserMasterDataPreferenceOptions(this: FormDeskRuntimeRepository,
     }
 
     return Object.fromEntries(masterDataPreferenceResources.map((resource) => {
-      const options = this.listRecords(resource, user).map((record) => {
+      const records = resource === 'contracts' && (!this.hasUserPermission(userId, 'formdesk.page.contracts') || !this.hasUserPermission(userId, 'formdesk.masterData.contracts.read')) ? [] : this.listSharedCatalog(user)[resource]
+      const options = records.map((record) => {
         const binding = resource === 'contracts'
           ? undefined
           : this.getFolioBindingMetadata(resource, record.id)

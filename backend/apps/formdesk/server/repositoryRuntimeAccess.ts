@@ -412,6 +412,7 @@ hasUserPermission(this: FormDeskRuntimeRepository, userId: string, key: string, 
       return false
     }
 
+    if (/^formdesk\.(?:page\.(?:settings|accounts|customers|serviceCompanies|upstreamCompanies|products|warehouses)|masterData\.(?:customers|serviceCompanies|upstreamCompanies|products|warehouses)\.read)$/.test(key)) return Boolean(this.getUserById(userId))
     return this.getUserModulePermissions(userId, options).effectivePermissionKeys.includes(key)
   }
 

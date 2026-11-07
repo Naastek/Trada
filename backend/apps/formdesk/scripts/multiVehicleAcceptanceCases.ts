@@ -153,6 +153,7 @@ export const multiVehicleAcceptanceBootstrap: BootstrapPayload = {
     createdAt: '2026-08-01T00:00:00.000Z',
     updatedAt: '2026-08-01T00:00:00.000Z',
   },
+  customerHeaderDefaults: { 'acceptance-customer': { pickupServiceCompanyId: 'acceptance-service', deliveryServiceCompanyId: 'acceptance-service' } },
   masterData: {
     customers: [{
       id: 'acceptance-customer',
@@ -245,6 +246,9 @@ export function createAcceptanceBaseDraft(acceptanceCase: MultiVehicleAcceptance
   return {
     ...draft,
     customerId: 'acceptance-customer',
+    pickupServiceCompanyId: 'acceptance-service',
+    deliveryServiceCompanyId: 'acceptance-service',
+    serviceCompanyId: 'acceptance-service',
     productId: 'acceptance-product',
     upstreamCompanyName: '多车验收测试供应链有限公司',
     upstreamContractNumber: 'UP-ACCEPT-2026-001',

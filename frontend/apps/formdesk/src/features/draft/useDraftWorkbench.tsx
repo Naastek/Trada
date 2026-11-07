@@ -110,6 +110,7 @@ export function useDraftWorkbench({
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const {
+    confirm, confirmDialog, bootstrapWithPreferences,
     isReadOnly, vehicleGroups, recognitionSlotGroups, rawInputs,
     vehicleRawInputs, isMultiLineMode, recognitionVehicleGroups, createVehicleKey,
     bootstrap, setRawInputs, setVehicleRawInputs, setIsMultiLineMode,
@@ -605,7 +606,7 @@ export function useDraftWorkbench({
     }
   }
 
-  function handleRecognize() {
+  async function handleRecognize() {
     if (isReadOnly) {
       return
     }
@@ -623,7 +624,8 @@ export function useDraftWorkbench({
       return
     }
 
-    const result = recognizeDraftFromRawInput(bootstrap, createRecognitionBaseDraft(), sourceRawInput)
+    const result = recognizeDraftFromRawInput(bootstrapWithPreferences(), createRecognitionBaseDraft(), sourceRawInput)
+    if (result.draftValues.customerId !== draft.customerId && (draft.pickupServiceCompanyId || draft.deliveryServiceCompanyId || draft.serviceCompanyId) && !await confirm({ title: '识别结果将切换客户', message: '将应用该客户的个人默认抬头，替换当前抬头。', confirmLabel: '切换并应用默认', cancelLabel: '保留当前草稿' })) return
     onDraftChange(syncDraftFromLineItems(applyVehicleKeys(result.draftValues, recognitionMode), bootstrap))
     const compactedRawInputs = compactRecognizedRawInputs(
       rawInputs,
@@ -906,6 +908,7 @@ export function useDraftWorkbench({
   }
 
   return {
+    confirmDialog,
     hasLineMissing, isReadOnly, isMultiLineMode, handleMultiLineModeToggle,
     recognitionMode, bindingFolioResource, selectableProducts, directFolioOptions,
     selectFolioProduct, hasMissingField, setProductSelectionScope, productSelectionScope,

@@ -45,7 +45,7 @@ export function canWriteMasterDataPanel(user: UserRecord, resource: MasterDataSe
     return true
   }
 
-  return canAccessFormDeskView(user, resource) &&
+  return Boolean(formDeskEffectivePermissionKeys(user)?.includes(`formdesk.page.${resource}`)) &&
     canAccessFormDeskPermission(user, masterDataWritePermissionKeys[resource])
 }
 
@@ -59,7 +59,7 @@ export function canWriteLocalMasterDataSettings(user: UserRecord, resource: Excl
     : resource === 'products'
       ? 'formdesk.productSettings.write'
       : 'formdesk.warehouseSettings.write'
-  return canAccessFormDeskView(user, resource) && canAccessFormDeskPermission(user, permission)
+  return Boolean(formDeskEffectivePermissionKeys(user)?.includes(`formdesk.page.${resource}`)) && canAccessFormDeskPermission(user, permission)
 }
 
 export function canManageVisibilityAssignmentsForUser(
@@ -70,7 +70,7 @@ export function canManageVisibilityAssignmentsForUser(
     return isAdminUser(user)
   }
 
-  return canAccessFormDeskView(user, resource) &&
+  return Boolean(formDeskEffectivePermissionKeys(user)?.includes(`formdesk.page.${resource}`)) &&
     canAccessFormDeskPermission(user, 'formdesk.customerAssignments.manage')
 }
 

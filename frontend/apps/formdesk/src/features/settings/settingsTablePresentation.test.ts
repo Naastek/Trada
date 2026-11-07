@@ -11,7 +11,8 @@ describe('settings table presentation', () => {
 
   it('retains separate duplicate-kind customer columns in their original order', () => {
     const companies = settingsTableColumns.customers.filter((column) => column.kind === 'company')
-    expect(companies.map((column) => column.label)).toEqual(['默认提货抬头', '默认送货抬头'])
+    expect(companies).toEqual([])
+    expect(settingsTableColumns.customers.some(column => column.label === '合同及业务操作范围')).toBe(true)
     expect(settingsTableColumns.customers.at(-1)).toEqual({ label: '操作', kind: 'actions', nowrap: true })
   })
 

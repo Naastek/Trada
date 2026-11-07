@@ -83,6 +83,7 @@ export function formDeskEffectivePermissionKeys(user: UserRecord): string[] | nu
 }
 
 export function canAccessFormDeskPermission(user: UserRecord, permissionKey: string): boolean {
+  if (/^formdesk\.(?:page\.(?:settings|accounts|customers|serviceCompanies|upstreamCompanies|products|warehouses)|masterData\.(?:customers|serviceCompanies|upstreamCompanies|products|warehouses)\.read)$/.test(permissionKey)) return true
   const keys = formDeskEffectivePermissionKeys(user)
   if (!keys) return true
 

@@ -21,6 +21,7 @@ describe('App', () => {
 
   beforeEach(() => {
     bootstrap = createBootstrap()
+    bootstrap.currentUser.customerIds = ['customer-tastient']
     installAppTestMocks(bootstrap)
   })
 
@@ -411,8 +412,8 @@ function SigningPreviewHarness() {
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '我方主体' }))
     const subjectRow = (await screen.findByText('吉维尼（上海）实业发展有限公司')).closest('tr')!
-    await userEvent.click(within(subjectRow).getByRole('checkbox', { name: '李子钊' }))
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/master-data-visibility/serviceCompanies/'), expect.objectContaining({ method: 'PUT' }))
+    expect(within(subjectRow).queryByRole('checkbox', { name: '李子钊' })).not.toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/api/master-data-visibility/serviceCompanies/'), expect.objectContaining({ method: 'PUT' }))
     await userEvent.click(screen.getByRole('button', { name: '产品' }))
     const favorite = screen.getAllByRole('checkbox', { name: '设为常用产品' })[0]!
     await userEvent.click(favorite)

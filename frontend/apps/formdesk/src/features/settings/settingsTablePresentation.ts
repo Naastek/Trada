@@ -62,9 +62,7 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
     { label: '简称', kind: 'short-name' },
     { label: '往来角色', kind: 'roles' },
     { label: '资料状态', kind: 'status', nowrap: true },
-    { label: '默认提货抬头', kind: 'company' },
-    { label: '默认送货抬头', kind: 'company' },
-    { label: '负责用户', kind: 'assignees' },
+    { label: '合同及业务操作范围', kind: 'assignees' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   serviceCompanies: [
@@ -76,7 +74,6 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
     { label: '税号', kind: 'tax' },
     { label: '登记地址', kind: 'address' },
     { label: '资料状态', kind: 'status', nowrap: true },
-    { label: '可见用户', kind: 'assignees' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   upstreamCompanies: [
@@ -123,9 +120,9 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
 }
 
 export const settingsTableEmptyCopy: Record<MasterDataSettingsPanel, { title: string; message: string }> = {
-  customers: { title: '暂无往来主体', message: 'Folio 中的有效资料会自动同步，使用范围由账号权限决定。' },
-  serviceCompanies: { title: '暂无我方主体', message: 'Folio 中的有效资料会自动同步，使用范围由账号权限决定。' },
-  upstreamCompanies: { title: '暂无上游主体', message: 'Folio 中的有效资料会自动同步，使用范围由账号权限决定。' },
+  customers: { title: '暂无往来主体', message: '共同资料对所有用户可见，可在个人偏好整理选单；业务操作仍按原权限。' },
+  serviceCompanies: { title: '暂无我方主体', message: '共同资料对所有用户可见，可在个人偏好整理选单；业务操作仍按原权限。' },
+  upstreamCompanies: { title: '暂无上游主体', message: '共同资料对所有用户可见，可在个人偏好整理选单；业务操作仍按原权限。' },
   products: { title: '暂无产品', message: '新增产品后会显示在这里。' },
   contracts: { title: '暂无合同', message: '新增合同后会显示在这里。' },
   warehouses: { title: '暂无仓库', message: '新增仓库后会显示在这里。' },

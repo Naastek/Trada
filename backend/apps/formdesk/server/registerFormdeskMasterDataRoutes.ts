@@ -35,7 +35,7 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
       [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].read],
     )
 
-    response.json(repository.listRecords(resource, repositoryUserForRequest(currentUser)))
+    response.json(repository.listSharedCatalog(repositoryUserForRequest(currentUser))[resource])
   })
 
   app.post('/api/master-data/:resource', (request, response) => {

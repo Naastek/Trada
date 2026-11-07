@@ -22,7 +22,7 @@ export function SettingsWorkspacePage({ title, panel, user, onNavigate, children
   return <WorkspaceTabsPage title="往来主体" label="往来主体角色"
     options={counterpartyTabs.filter(tab => canAccessFormDeskView(user, tab.value))}
     value={panel} onChange={onNavigate}
-    actions={<HelpTip label="如何设置往来角色" triggerText="角色设置" content="在 Folio 的主体资料中编辑客户、供应商标签，可同时选择两种角色。通过表格中的 Folio 入口打开对应主体；默认抬头和负责用户仍在 FormDesk 设置。" />}>
+    actions={<HelpTip label="如何设置往来角色" triggerText="角色设置" content="在 Folio 的主体资料中编辑客户、供应商标签，可同时选择两种角色。通过表格中的 Folio 入口打开对应主体；默认抬头在个人偏好设置；合同及业务操作范围保留原权限。" />}>
     {children}
   </WorkspaceTabsPage>
 }

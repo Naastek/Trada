@@ -659,6 +659,7 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     setUserPassword: runtime.setUserPassword.bind(runtime),
     resetUserToInitialPassword: runtime.resetUserToInitialPassword.bind(runtime),
     listMasterData: runtime.listMasterData.bind(runtime),
+    listSharedCatalog: runtime.listSharedCatalog.bind(runtime),
     listRecords: (resource, user) => runtime.listRecords(resource, user),
     listCustomerAssignments: runtime.listCustomerAssignments.bind(runtime),
     setCustomerAssignedUsers: runtime.setCustomerAssignedUsers.bind(runtime),

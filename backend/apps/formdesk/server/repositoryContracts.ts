@@ -100,6 +100,7 @@ export interface Repository {
   setUserPassword(id: string, password: string): UserRecord
   resetUserToInitialPassword(id: string): UserRecord
   listMasterData(user?: UserRecord): MasterDataSet
+  listSharedCatalog(user?: UserRecord): MasterDataSet
   listRecords<K extends MasterDataResourceName>(resource: K, user?: UserRecord): MasterDataSet[K]
   listCustomerAssignments(eligibleAccounts?: AssignableUserAccount[]): CustomerAssignmentsPayload
   setCustomerAssignedUsers(customerId: string, userIds: string[], eligibleAccounts?: AssignableUserAccount[]): CustomerAssignmentsPayload

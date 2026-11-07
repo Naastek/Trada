@@ -195,6 +195,8 @@ export interface BootstrapPayload {
   currentUser: UserRecord
   authenticatedUser?: UserRecord
   permissionDebug?: PermissionDebugContext
+  hiddenServiceCompanyIds?: string[]
+  customerHeaderDefaults?: Record<string, { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }>
   masterData: MasterDataSet
   documentDefaults: DocumentDefaults
   signingPresets: SigningPresetRecord[]

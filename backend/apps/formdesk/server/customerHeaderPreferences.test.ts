@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import request from 'supertest'
 import { join } from 'node:path'
+import { DatabaseSync, backup } from 'node:sqlite'
 import type { Repository } from './repository'
 import { adminUsername, initialPasswordFor, createTestRepository, registerCreateAppTestFixture } from '../tests/fixtures/createAppTestFixture'
 
@@ -43,6 +44,23 @@ describe('个人客户默认抬头', () => {
     expect(repository.listUserCustomerHeaderPreferences(repository.listUsers()[1]!.id)).toEqual({})
   })
 
+  it('SQLite 在线备份恢复后保留个人默认、隐藏与原业务范围', async () => {
+    const user = repository.getUserByUsername('jessie')!
+    const customer = repository.listRecords('customers')[0]!
+    const company = repository.listRecords('serviceCompanies')[0]!
+    repository.setUserCustomerHeaderPreference(user.id, customer.id, { pickupServiceCompanyId: company.id, deliveryServiceCompanyId: '' })
+    repository.setUserMasterDataPreferenceVisibility(user.id, 'serviceCompanies', `local:${company.id}`, false)
+    const source = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    const restoredPath = join(tempDir, 'restored.sqlite')
+    try { await backup(source, restoredPath) } finally { source.close() }
+    const restored = createTestRepository(restoredPath)
+    try {
+      expect(restored.listUserCustomerHeaderPreferences(user.id)).toEqual(repository.listUserCustomerHeaderPreferences(user.id))
+      expect(restored.listUserMasterDataPreferenceHiddenKeys(user.id)).toEqual(repository.listUserMasterDataPreferenceHiddenKeys(user.id))
+      expect(restored.getUserById(user.id)?.customerIds).toEqual(repository.getUserById(user.id)?.customerIds)
+    } finally { restored.close() }
+  })
+
   it('拒绝无效引用，失败不会覆盖已有个人值', () => {
     const user = repository.listUsers()[0]!
     const customer = repository.listRecords('customers')[0]!
@@ -63,5 +81,22 @@ describe('个人客户默认抬头', () => {
     await agent.put(path).send({ pickupServiceCompanyId: '', deliveryServiceCompanyId: '' }).expect(200)
     const result = await agent.get('/api/customer-header-preferences').expect(200)
     expect(result.body.defaults[customer.id]).toEqual({ pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
+  })
+})
+
+describe('共同目录与业务访问分离', () => {
+  it('全量读取共同目录，不扩展合同和文书业务数据范围', () => {
+    const user = repository.getUserByUsername('jessie')!
+    const scopedUser = { ...user, customerIds: [] }
+    const before = repository.listMasterData(scopedUser)
+    const directory = repository.listSharedCatalog(scopedUser)
+    expect(directory.customers.length).toBeGreaterThan(0)
+    expect(directory.customers.every(row => !Object.hasOwn(row, 'pickupServiceCompanyId'))).toBe(true)
+    expect(directory.serviceCompanies).toEqual(repository.listRecords('serviceCompanies'))
+    expect(directory.products).toEqual(repository.listRecords('products'))
+    expect(directory.contracts).toEqual(before.contracts)
+    expect(directory.contracts).toEqual([])
+    expect(directory.warehouses.every(row => row.customerId === '')).toBe(true)
+    expect(repository.listMasterData(scopedUser)).toEqual(before)
   })
 })

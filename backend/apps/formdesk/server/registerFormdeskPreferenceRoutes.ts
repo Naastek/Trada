@@ -2,7 +2,6 @@ import type { CreateAppOptions } from './createApp.js'
 
 import express from 'express'
 import type {
-CustomerSettingsInput,
 ProductSettingsInput,
 WarehouseSettingsInput
 } from '../shared/types.js'
@@ -78,7 +77,7 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
 
   app.get('/api/master-data-preferences', (request, response) => {
     const user = requireMasterDataPreferenceAccess(repository, request as AuthenticatedRequest)
-    response.json({ hiddenKeys: repository.listUserMasterDataPreferenceHiddenKeys(user.id) })
+    response.json({ hiddenKeys: repository.listUserMasterDataPreferenceHiddenKeys(user.id), options: repository.listUserMasterDataPreferenceOptions(user.id) })
   })
 
   app.get('/api/master-data-preferences/users', async (request, response) => {
@@ -151,24 +150,16 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     }
     const preference = masterDataPreferenceKeyValue(payload.key)
     const visible = masterDataPreferenceVisibleValue(payload.visible)
-    if (preference.kind === 'local' && !repository.listRecords(resource, repositoryUserForRequest(user)).some((record) => record.id === preference.recordId)) {
+    if (!visible && preference.kind === 'local' && !repository.listSharedCatalog(repositoryUserForRequest(user))[resource].some((record) => record.id === preference.recordId)) {
       throw new HttpError(404, '资料不存在或无权访问')
     }
     response.json({ hiddenKeys: repository.setUserMasterDataPreferenceVisibility(user.id, resource, preference.key, visible) })
   })
 
-  app.put('/api/customer-settings/:id', (request, response) => {
-    const user = requirePermissions(
-      repository,
-      request as AuthenticatedRequest,
-      ['formdesk.page.customers', 'formdesk.customerSettings.write'],
-      { mutable: true },
-    )
-    response.json(repository.updateCustomerSettings(
-      request.params.id,
-      request.body as CustomerSettingsInput,
-      repositoryUserForRequest(user),
-    ))
+  app.put('/api/customer-settings/:id', (request) => {
+    requirePermissions(repository, request as AuthenticatedRequest,
+      ['formdesk.page.customers', 'formdesk.customerSettings.write'], { mutable: true })
+    throw new HttpError(410, '共享默认抬头已退役，请在个人偏好按客户设置本人的默认抬头')
   })
 
   app.put('/api/product-settings/:id', (request, response) => {

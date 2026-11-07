@@ -416,6 +416,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
         return new Response(
           JSON.stringify({
             ...bootstrap,
+            customerHeaderDefaults: { 'customer-zhengxin': { pickupServiceCompanyId: 'service-nanjing-hengwei', deliveryServiceCompanyId: 'service-hengwei-shichuang' } },
             currentUser: {
               ...bootstrap.currentUser,
               id: 'user-lizizhao',
@@ -473,9 +474,10 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     selectChoice(screen.getByRole('combobox', { name: '送货抬头' }), 'service-giverny')
     await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toBeEnabled())
     selectChoice(screen.getByRole('combobox', { name: '客户' }), 'customer-tastient')
+    await userEvent.click(await screen.findByRole('button', { name: '切换并应用默认' }))
 
-    expect(screen.getByRole('combobox', { name: '提货抬头' })).toHaveTextContent('吉维尼')
-    expect(screen.getByRole('combobox', { name: '送货抬头' })).toHaveTextContent('吉维尼')
+    expect(screen.getByRole('combobox', { name: '提货抬头' })).not.toHaveTextContent('吉维尼')
+    expect(screen.getByRole('combobox', { name: '送货抬头' })).not.toHaveTextContent('吉维尼')
     expect(screen.getByRole('combobox', { name: '客户' })).toHaveTextContent('塔斯汀（塔斯汀餐饮管理有限公司）')
   })
 

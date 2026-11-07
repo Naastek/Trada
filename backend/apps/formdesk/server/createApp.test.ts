@@ -348,12 +348,10 @@ describe('createApp', () => {
     await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
     const bootstrap = await jessie.get('/api/bootstrap').expect(200)
 
-    expect(bootstrap.body.masterData.products).toEqual([])
+    expect(bootstrap.body.masterData.products).toEqual(repository.listRecords('products'))
     expect(bootstrap.body.masterData.contracts).toEqual([])
     expect(bootstrap.body.signingPresets).toEqual([])
-    expect(bootstrap.body.masterData.customers).toEqual([
-      expect.objectContaining({ id: 'customer-tastient' }),
-    ])
+    expect(bootstrap.body.masterData.customers).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'customer-tastient' }), expect.objectContaining({ id: 'customer-zhengxin' })]))
   })
 
   it('allows an administrator to save local product settings', async () => {

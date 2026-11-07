@@ -1,3 +1,4 @@
+import { PersonalPreferences } from '../../components/PersonalPreferences'
 import { useEffect, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { EmptyState } from '@trada/ui/states'
@@ -83,6 +84,7 @@ export function AccountsWorkspace({
 
   return (
     <Page title="账号">
+      <PersonalPreferences key={bootstrap.currentUser.id} bootstrap={bootstrap} onBootstrapChange={onBootstrapChange} />
       <div className="settings-layout settings-layout--single accounts-layout accounts-layout--single">
         <section className="panel account-profile-panel" aria-labelledby="account-profile-title">
           <div className="panel-heading"><h2 id="account-profile-title">当前账号</h2></div>

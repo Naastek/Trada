@@ -169,7 +169,7 @@ export function requirePermissions(
 ): UserRecord {
   const user = options.mutable ? requireMutableEffectiveUser(request) : effectiveUser(request)
 
-  if (keys.some((key) => !repository.hasUserPermission(user.id, key, permissionOptions(request)))) {
+  if (keys.some((key) => options.mutable && key.startsWith('formdesk.page.') ? !repository.getUserModulePermissions(user.id, permissionOptions(request)).effectivePermissionKeys.includes(key) : !repository.hasUserPermission(user.id, key, permissionOptions(request)))) {
     throw new HttpError(403, '无权访问该 FormDesk 功能')
   }
 
@@ -255,7 +255,12 @@ export function buildBootstrapForUsers(
     ? currentUserWithPermissions
     : withModulePermissions(repository, authenticatedUser, authenticatedPermissionOptions)
   const dataAccessUser = repositoryAccessUser(currentUser)
-  const masterData = repository.listMasterData(dataAccessUser)
+  const masterData = repository.listSharedCatalog(dataAccessUser)
+  const hiddenHeaders = repository.listUserMasterDataPreferenceHiddenKeys(currentUser.id).serviceCompanies
+  const hiddenServiceCompanyIds = masterData.serviceCompanies.filter(company => {
+    const binding = repository.getFolioBindingMetadata('serviceCompanies', company.id)
+    return hiddenHeaders.includes(`local:${company.id}`) || Boolean(binding && hiddenHeaders.includes(`folio:${binding.folioRecordId}`))
+  }).map(company => company.id)
   const hasPermission = (key: FormDeskPermissionKey) =>
     repository.hasUserPermission(currentUser.id, key, modulePermissionOptions)
   const hasPermissions = (...keys: FormDeskPermissionKey[]) => keys.every(hasPermission)
@@ -264,29 +269,10 @@ export function buildBootstrapForUsers(
     currentUser: readonlyPreview ? { ...currentUserWithPermissions, signatureImage: '' } : currentUserWithPermissions,
     authenticatedUser: readonlyPreview ? { ...authenticatedUserWithPermissions, signatureImage: '' } : authenticatedUserWithPermissions,
     ...(permissionDebug ? { permissionDebug } : {}),
-    masterData: {
-      customers: hasPermissions('formdesk.page.customers', 'formdesk.masterData.customers.read')
-        ? masterData.customers
-        : [],
-      upstreamCompanies: hasPermissions(
-        'formdesk.page.upstreamCompanies',
-        'formdesk.masterData.upstreamCompanies.read',
-      )
-        ? masterData.upstreamCompanies
-        : [],
-      serviceCompanies: hasPermissions(
-        'formdesk.page.serviceCompanies',
-        'formdesk.masterData.serviceCompanies.read',
-      )
-        ? masterData.serviceCompanies
-        : [],
-      products: hasPermissions('formdesk.page.products', 'formdesk.masterData.products.read') ? masterData.products : [],
-      contracts: hasPermissions('formdesk.page.contracts', 'formdesk.masterData.contracts.read')
-        ? masterData.contracts
-        : [],
-      warehouses: hasPermissions('formdesk.page.warehouses', 'formdesk.masterData.warehouses.read')
-        ? masterData.warehouses
-        : [],
+    customerHeaderDefaults: repository.listUserCustomerHeaderPreferences(currentUser.id),
+    hiddenServiceCompanyIds,
+    masterData: { ...masterData,
+      contracts: hasPermissions('formdesk.page.contracts', 'formdesk.masterData.contracts.read') ? masterData.contracts : [],
     },
     documentDefaults: {
       operatorName: currentUser.name,

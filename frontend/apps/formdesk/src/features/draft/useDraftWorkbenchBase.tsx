@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '@trada/ui/surfaces'
 import { normalizeBatchText } from "@trada/formdesk-domain/intake"
 import type { ToastTone } from "@trada/ui/toast"
 import { useEffect,useMemo,useRef,useState,type ReactNode } from "react"
@@ -72,6 +73,7 @@ export function useDraftWorkbenchBase({
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const preferences = useMasterDataPreferences()
+  const { confirm, confirmDialog } = useConfirmDialog()
   const [folioSnapshots, setFolioSnapshots] = useState<CapturedFolioSnapshot[]>([])
   const bootstrap = useMemo(() => {
     let masterData = liveBootstrap.masterData
@@ -451,7 +453,13 @@ export function useDraftWorkbenchBase({
     }
   }
 
-  function updateDraft(key: keyof DraftFormValues, value: string, sourceBootstrap = bootstrap) {
+  function bootstrapWithPreferences(source = bootstrap) {
+    if (preferences.loading) return source
+    const hiddenServiceCompanyIds = source.masterData.serviceCompanies.filter(row => !isPreferenceVisible(preferences.hiddenKeys, 'serviceCompanies', [...localPreferenceKeys(row.id, folioCatalogs.serviceCompanies), ...(preferences.options?.serviceCompanies.find(option => option.keys.includes(`local:${row.id}`))?.keys ?? [])])).map(row => row.id)
+    return { ...source, hiddenServiceCompanyIds }
+  }
+
+  async function updateDraft(key: keyof DraftFormValues, value: string, sourceBootstrap = bootstrap) {
     if (isReadOnly) {
       return null
     }
@@ -482,14 +490,21 @@ export function useDraftWorkbenchBase({
         deliveryServiceCompanyId: value,
       }
     } else if (key === 'deliveryServiceCompanyId') {
-      nextDraft = {
-        ...nextDraft,
-        serviceCompanyId: value,
-      }
+      const pickup = currentDraft.pickupServiceCompanyId || currentDraft.serviceCompanyId
+      nextDraft = { ...nextDraft, pickupServiceCompanyId: pickup, serviceCompanyId: pickup && value ? value : '' }
+    } else if (key === 'pickupServiceCompanyId') {
+      const delivery = currentDraft.deliveryServiceCompanyId || currentDraft.serviceCompanyId
+      nextDraft = { ...nextDraft, deliveryServiceCompanyId: delivery, serviceCompanyId: delivery && value ? delivery : '' }
     }
 
     if (key === 'customerId') {
-      nextDraft = applyCustomerServiceCompanyDefaults(nextDraft, sourceBootstrap)
+      if (value !== currentDraft.customerId && (currentDraft.pickupServiceCompanyId || currentDraft.deliveryServiceCompanyId || currentDraft.serviceCompanyId) && !await confirm({ title: '切换客户', message: '将应用该客户的个人默认抬头，替换当前抬头。其他草稿内容保留。', confirmLabel: '切换并应用默认', cancelLabel: '保留当前草稿' })) return null
+      const defaults = sourceBootstrap.customerHeaderDefaults?.[value]
+      const effectiveBootstrap = bootstrapWithPreferences(sourceBootstrap)
+      const hiddenIds = effectiveBootstrap.hiddenServiceCompanyIds ?? []
+      const hidden = [defaults?.pickupServiceCompanyId, defaults?.deliveryServiceCompanyId].some(id => id && hiddenIds.includes(id))
+      nextDraft = applyCustomerServiceCompanyDefaults(nextDraft, effectiveBootstrap)
+      if (hidden || [defaults?.pickupServiceCompanyId, defaults?.deliveryServiceCompanyId].filter(Boolean).some(id => !sourceBootstrap.masterData.serviceCompanies.some(row => row.id === id))) onToast('默认抬头已隐藏、归档或失效，请在个人偏好处理；本次请手选抬头。', 'error')
     }
 
     if (key === 'customerId' || key === 'destinationName' || key === 'receiverWarehouseName') {
@@ -569,55 +584,55 @@ export function useDraftWorkbenchBase({
       setPendingFolioSnapshots(current => Math.max(0, current - 1))
     }
   }
-  function selectFolioProduct(value: string) {
+  async function selectFolioProduct(value: string) {
     if (!directFolioId('products', value)) {
-      const next = updateDraft('productId', value)
+      const next = await updateDraft('productId', value)
       if (next) void captureFolioSnapshot('products', value, next)
       return
     }
-    void bindFolioRecord('products', value).then((bound) => {
+    void bindFolioRecord('products', value).then(async (bound) => {
       if (!bound) return
-      const next = updateDraft('productId', bound.record.id, bound.bootstrap)
+      const next = await updateDraft('productId', bound.record.id, bound.bootstrap)
       if (next) void captureFolioSnapshot('products', bound.record.id, next)
     })
   }
-  function selectFolioCustomer(value: string) {
+  async function selectFolioCustomer(value: string) {
     if (!customerIdentityCatalog) { onToast('客户身份尚未核对完成，请稍后重试。', 'error'); return }
     if (isLegacyGroupCustomer(customerIdentityCatalog, value)) { onToast('集团关联尚待核对，请选用具体往来主体。', 'error'); return }
     if (!directFolioId('customers', value)) {
-      const next = updateDraft('customerId', value)
+      const next = await updateDraft('customerId', value)
       if (next) void captureFolioSnapshot('customers', value, next)
       return
     }
-    void bindFolioRecord('customers', value).then((bound) => {
+    void bindFolioRecord('customers', value).then(async (bound) => {
       if (!bound) return
-      const next = updateDraft('customerId', bound.record.id, bound.bootstrap)
+      const next = await updateDraft('customerId', bound.record.id, bound.bootstrap)
       if (next) void captureFolioSnapshot('customers', bound.record.id, next)
     })
   }
 
-  function selectFolioServiceCompany(value: string, field: 'pickupServiceCompanyId' | 'deliveryServiceCompanyId') {
+  async function selectFolioServiceCompany(value: string, field: 'pickupServiceCompanyId' | 'deliveryServiceCompanyId') {
     if (!directFolioId('serviceCompanies', value)) {
-      const next = updateDraft(field, value)
+      const next = await updateDraft(field, value)
       if (next) void captureFolioSnapshot('serviceCompanies', value, next)
       return
     }
-    void bindFolioRecord('serviceCompanies', value).then((bound) => {
+    void bindFolioRecord('serviceCompanies', value).then(async (bound) => {
       if (!bound) return
-      const next = updateDraft(field, bound.record.id, bound.bootstrap)
+      const next = await updateDraft(field, bound.record.id, bound.bootstrap)
       if (next) void captureFolioSnapshot('serviceCompanies', bound.record.id, next)
     })
   }
 
-  function selectFolioPrimaryServiceCompany(value: string) {
+  async function selectFolioPrimaryServiceCompany(value: string) {
     if (!directFolioId('serviceCompanies', value)) {
-      const next = updateDraft('serviceCompanyId', value)
+      const next = await updateDraft('serviceCompanyId', value)
       if (next) void captureFolioSnapshot('serviceCompanies', value, next)
       return
     }
-    void bindFolioRecord('serviceCompanies', value).then((bound) => {
+    void bindFolioRecord('serviceCompanies', value).then(async (bound) => {
       if (!bound) return
-      const next = updateDraft('serviceCompanyId', bound.record.id, bound.bootstrap)
+      const next = await updateDraft('serviceCompanyId', bound.record.id, bound.bootstrap)
       if (next) void captureFolioSnapshot('serviceCompanies', bound.record.id, next)
     })
   }
@@ -627,7 +642,7 @@ export function useDraftWorkbenchBase({
       applyUpstreamCompany(value)
       return
     }
-    void bindFolioRecord('upstreamCompanies', value).then((bound) => {
+    void bindFolioRecord('upstreamCompanies', value).then(async (bound) => {
       if (!bound?.record.name) return
       updateDraft('upstreamCompanyName', bound.record.name, bound.bootstrap)
     })
@@ -640,7 +655,7 @@ export function useDraftWorkbenchBase({
       onToast('请先选择客户，再选用共同仓库。', 'error')
       return
     }
-    void bindFolioRecord('warehouses', value, { customerId }).then((bound) => {
+    void bindFolioRecord('warehouses', value, { customerId }).then(async (bound) => {
       if (!bound) return
       const warehouse = bound.record as BoundFolioRecord & {
         destinationName?: string
@@ -802,6 +817,7 @@ export function useDraftWorkbenchBase({
   }
 
   return {
+    confirm, confirmDialog, bootstrapWithPreferences,
     isReadOnly, vehicleGroups, recognitionSlotGroups, rawInputs,
     vehicleRawInputs, isMultiLineMode, recognitionVehicleGroups, createVehicleKey,
     bootstrap, setRawInputs, setVehicleRawInputs, setIsMultiLineMode,

@@ -191,7 +191,7 @@ export function recognizeDraftFromRawInput(
 
   if (customer) {
     next.customerId = customer.id
-    next = applyCustomerServiceCompanyDefaults(next, bootstrap)
+    if (customer.id !== currentDraft.customerId) next = applyCustomerServiceCompanyDefaults(next, bootstrap)
   } else if (parsed.customer) {
     warnings.push(formatUnrecognizedLabeledValue('客户', parsed.customer))
   }

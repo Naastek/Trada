@@ -6,6 +6,7 @@ import { previewUserId } from '../api/userPreview'
 // The provider is keyed by the effective FormDesk user, so switching accounts cannot reuse preferences.
 export function MasterDataPreferencesProvider({ children, canManage = false }: { children: ReactNode; canManage?: boolean }) {
   const readOnly = Boolean(previewUserId())
+  const [options, setOptions] = useState<import('./masterDataPreferences').PreferencesState['options']>()
   const [hiddenKeys, setHiddenKeys] = useState(emptyHiddenKeys)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -17,7 +18,7 @@ export function MasterDataPreferencesProvider({ children, canManage = false }: {
     let active = true
     void requestJson('/api/master-data-preferences').then(payload => {
       const next = parseHiddenKeys(payload)
-      if (active) { setHiddenKeys(next); setError('') }
+      if (active) { setHiddenKeys(next); setOptions((payload as { options?: typeof options }).options); setError('') }
     }).catch(cause => {
       if (active) setError(requestErrorMessage(cause, '显示偏好加载失败，请重试。'))
     }).finally(() => { if (active) setLoading(false) })
@@ -40,6 +41,6 @@ export function MasterDataPreferencesProvider({ children, canManage = false }: {
       setError(requestErrorMessage(cause, '显示偏好保存失败，请重试。'))
     } finally { busy.current = false; setSaving(false) }
   }
-  return <MasterDataPreferencesContext.Provider value={{ hiddenKeys, loading, error, saving, showAll, setShowAll, canManage, readOnly,
+  return <MasterDataPreferencesContext.Provider value={{ options, hiddenKeys, loading, error, saving, showAll, setShowAll, canManage, readOnly,
     reload: () => { setLoading(true); setReloadToken(value => value + 1) }, setVisible }}>{children}</MasterDataPreferencesContext.Provider>
 }

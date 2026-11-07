@@ -59,6 +59,7 @@ export function createBootstrap(): BootstrapPayload {
     createdAt: '',
     updatedAt: '',
   },
+  customerHeaderDefaults: { 'customer-tastient': { pickupServiceCompanyId: 'service-giverny', deliveryServiceCompanyId: 'service-giverny' } },
   masterData: {
     customers: [
       { id: 'customer-tastient', name: '塔斯汀餐饮管理有限公司', shortName: '塔斯汀' },
