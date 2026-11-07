@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import {
-  isPrimarilyChinese,
   buildReport,
   parseEnvFile,
   parseRemoteState,
@@ -19,7 +18,7 @@ const production = { online: true, releaseCommit: SHA, journal: null, maintenanc
 
 test('actual Nginx and symlink blockers do not suggest an executable release', () => {
   const reasons = ['nginx-config-changed', 'changed-symbolic-link']
-  const result = suggestDeployCommand({ plan: { mode: 'blocked', apps: ['richer'], reasons }, production, dirty: false, noteError: null, baseline: SHA })
+  const result = suggestDeployCommand({ plan: { mode: 'blocked', apps: ['richer'], reasons }, production, dirty: false, metadataError: null, baseline: SHA })
   assert.equal(result.ready, false)
   assert.equal(result.command, undefined)
   assert.deepEqual(result.blockers, reasons)
@@ -56,17 +55,12 @@ test('parses the tab-separated production state', () => {
   assert.equal(parseRemoteState([SHA, '/opt/trada/current', '', '', '0', '0'].join('\t')).journal, null)
 })
 
-test('recognizes Chinese release notes without counting product names', () => {
-  assert.equal(isPrimarilyChinese('修复 Expense 上传后的状态刷新'), true)
-  assert.equal(isPrimarilyChinese('fix(expenses): refresh state after upload'), false)
-  assert.equal(isPrimarilyChinese('Trada PDF'), false)
-})
 
 test('suggests a scoped app release for one-app changes', () => {
   const result = suggestDeployCommand({
     plan: { mode: 'app', apps: ['expenses'], reasons: ['business-backend-source'] },
     production,
-    noteError: null,
+    metadataError: null,
     dirty: false,
     baseline: SHA,
   })
@@ -79,7 +73,7 @@ test('uses the current HEAD rather than the production baseline for confirmation
   const result = suggestDeployCommand({
     plan: { mode: 'app', apps: ['expenses'], reasons: ['business-backend-source'] },
     production,
-    noteError: null,
+    metadataError: null,
     dirty: false,
     baseline: SHA,
     head,
@@ -92,7 +86,7 @@ test('suggests a frontend release without a mode flag', () => {
   const result = suggestDeployCommand({
     plan: { mode: 'frontend', apps: ['stoka'], reasons: ['business-frontend-source'] },
     production,
-    noteError: null,
+    metadataError: null,
     dirty: false,
     baseline: SHA,
   })
@@ -101,41 +95,30 @@ test('suggests a frontend release without a mode flag', () => {
 })
 
 test('shared and dependency full plans need no receipt or confirmation flag', () => {
-  const result=suggestDeployCommand({plan:{mode:'full',apps:[],reasons:['shared-runtime-changed']},production,noteError:null,dirty:false,baseline:SHA})
+  const result=suggestDeployCommand({plan:{mode:'full',apps:[],reasons:['shared-runtime-changed']},production,metadataError:null,dirty:false,baseline:SHA})
   assert.equal(result.ready,true)
   assert.ok(result.command.endsWith(' --full'))
   assert.doesNotMatch(result.command,/reviewed|confirm-risky/)
 })
 
 test('migration plan uses one confirmation and retains the existing runtime mode', () => {
-  const result=suggestDeployCommand({plan:{mode:'full',apps:['stoka'],reasons:[],requiresConfirmation:true},production:{...production,journal:{phase:'active',commit:SHA}},noteError:null,dirty:false,baseline:SHA})
+  const result=suggestDeployCommand({plan:{mode:'full',apps:['stoka'],reasons:[],requiresConfirmation:true},production:{...production,journal:{phase:'active',commit:SHA}},metadataError:null,dirty:false,baseline:SHA})
   assert.equal(result.ready,true)
   assert.ok(result.command.endsWith(' --folio-read-model --confirm-risky-change'))
 })
 
 test('failed runtime journal requires recovery even for a normal full plan', () => {
-  const result=suggestDeployCommand({plan:{mode:'full',apps:[],reasons:[]},production:{...production,journal:{phase:'recovery-required',commit:SHA}},noteError:null,dirty:false,baseline:SHA})
+  const result=suggestDeployCommand({plan:{mode:'full',apps:[],reasons:[]},production:{...production,journal:{phase:'recovery-required',commit:SHA}},metadataError:null,dirty:false,baseline:SHA})
   assert.equal(result.ready,false)
   assert.deepEqual(result.blockers,['folio-journal-recovery-required'])
 })
 
-test('blocks release when a commit lacks Release-Note-Zh', () => {
-  const result = suggestDeployCommand({
-    plan: { mode: 'app', apps: ['expenses'], reasons: [] },
-    production,
-    noteError: 'Release metadata: commit ' + SHA + ' requires a Chinese update note',
-    dirty: false,
-    baseline: SHA,
-  })
-  assert.equal(result.ready, false)
-  assert.match(result.blockers.join('\n'), /Release-Note-Zh/)
-})
 
 test('blocks release from a dirty worktree', () => {
   const result = suggestDeployCommand({
     plan: { mode: 'app', apps: ['expenses'], reasons: [] },
     production,
-    noteError: null,
+    metadataError: null,
     dirty: true,
     baseline: SHA,
   })
@@ -147,7 +130,7 @@ test('does not require production deployment for documentation-only changes', ()
   const result = suggestDeployCommand({
     plan: { mode: 'noop', apps: [], reasons: [] },
     production,
-    noteError: null,
+    metadataError: null,
     dirty: false,
     baseline: SHA,
   })
@@ -161,7 +144,7 @@ test('effective source state is explicit and invalid or absent overlay evidence 
   const prefix=[SHA,'/opt/trada/current','','','0','0']
   assert.deepEqual(parseRemoteState([...prefix,JSON.stringify(inventory)].join('\t')).sourceInventory,inventory)
   assert.equal(parseRemoteState([...prefix,'unavailable'].join('\t')).sourceInventory,null)
-  const result=suggestDeployCommand({plan:{mode:'blocked',apps:[],reasons:['production-effective-source-unavailable']},production,noteError:null,dirty:false,head:SHA})
+  const result=suggestDeployCommand({plan:{mode:'blocked',apps:[],reasons:['production-effective-source-unavailable']},production,metadataError:null,dirty:false,head:SHA})
   assert.equal(result.ready,false)
   assert.match(result.hint,/tools-only/)
 })

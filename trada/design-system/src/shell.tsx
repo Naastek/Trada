@@ -1,11 +1,9 @@
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
-import { formatAppReleaseVersionLabel, RELEASE_METADATA, getReleaseHistory } from '@trada/shared/releaseVersions'
+import { formatAppReleaseVersionLabel, RELEASE_METADATA } from '@trada/shared/releaseVersions'
 import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
-import { Modal } from './surfaces'
 import { PreviewChromeContext } from './previewContext'
 import { ThemeSelector } from './theme'
 import { ScrollArea } from './scrollArea'
@@ -217,59 +215,18 @@ export interface AppShellMobileConfig {
 }
 
 /** App version sits above the switch divider without taking space in the switch area. */
-export function SidebarReleaseVersion({
-  collapsed = false,
-  version,
-  appKey,
-}: {
+export function SidebarReleaseVersion({ collapsed = false, version }: {
   collapsed?: boolean
   version: string
   appKey?: TradaAppSwitchOption['key']
 }) {
-  const [historyOpen, setHistoryOpen] = useState(false)
-  const developmentStatusId = useId()
   if (collapsed || !version.trim()) return null
-
   const label = formatAppReleaseVersionLabel(version)
   const { source } = RELEASE_METADATA
-  const history = getReleaseHistory({ appKey })
-  return (
-    <>
-      <button
-        type="button"
-        aria-label={`版本 ${label}`}
-        aria-describedby={source.dirty ? developmentStatusId : undefined}
-        aria-haspopup="dialog"
-        className="sidebar-version"
-        title={`${label}${source.dirty ? '，本地开发，尚未发布' : ''}，${source.shortCommit}，点击查看版本记录`}
-        onClick={() => setHistoryOpen(true)}
-      >
-        {label}{source.dirty ? <span className="sidebar-version__status">开发</span> : null}
-      </button>
-      {source.dirty ? <span id={developmentStatusId} className="sr-only">本地开发，尚未发布</span> : null}
-      {typeof document === 'undefined' ? null : createPortal(<Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title="版本记录" className="release-history-dialog">
-        <p className="release-history-summary">
-          当前 {label}，{source.dirty ? '本地开发，包含未提交修改' : '已提交代码构建'}
-          <br />
-          代码提交 <code>{source.commit}</code>
-        </p>
-        <p className="release-history-note">记录来自代码提交。历史补号保留原始日期与提交号；提交记录不代表已部署。</p>
-        {(RELEASE_METADATA.historyTotal ?? history.length) > history.length ? <p className="release-history-note">显示最近 {history.length} 条，共 {RELEASE_METADATA.historyTotal} 条记录。</p> : null}
-        <ol className="release-history-list">
-          {history.map((entry) => (
-            <li key={entry.commit ?? 'development'}>
-              <div className="release-history-meta">
-                <strong>{entry.kind === 'unnumbered' ? '历史未编号' : `${formatAppReleaseVersionLabel((appKey ? entry.appVersions[appKey] : entry.tradaVersion) ?? version)}${entry.kind === 'development' ? '（开发）' : ''}`}</strong>
-                {entry.committedAt ? <time dateTime={entry.committedAt}>{entry.committedAt.slice(0, 10)}</time> : <span>尚未提交</span>}
-                {entry.shortCommit ? <code title={entry.commit ?? undefined}>{entry.shortCommit}</code> : null}
-              </div>
-              <p>{entry.subject}</p>
-            </li>
-          ))}
-        </ol>
-      </Modal>, document.body)}
-    </>
-  )
+  return <span className="sidebar-version" aria-label={`版本 ${label}`}
+    title={`${source.commit}，${source.committedAt}${source.dirty ? '，本地开发，尚未发布' : ''}`}>
+    {label}{source.dirty ? <span className="sidebar-version__status">开发</span> : null}
+  </span>
 }
 
 /**

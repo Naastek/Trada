@@ -51,7 +51,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 - 不删除生产上的 Folio journal、维护门、部署锁或 pending 标记；发布失败保留现场，不把部分完成说成成功。
 
 ### Git / 提交约定
-- 提交信息用英文祈使句；影响 App 版本的提交正文写 `Release-Note-Zh: [app-key] 中文更新说明`（commit-msg 钩子会检查，`npm run setup:hooks` 安装）。
+- 提交信息用英文祈使句。
 - 本地提交无需单独授权；用户说“合并”即包含提交和合并；push 与生产部署按用户明确授权的范围执行；同次授权不重复确认。发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，按 plan 执行；plan 报 blocked 时先处理原因。
 - 不自行 pull、建 PR、强推或删分支。修改 Nginx 或共享服务器资源前先确认；任务已授权的部署脚本治理直接实施。服务器信息在仓库外：`/Users/junyu/DevProjects/SC Server Info/`。
 

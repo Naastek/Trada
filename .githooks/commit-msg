@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-repo_root="$(git rev-parse --show-toplevel)"
-exec node "$repo_root/trada/tooling/scripts/git/commit-msg.mjs" "$1"
