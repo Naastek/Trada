@@ -37,27 +37,20 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 | 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端或普通业务后端变化；排版 selector 与字体资源除外 | `frontend`，或含后端的 `app`（manifest 中全部运行前端 + 实际业务后端） |
 | 当前按应用发布链路支持的业务 App 的普通后端源码变化，可附带实际前端变化；启动/结构 guard 与运行基线均通过 | `app` |
 | 仅发布工具或其受控 wrapper/测试变化 | `tooling`；必须显式 `--tools-only` |
-| 工具与业务源码混合 | `blocked`：先以同一 SHA 显式 `--tools-only`，再运行业务发布 |
-| selector 排版/字体、PassAuth 后端、共享运行时、Nginx/配置/根依赖、迁移/seed、schema guard、符号链接、未知路径、基线或叠加状态无法证明一致 | `blocked`：处理各自原因；PassAuth 普通源码可走下方审查流程 |
+| 工具与业务源码混合 | `full`：同一提交一次协调发布 |
+| 共享运行时、根依赖、构建配置、PassAuth 后端、selector 字体、未知路径 | `full`，无需额外审批 |
+| 迁移 / seed | `full`，一次人工确认 |
+| Nginx、符号链接、基线或叠加状态漂移 | `blocked`，先处理真实资源或恢复问题 |
 | 显式 `--full` | 完整 |
 | 上次切换留下 `frontend-pending`、`app-pending` 或 `stoka-retirement-pending.json` | 拒绝所有发布模式，先恢复 |
 
 Folio 持久保护记录经校验且处于 `active` 时，经过源码范围校验的纯前端发布可以继续；不修改保护记录、后端服务或数据库。未完成的保护记录恢复仍在前端构建和切换之前阻断。后端或完整发布继续要求显式 read-model / primary 处理，不能用前端路径绕过。
 
-范围判定不降低验证强度：按应用后端仍需 schema guard、目标备份、维护、身份、健康和授权验证；前端仍需构建、文件哈希、版本与匿名门禁验证。`blocked` 不是完整发布的别名；普通完整发布在锁内也会检查范围。迁移和 seed 不支持自动按 App 发布；经过人工逐路径审查的向前兼容迁移可使用下方完整发布回执，仍须有单独的执行、备份、恢复和验证计划。Stoka 继续通过原后端容器和 Nginx 路由提供只读挂载的宿主机静态文件。应用切换器的独立 selector 复制共享排版与字体，因此这些源文件不能局部切换。纯文档或测试不构成发布；无需上线时不要调用部署命令。
+验证只覆盖实际影响。发布器继续执行目标备份、维护、身份、健康、构建文件哈希与匿名门禁验证，保护正在运行的数据。纯文档或测试不构成发布；无需上线时不要调用部署命令。
 
-## 审查后的 PassAuth 完整发布
+## 普通协调发布
 
-仅适用于已授权、通过独立评审与完整验证的 PassAuth 普通后端源码变更。先审查生产有效源码到候选提交的**全部**差异、启动行为、数据兼容、备份和回滚；审查记录只绑定输入，本身不代替评审。迁移、共享运行时、配置、未知路径、符号链接及其他阻塞仍分别处理，不能纳入文档白名单。
-
-在干净且已提交的工作区，先查 `npm run deploy:status`。对实际审查过、且不参与运行的特定文件，逐个提供 `--reviewed-input`（只支持 `trada/README.md`、`packages/<包>/README.md`、`trada/tooling/file-size-baseline.json`）：
-
-```bash
-npm run deploy:plan -- --prepare-reviewed-full /private/tmp/trada-review-before.json --reviewed-input trada/README.md
-npm run deploy:plan -- --reviewed-full /private/tmp/trada-review-before.json
-```
-
-路径仅为示例；没有此类差异时不传 `--reviewed-input`。如果计划要求先更新工具，执行计划输出的同 SHA `--tools-only`，等待独立工具证明；随后重新读取生产状态、复核有效源码，使用新路径重新生成记录，再运行 `deploy:plan -- --reviewed-full <新记录>`。只有计划明确 ready 才执行其完整发布命令。记录文件含完整候选、运行版本、有效源码和所审查非运行文件的摘要，服务器在部署锁内再次核对并校验已上传候选文件字节及在线 Nginx；漂移即停止。上传规则排除的示例环境文件不会送往服务器，排除的生成目录由生产构建从已校验源码重建。两阶段均保留原维护、备份覆盖和失败恢复门禁，失败时保留证据并按相应恢复流程处理。
+共享运行时、根依赖和构建配置、PassAuth 后端、selector 字体以及混合工具/业务变更直接生成 `full` 计划，无需签名、审查回执、独立评审或先发工具再发业务。当前完整安装器统一安装这些输入，因此会协调切换全部服务；验证仍只按实际影响选择，不随安装方式扩大。未知路径同样交给完整安装器，不增加审批。真实 Nginx 变化、符号链接、漂移或缺失的线上基线仍停止，避免覆盖其他资源或丢失恢复依据。
 
 `--tools-only` 仅把已验证的发布工具状态叠加到当前完整运行基线；它不构建或替换业务静态文件、不读写业务数据库、不迁移、不重启服务或容器，也不修改 Nginx。它保存当前和上一份工具状态及不可变源码根；launcher 在收到结果后通过独立 SSH 再次核验工具 SHA、运行基线和文件字节。需要回退时，取得同一部署锁，使用该不可变源码根内的 `tooling-release-state.mjs rollback <deployRoot> <runtimeRoot> <当前工具完整SHA>`；SHA 不符或旧状态无法验证时拒绝回退。
 
@@ -65,23 +58,23 @@ npm run deploy:plan -- --reviewed-full /private/tmp/trada-review-before.json
 
 首次完整发布会记录 `.trada-static-topology.json`；后续修改静态父目录参数会被拒绝，须另行受控迁移，不能借发布命令隐式迁移。完整发布保留旧镜像和旧静态树，既支持首次从内置静态文件迁移失败的回滚，也支持之后已挂载容器的回滚。后续按**已上线源码组合到候选完整提交**比较全部路径及删除项，既不只看最后一个 commit，也不使用本地未提交 diff 代替生产基线。部分发布后再次发布另一个 App，仍检查所有此前部分发布 App 的实际静态版本与文件哈希；漂移时输出 `blocked`，先核实并恢复可信基线，不能用 `--full` 绕过。
 
-## 审查后的向前兼容迁移
+## 迁移与一次人工确认
 
-此路径仅适用于已有 `active`、`runtimeMode=primary`、`primaryBackupInitialized=true` 的 Folio 持久记录，并使用既有 `--folio-read-model` 后续换版。先独立审查有效线上源码到候选的全部差异、启动影响、兼容性、备份和恢复；机械 schema 检查不能替代代码审查。逐个传入**全部变化的运行中 App 后端 workspace 路径**（包括删除、测试和文档），不得把变更清单自动当作已审查。示例中的路径须替换为实际逐一审查过的完整清单：
+迁移、seed、内联启动结构变化、删除数据、不可逆迁移和改变权限，执行前说明实际影响并取得一次人工确认。已包含在任务或本次发布授权中的同一操作不再重复询问。发布器使用 `--confirm-risky-change` 表达这次确认，并绑定已确认的完整候选 SHA；不生成回执、不逐路径登记、不设短时签名。不能因为提供了参数就声称用户已批准实际业务数据操作。
 
 ```bash
-npm run deploy:plan -- --prepare-migration-full /private/tmp/trada-migration-review.json \
-  --reviewed-input backend/apps/stoka/drizzle/0058_example.sql
-npm run deploy:plan -- --reviewed-full /private/tmp/trada-migration-review.json
+npm run deploy:production -- --confirm-production-head <完整SHA> --full --confirm-risky-change
+# 已有 Folio 持久保护记录时，保留对应模式与恢复处理：
+npm run deploy:production -- --confirm-production-head <完整SHA> --folio-read-model --confirm-risky-change
 ```
 
-回执绑定完整候选和有效线上库存、每个后端变化路径的前后 Git blob 以及现有 forward schema verifier 输出；读取缺失、符号链接、漏项或不一致均拒绝。混合工具和业务变化先按计划发布同一 SHA 的 `--tools-only`，然后重新读取线上状态、重新审查并生成新回执；旧回执不能复用。只有计划 ready 且获得生产授权后执行其 `--folio-read-model --reviewed-full` 命令。服务器在部署锁内从实际保留源码重建前后输入，再运行候选 verifier 并比较回执，同时确认 Folio primary 已初始化；普通 `--full` 和其他 purpose 不能借此放宽。维护期间备份或后续操作失败时保留维护门、候选、备份和证据，不自动恢复数据库，须按现场制定恢复计划。此迁移回执机制在该批向前兼容迁移完成并不再有同类需求时删除。
+机器不能可靠推断所有业务权限变化，执行者须在改动时说明并取得确认；产品服务端鉴权保持不变。正常迁移保留维护窗口、一致备份及失败证据；不会自动恢复数据库覆盖已写入数据。确认参数只取代人工流程，不能越过并发锁、待恢复状态或备份失败。
 
 ## 按应用前后端模式
 
 `app` 模式仅处理当前发布工具链支持的业务 App 后端；前端和后端候选工作区、技术键与路径从 manifest 读取，维护门禁是额外准入条件。本轮已在本地补齐 Label 维护适配，并用 manifest 全部运行中业务 App 的回归检查覆盖；上线须先完成相应工具发布。PassAuth 后端同样不在 `app` 模式。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、`blocked` 条件或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。任何 App 的首次运行基线、数据库建立或迁移均须专门发布计划。生产 SQLite 使用 Node SQLite 在线备份、验证表身份与备份清单；失败回滚恢复代码和单元，不覆盖可能已有写入的数据库。ButterCheck 完全以内存处理文件，没有数据库、上传目录或持久业务文件，因此其备份清单不含数据制品；完整发布仍照常备份其它所有有状态 App。应用私有环境、来源映射和只读挂载仍须由对应 preflight 验证，缺失的显式挂载路径不能由 Docker 自动创建。
 
-后端路径判定之外还比较目标旧版本与候选的启动/结构 AST 指纹，涵盖构造函数、建表、迁移、seed、动态 SQL、模块顶层执行及所解析的本地/namespace/re-export 依赖。同一文件里的普通业务函数、`repository` 或 `index` 可以独立变化，因此 Expenses `feishuIntegration.ts` 的活动类型修复可以走此路径。`db/`、`drizzle/`、迁移和 seed 路径直接输出 `blocked` 并要求迁移计划；新增或删除运行模块、导入或启动指纹无法证明不变时同样输出 `blocked`。它不是数据库兼容性的任意代码证明，不能用新增的动态加载或间接执行绕过迁移门禁。
+后端启动/结构比较只用于提示需要一次人工确认；普通业务代码不受阻。确认后继续原按应用备份和切换，不再要求独立迁移回执。迁移文件由计划器选择完整安装器。
 
 执行顺序：
 
@@ -233,4 +226,4 @@ FormDesk domain 归属 FormDesk 双端；document-text 归属 Expenses/Butterche
 
 后端守卫允许新增/移除仅含类型、函数、字面量常量及可解析静态导入的声明模块；引入模块的依赖也须满足边界。已确认 Express 实例上、字面量路径和延迟 handler 的普通路由可局部发布。receiver 别名/逃逸、factory 遮蔽、动态加载、DDL、顶层 I/O、构造/初始化变化及未知注册工厂会停止并列出目标 App 的 schema/startup 审查项。`createApp` 是具名启动入口；不会以全量测试成功替代启动判断。原有目标备份、授权、schema、候选健康、原子切换和故障恢复门禁继续执行。
 
-本地增量验证是便利工具，不保证覆盖所有跨 App 契约；CI 始终运行完整四条并行 lane。
+本地、CI 与普通上线复用受影响检查；完整检查仅按实际需要显式运行。

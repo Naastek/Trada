@@ -72,9 +72,8 @@ async function writeRelease(root, releaseCommit) {
     writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'verify-architecture.mjs'), "process.exit(0)\n"),
     writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-schema.mjs'), "process.exit(process.env.TRADA_TEST_SCHEMA_FAIL === '1' ? 1 : 0)\n"),
     readFile(artifacts).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-artifacts.mjs'), contents)),
-    readFile('trada/tooling/scripts/ops/reviewed-full-receipt.mjs').then(contents => writeFile(path.join(root, 'trada/tooling/scripts/ops/reviewed-full-receipt.mjs'), contents)),
     readFile('trada/tooling/scripts/ops/tooling-release-state.mjs').then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'tooling-release-state.mjs'), contents)),
-    ...['folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'reviewed-migration-release.mjs'].map(file => readFile(path.join('trada/tooling/scripts/ops', file)).then(contents => writeFile(path.join(root, 'trada/tooling/scripts/ops', file), contents))),
+    ...['verify-candidate-source.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs'].map(file => readFile(path.join('trada/tooling/scripts/ops', file)).then(contents => writeFile(path.join(root, 'trada/tooling/scripts/ops', file), contents))),
     readFile(runtime).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-runtime.mjs'), contents)),
     readFile('trada/tooling/scripts/verification-dependencies.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/verification-dependencies.mjs'),contents)),
     readFile('trada/tooling/scripts/ops/release-dependency-context.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/ops/release-dependency-context.mjs'),contents)),
@@ -385,7 +384,7 @@ test('a schema gate refusal blocks the App release before controller mutation', 
   try {
     const result = run(fixture, { TRADA_TEST_SCHEMA_FAIL: '1' })
     assert.equal(result.status, 1, result.stderr)
-    assert.match(result.stdout, /"mode":"blocked","apps":\["expenses"\],"reasons":\["app-schema-or-startup-review-required"\]/)
+    assert.match(result.stderr, /one human confirmation/)
     assert.equal(await unitRoot(fixture, 'expenses'), fixture.previous)
     assert.equal(await contentsOrEmpty(fixture.serviceEvents), '')
     await assert.rejects(readFile(path.join(fixture.deployRoot, 'app-pending')), /ENOENT/)
@@ -486,4 +485,22 @@ print(json.dumps({'verified':True}))
    if(failure){assert.notEqual(result.status,0);assert.doesNotMatch(docker,/image tag trada-stoka-candidate:test-release fixture-stoka:live/);assert.ok(await contentsOrEmpty(path.join(f.rollbackRoot,'stoka-prebuilt-attempt.json')))}
   }finally{await rm(f.root,{recursive:true,force:true})}
  }
+})
+
+test('one confirmed inline schema change proceeds and retains recovery state on failure', async () => {
+  for (const fail of [false, true]) {
+    const fixture=await createFixture()
+    try {
+      const identity=JSON.parse(await readFile(path.join(fixture.releaseRoot,'.trada-release.json'),'utf8'))
+      await writeFile(path.join(fixture.releaseRoot,'.trada-confirm-risky-change'),identity.source.commit)
+      const result=run(fixture,{TRADA_TEST_SCHEMA_FAIL:'1',...(fail ? {TRADA_TEST_FAIL_HEALTH:'app-expenses'} : {})})
+      if (!fail) assert.equal(result.status,0,result.stderr)
+      else {
+        assert.notEqual(result.status,0)
+        assert.match(result.stderr,/No automatic code or database rollback/)
+        await readFile(path.join(fixture.deployRoot,'app-pending'))
+        assert.equal(await unitRoot(fixture,'expenses'),fixture.releaseRoot)
+      }
+    } finally { await rm(fixture.root,{recursive:true,force:true}) }
+  }
 })

@@ -323,66 +323,11 @@ exit 0
   }
 })
 
-test('launcher archive carries migration receipt to the remote source gate', async () => {
-  const { createInventory } = await import('./frontend-release-plan.mjs')
-  const { createMigrationReviewedReceipt } = await import('./reviewed-migration-release.mjs')
-  const { writeSchemaFixture } = await import('./deploy-production-fixtures.mjs')
-  const { createRequire } = await import('node:module')
-  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-migration-launcher-'))
-  try {
-    const bin = path.join(root, 'bin'), key = path.join(root, 'key'), nginx = path.join(root, 'nginx.conf')
-    await mkdir(bin); await writeFile(key, 'fixture'); await writeFile(nginx, 'fixture nginx')
-    const fixture = await createCommittedDeployRepository(root), repo = fixture.repository
-    await writeSchemaFixture(repo)
-    const git = (...args) => execFileSync(realGit, ['-C', repo, ...args], { encoding: 'utf8' }).trim()
-    git('add', '.'); git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','baseline')
-    const previous = git('rev-parse', 'HEAD')
-    const sql = 'backend/apps/stoka/drizzle/0002_add.sql'
-    await writeFile(path.join(repo, sql), 'CREATE TABLE "extra" ("id" text PRIMARY KEY NOT NULL);\n')
-    git('add', '.'); git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','candidate')
-    fixture.head = git('rev-parse', 'HEAD')
-    const before = createInventory(repo, previous, nginx), after = createInventory(repo, fixture.head, nginx)
-    const manifest = JSON.parse(await readFile(path.join(repo, 'trada/foundation/shared/src/app-manifest.json')))
-    const reader = (file, entry) => execFileSync(realGit, ['-C', repo, 'cat-file', 'blob', entry.split(':')[1]])
-    const receipt = createMigrationReviewedReceipt(previous, before, after, manifest, [sql], [reader, reader], process.cwd())
-    const receiptFile = path.join(root, 'receipt.json'); await writeFile(receiptFile, JSON.stringify(receipt))
-    const runtime = path.join(root, 'runtime'), rollback = path.join(root, 'rollback'), deploy = path.join(root, 'deploy')
-    await mkdir(runtime); await mkdir(rollback); await mkdir(deploy)
-    const archive = spawnSync(realGit, ['-C', repo, 'archive', previous], { encoding: null })
-    assert.equal(archive.status, 0)
-    const unpack = spawnSync('tar', ['-xf', '-', '-C', runtime], { input: archive.stdout }); assert.equal(unpack.status, 0)
-    await writeFile(path.join(runtime, '.trada-source.json'), JSON.stringify(before))
-    await writeFile(path.join(runtime, '.trada-release.json'), JSON.stringify({ source: { commit: previous, dirty: false } }))
-    await mkdir(path.join(runtime, 'node_modules'))
-    await symlink(path.dirname(createRequire(import.meta.url).resolve('typescript/package.json')), path.join(runtime, 'node_modules/typescript'))
-    const journal = path.join(root, 'journal.json'); await writeFile(journal, JSON.stringify({phase:'active',runtimeMode:'primary',primaryBackupInitialized:true}))
-    const gate = path.join(root, 'gate.sh')
-    await writeFile(gate, `#!/usr/bin/env bash\nset -euo pipefail\nrelease_root="$1"\nprevious_active_release="$TEST_RUNTIME"\ndeploy_root="$TEST_DEPLOY"\nrollback_root="$TEST_ROLLBACK"\nconfirmed_release_head="$TEST_HEAD"\nfolio_read_model_journal="$TEST_JOURNAL"\nnginx_site="$TEST_NGINX"\npassauth_web_root="$TEST_RUNTIME"; formdesk_web_root="$TEST_RUNTIME"; stoka_web_root="$TEST_RUNTIME"; seal_web_root="$TEST_RUNTIME"; expenses_web_root="$TEST_RUNTIME"; richer_web_root="$TEST_RUNTIME"; calculator_web_root="$TEST_RUNTIME"; folio_web_root="$TEST_RUNTIME"; buttercheck_web_root="$TEST_RUNTIME"; label_web_root="$TEST_RUNTIME"\nsudo() { "$@"; }\nsource "$release_root/trada/tooling/scripts/ops/deploy-frontend-remote.sh"\ntry_frontend_release\n`)
-    await executable(path.join(bin, 'git'), '#!/usr/bin/env bash\nexec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"\n')
-    await executable(path.join(bin, 'ssh'), '#!/usr/bin/env bash\ncat >/dev/null || true\nexit 0\n')
-    await executable(path.join(bin, 'rsync'), '#!/usr/bin/env bash\nif [[ "$*" == *--version* ]]; then exit 1; fi\nsource_dir="${@: -2:1}"\nif [[ "${TEST_TAMPER:-}" == 1 ]]; then printf "DROP TABLE users;\\n" > "${source_dir%/}/backend/apps/stoka/drizzle/0002_add.sql"; fi\nbash "$TEST_GATE" "${source_dir%/}" || exit $?\nexit 23\n')
-    const result = spawnSync('bash', [...productionDeployArgs(fixture.head), '--folio-read-model', '--reviewed-full', receiptFile], {
-      encoding:'utf8', cwd:process.cwd(), env:{...launcherTransportEnv({bin, committedDeploy:fixture, key, nginxConfig:nginx, root, transportMarker:path.join(root,'transport')}), TEST_RUNTIME:runtime, TEST_DEPLOY:deploy, TEST_ROLLBACK:rollback, TEST_HEAD:fixture.head, TEST_JOURNAL:journal, TEST_NGINX:nginx, TEST_GATE:gate},
-    })
-    assert.equal(result.status, 23, result.stdout + result.stderr)
-    const plan = JSON.parse(await readFile(path.join(rollback, 'frontend-plan.json'), 'utf8'))
-    assert.equal(plan.reviewPurpose, 'forward-migration'); assert.equal(plan.mode, 'full')
-    const common = { ...launcherTransportEnv({bin, committedDeploy:fixture, key, nginxConfig:nginx, root, transportMarker:path.join(root,'transport')}), TEST_RUNTIME:runtime, TEST_DEPLOY:deploy, TEST_ROLLBACK:rollback, TEST_HEAD:fixture.head, TEST_JOURNAL:journal, TEST_NGINX:nginx, TEST_GATE:gate }
-    const tampered = spawnSync('bash', [...productionDeployArgs(fixture.head), '--folio-read-model', '--reviewed-full', receiptFile], { encoding:'utf8', cwd:process.cwd(), env:{...common, TEST_TAMPER:'1'} })
-    assert.notEqual(tampered.status, 23); assert.match(tampered.stderr, /drifted/)
-    const wrong = spawnSync('bash', [...productionDeployArgs(fixture.head), '--full', '--reviewed-full', receiptFile], { encoding:'utf8', cwd:process.cwd(), env:common })
-    assert.equal(wrong.status, 2); assert.match(wrong.stderr, /purpose and release mode mismatch/)
-    await writeFile(journal, JSON.stringify({phase:'active',runtimeMode:'primary',primaryBackupInitialized:false}))
-    const uninitialized = spawnSync('bash', [...productionDeployArgs(fixture.head), '--folio-read-model', '--reviewed-full', receiptFile], { encoding:'utf8', cwd:process.cwd(), env:common })
-    assert.notEqual(uninitialized.status, 23); assert.match(uninitialized.stderr, /initialized active Folio primary/)
-  } finally { await rm(root, { recursive:true, force:true }) }
-})
-
-test('reviewed migration failure during maintenance retains evidence without rollback', async () => {
+test('confirmed migration failure during maintenance retains evidence without rollback', async () => {
   const remote = await readFile(remoteUrl, 'utf8')
   const handler = remote.match(/^handle_exit\(\) \{[\s\S]*?^\}/m)?.[0]
   assert.ok(handler)
-  const script = `set -u\n${handler}\nterminate_stoka_guard_child(){ :; }\nrollback_deployment(){ echo ROLLBACK; }\ncleanup_failed_release(){ echo CLEANUP; }\nrelease_identity_lifecycle_lock(){ :; }\nfolio_read_model_preserve_failure(){ echo FENCED; }\ndeployment_stage=backup; deployment_stage_start=0; deployment_timing_start=0; current_release_link=/nonexistent; release_root=/candidate; rollback_root=/evidence; deployment_backups_root=/backup; deployment_committed=0; folio_read_model_fenced=0; maintenance_activation_failed=0; reviewed_migration_release=1; maintenance_active=1; mutation_started=1; deployment_interrupted=0; stoka_lock_pid=''; stoka_lock_input_fd=''\nhandle_exit 42\n`
+  const script = `set -u\n${handler}\nterminate_stoka_guard_child(){ :; }\nrollback_deployment(){ echo ROLLBACK; }\ncleanup_failed_release(){ echo CLEANUP; }\nrelease_identity_lifecycle_lock(){ :; }\nfolio_read_model_preserve_failure(){ echo FENCED; }\ndeployment_stage=backup; deployment_stage_start=0; deployment_timing_start=0; current_release_link=/nonexistent; release_root=/candidate; rollback_root=/evidence; deployment_backups_root=/backup; deployment_committed=0; folio_read_model_fenced=0; maintenance_activation_failed=0; migration_release=1; maintenance_active=1; mutation_started=1; deployment_interrupted=0; stoka_lock_pid=''; stoka_lock_input_fd=''\nhandle_exit 42\n`
   const result = spawnSync('bash', ['-c', script], { encoding:'utf8' })
   assert.equal(result.status, 42)
   assert.match(result.stderr, /retaining gate and evidence/)

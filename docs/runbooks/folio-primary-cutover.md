@@ -7,21 +7,12 @@
 ## 发布准备
 
 1. 只读核对生产身份、台账、104 条档案及历史关系的稳定 ID/现有编号、附件引用及联系人数量。按批准清单生成纯元数据数组 `{id,kind,code}`，由唯一执行者以 root 私有文件保存到 `/var/lib/trada-folio-cutover/primary-approved.json`，不提交 Git。
-2. 完成本地真实 SQLite 副本提升、原库/历史保留、失败中断恢复、production 装配、投影/备份、许可撤销和正式 shell 顺序验证；完成独立复核。备份字段由程序核对类型，不覆盖现有字段定义。
-3. 提交完整候选，工作区须干净。先依次读取 `npm run deploy:status` 与 `npm run deploy:plan`。生成 primary 专用审查记录：
-
-```bash
-npm run deploy:plan -- --prepare-primary-full /private/tmp/folio-primary-review.json \
-  --reviewed-input backend/apps/folio/.env.example \
-  --reviewed-input trada/tooling/file-size-baseline.json
-npm run deploy:plan -- --reviewed-full /private/tmp/folio-primary-review.json
-```
-
-只列实际变化的精确非运行输入。记录绑定真实生产源码、候选 SHA 和 Nginx 摘要；primary 记录不放行 PassAuth 后端、未知路径、其他迁移或共享运行时。混合工具/业务仍按计划先安装同一 SHA 的 `--tools-only`，再重新读取状态、复核、用新路径生成审查记录。只有计划 ready 才执行给出的命令：
+2. 完成本地真实 SQLite 副本提升、原库/历史保留、失败中断恢复、production 装配、投影/备份、许可撤销和正式 shell 顺序验证。备份字段由程序核对类型，不覆盖现有字段定义。
+3. 提交完整候选，工作区须干净。读取 `npm run deploy:status` 与 `npm run deploy:plan`；说明切换的数据影响并取得一次人工确认，无需 primary 审查回执或先单独发布工具。
 
 ```bash
 npm run deploy:production -- --confirm-production-head <完整SHA> \
-  --folio-primary --reviewed-full /private/tmp/folio-primary-review.json
+  --folio-primary --confirm-risky-change
 ```
 
 ## 窗口内行为

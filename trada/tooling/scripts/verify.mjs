@@ -118,8 +118,9 @@ if (base) {
   const tooling = files.filter(file => file.startsWith('trada/tooling/') && !documentationOnly(file))
   // Tool changes run their owning tests rather than every deployment simulation.
   const tests = new Set(tooling.flatMap(file => {
-    const test = file.replace(/\.mjs$/, '.test.mjs')
-    return file.endsWith('.test.mjs') ? [file] : existsSync(path.join(root, test)) ? [test] : []
+    if (!/\.(?:mjs|sh)$/.test(file)) return []
+    const test = file.replace(/\.(?:mjs|sh)$/, '.test.mjs')
+    return file.endsWith('.test.mjs') ? (existsSync(path.join(root, file)) ? [file] : []) : existsSync(path.join(root, test)) ? [test] : []
   }))
   if (tests.size) commands.push(['node', '--test', ...tests])
   const unmapped = files.filter(file => !documentationOnly(file) && !workspaces.some(dir => file.startsWith(`${dir}/`)) && !tooling.includes(file))
@@ -129,6 +130,7 @@ if (base) {
 if (json) console.log(JSON.stringify(plan, null, 2))
 else {
   console.log(`Verification scope: ${plan.scope}`)
+  if (plan.unmapped?.length) console.log(`未映射检查入口，请按实际用途核对：${plan.unmapped.join(", ")}`)
   const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --no-experimental-webstorage`.trim() }
   for (const [command, ...argv] of plan.commands) {
     console.log(`\n$ ${[command, ...argv].join(' ')}`)

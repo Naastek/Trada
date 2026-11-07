@@ -16,8 +16,7 @@ folio_read_model_preflight() {
   if [[ -f "$release_root/.trada-folio-primary" ]]; then
     folio_primary_requested=1
     if [[ ! -f "$release_root/.trada-folio-read-model-recovery" ]]; then
-      [[ -f "$release_root/.trada-reviewed-full.json" ]] || return 1
-      node --input-type=module -e 'import{readFileSync}from"node:fs";const r=JSON.parse(readFileSync(process.argv[1],"utf8"));if(r.schemaVersion!==2||r.purpose!=="folio-primary")process.exit(1)' "$release_root/.trada-reviewed-full.json" || return 1
+      [[ "$(cat "$release_root/.trada-confirm-risky-change" 2>/dev/null)" == "$confirmed_release_head" ]] || return 1
     fi
   fi
   if [[ -f "$release_root/.trada-folio-read-model" ]]; then

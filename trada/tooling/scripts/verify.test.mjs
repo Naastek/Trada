@@ -21,6 +21,11 @@ test('incremental plans classify changes and include untracked files', async t =
     return JSON.parse(result.stdout)
   }
   assert.equal(plan('docs/development.md').scope, 'docs-only')
+  const shell = plan('trada/tooling/scripts/ops/deploy-production.sh')
+  assert.ok(shell.commands.some(command => command.includes('trada/tooling/scripts/ops/deploy-production.test.mjs')))
+  assert.ok(!shell.commands.some(command => command.includes('trada/tooling/scripts/ops/deploy-production.sh')))
+  const deleted = plan('trada/tooling/scripts/ops/removed.test.mjs')
+  assert.ok(!deleted.commands.some(command => command.includes('trada/tooling/scripts/ops/removed.test.mjs')))
   const testOnly = plan('frontend/apps/seal/src/example.test.ts')
   assert.equal(testOnly.scope, 'affected')
   assert.deepEqual(testOnly.workspaces, ['frontend/apps/seal'])

@@ -11,8 +11,7 @@ import { createTradaMaintenanceNginx } from './create-trada-maintenance-nginx.mj
 import { launcherUrl, remoteUrl, createCommittedDeployRepository, executable, productionDeployArgs, realGit, deployFixture, runRemote, createPreparedFeishuIdentitySqlite, writeSchemaFixture, productionHead } from './deploy-production-fixtures.mjs'
 import { liveSnapshot, runRemoteAsync, waitForPath } from './deploy-production-remote-fixtures.mjs'
 
-async function prepareReviewedMigration(fixture) {
-  const { createMigrationReviewedReceipt } = await import('./reviewed-migration-release.mjs')
+async function prepareConfirmedMigration(fixture) {
   const { createRequire } = await import('node:module')
   const oldRoot = fixture.remoteRoot
   const candidate = path.join(oldRoot, '.trada-deploy/incoming-test-release')
@@ -37,13 +36,11 @@ async function prepareReviewedMigration(fixture) {
   const previous = 'a'.repeat(40)
   const before = await inventory(oldRoot, previous, files), after = await inventory(candidate, productionHead, [...files, changed])
   const manifest = JSON.parse(await readFile(path.join(candidate, files.at(-1)), 'utf8'))
-  const readers = [oldRoot, candidate].map(root => file => readFileSync(path.join(root, file)))
-  const receipt = createMigrationReviewedReceipt(previous, before, after, manifest, [changed], readers, process.cwd())
   for (const [root, value] of [[oldRoot, before], [candidate, after]]) {
     await writeFile(path.join(root, '.trada-source.json'), JSON.stringify(value))
     await writeFile(path.join(root, '.trada-release.json'), JSON.stringify({ source: { commit: value.commit, dirty: false } }))
   }
-  await writeFile(path.join(candidate, '.trada-reviewed-full.json'), JSON.stringify(receipt))
+  await writeFile(path.join(candidate, '.trada-confirm-risky-change'), productionHead)
   await writeFile(path.join(candidate, '.trada-folio-read-model'), '')
   await mkdir(path.join(oldRoot, 'node_modules'), { recursive: true })
   await symlink(path.dirname(createRequire(import.meta.url).resolve('typescript/package.json')), path.join(oldRoot, 'node_modules/typescript'))
@@ -585,10 +582,10 @@ test('quiesced backup failure restores every stopped old service before any code
   }
 })
 
-test('reviewed migration backup failure retains maintenance and evidence in the full controller', async () => {
+test('confirmed migration backup failure retains maintenance and evidence in the full controller', async () => {
   const fixture = await deployFixture()
   try {
-    const { env } = await prepareReviewedMigration(fixture)
+    const { env } = await prepareConfirmedMigration(fixture)
     const before = await liveSnapshot(fixture)
     const database = path.join(fixture.root, 'folio-data/folio.sqlite')
     const databaseBefore = await readFile(database)
@@ -607,32 +604,17 @@ test('reviewed migration backup failure retains maintenance and evidence in the 
     assert.match(log, /nginx-install:maintenance/)
     assert.doesNotMatch(log, /retirement-database-restore|--single-transaction|nginx-install:final|docker:start old-/)
     await readFile(path.join(fixture.state, 'maintenance-active'))
-    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/releases/test-release/.trada-reviewed-full.json'))
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/releases/test-release/.trada-confirm-risky-change'))
     await readFile(path.join(fixture.remoteRoot, '.trada-deploy/rollbacks/test-release/frontend-plan.json'))
     await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/backup-manifest.json'))
     await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/.stage-test-release-quiesced/backup-manifest.json'))
   } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 
-test('reviewed migration receipt is revalidated under the controller lock', async () => {
+test('confirmed migration reaches the real Folio fence after both backups', async () => {
   const fixture = await deployFixture()
   try {
-    const { candidate, changed, env } = await prepareReviewedMigration(fixture)
-    await writeFile(path.join(candidate, changed), 'DROP TABLE users;\n')
-    const result = runRemote(fixture, '', env)
-    assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /drifted|differs/, result.stderr)
-    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
-    assert.match(log, /flock:acquired/)
-    assert.match(log, /flock:contender-blocked/)
-    assert.doesNotMatch(log, /nginx-install:maintenance|create-deploy-backups\.mjs|systemctl:stop/)
-  } finally { await rm(fixture.root, { recursive: true, force: true }) }
-})
-
-test('reviewed migration reaches the real Folio fence after both backups', async () => {
-  const fixture = await deployFixture()
-  try {
-    const { env } = await prepareReviewedMigration(fixture)
+    const { env } = await prepareConfirmedMigration(fixture)
     const result = runRemote(fixture, '', env)
     assert.equal(result.status, 1, result.stdout + result.stderr)
     assert.match(result.stderr, /Root installation required/)

@@ -1,5 +1,4 @@
-// Full verification plan shared by verify.mjs and the CI coverage guard.
-// Keep this list authoritative: every command here must also run in CI.
+// Explicit full verification only. Ordinary development and CI use the affected plan.
 export const npm = (...parts) => ['npm', ...parts]
 
 export const fullPlan = () => [

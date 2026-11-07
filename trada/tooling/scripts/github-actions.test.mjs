@@ -4,7 +4,6 @@ import test from 'node:test'
 
 
 const workflow = await readFile(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8')
-const scripts = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8')).scripts
 
 test('CI uses the affected CLI without duplicate full lanes', () => {
   assert.match(workflow, /npm run verify:affected -- --base/)

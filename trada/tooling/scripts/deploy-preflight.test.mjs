@@ -17,13 +17,12 @@ import {
 const SHA = 'a'.repeat(40)
 const production = { online: true, releaseCommit: SHA, journal: null, maintenanceGates: 0, deployLockUsers: 0 }
 
-test('mixed tooling and migration blockers do not suggest an executable release', () => {
-  const reasons = ['deployment-tools-update-required', 'migration-review-required']
+test('actual Nginx and symlink blockers do not suggest an executable release', () => {
+  const reasons = ['nginx-config-changed', 'changed-symbolic-link']
   const result = suggestDeployCommand({ plan: { mode: 'blocked', apps: ['richer'], reasons }, production, dirty: false, noteError: null, baseline: SHA })
   assert.equal(result.ready, false)
   assert.equal(result.command, undefined)
   assert.deepEqual(result.blockers, reasons)
-  assert.match(result.hint, /全部阻断项/)
 })
 
 test('online planning reads the launcher private Nginx input while offline planning keeps the repository template', t => {
@@ -101,41 +100,23 @@ test('suggests a frontend release without a mode flag', () => {
   assert.equal(result.command, 'npm run deploy:production -- --confirm-production-head ' + SHA)
 })
 
-test('blocked scope is not bypassed by an active read-model journal', () => {
-  const result = suggestDeployCommand({
-    plan: { mode: 'blocked', apps: [], reasons: ['shared-runtime-changed'] },
-    production: { ...production, journal: { phase: 'active', commit: SHA } },
-    noteError: null,
-    dirty: false,
-    baseline: SHA,
-  })
-  assert.equal(result.ready, false)
-  assert.equal(result.command, undefined)
-  assert.match(result.hint,/blocked/)
+test('shared and dependency full plans need no receipt or confirmation flag', () => {
+  const result=suggestDeployCommand({plan:{mode:'full',apps:[],reasons:['shared-runtime-changed']},production,noteError:null,dirty:false,baseline:SHA})
+  assert.equal(result.ready,true)
+  assert.ok(result.command.endsWith(' --full'))
+  assert.doesNotMatch(result.command,/reviewed|confirm-risky/)
 })
 
-test('configuration review cannot be bypassed with full release', () => {
-  const result = suggestDeployCommand({
-    plan: { mode: 'blocked', apps: [], reasons: ['configuration-or-root-dependency-changed'] },
-    production,
-    noteError: null,
-    dirty: false,
-    baseline: SHA,
-  })
-  assert.equal(result.ready, false)
-  assert.equal(result.command, undefined)
+test('migration plan uses one confirmation and retains the existing runtime mode', () => {
+  const result=suggestDeployCommand({plan:{mode:'full',apps:['stoka'],reasons:[],requiresConfirmation:true},production:{...production,journal:{phase:'active',commit:SHA}},noteError:null,dirty:false,baseline:SHA})
+  assert.equal(result.ready,true)
+  assert.ok(result.command.endsWith(' --folio-read-model --confirm-risky-change'))
 })
 
-test('blocked scope requires review before failed read-model recovery', () => {
-  const result = suggestDeployCommand({
-    plan: { mode: 'blocked', apps: [], reasons: ['shared-runtime-changed'] },
-    production: { ...production, journal: { phase: 'recovery-required', commit: SHA } },
-    noteError: null,
-    dirty: false,
-    baseline: SHA,
-  })
-  assert.equal(result.ready, false)
-  assert.equal(result.command, undefined)
+test('failed runtime journal requires recovery even for a normal full plan', () => {
+  const result=suggestDeployCommand({plan:{mode:'full',apps:[],reasons:[]},production:{...production,journal:{phase:'recovery-required',commit:SHA}},noteError:null,dirty:false,baseline:SHA})
+  assert.equal(result.ready,false)
+  assert.deepEqual(result.blockers,['folio-journal-recovery-required'])
 })
 
 test('blocks release when a commit lacks Release-Note-Zh', () => {

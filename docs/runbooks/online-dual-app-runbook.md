@@ -176,30 +176,9 @@ checks through `TRADA_PUBLIC_ORIGIN`. A failed service, edge, certificate, or
 public HTTP check makes deployment return nonzero. The broader manual API/login
 checks above remain the final acceptance gate.
 
-Before any live mutation, the remote deploy builds the complete release and runs
-`verify-forward-compatible-schema.mjs` against the active and candidate source
-trees. The gate refuses rewritten or removed Stoka migrations, destructive SQL,
-removed SQLite DDL, constraints or unique indexes added to existing tables, and
-required columns without defaults. Only forward-compatible additions are
-accepted: new tables, non-unique indexes, safe added columns, and constraints or
-unique indexes scoped to tables created by the same new migration. This release
-gate parses the TypeScript startup schema/migration call graph instead of scanning
-arbitrary Repository business methods. It follows lexical helper aliases, only
-reachable assignments, constant joins/templates, computed `exec`/`prepare`
-members, bound aliases, and `.call`/`.apply` invocation; any new startup SQL that
-cannot be resolved safely is rejected. Computed method names, database-method
-destructuring, and unresolved helpers that receive a database handle, SQL value,
-or callback are treated fail-closed. Destructive `DROP` statements are rejected
-regardless of object kind. Removing an existing destructive startup
-mutation is allowed, but adding an occurrence is not. Normal request-time DML
-outside that startup graph is deliberately out of scope for this deploy gate.
-The release policy is intentionally **forward-only**: a failed cutover restores
-the old code,
-units, web roots, container image, environment, and Nginx while retaining the
-additive database schema. It never automatically restores a database while
-concurrent writers may exist.
+普通上线只运行受影响检查。原全量 forward-only AST 门禁及逐路径审查回执已移除；迁移、seed、不可逆数据操作和权限变更执行前说明影响并取得一次人工确认，发布时以 `--confirm-risky-change` 绑定候选提交。已应用迁移不可重写，实际业务迁移回归仍须验证。备份、锁、维护和故障现场保留继续执行，不自动恢复数据库覆盖可能已有的写入。
 
-After build/schema preflight and before database backup, deploy opens one bounded
+After build preflight and before database backup, deploy opens one bounded
 PostgreSQL session named `trada-deploy-<release-id>`. It acquires the legacy Stoka
 restore-run advisory lock plus the current restore-maintenance and automatic-
 backup locks. The session remains held through backups, service/container

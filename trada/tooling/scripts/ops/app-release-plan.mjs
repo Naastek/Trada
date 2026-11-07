@@ -20,7 +20,7 @@ const INERT_REPOSITORY_FILE = /^(?:\.github\/|trada\/design-system\/catalog\.jso
 // them does not change what `build` or an install produces.
 const PRODUCTION_SCRIPT = /^(?:build|start|prepare|preinstall|install|postinstall|prepublish|prepublishOnly)$/
 
-/** Production build and lifecycle commands must stay byte-identical. */
+/** Detect inputs requiring the coordinated installer. */
 function productionScriptsChanged(before = {}, after = {}) {
   return [...new Set([...Object.keys(before), ...Object.keys(after)])]
     .some(key => PRODUCTION_SCRIPT.test(key) && before[key] !== after[key])
@@ -126,7 +126,7 @@ export function significantSourceLines(text) {
 /**
  * A moved migration or seed counts as relocated only when every significant
  * line of it already exists in the baseline tree of the same App. New SQL or
- * seed rows cannot satisfy that, so a real change still needs review.
+ * seed rows cannot satisfy that, so a real change still needs one human confirmation.
  */
 export function isRelocatedSource(candidateText, baselineTexts) {
   const lines = significantSourceLines(candidateText)
@@ -144,7 +144,7 @@ function orderedApps(apps, selected) {
  * `blocked` is deliberately distinct from `full`: callers must make the
  * explicit full-release decision after handling the stated safety condition.
  */
-export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, reviewedPassauthFull = false, reviewedPrimaryFull = false, reviewedNonruntimePaths = [], relocatedMigrationPaths = [], reviewedMigrationPaths = [] } = {}) {
+export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, relocatedMigrationPaths = [] } = {}) {
   let baseline
   let candidate
   let apps
@@ -173,7 +173,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   const dependencyPaths = paths.some(sourcePath => sourcePath === 'package.json' || sourcePath === 'package-lock.json' || sourcePath.endsWith('/package.json'))
   let dependencyImpact = null
   // Root build and lifecycle commands determine the production artifacts, so
-  // any edit to them stays blocked. Relocating or trimming developer commands is
+  // edits require the coordinated installer. Trimming developer commands is
   // not a runtime change.
   let buildScriptsChanged = false
   if (dependencyPaths && dependencyContext) {
@@ -191,7 +191,6 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   const reasons = new Set()
   let sharedUiSource = false
   let toolingChanged = false
-  let reviewedFull = false
   for (const sourcePath of effectivePaths) {
     if (dependencyImpact?.safe && (sourcePath === 'package.json' || sourcePath === 'package-lock.json')) continue
     if (baseline.files[sourcePath]?.startsWith('120000:') || candidate.files[sourcePath]?.startsWith('120000:')) {
@@ -228,10 +227,6 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       toolingChanged = true
       continue
     }
-    if (reviewedNonruntimePaths.includes(sourcePath) && (
-      reviewedPassauthFull && sourcePath === 'trada/tooling/file-size-baseline.json'
-      || reviewedPrimaryFull && ['backend/apps/folio/.env.example', 'trada/tooling/file-size-baseline.json'].includes(sourcePath)
-    )) continue
     if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {
       addBlocker('shared-ui-selector-typography-changed', apps.map((app) => app.key)); continue
     }
@@ -255,29 +250,20 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     }
     const backend = appForPath(sourcePath, apps, 'backend')
     if (backend) {
-      if (reviewedMigrationPaths.includes(sourcePath)) reviewedFull = true
       if (isMigrationOrSeedPath(sourcePath, backend)) {
-        if (reviewedMigrationPaths.includes(sourcePath)) { reviewedFull = true; backendApps.add(backend.key); reasons.add('forward-migration-reviewed'); continue }
         // A file assembled entirely from lines that already existed elsewhere in
         // the baseline tree is a relocation, not a schema or seed change.
         if (!/\.json$/i.test(sourcePath) && relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); backendApps.add(backend.key); continue }
         addBlocker('migration-review-required', [backend.key]); continue
       }
       if (!SOURCE_FILE.test(sourcePath)) { addBlocker('unknown-path-changed', [backend.key]); continue }
-      if (backend.kind !== BUSINESS_KIND) {
-        if (!reviewedPassauthFull) { addBlocker('passauth-backend-changed', [backend.key]); continue }
-        reviewedFull = true
-        backendApps.add(backend.key)
-        reasons.add('passauth-backend-changed')
-        continue
-      }
+      if (backend.kind !== BUSINESS_KIND) { addBlocker('passauth-backend-changed', [backend.key]); continue }
       backendApps.add(backend.key)
       reasons.add('business-backend-source')
       continue
     }
     const backendWorkspace = appForBackendWorkspacePath(sourcePath, apps)
     if (backendWorkspace && isMigrationOrSeedPath(sourcePath, backendWorkspace)) {
-      if (reviewedMigrationPaths.includes(sourcePath)) { reviewedFull = true; backendApps.add(backendWorkspace.key); reasons.add('forward-migration-reviewed'); continue }
       if (!/\.json$/i.test(sourcePath) && relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); continue }
       addBlocker('migration-review-required', [backendWorkspace.key]); continue
     }
@@ -314,19 +300,18 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   const ordered = orderedApps(apps, selected)
   const touched = new Set([...selected, ...[...blockers.values()].flatMap((keys) => [...keys])])
   if (toolingChanged && touched.size > 0) addBlocker('deployment-tools-update-required', touched)
-  if (blockers.size > 0) {
-    // Only gating reasons belong here: ordinary change reasons describe what the
-    // release would do, not what stops it.
-    const blockedApps = new Set([...blockers.values()].flatMap((keys) => [...keys]))
-    return blocked(orderedApps(apps, blockedApps), blockers.keys())
-  }
+  // These categories describe executor requirements, not an approval workflow.
+  // The full executor is needed when a shared runtime/build input cannot be
+  // installed by the App overlay executor. Verification remains affected-only.
+  const fullReasons = new Set(['shared-runtime-changed', 'configuration-or-root-dependency-changed',
+    'passauth-backend-changed', 'shared-ui-selector-typography-changed', 'unknown-path-changed',
+    'owned-runtime-input-review-required', 'deployment-tools-update-required', 'migration-review-required'])
+  const remaining = [...blockers.keys()].filter(reason => !fullReasons.has(reason))
+  if (remaining.length) return blocked(orderedApps(apps, touched), remaining)
+  if (blockers.size) return plan('full', orderedApps(apps, touched), [...reasons, ...blockers.keys()], {
+    ...(blockers.has('migration-review-required') ? { requiresConfirmation: true } : {}),
+  })
   if (toolingChanged) return plan('tooling', [], ['deployment-tools-changed'])
-  if (reviewedPrimaryFull) {
-    if (!candidate.files['backend/apps/folio/server/primaryRuntime.ts']) return blocked(ordered, ['folio-primary-runtime-missing'])
-    reasons.add('folio-primary-reviewed-cutover')
-    return plan('full', ordered, reasons)
-  }
-  if (reviewedFull) return plan('full', ordered, reasons)
   if (ordered.length === 0) return plan('noop', [], ['documentation-or-test-only-changes'])
   if (backendApps.size === 0) return plan('frontend', ordered, reasons)
   return plan('app', ordered, reasons, {

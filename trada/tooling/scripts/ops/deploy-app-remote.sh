@@ -83,6 +83,7 @@ try_app_release() {
   app_build_pid=''
   app_has_stoka=0
   app_mutation=0
+  app_schema_change=0
   app_maintenance=0
   app_backend_keys=()
   app_frontend_keys=()
@@ -103,9 +104,8 @@ try_app_release() {
   for app in "${app_backend_keys[@]}"; do
     previous_root="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).expectedBackends[process.argv[2]].root' "$app_plan" "$app")"
     if ! node "$release_root/trada/tooling/scripts/ops/app-release-schema.mjs" "$previous_root" "$release_root" "$app"; then
-      echo "{\"mode\":\"blocked\",\"apps\":[\"$app\"],\"reasons\":[\"app-schema-or-startup-review-required\"]}"
-      echo 'Startup/schema changes need an explicit migration or coordinated release plan; no other App will be restarted.' >&2
-      exit 1
+      [[ "$(cat "$release_root/.trada-confirm-risky-change" 2>/dev/null)" == "$confirmed_release_head" ]] || { echo 'Startup/schema changes require one human confirmation: --confirm-risky-change.' >&2; exit 1; }
+      app_schema_change=1
     fi
   done
   for app in "${app_backend_keys[@]}"; do
@@ -358,6 +358,11 @@ app_exit() {
     wait "$app_child_pid" || true
   fi
   terminate_stoka_guard_child
+  if [[ "$app_committed" != 1 && "${app_schema_change:-0}" == 1 && "$app_mutation" == 1 ]]; then
+    [[ "$app_has_stoka" != 1 || -z "$stoka_lock_pid" ]] || release_stoka_deploy_locks || true
+    echo "Schema change failed; maintenance, app-pending, backups and candidate retained at $rollback_root. No automatic code or database rollback." >&2
+    exit "$status"
+  fi
   if [[ "$app_committed" != 1 && "$app_mutation" == 1 ]]; then
     for ((i=${#app_frontend_keys[@]}-1; i>=0; i--)); do
       if [[ "${app_old_moved[$i]}" == 1 ]] && sudo test -d "${app_backups[$i]}"; then

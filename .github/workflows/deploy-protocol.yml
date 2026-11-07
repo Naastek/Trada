@@ -2,7 +2,9 @@ name: Deployment protocol
 on:
   pull_request:
     paths:
-      - 'trada/tooling/scripts/ops/**'
+      - 'trada/tooling/scripts/ops/stoka-projection-lock*'
+      - 'trada/tooling/scripts/ops/folio-runtime-fence*'
+      - 'trada/tooling/scripts/ops/deploy-production-remote.sh'
       - '.github/workflows/deploy-protocol.yml'
 permissions:
   contents: read

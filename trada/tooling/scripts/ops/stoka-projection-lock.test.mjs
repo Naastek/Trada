@@ -49,7 +49,7 @@ for (const committed of [false, true]) test(`real exit handler preserves ${commi
  identity_lock_pid=''; identity_lock_input_fd=''
  deployment_stage=fixture; deployment_stage_start=0; deployment_timing_start=0
  current_release_link='${current}'; release_root='${candidate}'; rollback_root='${dir}'
- deployment_committed=0; reviewed_migration_release=0; folio_v2_marker_seen=0; folio_read_model_fenced=1
+ deployment_committed=0; migration_release=0; folio_v2_marker_seen=0; folio_read_model_fenced=1
  stoka_retirement_active=0; stoka_retirement_traffic_may_open=0; maintenance_activation_failed=0
  mutation_started=1; stoka_lock_pid=123; stoka_lock_input_fd=8; deployment_interrupted=1
  terminate_stoka_guard_child() { :; }

@@ -12,7 +12,6 @@ export const remoteUrl = new URL('./deploy-production-remote.sh', import.meta.ur
 
 export const deployBackupScript = path.join('trada', 'tooling', 'scripts', 'ops', 'create-deploy-backups.mjs')
 
-export const forwardSchemaScript = path.join('trada', 'tooling', 'scripts', 'ops', 'verify-forward-compatible-schema.mjs')
 
 export const realGit = execFileSync('bash', ['-lc', 'command -v git'], { encoding: 'utf8' }).trim()
 
@@ -466,7 +465,7 @@ printf 'node:%s\n' "$*" >> "$state/log"
 if [[ "\${TRADA_TEST_REAL_REVIEW_GATE:-}" == 1 ]]; then
   case "\${1:-}" in
     *frontend-release-artifacts.mjs)
-      if [[ "\${2:-}" == reviewed-full-plan ]]; then
+      if [[ "\${2:-}" == plan ]]; then
         /usr/bin/python3 -c 'import fcntl,sys; f=open(sys.argv[1],"r");
 try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
 except BlockingIOError: sys.exit(0)
@@ -522,9 +521,6 @@ case "\${1:-}" in
   *create-app-maintenance-nginx.mjs)
     cp -- "$2" "$3"
     printf '\n# TRADA_APP_MAINTENANCE_GATE:folio\n' >> "$3"
-    ;;
-  *verify-forward-compatible-schema.mjs)
-    [[ "\${TRADA_TEST_SCHEMA_CONFLICT:-}" != 1 ]] || exit 73
     ;;
   *create-deploy-backups.mjs)
     mode="\${2:-}"

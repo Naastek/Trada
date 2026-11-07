@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -8,8 +8,6 @@ import { isMigrationOrSeedPath, isRelocatedSource, planAppRelease } from './app-
 import { createInventory, validateInventory } from './frontend-release-plan.mjs'
 import { loadGitReleaseDependencyContext } from './release-dependency-context.mjs'
 import { resolveReleaseMetadata } from '../release/resolve-release-metadata.mjs'
-import { createMigrationReviewedReceipt, validateMigrationReviewedReceipt } from './reviewed-migration-release.mjs'
-import { createReviewedReceipt, createPrimaryReviewedReceipt, readReviewedReceipt, validateReviewedReceipt } from './reviewed-full-receipt.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const SERVER_INFO_DIR = process.env.TRADA_SERVER_INFO_DIR || '/Users/junyu/DevProjects/SC Server Info/tencent cloud 1'
@@ -155,16 +153,18 @@ function relocatedMigrationPaths(baselineCommit, head, changedPaths, manifest) {
   return relocated
 }
 
-export function suggestDeployCommand({ plan, production, noteError, dirty, baseline, head = baseline, reviewedFull, reviewedPrimaryFull = false }) {
+export function suggestDeployCommand({ plan, production, noteError, dirty, baseline, head = baseline }) {
   if (dirty) return { ready: false, blockers: ['工作区不干净：先提交或切换到干净 worktree'], maintenance: false }
   if (noteError) return { ready: false, blockers: [noteError + '（提交正文补 Release-Note-Zh: 中文更新说明）'], hint: '在提交正文补 Release-Note-Zh: 中文更新说明', maintenance: false }
-  if (reviewedPrimaryFull && !production.journal) return { ready: false, blockers: ['folio-primary-active-journal-required'], maintenance: false }
   if (!plan) return { ready: false, blockers: ['无法计算发布范围（缺少生产基线）'], maintenance: false }
-  if (reviewedFull && plan.mode === 'blocked' && plan.reasons.length === 1 && plan.reasons[0] === 'deployment-tools-update-required') {
-    return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --tools-only', message: '先安装并核验同一提交的发布工具，再重新审查生产源码并生成新的审查记录。', maintenance: false }
-  }
-  if (reviewedFull && plan.mode === 'full') {
-    return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + (reviewedPrimaryFull ? ' --folio-primary' : production.journal ? ' --folio-read-model' : ' --full') + ' --reviewed-full ' + reviewedFull, message: '完整发布前将在服务器部署锁内重新核对审查记录和生产状态。', maintenance: true }
+  if (plan.mode === 'full') {
+    if (production.journal && production.journal.phase !== 'active') return { ready: false, blockers: ['folio-journal-recovery-required'], hint: '先恢复已有失败记录，不要删除 journal。', maintenance: false }
+    const command = 'npm run deploy:production -- --confirm-production-head ' + head
+      + (production.journal ? ' --folio-read-model' : ' --full')
+      + (plan.requiresConfirmation ? ' --confirm-risky-change' : '')
+    return { ready: true, command, message: plan.requiresConfirmation
+      ? '迁移或 seed 变化：说明影响并取得一次人工确认后使用此命令；无需生成审查记录。'
+      : '当前安装器需协调发布这些运行或构建输入；仍只运行受影响检查，无需额外审批。', maintenance: true }
   }
   if (plan.mode === 'noop') return { ready: true, command: null, message: '无运行代码变化，无需生产发布。', maintenance: false }
   if (plan.mode === 'tooling') return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --tools-only', message: '仅发布工具变更。', maintenance: false }
@@ -174,14 +174,11 @@ export function suggestDeployCommand({ plan, production, noteError, dirty, basel
     if (plan.apps.length === 1) return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --app ' + plan.apps[0], maintenance: false }
     return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head, message: '多 App 批次自动计划；确认候选范围后执行。', maintenance: false }
   }
-  if (plan.reasons.includes('deployment-tools-update-required')) {
-    return { ready: false, blockers: plan.reasons, hint: plan.reasons.length === 1 ? '同一 SHA 先 --tools-only，再发布业务范围。' : '先处理全部阻断项；工具更新与业务发布仍须分阶段进行。', maintenance: false }
-  }
   if (plan.reasons.some(reason=>reason.startsWith('production-effective-source'))) return { ready: false, blockers: plan.reasons, hint: '核对生产源码状态；旧工具不支持时，先安装同一 SHA 的 --tools-only，再重新运行 deploy:plan。', maintenance: false }
-  return {ready:false,blockers:plan.reasons,hint:'先处理列出的归属、配置或迁移审查项；blocked 不能用完整发布参数绕过。',maintenance:false}
+  return {ready:false,blockers:plan.reasons,hint:'先处理实际资源或基线问题；blocked 不能用完整发布参数绕过。',maintenance:false}
 }
 
-export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE, baseline, command = 'plan', reviewedFull } = {}) {
+export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE, baseline, command = 'plan' } = {}) {
   const head = gitText(['rev-parse', 'HEAD'])
   const branch = gitText(['rev-parse', '--abbrev-ref', 'HEAD'])
   const dirty = gitText(['status', '--porcelain']).split(/\r?\n/).filter(Boolean)
@@ -189,12 +186,7 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
   const baselineCommit = baseline || (production.online ? production.releaseCommit : null)
   let plan = null
   let noteError = null
-  let reviewedPrimaryFull = false
   let changed = []
-  if (reviewedFull && (command !== 'plan' || offline || baseline || !production.online || !production.sourceInventory || production.maintenanceGates !== 0 || production.deployLockUsers !== 0 || (production.journal && (production.journal.phase !== 'active' || production.journal.commit !== production.releaseCommit)))) {
-    throw new Error('Reviewed full release requires online, idle production with a valid active journal and effective source inventory')
-  }
-  if (reviewedFull && (!/^\/[A-Za-z0-9_./-]+$/.test(reviewedFull) || resolve(reviewedFull) !== reviewedFull)) throw new Error('Reviewed receipt must use an absolute normalized path')
   if (baselineCommit && command === 'plan') {
     if (!/^[a-f0-9]{40}$/.test(baselineCommit)) throw new Error('baseline must be a full 40-character SHA')
     gitText(['cat-file', '-e', baselineCommit + '^{commit}'])
@@ -207,16 +199,9 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
     const baselineInventory = baseline ? createInventory(REPO_ROOT, baselineCommit, nginxConfig) : production.sourceInventory
     if (baselineInventory) {
       const dependencyContext = loadGitReleaseDependencyContext(REPO_ROOT,baselineInventory,candidateInventory,manifest)
-      const receipt = reviewedFull ? readReviewedReceipt(reviewedFull) : null
-      const migration = receipt?.purpose === 'forward-migration'
-      if (migration && !production.journal) throw new Error('Migration review requires an active Folio journal')
-      const gitReader = (file, entry) => { const result = git(['cat-file', 'blob', entry.split(':')[1]], { encoding: null }); if (result.status !== 0) throw new Error('Effective source Git blob unavailable: ' + file); return result.stdout }
-      const reviewedMigrationPaths = migration ? validateMigrationReviewedReceipt(receipt, production.releaseCommit, baselineInventory, candidateInventory, manifest, [gitReader, gitReader], REPO_ROOT) : []
-      const reviewedNonruntimePaths = receipt && !migration ? validateReviewedReceipt(receipt,production.releaseCommit,baselineInventory,candidateInventory) : []
-      reviewedPrimaryFull = receipt?.purpose === 'folio-primary'
       changed = [...new Set([...Object.keys(baselineInventory.files),...Object.keys(candidateInventory.files)])].filter(file=>baselineInventory.files[file]!==candidateInventory.files[file]).sort()
       const relocated = relocatedMigrationPaths(baselineInventory.commit, head, changed, manifest)
-      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull,reviewedNonruntimePaths,reviewedMigrationPaths,relocatedMigrationPaths: relocated})
+      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,relocatedMigrationPaths: relocated})
     } else if (command === 'plan') {
       plan = {mode:'blocked',apps:[],reasons:[production.sourceError || 'production-effective-source-unavailable']}
     }
@@ -226,7 +211,7 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
   } catch (error) {
     noteError = error instanceof Error ? error.message : String(error)
   }
-  const suggestion = suggestDeployCommand({ plan, production, noteError, dirty: dirty.length > 0, baseline: baselineCommit || '<production-sha>', head, reviewedFull, reviewedPrimaryFull })
+  const suggestion = suggestDeployCommand({ plan, production, noteError, dirty: dirty.length > 0, baseline: baselineCommit || '<production-sha>', head })
   return { head, branch, dirty, production, baseline: baselineCommit, plan, changed, noteError, suggestion }
 }
 
@@ -267,18 +252,13 @@ export function formatReport(report) {
 
 function parseArgs(argv) {
   const [command, ...rest] = argv
-  const options = { command, offline: false, json: false, baseline: null, envFile: process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE, reviewedInputs: [] }
+  const options = { command, offline: false, json: false, baseline: null, envFile: process.env.TRADA_DEPLOY_ENV_FILE || DEFAULT_ENV_FILE }
   for (let index = 0; index < rest.length; index += 1) {
     const argument = rest[index]
     if (argument === '--offline') options.offline = true
     else if (argument === '--json') options.json = true
     else if (argument === '--baseline' && rest[index + 1]) options.baseline = rest[++index]
     else if (argument === '--env-file' && rest[index + 1]) options.envFile = rest[++index]
-    else if (argument === '--reviewed-full' && rest[index + 1]) options.reviewedFull = rest[++index]
-    else if (argument === '--prepare-migration-full' && rest[index + 1]) options.prepareMigrationFull = rest[++index]
-    else if (argument === '--prepare-primary-full' && rest[index + 1]) options.preparePrimaryFull = rest[++index]
-    else if (argument === '--prepare-reviewed-full' && rest[index + 1]) options.prepareReviewedFull = rest[++index]
-    else if (argument === '--reviewed-input' && rest[index + 1]) options.reviewedInputs.push(rest[++index])
     else throw new Error('unknown argument ' + argument)
   }
   return options
@@ -291,30 +271,6 @@ function main() {
     process.exitCode = 2
     return
   }
-  if (options.prepareReviewedFull || options.preparePrimaryFull || options.prepareMigrationFull) {
-    if ([options.prepareReviewedFull, options.preparePrimaryFull, options.prepareMigrationFull].filter(Boolean).length !== 1) throw new Error('Choose one reviewed release purpose')
-    const output = options.preparePrimaryFull || options.prepareReviewedFull || options.prepareMigrationFull
-    if (options.command !== 'plan' || options.offline || options.baseline || options.reviewedFull || options.json || !/^\/[A-Za-z0-9_./-]+$/.test(output) || resolve(output) !== output) throw new Error('Review receipt preparation requires an absolute normalized output path and an online production plan')
-    if (gitText(['status','--porcelain'])) throw new Error('Review receipt preparation requires a clean working tree')
-    const production = readProductionState({ envFile: options.envFile, includeSource: true })
-    if (!production.online || !production.sourceInventory || production.maintenanceGates !== 0 || production.deployLockUsers !== 0 || (production.journal && (production.journal.phase !== 'active' || production.journal.commit !== production.releaseCommit))) throw new Error('Review receipt preparation requires online, idle production and a valid active journal')
-    if (options.prepareMigrationFull && !production.journal) throw new Error('Migration review requires an active Folio journal')
-    if (options.preparePrimaryFull && !production.journal) throw new Error('Primary cutover requires an active Folio journal')
-    const head = gitText(['rev-parse','HEAD'])
-    resolveReleaseMetadata({ repoRoot: REPO_ROOT, revision: 'HEAD', includeWorkingTree: false })
-    const deployEnv = parseEnvFile(readFileSync(options.envFile,'utf8'))
-    const nginxConfig = deployEnv.TRADA_DEPLOY_NGINX_CONFIG || process.env.TRADA_DEPLOY_NGINX_CONFIG || join(SERVER_INFO_DIR,'trada/nginx-trada-dual-app.conf')
-    const candidate = createInventory(REPO_ROOT,head,nginxConfig)
-    const manifest = JSON.parse(gitText(['show', head + ':' + MANIFEST_PATH]))
-    const gitReader = (file, entry) => { const result = git(['cat-file', 'blob', entry.split(':')[1]], { encoding: null }); if (result.status !== 0) throw new Error('Effective source Git blob unavailable: ' + file); return result.stdout }
-    const receipt = options.prepareMigrationFull
-      ? createMigrationReviewedReceipt(production.releaseCommit, production.sourceInventory, candidate, manifest, options.reviewedInputs, [gitReader, gitReader], REPO_ROOT)
-      : (options.preparePrimaryFull ? createPrimaryReviewedReceipt : createReviewedReceipt)(production.releaseCommit,production.sourceInventory,candidate,options.reviewedInputs)
-    writeFileSync(output,JSON.stringify(receipt,null,2)+'\n',{flag:'wx',mode:0o600})
-    process.stdout.write('Reviewed release receipt written: '+output+'\nCandidate: '+head+'\nRuntime: '+production.releaseCommit+'\nExplicit non-runtime inputs: '+receipt.inputs.map(input=>input.path).join(', ')+'\n')
-    return
-  }
-  if (options.reviewedInputs.length) throw new Error('--reviewed-input is valid only with --prepare-reviewed-full')
   const report = buildReport(options)
   if (options.json) process.stdout.write(JSON.stringify(report, null, 2) + '\n')
   else process.stdout.write((options.command === 'status' ? formatStatus(report) : formatReport(report)) + '\n')

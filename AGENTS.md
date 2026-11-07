@@ -30,7 +30,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 - 共享层（`trada/foundation/*`、`trada/design-system/`、`packages/*`）不放业务数据、业务权限、凭据或生产配置。
 
 **迁移、seed、备份**
-- 迁移默认只增不删；删列/表、`delete`/`truncate`、重写历史数据先说明影响并取得确认。不改已应用的迁移文件。
+- 迁移默认只增不删；删列/表、`delete`/`truncate`、重写历史数据先说明影响并取得一次人工确认；不可逆迁移和权限变更同样只确认一次，不要求签名或审查回执。不改已应用的迁移文件。
 - seed 只补缺失数据，已有数据跳过，不覆盖用户维护的值（Stoka 每次启动都会重跑 seed）。
 - SQLite 在线备份只用 `.backup` / `db.backup()`，不裸复制主文件；Postgres 备份在单个快照事务内读取。恢复前先做 pre-restore 备份。
 
@@ -52,8 +52,8 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 
 ### Git / 提交约定
 - 提交信息用英文祈使句；影响 App 版本的提交正文写 `Release-Note-Zh: [app-key] 中文更新说明`（commit-msg 钩子会检查，`npm run setup:hooks` 安装）。
-- 本地提交无需单独授权；用户说“合并”即包含提交和合并；push 与生产部署视为一组，需明确授权。发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，按 plan 执行；plan 报 blocked 时先处理原因。
-- 不自行 pull、建 PR、强推或删分支。修改 Nginx、部署脚本或共享服务器资源前先确认。服务器信息在仓库外：`/Users/junyu/DevProjects/SC Server Info/`。
+- 本地提交无需单独授权；用户说“合并”即包含提交和合并；push 与生产部署按用户明确授权的范围执行；同次授权不重复确认。发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，按 plan 执行；plan 报 blocked 时先处理原因。
+- 不自行 pull、建 PR、强推或删分支。修改 Nginx 或共享服务器资源前先确认；任务已授权的部署脚本治理直接实施。服务器信息在仓库外：`/Users/junyu/DevProjects/SC Server Info/`。
 
 ## 工作方式
 

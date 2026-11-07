@@ -140,7 +140,7 @@ stoka_guard_child_pid=""
 
 mutation_started=0
 deployment_committed=0
-reviewed_migration_release=0
+migration_release=0
 deployment_interrupted=0
 rollback_running=0
 termination_signal=""
@@ -1193,8 +1193,8 @@ handle_exit() {
   elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
     echo 'Maintenance activation failed before application mutation; refusing rollback mutations and retaining evidence.' >&2
     status=1
-  elif [[ "$status" != 0 && "$reviewed_migration_release" == 1 && "$maintenance_active" == 1 && "$deployment_committed" != 1 ]]; then
-    echo 'Reviewed migration failed under maintenance; retaining gate and evidence.' >&2
+  elif [[ "$status" != 0 && "$migration_release" == 1 && "$maintenance_active" == 1 && "$deployment_committed" != 1 ]]; then
+    echo 'Migration failed under maintenance; retaining gate and evidence.' >&2
   elif [[ "$status" != 0 && "$mutation_started" == 1 && "$deployment_committed" != 1 ]]; then
     if rollback_deployment; then
       rollback_complete=1
@@ -1215,8 +1215,8 @@ handle_exit() {
     echo "Interruption evidence retained for ${termination_signal:-unknown-signal} at $rollback_root; release retained at $release_root" >&2
   elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
     echo "Maintenance activation evidence retained at $rollback_root; release retained at $release_root" >&2
-  elif [[ "$status" != 0 && "$deployment_committed" != 1 && "$reviewed_migration_release" == 1 ]]; then
-    echo "Reviewed migration evidence retained at $release_root and $rollback_root; backups at $deployment_backups_root" >&2
+  elif [[ "$status" != 0 && "$deployment_committed" != 1 && "$migration_release" == 1 ]]; then
+    echo "Migration evidence retained at $release_root and $rollback_root; backups at $deployment_backups_root" >&2
   elif [[ "$status" != 0 && "$deployment_committed" != 1 && ( "$mutation_started" != 1 || "$rollback_complete" == 1 ) ]]; then
     cleanup_failed_release || status=1
   elif [[ "$status" != 0 && "$mutation_started" == 1 && "$rollback_complete" != 1 ]]; then

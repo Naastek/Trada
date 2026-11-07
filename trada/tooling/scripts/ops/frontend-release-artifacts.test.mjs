@@ -5,8 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
-import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, relocatedMigrationPaths, selectPlan, selectReviewedFullPlan, readEffectiveSourceState, validateWebRoot, validateCandidateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
-import { createReviewedReceipt, createPrimaryReviewedReceipt } from './reviewed-full-receipt.mjs'
+import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, relocatedMigrationPaths, selectPlan, readEffectiveSourceState, validateWebRoot, validateCandidateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
 import { commitToolingState, proveToolingState } from './tooling-release-state.mjs'
 
 const script = new URL('./frontend-release-artifacts.mjs', import.meta.url).pathname
@@ -73,86 +72,6 @@ test('source inventories are cross-checked against runtime and confirmed release
     rmSync(path.join(f.runtime, '.trada-source.json'))
     assert.equal(selectPlan(f.runtime, f.candidate, f.state, commit(2)).mode, 'blocked')
   } finally { rmSync(f.root, { recursive: true, force: true }) }
-})
-
-test('reviewed full plan rejects effective-source, runtime, candidate and receipt drift', () => {
-  const f = fixture()
-  try {
-    const backend='backend/apps/platform/server/feishuIdentityRoutes.ts'
-    const baseline=inventory(commit(1),{[backend]:`100644:${commit(1)}`})
-    const candidate=inventory(commit(2),{[backend]:`100644:${commit(2)}`,'frontend/apps/seal/src/dist':`100644:${commit(4)}`})
-    for (const file of Object.keys(candidate.files)) {
-      const bytes=Buffer.from(`candidate ${file}\n`)
-      const absolute=path.join(f.candidate,file)
-      mkdirSync(path.dirname(absolute),{recursive:true})
-      writeFileSync(absolute,bytes)
-      candidate.files[file]=`100644:${createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')}`
-    }
-    baseline.files['package.json']=candidate.files['package.json']
-    // These tracked archive paths are deliberately excluded by deploy rsync.
-    candidate.files['backend/apps/seal/.env.example']=`100644:${commit(4)}`
-    candidate.files['trada/foundation/shared/dist/generated.js']=`100644:${commit(4)}`
-    baseline.files['backend/apps/seal/.env.example']=candidate.files['backend/apps/seal/.env.example']
-    baseline.files['trada/foundation/shared/dist/generated.js']=candidate.files['trada/foundation/shared/dist/generated.js']
-    atomicJson(path.join(f.runtime,'.trada-source.json'),baseline)
-    atomicJson(path.join(f.candidate,'.trada-source.json'),candidate)
-    const receipt=path.join(f.root,'receipt.json')
-    atomicJson(receipt,createReviewedReceipt(commit(1),baseline,candidate,[]))
-    const review=()=>selectReviewedFullPlan(f.runtime,f.candidate,f.state,commit(2),receipt)
-    assert.equal(review().mode,'full')
-    writeFileSync(path.join(f.candidate,'frontend/apps/seal/src/dist'),'tampered')
-    assert.throws(review,/Candidate file differs/)
-    writeFileSync(path.join(f.candidate,'frontend/apps/seal/src/dist'),'candidate frontend/apps/seal/src/dist\n')
-    writeFileSync(path.join(f.candidate,backend),'tampered candidate\n')
-    assert.throws(review,/Candidate file differs/)
-    writeFileSync(path.join(f.candidate,backend),`candidate ${backend}\n`)
-    atomicJson(path.join(f.runtime,'.trada-source.json'),{...baseline,files:{...baseline.files,[backend]:`100644:${commit(3)}`}})
-    assert.throws(review,/receipt does not match/)
-    atomicJson(path.join(f.runtime,'.trada-source.json'),baseline)
-    atomicJson(path.join(f.candidate,'.trada-source.json'),{...candidate,files:{...candidate.files,'unknown/config.json':`100644:${commit(3)}`}})
-    assert.throws(review,/receipt does not match/)
-    atomicJson(path.join(f.candidate,'.trada-source.json'),candidate)
-    atomicJson(path.join(f.runtime,'.trada-release.json'),identity(commit(3)))
-    assert.throws(review,/no longer qualifies/)
-    rmSync(receipt)
-    symlinkSync(path.join(f.runtime,'.trada-source.json'),receipt)
-    atomicJson(path.join(f.runtime,'.trada-release.json'),identity(commit(1)))
-    assert.throws(review,/receipt file/)
-  } finally { rmSync(f.root,{recursive:true,force:true}) }
-})
-
-test('reviewed full after a real tooling overlay binds and proves the post-tooling baseline', () => {
-  const root=realpathSync(mkdtempSync(path.join(tmpdir(),'trada-reviewed-overlay-')))
-  try {
-    const deploy=path.join(root,'deploy'), runtime=path.join(deploy,'releases','runtime'), candidate=path.join(deploy,'releases','candidate')
-    const tool='trada/tooling/scripts/ops/example.mjs', backend='backend/apps/platform/server/feishuIdentityRoutes.ts'
-    const write=(base,file,bytes)=>{
-      const absolute=path.join(base,file)
-      mkdirSync(path.dirname(absolute),{recursive:true})
-      writeFileSync(absolute,bytes)
-      return `100644:${createHash('sha1').update(`blob ${Buffer.byteLength(bytes)}\0`).update(bytes).digest('hex')}`
-    }
-    const before=inventory(commit(1),{})
-    const after=inventory(commit(2),{})
-    before.files={ [tool]:write(runtime,tool,'old tool'), [backend]:write(runtime,backend,'old backend') }
-    after.files={ [tool]:write(candidate,tool,'new tool'), [backend]:write(candidate,backend,'new backend') }
-    for (const [base,source] of [[runtime,before],[candidate,after]]) {
-      atomicJson(path.join(base,'.trada-source.json'),source)
-      atomicJson(path.join(base,'.trada-release.json'),identity(source.commit))
-    }
-    mkdirSync(path.join(candidate,'trada/foundation/shared/src'),{recursive:true})
-    atomicJson(path.join(candidate,'trada/foundation/shared/src/app-manifest.json'),manifest)
-    commitToolingState(deploy,runtime,candidate,commit(2))
-    assert.equal(proveToolingState(deploy,runtime,commit(2)).toolCommit,commit(2))
-    const state=path.join(deploy,'frontend-source.json')
-    const effective=readEffectiveSourceState(runtime,state).baseline
-    const receipt=path.join(root,'review.json')
-    atomicJson(receipt,createReviewedReceipt(commit(1),effective,after,[]))
-    const review=()=>selectReviewedFullPlan(runtime,candidate,state,commit(2),receipt)
-    assert.equal(review().mode,'full')
-    writeFileSync(path.join(candidate,tool),'tampered')
-    assert.throws(review,/no longer qualifies|differs/)
-  } finally { rmSync(root,{recursive:true,force:true}) }
 })
 
 test('continuous frontend releases validate prior app artifacts and invalidate overlays after a full redeploy', () => {
@@ -343,33 +262,4 @@ test('successive frontend dependency upgrades survive candidate cleanup and reje
     const saved=JSON.parse(readFileSync(f.state));saved.dependencySources['package-lock.json']='{}';atomicJson(f.state,saved)
     assert.equal(readEffectiveSourceState(f.runtime,f.state,'richer',f.live).mode,'blocked')
   }finally{rmSync(f.root,{recursive:true,force:true})}
-})
-
-
-test('server primary reviewed plan matches local admission and verifies the same candidate bytes', () => {
-  const f = fixture()
-  try {
-    const runtime = 'backend/apps/folio/server/primaryRuntime.ts'
-    const env = 'backend/apps/folio/.env.example'
-    const size = 'trada/tooling/file-size-baseline.json'
-    const baseline = inventory(commit(1), {})
-    const candidate = inventory(commit(2), {})
-    baseline.files = { [runtime]: `100644:${commit(1)}`, [env]: `100644:${commit(1)}`, [size]: `100644:${commit(1)}` }
-    candidate.files = {}
-    for (const file of [runtime, env, size]) {
-      const bytes = Buffer.from(`primary candidate ${file}\n`)
-      const absolute = path.join(f.candidate, file)
-      mkdirSync(path.dirname(absolute), { recursive: true })
-      writeFileSync(absolute, bytes)
-      candidate.files[file] = `100644:${createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')}`
-    }
-    atomicJson(path.join(f.runtime, '.trada-source.json'), baseline)
-    atomicJson(path.join(f.candidate, '.trada-source.json'), candidate)
-    const receipt = path.join(f.root, 'primary-review.json')
-    atomicJson(receipt, createPrimaryReviewedReceipt(commit(1), baseline, candidate, [env, size]))
-    const review = () => selectReviewedFullPlan(f.runtime, f.candidate, f.state, commit(2), receipt)
-    assert.equal(review().mode, 'full')
-    writeFileSync(path.join(f.candidate, runtime), 'unexpected primary runtime')
-    assert.throws(review, /Candidate file differs/)
-  } finally { rmSync(f.root, { recursive: true, force: true }) }
 })

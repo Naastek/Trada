@@ -1,3 +1,4 @@
+import { verifyCandidateFiles } from './verify-candidate-source.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, readdirSync, lstatSync, realpathSync, existsSync, openSync, fsyncSync, closeSync, unlinkSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -8,8 +9,6 @@ import { isMigrationOrSeedPath, isRelocatedSource, planAppRelease } from './app-
 import { loadReleaseDependencyContext, captureReleaseDependencySources, validateReleaseDependencySources } from './release-dependency-context.mjs'
 import { applyToolingState, retainedToolingRoots } from './tooling-release-state.mjs'
 import { assertRuntimeConfig, captureBackend, verifyBackendEntries, readBackends, rewriteBackendUnit } from './app-release-runtime.mjs'
-import { retainedBlobReader, validateMigrationReviewedReceipt } from './reviewed-migration-release.mjs'
-import { readReviewedReceipt, validateReviewedReceipt, verifyCandidateFiles } from './reviewed-full-receipt.mjs'
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const blobSha1 = (bytes) => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
@@ -118,7 +117,7 @@ export function readEffectiveSourceState(runtimeRoot, stateFile, ...rootPairs) {
   return {baseline,runtime,frontends,overlay,roots,checkedBackends}
 }
 
-function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, reviewedReceipt, ...rootPairs) {
+function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs) {
   const candidate = validateInventory(readJson(path.join(candidateRoot, '.trada-source.json')))
   const candidateIdentity = readJson(path.join(candidateRoot, '.trada-release.json'))
   if (candidate.commit !== expectedCommit || candidateIdentity.source?.commit !== expectedCommit || candidateIdentity.source?.dirty !== false) throw new Error('Candidate source identity does not match confirmed commit')
@@ -134,16 +133,8 @@ function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, revie
     try { if (readJson(path.join(directory,'.trada-source.json')).commit === baseline.commit) baselineRoots.push(directory) } catch { /* Not a retained source tree. */ }
   }
   const dependencyContext = loadReleaseDependencyContext(baseline,candidate,manifest,{baselineRoots,candidateRoot,baselineSources:overlay?.dependencySources})
-  const receipt = reviewedReceipt ? readReviewedReceipt(reviewedReceipt) : null
-  const migration = receipt?.purpose === 'forward-migration'
-  const baselineReader = (file, entry) => {
-    const app = manifest.apps.find(app => file.startsWith(`${app.backend.workspace}/`))
-    return retainedBlobReader(app ? [overlay?.backends?.[app.key]?.root ?? runtimeRoot] : baselineRoots)(file, entry)
-  }
-  const reviewedMigrationPaths = migration ? validateMigrationReviewedReceipt(receipt, runtime.commit, baseline, candidate, manifest, [baselineReader, retainedBlobReader([candidateRoot])], runtimeRoot) : []
-  const reviewedNonruntimePaths = receipt && !migration ? validateReviewedReceipt(receipt,runtime.commit,baseline,candidate) : []
-  if (receipt) verifyCandidateFiles(candidateRoot,candidate)
-  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext,reviewedPassauthFull:receipt?.schemaVersion === 1,reviewedPrimaryFull:receipt?.purpose === 'folio-primary',reviewedNonruntimePaths,reviewedMigrationPaths,relocatedMigrationPaths:relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, candidate, manifest)})
+  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext,
+    relocatedMigrationPaths:relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, candidate, manifest)})
   let backends = {}
   if (plan.mode === 'app' || Object.keys(overlay?.backends ?? {}).length) {
     try {
@@ -153,17 +144,11 @@ function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, revie
     } catch { return { mode: 'blocked', apps: [], reasons: ['backend-state-unavailable-or-drifted'] } }
   }
   if (plan.apps.includes('stoka') && (!roots.stoka || !existsSync(roots.stoka))) return { mode: 'blocked', apps: [], reasons: ['stoka-static-baseline-unavailable'] }
-  return { ...plan, ...(migration ? { reviewPurpose: 'forward-migration' } : {}), ...(receipt?.purpose === 'folio-primary' ? { reviewPrimary: true } : {}), runtimeCommit: runtime.commit, ...(plan.mode === 'app' ? { expectedBackends: backends } : {}), expectedFrontendCommits: Object.fromEntries((plan.frontendApps ?? plan.apps).map((app) => [app, frontends[app]?.commit ?? runtime.commit])) }
+  return { ...plan, runtimeCommit: runtime.commit, ...(plan.mode === 'app' ? { expectedBackends: backends } : {}), expectedFrontendCommits: Object.fromEntries((plan.frontendApps ?? plan.apps).map((app) => [app, frontends[app]?.commit ?? runtime.commit])) }
 }
 
 export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs) {
-  return sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, null, ...rootPairs)
-}
-
-export function selectReviewedFullPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, reviewedReceipt, ...rootPairs) {
-  const plan = sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, reviewedReceipt, ...rootPairs)
-  if (plan.mode !== 'full') throw new Error(`Reviewed full release no longer qualifies: ${plan.reasons.join(', ')}`)
-  return plan
+  return sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs)
 }
 
 export function artifactInventory(root, { ignoreBackupMarker = false } = {}) {
@@ -305,8 +290,8 @@ function main(args) {
     const state = readEffectiveSourceState(...values)
     if (state.mode === 'blocked') throw new Error(state.reasons.join(', '))
     console.log(JSON.stringify(state.baseline))
-  } else if (command === 'plan') console.log(JSON.stringify(selectPlan(...values)))
-  else if (command === 'reviewed-full-plan') console.log(JSON.stringify(selectReviewedFullPlan(...values)))
+  } else if (command === 'verify-candidate') verifyCandidateFiles(values[0], readJson(path.join(values[0], '.trada-source.json')))
+  else if (command === 'plan') console.log(JSON.stringify(selectPlan(...values)))
   else if (command === 'result-scope') assertAppScope(parseReleaseResult(readFileSync(values[0], 'utf8'), values[1]), values[2])
   else if (command === 'scope') assertAppScope(readJson(values[0]), readFileSync(values[1], 'utf8').trim())
   else if (command === 'inspect-pending') console.log(JSON.stringify(inspectPending(values[0]), null, 2))

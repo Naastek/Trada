@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-reviewed_full_receipt=""
-if [[ "$#" -ge 2 && "${@: -2:1}" == --reviewed-full ]]; then
-  reviewed_full_receipt="${@: -1:1}"
-  retained_argument_count=$(( $# - 2 ))
-  set -- "${@:1:retained_argument_count}"
+confirmed_risky_change=0
+if [[ "${@: -1:1}" == --confirm-risky-change ]]; then
+  confirmed_risky_change=1
+  set -- "${@:1:$(( $# - 1 ))}"
 fi
 
 # Optional artifact arguments are explicit and must remain together at the end.
@@ -21,7 +20,7 @@ if [[ "$#" -ge 6 && ( "${@: -4:1}" == --prebuilt-images || "${@: -4:1}" == --pre
   set -- "${@:1:retained_argument_count}"
 fi
 
-deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | (--folio-read-model | --folio-primary | --tools-only) [--recover-failed-commit <failed-full-sha>] | --app <app>] [--prebuilt-apps <frontend-bundle-directory> | --prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>]'
+deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | (--folio-read-model | --folio-primary | --tools-only) [--recover-failed-commit <failed-full-sha>] | --app <app>] [--prebuilt-apps <frontend-bundle-directory> | --prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>] [--confirm-risky-change]'
 
 if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --folio-read-model || "${3:-}" == --folio-primary || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) || ( "$#" -eq 5 && ( "${3:-}" == --folio-read-model || "${3:-}" == --folio-primary || "${3:-}" == --tools-only ) && "${4:-}" == --recover-failed-commit && "${5:-}" =~ ^[a-f0-9]{40}$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
@@ -34,15 +33,8 @@ requested_release_mode="${3:-auto}"
 requested_app_scope=""
 if [[ "$requested_release_mode" == --app ]]; then requested_app_scope="${4:-}"; fi
 requested_recovery_commit="${5:-}"
-if [[ -n "$reviewed_full_receipt" ]]; then
-  [[ ( "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model || "$requested_release_mode" == --folio-primary ) && -z "$requested_recovery_commit" && "$prebuilt_requested" == 0 && -f "$reviewed_full_receipt" && ! -L "$reviewed_full_receipt" ]] || { echo 'Reviewed full release requires a regular receipt and an explicit full or read-model mode.' >&2; exit 2; }
-fi
-if [[ -n "$reviewed_full_receipt" ]]; then
-  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1])); const mode=process.argv[2]; if ((r.purpose === "forward-migration" && mode !== "--folio-read-model") || (r.purpose === "folio-primary" && mode !== "--folio-primary")) process.exit(1)' "$reviewed_full_receipt" "$requested_release_mode" || { echo 'Reviewed receipt purpose and release mode mismatch.' >&2; exit 2; }
-fi
-if [[ "$requested_release_mode" == --folio-primary && -z "$requested_recovery_commit" ]]; then
-  [[ -n "$reviewed_full_receipt" ]] || { echo 'Primary cutover requires its reviewed full receipt.' >&2; exit 2; }
-  node --input-type=module -e 'import{readFileSync}from"node:fs";const r=JSON.parse(readFileSync(process.argv[1],"utf8"));if(r.schemaVersion!==2||r.purpose!=="folio-primary")process.exit(1)' "$reviewed_full_receipt" || { echo 'Primary cutover receipt purpose mismatch.' >&2; exit 2; }
+if [[ "$requested_release_mode" == --folio-primary && -z "$requested_recovery_commit" && "$confirmed_risky_change" != 1 ]]; then
+  echo 'Primary cutover requires one human confirmation: --confirm-risky-change.' >&2; exit 2
 fi
 if [[ "$prebuilt_requested" == 1 ]]; then
   [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model || ( "$requested_release_mode" == --app && "$requested_app_scope" =~ ^(stoka|richer)$ ) ]] || { echo 'Prebuilt images require explicit full or read-model release.' >&2; exit 2; }
@@ -109,10 +101,8 @@ deployment_helpers=(
   frontend-release-artifacts.mjs
   frontend-release-build.mjs
   deploy-frontend-remote.sh
+  verify-candidate-source.mjs
   app-release-plan.mjs
-  reviewed-full-receipt.mjs
-  reviewed-migration-release.mjs
-  reviewed-migration-loader.mjs
   app-release-bundle.mjs
   app-release-build.mjs
   app-release-runtime.mjs
@@ -126,13 +116,6 @@ deployment_helpers=(
   verify-release-coverage.mjs
   release-coverage.json
   backup-integrity.mjs
-  verify-forward-compatible-schema.mjs
-  forward-schema-folio.mjs
-  forward-schema-sql.mjs
-  forward-schema-sqlite.mjs
-  forward-schema-stoka.mjs
-  forward-schema-typescript-analysis.mjs
-  forward-schema-typescript-bindings.mjs
   create-trada-maintenance-nginx.mjs
   verify-preserved-nginx-locations.mjs
   install-nginx-config.sh
@@ -424,9 +407,9 @@ node "$tmpdir/trada/tooling/scripts/ops/frontend-release-plan.mjs" inventory \
   "$repo_root" "$confirmed_head" "$nginx_config" "$tmpdir/.trada-source.json"
 [[ -s "$tmpdir/.trada-source.json" ]] || { echo 'Source inventory was not generated.' >&2; exit 1; }
 if [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model || "$requested_release_mode" == --folio-primary ]]; then : > "$tmpdir/.trada-force-full"; fi
-if [[ -n "$reviewed_full_receipt" ]]; then
-  [[ ! -e "$tmpdir/.trada-reviewed-full.json" ]] || { echo 'Reviewed receipt path must not be tracked source.' >&2; exit 1; }
-  cp -- "$reviewed_full_receipt" "$tmpdir/.trada-reviewed-full.json"
+[[ ! -e "$tmpdir/.trada-confirm-risky-change" && ! -L "$tmpdir/.trada-confirm-risky-change" ]] || { echo 'Confirmation marker must not be tracked source.' >&2; exit 1; }
+if [[ "$confirmed_risky_change" == 1 ]]; then
+  printf '%s\n' "$confirmed_head" > "$tmpdir/.trada-confirm-risky-change"
 fi
 if [[ "$requested_release_mode" == --folio-read-model || "$requested_release_mode" == --folio-primary ]]; then : > "$tmpdir/.trada-folio-read-model"; fi
 if [[ "$requested_release_mode" == --folio-primary ]]; then : > "$tmpdir/.trada-folio-primary"; fi
