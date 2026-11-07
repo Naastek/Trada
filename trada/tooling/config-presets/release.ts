@@ -7,17 +7,10 @@ import { resolveReleaseMetadata } from '../scripts/release/resolve-release-metad
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 type ReleaseMetadata = Awaited<ReturnType<typeof resolveReleaseMetadata>>
-export const PUBLIC_RELEASE_HISTORY_LIMIT = 100
-
 export function publicReleaseMetadata(metadata: ReleaseMetadata, appKey: string) {
   if (!metadata.apps[appKey]) throw new Error(`Unknown release App: ${appKey}`)
-  const history = metadata.history.flatMap((entry) => {
-    if (!entry.apps.includes(appKey) || entry.appSubjects?.[appKey] === null) return []
-    const { originalSubject: _original, appSubjects: _subjects, ...record } = entry
-    return [{ ...record, subject: entry.appSubjects?.[appKey] ?? entry.subject,
-      apps: [appKey], appVersions: { [appKey]: entry.appVersions[appKey] } }]
-  })
-  return { ...metadata, history: history.slice(0, PUBLIC_RELEASE_HISTORY_LIMIT), historyTotal: history.length, integrity: 'public-view' }
+  return { schemaVersion: metadata.schemaVersion, generatedAt: metadata.generatedAt,
+    source: metadata.source, trada: metadata.trada, apps: metadata.apps, integrity: 'public-view' }
 }
 
 export function publicReleaseIdentity(metadata: ReleaseMetadata, appKey: string) {

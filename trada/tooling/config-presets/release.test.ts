@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { resolveReleaseMetadata } from '../scripts/release/resolve-release-metadata.mjs'
-import { createTradaReleasePlugin, renderReleaseLauncher, copyLauncherTypography, publicReleaseMetadata, publicReleaseIdentity, PUBLIC_RELEASE_HISTORY_LIMIT } from './release.ts'
+import { createTradaReleasePlugin, renderReleaseLauncher, copyLauncherTypography, publicReleaseMetadata, publicReleaseIdentity } from './release.ts'
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
 
@@ -64,33 +64,14 @@ test('every runtime frontend injects release metadata at build and development s
   }
 })
 
-test('browser history is bounded to the current App and the public identity excludes subjects', async () => {
-  const metadata = await resolveReleaseMetadata({ repoRoot, includeWorkingTree: true })
-  const entry = metadata.history[0]
-  const expanded = { ...metadata, history: [
-    ...Array.from({ length: 120 }, () => ({ ...entry, apps: ['stoka'], subject: 'Stoka change' })),
-    { ...entry, apps: ['seal'], subject: 'Unrelated Seal change' },
-  ] }
-  const publicMetadata = publicReleaseMetadata(expanded, 'stoka')
-  assert.equal(publicMetadata.history.length, PUBLIC_RELEASE_HISTORY_LIMIT)
-  assert.equal(publicMetadata.historyTotal, 120)
-  assert.ok(publicMetadata.history.every((record) => record.apps.includes('stoka')))
-  assert.doesNotMatch(JSON.stringify(publicMetadata), /Unrelated Seal change/)
-  const separated = publicReleaseMetadata({ ...metadata, history: [
-    { ...entry, apps: ['stoka', 'seal'], originalSubject: 'developer storage refactor',
-      subject: '混合提交说明', appVersions: { stoka: '1.0.1', seal: '1.0.2' },
-      appSubjects: { stoka: '可按仓库筛选库存。', seal: '印章清单显示图片预览。' } },
-    { ...entry, apps: ['stoka'], subject: '内部维护', appSubjects: { stoka: null } },
-  ] }, 'stoka')
-  assert.equal(separated.historyTotal, 1)
-  assert.equal(separated.history[0].subject, '可按仓库筛选库存。')
-  assert.deepEqual(separated.history[0].apps, ['stoka'])
-  assert.deepEqual(separated.history[0].appVersions, { stoka: '1.0.1' })
-  assert.doesNotMatch(JSON.stringify(separated), /印章清单|混合提交说明|developer storage|内部维护/)
-  const identity = publicReleaseIdentity(expanded, 'stoka')
+test('browser and public artifacts retain only version identity', async () => {
+  const metadata = resolveReleaseMetadata({ repoRoot, includeWorkingTree: true })
+  const publicMetadata = publicReleaseMetadata(metadata, 'stoka')
+  assert.equal(publicMetadata.source.commit, metadata.source.commit)
+  assert.doesNotMatch(JSON.stringify(publicMetadata), /subject|history/)
+  const identity = publicReleaseIdentity(metadata, 'stoka')
   assert.equal(identity.app.key, 'stoka')
   assert.equal(identity.source.commit, metadata.source.commit)
-  assert.doesNotMatch(JSON.stringify(identity), /subject|history|integrity/)
 })
 
 test('launcher and compiled application use one release identity without changing the inline CSP script', async () => {

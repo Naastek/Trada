@@ -122,13 +122,6 @@ export function readProductionState({ offline = false, includeSource = false, en
   }
 }
 
-export function isPrimarilyChinese(subject) {
-  const prose = String(subject).replace(/\b(?:Trada|PassAuth|FormDesk|Stoka|Seal|Expenses|Richer|Calculator|Folio|Buttercheck|Label|PDF|API|URL|ID|Git|JSON|CSV|XLSX|HTTP|HTTPS|SQL|UI|CI|CD)\b/gi, '')
-  const han = (prose.match(/\p{Script=Han}/gu) || []).length
-  const latin = (prose.match(/[A-Za-z]/g) || []).length
-  return han >= 2 && han >= latin
-}
-
 function describeJournal(journal) {
   if (!journal) return 'none'
   return journal.phase + (journal.commit ? ' @ ' + journal.commit.slice(0, 8) : '')
@@ -153,9 +146,9 @@ function relocatedMigrationPaths(baselineCommit, head, changedPaths, manifest) {
   return relocated
 }
 
-export function suggestDeployCommand({ plan, production, noteError, dirty, baseline, head = baseline }) {
+export function suggestDeployCommand({ plan, production, metadataError, dirty, baseline, head = baseline }) {
   if (dirty) return { ready: false, blockers: ['工作区不干净：先提交或切换到干净 worktree'], maintenance: false }
-  if (noteError) return { ready: false, blockers: [noteError + '（提交正文补 Release-Note-Zh: 中文更新说明）'], hint: '在提交正文补 Release-Note-Zh: 中文更新说明', maintenance: false }
+  if (metadataError) return { ready: false, blockers: [metadataError], hint: '核对构建版本身份与目标提交', maintenance: false }
   if (!plan) return { ready: false, blockers: ['无法计算发布范围（缺少生产基线）'], maintenance: false }
   if (plan.mode === 'full') {
     if (production.journal && production.journal.phase !== 'active') return { ready: false, blockers: ['folio-journal-recovery-required'], hint: '先恢复已有失败记录，不要删除 journal。', maintenance: false }
@@ -185,7 +178,7 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
   const production = readProductionState({ offline, envFile, includeSource: command === 'plan' && !baseline })
   const baselineCommit = baseline || (production.online ? production.releaseCommit : null)
   let plan = null
-  let noteError = null
+  let metadataError = null
   let changed = []
   if (baselineCommit && command === 'plan') {
     if (!/^[a-f0-9]{40}$/.test(baselineCommit)) throw new Error('baseline must be a full 40-character SHA')
@@ -209,10 +202,10 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
   try {
     resolveReleaseMetadata({ repoRoot: REPO_ROOT, revision: 'HEAD', includeWorkingTree: false })
   } catch (error) {
-    noteError = error instanceof Error ? error.message : String(error)
+    metadataError = error instanceof Error ? error.message : String(error)
   }
-  const suggestion = suggestDeployCommand({ plan, production, noteError, dirty: dirty.length > 0, baseline: baselineCommit || '<production-sha>', head })
-  return { head, branch, dirty, production, baseline: baselineCommit, plan, changed, noteError, suggestion }
+  const suggestion = suggestDeployCommand({ plan, production, metadataError, dirty: dirty.length > 0, baseline: baselineCommit || '<production-sha>', head })
+  return { head, branch, dirty, production, baseline: baselineCommit, plan, changed, metadataError, suggestion }
 }
 
 export function formatStatus(report) {
@@ -240,7 +233,7 @@ export function formatReport(report) {
     if (report.plan.reasons.length) lines.push('reasons: ' + report.plan.reasons.join(', '))
   }
   if (report.changed.length) lines.push('changed paths: ' + report.changed.length)
-  lines.push('release notes: ' + (report.noteError ? 'blocked - ' + report.noteError : 'ok'))
+  lines.push('release identity: ' + (report.metadataError ? 'blocked - ' + report.metadataError : 'ok'))
   const suggestion = report.suggestion
   if (suggestion.command) lines.push('next: ' + suggestion.command)
   if (suggestion.message) lines.push('note: ' + suggestion.message)

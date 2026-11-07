@@ -12,7 +12,6 @@ const FALLBACK_RELEASE_METADATA = {
     apps: Object.fromEntries(RUNTIME_ENABLED_APPS.map((app) => [app.key, {
             version: BASELINE_VERSION, lastChangedCommit: BASELINE_COMMIT, lastChangedAt: BASELINE_COMMITTED_AT,
         }])),
-    history: [],
     integrity: 'fallback-only',
 };
 function isRecord(value) {
@@ -35,8 +34,8 @@ export function parseReleaseMetadata(value) {
     if (!isRecord(value.trada) || typeof value.trada.version !== 'string' || !isReleaseVersion(value.trada.version)) {
         throw new Error('Release metadata Trada version is invalid');
     }
-    if (!isRecord(value.apps) || !Array.isArray(value.history))
-        throw new Error('Release metadata Apps or history are missing');
+    if (!isRecord(value.apps))
+        throw new Error('Release metadata Apps are missing');
     const expectedAppKeys = RUNTIME_ENABLED_APPS.map((app) => app.key).sort();
     if (Object.keys(value.apps).sort().join('\0') !== expectedAppKeys.join('\0')) {
         throw new Error('Release metadata App keys do not match runtime-enabled Apps');
@@ -81,19 +80,6 @@ export function getAppReleaseMetadata(key) {
     const app = RUNTIME_ENABLED_APPS.find((candidate) => candidate.key === key);
     return app ? RELEASE_METADATA.apps[app.key] : { version: TRADA_RELEASE_VERSION,
         lastChangedCommit: RELEASE_METADATA.source.commit, lastChangedAt: RELEASE_METADATA.source.committedAt };
-}
-export function getReleaseHistory(options = {}) {
-    const key = options.appKey;
-    const filtered = key ? RELEASE_METADATA.history.flatMap((entry) => {
-        if (!entry.apps.includes(key) || entry.appSubjects?.[key] === null)
-            return [];
-        return [{ ...entry, subject: entry.appSubjects?.[key] ?? entry.subject }];
-    }) : RELEASE_METADATA.history;
-    if (options.limit === undefined)
-        return [...filtered];
-    if (!Number.isInteger(options.limit) || options.limit < 0)
-        throw new Error('Release history limit must be a non-negative integer');
-    return filtered.slice(0, options.limit);
 }
 export function getReleaseVersionState() {
     return { trada: TRADA_RELEASE_VERSION, apps: { ...APP_RELEASE_VERSIONS } };

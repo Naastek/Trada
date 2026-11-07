@@ -84,7 +84,7 @@ npm run check:boundaries
 
 增量验证是本地便利工具，不保证覆盖所有跨 App 契约；完整检查及风险说明见 [开发规范](docs/development.md)。CI 对每次改动执行同一受影响检查。
 
-提交、推送和部署按用户授权分别执行。仅文档或工程固化可以完成检查后提交并推送；涉及生产时，先读取仓库外服务器资料，再依次运行 `npm run deploy:status` 和 `npm run deploy:plan`，按计划执行，不绕过 `blocked`。App 用户变化须逐 App 写中文 `Release-Note-Zh`；内部调整使用 `Release-Internal`，规则见 [版本追溯](docs/development.md#版本追溯)。
+提交、推送和部署按用户授权分别执行。仅文档或工程固化可以完成检查后提交并推送；涉及生产时，先读取仓库外服务器资料，再依次运行 `npm run deploy:status` 和 `npm run deploy:plan`，按计划执行，不绕过 `blocked`。版本身份由构建生成，见 [版本追溯](docs/development.md#版本追溯)。
 
 [GitHub Verify](.github/workflows/verify.yml) 响应 PR、`main` push 和手动运行，复用受影响检查入口，不定时重复完整检查。工作流不部署生产；配置 required check 后才构成合并门禁。CI 能否实际执行须读取对应提交的运行结果，不能根据工作流文件推断。
 

@@ -12,13 +12,13 @@ git commit -m "docs: align project documentation with current implementation"
 git push origin main
 ```
 
-以上命令中的路径按实际 diff 填写，分支按当前授权核对。提交后若需复验，显式传入 `--base <本次实际基线>`；干净工作区的空 diff 不构成新提交的验证证据。纯文档提交没有 App 用户行为变化，不编造 `Release-Note-Zh`，也不触发生产发布。推送后读回远端 SHA 与对应 Verify 状态；CI 未实际执行或失败时如实记录。
+以上命令中的路径按实际 diff 填写，分支按当前授权核对。提交后若需复验，显式传入 `--base <本次实际基线>`；干净工作区的空 diff 不构成新提交的验证证据。纯文档提交不触发生产发布。推送后读回远端 SHA 与对应 Verify 状态；CI 未实际执行或失败时如实记录。
 
 五个 App 用户功能权限涉及 Buttercheck 独立权限库及主机每日备份前置补丁，发布前另读 [功能权限运维说明](capability-permissions.md)。
 
 ## 生产发布前先查状态
 
-每个 clone 可先运行一次 `npm run setup:hooks` 安装 commit-msg 钩子；该命令会修改本地 Git 配置。获得生产发布授权后，依次运行两条只读命令：
+获得生产发布授权后，依次运行两条只读命令：
 
 ```bash
 npm run deploy:status    # 当前生产版本、read-model journal、维护门、部署锁
@@ -31,20 +31,13 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 
 1. 改代码，补测试。
 2. `node trada/tooling/scripts/verify.mjs --base HEAD~1 --json`，再执行建议的验证。
-3. 提交；为有功能或界面变化的 App 分别写中文说明：
-
-   ```text
-   fix(expenses): refresh state after upload
-
-   Release-Note-Zh: [expenses] 修复报销附件上传后状态未刷新的问题。
-   ```
-
+3. 提交已验证的改动。
 4. 依次运行 `npm run deploy:status`、`npm run deploy:plan`；确认维护窗口。
 5. 用 plan 输出的命令部署同一提交。
 6. 线上核验健康、版本元数据和匿名门禁。
 7. `git push origin main`（或按授权只推分支）。
 
-同次改动涉及多个 App 时，每个 App 各写一行说明；只有有对应用户变化的 App 才升级。App 内部调整写 `Release-Internal: [app-key] 中文原因`，不生成该 App 新版本；只有共享或工具调整时可省略 App 标记。更新说明不改变测试、备份或部署的范围，详见[版本追溯](../development.md#版本追溯)。
+版本身份自动生成，部署和验证范围按真实代码变化计算，详见[版本追溯](../development.md#版本追溯)。
 
 纯文档、测试或本地工具变更通常不需要生产发布；`deploy:plan` 会明确说明。
 
@@ -71,8 +64,6 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 
 | 错误 | 原因 | 处理 |
 |---|---|---|
-| `requires App update notes` / `missing App update notes` | 当前 App 缺少独立说明 | 补 `Release-Note-Zh: [app-key] 用户变化`；App 内部调整补 `Release-Internal: [app-key] 中文原因` |
-| `requires a Chinese update note` | 旧策略提交缺少中文说明 | 为该提交补齐经核对的中文说明 |
 | `shared-runtime-changed` / `configuration-or-root-dependency-changed` | 改了共享包或根配置 | 计划直接选择完整安装器，无需额外审批 |
 | `Folio is persistently fenced` | 后端发布遇到生产 read-model journal | 按计划显式处理 read-model；失败态用 `--recover-failed-commit`。正常 `active` 保护记录允许经过校验的纯前端发布 |
 | `deployment-tools-update-required` | 同一提交混合工具和业务改动 | 计划直接选择同一 SHA 的完整发布，不再分两次 |

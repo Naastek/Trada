@@ -2,8 +2,6 @@ import { RUNTIME_ENABLED_APPS, type RuntimeEnabledAppKey } from './appManifest.j
 
 export const RELEASE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 export type ReleaseVersionTuple = readonly [major: number, minor: number, patch: number]
-export type ReleaseBump = 'patch' | 'minor' | 'major'
-export type ReleaseHistoryKind = 'numbered' | 'unnumbered' | 'development'
 export type ReleaseSourceMetadata = {
   kind: 'git' | 'development' | 'fallback'
   commit: string
@@ -13,30 +11,12 @@ export type ReleaseSourceMetadata = {
   workingTreeHash: string | null
 }
 export type AppReleaseMetadata = { version: string; lastChangedCommit: string; lastChangedAt: string }
-export type ReleaseHistoryEntry = {
-  kind: ReleaseHistoryKind
-  commit: string | null
-  shortCommit: string | null
-  committedAt: string | null
-  subject: string
-  /** Original Git title retained for traceability; absent in older archives. */
-  originalSubject?: string | null
-  apps: RuntimeEnabledAppKey[]
-  bump: ReleaseBump | null
-  tradaVersion: string | null
-  appVersions: Partial<Record<RuntimeEnabledAppKey, string>>
-  /** App-specific user-facing notes; null hides a reviewed technical-only row. */
-  appSubjects?: Partial<Record<RuntimeEnabledAppKey, string | null>>
-}
 export type ReleaseMetadata = {
   schemaVersion: 1
   generatedAt: string
   source: ReleaseSourceMetadata
   trada: { version: string }
   apps: Record<RuntimeEnabledAppKey, AppReleaseMetadata>
-  history: ReleaseHistoryEntry[]
-  /** Present only in the bounded App-specific browser view. Full records stay in the release archive. */
-  historyTotal?: number
   integrity: string
 }
 export type ReleaseVersionState = { trada: string; apps: Record<RuntimeEnabledAppKey, string> }
@@ -55,7 +35,6 @@ const FALLBACK_RELEASE_METADATA: ReleaseMetadata = {
   apps: Object.fromEntries(RUNTIME_ENABLED_APPS.map((app) => [app.key, {
     version: BASELINE_VERSION, lastChangedCommit: BASELINE_COMMIT, lastChangedAt: BASELINE_COMMITTED_AT,
   }])) as Record<RuntimeEnabledAppKey, AppReleaseMetadata>,
-  history: [],
   integrity: 'fallback-only',
 }
 
@@ -80,7 +59,7 @@ export function parseReleaseMetadata(value: unknown): ReleaseMetadata {
   if (!isRecord(value.trada) || typeof value.trada.version !== 'string' || !isReleaseVersion(value.trada.version)) {
     throw new Error('Release metadata Trada version is invalid')
   }
-  if (!isRecord(value.apps) || !Array.isArray(value.history)) throw new Error('Release metadata Apps or history are missing')
+  if (!isRecord(value.apps)) throw new Error('Release metadata Apps are missing')
   const expectedAppKeys = RUNTIME_ENABLED_APPS.map((app) => app.key).sort()
   if (Object.keys(value.apps).sort().join('\0') !== expectedAppKeys.join('\0')) {
     throw new Error('Release metadata App keys do not match runtime-enabled Apps')
@@ -127,16 +106,6 @@ export function getAppReleaseMetadata(key: string): AppReleaseMetadata {
   const app = RUNTIME_ENABLED_APPS.find((candidate) => candidate.key === key)
   return app ? RELEASE_METADATA.apps[app.key] : { version: TRADA_RELEASE_VERSION,
     lastChangedCommit: RELEASE_METADATA.source.commit, lastChangedAt: RELEASE_METADATA.source.committedAt }
-}
-export function getReleaseHistory(options: { appKey?: string; limit?: number } = {}): ReleaseHistoryEntry[] {
-  const key = options.appKey as RuntimeEnabledAppKey | undefined
-  const filtered = key ? RELEASE_METADATA.history.flatMap((entry) => {
-    if (!entry.apps.includes(key) || entry.appSubjects?.[key] === null) return []
-    return [{ ...entry, subject: entry.appSubjects?.[key] ?? entry.subject }]
-  }) : RELEASE_METADATA.history
-  if (options.limit === undefined) return [...filtered]
-  if (!Number.isInteger(options.limit) || options.limit < 0) throw new Error('Release history limit must be a non-negative integer')
-  return filtered.slice(0, options.limit)
 }
 export function getReleaseVersionState(): ReleaseVersionState {
   return { trada: TRADA_RELEASE_VERSION, apps: { ...APP_RELEASE_VERSIONS } }
