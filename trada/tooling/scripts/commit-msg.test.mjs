@@ -107,3 +107,12 @@ test('real hook uses staged policy, covers deletions and runs through macOS temp
     assert.equal(run('fix: remove filter\n\nRelease-Note-Zh: [stoka] 移除不再使用的库存筛选入口。').status, 0)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('shared engineering changes without App notes neither block nor invent App releases', async () => {
+  const { validateAppReleaseNotes } = await import('./release/resolve-release-metadata.mjs')
+  for (const paths of [['package.json'], ['trada/design-system/src/Button.tsx']]) {
+    assert.deepEqual(validateAppReleaseNotes('refactor(tooling): simplify checks', paths, scopedContext), {})
+    assert.equal(validateCommitMessage('refactor(tooling): simplify checks', paths, { releaseContext: scopedContext }), null)
+  }
+  assert.deepEqual(validateAppReleaseNotes('fix(ui): adjust button\n\nRelease-Note-Zh: [stoka] 修复按钮显示问题。', ['trada/design-system/src/Button.tsx'], scopedContext), { stoka: '修复按钮显示问题。' })
+})
