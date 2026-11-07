@@ -53,10 +53,14 @@ test('production launcher rejects implicit or stale confirmation before loading 
     ]) {
       const rejected = spawnSync('bash', args, { cwd: process.cwd(), encoding: 'utf8', env })
       assert.equal(rejected.status, 2, rejected.stderr)
-      assert.match(rejected.stderr, /explicit|40-character|does not match|Invalid prebuilt/i)
+      assert.match(rejected.stderr, /explicit|40-character|existing exact|Invalid prebuilt/i)
       await assert.rejects(readFile(sourcedMarker), /ENOENT/)
     }
 
+    // A later local HEAD and unrelated working-tree helper edits do not change
+    // which immutable source snapshot is selected.
+    execFileSync(realGit, ['-c', 'user.name=Trada Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'later local commit'], {cwd: committedDeploy.repository})
+    await writeFile(path.join(committedDeploy.repository, 'trada/tooling/scripts/ops/backup-integrity.mjs'), 'throw new Error("local helper must not execute")')
     const confirmed = spawnSync('bash', productionDeployArgs(committedDeploy.head), {
       cwd: process.cwd(),
       encoding: 'utf8',
@@ -264,14 +268,10 @@ test('release metadata is generated from the confirmed archive and the full SHA 
   assert.match(remote, /stage_web_root "\$release_root\/frontend\/apps\/platform\/dist-selector"/)
 })
 
-test('production launcher rejects drift in its canonical chain and execution dependencies before config or transport', async () => {
+test('production launcher checks only its locally executed launcher before config or transport', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-production-archive-drift-'))
   const driftCases = [
     { name: 'launcher', parts: ['trada', 'tooling', 'scripts', 'ops', 'deploy-production.sh'], pattern: /deploy launcher differs/i },
-    { name: 'controller', parts: ['trada', 'tooling', 'scripts', 'ops', 'deploy-production-remote.sh'], pattern: /deploy controller differs/i },
-    { name: 'helper', parts: ['trada', 'tooling', 'scripts', 'ops', 'backup-integrity.mjs'], pattern: /deployment helper backup-integrity\.mjs differs/i },
-    { name: 'retention-helper', parts: ['trada', 'tooling', 'scripts', 'ops', 'folio-release-retention.mjs'], pattern: /deployment helper folio-release-retention\.mjs differs/i },
-    { name: 'release-helper', parts: ['trada', 'tooling', 'scripts', 'release', 'resolve-release-metadata.mjs'], pattern: /release metadata helper resolve-release-metadata\.mjs differs/i },
   ]
 
   try {

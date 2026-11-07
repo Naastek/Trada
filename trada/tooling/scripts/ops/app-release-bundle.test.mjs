@@ -40,6 +40,14 @@ test('same-SHA frontend bundle imports exact verified bytes without rebuilding',
  assert.throws(()=>importAppBundle(f.output,f.consumer,sha,proof.manifestSha256,plan),/already exists/)
 })
 
+test('frontend build entry imports a requested bundle without npm builds',async t=>{
+ const f=fixture(t),proof=createAppBundle(f.root,['calculator'],f.output,sha,{configuration:frontendBuildConfiguration(f.root,['calculator'])})
+ cpSync(f.output,path.join(f.consumer,'.trada-apps'),{recursive:true})
+ writeFileSync(path.join(f.consumer,'.trada-apps-request.json'),JSON.stringify({schemaVersion:1,sourceCommit:sha,manifestSha256:proof.manifestSha256}))
+ await buildFrontends(f.consumer,['calculator'])
+ assert.equal(readFileSync(path.join(f.consumer,'frontend/apps/calculator/dist/index.html'),'utf8'),'<html>calculator</html>')
+})
+
 test('bundle refuses changed bytes, extra payload, wrong digest/SHA/scope/environment and links',t=>{
  const f=fixture(t),proof=createAppBundle(f.root,['calculator'],f.output,sha,{configuration:frontendBuildConfiguration(f.root,['calculator'])})
  const validate=()=>validateAppBundle(f.output,f.consumer,sha,proof.manifestSha256)
@@ -102,6 +110,7 @@ test('controlled bundle builder completes real npm workspace installation and Vi
  writeFileSync(path.join(app,'.env.production'),'VITE_API_BASE_PATH=/api\n')
  mkdirSync(path.join(f.root,'trada/tooling/scripts'),{recursive:true});writeFileSync(path.join(f.root,'trada/tooling/scripts/verify-architecture.mjs'),'process.exit(0)')
  execFileSync('npm',['install','--package-lock-only','--ignore-scripts','--offline','--no-audit','--no-fund'],{cwd:f.root,stdio:'pipe'})
+ writeFileSync(path.join(f.root,'trada/foundation/shared/src/app-manifest.json'),readFileSync('trada/foundation/shared/src/app-manifest.json'))
  const proof=await buildAppBundle(f.root,['calculator'],f.output,sha)
  const manifest=validateAppBundle(f.output,f.root,sha,proof.manifestSha256,{mode:'frontend',apps:['calculator']})
  assert.equal(manifest.buildConfiguration.apiBasePaths.calculator,'/trada/calculator/api')

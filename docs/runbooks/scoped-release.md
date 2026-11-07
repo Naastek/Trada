@@ -96,7 +96,7 @@ npm run deploy:production -- --confirm-production-head <完整SHA> --folio-read-
 
 ## 前端模式执行内容
 
-1. 确认完整 SHA，校验归档内发布工具字节，生成不含源码正文的 Git tree 清单 `.trada-source.json`；使用原有 SSH 传输和部署锁。
+1. 确认已存在的完整提交 SHA（不要求等于本地 HEAD），仅校验本地实际执行的启动脚本与归档一致；控制器和辅助工具一律执行归档版本，生成不含源码正文的 Git tree 清单 `.trada-source.json`；使用原有 SSH 传输和部署锁。
 2. 核对运行中完整发布的身份、部分发布叠加状态、各个静态目录边界、Nginx 配置，以及所有目标 App 旧版本的公网文件哈希。Stoka 静态根尚未建立时输出 `blocked`，由维护者建立可信基线后显式选择后续发布。
 3. 在隔离候选目录执行一次按 workspace 限定的 `npm ci`，只安装目标前端、共享 UI、contracts/shared 及需要的 FormDesk domain 依赖，显式保留构建用 devDependencies，排除根工作区及无关后端。`--prefer-offline` 优先复用 npm 下载缓存，缓存缺失仍正常下载并由 lockfile 校验；不复用旧 `node_modules`，不缓存测试结果或构建产物。构建必要共享依赖，共享 UI 只构建一次，再按资源容量构建独立前端。
 4. 全部候选产物构建、暂存和校验通过后，写入包含整批目录的恢复 journal。逐个将旧目录保留为同目录下带 release ID 的回滚副本，再替换目标目录。

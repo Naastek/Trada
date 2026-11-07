@@ -20,7 +20,7 @@ if [[ "$#" -ge 6 && ( "${@: -4:1}" == --prebuilt-images || "${@: -4:1}" == --pre
   set -- "${@:1:retained_argument_count}"
 fi
 
-deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | (--folio-read-model | --tools-only) [--recover-failed-commit <failed-full-sha>] | --app <app>] [--prebuilt-apps <frontend-bundle-directory> | --prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>] [--confirm-risky-change]'
+deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-commit-sha> [--full | (--folio-read-model | --tools-only) [--recover-failed-commit <failed-full-sha>] | --app <app>] [--prebuilt-apps <frontend-bundle-directory> | --prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>] [--confirm-risky-change]'
 
 if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) || ( "$#" -eq 5 && ( "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) && "${4:-}" == --recover-failed-commit && "${5:-}" =~ ^[a-f0-9]{40}$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
@@ -50,11 +50,8 @@ fi
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-current_head="$(git rev-parse --verify 'HEAD^{commit}')"
-if [[ "$confirmed_head" != "$current_head" ]]; then
-  echo "Production deployment confirmation does not match the current HEAD." >&2
-  echo "Confirmed: $confirmed_head" >&2
-  echo "Current:   $current_head" >&2
+if [[ "$(git rev-parse --verify "$confirmed_head^{commit}" 2>/dev/null)" != "$confirmed_head" ]]; then
+  echo "Production deployment requires an existing exact commit." >&2
   exit 2
 fi
 
@@ -85,61 +82,6 @@ verify_archived_deploy_file \
   "$archive_ops_root/deploy-production.sh" \
   "$working_ops_root/deploy-production.sh" \
   "deploy launcher"
-verify_archived_deploy_file \
-  "$archive_ops_root/deploy-production-remote.sh" \
-  "$working_ops_root/deploy-production-remote.sh" \
-  "deploy controller"
-
-deployment_helpers=(
-  prebuilt-container-bundle.py
-  ../verification-dependencies.mjs
-  release-dependency-context.mjs
-  frontend-release-plan.mjs
-  frontend-release-artifacts.mjs
-  frontend-release-build.mjs
-  deploy-frontend-remote.sh
-  verify-candidate-source.mjs
-  app-release-plan.mjs
-  app-release-bundle.mjs
-  app-release-build.mjs
-  app-release-runtime.mjs
-  container-runtime-proof.mjs
-  app-release-schema.mjs
-  tooling-release-state.mjs
-  create-app-maintenance-nginx.mjs
-  deploy-app-remote.sh
-  create-deploy-backups.mjs
-  prepare-capability-env.mjs
-  verify-release-coverage.mjs
-  release-coverage.json
-  backup-integrity.mjs
-  create-trada-maintenance-nginx.mjs
-  verify-preserved-nginx-locations.mjs
-  install-nginx-config.sh
-  passauth-production-preflight.mjs
-  feishu-identity-storage.mjs
-  feishu-identity-lifecycle.mjs
-  bootstrap-feishu-identity.mjs
-  expenses-production-preflight.mjs
-  folio-production-preflight.mjs
-  folio-read-model-cutover.mjs
-  folio-read-model-deploy.sh
-  folio-release-retention.mjs
-  stoka-projection-lock.py
-  folio-read-model-probe.mjs
-  public-static-files.mjs
-  folio-runtime-fence.mjs
-)
-for deployment_helper in "${deployment_helpers[@]}"; do
-  verify_archived_deploy_file \
-    "$archive_ops_root/$deployment_helper" \
-    "$working_ops_root/$deployment_helper" \
-    "deployment helper $deployment_helper"
-done
-verify_archived_deploy_file \
-  "$archive_release_root/resolve-release-metadata.mjs" \
-  "trada/tooling/scripts/release/resolve-release-metadata.mjs" \
-  "release metadata helper resolve-release-metadata.mjs"
 
 # Check the confirmed source snapshot before reading credentials or contacting a host.
 node "$archive_ops_root/verify-release-coverage.mjs" "$tmpdir"
@@ -486,14 +428,6 @@ REMOTE_CLEANUP
     return 1
   fi
 }
-
-current_head_before_transfer="$(git rev-parse --verify 'HEAD^{commit}')"
-if [[ "$current_head_before_transfer" != "$confirmed_head" ]]; then
-  echo "HEAD changed after production deployment was confirmed; no release was uploaded." >&2
-  echo "Confirmed: $confirmed_head" >&2
-  echo "Current:   $current_head_before_transfer" >&2
-  exit 2
-fi
 
 if "$rsync_bin" "${rsync_args[@]}" \
   --rsync-path="$rsync_remote_command" \

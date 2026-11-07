@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { importRequestedAppBundle } from './app-release-bundle.mjs'
-import { buildCapacity, buildConcurrency, commandRunner, runBuilds } from './frontend-release-build.mjs'
+import { buildCapacity, buildConcurrency, commandRunner, runBuilds } from './release-build-runner.mjs'
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const SUPPORT_WORKSPACES = [
@@ -26,10 +26,10 @@ function validWorkspace(value) {
   return typeof value === 'string' && /^(?:(?:frontend|backend|packages)\/[a-z0-9-]+(?:\/[a-z0-9-]+)*|trada\/foundation\/(?:shared|contracts|backend-kit)|trada\/design-system)$/.test(value)
 }
 
-function readPackage(workspace) {
+function readPackage(workspace, root) {
   if (!validWorkspace(workspace)) fail(`unsafe workspace ${String(workspace)}`)
   try {
-    const pkg = JSON.parse(readFileSync(resolve(REPOSITORY_ROOT, workspace, 'package.json'), 'utf8'))
+    const pkg = JSON.parse(readFileSync(resolve(root, workspace, 'package.json'), 'utf8'))
     if (!pkg || typeof pkg.name !== 'string') fail(`package metadata is invalid for ${workspace}`)
     return pkg
   } catch (error) {
@@ -68,7 +68,7 @@ function validateKeys(entries, frontendApps, backendApps) {
   if (frontendApps.length + backendApps.length === 0) fail('at least one app surface is required')
 }
 
-function workspaceGraph(entries) {
+function workspaceGraph(entries, root) {
   const workspaces = new Set(SUPPORT_WORKSPACES)
   for (const entry of entries.frontends.values()) workspaces.add(entry.frontendWorkspace)
   for (const entry of entries.backends.values()) {
@@ -76,7 +76,8 @@ function workspaceGraph(entries) {
   }
   const byName = new Map()
   for (const workspace of workspaces) {
-    const pkg = readPackage(workspace)
+    if (!existsSync(resolve(root, workspace, 'package.json'))) continue
+    const pkg = readPackage(workspace, root)
     if (byName.has(pkg.name)) fail(`duplicate workspace package ${pkg.name}`)
     byName.set(pkg.name, { workspace, pkg })
   }
@@ -112,13 +113,13 @@ function dependencyOrder(byName, targets) {
  * Produce an isolated build plan. Only selected app workspaces and the local
  * workspaces they declare as runtime dependencies are installed or built.
  */
-export function createAppBuildPlan(manifest, frontendApps, backendApps) {
+export function createAppBuildPlan(manifest, frontendApps, backendApps, root = REPOSITORY_ROOT) {
   const entries = appEntries(manifest)
   validateKeys(entries, frontendApps, backendApps)
   const frontend = frontendApps.map((key) => ({ key, workspace: entries.frontends.get(key).frontendWorkspace, surface: 'frontend' }))
   const backend = backendApps.map((key) => ({ key, workspace: entries.backends.get(key).backendWorkspace, surface: 'backend' }))
   const targets = [...frontend, ...backend]
-  const byName = workspaceGraph(entries)
+  const byName = workspaceGraph(entries, root)
   const installWorkspaces = dependencyOrder(byName, targets.map((target) => target.workspace))
   const targetWorkspaces = new Set(targets.map((target) => target.workspace))
   const packageWorkspaces = installWorkspaces.filter((workspace) => !targetWorkspaces.has(workspace) && typeof [...byName.values()].find((node) => node.workspace === workspace)?.pkg.scripts?.build === 'string')
@@ -140,12 +141,13 @@ function readJson(filename, label) {
   catch (error) { fail(`cannot read ${label}: ${error instanceof Error ? error.message : String(error)}`) }
 }
 
-export async function buildApps(root, releasePlan) {
+export async function buildApps(root, releasePlan, { productionEnvironment = null } = {}) {
   const cwd = realpathSync(root)
   const manifest = readJson(resolve(cwd, 'trada/foundation/shared/src/app-manifest.json'), 'app manifest')
-  if (!releasePlan || releasePlan.mode !== 'app') fail('plan must select app mode')
+  if (!releasePlan || !['app', 'frontend'].includes(releasePlan.mode)) fail('plan must select app or frontend mode')
   const prebuilt=importRequestedAppBundle(cwd,releasePlan)
-  const plan = createAppBuildPlan(manifest, prebuilt?[]:releasePlan.frontendApps, releasePlan.backendApps)
+  if (prebuilt && !releasePlan.backendApps.length) return
+  const plan = createAppBuildPlan(manifest, prebuilt?[]:releasePlan.frontendApps, releasePlan.backendApps, cwd)
   const runner = commandRunner(cwd)
   const started = Date.now()
   try {
@@ -156,7 +158,7 @@ export async function buildApps(root, releasePlan) {
     const capacity = buildCapacity()
     const concurrency = Math.min(plan.appBuilds.length, buildConcurrency(capacity))
     console.log(`[app-build] jobs=${concurrency}, cpu=${capacity.cpuCount}, availableMiB=${Math.floor(capacity.memoryBytes / 1024 ** 2)}`)
-    await runBuilds(plan.appBuilds, concurrency, (app) => runner.run(`${app.surface}:${app.key}`, 'npm', ['--workspace', `./${app.workspace}`, 'run', 'build:workspace']), runner.isCancelled)
+    await runBuilds(plan.appBuilds, concurrency, (app) => runner.run(`${app.surface}:${app.key}`, 'npm', ['--workspace', `./${app.workspace}`, 'run', 'build:workspace', ...(app.surface === 'frontend' && productionEnvironment ? ['--', '--mode', 'production'] : [])], { env: app.surface === 'frontend' ? productionEnvironment?.(app.key) : undefined }), runner.isCancelled)
   } catch (error) {
     process.exitCode = runner.exitCode() || 1
     throw error

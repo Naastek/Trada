@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { analyzeDependencyChanges } from './verification-dependencies.mjs'
 import { fullPlan, npm } from './verify-plan.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
@@ -56,26 +57,15 @@ if (base) {
     .map(dir => [dir, readJson(`${dir}/package.json`)]))
   const dependencyFiles = []
   if (files.includes('package-lock.json')) {
-    const before = JSON.parse(execFileSync('git', ['show', `${base}:package-lock.json`], {cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})).packages
-    const after = readJson('package-lock.json').packages
-    const changedEntries = new Set([...Object.keys(before), ...Object.keys(after)].filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key])))
-    const reachesChange = (lock, entry, seen = new Set()) => {
-      if (seen.has(entry)) return false
-      seen.add(entry)
-      if (changedEntries.has(entry)) return true
-      const value = lock[entry]
-      return Object.keys({...value?.dependencies, ...value?.devDependencies, ...value?.optionalDependencies, ...value?.peerDependencies}).some(name => {
-        let parent = entry
-        while (true) {
-          const target = `${parent ? parent + '/' : ''}node_modules/${name}`
-          if (lock[target]) return reachesChange(lock, target, seen)
-          if (!parent) return false
-          parent = path.posix.dirname(parent)
-          if (parent === '.') parent = ''
-        }
-      })
-    }
-    for (const dir of packages.keys()) if (reachesChange(before, dir) || reachesChange(after, dir)) dependencyFiles.push(`${dir}/package.json`)
+    const analysis = analyzeDependencyChanges({
+      baseLock: JSON.parse(execFileSync('git', ['show', `${base}:package-lock.json`], {cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})),
+      headLock: readJson('package-lock.json'),
+      basePackage: JSON.parse(execFileSync('git', ['show', `${base}:package.json`], {cwd: root, encoding: 'utf8'})),
+      headPackage: rootPackage,
+      manifest,
+    })
+    dependencyFiles.push(...analysis.files)
+    if (!analysis.safe) throw new Error(`依赖变化需按实际用途核对：${analysis.reasons.join(', ')}`)
   }
   const owners = [...files, ...dependencyFiles].filter(file => !documentationOnly(file)).map(file => workspaces.find(dir => file.startsWith(`${dir}/`))).filter(Boolean)
   const selected = new Set(owners)
