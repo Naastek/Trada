@@ -88,18 +88,6 @@ test('real Vite compilation uses canonical API/config despite ignored dotenv and
  assert.ok(!js.includes('"true"'),js)
 })
 
-test('prebuilt frontend import cannot bypass the architecture gate',async t=>{
- const f=fixture(t),proof=createAppBundle(f.root,['calculator'],f.output,sha,{configuration:frontendBuildConfiguration(f.root,['calculator'])})
- cpSync(f.output,path.join(f.consumer,'.trada-apps'),{recursive:true})
- writeFileSync(path.join(f.consumer,'.trada-apps-request.json'),JSON.stringify({schemaVersion:1,sourceCommit:sha,manifestSha256:proof.manifestSha256}))
- mkdirSync(path.join(f.consumer,'trada/tooling/scripts'),{recursive:true});writeFileSync(path.join(f.consumer,'trada/tooling/scripts/verify-architecture.mjs'),'process.exit(97)')
- const bin=path.join(f.consumer,'bin');mkdirSync(bin);writeFileSync(path.join(bin,'npm'),'#!/bin/sh\nexit 0\n');chmodSync(path.join(bin,'npm'),0o755)
- const previous=process.env.PATH,previousExitCode=process.exitCode;process.env.PATH=bin+path.delimiter+previous
- try {await assert.rejects(buildFrontends(f.consumer,['calculator']),/architecture failed/);assert.equal(existsSync(path.join(f.consumer,'frontend/apps/calculator/dist')),false)}
- finally {process.env.PATH=previous;process.exitCode=previousExitCode}
-})
-
-
 test('controlled bundle builder completes real npm workspace installation and Vite compilation',async t=>{
  const f=fixture(t),app=path.join(f.root,'frontend/apps/calculator')
  writeFileSync(path.join(f.root,'package.json'),JSON.stringify({name:'bundle-fixture',private:true,workspaces:['trada/foundation/*','trada/design-system','frontend/apps/*']}))

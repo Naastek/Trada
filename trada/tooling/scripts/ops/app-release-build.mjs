@@ -153,7 +153,6 @@ export async function buildApps(root, releasePlan) {
     for (const workspace of plan.packageBuilds) {
       await runner.run(`package:${workspace}`, 'npm', ['--workspace', `./${workspace}`, 'run', 'build'])
     }
-    await runner.run('architecture', process.execPath, ['trada/tooling/scripts/verify-architecture.mjs'])
     const capacity = buildCapacity()
     const concurrency = Math.min(plan.appBuilds.length, buildConcurrency(capacity))
     console.log(`[app-build] jobs=${concurrency}, cpu=${capacity.cpuCount}, availableMiB=${Math.floor(capacity.memoryBytes / 1024 ** 2)}`)

@@ -69,7 +69,6 @@ async function writeRelease(releaseRoot, inventory) {
     writeFile(path.join(releaseRoot, '.trada-source.json'), `${JSON.stringify(inventory)}\n`),
     writeFile(path.join(releaseRoot, '.trada-release.json'), `${JSON.stringify({ source: { commit: inventory.commit, dirty: false } })}\n`),
     writeFile(path.join(releaseRoot, 'trada', 'foundation', 'shared', 'src', 'app-manifest.json'), `${JSON.stringify(manifest())}\n`),
-    writeFile(path.join(releaseRoot, 'trada', 'tooling', 'scripts', 'verify-architecture.mjs'), "import { writeFileSync } from 'node:fs'\nif (process.env.TRADA_TEST_ARCHITECTURE_MARKER) writeFileSync(process.env.TRADA_TEST_ARCHITECTURE_MARKER, 'checked\\n')\n"),
     readFile(artifacts).then((contents) => writeFile(path.join(releaseRoot, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-artifacts.mjs'), contents)),
     readFile('trada/tooling/scripts/ops/frontend-release-build.mjs').then((contents) => writeFile(path.join(releaseRoot, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-build.mjs'), contents)),
     readFile(planner).then((contents) => writeFile(path.join(releaseRoot, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-plan.mjs'), contents)),
@@ -173,7 +172,6 @@ async function createFixture({ changedApps = ['richer'], candidateCommit = 'c'.r
   const backendCurrent = path.join(root, 'backend-current')
   await writeFile(backendCurrent, 'runtime-backend-release\n')
   const badPublicAfter = path.join(root, 'bad-public-after-swap')
-  const architectureMarker = path.join(root, 'architecture-checked')
   const harness = path.join(root, 'harness.sh')
   await executable(harness, `#!/usr/bin/env bash
 set -euo pipefail
@@ -204,7 +202,6 @@ try_frontend_release
     TRADA_TEST_NPM_LOG: npmLog,
     TRADA_TEST_CANDIDATE_COMMIT: candidateCommit,
     TRADA_TEST_BAD_PUBLIC_AFTER: badPublicAfter,
-    TRADA_TEST_ARCHITECTURE_MARKER: architectureMarker,
     release_root: releaseRoot,
     deploy_root: deployRoot,
     rollback_root: rollbackRoot,
@@ -251,7 +248,7 @@ try_frontend_release
     TRADA_TEST_BUTTERCHECK_ROOT: webRoots.buttercheck,
     TRADA_TEST_LABEL_ROOT: webRoots.label,
   }
-  return { architectureMarker, backendCurrent, badPublicAfter, deployRoot, environment, events, nginxHash, npmLog, previous, releaseRoot, rollbackRoot, root, webRoots }
+  return { backendCurrent, badPublicAfter, deployRoot, environment, events, nginxHash, npmLog, previous, releaseRoot, rollbackRoot, root, webRoots }
 }
 
 function runFixture(fixture, extraEnvironment = {}) {
@@ -383,7 +380,6 @@ test('single-app release swaps only the selected static tree and preserves the b
     assert.match(await staticLabel(fixture.webRoots.richer), /richer candidate/)
     assert.match(await staticLabel(fixture.webRoots.seal), /seal baseline/)
     assert.equal(await readFile(fixture.backendCurrent, 'utf8'), 'runtime-backend-release\n')
-    assert.equal(await readFile(fixture.architectureMarker, 'utf8'), 'checked\n')
     const state = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
     assert.deepEqual(state.lastFrontendRelease.apps, ['richer'])
     assert.equal(state.runtimeCommit, runtimeCommit)

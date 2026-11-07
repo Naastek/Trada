@@ -79,7 +79,7 @@ npm run deploy:production -- --confirm-production-head <完整SHA> --folio-read-
 执行顺序：
 
 1. 在统一部署锁内比较完整线上源码组合，校验目标及已局部发布后端的实际进程目录或容器镜像、构建文件哈希、服务单元、私有配置指纹，并核对 Nginx 与旧静态资源。
-2. 仅安装目标 workspace 及必要 workspace 依赖，执行架构/目录边界检查；构建真正变化的前端与后端。Stoka/Richer 另构建各自候选镜像，标记完整提交号；不构建其他应用镜像。
+2. 仅安装目标 workspace 及必要 workspace 依赖；构建真正变化的前端与后端。Stoka/Richer 另构建各自候选镜像，标记完整提交号；不构建其他应用镜像。
 3. 把前后端旧版本、候选位置和原源码状态写入并同步 `app-pending`。先在 Nginx 临时锁定目标应用的外部路由为 503，再只停止目标后端，然后使用既有 SQLite 在线备份接口、Stoka 一致性 `pg_dump`、或 Richer 数据库与附件备份流程，生成只包含目标应用的备份清单。
 4. systemd 服务只替换目标单元的 `WorkingDirectory`，指向独立、不可变的候选 release，保留原环境、权限和服务策略。容器只运行 `up -d --no-deps --no-build app`，不重启 PostgreSQL 或其他应用、不切换全局 `current`。维护期间仅改目标 App 的 Nginx location，其他应用和非 Trada 路由保持原配置；结束时恢复原配置。
 5. 后端直连健康和运行身份通过后再替换选中前端，核验本机静态字节与版本。原子提交源码组合后解除目标路由的维护门禁，再核验公网静态字节及受保护 API 的匿名 401，最后同步移除 journal。launcher 再经独立 SSH 回读后端版本及实际运行身份，并从公网核对页面和授权门禁。
@@ -97,7 +97,7 @@ npm run deploy:production -- --confirm-production-head <完整SHA> --folio-read-
 
 1. 确认完整 SHA，校验归档内发布工具字节，生成不含源码正文的 Git tree 清单 `.trada-source.json`；使用原有 SSH 传输和部署锁。
 2. 核对运行中完整发布的身份、部分发布叠加状态、各个静态目录边界、Nginx 配置，以及所有目标 App 旧版本的公网文件哈希。Stoka 静态根尚未建立时输出 `blocked`，由维护者建立可信基线后显式选择后续发布。
-3. 在隔离候选目录执行一次按 workspace 限定的 `npm ci`，只安装目标前端、共享 UI、contracts/shared 及需要的 FormDesk domain 依赖，显式保留构建用 devDependencies，排除根工作区及无关后端。`--prefer-offline` 优先复用 npm 下载缓存，缓存缺失仍正常下载并由 lockfile 校验；不复用旧 `node_modules`，不缓存测试结果或构建产物。构建必要共享依赖、执行架构/目录边界检查，共享 UI 只构建一次，再按资源容量构建独立前端。
+3. 在隔离候选目录执行一次按 workspace 限定的 `npm ci`，只安装目标前端、共享 UI、contracts/shared 及需要的 FormDesk domain 依赖，显式保留构建用 devDependencies，排除根工作区及无关后端。`--prefer-offline` 优先复用 npm 下载缓存，缓存缺失仍正常下载并由 lockfile 校验；不复用旧 `node_modules`，不缓存测试结果或构建产物。构建必要共享依赖，共享 UI 只构建一次，再按资源容量构建独立前端。
 4. 全部候选产物构建、暂存和校验通过后，写入包含整批目录的恢复 journal。逐个将旧目录保留为同目录下带 release ID 的回滚副本，再替换目标目录。
 5. 通过正常 TLS 核对整批 HTML、发布身份、全部产出文件哈希和匿名 API 的 401，文件检查允许短暂重试但绝不接受旧字节；全部成功后一次原子记录源码叠加状态。本地 launcher 再逐个独立检查目标页面、API 与完整提交号。
 6. 每个 App 保留最近一次静态回滚副本，仅在新发布成功后清理同 App 带发布器标记的更旧副本。

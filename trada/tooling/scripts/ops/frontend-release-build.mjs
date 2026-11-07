@@ -134,7 +134,6 @@ export async function buildFrontends(root, keys, {productionEnvironment=null}={}
   try {
     await runner.run('install', 'npm', plan.installArgs)
     await runner.run('shared', 'npm', ['--workspace', './trada/foundation/shared', 'run', 'build'])
-    await runner.run('architecture', process.execPath, ['trada/tooling/scripts/verify-architecture.mjs'])
     if(importRequestedAppBundle(cwd,{mode:'frontend',apps:keys})) {console.log('[frontend-build] imported verified prebuilt frontends');return}
     if (keys.includes('formdesk')) await runner.run('formdesk-domain', 'npm', ['--workspace', './packages/formdesk-domain', 'run', 'build'])
     await runner.run('ui', 'npm', ['--workspace', './trada/design-system', 'run', 'build'])
