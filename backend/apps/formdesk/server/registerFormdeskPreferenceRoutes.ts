@@ -57,6 +57,25 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     response.json({ favoriteProductIds: repository.setUserFavoriteProduct(user.id, productId, favoriteValue(payload.favorite)) })
   })
 
+  app.get('/api/customer-header-preferences', (request, response) => {
+    const user = requireMasterDataPreferenceAccess(repository, request as AuthenticatedRequest)
+    response.json({ defaults: repository.listUserCustomerHeaderPreferences(user.id) })
+  })
+
+  app.put('/api/customer-header-preferences/:customerId', (request, response) => {
+    const user = requireMasterDataPreferenceAccess(repository, request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    if (Object.keys(payload).some(key => !['pickupServiceCompanyId', 'deliveryServiceCompanyId'].includes(key)) ||
+        typeof payload.pickupServiceCompanyId !== 'string' || typeof payload.deliveryServiceCompanyId !== 'string') {
+      throw new HttpError(400, '个人默认抬头格式无效')
+    }
+    repository.setUserCustomerHeaderPreference(user.id, request.params.customerId, {
+      pickupServiceCompanyId: payload.pickupServiceCompanyId,
+      deliveryServiceCompanyId: payload.deliveryServiceCompanyId,
+    })
+    response.json({ defaults: repository.listUserCustomerHeaderPreferences(user.id) })
+  })
+
   app.get('/api/master-data-preferences', (request, response) => {
     const user = requireMasterDataPreferenceAccess(repository, request as AuthenticatedRequest)
     response.json({ hiddenKeys: repository.listUserMasterDataPreferenceHiddenKeys(user.id) })

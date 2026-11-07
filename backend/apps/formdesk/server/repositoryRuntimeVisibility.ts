@@ -9,6 +9,33 @@ import type { FormDeskRuntimeRepository } from './repositoryRuntime.js'
 import { createServiceCompanyAccess,isServiceCompanyVisibleForAccess,validateName,validateUsername } from './repositoryRuntimeHelpers.js'
 
 export class RepositoryRuntimeVisibility {
+listUserCustomerHeaderPreferences(this: FormDeskRuntimeRepository, userId: string): Record<string, { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }> {
+    const rows = this.db.prepare(`select customer_id as customerId,
+      pickup_service_company_id as pickupServiceCompanyId,
+      delivery_service_company_id as deliveryServiceCompanyId
+      from user_customer_header_preferences where user_id = ?`).all(userId) as Array<{
+        customerId: string; pickupServiceCompanyId: string; deliveryServiceCompanyId: string
+      }>
+    return Object.fromEntries(rows.map(({ customerId, ...headers }) => [customerId, headers]))
+  }
+
+setUserCustomerHeaderPreference(this: FormDeskRuntimeRepository, userId: string, customerId: string,
+    input: { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }) {
+    if (!this.getUserById(userId)) throw new HttpError(404, '用户不存在')
+    if (!this.listRecords('customers').some(item => item.id === customerId)) throw new HttpError(404, '客户不存在或已归档')
+    const companies = new Set(this.listRecords('serviceCompanies').map(item => item.id))
+    for (const id of [input.pickupServiceCompanyId, input.deliveryServiceCompanyId]) {
+      if (typeof id !== 'string' || (id !== '' && !companies.has(id))) throw new HttpError(400, '抬头不存在或已归档')
+    }
+    this.db.prepare(`insert into user_customer_header_preferences
+      (user_id, customer_id, pickup_service_company_id, delivery_service_company_id, updated_at)
+      values (?, ?, ?, ?, ?) on conflict(user_id, customer_id) do update set
+      pickup_service_company_id = excluded.pickup_service_company_id,
+      delivery_service_company_id = excluded.delivery_service_company_id,
+      updated_at = excluded.updated_at`).run(userId, customerId, input.pickupServiceCompanyId, input.deliveryServiceCompanyId, nowIso())
+    this.bumpDataVersion()
+  }
+
 provisionPlatformUserProfile(this: FormDeskRuntimeRepository,
     authUserId: string,
     input: ProvisionPlatformUserProfileInput,

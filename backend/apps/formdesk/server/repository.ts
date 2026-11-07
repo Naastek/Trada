@@ -205,6 +205,15 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       primary key (user_id, product_id)
     );
 
+    create table if not exists user_customer_header_preferences (
+      user_id text not null references users(id) on delete cascade,
+      customer_id text not null references customers(id) on delete cascade,
+      pickup_service_company_id text not null default '',
+      delivery_service_company_id text not null default '',
+      updated_at text not null,
+      primary key (user_id, customer_id)
+    );
+
     create table if not exists user_master_data_preferences (
       user_id text not null references users(id) on delete cascade,
       resource_type text not null check(resource_type in ('customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'contracts', 'warehouses')),
@@ -656,6 +665,8 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     listMasterDataVisibility: runtime.listMasterDataVisibility.bind(runtime),
     setMasterDataVisibleUsers: runtime.setMasterDataVisibleUsers.bind(runtime),
     setUserFavoriteProduct: runtime.setUserFavoriteProduct.bind(runtime),
+    listUserCustomerHeaderPreferences: runtime.listUserCustomerHeaderPreferences.bind(runtime),
+    setUserCustomerHeaderPreference: runtime.setUserCustomerHeaderPreference.bind(runtime),
     listUserMasterDataPreferenceHiddenKeys: runtime.listUserMasterDataPreferenceHiddenKeys.bind(runtime),
     setUserMasterDataPreferenceVisibility: runtime.setUserMasterDataPreferenceVisibility.bind(runtime),
     listUserMasterDataPreferenceOptions: runtime.listUserMasterDataPreferenceOptions.bind(runtime),

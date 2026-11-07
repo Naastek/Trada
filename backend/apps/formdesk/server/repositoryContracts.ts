@@ -106,6 +106,8 @@ export interface Repository {
   listMasterDataVisibility(resource: MasterDataVisibilityResource, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
   setMasterDataVisibleUsers(resource: MasterDataVisibilityResource, recordId: string, userIds: string[], actor: PermissionAuditActor, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
   setUserFavoriteProduct(userId: string, productId: string, favorite: boolean): string[]
+  listUserCustomerHeaderPreferences(userId: string): Record<string, { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }>
+  setUserCustomerHeaderPreference(userId: string, customerId: string, input: { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }): void
   listUserMasterDataPreferenceHiddenKeys(userId: string): Record<MasterDataResourceName, string[]>
   setUserMasterDataPreferenceVisibility(
     userId: string,
