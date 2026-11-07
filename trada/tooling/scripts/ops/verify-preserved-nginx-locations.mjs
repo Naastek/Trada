@@ -219,7 +219,7 @@ function arraysEqual(left, right) {
 }
 
 function isMaintenanceGateHeader(node) {
-  return arraysEqual(node.headerTokens, maintenanceGateHeader)
+  return arraysEqual(node.headerTokens, maintenanceGateHeader) || arraysEqual(node.headerTokens, ['location', '~', '^/trada(?:/|$)(?!folio/internal/consumers/)'])
 }
 
 function isExactMaintenanceGate(node) {
