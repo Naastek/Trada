@@ -512,6 +512,7 @@ case "\${1:-}" in
     exec "${process.execPath}" "$@"
     ;;
   *create-trada-maintenance-nginx.mjs)
+    if [[ -n "\${TRADA_TEST_FAILED_RELEASE:-}" ]]; then exec "${process.execPath}" "$@"; fi
     cp -- "$2" "$3"
     printf '\n# TRADA_MAINTENANCE_GATE\n' >> "$3"
     ;;
