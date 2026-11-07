@@ -114,9 +114,9 @@ export function DraftWorkbench({
     addCargoToVehicle, removeVehicle, addVehicle, unrecognizedItems,
     setUnrecognizedItems, directFolioResources, folioCatalogErrors, isSummaryOpen,
     missingFields, summaryTriggerRef, setSummaryInitialFocus, setIsSummaryOpen,
-    isSigningOpen, setIsSigningOpen, canExport, handleExport,
+    isSigningOpen, setIsSigningOpen, canExport, exportBlockers, handleExport,
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, firstIncompleteField,
-    focusFirstIncompleteField, handleRecognitionModeChange, handleCopyRawInputTemplate, handleRecognize,
+    focusFirstIncompleteField, focusIncompleteField, handleRecognitionModeChange, handleCopyRawInputTemplate, handleRecognize,
     recognitionVehicleGroups, vehicleRawInputs, updateVehicleRawInput, rawInputs,
     updateRawInput, draftInfoPanelClassName, highlightMissing, visibleLocal,
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,
@@ -319,10 +319,19 @@ export function DraftWorkbench({
         <div className="draft-completion" aria-label="制单完成度">
           <div className="draft-completion__summary">
             <strong>{canExport ? '可导出' : '不可导出'}</strong>
-            <span>建议补充 {attentionMissingFields.length} 项</span>
+            <span>必填未完成 {missingFields.length} 项</span>
           </div>
           <div className="draft-completion__meter" aria-hidden="true"><span style={{ width: `${draftCompletionPercent}%` }} /></div>
           <Button disabled={!firstIncompleteField} onClick={focusFirstIncompleteField}>定位第一个缺失字段</Button>
+          {exportBlockers.map(reason => <p key={reason} role="status">{reason}</p>)}
+          {missingFields.length > 0 ? <div aria-label="导出必填项">
+            {missingFields.map(field => <Button key={field} onClick={() => focusIncompleteField(field)}>补填{field}</Button>)}
+          </div> : null}
+          <div aria-label="建议补充（不影响导出）">
+            <p>建议补充（不影响导出） {attentionMissingFields.filter(field => !missingFields.includes(field)).length} 项</p>
+            {attentionMissingFields.filter(field => !missingFields.includes(field)).map(field =>
+              <Button key={field} onClick={() => focusIncompleteField(field)}>补充{field}</Button>)}
+          </div>
         </div>
       </FloatingPopover>
 
@@ -455,7 +464,7 @@ export function DraftWorkbench({
               <div className="panel-heading">
                 <h2>提货单信息</h2>
                 {highlightMissing ? (
-                  <span className="muted">建议补充 {attentionMissingFields.length} 项</span>
+                  <span className="muted">必填未完成 {missingFields.length} 项</span>
                 ) : null}
               </div>
               <div className="draft-document-grid">

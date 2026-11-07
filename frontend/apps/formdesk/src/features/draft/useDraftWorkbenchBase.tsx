@@ -138,11 +138,15 @@ export function useDraftWorkbenchBase({
   const contractRequired = draftRequiresContract(draft, bootstrap.masterData.products)
   const missingFields = getDraftExportMissingFields(draft, bootstrap.masterData.products)
   const attentionMissingFields = getDraftAttentionMissingFields(draft, bootstrap.masterData.products)
-  const canExport = !isReadOnly && Boolean(customerIdentityCatalog) && !isLegacyGroupCustomer(customerIdentityCatalog, draft.customerId) &&
-    canAccessFormDeskPermission(bootstrap.currentUser, 'formdesk.document.exportPdf') &&
-    pendingFolioSnapshots === 0 &&
-    ![...folioSnapshotErrors].some(key => selectedFolioSourceKeys(draft).has(key)) &&
-    missingFields.length === 0
+  const exportBlockers = [
+    ...(isReadOnly ? ['当前为只读模式'] : []),
+    ...(!customerIdentityCatalog ? [customerIdentityError || '客户身份正在核对，请稍后重试'] : []),
+    ...(isLegacyGroupCustomer(customerIdentityCatalog, draft.customerId) ? ['客户仍关联集团，请选择具体往来主体'] : []),
+    ...(!canAccessFormDeskPermission(bootstrap.currentUser, 'formdesk.document.exportPdf') ? ['当前账号没有单据导出权限'] : []),
+    ...(pendingFolioSnapshots > 0 ? ['正在获取共同目录资料，请稍后重试'] : []),
+    ...([...folioSnapshotErrors].some(key => selectedFolioSourceKeys(draft).has(key)) ? ['共同目录资料获取失败，请重新选择相关资料'] : []),
+  ]
+  const canExport = exportBlockers.length === 0 && missingFields.length === 0
   const highlightMissing = attentionMissingFields.length > 0
   const draftInfoPanelClassName = [
     'panel draft-info-panel',
@@ -827,7 +831,7 @@ export function useDraftWorkbenchBase({
     updateVehicleFields, updateLineItem, updateDraft, setUnrecognizedItems,
     setRecognitionMode, signaturePresets, stampPresets, selectedSignaturePresetId,
     selectedStampPresetId, signingTargetSide, setSelectedSignatureLayer, selectedSignatureLayer,
-    selectedLayer, canExport, missingFields, resolved,
+    selectedLayer, canExport, exportBlockers, missingFields, resolved,
     folioSnapshots, setFolioSnapshotErrors, firstIncompleteField, hasLineMissing,
     bindingFolioResource, selectableProducts, directFolioOptions, hasMissingField,
     setProductSelectionScope, productSelectionScope, expandedLineItems, unrecognizedItems,

@@ -120,7 +120,7 @@ export function useDraftWorkbench({
     updateVehicleFields, updateLineItem, updateDraft, setUnrecognizedItems,
     setRecognitionMode, signaturePresets, stampPresets, selectedSignaturePresetId,
     selectedStampPresetId, signingTargetSide, setSelectedSignatureLayer, selectedSignatureLayer,
-    selectedLayer, canExport, missingFields, resolved,
+    selectedLayer, canExport, exportBlockers, missingFields, resolved,
     folioSnapshots, setFolioSnapshotErrors, firstIncompleteField, hasLineMissing,
     bindingFolioResource, selectableProducts, directFolioOptions, hasMissingField,
     setProductSelectionScope, productSelectionScope, expandedLineItems, unrecognizedItems,
@@ -839,7 +839,7 @@ export function useDraftWorkbench({
 
   async function handleExport() {
     if (!canExport) {
-      onToast(`请先补全：${missingFields.join('、')}`, 'error')
+      onToast([...exportBlockers, ...(missingFields.length ? [`请先补全：${missingFields.join('、')}`] : [])].join('；'), 'error')
       return
     }
 
@@ -873,7 +873,11 @@ export function useDraftWorkbench({
   }
 
   function focusFirstIncompleteField() {
-    if (!firstIncompleteField) {
+    focusIncompleteField(firstIncompleteField)
+  }
+
+  function focusIncompleteField(field: string | null) {
+    if (!field) {
       return
     }
 
@@ -883,10 +887,10 @@ export function useDraftWorkbench({
       ),
     )
     const target = controls.find((control) => {
-      if (control.getAttribute('aria-label') === firstIncompleteField) {
+      if (control.getAttribute('aria-label') === field) {
         return true
       }
-      if (control.getAttribute('placeholder') === firstIncompleteField) {
+      if (control.getAttribute('placeholder') === (field === '车牌号' ? '车号' : field)) {
         return true
       }
 
@@ -898,7 +902,7 @@ export function useDraftWorkbench({
             ?.trim()
         : ''
 
-      return fieldLabelText === firstIncompleteField
+      return fieldLabelText === field
     })
 
     target?.focus({ preventScroll: true })
@@ -918,9 +922,9 @@ export function useDraftWorkbench({
     addCargoToVehicle, removeVehicle, addVehicle, unrecognizedItems,
     setUnrecognizedItems, directFolioResources, folioCatalogErrors, isSummaryOpen,
     missingFields, summaryTriggerRef, setSummaryInitialFocus, setIsSummaryOpen,
-    isSigningOpen, setIsSigningOpen, canExport, handleExport,
+    isSigningOpen, setIsSigningOpen, canExport, exportBlockers, handleExport,
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, firstIncompleteField,
-    focusFirstIncompleteField, handleRecognitionModeChange, handleCopyRawInputTemplate, handleRecognize,
+    focusFirstIncompleteField, focusIncompleteField, handleRecognitionModeChange, handleCopyRawInputTemplate, handleRecognize,
     recognitionVehicleGroups, vehicleRawInputs, updateVehicleRawInput, rawInputs,
     updateRawInput, draftInfoPanelClassName, highlightMissing, visibleLocal,
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,

@@ -154,6 +154,50 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(screen.getByLabelText('合同编号')).toHaveFocus()
   })
 
+  it('列出缺失抬头并分别定位，不把必填混称为建议', async () => {
+    bootstrap.customerHeaderDefaults = {}
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    await userEvent.click(screen.getByRole('button', { name: '制单检查' }))
+    const completion = screen.getByRole('dialog', { name: '制单完成度' })
+    expect(completion).toHaveTextContent(/必填未完成 \d+ 项/)
+    for (const label of ['提货抬头', '送货抬头']) {
+      await userEvent.click(within(completion).getByRole('button', { name: `补填${label}` }))
+      expect(screen.getByLabelText(label)).toHaveFocus()
+    }
+    expect(within(completion).getByLabelText('建议补充（不影响导出）')).not.toHaveTextContent('抬头')
+    expect(screen.getByRole('button', { name: '制单导出' })).toBeDisabled()
+  })
+
+  it('两辆实车和空白占位只要求补选抬头，补齐后可导出', async () => {
+    bootstrap.customerHeaderDefaults = {}
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    for (const index of [1, 2]) {
+      fireEvent.change(screen.getByLabelText(`第${index}车原文识别`), { target: {
+        value: `合同编号：UP-2026-001\n起止地：测试提货仓-测试收货仓\n车号：苏A1000${index}\n司机姓名：测试司机${index}\n装运数量：20件`,
+      } })
+    }
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+    await userEvent.click(screen.getByRole('button', { name: '展开第2车明细' }))
+    for (const index of [1, 2]) {
+      selectChoice(await screen.findByLabelText(`第${index}车货物1产品`), 'product-butter')
+    }
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
+    fireEvent.change(screen.getByLabelText('收货人'), { target: { value: '测试收货员' } })
+    await userEvent.click(screen.getByRole('button', { name: '制单检查' }))
+    const completion = screen.getByRole('dialog', { name: '制单完成度' })
+    expect(completion).toHaveTextContent('必填未完成 2 项')
+    for (const label of ['提货抬头', '送货抬头']) {
+      selectChoice(screen.getByLabelText(label), 'service-giverny')
+    }
+    await waitFor(() => expect(screen.getByRole('button', { name: '制单导出' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))).toBe(true))
+  })
+
   it('highlights and focuses missing receiving contact fields consistently', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
