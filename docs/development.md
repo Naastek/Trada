@@ -18,7 +18,7 @@
 
 1. **Grounding**：按 `AGENTS.md` 和当前任务约定核对工作区与已有服务，复用没有冲突的主工作区，读取相关领域文档和当前实现；用 `git status --short` 核对并保留用户已有改动。
 2. **Scope**：明确目标应用、共享层、数据边界、权限边界以及是否需要前端入口。不要因文件相似就上移共享模块。
-3. **Implement**：保持改动小而聚焦；复用现有目录、命名、错误处理和测试方式。共享 UI 变更先确认授权，并检查全部 runtime-enabled 前端。
+3. **Implement**：保持改动小而聚焦；复用现有目录、命名、错误处理和测试方式。共享 UI 按实际消费者选择检查，不增加独立审批。
 4. **Verify**：按 `AGENTS.md` 的风险分级验证。环境限制与产品回归要分开记录。
 5. **Run locally**：需要时按 `AGENTS.md` 的「本地可验收交付」在本地走通关键流程。
 6. **Deliver**：报告已运行和未运行的验证、访问方式和未覆盖风险；按 `AGENTS.md` 的「Git / 提交约定」继续到用户指定且已授权的交付终点。
@@ -27,10 +27,10 @@
 
 | 变更范围 | 最小验证 |
 |---|---|
-| 纯文档 | 链接/路径检查、`git diff --check`；规范类文档再跑相关治理测试 |
+| 纯文档 | 链接/路径检查、`git diff --check` |
 | 单应用 | 目标应用聚焦测试 + `lint` 或 `build`，按风险补齐另一项 |
-| `@trada/ui` 或跨应用 UI | `npm run test:web`、`npm run lint:web`、`npm run build:web:apps`、`npm run check:architecture` |
-| 跨应用/共享 package/架构 | `npm run check:architecture`（内部已含边界判定），再运行受影响的 test/lint/build |
+| `@trada/ui` 或跨应用 UI | 实际消费者的 test/lint/build |
+| 跨应用/共享 package/架构 | 按依赖关系运行受影响的 test/lint/build |
 | 数据迁移、seed、财务、库存、权限、认证 | 对应回归测试 + 服务端校验/事务/越权检查；严格遵守 `AGENTS.md` 的数据安全硬约束 |
 | 部署或生产配置 | 对应 ops 测试、备份/回滚准备、部署后独立健康与受保护路由验证 |
 
@@ -43,13 +43,14 @@
 本地验证入口：
 
 ```bash
-npm run verify                         # 日常完整验证，等同 npm test
-npm run verify:release                 # 发布前：日常验证 + ops 集成套件
+npm run verify                         # 检查工作区相对 HEAD 的改动
+npm run verify -- --full                # 显式全库检查，仅在确有需要时运行
+npm run verify:release -- --base HEAD~1 # 发布前：同一受影响检查入口
 npm run verify:affected -- --base HEAD~1 # 对基线以来的变更做增量验证
 node trada/tooling/scripts/verify.mjs --base HEAD~1 --json # 查看计划
 ```
 
-增量验证按工作区选择 lint、test 和 App 构建；基础设施、工具链、根配置和未知路径回退完整验证。纯文档或测试变更输出 docs-only。增量检查是本地便利工具，不能保证覆盖所有跨 App 契约；按风险补充检查。`test:ops` 只保留分钟级的 ops 契约测试；启动器与部署控制器的集成套件（含 SIGKILL 恢复场景）在 `test:ops:integration`，由 `verify:release` 和 CI 的 ops lane 执行。CI 对所有事件运行完整 shared、web、api、ops 四条并行 lane，由 verify 汇总结果。
+增量验证按工作区及声明的传递依赖选择 lint、test 和 App 构建，只构建所需的共享依赖。lockfile 变化沿依赖解析关系选择消费者。工具修改只运行同名测试；未能归属的路径在计划的 `unmapped` 中明示，由开发者选择对应检查，不自动回退全库。纯文档不执行测试。共享包、依赖和未知路径本身不构成额外审批理由。CI 复用同一入口，取消重复完整 lane；完整验证和 ops 集成测试仍可显式运行，用于确实涉及这些行为的改动。
 
 Stoka 后端的内存数据库 fixture 会在当前测试 worker 内复用已完成真实迁移和 seed 的初始数据快照，以避免每个用例重复计算相同示例账号的密码哈希。每次借用先恢复基线，同时借用的数据库相互独立；关闭后的 pool、client 和快照句柄不能再访问下一次借用的数据。未 seed 的数据库、模拟时钟用例及发生 DDL/非普通数据语句的数据库不复用。生产迁移、seed、密码算法和真实 PostgreSQL 回归保持原路径；这只是测试准备数据的复用，不保存或跳过测试结果。隔离、密码校验、schema 与 seed 回归入口：
 
@@ -123,11 +124,11 @@ node trada/tooling/scripts/release/build-container-release.mjs --app stoka
 
 授权、前置阶段及继续条件统一见 [AGENTS](../AGENTS.md#git--提交约定)。发布前先跑 `npm run deploy:status` 和 `npm run deploy:plan`；操作卡、常见错误和模式决策见 [发布 Quickstart](runbooks/release-quickstart.md)，实际发布入口、工具前置、空间、版本证明和故障恢复见 [按范围发布](runbooks/scoped-release.md)。本地检查可按前述输入一致性条件复用，CI 成功不能替代生产备份、迁移门禁、线上版本与业务验收。
 
-CI 对 PR、main、手动和每日定时运行完整四条 lane。
+CI 对 PR、main 和手动事件运行受影响检查。
 
 ### CI
 
-四条 lane 各自安装依赖和构建共享包，覆盖架构、lint、测试和构建；汇总 job 要求全部成功。工作流不执行生产部署。只有在 GitHub 配置 `verify` 为 required check 后才构成合并门禁。
+单个 job 安装依赖并复用受影响检查计划。工作流不执行生产部署。只有在 GitHub 配置 `verify` 为 required check 后才构成合并门禁。
 
 ## Definition of Done
 

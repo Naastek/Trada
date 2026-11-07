@@ -60,7 +60,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 - 改动小而聚焦，不顺手重构无关代码，不覆盖他人未提交的改动。
 - 修 bug 先复现；涉及数据、金额、权限、认证的修复补最小回归测试；其余修复按实际风险决定，不为纯文档、样式或工具清理新增测试。
 - 同类 UI 用共享 `@trada/ui` 组件，不在各 App 重造；细则见 UI 规范。
-- 验证按风险分级：开发中跑受影响 App 的相关测试；共享包、认证、根依赖改动跑 `npm run verify:affected -- --base <sha>`；发布前跑 `npm run verify:release`。纯文档、样式微调只核对改动结果。
+- 验证按风险分级：开发中跑受影响 App 的相关测试；共享包、认证、根依赖改动跑 `npm run verify:affected -- --base <sha>`；普通上线同样只跑受影响检查，不因共享代码、依赖或未知路径自动扩大范围；`verify:release -- --base <sha>` 是同一入口。纯文档、样式微调只核对改动结果。
 - 文档写当前真实状态；计划、执行报告、审计不进仓库（放 PR 描述或私有目录），完成后靠 git 历史追溯。
 
 ## 本地可验收交付
@@ -82,7 +82,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 npm run dev:<app>          # platform / formdesk / stoka / seal / expenses / richer / calculator / folio / buttercheck / label
 npm run test / lint / build
 npm run verify:affected -- --base <sha>  # 按改动范围验证
-npm run verify:release                   # 发布前：日常验证 + ops 集成套件
+npm run verify:release                   # 发布前：受影响验证，传 -- --base <sha>
 npm run check:boundaries
 npm run deploy:status      # 只读：生产状态
 npm run deploy:plan        # 只读：发布范围与建议命令

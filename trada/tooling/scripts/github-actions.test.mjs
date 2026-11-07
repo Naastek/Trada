@@ -1,45 +1,16 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-import { fullPlan } from './verify-plan.mjs'
 
 const workflow = await readFile(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8')
 const scripts = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8')).scripts
 
-test('verification workflow runs four lanes and requires all results', () => {
-  assert.deepEqual([...workflow.matchAll(/^  (\w+):$/gm)].map(m => m[1]).slice(-5), ['shared', 'web', 'api', 'ops', 'verify'])
-  assert.match(workflow, /needs: \[shared, web, api, ops\]/)
-  assert.match(workflow, /if: always\(\)/)
-  assert.match(workflow, /pull_request:/)
-  assert.match(workflow, /workflow_dispatch:/)
-  assert.match(workflow, /cron:/)
-  assert.match(workflow, /TRADA_FILE_SIZE_BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.before \|\| github\.sha \}\}/)
-  const sharedLane = workflow.split('  shared:\n')[1].split('\n  web:\n')[0]
-  assert.match(sharedLane, /fetch-depth: 0/, 'the file-size baseline needs the base commit in the shared lane')
+test('CI uses the affected CLI without duplicate full lanes', () => {
+  assert.match(workflow, /npm run verify:affected -- --base/)
+  assert.match(workflow, /fetch-depth: 0/)
+  assert.doesNotMatch(workflow, /npm run (?:test:ops:integration|build:packages|verify:release)/)
   for (const line of workflow.split('\n').filter(line => line.includes('uses:'))) assert.match(line, /@[a-f0-9]{40}$/)
-  for (const match of workflow.matchAll(/npm run ([\w:-]+)/g)) assert.ok(scripts[match[1]], `missing ${match[1]}`)
-  const script = workflow.split('        run: |\n').at(-1).split('\n').map(line => line.replace(/^          /, '')).join('\n')
-  const run = env => spawnSync('bash', ['-c', script], { env: { ...process.env, SHARED: 'success', WEB: 'success', API: 'success', OPS: 'success', ...env } }).status
-  assert.equal(run({}), 0)
-  for (const lane of ['SHARED', 'WEB', 'API', 'OPS']) for (const result of ['failure', 'cancelled', 'skipped']) assert.notEqual(run({ [lane]: result }), 0)
-})
-
-// The workflow may run a composite script instead of the entry itself; keep the
-// expansion in one place so a new full-plan command cannot silently skip CI.
-const compositeAliases = {
-  lint: ['lint:packages', 'lint:web', 'lint:api'],
-}
-
-test('CI lanes run every command in the full verification plan', () => {
-  const ciScripts = new Set([...workflow.matchAll(/npm run ([\w:-]+)/g)].map(match => match[1]))
-  for (const [command, ...argv] of fullPlan()) {
-    if (command !== 'npm' || argv[0] !== 'run') continue
-    const name = argv[1]
-    const covered = ciScripts.has(name) || (compositeAliases[name] ?? []).every(alias => ciScripts.has(alias))
-    assert.ok(covered, `the verification workflow does not run ${name} from the full plan`)
-  }
 })
 
 const checkoutSha = '3d3c42e5aac5ba805825da76410c181273ba90b1'

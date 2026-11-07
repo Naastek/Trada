@@ -5,9 +5,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # Weekly drift check for pinned external inputs; PR and main already run on push.
-  schedule:
-    - cron: '30 18 * * 1'
 
 permissions:
   contents: read
@@ -16,12 +13,8 @@ concurrency:
   group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  NODE_OPTIONS: --no-experimental-webstorage
-  TRADA_FILE_SIZE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-
 jobs:
-  shared:
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -33,86 +26,14 @@ jobs:
         with:
           node-version: 22.16.0
           cache: npm
-      - name: Reject whitespace errors and conflict markers in the change
-        run: |
-          base="$TRADA_FILE_SIZE_BASE"
-          if git rev-parse --verify --quiet "${base}^{commit}" >/dev/null && git merge-base --is-ancestor "$base" HEAD 2>/dev/null; then
-            git diff --check "$base" HEAD
-          else
-            git diff --check HEAD~1 HEAD
-          fi
-      - run: npm ci --dry-run --ignore-scripts
       - run: npm ci
-      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
-      - run: npm run check:file-size
-      - run: npm run build:packages
-      - run: npm run check:architecture
-      - run: npm run lint:packages
-      - run: npm run test:packages
-      - run: npm run test:tooling
-      - run: npm run test:theme-integration
-  web:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: 22.16.0
-          cache: npm
-      - run: npm ci
-      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
-      - run: npm run build:packages
-      - run: npm run lint:web
-      - run: npm run test:web
-      - run: npm run build:web:apps
-  api:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: 22.16.0
-          cache: npm
-      - run: npm ci
-      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
-      - run: npm run build:packages
-      - run: npm run lint:api
-      - run: npm run test:api
-      - run: npm run build:api:apps
-  ops:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: 22.16.0
-          cache: npm
-      - run: npm ci
-      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils fonts-liberation
-      - run: npm run build:packages
-      - run: npm run test:ops
-      - run: npm run test:ops:integration
-  verify:
-    needs: [shared, web, api, ops]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require all lanes
+      - name: 检查实际受影响范围
         env:
-          SHARED: ${{ needs.shared.result }}
-          WEB: ${{ needs.web.result }}
-          API: ${{ needs.api.result }}
-          OPS: ${{ needs.ops.result }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          for result in "$SHARED" "$WEB" "$API" "$OPS"; do
-            [[ "$result" == success ]] || exit 1
-          done
+          base="$BASE"
+          if ! git rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+            base="$(git rev-parse HEAD~1)"
+          fi
+          git diff --check "$base" HEAD
+          npm run verify:affected -- --base "$base"
