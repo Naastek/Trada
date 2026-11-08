@@ -186,7 +186,7 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
       ...options,
       mode: 'apply',
       beforeAccountErasurePhase: ({ phase }) => {
-        if (phase === 'fapiaorule') throw new Error('synthetic post-Label checkpoint interruption')
+        if (phase === 'seal') throw new Error('synthetic post-Label checkpoint interruption')
       },
     }), /synthetic post-Label checkpoint interruption/)
     const labelDrift = new DatabaseSync(paths.label)
@@ -584,8 +584,8 @@ test('cross-App erasure resumes from one durable backup set and never deletes po
     const artifactNames = Object.values(manifest.artifacts).map((entry) => entry.filename).sort()
     let checkpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))
     assert.deepEqual(
-      { expenses: checkpoint.phases.expenses, fapiaorule: checkpoint.phases.fapiaorule, seal: checkpoint.phases.seal },
-      { expenses: true, fapiaorule: true, seal: false },
+      { expenses: checkpoint.phases.expenses, seal: checkpoint.phases.seal },
+      { expenses: true, seal: false },
     )
 
     const formdeskDrift = new DatabaseSync(paths.formdesk)
@@ -627,7 +627,7 @@ test('cross-App erasure resumes from one durable backup set and never deletes po
     assert.equal(completed.platform.sharedAccounts, 1)
     assert.equal(completed.formdesk.users, 1)
     assert.equal(completed.seal.profiles, 1)
-    assert.deepEqual(completed.fapiaorule, { retired: true, skipped: true })
+    assert.equal(Object.hasOwn(completed, 'fapiaorule'), false)
     assert.equal(completed.stoka, null)
     assert.deepEqual(await readFile(manifestPath), manifestBefore)
     const finalEntries = (await readdir(paths.backupDir)).sort()

@@ -1,0 +1,13 @@
+[Unit]
+Description=Bound idle shared-host BuildKit cache without stopping services
+Requires=docker.service
+After=docker.service
+OnFailure=shared-backup-health.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/shared-builder-cache-gc
+SuccessExitStatus=75
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=2h

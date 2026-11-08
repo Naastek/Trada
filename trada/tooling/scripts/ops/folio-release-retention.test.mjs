@@ -123,3 +123,22 @@ test('read-only CLI emits a reviewable plan and never removes source directories
   assert.deepEqual(JSON.parse(result.stdout).roots, [old.releasePath])
   assert.equal(fs.readdirSync(f.releases).length, 3)
 })
+
+test('App/frontend overlay protects its sources and rollback without blocking unrelated retirement', t => {
+  const f = fixture(t), retired = f.activate(), frontend = f.activate(), backend = f.activate()
+  f.activate(); const current = f.activate()
+  const overlay = { schemaVersion: 2, runtimeCommit: current.commit, runtimeRelease: path.basename(current.releasePath),
+    inventory: { schemaVersion: 1, commit: backend.commit, files: { 'package.json': '100644:' + 'a'.repeat(40) }, nginxHash: 'sha256:' + 'b'.repeat(64) },
+    frontends: { formdesk: { commit: frontend.commit } }, backends: { formdesk: { root: backend.releasePath } },
+    backendRollbacks: { formdesk: { root: frontend.releasePath } } }
+  const file = path.join(f.root, 'frontend-source.json')
+  fs.writeFileSync(file, JSON.stringify(overlay))
+  assert.deepEqual(f.plan().roots, [retired.releasePath])
+  overlay.backends.formdesk.root = f.root
+  fs.writeFileSync(file, JSON.stringify(overlay))
+  assert.throws(f.plan, /outside releases/)
+  overlay.backends.formdesk.root = backend.releasePath
+  overlay.runtimeCommit = retired.commit
+  fs.writeFileSync(file, JSON.stringify(overlay))
+  assert.throws(f.plan, /anchor differs/)
+})

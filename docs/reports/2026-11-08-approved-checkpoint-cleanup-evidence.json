@@ -1,0 +1,1775 @@
+{
+  "approvalEvidenceSha256": "d300a2ba5300f8cd6000e15a311f98ed5a77093fab6e1b74e6c29e1f9cfba768",
+  "approvedOriginalsStillPresent": [],
+  "completedAt": "2026-11-07T23:38:03.414119+00:00",
+  "diskAfter": "Filesystem        1B-blocks        Used   Available Use% Mounted on\n/dev/vda2      158402535424 84184924160 67651489792  56% /\n",
+  "diskBefore": "Filesystem        1B-blocks         Used   Available Use% Mounted on\n/dev/vda2      158402535424 113755992064 38080421888  75% /\n",
+  "diskFinal": "Filesystem        1B-blocks        Used   Available Use% Mounted on\n/dev/vda2      158402535424 84185026560 67651387392  56% /\n",
+  "items": [
+    {
+      "allocatedBytesBefore": 566378496,
+      "path": "/opt/trada/.trada-deploy/backups/03fa65adcb68-20261022T064122Z-79773",
+      "snapshot": "f3ff85d912a820b164dabcbdbe04aeff7d6dcf222af267b031a19e5078617e24",
+      "status": "deleted",
+      "treeDigest": "8afcc79d8c847481d4d6c53d4c5f9f37213816d8c645688772a3add0fdb3d3ba",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 561979392,
+      "path": "/opt/trada/.trada-deploy/backups/03fa65adcb68-20261022T064122Z-79773-quiesced",
+      "snapshot": "f3ff85d912a820b164dabcbdbe04aeff7d6dcf222af267b031a19e5078617e24",
+      "status": "deleted",
+      "treeDigest": "8afcc79d8c847481d4d6c53d4c5f9f37213816d8c645688772a3add0fdb3d3ba",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-03fa65adcb68-20261022T064122Z-79773",
+      "snapshot": "f3ff85d912a820b164dabcbdbe04aeff7d6dcf222af267b031a19e5078617e24",
+      "status": "deleted",
+      "treeDigest": "8afcc79d8c847481d4d6c53d4c5f9f37213816d8c645688772a3add0fdb3d3ba",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 228126720,
+      "path": "/opt/trada/.trada-deploy/backups/11e9bf675545-20260928T043057Z-71917",
+      "snapshot": "1164d7965c6ce5c38c33a6cc7a43fce25a2b19a512c22defec5c9c47c127f1bf",
+      "status": "deleted",
+      "treeDigest": "6b306c6af9bdfe6945e41f9f8221396ff9ba8aeced6bff5a6889d5587c322991",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 224407552,
+      "path": "/opt/trada/.trada-deploy/backups/11e9bf675545-20260928T043057Z-71917-quiesced",
+      "snapshot": "1164d7965c6ce5c38c33a6cc7a43fce25a2b19a512c22defec5c9c47c127f1bf",
+      "status": "deleted",
+      "treeDigest": "6b306c6af9bdfe6945e41f9f8221396ff9ba8aeced6bff5a6889d5587c322991",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-11e9bf675545-20260928T043057Z-71917",
+      "snapshot": "1164d7965c6ce5c38c33a6cc7a43fce25a2b19a512c22defec5c9c47c127f1bf",
+      "status": "deleted",
+      "treeDigest": "6b306c6af9bdfe6945e41f9f8221396ff9ba8aeced6bff5a6889d5587c322991",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 690790400,
+      "path": "/opt/trada/.trada-deploy/backups/131a9ea81eaf-20261103T061742Z-9144",
+      "snapshot": "a118c942f2197f9392a7c34886612d26526463ab0dcd6947b64300c9b04bcd60",
+      "status": "deleted",
+      "treeDigest": "79df3cde1a20e9e5fca8e0d1beeab3d7a7bab8507a87c353895f5a65457a8918",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "allocatedBytesBefore": 690802688,
+      "path": "/opt/trada/.trada-deploy/backups/131a9ea81eaf-20261103T061742Z-9144-quiesced",
+      "snapshot": "a118c942f2197f9392a7c34886612d26526463ab0dcd6947b64300c9b04bcd60",
+      "status": "deleted",
+      "treeDigest": "79df3cde1a20e9e5fca8e0d1beeab3d7a7bab8507a87c353895f5a65457a8918",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "allocatedBytesBefore": 2633728,
+      "path": "/var/backups/trada/richer/deploy-131a9ea81eaf-20261103T061742Z-9144",
+      "snapshot": "a118c942f2197f9392a7c34886612d26526463ab0dcd6947b64300c9b04bcd60",
+      "status": "deleted",
+      "treeDigest": "79df3cde1a20e9e5fca8e0d1beeab3d7a7bab8507a87c353895f5a65457a8918",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "allocatedBytesBefore": 601804800,
+      "path": "/opt/trada/.trada-deploy/backups/1977eb282087-20261024T140635Z-37091",
+      "snapshot": "7df0f378750724557a32909624cfd42ced2019a1dbebf54621ac7392ff268deb",
+      "status": "deleted",
+      "treeDigest": "b41977985b176c31070d225f025148bd959889c42af1dab138372d566ce16299",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 597331968,
+      "path": "/opt/trada/.trada-deploy/backups/1977eb282087-20261024T140635Z-37091-quiesced",
+      "snapshot": "7df0f378750724557a32909624cfd42ced2019a1dbebf54621ac7392ff268deb",
+      "status": "deleted",
+      "treeDigest": "b41977985b176c31070d225f025148bd959889c42af1dab138372d566ce16299",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-1977eb282087-20261024T140635Z-37091",
+      "snapshot": "7df0f378750724557a32909624cfd42ced2019a1dbebf54621ac7392ff268deb",
+      "status": "deleted",
+      "treeDigest": "b41977985b176c31070d225f025148bd959889c42af1dab138372d566ce16299",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 20762624,
+      "path": "/opt/trada/.trada-deploy/backups/212df31122bb-20260913T055221Z-40928",
+      "snapshot": "96625a2fe00e88a47e6509d975630ba016a58bb04cd578c5e2984d191307aa1b",
+      "status": "deleted",
+      "treeDigest": "4a772bc5db90bf4847b58575ba652768b5695637d64a118c4271496e82194316",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 2621440,
+      "path": "/var/backups/trada/richer/deploy-212df31122bb-20260913T055221Z-40928",
+      "snapshot": "96625a2fe00e88a47e6509d975630ba016a58bb04cd578c5e2984d191307aa1b",
+      "status": "deleted",
+      "treeDigest": "4a772bc5db90bf4847b58575ba652768b5695637d64a118c4271496e82194316",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 171913216,
+      "path": "/opt/trada/.trada-deploy/backups/22e199e36fe1-20260926T224134Z-73054",
+      "snapshot": "54d65f8236313e14325fd6f3b4c5988c85f52b13bc2da6a75477dc11c26f6c31",
+      "status": "deleted",
+      "treeDigest": "92e6a50fb59f3ef59e60115093dd4886583d758c859eb7007de8c1b8eba669ca",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 8
+      }
+    },
+    {
+      "allocatedBytesBefore": 168243200,
+      "path": "/opt/trada/.trada-deploy/backups/22e199e36fe1-20260926T224134Z-73054-quiesced",
+      "snapshot": "54d65f8236313e14325fd6f3b4c5988c85f52b13bc2da6a75477dc11c26f6c31",
+      "status": "deleted",
+      "treeDigest": "92e6a50fb59f3ef59e60115093dd4886583d758c859eb7007de8c1b8eba669ca",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 8
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-22e199e36fe1-20260926T224134Z-73054",
+      "snapshot": "54d65f8236313e14325fd6f3b4c5988c85f52b13bc2da6a75477dc11c26f6c31",
+      "status": "deleted",
+      "treeDigest": "92e6a50fb59f3ef59e60115093dd4886583d758c859eb7007de8c1b8eba669ca",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 8
+      }
+    },
+    {
+      "allocatedBytesBefore": 590913536,
+      "path": "/opt/trada/.trada-deploy/backups/2ff663a6ae1f-20261024T051247Z-22832",
+      "snapshot": "4d56ad0fa6f54a3b4100574762ca145edcda2cdf1e5c9c78ee7b42d31e8dcf75",
+      "status": "deleted",
+      "treeDigest": "b3f5e3f67c76615ea6a4db899e2b33369f750e2b5e0c0a3d9ea9225a6e84f121",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 586485760,
+      "path": "/opt/trada/.trada-deploy/backups/2ff663a6ae1f-20261024T051247Z-22832-quiesced",
+      "snapshot": "4d56ad0fa6f54a3b4100574762ca145edcda2cdf1e5c9c78ee7b42d31e8dcf75",
+      "status": "deleted",
+      "treeDigest": "b3f5e3f67c76615ea6a4db899e2b33369f750e2b5e0c0a3d9ea9225a6e84f121",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-2ff663a6ae1f-20261024T051247Z-22832",
+      "snapshot": "4d56ad0fa6f54a3b4100574762ca145edcda2cdf1e5c9c78ee7b42d31e8dcf75",
+      "status": "deleted",
+      "treeDigest": "b3f5e3f67c76615ea6a4db899e2b33369f750e2b5e0c0a3d9ea9225a6e84f121",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 573202432,
+      "path": "/opt/trada/.trada-deploy/backups/49981a7056b8-20261023T051908Z-84556",
+      "snapshot": "32553a2f00b354a917f4fda1eeaf7ea6a6ea483b02567bfb5a3c1f119d54b9b4",
+      "status": "deleted",
+      "treeDigest": "ba8d087b0bd1f81532a64f2630b2789a806ba73424e41ce8086864c4bd2ce9a6",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 568791040,
+      "path": "/opt/trada/.trada-deploy/backups/49981a7056b8-20261023T051908Z-84556-quiesced",
+      "snapshot": "32553a2f00b354a917f4fda1eeaf7ea6a6ea483b02567bfb5a3c1f119d54b9b4",
+      "status": "deleted",
+      "treeDigest": "ba8d087b0bd1f81532a64f2630b2789a806ba73424e41ce8086864c4bd2ce9a6",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-49981a7056b8-20261023T051908Z-84556",
+      "snapshot": "32553a2f00b354a917f4fda1eeaf7ea6a6ea483b02567bfb5a3c1f119d54b9b4",
+      "status": "deleted",
+      "treeDigest": "ba8d087b0bd1f81532a64f2630b2789a806ba73424e41ce8086864c4bd2ce9a6",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 215707648,
+      "path": "/opt/trada/.trada-deploy/backups/4c4a65fe3245-20260927T140713Z-59196",
+      "snapshot": "b7d424c5d0c38b08639f3754001ff85b466694a6c22f3d2ade5c2c96ddab952b",
+      "status": "deleted",
+      "treeDigest": "8a81b2d0003964bb86e5298c3d3c1b00107b43f4a20cd63ab9d1747690ff24e1",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 211992576,
+      "path": "/opt/trada/.trada-deploy/backups/4c4a65fe3245-20260927T140713Z-59196-quiesced",
+      "snapshot": "b7d424c5d0c38b08639f3754001ff85b466694a6c22f3d2ade5c2c96ddab952b",
+      "status": "deleted",
+      "treeDigest": "8a81b2d0003964bb86e5298c3d3c1b00107b43f4a20cd63ab9d1747690ff24e1",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-4c4a65fe3245-20260927T140713Z-59196",
+      "snapshot": "b7d424c5d0c38b08639f3754001ff85b466694a6c22f3d2ade5c2c96ddab952b",
+      "status": "deleted",
+      "treeDigest": "8a81b2d0003964bb86e5298c3d3c1b00107b43f4a20cd63ab9d1747690ff24e1",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 6742016,
+      "path": "/opt/trada/.trada-deploy/backups/4f44ebc5de39-20260818T042719Z-4938",
+      "snapshot": "ff6fe38e3ad705c30c68f41e26ead3af15b02fe1bcd1631fa6c9debb33096040",
+      "status": "deleted",
+      "treeDigest": "394d4cea3b3ac54436c5fe3f9a65ec6b3b9ea7e808781a502bdccc910256d47f",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 5
+      }
+    },
+    {
+      "allocatedBytesBefore": 561553408,
+      "path": "/opt/trada/.trada-deploy/backups/5012ce6d1010-20261022T033719Z-43104",
+      "snapshot": "23a44e3d4ca832d427b867bb8e3e5a6709563943f2bbdaa3fe5db8b1c99796bc",
+      "status": "deleted",
+      "treeDigest": "170e2649710edd280ec2dd160cd8fd62b937042294d975d8306aae4c2a9624cc",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 557174784,
+      "path": "/opt/trada/.trada-deploy/backups/5012ce6d1010-20261022T033719Z-43104-quiesced",
+      "snapshot": "23a44e3d4ca832d427b867bb8e3e5a6709563943f2bbdaa3fe5db8b1c99796bc",
+      "status": "deleted",
+      "treeDigest": "170e2649710edd280ec2dd160cd8fd62b937042294d975d8306aae4c2a9624cc",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-5012ce6d1010-20261022T033719Z-43104",
+      "snapshot": "23a44e3d4ca832d427b867bb8e3e5a6709563943f2bbdaa3fe5db8b1c99796bc",
+      "status": "deleted",
+      "treeDigest": "170e2649710edd280ec2dd160cd8fd62b937042294d975d8306aae4c2a9624cc",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 22097920,
+      "path": "/opt/trada/.trada-deploy/backups/53c30bbb626c-20260914T142135Z-24616",
+      "snapshot": "18f908aea751275120a4f4af9bdfc2fe6bbaa39040a4b10720334022b541e33c",
+      "status": "deleted",
+      "treeDigest": "0cbe5bb8e6a65d995d313ae06572d0c9facfe607fad0222d1f28117511b1011c",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 2625536,
+      "path": "/var/backups/trada/richer/deploy-53c30bbb626c-20260914T142135Z-24616",
+      "snapshot": "18f908aea751275120a4f4af9bdfc2fe6bbaa39040a4b10720334022b541e33c",
+      "status": "deleted",
+      "treeDigest": "0cbe5bb8e6a65d995d313ae06572d0c9facfe607fad0222d1f28117511b1011c",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 112467968,
+      "path": "/opt/trada/.trada-deploy/backups/57e441124541-20261107T022752Z-44662",
+      "snapshot": "066dfd1dafd8a4038d172e042ff2a0cd8ff3b892cdf721b48c58a9104b2e30e4",
+      "status": "deleted",
+      "treeDigest": "bda52636e103b0473dcbd967947e42d73fcc7687b69ada9dc08c58f24fc6fa3e",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 18
+      }
+    },
+    {
+      "allocatedBytesBefore": 112472064,
+      "path": "/opt/trada/.trada-deploy/backups/57e441124541-20261107T022752Z-44662-quiesced",
+      "snapshot": "066dfd1dafd8a4038d172e042ff2a0cd8ff3b892cdf721b48c58a9104b2e30e4",
+      "status": "deleted",
+      "treeDigest": "bda52636e103b0473dcbd967947e42d73fcc7687b69ada9dc08c58f24fc6fa3e",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 18
+      }
+    },
+    {
+      "allocatedBytesBefore": 2641920,
+      "path": "/var/backups/trada/richer/deploy-57e441124541-20261107T022752Z-44662",
+      "snapshot": "066dfd1dafd8a4038d172e042ff2a0cd8ff3b892cdf721b48c58a9104b2e30e4",
+      "status": "deleted",
+      "treeDigest": "bda52636e103b0473dcbd967947e42d73fcc7687b69ada9dc08c58f24fc6fa3e",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 18
+      }
+    },
+    {
+      "allocatedBytesBefore": 20058112,
+      "path": "/opt/trada/.trada-deploy/backups/57ee6c5cacc9-20260912T191541Z-53713",
+      "snapshot": "6246021c3348d6e655a4bf2a4641b95d8be5d44b0017e1337a0f543fcfdc34a4",
+      "status": "deleted",
+      "treeDigest": "296698e02c459fe6c5fa0c0e6fbe14954877b1e45a2ffc09f1e849b23b7b8b34",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 2621440,
+      "path": "/var/backups/trada/richer/deploy-57ee6c5cacc9-20260912T191541Z-53713",
+      "snapshot": "6246021c3348d6e655a4bf2a4641b95d8be5d44b0017e1337a0f543fcfdc34a4",
+      "status": "deleted",
+      "treeDigest": "296698e02c459fe6c5fa0c0e6fbe14954877b1e45a2ffc09f1e849b23b7b8b34",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 109441024,
+      "path": "/opt/trada/.trada-deploy/backups/5e6b4f6b8606-20261104T150220Z-79509",
+      "snapshot": "8677925773d85974e166bff7c7f0e648712edeee8e9a21d9a0f628940913d8b8",
+      "status": "deleted",
+      "treeDigest": "083fbaf8de18b341f617e4dd3b9f43a896ba10e50a2d23f78b60e0ab3e1bde0d",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 18
+      }
+    },
+    {
+      "allocatedBytesBefore": 109449216,
+      "path": "/opt/trada/.trada-deploy/backups/5e6b4f6b8606-20261104T150220Z-79509-quiesced",
+      "snapshot": "8677925773d85974e166bff7c7f0e648712edeee8e9a21d9a0f628940913d8b8",
+      "status": "deleted",
+      "treeDigest": "083fbaf8de18b341f617e4dd3b9f43a896ba10e50a2d23f78b60e0ab3e1bde0d",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 18
+      }
+    },
+    {
+      "allocatedBytesBefore": 2633728,
+      "path": "/var/backups/trada/richer/deploy-5e6b4f6b8606-20261104T150220Z-79509",
+      "snapshot": "8677925773d85974e166bff7c7f0e648712edeee8e9a21d9a0f628940913d8b8",
+      "status": "deleted",
+      "treeDigest": "083fbaf8de18b341f617e4dd3b9f43a896ba10e50a2d23f78b60e0ab3e1bde0d",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 18
+      }
+    },
+    {
+      "allocatedBytesBefore": 313888768,
+      "path": "/opt/trada/.trada-deploy/backups/614c2603943d-20260930T112604Z-88521",
+      "snapshot": "d4c971df5b30ddffb146317e03927ff9581b3b8dd296c206df80ff4f6f9a9a14",
+      "status": "deleted",
+      "treeDigest": "4e4afa902c39ae595b18ff2afeeb3f3d9405227ffcfd14999c98c1b3aec21e8c",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 309915648,
+      "path": "/opt/trada/.trada-deploy/backups/614c2603943d-20260930T112604Z-88521-quiesced",
+      "snapshot": "d4c971df5b30ddffb146317e03927ff9581b3b8dd296c206df80ff4f6f9a9a14",
+      "status": "deleted",
+      "treeDigest": "4e4afa902c39ae595b18ff2afeeb3f3d9405227ffcfd14999c98c1b3aec21e8c",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-614c2603943d-20260930T112604Z-88521",
+      "snapshot": "d4c971df5b30ddffb146317e03927ff9581b3b8dd296c206df80ff4f6f9a9a14",
+      "status": "deleted",
+      "treeDigest": "4e4afa902c39ae595b18ff2afeeb3f3d9405227ffcfd14999c98c1b3aec21e8c",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 419438592,
+      "path": "/opt/trada/.trada-deploy/backups/7687846781d9-20261009T161655Z-21120",
+      "snapshot": "4c281cfd5bd37d8c6b7d26de25581753e5233e6cf6f7d43cf1401c7485cff15c",
+      "status": "deleted",
+      "treeDigest": "27eaa6ca35ea517e2fd9c6ab8600a9a3a9aa17df5c0731d06672bc53e2e7908a",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 415461376,
+      "path": "/opt/trada/.trada-deploy/backups/7687846781d9-20261009T161655Z-21120-quiesced",
+      "snapshot": "4c281cfd5bd37d8c6b7d26de25581753e5233e6cf6f7d43cf1401c7485cff15c",
+      "status": "deleted",
+      "treeDigest": "27eaa6ca35ea517e2fd9c6ab8600a9a3a9aa17df5c0731d06672bc53e2e7908a",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-7687846781d9-20261009T161655Z-21120",
+      "snapshot": "4c281cfd5bd37d8c6b7d26de25581753e5233e6cf6f7d43cf1401c7485cff15c",
+      "status": "deleted",
+      "treeDigest": "27eaa6ca35ea517e2fd9c6ab8600a9a3a9aa17df5c0731d06672bc53e2e7908a",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 560295936,
+      "path": "/opt/trada/.trada-deploy/backups/7a2f1ba9abfb-20261021T112025Z-54187",
+      "snapshot": "6ccbc0d9dd4b981afceaab5827f0ae6fac98da4344e9d8bf26b71e3685d9376d",
+      "status": "deleted",
+      "treeDigest": "0cc45879a6c42becb54ec053d0800f5a57ad6e48a436e572cda2fef2c8466923",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 555909120,
+      "path": "/opt/trada/.trada-deploy/backups/7a2f1ba9abfb-20261021T112025Z-54187-quiesced",
+      "snapshot": "6ccbc0d9dd4b981afceaab5827f0ae6fac98da4344e9d8bf26b71e3685d9376d",
+      "status": "deleted",
+      "treeDigest": "0cc45879a6c42becb54ec053d0800f5a57ad6e48a436e572cda2fef2c8466923",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-7a2f1ba9abfb-20261021T112025Z-54187",
+      "snapshot": "6ccbc0d9dd4b981afceaab5827f0ae6fac98da4344e9d8bf26b71e3685d9376d",
+      "status": "deleted",
+      "treeDigest": "0cc45879a6c42becb54ec053d0800f5a57ad6e48a436e572cda2fef2c8466923",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 20770816,
+      "path": "/opt/trada/.trada-deploy/backups/7ca919ff2f60-20260913T061344Z-54755",
+      "snapshot": "25bed675065c0f1009f1266e38bafef04f4555e3b593a1d3b79a8425b6b761e5",
+      "status": "deleted",
+      "treeDigest": "930cd71167d89762feac5b25a1d8e56b41f64b626d8c7cb7037b6c1c6b260233",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 2621440,
+      "path": "/var/backups/trada/richer/deploy-7ca919ff2f60-20260913T061344Z-54755",
+      "snapshot": "25bed675065c0f1009f1266e38bafef04f4555e3b593a1d3b79a8425b6b761e5",
+      "status": "deleted",
+      "treeDigest": "930cd71167d89762feac5b25a1d8e56b41f64b626d8c7cb7037b6c1c6b260233",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 696131584,
+      "path": "/opt/trada/.trada-deploy/backups/84c9d293ff08-20261103T084432Z-38645",
+      "snapshot": "2115bc45d3633556f37fa2efaa5b94d32af59a2c6320b4a1540763115a1f1750",
+      "status": "deleted",
+      "treeDigest": "0b12de7eca3de0e4edabc673975bbebefc9cd34668b1df6759ca1786164cf1a0",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "allocatedBytesBefore": 696143872,
+      "path": "/opt/trada/.trada-deploy/backups/84c9d293ff08-20261103T084432Z-38645-quiesced",
+      "snapshot": "2115bc45d3633556f37fa2efaa5b94d32af59a2c6320b4a1540763115a1f1750",
+      "status": "deleted",
+      "treeDigest": "0b12de7eca3de0e4edabc673975bbebefc9cd34668b1df6759ca1786164cf1a0",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "allocatedBytesBefore": 2633728,
+      "path": "/var/backups/trada/richer/deploy-84c9d293ff08-20261103T084432Z-38645",
+      "snapshot": "2115bc45d3633556f37fa2efaa5b94d32af59a2c6320b4a1540763115a1f1750",
+      "status": "deleted",
+      "treeDigest": "0b12de7eca3de0e4edabc673975bbebefc9cd34668b1df6759ca1786164cf1a0",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "allocatedBytesBefore": 155648,
+      "path": "/var/backups/trada/richer/deploy-897ca490f007-20260815T030744Z-11506",
+      "snapshot": "b6a6d6898f3dd1a089e7fd8dcd0fa488212f9dbec093a4b0eacfb4e4348d6c3d",
+      "status": "deleted",
+      "treeDigest": "f336d172c67f9ab96bb922db0becf8b05bfffa39c47aa69e9efbf6df80ad3314",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 0
+      }
+    },
+    {
+      "allocatedBytesBefore": 561643520,
+      "path": "/opt/trada/.trada-deploy/backups/a4ae7e5e9ae8-20261022T053356Z-42030",
+      "snapshot": "12c71887aa4f7d50bd12effd1ba851407481113f36391a6fdd50e0e84b23e5c8",
+      "status": "deleted",
+      "treeDigest": "eb622c7d232edaaa3b746141f358438d202f4ed2af076742778a7c9ba805afb0",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 557256704,
+      "path": "/opt/trada/.trada-deploy/backups/a4ae7e5e9ae8-20261022T053356Z-42030-quiesced",
+      "snapshot": "12c71887aa4f7d50bd12effd1ba851407481113f36391a6fdd50e0e84b23e5c8",
+      "status": "deleted",
+      "treeDigest": "eb622c7d232edaaa3b746141f358438d202f4ed2af076742778a7c9ba805afb0",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-a4ae7e5e9ae8-20261022T053356Z-42030",
+      "snapshot": "12c71887aa4f7d50bd12effd1ba851407481113f36391a6fdd50e0e84b23e5c8",
+      "status": "deleted",
+      "treeDigest": "eb622c7d232edaaa3b746141f358438d202f4ed2af076742778a7c9ba805afb0",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 560291840,
+      "path": "/opt/trada/.trada-deploy/backups/aa894d87fbce-20261021T103714Z-99493",
+      "snapshot": "387ec6fd6ea1b2b9eadaa12134918a15e71b33f6d94ed5b8059f2448cc6c1718",
+      "status": "deleted",
+      "treeDigest": "654c65d9a63883f4347c4901a886914d9958ec89a8bd3679f65cf480378378a4",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 7
+      }
+    },
+    {
+      "allocatedBytesBefore": 560291840,
+      "path": "/opt/trada/.trada-deploy/backups/aa894d87fbce-20261021T104939Z-21400",
+      "snapshot": "328adfc598d418e80e8fef42ded0e0f139a25ea43a4679d55c2bfeb11d31827d",
+      "status": "deleted",
+      "treeDigest": "e017221d2402dc4b724e168d6763393078d451c3e7de3e92262b5338ba0f6f0d",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 7
+      }
+    },
+    {
+      "allocatedBytesBefore": 20910080,
+      "path": "/opt/trada/.trada-deploy/backups/b2514fd1d45b-20260913T084709Z-1489",
+      "snapshot": "2ea8c8c58458e6023a9bd3a8b5712d9e7c30ee33a315b417d4a1200288606dbb",
+      "status": "deleted",
+      "treeDigest": "f0cd3a592d5caa8959e6d5b492259131e9a45b1cd821667d5099a69bcb3f197e",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 2621440,
+      "path": "/var/backups/trada/richer/deploy-b2514fd1d45b-20260913T084709Z-1489",
+      "snapshot": "2ea8c8c58458e6023a9bd3a8b5712d9e7c30ee33a315b417d4a1200288606dbb",
+      "status": "deleted",
+      "treeDigest": "f0cd3a592d5caa8959e6d5b492259131e9a45b1cd821667d5099a69bcb3f197e",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 17911808,
+      "path": "/opt/trada/.trada-deploy/backups/b2b6a6b213c0-20260909T021625Z-4131",
+      "snapshot": "fb03bd9b0efdceda1a3c2ba5f2dde648554adf105e490a636fd01cd3440cfddf",
+      "status": "deleted",
+      "treeDigest": "1da6d356138d81c8d2019136e95da39edd0de2b54de88e2ff35527808f90afe5",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 5
+      }
+    },
+    {
+      "allocatedBytesBefore": 418766848,
+      "path": "/opt/trada/.trada-deploy/backups/b39e847f9ec6-20261009T075625Z-69615",
+      "snapshot": "0f0f2306da4e39572f2693ff8e651b73cd28ecee17a0d8eb3cad736c2292d9bc",
+      "status": "deleted",
+      "treeDigest": "2a6f6363030cf99afc6d5bf21c7a554eb28d38cef46210a915b78c4f8f3c7263",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 414801920,
+      "path": "/opt/trada/.trada-deploy/backups/b39e847f9ec6-20261009T075625Z-69615-quiesced",
+      "snapshot": "0f0f2306da4e39572f2693ff8e651b73cd28ecee17a0d8eb3cad736c2292d9bc",
+      "status": "deleted",
+      "treeDigest": "2a6f6363030cf99afc6d5bf21c7a554eb28d38cef46210a915b78c4f8f3c7263",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-b39e847f9ec6-20261009T075625Z-69615",
+      "snapshot": "0f0f2306da4e39572f2693ff8e651b73cd28ecee17a0d8eb3cad736c2292d9bc",
+      "status": "deleted",
+      "treeDigest": "2a6f6363030cf99afc6d5bf21c7a554eb28d38cef46210a915b78c4f8f3c7263",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 413335552,
+      "path": "/opt/trada/.trada-deploy/backups/bb5fce5e1c25-20261008T083315Z-50543",
+      "snapshot": "63108daa82d716c6a644db1c38210a4ee8707e1e0c2cea97bb5e850af630b996",
+      "status": "deleted",
+      "treeDigest": "734206c7b853ee5cae9883a44ad89446fe3b247c5a978ce160dfc26e6052cdef",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 409395200,
+      "path": "/opt/trada/.trada-deploy/backups/bb5fce5e1c25-20261008T083315Z-50543-quiesced",
+      "snapshot": "63108daa82d716c6a644db1c38210a4ee8707e1e0c2cea97bb5e850af630b996",
+      "status": "deleted",
+      "treeDigest": "734206c7b853ee5cae9883a44ad89446fe3b247c5a978ce160dfc26e6052cdef",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-bb5fce5e1c25-20261008T083315Z-50543",
+      "snapshot": "63108daa82d716c6a644db1c38210a4ee8707e1e0c2cea97bb5e850af630b996",
+      "status": "deleted",
+      "treeDigest": "734206c7b853ee5cae9883a44ad89446fe3b247c5a978ce160dfc26e6052cdef",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 689086464,
+      "path": "/opt/trada/.trada-deploy/backups/c45c1d481393-20261103T050159Z-14573",
+      "snapshot": "024fe2f0c7b329242a7dde783f89ac96c1ff7c80c6239e91b2980e7146ee8d9a",
+      "status": "deleted",
+      "treeDigest": "e52393c9abeac32b4365b428ecfa380eb4c4f81511debd557a7b41422bf5d35b",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "allocatedBytesBefore": 689098752,
+      "path": "/opt/trada/.trada-deploy/backups/c45c1d481393-20261103T050159Z-14573-quiesced",
+      "snapshot": "024fe2f0c7b329242a7dde783f89ac96c1ff7c80c6239e91b2980e7146ee8d9a",
+      "status": "deleted",
+      "treeDigest": "e52393c9abeac32b4365b428ecfa380eb4c4f81511debd557a7b41422bf5d35b",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "allocatedBytesBefore": 2633728,
+      "path": "/var/backups/trada/richer/deploy-c45c1d481393-20261103T050159Z-14573",
+      "snapshot": "024fe2f0c7b329242a7dde783f89ac96c1ff7c80c6239e91b2980e7146ee8d9a",
+      "status": "deleted",
+      "treeDigest": "e52393c9abeac32b4365b428ecfa380eb4c4f81511debd557a7b41422bf5d35b",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "allocatedBytesBefore": 21893120,
+      "path": "/opt/trada/.trada-deploy/backups/d147f5677d8e-20260914T070458Z-59599",
+      "snapshot": "9f3ece4bc14032d66a6700d096581adc3ee861a41a8a81a7cb91c092efe1fa25",
+      "status": "deleted",
+      "treeDigest": "92973284ca4c232281ee7ea149337dd2dfb99f447f703bdb5daeaaf52e0d906a",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 2621440,
+      "path": "/var/backups/trada/richer/deploy-d147f5677d8e-20260914T070458Z-59599",
+      "snapshot": "9f3ece4bc14032d66a6700d096581adc3ee861a41a8a81a7cb91c092efe1fa25",
+      "status": "deleted",
+      "treeDigest": "92973284ca4c232281ee7ea149337dd2dfb99f447f703bdb5daeaaf52e0d906a",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 6
+      }
+    },
+    {
+      "allocatedBytesBefore": 491118592,
+      "path": "/opt/trada/.trada-deploy/backups/d1a9fe76f1fe-20261015T080125Z-58453",
+      "snapshot": "b1f46ae74704846ed7a0f25d7d95a37e3d8e5e3e658e73864e02e8f2810f0215",
+      "status": "deleted",
+      "treeDigest": "5b103b0ac6318a877739c0960034f22b9fbc815ff7d5802e73d9b31b0dfcd7ee",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 486887424,
+      "path": "/opt/trada/.trada-deploy/backups/d1a9fe76f1fe-20261015T080125Z-58453-quiesced",
+      "snapshot": "b1f46ae74704846ed7a0f25d7d95a37e3d8e5e3e658e73864e02e8f2810f0215",
+      "status": "deleted",
+      "treeDigest": "5b103b0ac6318a877739c0960034f22b9fbc815ff7d5802e73d9b31b0dfcd7ee",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-d1a9fe76f1fe-20261015T080125Z-58453",
+      "snapshot": "b1f46ae74704846ed7a0f25d7d95a37e3d8e5e3e658e73864e02e8f2810f0215",
+      "status": "deleted",
+      "treeDigest": "5b103b0ac6318a877739c0960034f22b9fbc815ff7d5802e73d9b31b0dfcd7ee",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 561606656,
+      "path": "/opt/trada/.trada-deploy/backups/d4a083b9b517-20261022T044532Z-75653",
+      "snapshot": "5a4d939b71a11e41134031f740e536be2a49671beffd1171114ddaa32143286a",
+      "status": "deleted",
+      "treeDigest": "3936eb8278f364f6a329debbf784fe1a23bf7b8f56cd812df86edf2a692457f8",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 557219840,
+      "path": "/opt/trada/.trada-deploy/backups/d4a083b9b517-20261022T044532Z-75653-quiesced",
+      "snapshot": "5a4d939b71a11e41134031f740e536be2a49671beffd1171114ddaa32143286a",
+      "status": "deleted",
+      "treeDigest": "3936eb8278f364f6a329debbf784fe1a23bf7b8f56cd812df86edf2a692457f8",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-d4a083b9b517-20261022T044532Z-75653",
+      "snapshot": "5a4d939b71a11e41134031f740e536be2a49671beffd1171114ddaa32143286a",
+      "status": "deleted",
+      "treeDigest": "3936eb8278f364f6a329debbf784fe1a23bf7b8f56cd812df86edf2a692457f8",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 158384128,
+      "path": "/opt/trada/.trada-deploy/backups/dbc37a49065c-20260926T113823Z-22632",
+      "snapshot": "53545f035d0d863811730061f32a6a5984dd5c602241f7c3c511d6f37b086787",
+      "status": "deleted",
+      "treeDigest": "b295286ab00755166e8f4021769a7c3ef4daf554f6bc8d1db3a037aa9a42309f",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 8
+      }
+    },
+    {
+      "allocatedBytesBefore": 154722304,
+      "path": "/opt/trada/.trada-deploy/backups/dbc37a49065c-20260926T113823Z-22632-quiesced",
+      "snapshot": "53545f035d0d863811730061f32a6a5984dd5c602241f7c3c511d6f37b086787",
+      "status": "deleted",
+      "treeDigest": "b295286ab00755166e8f4021769a7c3ef4daf554f6bc8d1db3a037aa9a42309f",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 8
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-dbc37a49065c-20260926T113823Z-22632",
+      "snapshot": "53545f035d0d863811730061f32a6a5984dd5c602241f7c3c511d6f37b086787",
+      "status": "deleted",
+      "treeDigest": "b295286ab00755166e8f4021769a7c3ef4daf554f6bc8d1db3a037aa9a42309f",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 8
+      }
+    },
+    {
+      "allocatedBytesBefore": 2015232,
+      "path": "/opt/trada/.trada-deploy/backups/dd09e264e9d0-20260914T162707Z-80218",
+      "snapshot": "dba09c1296b52ee1251c67acaec2168013d26152c16efe2e39a0ac2e269afaae",
+      "status": "deleted",
+      "treeDigest": "fcc73fca12179df51c97a9eb7d4b04e6d00009efb5abc1eddd15a8c7f54c1b8b",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 1
+      }
+    },
+    {
+      "allocatedBytesBefore": 601948160,
+      "path": "/opt/trada/.trada-deploy/backups/dfe74aa22902-20261024T170432Z-91120",
+      "snapshot": "b416353db71ee07daccaf70d5e683eeced7e2993aef04224b7a919975888d214",
+      "status": "deleted",
+      "treeDigest": "75bd6990150b9d9895f5e40cc72e99b084464770debcd16d2b8aeb4c339a2378",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 597471232,
+      "path": "/opt/trada/.trada-deploy/backups/dfe74aa22902-20261024T170432Z-91120-quiesced",
+      "snapshot": "b416353db71ee07daccaf70d5e683eeced7e2993aef04224b7a919975888d214",
+      "status": "deleted",
+      "treeDigest": "75bd6990150b9d9895f5e40cc72e99b084464770debcd16d2b8aeb4c339a2378",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-dfe74aa22902-20261024T170432Z-91120",
+      "snapshot": "b416353db71ee07daccaf70d5e683eeced7e2993aef04224b7a919975888d214",
+      "status": "deleted",
+      "treeDigest": "75bd6990150b9d9895f5e40cc72e99b084464770debcd16d2b8aeb4c339a2378",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 179314688,
+      "path": "/opt/trada/.trada-deploy/backups/f8d43d4dc458-20260927T074450Z-94577",
+      "snapshot": "c621a168cb47216cd90882e1e77c68453d5dbed38d62ebd2eb53b2668d6d4e73",
+      "status": "deleted",
+      "treeDigest": "57f190e159397d25809c1e55f73c49297602ca65dc7b5098b36fb5ed3dbe58af",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 175599616,
+      "path": "/opt/trada/.trada-deploy/backups/f8d43d4dc458-20260927T074450Z-94577-quiesced",
+      "snapshot": "c621a168cb47216cd90882e1e77c68453d5dbed38d62ebd2eb53b2668d6d4e73",
+      "status": "deleted",
+      "treeDigest": "57f190e159397d25809c1e55f73c49297602ca65dc7b5098b36fb5ed3dbe58af",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 2629632,
+      "path": "/var/backups/trada/richer/deploy-f8d43d4dc458-20260927T074450Z-94577",
+      "snapshot": "c621a168cb47216cd90882e1e77c68453d5dbed38d62ebd2eb53b2668d6d4e73",
+      "status": "deleted",
+      "treeDigest": "57f190e159397d25809c1e55f73c49297602ca65dc7b5098b36fb5ed3dbe58af",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 9
+      }
+    },
+    {
+      "allocatedBytesBefore": 1010180096,
+      "path": "/var/backups/trada/daily/daily-20261019",
+      "snapshot": "fe9970f4b49cc6623acd0e6b47e22ac54d26f093902cfd34f8b915157928b98b",
+      "status": "deleted",
+      "treeDigest": "f31242b7eb9db07564ec8b35bdb6d89bc13a532f98a7137931825797765582b1",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 7
+      }
+    },
+    {
+      "allocatedBytesBefore": 1023275008,
+      "path": "/var/backups/trada/daily/daily-20261020",
+      "snapshot": "1616021997e3c729a4617bb6904eef6cd97f96a83ba652ef789c39ff7322d9cd",
+      "status": "deleted",
+      "treeDigest": "584453843600ab53023a689c16909730957c7679eabda49bb76995f6770968a0",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 7
+      }
+    },
+    {
+      "allocatedBytesBefore": 1032171520,
+      "path": "/var/backups/trada/daily/daily-20261021",
+      "snapshot": "6b718ad0757a621b12e11aeb9d4938ae5a153bf16920305d444c8950dbe09be1",
+      "status": "deleted",
+      "treeDigest": "3b5b0d37445eb9544016f192daf1a0acbe34438ad0c67773120ba7f9de9098f8",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 7
+      }
+    },
+    {
+      "allocatedBytesBefore": 1042259968,
+      "path": "/var/backups/trada/daily/daily-20261022",
+      "snapshot": "68091da3c239f510701aabf02eb962d36d84e908e5e29574774100969ce8e107",
+      "status": "deleted",
+      "treeDigest": "e161f0ee9b66aea05aa2be48c2162feb37fa022f08223a9d4f97d1b68b162137",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 7
+      }
+    },
+    {
+      "allocatedBytesBefore": 1053011968,
+      "path": "/var/backups/trada/daily/daily-20261023",
+      "snapshot": "c0806274c5f4897605363bb1accf09e26e67fea73c6bd611dee5f7d65ae554a9",
+      "status": "deleted",
+      "treeDigest": "c4c9b6d3d3c625606c766828add1a29223d47439713f508dae76691286caf2d3",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 7
+      }
+    },
+    {
+      "allocatedBytesBefore": 1073500160,
+      "path": "/var/backups/trada/daily/daily-20261024",
+      "snapshot": "fc7f769a75eab8e4847a8bd185047ccdda942c2fbda12cfb43e8a190a1baf6e7",
+      "status": "deleted",
+      "treeDigest": "895ac50eb1964961bb68ccbf628c4dcc06ba0f506fb5ad0f8edc20e77e720032",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 7
+      }
+    },
+    {
+      "allocatedBytesBefore": 1089212416,
+      "path": "/var/backups/trada/daily/daily-20261025",
+      "snapshot": "15774729a28a296269007352d779f7f514a797f69ac7e51a649792da45479e41",
+      "status": "deleted",
+      "treeDigest": "51d12b5248185332277baba6a8df77a1b26b95e1cb32eb94fe768dc5064c7518",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 7
+      }
+    }
+  ],
+  "legacyPinsAfter": 119,
+  "legacyPinsBefore": 209,
+  "legacyPinsRemoved": [
+    "/opt/trada/.trada-deploy/backups/03fa65adcb68-20261022T064122Z-79773",
+    "/opt/trada/.trada-deploy/backups/03fa65adcb68-20261022T064122Z-79773-quiesced",
+    "/opt/trada/.trada-deploy/backups/11e9bf675545-20260928T043057Z-71917",
+    "/opt/trada/.trada-deploy/backups/11e9bf675545-20260928T043057Z-71917-quiesced",
+    "/opt/trada/.trada-deploy/backups/131a9ea81eaf-20261103T061742Z-9144",
+    "/opt/trada/.trada-deploy/backups/131a9ea81eaf-20261103T061742Z-9144-quiesced",
+    "/opt/trada/.trada-deploy/backups/1977eb282087-20261024T140635Z-37091",
+    "/opt/trada/.trada-deploy/backups/1977eb282087-20261024T140635Z-37091-quiesced",
+    "/opt/trada/.trada-deploy/backups/212df31122bb-20260913T055221Z-40928",
+    "/opt/trada/.trada-deploy/backups/22e199e36fe1-20260926T224134Z-73054",
+    "/opt/trada/.trada-deploy/backups/22e199e36fe1-20260926T224134Z-73054-quiesced",
+    "/opt/trada/.trada-deploy/backups/2ff663a6ae1f-20261024T051247Z-22832",
+    "/opt/trada/.trada-deploy/backups/2ff663a6ae1f-20261024T051247Z-22832-quiesced",
+    "/opt/trada/.trada-deploy/backups/49981a7056b8-20261023T051908Z-84556",
+    "/opt/trada/.trada-deploy/backups/49981a7056b8-20261023T051908Z-84556-quiesced",
+    "/opt/trada/.trada-deploy/backups/4c4a65fe3245-20260927T140713Z-59196",
+    "/opt/trada/.trada-deploy/backups/4c4a65fe3245-20260927T140713Z-59196-quiesced",
+    "/opt/trada/.trada-deploy/backups/4f44ebc5de39-20260818T042719Z-4938",
+    "/opt/trada/.trada-deploy/backups/5012ce6d1010-20261022T033719Z-43104",
+    "/opt/trada/.trada-deploy/backups/5012ce6d1010-20261022T033719Z-43104-quiesced",
+    "/opt/trada/.trada-deploy/backups/53c30bbb626c-20260914T142135Z-24616",
+    "/opt/trada/.trada-deploy/backups/57e441124541-20261107T022752Z-44662",
+    "/opt/trada/.trada-deploy/backups/57e441124541-20261107T022752Z-44662-quiesced",
+    "/opt/trada/.trada-deploy/backups/57ee6c5cacc9-20260912T191541Z-53713",
+    "/opt/trada/.trada-deploy/backups/5e6b4f6b8606-20261104T150220Z-79509",
+    "/opt/trada/.trada-deploy/backups/5e6b4f6b8606-20261104T150220Z-79509-quiesced",
+    "/opt/trada/.trada-deploy/backups/614c2603943d-20260930T112604Z-88521",
+    "/opt/trada/.trada-deploy/backups/614c2603943d-20260930T112604Z-88521-quiesced",
+    "/opt/trada/.trada-deploy/backups/7687846781d9-20261009T161655Z-21120",
+    "/opt/trada/.trada-deploy/backups/7687846781d9-20261009T161655Z-21120-quiesced",
+    "/opt/trada/.trada-deploy/backups/7a2f1ba9abfb-20261021T112025Z-54187",
+    "/opt/trada/.trada-deploy/backups/7a2f1ba9abfb-20261021T112025Z-54187-quiesced",
+    "/opt/trada/.trada-deploy/backups/7ca919ff2f60-20260913T061344Z-54755",
+    "/opt/trada/.trada-deploy/backups/84c9d293ff08-20261103T084432Z-38645",
+    "/opt/trada/.trada-deploy/backups/84c9d293ff08-20261103T084432Z-38645-quiesced",
+    "/opt/trada/.trada-deploy/backups/a4ae7e5e9ae8-20261022T053356Z-42030",
+    "/opt/trada/.trada-deploy/backups/a4ae7e5e9ae8-20261022T053356Z-42030-quiesced",
+    "/opt/trada/.trada-deploy/backups/aa894d87fbce-20261021T103714Z-99493",
+    "/opt/trada/.trada-deploy/backups/aa894d87fbce-20261021T104939Z-21400",
+    "/opt/trada/.trada-deploy/backups/b2514fd1d45b-20260913T084709Z-1489",
+    "/opt/trada/.trada-deploy/backups/b2b6a6b213c0-20260909T021625Z-4131",
+    "/opt/trada/.trada-deploy/backups/b39e847f9ec6-20261009T075625Z-69615",
+    "/opt/trada/.trada-deploy/backups/b39e847f9ec6-20261009T075625Z-69615-quiesced",
+    "/opt/trada/.trada-deploy/backups/bb5fce5e1c25-20261008T083315Z-50543",
+    "/opt/trada/.trada-deploy/backups/bb5fce5e1c25-20261008T083315Z-50543-quiesced",
+    "/opt/trada/.trada-deploy/backups/c45c1d481393-20261103T050159Z-14573",
+    "/opt/trada/.trada-deploy/backups/c45c1d481393-20261103T050159Z-14573-quiesced",
+    "/opt/trada/.trada-deploy/backups/d147f5677d8e-20260914T070458Z-59599",
+    "/opt/trada/.trada-deploy/backups/d1a9fe76f1fe-20261015T080125Z-58453",
+    "/opt/trada/.trada-deploy/backups/d1a9fe76f1fe-20261015T080125Z-58453-quiesced",
+    "/opt/trada/.trada-deploy/backups/d4a083b9b517-20261022T044532Z-75653",
+    "/opt/trada/.trada-deploy/backups/d4a083b9b517-20261022T044532Z-75653-quiesced",
+    "/opt/trada/.trada-deploy/backups/dbc37a49065c-20260926T113823Z-22632",
+    "/opt/trada/.trada-deploy/backups/dbc37a49065c-20260926T113823Z-22632-quiesced",
+    "/opt/trada/.trada-deploy/backups/dd09e264e9d0-20260914T162707Z-80218",
+    "/opt/trada/.trada-deploy/backups/dfe74aa22902-20261024T170432Z-91120",
+    "/opt/trada/.trada-deploy/backups/dfe74aa22902-20261024T170432Z-91120-quiesced",
+    "/opt/trada/.trada-deploy/backups/f8d43d4dc458-20260927T074450Z-94577",
+    "/opt/trada/.trada-deploy/backups/f8d43d4dc458-20260927T074450Z-94577-quiesced",
+    "/var/backups/trada/richer/deploy-03fa65adcb68-20261022T064122Z-79773",
+    "/var/backups/trada/richer/deploy-11e9bf675545-20260928T043057Z-71917",
+    "/var/backups/trada/richer/deploy-131a9ea81eaf-20261103T061742Z-9144",
+    "/var/backups/trada/richer/deploy-1977eb282087-20261024T140635Z-37091",
+    "/var/backups/trada/richer/deploy-212df31122bb-20260913T055221Z-40928",
+    "/var/backups/trada/richer/deploy-22e199e36fe1-20260926T224134Z-73054",
+    "/var/backups/trada/richer/deploy-2ff663a6ae1f-20261024T051247Z-22832",
+    "/var/backups/trada/richer/deploy-49981a7056b8-20261023T051908Z-84556",
+    "/var/backups/trada/richer/deploy-4c4a65fe3245-20260927T140713Z-59196",
+    "/var/backups/trada/richer/deploy-5012ce6d1010-20261022T033719Z-43104",
+    "/var/backups/trada/richer/deploy-53c30bbb626c-20260914T142135Z-24616",
+    "/var/backups/trada/richer/deploy-57e441124541-20261107T022752Z-44662",
+    "/var/backups/trada/richer/deploy-57ee6c5cacc9-20260912T191541Z-53713",
+    "/var/backups/trada/richer/deploy-5e6b4f6b8606-20261104T150220Z-79509",
+    "/var/backups/trada/richer/deploy-614c2603943d-20260930T112604Z-88521",
+    "/var/backups/trada/richer/deploy-7687846781d9-20261009T161655Z-21120",
+    "/var/backups/trada/richer/deploy-7a2f1ba9abfb-20261021T112025Z-54187",
+    "/var/backups/trada/richer/deploy-7ca919ff2f60-20260913T061344Z-54755",
+    "/var/backups/trada/richer/deploy-84c9d293ff08-20261103T084432Z-38645",
+    "/var/backups/trada/richer/deploy-897ca490f007-20260815T030744Z-11506",
+    "/var/backups/trada/richer/deploy-a4ae7e5e9ae8-20261022T053356Z-42030",
+    "/var/backups/trada/richer/deploy-b2514fd1d45b-20260913T084709Z-1489",
+    "/var/backups/trada/richer/deploy-b39e847f9ec6-20261009T075625Z-69615",
+    "/var/backups/trada/richer/deploy-bb5fce5e1c25-20261008T083315Z-50543",
+    "/var/backups/trada/richer/deploy-c45c1d481393-20261103T050159Z-14573",
+    "/var/backups/trada/richer/deploy-d147f5677d8e-20260914T070458Z-59599",
+    "/var/backups/trada/richer/deploy-d1a9fe76f1fe-20261015T080125Z-58453",
+    "/var/backups/trada/richer/deploy-d4a083b9b517-20261022T044532Z-75653",
+    "/var/backups/trada/richer/deploy-dbc37a49065c-20260926T113823Z-22632",
+    "/var/backups/trada/richer/deploy-dfe74aa22902-20261024T170432Z-91120",
+    "/var/backups/trada/richer/deploy-f8d43d4dc458-20260927T074450Z-94577"
+  ],
+  "policyKeptIds": [
+    "0c5ca24dddb2-20261107T080332Z-71828",
+    "21dd41026cae-20261107T040240Z-43078",
+    "282516961254-20261107T021328Z-31490",
+    "307f0efcb744-20261102T112054Z-98926",
+    "4bf5fb9e9b27-20261107T092652Z-39298",
+    "4d8312d019aa-20261102T172227Z-33311",
+    "b849898d5214-20261106T112316Z-4428",
+    "dcac98d9fe75-20261102T110506Z-68332"
+  ],
+  "postDeletionCheckpointRestore": {
+    "bytesAndMetadataEqual": true,
+    "checkpoint": "84c9d293ff08-20261103T084432Z-38645",
+    "formdesk": [
+      {
+        "exportEvidence": 253,
+        "fileEvidence": 635,
+        "foreignKeyViolations": 0,
+        "integrity": true
+      },
+      {
+        "exportEvidence": 253,
+        "fileEvidence": 635,
+        "foreignKeyViolations": 0,
+        "integrity": true
+      }
+    ],
+    "originalPathsAbsent": true,
+    "snapshot": "2115bc45d3633556f37fa2efaa5b94d32af59a2c6320b4a1540763115a1f1750",
+    "sqliteChecked": 16
+  },
+  "postDeletionLegacyDailyRestore": {
+    "bytesAndMetadataEqual": true,
+    "originalPathAbsent": true,
+    "policyVersionUnchanged": "3",
+    "set": "daily-20261019",
+    "snapshot": "fe9970f4b49cc6623acd0e6b47e22ac54d26f093902cfd34f8b915157928b98b",
+    "sqliteChecked": 7
+  },
+  "preservedOriginalPaths": [
+    "/opt/trada/.trada-deploy/backups/01204ded2377-20261027T061230Z-66113",
+    "/opt/trada/.trada-deploy/backups/01204ded2377-20261027T061230Z-66113-quiesced",
+    "/var/backups/trada/richer/deploy-01204ded2377-20261027T061230Z-66113",
+    "/opt/trada/.trada-deploy/backups/0c5ca24dddb2-20261107T080332Z-71828",
+    "/opt/trada/.trada-deploy/backups/0c5ca24dddb2-20261107T080332Z-71828-quiesced",
+    "/var/backups/trada/richer/deploy-0c5ca24dddb2-20261107T080332Z-71828",
+    "/opt/trada/.trada-deploy/backups/148110583829-20260922T065012Z-15874-quiesced",
+    "/opt/trada/.trada-deploy/backups/1e3d7c74b1f6-20260922T135200Z-94444-quiesced",
+    "/opt/trada/.trada-deploy/backups/21dd41026cae-20261107T040240Z-43078",
+    "/opt/trada/.trada-deploy/backups/21dd41026cae-20261107T040240Z-43078-quiesced",
+    "/var/backups/trada/richer/deploy-21dd41026cae-20261107T040240Z-43078",
+    "/opt/trada/.trada-deploy/backups/282516961254-20261107T021328Z-31490",
+    "/opt/trada/.trada-deploy/backups/282516961254-20261107T021328Z-31490-quiesced",
+    "/var/backups/trada/richer/deploy-282516961254-20261107T021328Z-31490",
+    "/opt/trada/.trada-deploy/backups/285f90488568-20261102T104449Z-39407",
+    "/opt/trada/.trada-deploy/backups/285f90488568-20261102T104449Z-39407-quiesced",
+    "/var/backups/trada/richer/deploy-285f90488568-20261102T104449Z-39407",
+    "/opt/trada/.trada-deploy/backups/2b48fe52b69f-20261015T132754Z-77936",
+    "/opt/trada/.trada-deploy/backups/2b48fe52b69f-20261015T132754Z-77936-quiesced",
+    "/var/backups/trada/richer/deploy-2b48fe52b69f-20261015T132754Z-77936",
+    "/opt/trada/.trada-deploy/backups/2b8c47073382-20260920T115726Z-10543-quiesced",
+    "/opt/trada/.trada-deploy/backups/2d7092632f78-20260922T082128Z-46090-quiesced",
+    "/opt/trada/.trada-deploy/backups/307f0efcb744-20261102T112054Z-98926",
+    "/opt/trada/.trada-deploy/backups/307f0efcb744-20261102T112054Z-98926-quiesced",
+    "/var/backups/trada/richer/deploy-307f0efcb744-20261102T112054Z-98926",
+    "/opt/trada/.trada-deploy/backups/48310efb0ffd-20261021T090903Z-83676",
+    "/opt/trada/.trada-deploy/backups/48310efb0ffd-20261021T090903Z-83676-quiesced",
+    "/var/backups/trada/richer/deploy-48310efb0ffd-20261021T090903Z-83676",
+    "/opt/trada/.trada-deploy/backups/4bf5fb9e9b27-20261107T092652Z-39298",
+    "/opt/trada/.trada-deploy/backups/4d8312d019aa-20261102T172227Z-33311",
+    "/opt/trada/.trada-deploy/backups/4d8312d019aa-20261102T172227Z-33311-quiesced",
+    "/var/backups/trada/richer/deploy-4d8312d019aa-20261102T172227Z-33311",
+    "/opt/trada/.trada-deploy/backups/85529bce674b-20260922T162525Z-42044-quiesced",
+    "/opt/trada/.trada-deploy/backups/96e4b993a4a9-20261107T015225Z-99482",
+    "/opt/trada/.trada-deploy/backups/96e4b993a4a9-20261107T015225Z-99482-quiesced",
+    "/var/backups/trada/richer/deploy-96e4b993a4a9-20261107T015225Z-99482",
+    "/opt/trada/.trada-deploy/backups/9ff63a44d828-20260930T151742Z-386",
+    "/opt/trada/.trada-deploy/backups/9ff63a44d828-20260930T151742Z-386-quiesced",
+    "/var/backups/trada/richer/deploy-9ff63a44d828-20260930T151742Z-386",
+    "/opt/trada/.trada-deploy/backups/b849898d5214-20261106T112316Z-4428",
+    "/opt/trada/.trada-deploy/backups/b849898d5214-20261106T112316Z-4428-quiesced",
+    "/var/backups/trada/richer/deploy-b849898d5214-20261106T112316Z-4428",
+    "/opt/trada/.trada-deploy/backups/dcac98d9fe75-20261102T110506Z-68332",
+    "/opt/trada/.trada-deploy/backups/dcac98d9fe75-20261102T110506Z-68332-quiesced",
+    "/var/backups/trada/richer/deploy-dcac98d9fe75-20261102T110506Z-68332",
+    "/opt/trada/.trada-deploy/backups/f8d43d4dc458-20260927T061529Z-76390-quiesced",
+    "/opt/trada/.trada-deploy/backups/folio-quiesced-manifest-proof-20260920",
+    "/opt/trada/.trada-deploy/backups/system-upgrade-20260815-132317",
+    "/var/backups/trada/richer/pg-log-20261008T145927Z-c89a8b2a"
+  ],
+  "referencesBefore": [
+    "/opt/trada/.trada-deploy/releases/01204ded2377-20261027T061230Z-66113",
+    "/opt/trada/.trada-deploy/releases/0c5ca24dddb2-20261107T080332Z-71828",
+    "/opt/trada/.trada-deploy/releases/21dd41026cae-20261107T040240Z-43078",
+    "/opt/trada/.trada-deploy/releases/282516961254-20261107T021304Z-28131",
+    "/opt/trada/.trada-deploy/releases/282516961254-20261107T021328Z-31490",
+    "/opt/trada/.trada-deploy/releases/285f90488568-20261102T104223Z-14435",
+    "/opt/trada/.trada-deploy/releases/285f90488568-20261102T104449Z-39407",
+    "/opt/trada/.trada-deploy/releases/2b48fe52b69f-20261015T132754Z-77936",
+    "/opt/trada/.trada-deploy/releases/307f0efcb744-20261102T112054Z-98926",
+    "/opt/trada/.trada-deploy/releases/48310efb0ffd-20261021T090211Z-42594",
+    "/opt/trada/.trada-deploy/releases/48310efb0ffd-20261021T090903Z-83676",
+    "/opt/trada/.trada-deploy/releases/4bf5fb9e9b27-20261107T092652Z-39298",
+    "/opt/trada/.trada-deploy/releases/4d8312d019aa-20261102T172227Z-33311",
+    "/opt/trada/.trada-deploy/releases/96e4b993a4a9-20261107T015225Z-99482",
+    "/opt/trada/.trada-deploy/releases/9b8a68ed53c0-20261107T001409Z-57525",
+    "/opt/trada/.trada-deploy/releases/9ff63a44d828-20260930T151742Z-386",
+    "/opt/trada/.trada-deploy/releases/b849898d5214-20261106T112316Z-4428",
+    "/opt/trada/.trada-deploy/releases/dcac98d9fe75-20261102T110347Z-37332",
+    "/opt/trada/.trada-deploy/releases/dcac98d9fe75-20261102T110506Z-68332"
+  ],
+  "repositoryAllocatedBytes": 7631515648,
+  "repositoryCheckAfter": "ok",
+  "repositoryCheckBefore": "ok",
+  "retainedColdSnapshotBindings": [
+    {
+      "retained": true,
+      "set": "03fa65adcb68-20261022T064122Z-79773",
+      "snapshot": "f3ff85d912a820b164dabcbdbe04aeff7d6dcf222af267b031a19e5078617e24",
+      "treeDigest": "8afcc79d8c847481d4d6c53d4c5f9f37213816d8c645688772a3add0fdb3d3ba"
+    },
+    {
+      "retained": true,
+      "set": "11e9bf675545-20260928T043057Z-71917",
+      "snapshot": "1164d7965c6ce5c38c33a6cc7a43fce25a2b19a512c22defec5c9c47c127f1bf",
+      "treeDigest": "6b306c6af9bdfe6945e41f9f8221396ff9ba8aeced6bff5a6889d5587c322991"
+    },
+    {
+      "retained": true,
+      "set": "131a9ea81eaf-20261103T061742Z-9144",
+      "snapshot": "a118c942f2197f9392a7c34886612d26526463ab0dcd6947b64300c9b04bcd60",
+      "treeDigest": "79df3cde1a20e9e5fca8e0d1beeab3d7a7bab8507a87c353895f5a65457a8918"
+    },
+    {
+      "retained": true,
+      "set": "1977eb282087-20261024T140635Z-37091",
+      "snapshot": "7df0f378750724557a32909624cfd42ced2019a1dbebf54621ac7392ff268deb",
+      "treeDigest": "b41977985b176c31070d225f025148bd959889c42af1dab138372d566ce16299"
+    },
+    {
+      "retained": true,
+      "set": "212df31122bb-20260913T055221Z-40928",
+      "snapshot": "96625a2fe00e88a47e6509d975630ba016a58bb04cd578c5e2984d191307aa1b",
+      "treeDigest": "4a772bc5db90bf4847b58575ba652768b5695637d64a118c4271496e82194316"
+    },
+    {
+      "retained": true,
+      "set": "22e199e36fe1-20260926T224134Z-73054",
+      "snapshot": "54d65f8236313e14325fd6f3b4c5988c85f52b13bc2da6a75477dc11c26f6c31",
+      "treeDigest": "92e6a50fb59f3ef59e60115093dd4886583d758c859eb7007de8c1b8eba669ca"
+    },
+    {
+      "retained": true,
+      "set": "2ff663a6ae1f-20261024T051247Z-22832",
+      "snapshot": "4d56ad0fa6f54a3b4100574762ca145edcda2cdf1e5c9c78ee7b42d31e8dcf75",
+      "treeDigest": "b3f5e3f67c76615ea6a4db899e2b33369f750e2b5e0c0a3d9ea9225a6e84f121"
+    },
+    {
+      "retained": true,
+      "set": "49981a7056b8-20261023T051908Z-84556",
+      "snapshot": "32553a2f00b354a917f4fda1eeaf7ea6a6ea483b02567bfb5a3c1f119d54b9b4",
+      "treeDigest": "ba8d087b0bd1f81532a64f2630b2789a806ba73424e41ce8086864c4bd2ce9a6"
+    },
+    {
+      "retained": true,
+      "set": "4c4a65fe3245-20260927T140713Z-59196",
+      "snapshot": "b7d424c5d0c38b08639f3754001ff85b466694a6c22f3d2ade5c2c96ddab952b",
+      "treeDigest": "8a81b2d0003964bb86e5298c3d3c1b00107b43f4a20cd63ab9d1747690ff24e1"
+    },
+    {
+      "retained": true,
+      "set": "4f44ebc5de39-20260818T042719Z-4938",
+      "snapshot": "ff6fe38e3ad705c30c68f41e26ead3af15b02fe1bcd1631fa6c9debb33096040",
+      "treeDigest": "394d4cea3b3ac54436c5fe3f9a65ec6b3b9ea7e808781a502bdccc910256d47f"
+    },
+    {
+      "retained": true,
+      "set": "5012ce6d1010-20261022T033719Z-43104",
+      "snapshot": "23a44e3d4ca832d427b867bb8e3e5a6709563943f2bbdaa3fe5db8b1c99796bc",
+      "treeDigest": "170e2649710edd280ec2dd160cd8fd62b937042294d975d8306aae4c2a9624cc"
+    },
+    {
+      "retained": true,
+      "set": "53c30bbb626c-20260914T142135Z-24616",
+      "snapshot": "18f908aea751275120a4f4af9bdfc2fe6bbaa39040a4b10720334022b541e33c",
+      "treeDigest": "0cbe5bb8e6a65d995d313ae06572d0c9facfe607fad0222d1f28117511b1011c"
+    },
+    {
+      "retained": true,
+      "set": "57e441124541-20261107T022752Z-44662",
+      "snapshot": "066dfd1dafd8a4038d172e042ff2a0cd8ff3b892cdf721b48c58a9104b2e30e4",
+      "treeDigest": "bda52636e103b0473dcbd967947e42d73fcc7687b69ada9dc08c58f24fc6fa3e"
+    },
+    {
+      "retained": true,
+      "set": "57ee6c5cacc9-20260912T191541Z-53713",
+      "snapshot": "6246021c3348d6e655a4bf2a4641b95d8be5d44b0017e1337a0f543fcfdc34a4",
+      "treeDigest": "296698e02c459fe6c5fa0c0e6fbe14954877b1e45a2ffc09f1e849b23b7b8b34"
+    },
+    {
+      "retained": true,
+      "set": "5e6b4f6b8606-20261104T150220Z-79509",
+      "snapshot": "8677925773d85974e166bff7c7f0e648712edeee8e9a21d9a0f628940913d8b8",
+      "treeDigest": "083fbaf8de18b341f617e4dd3b9f43a896ba10e50a2d23f78b60e0ab3e1bde0d"
+    },
+    {
+      "retained": true,
+      "set": "614c2603943d-20260930T112604Z-88521",
+      "snapshot": "d4c971df5b30ddffb146317e03927ff9581b3b8dd296c206df80ff4f6f9a9a14",
+      "treeDigest": "4e4afa902c39ae595b18ff2afeeb3f3d9405227ffcfd14999c98c1b3aec21e8c"
+    },
+    {
+      "retained": true,
+      "set": "7687846781d9-20261009T161655Z-21120",
+      "snapshot": "4c281cfd5bd37d8c6b7d26de25581753e5233e6cf6f7d43cf1401c7485cff15c",
+      "treeDigest": "27eaa6ca35ea517e2fd9c6ab8600a9a3a9aa17df5c0731d06672bc53e2e7908a"
+    },
+    {
+      "retained": true,
+      "set": "7a2f1ba9abfb-20261021T112025Z-54187",
+      "snapshot": "6ccbc0d9dd4b981afceaab5827f0ae6fac98da4344e9d8bf26b71e3685d9376d",
+      "treeDigest": "0cc45879a6c42becb54ec053d0800f5a57ad6e48a436e572cda2fef2c8466923"
+    },
+    {
+      "retained": true,
+      "set": "7ca919ff2f60-20260913T061344Z-54755",
+      "snapshot": "25bed675065c0f1009f1266e38bafef04f4555e3b593a1d3b79a8425b6b761e5",
+      "treeDigest": "930cd71167d89762feac5b25a1d8e56b41f64b626d8c7cb7037b6c1c6b260233"
+    },
+    {
+      "retained": true,
+      "set": "84c9d293ff08-20261103T084432Z-38645",
+      "snapshot": "2115bc45d3633556f37fa2efaa5b94d32af59a2c6320b4a1540763115a1f1750",
+      "treeDigest": "0b12de7eca3de0e4edabc673975bbebefc9cd34668b1df6759ca1786164cf1a0"
+    },
+    {
+      "retained": true,
+      "set": "897ca490f007-20260815T030744Z-11506",
+      "snapshot": "b6a6d6898f3dd1a089e7fd8dcd0fa488212f9dbec093a4b0eacfb4e4348d6c3d",
+      "treeDigest": "f336d172c67f9ab96bb922db0becf8b05bfffa39c47aa69e9efbf6df80ad3314"
+    },
+    {
+      "retained": true,
+      "set": "a4ae7e5e9ae8-20261022T053356Z-42030",
+      "snapshot": "12c71887aa4f7d50bd12effd1ba851407481113f36391a6fdd50e0e84b23e5c8",
+      "treeDigest": "eb622c7d232edaaa3b746141f358438d202f4ed2af076742778a7c9ba805afb0"
+    },
+    {
+      "retained": true,
+      "set": "aa894d87fbce-20261021T103714Z-99493",
+      "snapshot": "387ec6fd6ea1b2b9eadaa12134918a15e71b33f6d94ed5b8059f2448cc6c1718",
+      "treeDigest": "654c65d9a63883f4347c4901a886914d9958ec89a8bd3679f65cf480378378a4"
+    },
+    {
+      "retained": true,
+      "set": "aa894d87fbce-20261021T104939Z-21400",
+      "snapshot": "328adfc598d418e80e8fef42ded0e0f139a25ea43a4679d55c2bfeb11d31827d",
+      "treeDigest": "e017221d2402dc4b724e168d6763393078d451c3e7de3e92262b5338ba0f6f0d"
+    },
+    {
+      "retained": true,
+      "set": "b2514fd1d45b-20260913T084709Z-1489",
+      "snapshot": "2ea8c8c58458e6023a9bd3a8b5712d9e7c30ee33a315b417d4a1200288606dbb",
+      "treeDigest": "f0cd3a592d5caa8959e6d5b492259131e9a45b1cd821667d5099a69bcb3f197e"
+    },
+    {
+      "retained": true,
+      "set": "b2b6a6b213c0-20260909T021625Z-4131",
+      "snapshot": "fb03bd9b0efdceda1a3c2ba5f2dde648554adf105e490a636fd01cd3440cfddf",
+      "treeDigest": "1da6d356138d81c8d2019136e95da39edd0de2b54de88e2ff35527808f90afe5"
+    },
+    {
+      "retained": true,
+      "set": "b39e847f9ec6-20261009T075625Z-69615",
+      "snapshot": "0f0f2306da4e39572f2693ff8e651b73cd28ecee17a0d8eb3cad736c2292d9bc",
+      "treeDigest": "2a6f6363030cf99afc6d5bf21c7a554eb28d38cef46210a915b78c4f8f3c7263"
+    },
+    {
+      "retained": true,
+      "set": "bb5fce5e1c25-20261008T083315Z-50543",
+      "snapshot": "63108daa82d716c6a644db1c38210a4ee8707e1e0c2cea97bb5e850af630b996",
+      "treeDigest": "734206c7b853ee5cae9883a44ad89446fe3b247c5a978ce160dfc26e6052cdef"
+    },
+    {
+      "retained": true,
+      "set": "c45c1d481393-20261103T050159Z-14573",
+      "snapshot": "024fe2f0c7b329242a7dde783f89ac96c1ff7c80c6239e91b2980e7146ee8d9a",
+      "treeDigest": "e52393c9abeac32b4365b428ecfa380eb4c4f81511debd557a7b41422bf5d35b"
+    },
+    {
+      "retained": true,
+      "set": "d147f5677d8e-20260914T070458Z-59599",
+      "snapshot": "9f3ece4bc14032d66a6700d096581adc3ee861a41a8a81a7cb91c092efe1fa25",
+      "treeDigest": "92973284ca4c232281ee7ea149337dd2dfb99f447f703bdb5daeaaf52e0d906a"
+    },
+    {
+      "retained": true,
+      "set": "d1a9fe76f1fe-20261015T080125Z-58453",
+      "snapshot": "b1f46ae74704846ed7a0f25d7d95a37e3d8e5e3e658e73864e02e8f2810f0215",
+      "treeDigest": "5b103b0ac6318a877739c0960034f22b9fbc815ff7d5802e73d9b31b0dfcd7ee"
+    },
+    {
+      "retained": true,
+      "set": "d4a083b9b517-20261022T044532Z-75653",
+      "snapshot": "5a4d939b71a11e41134031f740e536be2a49671beffd1171114ddaa32143286a",
+      "treeDigest": "3936eb8278f364f6a329debbf784fe1a23bf7b8f56cd812df86edf2a692457f8"
+    },
+    {
+      "retained": true,
+      "set": "daily-20261019",
+      "snapshot": "fe9970f4b49cc6623acd0e6b47e22ac54d26f093902cfd34f8b915157928b98b",
+      "treeDigest": "f31242b7eb9db07564ec8b35bdb6d89bc13a532f98a7137931825797765582b1"
+    },
+    {
+      "retained": true,
+      "set": "daily-20261020",
+      "snapshot": "1616021997e3c729a4617bb6904eef6cd97f96a83ba652ef789c39ff7322d9cd",
+      "treeDigest": "584453843600ab53023a689c16909730957c7679eabda49bb76995f6770968a0"
+    },
+    {
+      "retained": true,
+      "set": "daily-20261021",
+      "snapshot": "6b718ad0757a621b12e11aeb9d4938ae5a153bf16920305d444c8950dbe09be1",
+      "treeDigest": "3b5b0d37445eb9544016f192daf1a0acbe34438ad0c67773120ba7f9de9098f8"
+    },
+    {
+      "retained": true,
+      "set": "daily-20261022",
+      "snapshot": "68091da3c239f510701aabf02eb962d36d84e908e5e29574774100969ce8e107",
+      "treeDigest": "e161f0ee9b66aea05aa2be48c2162feb37fa022f08223a9d4f97d1b68b162137"
+    },
+    {
+      "retained": true,
+      "set": "daily-20261023",
+      "snapshot": "c0806274c5f4897605363bb1accf09e26e67fea73c6bd611dee5f7d65ae554a9",
+      "treeDigest": "c4c9b6d3d3c625606c766828add1a29223d47439713f508dae76691286caf2d3"
+    },
+    {
+      "retained": true,
+      "set": "daily-20261024",
+      "snapshot": "fc7f769a75eab8e4847a8bd185047ccdda942c2fbda12cfb43e8a190a1baf6e7",
+      "treeDigest": "895ac50eb1964961bb68ccbf628c4dcc06ba0f506fb5ad0f8edc20e77e720032"
+    },
+    {
+      "retained": true,
+      "set": "daily-20261025",
+      "snapshot": "15774729a28a296269007352d779f7f514a797f69ac7e51a649792da45479e41",
+      "treeDigest": "51d12b5248185332277baba6a8df77a1b26b95e1cb32eb94fe768dc5064c7518"
+    },
+    {
+      "retained": true,
+      "set": "dbc37a49065c-20260926T113823Z-22632",
+      "snapshot": "53545f035d0d863811730061f32a6a5984dd5c602241f7c3c511d6f37b086787",
+      "treeDigest": "b295286ab00755166e8f4021769a7c3ef4daf554f6bc8d1db3a037aa9a42309f"
+    },
+    {
+      "retained": true,
+      "set": "dd09e264e9d0-20260914T162707Z-80218",
+      "snapshot": "dba09c1296b52ee1251c67acaec2168013d26152c16efe2e39a0ac2e269afaae",
+      "treeDigest": "fcc73fca12179df51c97a9eb7d4b04e6d00009efb5abc1eddd15a8c7f54c1b8b"
+    },
+    {
+      "retained": true,
+      "set": "dfe74aa22902-20261024T170432Z-91120",
+      "snapshot": "b416353db71ee07daccaf70d5e683eeced7e2993aef04224b7a919975888d214",
+      "treeDigest": "75bd6990150b9d9895f5e40cc72e99b084464770debcd16d2b8aeb4c339a2378"
+    },
+    {
+      "retained": true,
+      "set": "f8d43d4dc458-20260927T074450Z-94577",
+      "snapshot": "c621a168cb47216cd90882e1e77c68453d5dbed38d62ebd2eb53b2668d6d4e73",
+      "treeDigest": "57f190e159397d25809c1e55f73c49297602ca65dc7b5098b36fb5ed3dbe58af"
+    }
+  ],
+  "startedAt": "2026-11-07T23:27:50.618212+00:00",
+  "unapprovedPinsRemoved": [],
+  "verifiedAt": "2026-11-07T23:38:46.925313+00:00",
+  "finalSpaceAndCleanup": {
+    "measuredAt": "2026-11-08T07:40:13.325905+08:00",
+    "disk": "Filesystem        1B-blocks        Used   Available Use% Mounted on\n/dev/vda2      158402535424 84184936448 67651477504  56% /\n",
+    "availableBytes": 67651477504,
+    "totalBytes": 158402535424,
+    "availableGiB": 63.005348205566406,
+    "availablePercentOfTotal": 42.70858248759441,
+    "temporaryRestoreBytes": 0,
+    "temporaryRestoreDirectories": 0,
+    "naturalTimerRun": {
+      "completed_at": "2026-11-08T03:37:58.253385+08:00",
+      "project": "trada",
+      "published": [
+        {
+          "set": "daily-20261108-v4",
+          "snapshot": "0048ff81f29b5bc7606dd1898d188aebb376cd59c0bd636b711b20cf2390c42c"
+        }
+      ],
+      "retention": {
+        "apply": true,
+        "checkpointMaintenance": "existing planner and checkpoint archive lifecycle; historical originals protected",
+        "expire_sets": [],
+        "keep_dates": 7,
+        "project": "trada"
+      },
+      "success": true
+    }
+  },
+  "healthAfter": {
+    "checked_at": "2026-11-08T07:39:11.995398+08:00",
+    "status": "attention",
+    "issues": [
+      "trada:missing-dates",
+      "hwsc:missing-dates"
+    ],
+    "capacity": {
+      "available_bytes": 67651272704,
+      "reserve_bytes": 6442450944,
+      "estimated_stage_bytes": 3221225472,
+      "required_bytes": 9663676416,
+      "safe_to_start": true
+    },
+    "daily": {
+      "cogentia": {
+        "backend": "restic",
+        "project": "cogentia",
+        "latest": "2026-11-08",
+        "missing_dates": [],
+        "set_count": 7,
+        "date_count": 7,
+        "legacy_set_count": 0,
+        "revision_set_count": 0,
+        "retention_backlog": 0,
+        "pending_retention": false,
+        "checkpoint_pending_retention": false,
+        "pending_stages": [],
+        "abandoned_stages": [],
+        "original_copies_pending_retirement": 0,
+        "legacy_original_set_count": 0
+      },
+      "trada": {
+        "backend": "restic",
+        "project": "trada",
+        "latest": "2026-11-08",
+        "missing_dates": [
+          "2026-11-04",
+          "2026-11-02"
+        ],
+        "set_count": 13,
+        "date_count": 12,
+        "legacy_set_count": 7,
+        "revision_set_count": 0,
+        "retention_backlog": 0,
+        "pending_retention": false,
+        "checkpoint_pending_retention": false,
+        "pending_stages": [],
+        "abandoned_stages": [],
+        "original_copies_pending_retirement": 0,
+        "legacy_original_set_count": 0
+      },
+      "hwsc": {
+        "backend": "restic",
+        "project": "hwsc",
+        "latest": "2026-11-08",
+        "missing_dates": [
+          "2026-11-03"
+        ],
+        "set_count": 14,
+        "date_count": 14,
+        "legacy_set_count": 0,
+        "revision_set_count": 0,
+        "retention_backlog": 0,
+        "pending_retention": false,
+        "checkpoint_pending_retention": false,
+        "pending_stages": [],
+        "abandoned_stages": [],
+        "original_copies_pending_retirement": 0,
+        "legacy_original_set_count": 0
+      }
+    },
+    "units": {
+      "shared-project-daily-backup@cogentia.service": {
+        "Result": "success",
+        "ExecMainExitTimestamp": "Sun 2026-11-08 03:55:10 CST",
+        "LoadState": "loaded",
+        "ActiveState": "inactive"
+      },
+      "shared-project-daily-backup@trada.service": {
+        "Result": "success",
+        "ExecMainExitTimestamp": "Sun 2026-11-08 03:37:58 CST",
+        "LoadState": "loaded",
+        "ActiveState": "inactive"
+      },
+      "shared-project-daily-backup@hwsc.service": {
+        "Result": "success",
+        "ExecMainExitTimestamp": "Sun 2026-11-08 03:42:56 CST",
+        "LoadState": "loaded",
+        "ActiveState": "inactive"
+      },
+      "shared-storage-gc.service": {
+        "Result": "success",
+        "ExecMainExitTimestamp": "Sun 2026-11-08 04:37:33 CST",
+        "LoadState": "loaded",
+        "ActiveState": "inactive"
+      }
+    },
+    "logging": {
+      "cogentia-staging-postgres-1": {
+        "Type": "json-file",
+        "Config": {
+          "max-file": "3",
+          "max-size": "10m"
+        }
+      },
+      "stoka-postgres-1": {
+        "Type": "json-file",
+        "Config": {
+          "max-file": "3",
+          "max-size": "10m"
+        }
+      },
+      "richer-postgres-1": {
+        "Type": "json-file",
+        "Config": {
+          "max-file": "3",
+          "max-size": "10m"
+        }
+      }
+    },
+    "notification_delivery": "local-only; no external destination configured",
+    "integrity_scope": "repository snapshot bindings and legacy metadata; full restore verification in daily writer, full repository reads before expiration"
+  },
+  "approvedEvidenceCommit": "4f02a94c8d4ce205d2de5c29cbc837b075024644",
+  "observedMain": "4bf5fb9e9b277650367b3756709243d073485875",
+  "mainMerged": false,
+  "implementationChangedThisTurn": false,
+  "oneOffScriptsRemoved": true,
+  "preflightConcurrentHealth": {
+    "checkedAt": "2026-11-08T07:28:11.480249+08:00",
+    "issues": [
+      "trada:inspection-failed:ValueError",
+      "hwsc:missing-dates"
+    ],
+    "laterDirectTradaStatus": "ok"
+  },
+  "sourceMappingReverifiedBeforeCleanup": [
+    {
+      "file": "trada/tooling/host-maintenance/project-checkpoint-dedup.py",
+      "installedPath": "/usr/local/libexec/shared-maintenance/project-checkpoint-dedup.py",
+      "sha256": "46ca17a4665fdfa4e1f87ac90f1dda9a82a243b4d184084d3876ff881392ef1d"
+    },
+    {
+      "file": "trada/tooling/host-maintenance/project-backup-lifecycle.py",
+      "installedPath": "/usr/local/libexec/shared-maintenance/project-backup-lifecycle.py",
+      "sha256": "ad614a796aeb8f58b76011d54f9095bad410b14ca8942f14ce1b96a313618376"
+    },
+    {
+      "file": "trada/tooling/host-maintenance/backup-health.py",
+      "installedPath": "/usr/local/libexec/shared-maintenance/backup-health.py",
+      "sha256": "25cdf6d2e32b3ad0970f7f0906e2f32ef7378a96e471ac6d6e33a273aa7ce6e0"
+    },
+    {
+      "file": "trada/tooling/host-maintenance/shared-backup-retention",
+      "installedPath": "/usr/local/sbin/shared-backup-retention",
+      "sha256": "3885dc0b6f6af4cd8c267a69ec4de21507efa35e0a88bb31bbdaada2f99b36ae"
+    },
+    {
+      "file": "trada/tooling/host-maintenance/project-backup-dedup.py",
+      "installedPath": "/usr/local/libexec/shared-maintenance/project-backup-dedup.py",
+      "sha256": "3224bc9e98de70b0c08f7dc61a9711f2d3ed86208e0a1edbf715aac212ad6a51"
+    },
+    {
+      "file": "trada/tooling/host-maintenance/shared-project-backup-producer",
+      "installedPath": "/usr/local/libexec/shared-maintenance/shared-project-backup-producer",
+      "sha256": "e89e5221fb3fdecb69ec7866bb3ed9a7cfd5c61f4be0698f0eb09cd795576793"
+    },
+    {
+      "file": "trada/tooling/host-maintenance/shared-project-daily-backup",
+      "installedPath": "/usr/local/sbin/shared-project-daily-backup",
+      "sha256": "9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235"
+    },
+    {
+      "file": "trada/tooling/host-maintenance/trada-release-references.py",
+      "installedPath": "/usr/local/libexec/shared-maintenance/trada-release-references.py",
+      "sha256": "a1e74426cf35ac666fbbfd6c55b98ba6e23da7d142d301bd5db51870cbf27cc0"
+    },
+    {
+      "file": "trada/tooling/scripts/ops/folio-read-model-cutover.mjs",
+      "installedPath": "/usr/local/libexec/shared-maintenance/trada-release-retention/folio-read-model-cutover.mjs",
+      "sha256": "6667328510597dae392d88a5a898bdd84c25d70f9e363439b7baa729f50d2ac0"
+    },
+    {
+      "file": "trada/tooling/scripts/ops/folio-release-retention.mjs",
+      "installedPath": "/usr/local/libexec/shared-maintenance/trada-release-retention/folio-release-retention.mjs",
+      "sha256": "6053f11aaa4cc2c25e489639588e6e8015e9814c1ebe1b4e2e869dd97a941027"
+    },
+    {
+      "file": "trada/tooling/scripts/ops/frontend-release-plan.mjs",
+      "installedPath": "/usr/local/libexec/shared-maintenance/trada-release-retention/frontend-release-plan.mjs",
+      "sha256": "758ec412893d9343540a934f120a70a44a1baefdc2943dab41115280e5cca630"
+    },
+    {
+      "file": "trada/tooling/scripts/ops/tooling-release-state.mjs",
+      "installedPath": "/usr/local/libexec/shared-maintenance/trada-release-retention/tooling-release-state.mjs",
+      "sha256": "97b30dcc4d2527fcd036aae7a59b271b84463bf411c9a2408b63b1b9bcb283c6"
+    }
+  ]
+}

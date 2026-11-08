@@ -32,22 +32,18 @@ test('deploy waits for every backend and the HTTPS edge before reporting success
   assert.match(script, /systemctl is-active --quiet passauth/)
   assert.match(script, /systemctl is-active --quiet formdesk/)
   assert.match(script, /systemctl is-active --quiet seal/)
-  assert.match(script, /systemctl is-active --quiet fapiaorule/)
   assert.match(script, /127\.0\.0\.1:5176\/api\/auth\/me/)
   assert.match(script, /127\.0\.0\.1:8791\/api\/bootstrap/)
   assert.match(script, /127\.0\.0\.1:3000\/api\/health/)
   assert.match(script, /127\.0\.0\.1:8792\/api\/bootstrap/)
   assert.doesNotMatch(script, /127\.0\.0\.1:8793\/internal\/platform\/health/)
-  assert.match(script, /assert_fapiaorule_retired/)
   assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/passauth\//)
   assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/formdesk\//)
   assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/stoka\//)
   assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/seal\//)
-  assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/fapiao\//)
   assert.match(launcher, /require_value TRADA_PUBLIC_ORIGIN/)
   assert.match(launcher, /wait_for_public_status public-passauth/)
   assert.match(launcher, /wait_for_public_status public-expenses/)
-  assert.match(script, /wait_for_http_status public-fapiao-retired/)
   assert.doesNotMatch(launcher, /public-fapiaorule-legacy-redirect/)
   assert.doesNotMatch(launcher.match(/wait_for_public_status\(\)[\s\S]*?^\}/m)?.[0] ?? '', /-k/)
 })
@@ -545,7 +541,6 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/www/selector O'Hare",
     "/var/www/FormDesk O'Hare",
     "/var/www/Seal O'Hare",
-    "/var/www/Fapiao O'Hare",
     "/etc/PassAuth-O'Hare/passauth.env",
     "/var/lib/PassAuth O'Hare",
     "/var/lib/FormDesk O'Hare/formdesk.sqlite",
@@ -554,8 +549,6 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/lib/Seal O'Hare/seal.sqlite",
     "/var/lib/Seal O'Hare/uploads",
     "/etc/Seal-O'Hare/auth-bridge.env",
-    "/var/lib/Fapiao O'Hare/fapiaorule.sqlite",
-    "/var/lib/Fapiao O'Hare/uploads",
     "/etc/nginx/sites-available/Trada O'Hare",
     "/etc/nginx/sites-available/Trada O'Hare.bak",
     '1',
@@ -586,11 +579,7 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/www/Label O'Hare",
     "/var/lib/Label O'Hare/label.sqlite",
   ]
-  const activeRemoteValues = [
-    ...remoteValues.slice(0, 5),
-    ...remoteValues.slice(6, 14),
-    ...remoteValues.slice(16),
-  ]
+  const activeRemoteValues = remoteValues
 
   try {
     await mkdir(binDir)
@@ -681,18 +670,15 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
           TRADA_SELECTOR_WEB_ROOT: remoteValues[2],
           TRADA_FORMDESK_WEB_ROOT: remoteValues[3],
           TRADA_SEAL_WEB_ROOT: remoteValues[4],
-          TRADA_FAPIAORULE_WEB_ROOT: remoteValues[5],
-          TRADA_PASSAUTH_ENV_FILE: remoteValues[6],
-          TRADA_PASSAUTH_DATA_DIR: remoteValues[7],
-          TRADA_FORMDESK_SQLITE_PATH: remoteValues[8],
-          TRADA_FORMDESK_AUTH_BRIDGE_ENV_FILE: remoteValues[9],
-          TRADA_FORMDESK_DATA_DIR: remoteValues[10],
-          TRADA_SEAL_SQLITE_PATH: remoteValues[11],
-          TRADA_SEAL_STORAGE_DIR: remoteValues[12],
-          TRADA_SEAL_AUTH_BRIDGE_ENV_FILE: remoteValues[13],
-          TRADA_FAPIAORULE_SQLITE_PATH: remoteValues[14],
-          TRADA_FAPIAORULE_STORAGE_DIR: remoteValues[15],
-          TRADA_NGINX_SITE: remoteValues[16],
+          TRADA_PASSAUTH_ENV_FILE: remoteValues[5],
+          TRADA_PASSAUTH_DATA_DIR: remoteValues[6],
+          TRADA_FORMDESK_SQLITE_PATH: remoteValues[7],
+          TRADA_FORMDESK_AUTH_BRIDGE_ENV_FILE: remoteValues[8],
+          TRADA_FORMDESK_DATA_DIR: remoteValues[9],
+          TRADA_SEAL_SQLITE_PATH: remoteValues[10],
+          TRADA_SEAL_STORAGE_DIR: remoteValues[11],
+          TRADA_SEAL_AUTH_BRIDGE_ENV_FILE: remoteValues[12],
+          TRADA_NGINX_SITE: remoteValues[13],
           TRADA_EXPENSES_WEB_ROOT: expensesValues[0],
           TRADA_EXPENSES_SQLITE_PATH: expensesValues[1],
           TRADA_EXPENSES_STORAGE_DIR: expensesValues[2],
@@ -719,20 +705,19 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     const remoteCommand = sshArgs.at(-1) ?? ''
     const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
-    assert.equal(decodedArgs.length, 39)
+    assert.equal(decodedArgs.length, 36)
     assert.deepEqual(decodedArgs.slice(0, 16), activeRemoteValues)
     assert.match(decodedArgs[16], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
     assert.equal(decodedArgs[17], 'https://public.example.invalid')
     assert.deepEqual(decodedArgs.slice(18, 22), expensesValues)
-    assert.deepEqual(decodedArgs.slice(22, 25), [remoteValues[5], remoteValues[14], remoteValues[15]])
-    assert.deepEqual(decodedArgs.slice(25, 29), richerValues)
-    assert.deepEqual(decodedArgs.slice(29, 31), calculatorValues)
-    assert.deepEqual(decodedArgs.slice(31, 33), folioValues)
-    assert.equal(decodedArgs[33], committedDeploy.head)
-    assert.equal(decodedArgs[34], '/var/www/stoka-static')
-    assert.equal(decodedArgs[35], buttercheckWebRoot)
-    assert.deepEqual(decodedArgs.slice(36, 38), labelValues)
-    assert.equal(decodedArgs[38], buttercheckSqlitePath)
+    assert.deepEqual(decodedArgs.slice(22, 26), richerValues)
+    assert.deepEqual(decodedArgs.slice(26, 28), calculatorValues)
+    assert.deepEqual(decodedArgs.slice(28, 30), folioValues)
+    assert.equal(decodedArgs[30], committedDeploy.head)
+    assert.equal(decodedArgs[31], '/var/www/stoka-static')
+    assert.equal(decodedArgs[32], buttercheckWebRoot)
+    assert.deepEqual(decodedArgs.slice(33, 35), labelValues)
+    assert.equal(decodedArgs[35], buttercheckSqlitePath)
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 8), [

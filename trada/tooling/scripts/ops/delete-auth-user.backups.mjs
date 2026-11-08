@@ -2,7 +2,7 @@ import { verifyStokaPostgresPlainDump, verifyStokaPostgresPlainDumpFile, secureP
 import { writeDeleteAuthPrivateFileNoReplace, backupSqliteDatabase } from './delete-auth-user.expenses-3.mjs'
 import path from 'node:path'
 import { digestBuffer } from './delete-auth-user.checkpoint.mjs'
-import { inspectFapiaoRetirementState, ACCOUNT_ERASURE_ADAPTERS } from './delete-auth-user.label-calculator.mjs'
+import { ACCOUNT_ERASURE_ADAPTERS } from './delete-auth-user.label-calculator.mjs'
 import { nowStamp } from './delete-auth-user-core.mjs'
 import { spawnSync } from 'node:child_process'
 import { externalCommandFailure } from './delete-auth-user.stoka-runtime.mjs'
@@ -77,7 +77,6 @@ export function backupBeforeApply(
   options,
   { beforeBackupControlMutation } = {},
 ) {
-  inspectFapiaoRetirementState(options)
   securePrivateDirectory(options.backupDir, {
     create: true,
     label: 'Account deletion backup directory',
@@ -125,8 +124,6 @@ export function backupBeforeApply(
       schemaIdentity: 'seal_profiles',
       source: 'seal-sqlite',
     },
-    fapiaorule: null,
-    fapiaoruleFiles: null,
     expenses: null,
     expensesFiles: null,
     calculator: null,

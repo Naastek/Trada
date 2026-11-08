@@ -2,7 +2,7 @@
 
 Trada 是 npm workspaces monorepo，包含 PassAuth 和 9 个业务 App，共用登录与应用切换，各自维护业务数据、权限和运行时。技术栈为 TypeScript、React、Vite、Express 和 Drizzle，要求 Node.js `>=22.16.0`。
 
-应用身份、生命周期、源码根、后端端口和公开路径以 [App manifest](trada/foundation/shared/src/app-manifest.json) 为准。Fapiao 已退役，旧路由只保留 404 门禁与负向回归。
+应用身份、生命周期、源码根、后端端口和公开路径以 [App manifest](trada/foundation/shared/src/app-manifest.json) 为准。未知工作区路径统一返回 404。
 
 当前代码以仓库当前提交为准；历史状态核对记录从 git 历史追溯。线上版本仍须独立核对。
 

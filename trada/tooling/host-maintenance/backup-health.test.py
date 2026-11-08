@@ -1,0 +1,39 @@
+import datetime as dt
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('health', Path(__file__).with_name('backup-health.py'))
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+
+class HealthTest(unittest.TestCase):
+    def test_corrupt_repository_is_attention_not_legacy_success(self):
+        def command(args, **kwargs):
+            if args[0] == 'docker':
+                return SimpleNamespace(returncode=0, stdout=json.dumps({'Type': 'json-file', 'Config': {'max-size': '10m', 'max-file': '3'}}))
+            return SimpleNamespace(returncode=0, stdout='Result=success\nLoadState=loaded\nActiveState=inactive\nExecMainExitTimestamp=known\n')
+        with tempfile.TemporaryDirectory() as tmp, patch.object(m, 'ROOTS', {'trada': Path(tmp)}), \
+             patch.object(m, 'dedup_enabled', return_value=True), \
+             patch.object(m, 'dedup_status', side_effect=ValueError('repository unreadable')), \
+             patch.object(m.subprocess, 'run', side_effect=command), \
+             patch.object(m.shutil, 'disk_usage', return_value=SimpleNamespace(total=100 * m.GIB, free=70 * m.GIB)):
+            report = m.inspect(dt.datetime(2026, 11, 7, 12, tzinfo=m.BACKUP_TIMEZONE))
+            self.assertEqual(report['status'], 'attention')
+            self.assertIn('trada:inspection-failed:ValueError', report['issues'])
+
+    def test_project_preflight_does_not_consult_other_projects_or_require_no_gaps(self):
+        with patch.object(m, 'dedup_enabled', return_value=True), \
+             patch.object(m, 'dedup_status', return_value={'latest_bytes': 1024, 'missing_dates': ['2026-11-01']}) as status, \
+             patch.object(m.shutil, 'disk_usage', return_value=SimpleNamespace(free=70 * m.GIB)):
+            report = m.project_preflight('trada')
+            self.assertEqual(report['preflight'], 'pass')
+            status.assert_called_once_with('trada')
+
+
+if __name__ == '__main__': unittest.main()

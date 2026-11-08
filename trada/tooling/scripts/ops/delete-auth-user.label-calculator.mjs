@@ -196,25 +196,6 @@ export function purgeCalculatorSqlite({ sqlitePath, authUserId, apply, metadataB
   }
 }
 
-export function inspectFapiaoRetirementState(options) {
-  // The original installation stays protected after its env entries are removed.
-  const sqlitePaths = ['/var/lib/fapiaorule/fapiaorule.sqlite', options.fapiaoruleSqlite]
-    .filter((value) => typeof value === 'string' && value.length > 0)
-  const retiredPaths = [
-    ...sqlitePaths.flatMap((sqlitePath) => ['', '-wal', '-shm', '-journal'].map((suffix) => `${sqlitePath}${suffix}`)),
-    '/var/lib/fapiaorule/uploads', options.fapiaoruleStorageDir,
-  ].filter((value) => typeof value === 'string' && value.length > 0)
-  if (retiredPaths.some((retiredPath) => pathEntryExistsNoFollow(retiredPath))) {
-    throw new Error(
-      'Retired Fapiao artifacts remain: refuse account deletion until separate offline reconciliation',
-    )
-  }
-  return {
-    retired: true,
-    skipped: true,
-  }
-}
-
 // The orchestrator owns only deletion invariants. Each App adapter owns its local
 // tables, files, and retention semantics; no App business code is shared here.
 const ACCOUNT_ERASURE_ADAPTERS = Object.freeze([

@@ -5,7 +5,7 @@ import { runStokaPsql } from './delete-auth-user.stoka-runtime.mjs'
 import { purgePlatformSqlite, freezePlatformAccountForDeletion } from './delete-auth-user.platform.mjs'
 import { purgeFormdeskSqlite } from './delete-auth-user.formdesk.mjs'
 import { purgeSealSqlite } from './delete-auth-user.seal.mjs'
-import { inspectFapiaoRetirementState, inspectCalculatorDeletion, inspectLabelDeletion, purgeLabelSqlite, ACCOUNT_ERASURE_ADAPTERS, purgeCalculatorSqlite } from './delete-auth-user.label-calculator.mjs'
+import { inspectCalculatorDeletion, inspectLabelDeletion, purgeLabelSqlite, ACCOUNT_ERASURE_ADAPTERS, purgeCalculatorSqlite } from './delete-auth-user.label-calculator.mjs'
 import { purgeExpensesSqlite, recoverExpensesQuarantineBeforeBackup } from './delete-auth-user.expenses-5.mjs'
 import { buildStokaUserReferenceContractSql, assertStokaUserReferenceContract, assertStokaErasureSummary } from './delete-auth-user.stoka-contract.mjs'
 import { openExpensesSqlite, assertExpensesStoragePathsSafe } from './delete-auth-user.expenses-1.mjs'
@@ -19,14 +19,9 @@ import { backupBeforeApply } from './delete-auth-user.backups.mjs'
 export function parseArgs(argv) {
   const [mode, ...rest] = argv
   if (!['dry-run', 'apply'].includes(mode)) {
-    throw new Error('Usage: node trada/tooling/scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> --label-sqlite path [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path] [--fapiaorule-sqlite path] [--fapiaorule-storage-dir path] [--expenses-sqlite path] [--expenses-storage-dir path] [--calculator-sqlite path]')
+    throw new Error('Usage: node trada/tooling/scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> --label-sqlite path [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path] [--expenses-sqlite path] [--expenses-storage-dir path] [--calculator-sqlite path]')
   }
 
-  // Legacy CLI/env paths are read-only absence checks, never mutation targets.
-  const defaultFapiaoruleSqlite = defaultSqlitePath(
-    'FAPIAORULE_SQLITE_PATH',
-    'backend/apps/fapiaorule/data/fapiaorule.sqlite',
-  )
   const defaultExpensesSqlite = defaultSqlitePath(
     'EXPENSES_SQLITE_PATH',
     'backend/apps/expenses/data/expenses.sqlite',
@@ -45,11 +40,6 @@ export function parseArgs(argv) {
     sealSqlite: defaultSqlitePath(
       'SEAL_SQLITE_PATH',
       'backend/apps/seal/data/seal.sqlite',
-    ),
-    fapiaoruleSqlite: defaultFapiaoruleSqlite,
-    fapiaoruleStorageDir: process.env.FAPIAORULE_STORAGE_DIR || path.join(
-      path.dirname(defaultFapiaoruleSqlite),
-      'uploads',
     ),
     expensesSqlite: defaultExpensesSqlite,
     calculatorSqlite: process.env.CALCULATOR_SQLITE_PATH
@@ -75,8 +65,6 @@ export function parseArgs(argv) {
     stokaSudo: true,
     confirmation: '',
   }
-  let fapiaoruleSqliteFlag = false
-  let fapiaoruleStorageDirFlag = false
   let expensesSqliteFlag = false
   let expensesStorageDirFlag = false
 
@@ -92,13 +80,7 @@ export function parseArgs(argv) {
     else if (arg === '--platform-sqlite') options.platformSqlite = next()
     else if (arg === '--formdesk-sqlite') options.formdeskSqlite = next()
     else if (arg === '--seal-sqlite') options.sealSqlite = next()
-    else if (arg === '--fapiaorule-sqlite') {
-      options.fapiaoruleSqlite = next()
-      fapiaoruleSqliteFlag = true
-    } else if (arg === '--fapiaorule-storage-dir') {
-      options.fapiaoruleStorageDir = next()
-      fapiaoruleStorageDirFlag = true
-    } else if (arg === '--expenses-sqlite') {
+    else if (arg === '--expenses-sqlite') {
       options.expensesSqlite = next()
       expensesSqliteFlag = true
     } else if (arg === '--expenses-storage-dir') {
@@ -125,9 +107,6 @@ export function parseArgs(argv) {
     else throw new Error(`Unknown argument: ${arg}`)
   }
 
-  if (fapiaoruleSqliteFlag && !fapiaoruleStorageDirFlag) {
-    options.fapiaoruleStorageDir = path.join(path.dirname(options.fapiaoruleSqlite), 'uploads')
-  }
   if (expensesSqliteFlag && !expensesStorageDirFlag) {
     options.expensesStorageDir = path.join(path.dirname(options.expensesSqlite), 'uploads')
   }
@@ -169,7 +148,6 @@ function inspectAccountErasureTargets(options) {
     seal: purgeSealSqlite({
       sqlitePath: options.sealSqlite, authUserId: options.authUserId, apply: false,
     }),
-    fapiaorule: inspectFapiaoRetirementState(options),
     expenses: purgeExpensesSqlite({
       allowTestPathFallback: options.allowExpensesTestPathFallback ?? false,
       beforeStorageMutation: options.beforeExpensesStorageMutation,
@@ -251,7 +229,7 @@ function assertActiveBackupBinding(checkpoint, backups, options) {
     throw new Error('Account erasure checkpoint artifact set does not match the original backup set')
   }
   const identity = sqliteBackupTargetIdentity(backups, options)
-  for (const key of ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'label']) {
+  for (const key of ['platform', 'formdesk', 'seal', 'expenses', 'label']) {
     if (identity.targetFingerprints[key] !== checkpoint.targetFingerprints[key]) {
       throw new Error(`Account erasure initial target fingerprint mismatch for ${key}`)
     }
@@ -298,7 +276,6 @@ function runAccountErasurePhase(phase, { backups, checkpoint, options }) {
     })
   }
   // Keep the historical checkpoint slot; never reinterpret it as an active App.
-  if (phase === 'fapiaorule') return inspectFapiaoRetirementState(options)
   if (phase === 'seal') {
     return purgeSealSqlite({
       sqlitePath: options.sealSqlite,
@@ -505,7 +482,6 @@ function runCliUnlocked(options) {
     platform: checkpoint.results.platform,
     formdesk: checkpoint.results.formdesk,
     seal: checkpoint.results.seal,
-    fapiaorule: checkpoint.results.fapiaorule,
     expenses: checkpoint.results.expenses,
     calculator: inspectCalculatorDeletion(options.calculatorSqlite, options.authUserId, {
       required: options.calculatorRequired,

@@ -51,8 +51,6 @@ const ACCOUNT_ERASURE_CHECKPOINT_SCHEMA_VERSION = 2
 const ACCOUNT_ERASURE_PHASES = Object.freeze([
   'expenses',
   'label',
-  // Persisted schema v1/v2 compatibility slot: retired-state validation only.
-  'fapiaorule',
   'seal',
   'formdesk',
   'stoka',

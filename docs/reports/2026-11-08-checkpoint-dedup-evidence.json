@@ -1,0 +1,368 @@
+{
+  "measuredAt": "2026-11-07T17:53:09.730741+00:00",
+  "items": [
+    {
+      "checkpoint": "57e441124541-20261107T022752Z-44662",
+      "originalPreserved": true,
+      "project": "trada",
+      "recoveryIdentityUpgraded": false,
+      "snapshot": "066dfd1dafd8a4038d172e042ff2a0cd8ff3b892cdf721b48c58a9104b2e30e4",
+      "summary": {
+        "data_added": 95273948,
+        "data_blobs": 80,
+        "dirs_changed": 0,
+        "dirs_new": 11,
+        "dirs_unmodified": 0,
+        "files_changed": 0,
+        "files_new": 29,
+        "files_unmodified": 0,
+        "message_type": "summary",
+        "snapshot_id": "066dfd1dafd8a4038d172e042ff2a0cd8ff3b892cdf721b48c58a9104b2e30e4",
+        "total_bytes_processed": 227533772,
+        "total_duration": 1.088952514,
+        "total_files_processed": 29,
+        "tree_blobs": 12
+      },
+      "treeDigest": "bda52636e103b0473dcbd967947e42d73fcc7687b69ada9dc08c58f24fc6fa3e",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 18
+      },
+      "sources": [
+        {
+          "path": "/opt/trada/.trada-deploy/backups/57e441124541-20261107T022752Z-44662",
+          "allocatedBytes": 112467968,
+          "logicalBytes": 112452540,
+          "fileCount": 12
+        },
+        {
+          "path": "/opt/trada/.trada-deploy/backups/57e441124541-20261107T022752Z-44662-quiesced",
+          "allocatedBytes": 112472064,
+          "logicalBytes": 112454028,
+          "fileCount": 13
+        },
+        {
+          "path": "/var/backups/trada/richer/deploy-57e441124541-20261107T022752Z-44662",
+          "allocatedBytes": 2641920,
+          "logicalBytes": 2627204,
+          "fileCount": 4
+        }
+      ],
+      "databaseDrill": {
+        "bytesAndMetadataEqual": true,
+        "checkpoint": "57e441124541-20261107T022752Z-44662",
+        "postgres": [
+          {
+            "dump": "var/backups/trada/richer/deploy-57e441124541-20261107T022752Z-44662/database.dump",
+            "restore": "ok",
+            "tables": 49
+          },
+          {
+            "dump": "opt/trada/.trada-deploy/backups/57e441124541-20261107T022752Z-44662/stoka.sql",
+            "restore": "ok",
+            "tables": 52
+          },
+          {
+            "dump": "opt/trada/.trada-deploy/backups/57e441124541-20261107T022752Z-44662-quiesced/stoka.sql",
+            "restore": "ok",
+            "tables": 52
+          }
+        ],
+        "snapshot": "066dfd1dafd8a4038d172e042ff2a0cd8ff3b892cdf721b48c58a9104b2e30e4",
+        "sqliteChecked": 18
+      }
+    },
+    {
+      "checkpoint": "5e6b4f6b8606-20261104T150220Z-79509",
+      "originalPreserved": true,
+      "project": "trada",
+      "recoveryIdentityUpgraded": false,
+      "snapshot": "8677925773d85974e166bff7c7f0e648712edeee8e9a21d9a0f628940913d8b8",
+      "summary": {
+        "data_added": 48081401,
+        "data_blobs": 24,
+        "dirs_changed": 0,
+        "dirs_new": 11,
+        "dirs_unmodified": 0,
+        "files_changed": 0,
+        "files_new": 29,
+        "files_unmodified": 0,
+        "message_type": "summary",
+        "snapshot_id": "8677925773d85974e166bff7c7f0e648712edeee8e9a21d9a0f628940913d8b8",
+        "total_bytes_processed": 221464136,
+        "total_duration": 0.772970156,
+        "total_files_processed": 29,
+        "tree_blobs": 12
+      },
+      "treeDigest": "083fbaf8de18b341f617e4dd3b9f43a896ba10e50a2d23f78b60e0ab3e1bde0d",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 18
+      },
+      "sources": [
+        {
+          "path": "/opt/trada/.trada-deploy/backups/5e6b4f6b8606-20261104T150220Z-79509",
+          "allocatedBytes": 109441024,
+          "logicalBytes": 109421365,
+          "fileCount": 12
+        },
+        {
+          "path": "/opt/trada/.trada-deploy/backups/5e6b4f6b8606-20261104T150220Z-79509-quiesced",
+          "allocatedBytes": 109449216,
+          "logicalBytes": 109422853,
+          "fileCount": 13
+        },
+        {
+          "path": "/var/backups/trada/richer/deploy-5e6b4f6b8606-20261104T150220Z-79509",
+          "allocatedBytes": 2633728,
+          "logicalBytes": 2619918,
+          "fileCount": 4
+        }
+      ],
+      "databaseDrill": {
+        "bytesAndMetadataEqual": true,
+        "checkpoint": "5e6b4f6b8606-20261104T150220Z-79509",
+        "postgres": [
+          {
+            "dump": "var/backups/trada/richer/deploy-5e6b4f6b8606-20261104T150220Z-79509/database.dump",
+            "restore": "ok",
+            "tables": 48
+          },
+          {
+            "dump": "opt/trada/.trada-deploy/backups/5e6b4f6b8606-20261104T150220Z-79509/stoka.sql",
+            "restore": "ok",
+            "tables": 51
+          },
+          {
+            "dump": "opt/trada/.trada-deploy/backups/5e6b4f6b8606-20261104T150220Z-79509-quiesced/stoka.sql",
+            "restore": "ok",
+            "tables": 51
+          }
+        ],
+        "snapshot": "8677925773d85974e166bff7c7f0e648712edeee8e9a21d9a0f628940913d8b8",
+        "sqliteChecked": 18
+      }
+    },
+    {
+      "checkpoint": "84c9d293ff08-20261103T084432Z-38645",
+      "originalPreserved": true,
+      "project": "trada",
+      "recoveryIdentityUpgraded": false,
+      "snapshot": "2115bc45d3633556f37fa2efaa5b94d32af59a2c6320b4a1540763115a1f1750",
+      "summary": {
+        "data_added": 22893299,
+        "data_blobs": 22,
+        "dirs_changed": 0,
+        "dirs_new": 11,
+        "dirs_unmodified": 0,
+        "files_changed": 0,
+        "files_new": 27,
+        "files_unmodified": 0,
+        "message_type": "summary",
+        "snapshot_id": "2115bc45d3633556f37fa2efaa5b94d32af59a2c6320b4a1540763115a1f1750",
+        "total_bytes_processed": 1394855110,
+        "total_duration": 2.001563982,
+        "total_files_processed": 27,
+        "tree_blobs": 12
+      },
+      "treeDigest": "0b12de7eca3de0e4edabc673975bbebefc9cd34668b1df6759ca1786164cf1a0",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      },
+      "sources": [
+        {
+          "path": "/opt/trada/.trada-deploy/backups/84c9d293ff08-20261103T084432Z-38645",
+          "allocatedBytes": 696131584,
+          "logicalBytes": 696117128,
+          "fileCount": 11
+        },
+        {
+          "path": "/opt/trada/.trada-deploy/backups/84c9d293ff08-20261103T084432Z-38645-quiesced",
+          "allocatedBytes": 696143872,
+          "logicalBytes": 696118616,
+          "fileCount": 12
+        },
+        {
+          "path": "/var/backups/trada/richer/deploy-84c9d293ff08-20261103T084432Z-38645",
+          "allocatedBytes": 2633728,
+          "logicalBytes": 2619366,
+          "fileCount": 4
+        }
+      ],
+      "databaseDrill": {
+        "bytesAndMetadataEqual": true,
+        "checkpoint": "84c9d293ff08-20261103T084432Z-38645",
+        "postgres": [
+          {
+            "dump": "var/backups/trada/richer/deploy-84c9d293ff08-20261103T084432Z-38645/database.dump",
+            "restore": "ok",
+            "tables": 48
+          },
+          {
+            "dump": "opt/trada/.trada-deploy/backups/84c9d293ff08-20261103T084432Z-38645/stoka.sql",
+            "restore": "ok",
+            "tables": 51
+          },
+          {
+            "dump": "opt/trada/.trada-deploy/backups/84c9d293ff08-20261103T084432Z-38645-quiesced/stoka.sql",
+            "restore": "ok",
+            "tables": 51
+          }
+        ],
+        "snapshot": "2115bc45d3633556f37fa2efaa5b94d32af59a2c6320b4a1540763115a1f1750",
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "checkpoint": "131a9ea81eaf-20261103T061742Z-9144",
+      "originalPreserved": true,
+      "project": "trada",
+      "recoveryIdentityUpgraded": false,
+      "snapshot": "a118c942f2197f9392a7c34886612d26526463ab0dcd6947b64300c9b04bcd60",
+      "summary": {
+        "data_added": 35815869,
+        "data_blobs": 44,
+        "dirs_changed": 0,
+        "dirs_new": 11,
+        "dirs_unmodified": 0,
+        "files_changed": 0,
+        "files_new": 27,
+        "files_unmodified": 0,
+        "message_type": "summary",
+        "snapshot_id": "a118c942f2197f9392a7c34886612d26526463ab0dcd6947b64300c9b04bcd60",
+        "total_bytes_processed": 1384157071,
+        "total_duration": 3.5993701319999998,
+        "total_files_processed": 27,
+        "tree_blobs": 12
+      },
+      "treeDigest": "79df3cde1a20e9e5fca8e0d1beeab3d7a7bab8507a87c353895f5a65457a8918",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      },
+      "sources": [
+        {
+          "path": "/opt/trada/.trada-deploy/backups/131a9ea81eaf-20261103T061742Z-9144",
+          "allocatedBytes": 690790400,
+          "logicalBytes": 690768173,
+          "fileCount": 11
+        },
+        {
+          "path": "/opt/trada/.trada-deploy/backups/131a9ea81eaf-20261103T061742Z-9144-quiesced",
+          "allocatedBytes": 690802688,
+          "logicalBytes": 690769659,
+          "fileCount": 12
+        },
+        {
+          "path": "/var/backups/trada/richer/deploy-131a9ea81eaf-20261103T061742Z-9144",
+          "allocatedBytes": 2633728,
+          "logicalBytes": 2619239,
+          "fileCount": 4
+        }
+      ],
+      "databaseDrill": {
+        "bytesAndMetadataEqual": true,
+        "checkpoint": "131a9ea81eaf-20261103T061742Z-9144",
+        "postgres": [
+          {
+            "dump": "var/backups/trada/richer/deploy-131a9ea81eaf-20261103T061742Z-9144/database.dump",
+            "restore": "ok",
+            "tables": 48
+          },
+          {
+            "dump": "opt/trada/.trada-deploy/backups/131a9ea81eaf-20261103T061742Z-9144/stoka.sql",
+            "restore": "ok",
+            "tables": 51
+          },
+          {
+            "dump": "opt/trada/.trada-deploy/backups/131a9ea81eaf-20261103T061742Z-9144-quiesced/stoka.sql",
+            "restore": "ok",
+            "tables": 51
+          }
+        ],
+        "snapshot": "a118c942f2197f9392a7c34886612d26526463ab0dcd6947b64300c9b04bcd60",
+        "sqliteChecked": 16
+      }
+    },
+    {
+      "checkpoint": "c45c1d481393-20261103T050159Z-14573",
+      "originalPreserved": true,
+      "project": "trada",
+      "recoveryIdentityUpgraded": false,
+      "snapshot": "024fe2f0c7b329242a7dde783f89ac96c1ff7c80c6239e91b2980e7146ee8d9a",
+      "summary": {
+        "data_added": 26910592,
+        "data_blobs": 28,
+        "dirs_changed": 0,
+        "dirs_new": 11,
+        "dirs_unmodified": 0,
+        "files_changed": 0,
+        "files_new": 27,
+        "files_unmodified": 0,
+        "message_type": "summary",
+        "snapshot_id": "024fe2f0c7b329242a7dde783f89ac96c1ff7c80c6239e91b2980e7146ee8d9a",
+        "total_bytes_processed": 1380749204,
+        "total_duration": 1.907805486,
+        "total_files_processed": 27,
+        "tree_blobs": 12
+      },
+      "treeDigest": "e52393c9abeac32b4365b428ecfa380eb4c4f81511debd557a7b41422bf5d35b",
+      "verification": {
+        "bytesAndMetadataEqual": true,
+        "sqliteChecked": 16
+      },
+      "sources": [
+        {
+          "path": "/opt/trada/.trada-deploy/backups/c45c1d481393-20261103T050159Z-14573",
+          "allocatedBytes": 689086464,
+          "logicalBytes": 689064238,
+          "fileCount": 11
+        },
+        {
+          "path": "/opt/trada/.trada-deploy/backups/c45c1d481393-20261103T050159Z-14573-quiesced",
+          "allocatedBytes": 689098752,
+          "logicalBytes": 689065726,
+          "fileCount": 12
+        },
+        {
+          "path": "/var/backups/trada/richer/deploy-c45c1d481393-20261103T050159Z-14573",
+          "allocatedBytes": 2633728,
+          "logicalBytes": 2619240,
+          "fileCount": 4
+        }
+      ],
+      "databaseDrill": {
+        "bytesAndMetadataEqual": true,
+        "checkpoint": "c45c1d481393-20261103T050159Z-14573",
+        "postgres": [
+          {
+            "dump": "var/backups/trada/richer/deploy-c45c1d481393-20261103T050159Z-14573/database.dump",
+            "restore": "ok",
+            "tables": 48
+          },
+          {
+            "dump": "opt/trada/.trada-deploy/backups/c45c1d481393-20261103T050159Z-14573/stoka.sql",
+            "restore": "ok",
+            "tables": 51
+          },
+          {
+            "dump": "opt/trada/.trada-deploy/backups/c45c1d481393-20261103T050159Z-14573-quiesced/stoka.sql",
+            "restore": "ok",
+            "tables": 51
+          }
+        ],
+        "snapshot": "024fe2f0c7b329242a7dde783f89ac96c1ff7c80c6239e91b2980e7146ee8d9a",
+        "sqliteChecked": 16
+      }
+    }
+  ],
+  "sourceMapping": {
+    "file": "trada/tooling/host-maintenance/project-checkpoint-dedup.py",
+    "installedPath": "/usr/local/libexec/shared-maintenance/project-checkpoint-dedup.py",
+    "sha256": "a3e74878fb2586b85affa41532e9d080c2250d52263877f59dadeeaaf4b233c6"
+  },
+  "disk": "Filesystem        1B-blocks         Used   Available Use% Mounted on\n/dev/vda2      158402535424 111401320448 40435093504  74% /\n",
+  "repositoryAllocatedBytes": 4116480000,
+  "repositoryReadDataCheck": "ok"
+}

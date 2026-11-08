@@ -1,3 +1,4 @@
+import { deploymentHelpers } from './deploy-production-fixtures.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -558,7 +559,6 @@ function deployTestEnv({ binDir, committedDeploy, keyPath, nginxPath, tmpdir, ov
     TRADA_SELECTOR_WEB_ROOT: '/var/www/trada',
     TRADA_FORMDESK_WEB_ROOT: '/var/www/formdesk',
     TRADA_SEAL_WEB_ROOT: '/var/www/seal',
-    TRADA_FAPIAORULE_WEB_ROOT: '/var/www/fapiaorule',
     TRADA_EXPENSES_WEB_ROOT: '/var/www/expenses',
     TRADA_RICHER_WEB_ROOT: '/var/www/richer',
     TRADA_PASSAUTH_ENV_FILE: '/etc/passauth/passauth.env',
@@ -569,7 +569,6 @@ function deployTestEnv({ binDir, committedDeploy, keyPath, nginxPath, tmpdir, ov
     TRADA_SEAL_SQLITE_PATH: '/var/lib/seal/seal.sqlite',
     TRADA_SEAL_STORAGE_DIR: '/var/lib/seal/uploads',
     TRADA_SEAL_AUTH_BRIDGE_ENV_FILE: '/etc/seal/auth-bridge.env',
-    TRADA_FAPIAORULE_SQLITE_PATH: '/var/lib/fapiaorule/fapiaorule.sqlite',
     TRADA_EXPENSES_SQLITE_PATH: '/var/lib/expenses/expenses.sqlite',
     TRADA_EXPENSES_STORAGE_DIR: '/var/lib/expenses/uploads',
     TRADA_EXPENSES_ENV_FILE: '/etc/expenses/expenses.env',
@@ -585,17 +584,6 @@ function deployTestEnv({ binDir, committedDeploy, keyPath, nginxPath, tmpdir, ov
     TRADA_TEST_REAL_GIT: realGit,
     ...overrides,
   }
-}
-
-// The launcher refuses to deploy unless every helper is present in the confirmed
-// commit. Read that declaration instead of keeping a second copy in the fixture,
-// so a new helper cannot silently break every deployment test.
-function deploymentHelperNames(launcher) {
-  const block = /deployment_helpers=\(\n([\s\S]*?)\n\)/.exec(launcher)
-  assert.ok(block, 'deploy-production.sh must declare a deployment_helpers array')
-  const names = block[1].split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
-  assert.ok(names.length > 0, 'deployment_helpers must not be empty')
-  return names
 }
 
 async function writeCommittedDeployGitFixture(binDir) {
@@ -620,7 +608,7 @@ async function writeCommittedDeployGitFixture(binDir) {
     readFile(new URL('./deploy-production-remote.sh', import.meta.url)).then((contents) => (
       writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', 'deploy-production-remote.sh'), contents)
     )),
-    ...deploymentHelperNames(deployLauncher).map(async (name) => (
+    ...deploymentHelpers.map(async (name) => (
       writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', name), await readFile(new URL(name, import.meta.url)))
     )),
     writeFile(path.join(repository, 'docs', 'ops', 'fixture.md'), 'committed deploy fixture\n'),

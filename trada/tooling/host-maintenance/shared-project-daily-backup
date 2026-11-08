@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+project=all
+backup_only=()
+seen=0
+for argument in "$@"; do
+  case "$argument" in
+    --project=trada|--project=cogentia|--project=hwsc)
+      [[ "$seen" == 0 ]] || exit 2
+      project="${argument#*=}"; seen=1 ;;
+    --backup-only) [[ "${#backup_only[@]}" == 0 ]] || exit 2; backup_only=(--backup-only) ;;
+    *) exit 2 ;;
+  esac
+done
+if [[ "$project" == all ]]; then projects=(cogentia trada hwsc); else projects=("$project"); fi
+exec 9>/run/lock/shared-project-backup.lock
+if [[ "$project" == all ]]; then flock -n 9 || exit 75; else flock -w 1800 9 || exit 75; fi
+for selected in "${projects[@]}"; do
+  python3 -B /usr/local/libexec/shared-maintenance/project-backup-dedup.py run --project "$selected" --lock-held "${backup_only[@]}"
+done

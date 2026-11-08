@@ -4,7 +4,7 @@
 
 ## 目标
 
-manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。Fapiao 已退役，不再参与登录、授权或运行时路由。
+manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
 
 共享认证解决“这个人是谁、账号是否可用、是否已经登录”，并以平台管理员标记声明跨 App 的全局管理员身份。各业务模块仍决定普通用户在本模块能做什么，并在自己的边界内保存、校验和审计业务权限；平台管理员进入任一 App 时必须按该 App 管理员生效，不能被模块本地普通角色或权限覆盖降级。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置普通用户的模块业务权限。
 
@@ -48,7 +48,7 @@ manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platfo
 - 模块访问授权，例如账号是否可以打开 FormDesk、Stoka、Seal、Expenses、Richer 或 Calculator
 - 登录失败限流桶；键只保存不可逆摘要，不保存用户提交的密码
 
-`authUserId` 是全部 Trada 应用之间唯一稳定的身份桥。Fapiao 生产历史数据已于 2026-08-12 永久擦除，不再参与账号擦除；工具只保留“主库、SQLite sidecar 与上传路径全部不存在即已退役”的兼容判断。
+`authUserId` 是全部 Trada 应用之间唯一稳定的身份桥。账号擦除范围仅包含当前应用及其明确归属的数据。
 
 ## 飞书个人身份与应用配置分离
 
@@ -70,7 +70,6 @@ manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platfo
 - Expenses 自定义规则覆盖、报销批次、上传文件和审计记录。
 - Richer 往来单位、采销业务、合同、执行、运费、结算、利润快照、文件、审计、备份和本地角色。
 - Calculator 保存的输入、成本项目、计算结果和记录名称。
-- 已退役 Fapiao 的业务内容或数据路径；共享 Auth 不得访问 Fapiao 数据，生产已不再保留这些数据。
 - 跨模块业务权限的持久化副本。PassAuth 可以转发管理员操作给模块内部 API，但不能在共享 auth 表中保存这些业务权限。
 - 跨模块业务操作日志。
 
@@ -136,7 +135,7 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 - `/trada/richer/api/*`：Richer API。
 - `/trada/calculator/api/*`：Calculator API。
 
-已退役的 `/trada/fapiao/*` 与 `/trada/fapiaorule/*` 返回 404，不提供兼容重定向或 API。
+未注册的工作区路径统一返回 404，不作为其他 App 的别名。
 
 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些资源；如确需调整，必须先按共享服务器信息目录中的归属说明处理。
 

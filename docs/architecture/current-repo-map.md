@@ -17,7 +17,6 @@ Trada is an npm workspaces monorepo with ten runtime-enabled frontend/backend ap
 | Buttercheck | `frontend/apps/buttercheck` | `backend/apps/buttercheck` | Session memory for delivery evidence and reconciliation; separate SQLite for permission overrides/audit only, no persistent evidence archive |
 | Label | `frontend/apps/label` | `backend/apps/label` | Independent SQLite; account-isolated food sample-label templates and server-side Folio catalog reads |
 
-Fapiao is retired. It is not a workspace, manifest entry, technical key, grantable App, runtime service, or public route. Historical references are limited to retired-path guards, audit evidence, and fail-closed checkpoint validation.
 
 Root scripts group the workspaces through `build:web:apps`, `build:api:apps`, `lint:web`, `lint:api`, `test:web`, `test:api`, and `test:ops`. `npm run check:architecture` validates generated manifest artifacts, registered workspaces, shared-package compilation, and dependency boundaries.
 `backend/integrations/feishu-ingress` is a separate backend integration workspace hosted by PassAuth. It is not an App pair or a shared foundation module.

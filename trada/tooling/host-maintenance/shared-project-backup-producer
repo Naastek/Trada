@@ -1,0 +1,490 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+backup_only=false
+lock_held=false
+dedup_stage=false
+project=all
+project_seen=false
+for argument in "$@"; do
+  case "$argument" in
+    --lock-held) lock_held=true ;;
+    --dedup-stage) dedup_stage=true ;;
+    --backup-only)
+      [[ "$backup_only" == false ]] || { echo 'duplicate --backup-only' >&2; exit 2; }
+      backup_only=true ;;
+    --project=cogentia|--project=trada|--project=hwsc)
+      [[ "$project_seen" == false ]] || { echo 'duplicate --project' >&2; exit 2; }
+      project="${argument#*=}"; project_seen=true ;;
+    *) echo 'Usage: shared-project-daily-backup [--backup-only] [--project=cogentia|trada|hwsc]' >&2; exit 2 ;;
+  esac
+done
+
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+lock_file=/run/lock/shared-project-backup.lock
+if [[ "$lock_held" == true ]]; then
+  [[ -e /proc/$$/fd/9 && "$(readlink /proc/$$/fd/9)" == "$lock_file" ]] || exit 1
+  flock -n 9 || exit 75
+else
+  exec 9>"$lock_file"
+  if [[ "$project" == all ]]; then flock -n 9 || exit 75; else flock -w 1800 9 || exit 75; fi
+fi
+if [[ "$dedup_stage" == true ]]; then
+  [[ "$project" != all && "$backup_only" == true && "$lock_held" == true ]] || exit 2
+  dedup_stage_root="/var/lib/project-backup-dedup/$project/staging"
+fi
+
+if [[ "$project" == all ]]; then
+  /usr/local/libexec/shared-maintenance/backup-health.py --preflight
+else
+  /usr/local/libexec/shared-maintenance/backup-health.py --preflight --project "$project"
+fi
+
+business_date="$(TZ=Asia/Shanghai date +%Y%m%d)"
+created_at="$(TZ=Asia/Shanghai date --iso-8601=seconds)"
+verifier=/usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs
+
+log() { printf '%s\n' "$*"; }
+fail() { log "daily-backup|failed|$*" >&2; exit 1; }
+
+ensure_root() {
+  local root="$1"
+  install -d -m 700 -- "$root"
+  [[ -d "$root" && ! -L "$root" ]] || fail "unsafe backup root: $root"
+}
+
+remove_stage() {
+  local stage="$1" expected_identity="${2:-}"
+  [[ "$stage" == */.stage-* && -d "$stage" && ! -L "$stage" ]] || return 0
+  if [[ -n "$expected_identity" ]]; then
+    [[ "$(stat -c '%d:%i' "$stage")" == "$expected_identity" ]] || return 0
+  fi
+  find "$stage" -xdev -depth -delete
+}
+
+remove_richer_daily_component() {
+  local parent="${1:-}" expected_identity="${2:-}" owner="${3:-}"
+  [[ "$parent" == /var/backups/trada/richer/.trada-daily-"$business_date"-v4-* ]] || return 0
+  [[ -n "$expected_identity" && -n "$owner" && -d "$parent" && ! -L "$parent" ]] || return 0
+  [[ "$(stat -c '%d:%i' "$parent")" == "$expected_identity" ]] || return 0
+  [[ -f "$parent/.owner" && ! -L "$parent/.owner" && "$(cat "$parent/.owner")" == "$owner" ]] || return 0
+  find "$parent" -xdev -depth -delete
+}
+
+write_checksums() {
+  local directory="$1"
+  shift
+  (
+    cd "$directory"
+    sha256sum -- "$@" > SHA256SUMS
+    chmod 600 SHA256SUMS
+  )
+}
+
+verify_cogentia_daily() {
+  local directory="$1"
+  [[ -d "$directory" && ! -L "$directory" ]] || return 1
+  (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
+  docker exec -i cogentia-staging-postgres-1 pg_restore --list < "$directory/database.dump" >/dev/null || return 1
+}
+
+verify_trada_daily() {
+  local directory="$1"
+  [[ -d "$directory" && ! -L "$directory" ]] || return 1
+  local name="${directory##*/}" backup_date richer_component policy
+  if [[ "$name" =~ ^daily-([0-9]{8})$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+    policy=legacy
+  elif [[ "$name" =~ ^daily-([0-9]{8})-v4(-r([2-9]|[1-9][0-9]+))?$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+    policy=v4
+  elif [[ "$name" =~ ^\.stage-daily-([0-9]{8})-v4-[0-9]+$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+    policy=v4
+  elif [[ "$name" =~ ^\.stage-daily-([0-9]{8})-[0-9]+$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+    policy=legacy
+  else
+    return 1
+  fi
+  richer_component="$directory/trada-richer-daily-$backup_date"
+  [[ -d "$richer_component" && ! -L "$richer_component" ]] || return 1
+  (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
+  if [[ "$policy" == v4 ]]; then
+    node "$verifier" daily-trada "$directory" >/dev/null || return 1
+  # Policy v3 is preserved as incomplete historical evidence. Its original
+  # checksum and tree contract remains strict; it never counts as v4 coverage.
+  elif grep -qx 'policy_version=3' "$directory/metadata.env"; then
+    grep -qx 'components=passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments' "$directory/metadata.env" || return 1
+    local expected actual file
+    expected="$(printf '%s\n' \
+      passauth.sqlite formdesk.sqlite seal.sqlite expenses.sqlite calculator.sqlite \
+      folio.sqlite label.sqlite stoka.dump seal-files.tar.gz expenses-uploads.tar.gz metadata.env \
+      "trada-richer-daily-$backup_date/database.dump" \
+      "trada-richer-daily-$backup_date/attachments.tar" \
+      "trada-richer-daily-$backup_date/attachments-manifest.json" \
+      "trada-richer-daily-$backup_date/backup-manifest.json" | LC_ALL=C sort)" || return 1
+    if grep -qx 'expenses_attachments=excluded' "$directory/metadata.env"; then
+      expected="$(printf '%s\n' "$expected" | sed '/^expenses-uploads\.tar\.gz$/d')"
+    fi
+    actual="$(awk '{print $2}' "$directory/SHA256SUMS" | LC_ALL=C sort)" || return 1
+    [[ "$actual" == "$expected" ]] || return 1
+    while IFS= read -r file; do
+      [[ -f "$directory/$file" && ! -L "$directory/$file" && "$(stat -c %h "$directory/$file")" -eq 1 ]] || return 1
+    done <<< "$expected"
+    local actual_tree expected_tree
+    actual_tree="$(find "$directory" -mindepth 1 -printf '%P\n' | LC_ALL=C sort)" || return 1
+    expected_tree="$(printf '%s\n' SHA256SUMS "trada-richer-daily-$backup_date" "$expected" | LC_ALL=C sort)" || return 1
+    [[ "$actual_tree" == "$expected_tree" ]] || return 1
+  fi
+  docker exec -i stoka-postgres-1 pg_restore --list < "$directory/stoka.dump" >/dev/null || return 1
+  tar --list --gzip --file "$directory/seal-files.tar.gz" >/dev/null || return 1
+  if ! grep -qx 'expenses_attachments=excluded' "$directory/metadata.env"; then
+    tar --list --gzip --file "$directory/expenses-uploads.tar.gz" >/dev/null || return 1
+  fi
+  verify_richer_daily "$richer_component" || return 1
+}
+
+verify_richer_daily() {
+  local directory="$1"
+  node "$verifier" richer "$directory" >/dev/null || return 1
+  docker exec -i richer-postgres-1 pg_restore --list < "$directory/database.dump" >/dev/null || return 1
+  tar --list --file "$directory/attachments.tar" >/dev/null || return 1
+}
+
+verify_hwsc_daily() {
+  local directory="$1"
+  [[ -d "$directory" && ! -L "$directory" ]] || return 1
+  (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
+  for file in catalog-snapshot.json admin-config.json; do
+    [[ -f "$directory/$file" ]] || continue
+    node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$directory/$file" || return 1
+  done
+}
+
+backup_cogentia() {
+  local root="${dedup_stage_root:-/var/backups/cogentia/daily}"
+  local target="$root/daily-$business_date"
+  ensure_root "$root"
+  if [[ -e "$target" ]]; then
+    verify_cogentia_daily "$target" || fail "existing Cogentia daily backup failed validation: $target"
+    log "daily-backup|cogentia|already-verified|$target"
+    return
+  fi
+
+  local stage="$root/.stage-daily-$business_date-$$"
+  [[ ! -e "$stage" ]] || fail "Cogentia stage already exists: $stage"
+  install -d -m 700 -- "$stage"
+  trap 'remove_stage "${stage:-}"' RETURN EXIT
+  BACKUP_DIR="$stage" bash /opt/cogentia/current/scripts/backup-postgres.sh >/dev/null
+  mapfile -t dumps < <(find "$stage" -maxdepth 1 -type f -name 'cogentia-*.dump' -printf '%p\n')
+  [[ "${#dumps[@]}" -eq 1 ]] || fail 'Cogentia backup did not create exactly one dump'
+  mv -- "${dumps[0]}" "$stage/database.dump"
+  chmod 600 "$stage/database.dump"
+  local revision
+  revision="$(git -c safe.directory=/opt/cogentia/current -C /opt/cogentia/current rev-parse HEAD)"
+  printf 'policy_version=1\nproject=cogentia\nkind=daily\nretention_key=cogentia:daily:%s\ncreated_at=%s\nsource_revision=%s\n' \
+    "$business_date" "$created_at" "$revision" > "$stage/metadata.env"
+  chmod 600 "$stage/metadata.env"
+  write_checksums "$stage" database.dump metadata.env
+  verify_cogentia_daily "$stage" || fail 'new Cogentia daily backup failed validation'
+  mv -- "$stage" "$target"
+  sync -f "$root"
+  trap - RETURN EXIT
+  log "daily-backup|cogentia|created|$target"
+}
+
+tree_inventory() {
+  local source="$1" destination="$2"
+  find "$source" -xdev -printf '%P|%y|%s|%T@\n' | LC_ALL=C sort > "$destination"
+}
+
+passauth_identity_switch() {
+  local pid
+  pid="$(systemctl show passauth.service --property=MainPID --value)" || fail 'cannot read PassAuth runtime PID'
+  [[ "$pid" =~ ^[1-9][0-9]*$ && -r "/proc/$pid/environ" ]] || fail 'PassAuth runtime environment is unavailable'
+  # Read only this switch from the live process. Never print or source its
+  # environment file, which also contains credentials.
+  python3 - "$pid" <<'PY'
+import pathlib, sys
+entries = pathlib.Path('/proc', sys.argv[1], 'environ').read_bytes().split(b'\0')
+values = [part.split(b'=', 1)[1] for part in entries if part.startswith(b'TRADA_FEISHU_IDENTITY_ENABLED=')]
+if len(values) > 1 or (values and values[0] not in (b'0', b'1')):
+    raise SystemExit('PassAuth identity switch is ambiguous or invalid')
+print('enabled' if values and values[0] == b'1' else 'disabled')
+PY
+}
+
+feishu_identity_state() {
+  local switch="$1" helper="$2" source=/var/lib/passauth/feishu-identity.sqlite
+  [[ "$switch" == enabled || "$switch" == disabled ]] || fail 'PassAuth identity switch state is invalid'
+  [[ -f "$helper" && ! -L "$helper" ]] || fail 'Feishu identity storage preflight is missing'
+  local service_uid
+  service_uid="$(id -u ubuntu)" || fail 'PassAuth service UID is unavailable'
+  node --input-type=module - "$helper" "$switch" "$service_uid" <<'NODE'
+import { pathToFileURL } from 'node:url'
+const [helper, flag, uid] = process.argv.slice(2)
+const { inspectFeishuIdentityStorage } = await import(pathToFileURL(helper).href)
+const enabled = flag === 'enabled'
+const result = inspectFeishuIdentityStorage({
+  enabled,
+  passauthSqlitePath: '/var/lib/passauth/passauth.sqlite',
+  ...(enabled ? { sqlitePath: '/var/lib/passauth/feishu-identity.sqlite' } : {}),
+  expectedUid: Number(uid),
+})
+process.stdout.write(`${result.state}\n`)
+NODE
+}
+
+acquire_identity_lifecycle_lock() {
+  local helper="$1" response
+  [[ -f "$helper" && ! -L "$helper" ]] || fail 'Feishu identity lifecycle holder is missing'
+  identity_holder_dir="$(mktemp -d /run/lock/trada-identity-holder.XXXXXXXX)" ||
+    fail 'cannot create private Feishu identity holder pipes'
+  identity_holder_identity="$(stat -c '%d:%i' "$identity_holder_dir")"
+  trap 'cleanup_identity_lifecycle_pipes' EXIT
+  mkfifo -m 600 "$identity_holder_dir/command" "$identity_holder_dir/status"
+  node "$helper" hold --passauth-sqlite /var/lib/passauth/passauth.sqlite \
+    <"$identity_holder_dir/command" >"$identity_holder_dir/status" &
+  identity_holder_pid=$!
+  exec 6>"$identity_holder_dir/command"
+  exec 7<"$identity_holder_dir/status"
+  read -r -t 30 response <&7 ||
+    fail 'Feishu identity lifecycle holder did not become ready'
+  [[ "$response" == ready ]] || fail 'Feishu identity lifecycle holder refused the lock'
+}
+
+release_identity_lifecycle_lock() {
+  local response
+  printf 'release\n' >&6 || fail 'cannot release Feishu identity lifecycle holder'
+  read -r -t 30 response <&7 ||
+    fail 'Feishu identity lifecycle holder did not confirm release'
+  [[ "$response" == released ]] || fail 'Feishu identity lifecycle holder returned an invalid release status'
+  wait "$identity_holder_pid" || fail 'Feishu identity lifecycle holder did not exit cleanly'
+  cleanup_identity_lifecycle_pipes
+}
+
+cleanup_identity_lifecycle_pipes() {
+  exec 6>&- 7<&- || true
+  [[ -n "${identity_holder_dir:-}" && -d "$identity_holder_dir" && ! -L "$identity_holder_dir" &&
+     "$(stat -c '%d:%i' "$identity_holder_dir")" == "${identity_holder_identity:-}" ]] || return 0
+  [[ -p "$identity_holder_dir/command" && -p "$identity_holder_dir/status" ]] || return 0
+  rm -- "$identity_holder_dir/command" "$identity_holder_dir/status"
+  rmdir -- "$identity_holder_dir"
+}
+
+backup_trada() {
+  local root="${dedup_stage_root:-/var/backups/trada/daily}"
+  local base_target="$root/daily-$business_date-v4" target
+  ensure_root "$root"
+  local deploy_root=/opt/trada/.trada-deploy
+  [[ -d "$deploy_root" && ! -L "$deploy_root" ]] || fail 'Trada deployment root is unsafe'
+  exec 8>"$deploy_root/deploy.lock"
+  flock -w 1800 8 || fail 'Trada deployment lock timed out during daily backup'
+
+  local release helper helper_usage storage_helper lifecycle_helper identity_switch identity_state identity_source_identity
+  release="$(readlink -f "$deploy_root/current")"
+  [[ "$release" == "$deploy_root"/releases/* && -d "$release" ]] || fail 'Trada current release link is unsafe'
+  helper="$release/trada/tooling/scripts/ops/create-deploy-backups.mjs"
+  [[ -f "$helper" && ! -L "$helper" ]] || fail 'Trada online SQLite backup helper is missing'
+  storage_helper="$release/trada/tooling/scripts/ops/feishu-identity-storage.mjs"
+  lifecycle_helper="$release/trada/tooling/scripts/ops/feishu-identity-lifecycle.mjs"
+  helper_usage="$(node "$helper" __feishu_identity_capability_probe__ 2>&1 || true)"
+  [[ "$helper_usage" == *'feishu-identity-sqlite'* ]] &&
+    grep -Fq -- "feishu-identity-state" "$helper" &&
+    grep -Fq -- '.feishu-identity-initialized.json' "$helper" ||
+    fail 'Trada current release lacks Feishu identity sidecar backup capability'
+  acquire_identity_lifecycle_lock "$lifecycle_helper"
+  identity_switch="$(passauth_identity_switch)"
+  identity_state="$(feishu_identity_state "$identity_switch" "$storage_helper")"
+  local scan name revision latest_revision=0 set_count=0 latest_target=''
+  scan="$(find "$root" -mindepth 1 -maxdepth 1 -name "daily-$business_date-v4*" -printf '%f\n' | LC_ALL=C sort)" ||
+    fail 'cannot scan same-day Trada v4 collections'
+  local same_day_sets=()
+  [[ -z "$scan" ]] || mapfile -t same_day_sets <<< "$scan"
+  for name in "${same_day_sets[@]}"; do
+    if [[ "$name" == "daily-$business_date-v4" ]]; then
+      revision=1
+    elif [[ "$name" =~ ^daily-$business_date-v4-r([2-9]|[1-9][0-9]+)$ ]]; then
+      revision=$((10#${BASH_REMATCH[1]}))
+    else
+      fail "unrecognized same-day Trada v4 entry: $root/$name"
+    fi
+    [[ "$revision" -le 1000000 ]] || fail 'Trada same-day revision exceeds safe range'
+    verify_trada_daily "$root/$name" || fail "existing Trada v4 daily backup failed validation: $root/$name"
+    set_count=$((set_count + 1))
+    if [[ "$revision" -gt "$latest_revision" ]]; then
+      latest_revision="$revision"
+      latest_target="$root/$name"
+    fi
+  done
+  [[ "$set_count" -eq "$latest_revision" ]] || fail 'Trada same-day v4 revision history has a gap'
+  if [[ "$latest_revision" -gt 0 ]] &&
+     grep -qx "feishu_identity_state=$identity_state" "$latest_target/metadata.env" &&
+     grep -q '^components=.*[, ]buttercheck,' "$latest_target/metadata.env" &&
+     grep -qx 'expenses_attachments=excluded' "$latest_target/metadata.env" &&
+     [[ -f "$latest_target/buttercheck.sqlite" ]]; then
+    release_identity_lifecycle_lock
+    flock -u 8
+    exec 8>&-
+    log "daily-backup|trada|already-verified|$latest_target"
+    return
+  fi
+  if [[ "$latest_revision" -eq 0 ]]; then
+    target="$base_target"
+  else
+    target="$base_target-r$((latest_revision + 1))"
+  fi
+  if [[ -e "$root/daily-$business_date" || -L "$root/daily-$business_date" ]]; then
+    verify_trada_daily "$root/daily-$business_date" || fail 'same-day legacy Trada backup is invalid; preserved without overwrite'
+    log "daily-backup|trada|incomplete-preserved|$root/daily-$business_date"
+  fi
+  if [[ "$identity_state" != disabled-uninitialized ]]; then
+    identity_source_identity="$(stat -c '%d:%i' /var/lib/passauth/feishu-identity.sqlite)"
+  fi
+  local richer_root=/var/backups/trada/richer
+  ensure_root "$richer_root"
+  local richer_script="$release/backend/apps/richer/scripts/backup-production.sh"
+  [[ -f "$richer_script" && ! -L "$richer_script" ]] || fail 'Trada Richer backup script is missing'
+  local richer_component_name="trada-richer-daily-$business_date"
+  local richer_parent richer_parent_identity richer_parent_owner richer_component
+  richer_parent="$(mktemp -d "$richer_root/.trada-daily-$business_date-v4-XXXXXXXX")" || fail 'cannot reserve a private Richer stage parent'
+  richer_parent_identity="$(stat -c '%d:%i' "$richer_parent")"
+  richer_parent_owner="pid=$$"
+  printf '%s\n' "$richer_parent_owner" > "$richer_parent/.owner"
+  chmod 600 "$richer_parent/.owner"
+  richer_component="$richer_parent/$richer_component_name"
+
+  local stage="$root/.stage-daily-$business_date-v4-$$" stage_identity='unowned'
+  trap 'remove_stage "${stage:-}" "${stage_identity:-}"; remove_richer_daily_component "${richer_parent:-}" "${richer_parent_identity:-}" "${richer_parent_owner:-}"; cleanup_identity_lifecycle_pipes' RETURN EXIT
+  [[ ! -e "$stage" && ! -L "$stage" ]] || fail "Trada stage already exists: $stage"
+  mkdir -m 700 -- "$stage"
+  stage_identity="$(stat -c '%d:%i' "$stage")"
+
+  node "$helper" sqlite --source /var/lib/passauth/passauth.sqlite --destination "$stage/passauth.sqlite" --database-identity passauth --required-table shared_accounts >/dev/null
+  if [[ "$identity_state" != disabled-uninitialized ]]; then
+    node "$helper" feishu-identity-sqlite --source /var/lib/passauth/feishu-identity.sqlite --destination "$stage/feishu-identity.sqlite" >/dev/null
+  fi
+  node "$helper" sqlite --source /var/lib/formdesk/formdesk.sqlite --destination "$stage/formdesk.sqlite" --database-identity formdesk --required-table users >/dev/null
+  node "$helper" sqlite --source /var/lib/seal/seal.sqlite --destination "$stage/seal.sqlite" --database-identity seal --required-table seal_cases >/dev/null
+  node "$helper" sqlite --source /var/lib/expenses/expenses.sqlite --destination "$stage/expenses.sqlite" --database-identity expenses --required-table custom_rule_categories >/dev/null
+  node "$helper" sqlite --source /var/lib/calculator/calculator.sqlite --destination "$stage/calculator.sqlite" --database-identity calculator --required-table calculator_saved_calculations >/dev/null
+  node "$helper" sqlite --source /var/lib/folio/folio.sqlite --destination "$stage/folio.sqlite" --database-identity folio --required-table folio_records >/dev/null
+  node "$helper" sqlite --source /var/lib/label/label.sqlite --destination "$stage/label.sqlite" --database-identity label --required-table label_user_templates >/dev/null
+  node "$helper" sqlite --source /var/lib/buttercheck/buttercheck-permissions.sqlite --destination "$stage/buttercheck.sqlite" --database-identity buttercheck --required-table buttercheck_capability_overrides >/dev/null
+
+  docker exec stoka-postgres-1 pg_dump --format=custom --compress=6 --no-owner --no-privileges --serializable-deferrable -U stoka -d stoka > "$stage/stoka.dump"
+  chmod 600 "$stage/stoka.dump"
+  docker exec -i stoka-postgres-1 pg_restore --list < "$stage/stoka.dump" >/dev/null
+
+  tree_inventory /var/lib/seal/files "$stage/.seal-before"
+  tar --create --gzip --file "$stage/seal-files.tar.gz" --directory /var/lib/seal files
+  tree_inventory /var/lib/seal/files "$stage/.seal-after"
+  cmp -s "$stage/.seal-before" "$stage/.seal-after" || fail 'Seal files changed during backup; retry later'
+  rm -f -- "$stage/.seal-before" "$stage/.seal-after"
+
+  # Expenses 只保留 SQLite 文字记录及归属；不复制业务上传原件。
+  chmod 600 "$stage/seal-files.tar.gz"
+
+  bash "$richer_script" /etc/richer/richer.env "$richer_component" >/dev/null
+  verify_richer_daily "$richer_component" || fail 'new Trada Richer component failed validation'
+  mv -- "$richer_component" "$stage/$richer_component_name"
+  rm -- "$richer_parent/.owner"
+  rmdir -- "$richer_parent"
+
+  identity_switch="$(passauth_identity_switch)"
+  [[ "$(feishu_identity_state "$identity_switch" "$storage_helper")" == "$identity_state" ]] ||
+    fail 'Feishu identity runtime or storage state changed during daily backup'
+  if [[ "$identity_state" != disabled-uninitialized ]]; then
+    [[ "$(stat -c '%d:%i' /var/lib/passauth/feishu-identity.sqlite)" == "$identity_source_identity" ]] ||
+      fail 'Feishu identity SQLite source changed identity during daily backup'
+  fi
+  local components='passauth,formdesk,seal,expenses,calculator,folio,label,buttercheck,stoka-postgresql,richer-postgresql,richer-attachments'
+  local checksum_files=(passauth.sqlite formdesk.sqlite seal.sqlite expenses.sqlite calculator.sqlite folio.sqlite label.sqlite buttercheck.sqlite)
+  if [[ "$identity_state" != disabled-uninitialized ]]; then
+    components='passauth,feishu-identity,formdesk,seal,expenses,calculator,folio,label,buttercheck,stoka-postgresql,richer-postgresql,richer-attachments'
+    checksum_files+=(feishu-identity.sqlite .feishu-identity-initialized.json)
+  fi
+  printf 'policy_version=4\nproject=trada\nkind=daily\nretention_key=trada:daily:%s\ncreated_at=%s\nsource_release=%s\ncomponents=%s\nfeishu_identity_state=%s\nexpenses_attachments=excluded\n' \
+    "$business_date" "$created_at" "$(basename "$release")" "$components" "$identity_state" > "$stage/metadata.env"
+  chmod 600 "$stage/metadata.env"
+  write_checksums "$stage" \
+    "${checksum_files[@]}" \
+    stoka.dump seal-files.tar.gz metadata.env \
+    "$richer_component_name/database.dump" \
+    "$richer_component_name/attachments.tar" \
+    "$richer_component_name/attachments-manifest.json" \
+    "$richer_component_name/backup-manifest.json"
+  verify_trada_daily "$stage" || fail 'new Trada daily backup failed validation'
+  [[ ! -e "$target" && ! -L "$target" ]] || fail "Trada v4 target appeared before publish: $target"
+  mv -T -n -- "$stage" "$target"
+  [[ ! -e "$stage" && ! -L "$stage" && -d "$target" && ! -L "$target" ]] ||
+    fail "Trada v4 publish did not claim an unoccupied target: $target"
+  sync -f "$root"
+  release_identity_lifecycle_lock
+  trap - RETURN EXIT
+  flock -u 8
+  exec 8>&-
+  log "daily-backup|trada|created|$target"
+}
+
+backup_hwsc() {
+  local root="${dedup_stage_root:-/var/backups/hwsc/daily}"
+  local target="$root/daily-$business_date"
+  ensure_root "$root"
+  if [[ -e "$target" ]]; then
+    verify_hwsc_daily "$target" || fail "existing HWSC daily backup failed validation: $target"
+    log "daily-backup|hwsc|already-verified|$target"
+    return
+  fi
+  local stage="$root/.stage-daily-$business_date-$$"
+  [[ ! -e "$stage" ]] || fail "HWSC stage already exists: $stage"
+  install -d -m 700 -- "$stage"
+  trap 'remove_stage "${stage:-}"' RETURN EXIT
+  local copied=()
+  for file in catalog-snapshot.json admin-config.json; do
+    [[ -f "/var/lib/hwsc/$file" && ! -L "/var/lib/hwsc/$file" ]] || continue
+    node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "/var/lib/hwsc/$file"
+    install -m 600 -- "/var/lib/hwsc/$file" "$stage/$file"
+    copied+=("$file")
+  done
+  [[ "${#copied[@]}" -gt 0 ]] || fail 'HWSC has no non-secret persistent JSON state to back up'
+  printf 'policy_version=1\nproject=hwsc\nkind=daily\nretention_key=hwsc:daily:%s\ncreated_at=%s\nsecret_policy=feishu-token-and-image-cache-excluded\n' \
+    "$business_date" "$created_at" > "$stage/metadata.env"
+  chmod 600 "$stage/metadata.env"
+  write_checksums "$stage" "${copied[@]}" metadata.env
+  verify_hwsc_daily "$stage" || fail 'new HWSC daily backup failed validation'
+  mv -- "$stage" "$target"
+  sync -f "$root"
+  trap - RETURN EXIT
+  log "daily-backup|hwsc|created|$target"
+}
+
+# Do not call backup functions inside an if/! condition: that disables errexit
+# inside the function and can turn an internal backup error into false success.
+if [[ "$project" != all ]]; then
+  phase=backup
+  trap 'rc=$?; printf "daily-backup|%s|failed|phase=%s|exit=%s\n" "$project" "$phase" "$rc" >&2; exit "$rc"' ERR
+  "backup_$project"
+  if [[ "$backup_only" == false ]]; then
+    phase=retention
+    /usr/local/sbin/shared-backup-retention --apply --lock-held "--project=$project"
+    log "daily-backup|$project|complete|backup verified; project retention applied"
+  else
+    log "daily-backup|$project|complete|backup verified; retention skipped (backup-only)"
+  fi
+  exit 0
+fi
+
+backup_cogentia
+backup_trada
+backup_hwsc
+if [[ "$backup_only" == true ]]; then
+  log 'daily-backup|retention-skipped|explicit backup-only mode; existing backups retained'
+  log 'daily-backup|complete|Cogentia, Trada (including Richer), and HWSC verified; retention skipped (backup-only)'
+else
+  /usr/local/sbin/shared-backup-retention --apply --lock-held
+  log 'daily-backup|complete|Cogentia, Trada (including Richer), and HWSC verified; retention applied'
+fi

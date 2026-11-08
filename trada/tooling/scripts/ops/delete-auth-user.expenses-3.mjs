@@ -123,14 +123,14 @@ export function backupExpensesBatchFiles({ sqlitePath, storageDir = path.join(pa
     try {
       backup.exec(`
         pragma journal_mode = delete;
-        create table expenses_deleted_batch_files (stored_path text primary key, content blob not null);
+        create table expenses_deleted_batch_files (stored_path text primary key, sha256 text not null);
       `)
-      const insert = backup.prepare('insert into expenses_deleted_batch_files (stored_path, content) values (?, ?)')
+      const insert = backup.prepare('insert into expenses_deleted_batch_files (stored_path, sha256) values (?, ?)')
       for (const storedPath of files) {
         if (expensesStorageFileStatus(storageDir, storedPath) !== 'removable') {
           throw new Error(`Expenses storage file changed while backing up: ${storedPath}`)
         }
-        insert.run(storedPath, readFileSync(storedPath))
+        insert.run(storedPath, createHash('sha256').update(readFileSync(storedPath)).digest('hex'))
       }
     } finally {
       backup.close()

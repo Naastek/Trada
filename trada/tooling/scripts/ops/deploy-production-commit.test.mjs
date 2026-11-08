@@ -15,27 +15,18 @@ test('success commits the release only after internal, edge and normal-TLS check
   const remote = await readFile(remoteUrl, 'utf8')
   const internalHealth = remote.lastIndexOf('127.0.0.1:3000/api/health')
   const finalNginx = remote.lastIndexOf('run_with_stoka_lock_watchdog install_final_nginx')
-  const retiredEdgeHealth = remote.lastIndexOf('fapiao-retired-edge')
-  const retiredLegacyEdgeHealth = remote.lastIndexOf('fapiaorule-retired-edge')
-  const publicRetiredHealth = remote.lastIndexOf('public-fapiao-retired')
-  const publicLegacyRetiredHealth = remote.lastIndexOf('public-fapiaorule-retired')
   const commitRelease = remote.indexOf('commit_current_release')
 
   assert.ok(internalHealth >= 0 && internalHealth < commitRelease)
-  assert.ok(finalNginx >= 0 && finalNginx < retiredEdgeHealth && retiredEdgeHealth < retiredLegacyEdgeHealth)
-  assert.ok(retiredLegacyEdgeHealth < commitRelease)
-  assert.ok(publicRetiredHealth >= 0 && publicRetiredHealth < commitRelease)
-  assert.ok(publicLegacyRetiredHealth >= 0 && publicLegacyRetiredHealth < commitRelease)
+  assert.ok(finalNginx >= 0 && finalNginx < commitRelease)
   assert.match(remote, /STOKA_INITIAL_ADMIN_PASSWORD/)
   assert.match(remote, /remove_legacy_stoka_initial_admin_password/)
   assert.match(remote, /systemctl enable seal/)
-  assert.doesNotMatch(remote, /systemctl disable --now fapiaorule/)
   assert.match(remote, /systemctl enable expenses/)
   assert.match(remote, /systemctl enable calculator/)
   assert.match(remote, /systemctl enable trada-folio/)
   assert.match(remote, /install-nginx-config\.sh[\s\S]*--allow-managed-location-additions/)
   assert.match(remote, /systemd-analyze verify[\s\S]*passauth_unit_stage[\s\S]*seal_unit_stage[\s\S]*expenses_unit_stage/)
-  assert.doesNotMatch(remote, /fapiaorule_unit_stage/)
   assert.doesNotMatch(remote, /WorkingDirectory="/)
   assert.doesNotMatch(remote, /EnvironmentFile="/)
 
@@ -51,115 +42,6 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.ok(remote.lastIndexOf('public-expenses') < commitRelease)
   assert.ok(remote.lastIndexOf('public-calculator') < commitRelease)
   assert.ok(remote.lastIndexOf('public-folio') < commitRelease)
-})
-
-test('retired Fapiao artifacts refuse deployment without touching legacy data or current services', async () => {
-  for (const artifact of ['legacy-installation', 'sqlite', '-wal', '-shm', '-journal', 'uploads', 'dangling-link', 'loaded-service']) {
-    const fixture = await deployFixture({ legacyFapiao: artifact === 'legacy-installation' })
-    try {
-      fixture.args[22] = Buffer.from(fixture.fapiaoruleWeb).toString('base64')
-      fixture.args[23] = Buffer.from(fixture.fapiaoruleSqlite).toString('base64')
-      fixture.args[24] = Buffer.from(fixture.fapiaoruleStorage).toString('base64')
-      await mkdir(path.dirname(fixture.fapiaoruleSqlite), { recursive: true })
-      let residue
-      if (artifact === 'sqlite' || artifact.startsWith('-')) {
-        residue = `${fixture.fapiaoruleSqlite}${artifact === 'sqlite' ? '' : artifact}`
-        await writeFile(residue, 'retired evidence retained')
-      } else if (artifact === 'uploads') {
-        await mkdir(fixture.fapiaoruleStorage)
-      } else if (artifact === 'dangling-link') {
-        await symlink(path.join(fixture.root, 'missing-target'), fixture.fapiaoruleSqlite)
-      }
-      const before = await liveSnapshot(fixture)
-      const result = runRemote(fixture, '', artifact === 'loaded-service'
-        ? { TRADA_TEST_FAPIAO_LOAD_STATE: 'loaded' } : {})
-      assert.notEqual(result.status, 0, artifact)
-      assert.match(result.stderr, /Retired Fapiao/, artifact)
-      assert.deepEqual(await liveSnapshot(fixture), before, artifact)
-      if (residue) assert.equal(await readFile(residue, 'utf8'), 'retired evidence retained')
-      const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
-      assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:(restart|stop|disable|enable) /)
-    } finally {
-      await rm(fixture.root, { recursive: true, force: true })
-    }
-  }
-})
-
-test('retired Fapiao canonical residue refuses deployment when every optional path is empty', async () => {
-  for (const canonicalPath of [
-    '/var/www/fapiaorule', '/var/lib/fapiaorule/fapiaorule.sqlite',
-    '/var/lib/fapiaorule/fapiaorule.sqlite-wal', '/var/lib/fapiaorule/fapiaorule.sqlite-shm',
-    '/var/lib/fapiaorule/fapiaorule.sqlite-journal', '/var/lib/fapiaorule/uploads',
-  ]) {
-    const fixture = await deployFixture()
-    try {
-      assert.deepEqual(fixture.args.slice(22, 25), ['', '', ''])
-      const residue = path.join(fixture.root, 'canonical-retired-residue')
-      await writeFile(residue, 'retired evidence retained')
-      const before = await liveSnapshot(fixture)
-      const result = runRemote(fixture, '', {
-        TRADA_TEST_CANONICAL_FAPIAO_PATH: canonicalPath,
-        TRADA_TEST_CANONICAL_FAPIAO_FIXTURE: residue,
-      })
-      assert.notEqual(result.status, 0, canonicalPath)
-      assert.match(result.stderr, /Retired Fapiao artifact remains/, canonicalPath)
-      assert.deepEqual(await liveSnapshot(fixture), before)
-      assert.equal(await readFile(residue, 'utf8'), 'retired evidence retained')
-      assert.doesNotMatch(await readFile(path.join(fixture.state, 'log'), 'utf8'),
-        /nginx-install:maintenance|systemctl:(restart|stop|disable|enable) /)
-    } finally {
-      await rm(fixture.root, { recursive: true, force: true })
-    }
-  }
-})
-
-test('retired Fapiao backup commands are unavailable and create no artifacts', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-retired-backup-cli-'))
-  try {
-    for (const mode of ['inventory', 'retirement-manifest']) {
-      const result = spawnSync(process.execPath, [deployBackupScript, mode, '--directory', root], { encoding: 'utf8' })
-      assert.notEqual(result.status, 0)
-      assert.match(result.stderr, /Usage:/)
-      assert.deepEqual(await readdir(root), [])
-    }
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('later releases need no Fapiao retirement paths after the legacy unit and static root are gone', async () => {
-  const fixture = await deployFixture({ legacyFapiao: false })
-  try {
-    const result = runRemote(fixture)
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal((await liveSnapshot(fixture)).fapiaoruleEnabled, 'not-found')
-    await assert.rejects(
-      stat(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/retirement')),
-      /ENOENT/,
-    )
-    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
-    assert.doesNotMatch(log, /fapiaorule-final-retirement|retirement\/fapiaorule\.sqlite/)
-  } finally {
-    await rm(fixture.root, { recursive: true, force: true })
-  }
-})
-
-test('retired Fapiao route exposure rolls back and does not commit current release', async () => {
-  const fixture = await deployFixture()
-  try {
-    const before = await liveSnapshot(fixture)
-    const currentPath = path.join(fixture.remoteRoot, '.trada-deploy/current')
-    const currentBefore = await realpath(currentPath)
-    const result = runRemote(fixture, '', { TRADA_TEST_RETIRED_ROUTE_STATUS: '200' })
-    assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /fapiao-retired/)
-    assert.deepEqual(await liveSnapshot(fixture), before)
-    assert.equal((await liveSnapshot(fixture)).folioEnabled, 'not-found')
-    await assert.rejects(readFile(path.join(fixture.units, 'trada-folio.service')), /ENOENT/)
-    assert.equal(await realpath(currentPath), currentBefore)
-  } finally {
-    await rm(fixture.root, { recursive: true, force: true })
-  }
 })
 
 test('mocked build failure performs zero live mutation', async () => {
@@ -352,10 +234,6 @@ test('mocked successful deployment commits current release and removes only the 
     assert.equal(after.calculatorEnabled, 'enabled')
     assert.equal(after.folioEnabled, 'enabled')
     assert.match(after.units.at(-1) ?? '', /backend\/apps\/folio run start/)
-    assert.equal(after.fapiaoruleEnabled, 'not-found')
-    assert.equal(after.fapiaoruleUnit, null)
-    assert.equal(after.fapiaoruleActive, false)
-    assert.equal(after.fapiaoruleStatic, null)
     assert.equal(after.dockerImage, 'new-image')
     assert.match(await readlink(path.join(fixture.remoteRoot, '.trada-deploy/current')), /releases\/test-release$/)
     await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/backup-manifest.json'), 'utf8')

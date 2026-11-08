@@ -192,23 +192,37 @@ test('checkpoint with legacy Fapiao evidence refuses every resumed App phase and
     const original = JSON.parse(await readFile(checkpointPath, 'utf8'))
     const manifestPath = path.join(options.backupDir, 'backup-manifest.json')
     const manifest = await readFile(manifestPath)
-    for (const variant of ['artifact', 'fingerprint', 'live-residue']) {
+    for (const variant of ['artifact', 'fingerprint', 'phase']) {
       const checkpoint = structuredClone(original)
       if (variant === 'artifact') checkpoint.artifactKeys.push('fapiaoruleFiles')
       if (variant === 'fingerprint') checkpoint.targetFingerprints.fapiaorule = 'a'.repeat(64)
-      if (variant === 'live-residue') await writeFile(paths.fapiaorule, 'retired evidence retained')
+      if (variant === 'phase') checkpoint.phases.fapiaorule = false
       const contents = `${JSON.stringify(checkpoint, null, 2)}\n`
       await writeFile(checkpointPath, contents, { mode: 0o600 })
       let phaseStarted = false
       assert.throws(() => runCli({
         ...options,
         beforeAccountErasurePhase: () => { phaseStarted = true },
-      }), /(?:Legacy Fapiao|Retired Fapiao artifacts remain)/)
+      }), /Legacy Fapiao/)
       assert.equal(phaseStarted, false)
       assert.equal(await readFile(checkpointPath, 'utf8'), contents)
       assert.deepEqual(await readFile(manifestPath), manifest)
     }
-    assert.equal(await readFile(paths.fapiaorule, 'utf8'), 'retired evidence retained')
+    for (const completed of [false, true]) {
+      const checkpoint = structuredClone(original)
+      checkpoint.targetFingerprints.fapiaorule = null
+      checkpoint.initialSummaries.fapiaorule = { retired: true, skipped: true }
+      checkpoint.phases.fapiaorule = completed
+      checkpoint.results.fapiaorule = completed ? { retired: true, skipped: true } : null
+      const contents = `${JSON.stringify(checkpoint, null, 2)}\n`
+      await writeFile(checkpointPath, contents, { mode: 0o600 })
+      assert.throws(() => runCli({
+        ...options,
+        beforeAccountErasurePhase: () => { throw new Error('current App phase reached') },
+      }), /current App phase reached/)
+      assert.equal(await readFile(checkpointPath, 'utf8'), contents)
+      assert.deepEqual(await readFile(manifestPath), manifest)
+    }
     const formdesk = new DatabaseSync(paths.formdesk, { readOnly: true })
     try {
       assert.equal(scalar(formdesk, 'select count(*) as value from users'), 1)
@@ -431,7 +445,7 @@ test('cross-App orchestration stops after committed Expenses cleanup requires re
     const checkpointPath = path.join(paths.backupDir, 'delete-auth-user-checkpoint.json')
     const interrupted = JSON.parse(await readFile(checkpointPath, 'utf8'))
     assert.equal(interrupted.phases.expenses, false)
-    for (const phase of ['fapiaorule', 'seal', 'formdesk', 'platform']) {
+    for (const phase of ['seal', 'formdesk', 'platform']) {
       assert.equal(interrupted.phases[phase], false, `${phase} must not run after Expenses cleanup warning`)
     }
     const expensesAfterCommit = new DatabaseSync(paths.expenses, { readOnly: true })

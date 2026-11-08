@@ -40,24 +40,13 @@ describe('Trada app manifest', () => {
     >()
   })
 
-  it('derives shared-tool runtime keys and types from manifest entry kind', async () => {
+  it('derives shared-tool runtime keys and types from manifest entry kind', () => {
     expect(SHARED_TOOL_KEYS).toEqual(
       TRADA_APP_MANIFEST.filter((app) => app.kind === 'shared-tool').map((app) => app.key),
     )
     expectTypeOf<SharedToolKey>().toEqualTypeOf<
       Extract<TradaAppEntry, { readonly kind: 'shared-tool' }>['key']
     >()
-
-    const topologySource = await readFile(
-      fileURLToPath(new URL('../src/runtimeTopology.ts', import.meta.url)),
-      'utf8',
-    )
-    expect(topologySource).not.toContain('fapiaorule')
-  })
-
-  it('keeps the retired Fapiao app out of runtime and grant metadata', () => {
-    expect(TRADA_APP_MANIFEST.some((app) => app.key === 'fapiaorule')).toBe(false)
-    expect((MODULE_KEYS as readonly string[]).includes('fapiaorule')).toBe(false)
   })
 
   it('requires a retiring app to name an active successor while preserving runtime metadata', () => {

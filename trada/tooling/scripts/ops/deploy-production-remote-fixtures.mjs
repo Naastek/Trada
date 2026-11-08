@@ -48,28 +48,15 @@ export async function waitForPath(pathname, timeoutMs = 15_000) {
 }
 
 export async function liveSnapshot(fixture) {
-  const fapiaoruleUnit = await readFile(path.join(fixture.units, 'fapiaorule.service'), 'utf8')
-    .catch((error) => error?.code === 'ENOENT' ? null : Promise.reject(error))
-  const fapiaoruleActive = await readFile(path.join(fixture.state, 'active-fapiaorule'), 'utf8')
-    .then(() => true)
-    .catch((error) => error?.code === 'ENOENT' ? false : Promise.reject(error))
-  const fapiaoruleStatic = await readFile(path.join(fixture.fapiaoruleWeb, 'index.txt'), 'utf8')
-    .catch((error) => error?.code === 'ENOENT' ? null : Promise.reject(error))
   return {
     web: await Promise.all(Object.values(fixture.web).map((directory) => readFile(path.join(directory, 'index.txt'), 'utf8'))),
     units: await Promise.all(['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'trada-folio'].map((service) => (
       readFile(path.join(fixture.units, `${service}.service`), 'utf8')
         .catch((error) => error?.code === 'ENOENT' ? null : Promise.reject(error))
     ))),
-    fapiaoruleUnit,
-    fapiaoruleActive,
-    fapiaoruleStatic,
     env: await readFile(path.join(fixture.remoteRoot, 'backend/apps/stoka/.env'), 'utf8'),
     nginx: await readFile(fixture.nginx, 'utf8'),
     sealEnabled: (await readFile(path.join(fixture.state, 'enabled-seal'), 'utf8')).trim(),
-    fapiaoruleEnabled: await readFile(path.join(fixture.state, 'enabled-fapiaorule'), 'utf8')
-      .then((value) => value.trim())
-      .catch((error) => error?.code === 'ENOENT' ? 'not-found' : Promise.reject(error)),
     expensesEnabled: (await readFile(path.join(fixture.state, 'enabled-expenses'), 'utf8')).trim(),
     calculatorEnabled: await readFile(path.join(fixture.state, 'enabled-calculator'), 'utf8')
       .then((value) => value.trim())

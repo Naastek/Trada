@@ -280,6 +280,16 @@ function assertOnlyManagedLocationAdditions(liveNodes, candidateNodes, { allowAd
 
   for (const liveNode of liveNodes) {
     const liveManaged = isManagedLocationNode(liveNode)
+    // A terminal rejection has no application handler or preserved structure.
+    // Retiring such a leaf must not force obsolete route names to live forever.
+    if (allowAdditionsHere && liveManaged && liveNode.children?.length === 1 &&
+      liveNode.children[0].children === null &&
+      liveNode.children[0].headerTokens.join(' ') === 'return 404' &&
+      liveNode.headerTokens.some(token => token.includes('/trada/')) &&
+      candidateNodes.some(node => node.headerTokens.join(' ') === 'location /trada/' &&
+        node.children?.length === 1 && node.children[0].children === null &&
+        node.children[0].headerTokens.join(' ') === 'return 404') &&
+      !candidateNodes.some(node => headerKey(node) === headerKey(liveNode))) continue
     while (candidateIndex < candidateNodes.length && isManagedLocationNode(candidateNodes[candidateIndex]) &&
       (!liveManaged || headerKey(candidateNodes[candidateIndex]) !== headerKey(liveNode))) {
       if (!allowAdditionsHere) {
