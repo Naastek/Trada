@@ -33,3 +33,36 @@
 本轮未完成：平台提交落地后的精确 SHA、干净版本预演、合入 SHA、正式维护发布身份、维护恢复、服务与备份上线核验。遵照最新协调指令，后续严格按“读取候选与主线差异→必要整合验证→合入→维护发布”顺序执行。已通知 Chief 在提交推送后立即接续本任务，沿原授权完成；不需要用户重复批准。
 
 正式发布必须采用新 HEAD 的实际 plan，不能照抄旧分支的 full 或 tooling 命令；保留现有 Folio journal 和备份/恢复机制。Expenses 556 个现行业务附件原件不在删除范围，本轮没有进行生产文件删除、数据迁移或权限修改。既有历史日期缺口及缺配对材料沿来源报告保留，不冒称修复。
+
+## 后续执行完成：合入及维护发布
+
+本节更新前文的阶段性未完成状态。2026-11-08 平台生成候选 `052e5807d8491f3c2a6bd755b4f4d720649879bc` 后，工作区干净。平台读取当时 main 仍为 `4bf5fb9e9b277650367b3756709243d073485875`，候选相对 main 共 88 个路径，来源与上节一致；未新增运行实现。组合验证 126 项通过的证据继续有效。
+
+干净版本 `deploy:status` 确认旧生产 `0c5ca24d`、Folio active、维护门与发布锁占用均 0。实际 `deploy:plan` 为 full，原因 `unknown-path-changed`，88 个变化路径，版本身份有效，无 blocked，要求全部 Trada 短暂维护。按其原样建议执行 `npm run deploy:production -- --confirm-production-head 052e5807d8491f3c2a6bd755b4f4d720649879bc --folio-read-model`；没有使用此前单分支的 tooling/noop 判断。
+
+执行顺序为先合入、再维护发布。平台 `merge_branch` 已确认合入 main，合并提交为 **`75a7f15c0e23ec3c480e0fdc5bb917b09b0762d8`**。运行发布的是已验证候选 **`052e5807d8491f3c2a6bd755b4f4d720649879bc`**，而非凭空将合并提交宣称为运行版本。
+
+### 发布及维护恢复
+
+发布前只读检查：根盘约 63 GiB 可用，inode 使用约 14%；未发现并行发布、restic、每日备份或保留进程，锁清单无部署/备份占用。没有删除或绕过锁，没有停止其他项目服务。正式入口沿用项目部署锁及数据库锁。
+
+发布覆盖与 Folio 台账验证通过；依赖安装、前后端及 Stoka/Richer 镜像构建、数据库备份和校验完成。部署检查点为 `052e5807d849-20261108T013823Z-52256`，现有控制器继续保留 pre/quiesced 备份和恢复现场。Folio readiness 及消费者健康核验通过，Nginx 检查通过，维护恢复后控制器晚期健康检查通过。
+
+控制器唯一成功结果为 `TRADA_DEPLOY_RESULT full - 052e5807d8491f3c2a6bd755b4f4d720649879bc`，正式 release 为 **`052e5807d849-20261108T013823Z-52256`**，退出码 0。发布器计时总计 634 秒，其中 488 秒进入切换、630 秒恢复维护门，维护约 142 秒。Folio journal 保持 active，未清除 durable fence 或恢复证据。现有保留器处理 1 个过期已提交源码根；34 个历史根仍按原规则要求核查，没有借本次发布扩大清理。
+
+### 上线后独立核验
+
+- 再次执行正式 status：生产 `052e5807`、Folio active @ `052e5807`、维护门 0、发布锁占用 0。干净版本 plan 为 noop，`no-source-changes`，身份有效，无剩余运行差异。
+- 十个 App 的公网 `release-metadata.json` 均为完整候选 SHA、dirty=false，Trada 版本 `1.42.9`。十个对应受保护匿名 API 均为 401，工作区选择器 200，`/trada/fapiao/` 与 `/trada/fapiaorule/` 均为 404。
+- 实际 systemd 服务 `passauth`、`formdesk`、`seal`、`expenses`、`calculator`、`trada-folio`、`trada-buttercheck`、`trada-label` 全部 active/running。最初查询使用了不存在的简写单元名，随后按实际单元名重新核实；没有将简写返回 inactive 误当作业务故障。Stoka/Richer 应用容器和两个 PostgreSQL 容器均 healthy。
+- current 指向上述 release；后端不可变身份基线记录候选提交。主机 `verify-release-coverage.mjs <current> --installed` 通过，确认已安装维护脚本与当前源码/hash 组合一致。
+- Trada 独立备份库 status：最新业务日期 `2026-11-08`，retention_backlog=0，pending_retention=false，checkpoint_pending_retention=false，pending/abandoned stages 均空。原有 11 月 2 日及 4 日缺口和 7 个旧策略集合仍如实保留，没有伪造历史。
+- Expenses 当前业务附件仍为 556 个、92,535,055 字节，与前序原件证据一致。本轮未执行附件删除；这里的数量/大小复核不冒充本轮逐文件指纹比对。最新文字备份、历史替代点真实恢复及零附件包引用沿用前序已完成证据，本轮未重复清理或重做全库还原。
+
+本次是运维整合发布，没有更改业务写入逻辑、权限或迁移；线上完成健康、版本、匿名鉴权和 readiness 验证，未使用真实用户账号执行交互登录或业务写入，不能将这些探针等同于所有业务场景验收。安装器关于 FormDesk Secure cookie 登录烟测的提示保留为此验证边界；本次未改变其 cookie 策略。
+
+### 最终差异与边界
+
+三份成果运行源码已合入并上线，生产无 pending 或维护遗留。现存历史日期缺口、缺配对历史材料和 34 个历史源码根保持原状态，不属于本次已批准整合发布的新增故障或删除范围。没有重发 Cogentia/HWSc，也没有删除本机旧环境。
+
+本节是上线完成后才写入的文档差异，将由平台回合结束单独提交；运行版本仍为上列候选 SHA，不为了这份报告重发应用。已通知 Chief 合入与发布结果，后续仅需把报告提交纳入主线收尾；该文档差异不代表运行代码尚未同步。
