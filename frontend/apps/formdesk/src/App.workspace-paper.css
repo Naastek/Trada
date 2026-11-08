@@ -742,3 +742,8 @@
 
 .customer-row-actions { flex-wrap: nowrap; white-space: nowrap; }
 .customer-settings-modal { width: min(520px, calc(100vw - 32px)); }
+
+/* 字段反馈不应将同一行其他输入框向下推。 */
+.draft-document-grid .form-grid {
+  align-items: start;
+}

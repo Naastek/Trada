@@ -7,6 +7,7 @@ import {
   getDraftExportMissingFields,
   getDraftAttentionMissingFields,
   syncDraftFromLineItems,
+  findReceiverWarehouseMatch,
 } from './draftModel'
 import type { BootstrapPayload, DraftFormValues } from './types'
 
@@ -345,4 +346,14 @@ describe('个人客户默认', () => {
     expect(result.deliveryServiceCompanyId).toBe('service-hengwei-shichuang')
     expect(result.serviceCompanyId).toBe('')
   })
+})
+
+it('matches the 库 suffix without broadening customer scope or resolving ambiguity', () => {
+  const b = createBootstrapForUser('test', 'Synthetic')
+  const warehouse = {id:'nanchang',customerId:'customer-tastient',warehouseName:'南昌仓',destinationName:'南昌',receiverName:'示例',receiverPhone:'示例',receiverAddress:'示例'}
+  b.masterData.warehouses = [warehouse]
+  expect(findReceiverWarehouseMatch(b,'customer-tastient','南昌库')?.id).toBe('nanchang')
+  expect(findReceiverWarehouseMatch(b,'other','南昌库')).toBeNull()
+  b.masterData.warehouses.push({...warehouse,id:'second'})
+  expect(findReceiverWarehouseMatch(b,'customer-tastient','南昌库')).toBeNull()
 })
