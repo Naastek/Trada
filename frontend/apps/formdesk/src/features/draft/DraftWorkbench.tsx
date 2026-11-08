@@ -187,8 +187,8 @@ export function DraftWorkbench({
                         {(() => {
                           const feedback = receivingFeedback(bootstrap, draft.customerId, primary, legacyGroupCustomer, recognitionAttempted && Boolean(rawInputs[primaryIndex]?.trim() || vehicleRawInputs[primaryIndex]?.trim()))
                           return <>
-                            <FieldFrame description={feedback.description ? <span role="status">{feedback.description}</span> : undefined} error={feedback.error}>
-                              <input aria-label={`第${vehicleIndex}车送达仓`} placeholder="送达仓" readOnly={isReadOnly} value={primary.receiverWarehouseName || primary.destinationName || ''} onChange={event => updateVehicleFields(primaryIndex, 'receiverWarehouseName', event.target.value)} />
+                            <FieldFrame messageId={`vehicle-receiving-${vehicleIndex}`} description={feedback.description ? <span role="status">{feedback.description}</span> : undefined} error={feedback.error}>
+                              <input aria-label={`第${vehicleIndex}车送达仓`} aria-invalid={Boolean(feedback.error) || undefined} aria-describedby={[feedback.description ? `vehicle-receiving-${vehicleIndex}-description` : '', feedback.error ? `vehicle-receiving-${vehicleIndex}-error` : ''].filter(Boolean).join(' ') || undefined} placeholder="送达仓" readOnly={isReadOnly} value={primary.receiverWarehouseName || primary.destinationName || ''} onChange={event => updateVehicleFields(primaryIndex, 'receiverWarehouseName', event.target.value)} />
                             </FieldFrame>
                             {feedback.candidates.length > 1 ? <SelectField label="确认收货仓库" ariaLabel={`第${vehicleIndex}车确认收货仓库`} value={primary.receiverWarehouseId || ''} options={feedback.candidates.map(row => ({ value: row.id, label: `${row.warehouseName} · ${row.receiverAddress || '地址待补'}` }))} onChange={value => updateVehicleFields(primaryIndex, 'receiverWarehouseId', value)} disabled={isReadOnly} /> : null}
                           </>
