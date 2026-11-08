@@ -1,4 +1,6 @@
 import express from 'express'
+import { receivingRelations } from './receivingRelations.js'
+import type { FolioConsumerCatalog } from './folioConsumerRoutes.js'
 import { createAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
 import { buildBootstrap,effectiveUser,isPlainObject,requirePermissions,requireUser,type AuthenticatedRequest } from './formdeskFields.js'
@@ -8,6 +10,7 @@ import type { Repository } from './repository.js'
 export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
   repository: Repository
   authBridgeSecret: string
+  loadReceivingCatalog?: () => Promise<FolioConsumerCatalog>
 }) {
   const { repository, authBridgeSecret } = ctx
   app.get('/api/auth/switch-token', (request, response) => {
@@ -27,7 +30,7 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
     response.json({ user: { id: user.id, username: user.username, name: user.name, role: user.role } })
   })
 
-  app.get('/api/bootstrap', (request, response) => {
+  app.get('/api/bootstrap', async (request, response) => {
     const authRequest = request as AuthenticatedRequest
     const authenticatedUser = requireUser(authRequest)
     const currentUser = effectiveUser(authRequest)
@@ -43,12 +46,21 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
       response.setHeader('Cache-Control', 'private, no-store')
     }
 
-    if (!authRequest.previewUser && !authRequest.readonlyPreview && request.headers['if-none-match'] === etag) {
+    if (!ctx.loadReceivingCatalog && !authRequest.previewUser && !authRequest.readonlyPreview && request.headers['if-none-match'] === etag) {
       response.status(304).send()
       return
     }
 
-    response.json(buildBootstrap(repository, authRequest))
+    const bootstrap = buildBootstrap(repository, authRequest)
+    if (ctx.loadReceivingCatalog) {
+      response.removeHeader('ETag')
+      response.setHeader('Cache-Control', 'private, no-store')
+      try {
+        response.json({ ...bootstrap, receivingRelations: receivingRelations(bootstrap, await ctx.loadReceivingCatalog()) })
+      } catch {
+        response.json({ ...bootstrap, receivingRelations: [], receivingRelationsError: '收货资料关系加载失败，请稍后重试。' })
+      }
+    } else response.json(bootstrap)
   })
 
   app.put('/api/account/signature', (request, response) => {

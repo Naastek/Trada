@@ -170,6 +170,16 @@ export function folioCatalogForUser(
     ])
     records = records.filter((item) => visibleFolioRecordIds.has(item.id))
   }
+  // Parent groups explain visible identities; they are not selectable customers.
+  const groupIds = new Set(records.flatMap(record => {
+    const ids = record.fields['所属集团']
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []
+  }))
+  const included = new Set(records.map(record => record.id))
+  records = [...records, ...data.records.filter(record => record.kind === 'groups' && groupIds.has(record.id) && !included.has(record.id)).map(record => ({
+    ...record,
+    fields: { 集团名称: record.fields['集团名称'], 简称: record.fields['简称'] },
+  }))]
   return {
     records,
     boundRecordIds: [...new Set(mappings.map((item) => item.recordId))],

@@ -373,7 +373,7 @@ describe('App', () => {
     await userEvent.type(secondReceiver, '第二车收货人')
     await userEvent.tab()
 
-    expect(deliverySheets[0]).toHaveTextContent('第一车原接收人')
+    expect(deliverySheets[0]).toHaveTextContent('刘亚彬')
     expect(deliverySheets[0]).not.toHaveTextContent('第二车收货人')
     expect(deliverySheets[1]).toHaveTextContent('第二车收货人')
 

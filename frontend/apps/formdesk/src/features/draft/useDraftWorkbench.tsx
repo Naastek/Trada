@@ -110,7 +110,7 @@ export function useDraftWorkbench({
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const {
-    confirm, confirmDialog, bootstrapWithPreferences,
+    confirmDialog, bootstrapWithPreferences,
     isReadOnly, vehicleGroups, recognitionSlotGroups, rawInputs,
     vehicleRawInputs, isMultiLineMode, recognitionVehicleGroups, createVehicleKey,
     bootstrap, setRawInputs, setVehicleRawInputs, setIsMultiLineMode,
@@ -589,6 +589,12 @@ export function useDraftWorkbench({
 
     return {
       ...blankDraft,
+      manualHeaderFields: draft.manualHeaderFields,
+      receiverManualFields: draft.receiverManualFields,
+      receiverName: draft.receiverManualFields?.includes('receiverName') ? draft.receiverName : '',
+      receiverPhone: draft.receiverManualFields?.includes('receiverPhone') ? draft.receiverPhone : '',
+      receiverAddress: draft.receiverManualFields?.includes('receiverAddress') ? draft.receiverAddress : '',
+      customerReceivingTime: draft.customerReceivingTime,
       serviceCompanyId: draft.serviceCompanyId,
       pickupServiceCompanyId: draft.pickupServiceCompanyId,
       deliveryServiceCompanyId: draft.deliveryServiceCompanyId,
@@ -625,7 +631,6 @@ export function useDraftWorkbench({
     }
 
     const result = recognizeDraftFromRawInput(bootstrapWithPreferences(), createRecognitionBaseDraft(), sourceRawInput)
-    if (result.draftValues.customerId !== draft.customerId && (draft.pickupServiceCompanyId || draft.deliveryServiceCompanyId || draft.serviceCompanyId) && !await confirm({ title: '识别结果将切换客户', message: '将应用该客户的个人默认抬头，替换当前抬头。', confirmLabel: '切换并应用默认', cancelLabel: '保留当前草稿' })) return
     onDraftChange(syncDraftFromLineItems(applyVehicleKeys(result.draftValues, recognitionMode), bootstrap))
     const compactedRawInputs = compactRecognizedRawInputs(
       rawInputs,
@@ -929,7 +934,7 @@ export function useDraftWorkbench({
     updateRawInput, draftInfoPanelClassName, highlightMissing, visibleLocal,
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,
     contractRequired, contractOptions, upstreamContracts, updateDraft,
-    bootstrap, customerIdentityCatalog, customerIdentityError, legacyGroupCustomer,
+    bootstrap: bootstrapWithPreferences(), customerIdentityCatalog, customerIdentityError, legacyGroupCustomer,
     legacyCustomerName, selectFolioCustomer, selectFolioWarehouse, downstreamContracts,
     arrivalOffsetInput, updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays,
     signingTargetSide, setSigningTargetSide, signaturePresets, selectedSignaturePresetId,

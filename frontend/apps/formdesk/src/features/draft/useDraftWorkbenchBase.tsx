@@ -3,7 +3,7 @@ import { normalizeBatchText } from "@trada/formdesk-domain/intake"
 import type { ToastTone } from "@trada/ui/toast"
 import { useEffect,useMemo,useRef,useState,type ReactNode } from "react"
 import { resolveDocument } from "../../../shared/documentResolver"
-import { applyCustomerServiceCompanyDefaults,calculateArrivalDate,createEmptyLineItem,DEFAULT_ARRIVAL_OFFSET_DAYS,draftRequiresContract,findReceiverWarehouseMatch,getDraftAttentionMissingFields,getDraftExportMissingFields,readArrivalOffsetDays,syncDraftFromLineItems,syncReceiverWarehouseFromMasterData } from "../../../shared/draftModel"
+import { applyCustomerServiceCompanyDefaults,calculateArrivalDate,createEmptyLineItem,DEFAULT_ARRIVAL_OFFSET_DAYS,receiverFields,syncReceiverFields,draftRequiresContract,findReceiverWarehouseMatch,getDraftAttentionMissingFields,getDraftExportMissingFields,readArrivalOffsetDays,syncDraftFromLineItems,syncReceiverWarehouseFromMasterData } from "../../../shared/draftModel"
 import { getProductFormalName,getProductInternalName } from "../../../shared/productDisplay"
 import type { BootstrapPayload,ContractRecord,DraftFormValues,DraftLineItem,ResolvedDocumentDraft,SignatureLayerState } from "../../../shared/types"
 import { requestErrorMessage,requestErrorStatus,requestJson } from "../../api/client"
@@ -141,7 +141,7 @@ export function useDraftWorkbenchBase({
   const exportBlockers = [
     ...(isReadOnly ? ['当前为只读模式'] : []),
     ...(!customerIdentityCatalog ? [customerIdentityError || '客户身份正在核对，请稍后重试'] : []),
-    ...(isLegacyGroupCustomer(customerIdentityCatalog, draft.customerId) ? ['客户仍关联集团，请选择具体往来主体'] : []),
+    ...(isLegacyGroupCustomer(customerIdentityCatalog, draft.customerId) ? ['请选择具体客户公司，集团仅作为归属线索'] : []),
     ...(!canAccessFormDeskPermission(bootstrap.currentUser, 'formdesk.document.exportPdf') ? ['当前账号没有单据导出权限'] : []),
     ...(pendingFolioSnapshots > 0 ? ['正在获取共同目录资料，请稍后重试'] : []),
     ...([...folioSnapshotErrors].some(key => selectedFolioSourceKeys(draft).has(key)) ? ['共同目录资料获取失败，请重新选择相关资料'] : []),
@@ -460,8 +460,21 @@ export function useDraftWorkbenchBase({
   function bootstrapWithPreferences(source = bootstrap) {
     if (preferences.loading) return source
     const hiddenServiceCompanyIds = source.masterData.serviceCompanies.filter(row => !isPreferenceVisible(preferences.hiddenKeys, 'serviceCompanies', [...localPreferenceKeys(row.id, folioCatalogs.serviceCompanies), ...(preferences.options?.serviceCompanies.find(option => option.keys.includes(`local:${row.id}`))?.keys ?? [])])).map(row => row.id)
-    return { ...source, hiddenServiceCompanyIds }
+    const hiddenWarehouseIds = source.masterData.warehouses.filter(row => !isPreferenceVisible(preferences.hiddenKeys, 'warehouses', [...localPreferenceKeys(row.id, folioCatalogs.warehouses), ...(preferences.options?.warehouses.find(option => option.keys.includes(`local:${row.id}`))?.keys ?? [])])).map(row => row.id)
+    return { ...source, hiddenServiceCompanyIds, hiddenWarehouseIds }
   }
+
+  useEffect(() => {
+    if (!bootstrap.receivingRelations && !bootstrap.receivingRelationsError) return
+    const current = latestDraftRef.current
+    const next = syncReceiverWarehouseFromMasterData(current, bootstrapWithPreferences())
+    if (JSON.stringify(next) !== JSON.stringify(current)) {
+      latestDraftRef.current = next
+      onDraftChange(next)
+    }
+    // Reconcile only when the directory or personal visibility changes, not on typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bootstrap, preferences.hiddenKeys])
 
   async function updateDraft(key: keyof DraftFormValues, value: string, sourceBootstrap = bootstrap) {
     if (isReadOnly) {
@@ -487,6 +500,14 @@ export function useDraftWorkbenchBase({
           : { [key]: value }
     let nextDraft: DraftFormValues = { ...currentDraft, ...linkedValues }
 
+    if (receiverFields.some(field => field === key)) {
+      nextDraft.receiverManualFields = [...new Set([...(currentDraft.receiverManualFields ?? []), key as typeof receiverFields[number]])]
+    }
+    if (key === 'destinationName' || key === 'receiverWarehouseName') nextDraft.receiverWarehouseId = undefined
+    if (key === 'customerId') nextDraft.receiverWarehouseId = undefined
+    if (['serviceCompanyId', 'pickupServiceCompanyId', 'deliveryServiceCompanyId'].includes(key)) {
+      nextDraft.manualHeaderFields = [...new Set([...(currentDraft.manualHeaderFields ?? []), ...(key === 'serviceCompanyId' ? ['serviceCompanyId', 'pickupServiceCompanyId', 'deliveryServiceCompanyId'] : [key])])]
+    }
     if (key === 'serviceCompanyId') {
       nextDraft = {
         ...nextDraft,
@@ -502,7 +523,6 @@ export function useDraftWorkbenchBase({
     }
 
     if (key === 'customerId') {
-      if (value !== currentDraft.customerId && (currentDraft.pickupServiceCompanyId || currentDraft.deliveryServiceCompanyId || currentDraft.serviceCompanyId) && !await confirm({ title: '切换客户', message: '将应用该客户的个人默认抬头，替换当前抬头。其他草稿内容保留。', confirmLabel: '切换并应用默认', cancelLabel: '保留当前草稿' })) return null
       const defaults = sourceBootstrap.customerHeaderDefaults?.[value]
       const effectiveBootstrap = bootstrapWithPreferences(sourceBootstrap)
       const hiddenIds = effectiveBootstrap.hiddenServiceCompanyIds ?? []
@@ -511,11 +531,12 @@ export function useDraftWorkbenchBase({
       if (hidden || [defaults?.pickupServiceCompanyId, defaults?.deliveryServiceCompanyId].filter(Boolean).some(id => !sourceBootstrap.masterData.serviceCompanies.some(row => row.id === id))) onToast('默认抬头已隐藏、归档或失效，请在个人偏好处理；本次请手选抬头。', 'error')
     }
 
-    if (key === 'customerId' || key === 'destinationName' || key === 'receiverWarehouseName') {
-      nextDraft = syncReceiverWarehouseFromMasterData(nextDraft, sourceBootstrap)
+    if (key === 'customerId' || key === 'destinationName' || key === 'receiverWarehouseName' || key === 'receiverWarehouseId') {
+      nextDraft = syncReceiverWarehouseFromMasterData(nextDraft, bootstrapWithPreferences(sourceBootstrap))
     }
 
     const lineFieldMap: Partial<Record<keyof DraftFormValues, keyof DraftLineItem>> = {
+      receiverName: 'receiverName', receiverPhone: 'receiverPhone', receiverAddress: 'receiverAddress',
       productId: 'productId',
       vehicleNumber: 'vehicleNumber',
       vehicleType: 'vehicleType',
@@ -536,6 +557,7 @@ export function useDraftWorkbenchBase({
       nextLineItems[0] = {
         ...(nextLineItems[0] ?? createEmptyLineItem()),
         [lineField]: value,
+        receiverManualFields: nextDraft.receiverManualFields,
       }
       nextDraft.lineItems = nextLineItems
     }
@@ -602,7 +624,7 @@ export function useDraftWorkbenchBase({
   }
   async function selectFolioCustomer(value: string) {
     if (!customerIdentityCatalog) { onToast('客户身份尚未核对完成，请稍后重试。', 'error'); return }
-    if (isLegacyGroupCustomer(customerIdentityCatalog, value)) { onToast('集团关联尚待核对，请选用具体往来主体。', 'error'); return }
+    if (isLegacyGroupCustomer(customerIdentityCatalog, value)) { onToast('集团仅表示归属，请选择具体客户公司。', 'error'); return }
     if (!directFolioId('customers', value)) {
       const next = await updateDraft('customerId', value)
       if (next) void captureFolioSnapshot('customers', value, next)
@@ -677,14 +699,14 @@ export function useDraftWorkbenchBase({
       if (currentDraft.customerId !== customerId) {
         return
       }
-      onDraftChange(syncDraftFromLineItems({
+      const next = syncReceiverWarehouseFromMasterData({
         ...currentDraft,
         destinationName,
         receiverWarehouseName: warehouse.warehouseName || destinationName,
-        receiverName: warehouse.receiverName || '',
-        receiverPhone: warehouse.receiverPhone || '',
-        receiverAddress: warehouse.receiverAddress || '',
-      }, bound.bootstrap))
+        receiverWarehouseId: bound.record.id,
+      }, bootstrapWithPreferences(bound.bootstrap))
+      latestDraftRef.current = next
+      onDraftChange(syncDraftFromLineItems(next, bound.bootstrap))
     })
   }
 
@@ -702,22 +724,26 @@ export function useDraftWorkbenchBase({
 
   function syncLineItemReceiverFromMasterData(lineItem: DraftLineItem): DraftLineItem {
     const warehouse = findReceiverWarehouseMatch(
-      bootstrap,
+      bootstrapWithPreferences(),
       draft.customerId,
       lineItem.receiverWarehouseName || lineItem.destinationName || '',
+      lineItem.receiverWarehouseId,
     )
 
-    if (!warehouse) {
-      return lineItem
-    }
+    return { ...syncReceiverFields(lineItem, warehouse), receiverWarehouseId: warehouse?.id }
 
+  }
+
+  function primaryReceiverValues(item: DraftLineItem) {
     return {
-      ...lineItem,
-      destinationName: warehouse.destinationName,
-      receiverWarehouseName: warehouse.warehouseName,
-      receiverName: lineItem.receiverName || warehouse.receiverName,
-      receiverPhone: lineItem.receiverPhone || warehouse.receiverPhone,
-      receiverAddress: lineItem.receiverAddress || warehouse.receiverAddress,
+      receiverWarehouseId: item.receiverWarehouseId,
+      destinationName: item.destinationName ?? '',
+      receiverWarehouseName: item.receiverWarehouseName ?? '',
+      receiverName: item.receiverName ?? '',
+      receiverPhone: item.receiverPhone ?? '',
+      receiverAddress: item.receiverAddress ?? '',
+      receiverAutoValues: item.receiverAutoValues,
+      receiverManualFields: item.receiverManualFields,
     }
   }
 
@@ -750,13 +776,14 @@ export function useDraftWorkbenchBase({
     const nextLineItem = {
       ...(nextLineItems[index] ?? createEmptyLineItem()),
       ...linkedLineValues,
+      ...(receiverFields.some(key => key === field) ? { receiverManualFields: [...new Set([...(nextLineItems[index]?.receiverManualFields ?? []), field as typeof receiverFields[number]])] } : {}),
       ...manualFlags,
     } as DraftLineItem
     nextLineItems[index] =
-      field === 'destinationName' || field === 'receiverWarehouseName'
+      field === 'destinationName' || field === 'receiverWarehouseName' || field === 'receiverWarehouseId'
         ? syncLineItemReceiverFromMasterData(nextLineItem)
         : nextLineItem
-    const synchronized = syncDraftFromLineItems({ ...latestDraftRef.current, lineItems: nextLineItems }, bootstrap)
+    const synchronized = syncDraftFromLineItems({ ...latestDraftRef.current, ...(index === 0 ? primaryReceiverValues(nextLineItems[0]) : {}), lineItems: nextLineItems }, bootstrap)
     latestDraftRef.current = synchronized
     setFolioSnapshots(current => retainFolioSnapshots(current, synchronized))
     onDraftChange(synchronized)
@@ -771,14 +798,14 @@ export function useDraftWorkbenchBase({
         field === 'destinationName' || field === 'receiverWarehouseName'
           ? { destinationName: value, receiverWarehouseName: value }
           : { [field]: value }
-      const nextItem = { ...item, vehicleKey, ...linkedValues } as DraftLineItem
+      const nextItem = { ...item, vehicleKey, ...linkedValues, ...(receiverFields.some(key => key === field) ? { receiverManualFields: [...new Set([...(item.receiverManualFields ?? []), field as typeof receiverFields[number]])] } : {}) } as DraftLineItem
 
-      return field === 'destinationName' || field === 'receiverWarehouseName'
+      return field === 'destinationName' || field === 'receiverWarehouseName' || field === 'receiverWarehouseId'
         ? syncLineItemReceiverFromMasterData(nextItem)
         : nextItem
     })
 
-    onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+    onDraftChange(syncDraftFromLineItems({ ...draft, ...(index === 0 ? primaryReceiverValues(nextLineItems[0]) : {}), lineItems: nextLineItems }, bootstrap))
   }
 
   function createVehicleKey() {

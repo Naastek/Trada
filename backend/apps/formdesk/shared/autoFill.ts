@@ -4,6 +4,8 @@ import {
   createEmptyLineItem,
   findReceiverWarehouseMatch,
   syncDraftFromLineItems,
+  syncReceiverFields,
+  receiverFields,
   syncReceiverWarehouseFromMasterData,
 } from './draftModel.js'
 import { parseRawInput } from '@trada/formdesk-domain/intake'
@@ -98,18 +100,8 @@ function applyReceiverDetailsToLineItem(
     lineItem.receiverWarehouseName || lineItem.destinationName || '',
   )
 
-  if (!warehouse) {
-    return lineItem
-  }
+  return { ...syncReceiverFields(lineItem, warehouse), receiverWarehouseId: warehouse?.id }
 
-  return {
-    ...lineItem,
-    destinationName: warehouse.destinationName,
-    receiverWarehouseName: warehouse.warehouseName,
-    receiverName: lineItem.receiverName || warehouse.receiverName,
-    receiverPhone: lineItem.receiverPhone || warehouse.receiverPhone,
-    receiverAddress: lineItem.receiverAddress || warehouse.receiverAddress,
-  }
 }
 
 function applyQuantitiesToLineItem(
@@ -145,12 +137,18 @@ export function recognizeDraftFromRawInput(
   const warnings: string[] = []
   let next: DraftFormValues = { ...currentDraft, lineItems: [...currentDraft.lineItems] }
   const hasMultiVehicleLines = parsed.lineItems.length > 0
+  const groupNames = [...new Set(bootstrap.receivingRelations?.flatMap(row => row.groupNames) ?? [])].filter(name => name && normalize(rawInput).includes(normalize(name)))
+  next.recognizedGroupName = groupNames.length === 1 ? groupNames[0] : ''
+  if (groupNames.length > 1) warnings.push('识别到多个集团，请确认具体客户公司。')
 
-  const customer =
-    bootstrap.masterData.customers.find((record) => {
+  const customerMatches =
+    bootstrap.masterData.customers.filter((record) => {
+      if (bootstrap.receivingRelations && !bootstrap.receivingRelations.some(row => row.customerId === record.id)) return false
       const source = normalize(rawInput)
       return [record.name, record.shortName].map(normalize).some((name) => name && source.includes(name))
-    }) ?? null
+    })
+  const customer = customerMatches.length === 1 ? customerMatches[0] : null
+  if (customerMatches.length > 1) warnings.push('识别到多个客户，请选择具体客户公司。')
 
   if (customer) {
     next.customerId = customer.id
@@ -399,6 +397,16 @@ export function recognizeDraftFromRawInput(
     }),
   ].filter(Boolean)
 
+  // Only explicit manual edits survive re-recognition, including intentional blanks.
+  for (const key of currentDraft.receiverManualFields ?? []) next[key] = currentDraft[key]
+  next.receiverManualFields = currentDraft.receiverManualFields
+  next.lineItems = next.lineItems.map((item, index) => {
+    const prior = currentDraft.lineItems.find(row => row.vehicleKey && row.vehicleKey === item.vehicleKey) ?? currentDraft.lineItems[index]
+    if (!prior) return item
+    const preserved = { ...item, receiverManualFields: prior.receiverManualFields }
+    for (const key of receiverFields) if (prior.receiverManualFields?.includes(key)) preserved[key] = prior[key]
+    return preserved
+  })
   return {
     draftValues: syncDraftFromLineItems(next, bootstrap),
     warnings: warnings.filter(Boolean),
