@@ -90,3 +90,15 @@ it('保留具体仓名线索，换客户不退化为同城默认仓匹配', () =
   expect(ambiguous.receiverName).toBe('')
   expect(ambiguous.receiverWarehouseId).toBeUndefined()
 })
+
+it('南昌库与南昌仓按相同仓名匹配，仍限定客户范围并保留原线索', () => {
+  const { b } = fixture()
+  for (const name of ['南昌库', '南昌仓', '南昌仓库']) {
+    const draft = {...createBlankDraftValues(b),customerId:'customer-tastient',receiverWarehouseName:name}
+    const matched = syncReceiverWarehouseFromMasterData(draft,b)
+    expect(matched.receiverWarehouseId).toBe('group-warehouse')
+    expect(matched.receiverName).toBe('示例收货人')
+    expect(matched.receiverWarehouseName).toBe(name)
+    expect(syncReceiverWarehouseFromMasterData({...matched,customerId:'customer-fresh',receiverWarehouseId:undefined},b).receiverWarehouseId).toBeUndefined()
+  }
+})

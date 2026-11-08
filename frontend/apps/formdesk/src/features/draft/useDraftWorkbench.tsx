@@ -1,5 +1,5 @@
 import type { ToastTone } from "@trada/ui/toast"
-import { type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { recognizeDraftFromRawInput } from "../../../shared/autoFill"
 import { DOCUMENT_DETAIL_LINE_COUNT } from "../../../shared/documentLines"
 import { createBlankDraftValues,createEmptyLineItem,syncDraftFromLineItems,todayInputValue } from "../../../shared/draftModel"
@@ -612,6 +612,8 @@ export function useDraftWorkbench({
     }
   }
 
+  const [recognitionAttempted, setRecognitionAttempted] = useState(false)
+
   async function handleRecognize() {
     if (isReadOnly) {
       return
@@ -630,6 +632,7 @@ export function useDraftWorkbench({
       return
     }
 
+    setRecognitionAttempted(true)
     const result = recognizeDraftFromRawInput(bootstrapWithPreferences(), createRecognitionBaseDraft(), sourceRawInput)
     onDraftChange(syncDraftFromLineItems(applyVehicleKeys(result.draftValues, recognitionMode), bootstrap))
     const compactedRawInputs = compactRecognizedRawInputs(
@@ -863,6 +866,7 @@ export function useDraftWorkbench({
           signatureLayers,
         })),
       ])
+      setRecognitionAttempted(false)
       setRawInputs(createEmptyRawInputs())
       setVehicleRawInputs(createEmptyRawInputs())
       setIsMultiLineMode(false)
@@ -929,7 +933,7 @@ export function useDraftWorkbench({
     missingFields, summaryTriggerRef, setSummaryInitialFocus, setIsSummaryOpen,
     isSigningOpen, setIsSigningOpen, canExport, exportBlockers, handleExport,
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, firstIncompleteField,
-    focusFirstIncompleteField, focusIncompleteField, handleRecognitionModeChange, handleCopyRawInputTemplate, handleRecognize,
+    focusFirstIncompleteField, focusIncompleteField, handleRecognitionModeChange, handleCopyRawInputTemplate, handleRecognize, recognitionAttempted,
     recognitionVehicleGroups, vehicleRawInputs, updateVehicleRawInput, rawInputs,
     updateRawInput, draftInfoPanelClassName, highlightMissing, visibleLocal,
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,

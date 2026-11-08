@@ -238,7 +238,7 @@ function normalizeWarehouseKey(value: string): string {
   return value
     .replace(/[（）()]/g, '')
     .replace(/\s+/g, '')
-    .replace(/仓库?$/, '')
+    .replace(/(?:仓库?|库)$/, '')
     .trim()
 }
 
