@@ -27,7 +27,6 @@ packages/formdesk-domain FormDesk-only pure intake parsing
 packages/document-text   server-side PDF/image text extraction used by Expenses
 ```
 
-The ten application workspaces above are the active backend set declared by `trada/foundation/shared/src/app-manifest.json`. Fapiao is retired; only retired-path guards, audit evidence, and fail-closed checkpoint validation remain.
 
 Run all backend builds, lint checks, or tests from the repository root with:
 

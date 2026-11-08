@@ -1,9 +1,11 @@
-# Folio read-model 启动屏障接口
+# Folio 正式运行启动屏障接口
+
+生产使用 primary；历史文件名中的 read-model 不代表只供旧采集模型使用。正式操作以 [正式资料运行与恢复](folio-primary-cutover.md) 为准。
 
 工具为 `trada/tooling/scripts/ops/folio-read-model-cutover.mjs`，只依赖 Node 内建模块。正式安装由发布控制器负责；本说明不是生产执行授权。
 
 - 独立安装 `/var/lib/trada-folio-cutover/guard.mjs`，目录与工具 root 所有且不可由应用账号修改；journal 同目录 root 所有0644，只含摘要与路径。工具拒绝 group/other writable journal。发布器必须验证目录、helper、drop-in 的所有权/权限，不能仅信环境变量。
-- 使用独立 `/etc/systemd/system/trada-folio.service.d/` drop-in 的 `ExecStartPre`；不能放进会被旧 unit 还原覆盖的 release。实际 WorkingDirectory 必须为候选 release 根。helper 从 cwd 的 `.trada-release.json` 独立读取 clean `source.commit`，与 journal 许可路径/SHA一致才允许 read-model 启动。backend 从实际模块位置推导 release，再独立验证同一台账。
+- 使用独立 `/etc/systemd/system/trada-folio.service.d/` drop-in 的 `ExecStartPre`；不能放进会被旧 unit 还原覆盖的 release。实际 WorkingDirectory 必须为候选 release 根。helper 从 cwd 的 `.trada-release.json` 独立读取 clean `source.commit`，与 journal 许可路径/SHA一致才允许台账指定的 primary/read-model 模式启动。backend 从实际模块位置推导 release，再独立验证同一台账。
 - 创建：`node guard.mjs prepare --journal <absolute-journal> --release <real-candidate> --previous <real-previous> --commit <full-SHA> --database <absolute-sqlite> --source <source-identity-sha256> --backup <backup-manifest-sha256>`。
 - 推进：`node guard.mjs advance --journal <journal> --expected prepared --phase initializing`，继而 `initializing -> validating -> active`；任一阶段可进入 `recovery-required`，经明确恢复执行器核对后可 `recovery-required -> validating`。不提供删除/重置台账或回到 prepared 的接口。
 - 启动：`node /var/lib/trada-folio-cutover/guard.mjs assert-start --journal <journal> --mode read-model --database <sqlite> --source <source-identity>`。不接受调用者自报 release/SHA 代替实际 cwd。backend permit 另绑定来源和库；既有 permit 每次检查重新读台账，进入恢复状态即失效。

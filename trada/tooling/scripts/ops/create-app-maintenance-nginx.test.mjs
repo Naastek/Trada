@@ -89,7 +89,7 @@ test('the CLI writes a private candidate and rejects unknown, absent, or duplica
     assert.match(await readFile(candidate, 'utf8'), /TRADA_APP_MAINTENANCE_GATE:expenses/)
     assert.match(await readFile(candidate, 'utf8'), /TRADA_APP_MAINTENANCE_GATE:calculator/)
     assert.throws(() => createAppMaintenanceNginx(template, 'passauth'), /unsupported/)
-    assert.throws(() => createAppMaintenanceNginx(template, 'fapiao'), /unsupported/)
+    assert.throws(() => createAppMaintenanceNginx(template, 'unknown-app'), /unsupported/)
     assert.throws(() => createAppMaintenanceNginx(template, 'future-app'), /unsupported/)
     assert.throws(() => createAppMaintenanceNginx(createAppMaintenanceNginx(template, 'expenses'), 'expenses'), /already contains/)
     assert.throws(() => createAppMaintenanceNginx('server { location /trada/seal/ { return 200; } }', 'expenses'), /exact and prefix/)

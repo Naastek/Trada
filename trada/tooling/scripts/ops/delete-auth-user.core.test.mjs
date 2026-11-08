@@ -326,36 +326,10 @@ test('purges FormDesk local profile records while preserving business customers 
   })
 })
 
-test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () => {
-  const options = parseArgs([
-    'dry-run',
-    '--auth-user-id', targetAuthUserId,
-    '--label-sqlite', '/private/label.sqlite',
-    '--folio-sqlite', '/private/folio.sqlite',
-    '--buttercheck-sqlite', '/private/buttercheck.sqlite',
-    '--fapiaorule-sqlite', '/private/fapiaorule.sqlite',
-    '--skip-stoka',
-  ])
-  assert.equal(options.folioSqlite, '/private/folio.sqlite')
-  assert.equal(options.buttercheckSqlite, '/private/buttercheck.sqlite')
-  assert.throws(() => parseArgs(['dry-run', '--auth-user-id', targetAuthUserId, '--label-sqlite', '/private/label.sqlite', '--skip-stoka']), /folio requires an explicit absolute/)
-  assert.throws(() => parseArgs(['dry-run', '--auth-user-id', targetAuthUserId, '--label-sqlite', '/private/label.sqlite', '--folio-sqlite', '/private/folio.sqlite', '--skip-stoka']), /buttercheck requires an explicit absolute/)
-  assert.equal(options.fapiaoruleSqlite, '/private/fapiaorule.sqlite')
-  assert.equal(options.fapiaoruleStorageDir, '/private/uploads')
-  assert.equal(options.stokaMode, 'none')
-
-  const customStorage = parseArgs([
-    'dry-run',
-    '--auth-user-id', targetAuthUserId,
-    '--label-sqlite', '/private/label.sqlite',
-    '--folio-sqlite', '/private/folio.sqlite',
-    '--buttercheck-sqlite', '/private/buttercheck.sqlite',
-    '--fapiaorule-sqlite', '/private/fapiaorule.sqlite',
-    '--fapiaorule-storage-dir', '/mnt/fapiaorule-files',
-    '--skip-stoka',
-  ])
-  assert.equal(customStorage.fapiaoruleStorageDir, '/mnt/fapiaorule-files')
-
+test('accepts current App paths and rejects retired Fapiao CLI arguments', () => {
+  for (const flag of ['--fapiaorule-sqlite', '--fapiaorule-storage-dir']) {
+    assert.throws(() => parseArgs(['dry-run', flag, '/private/retired']), /Unknown argument/)
+  }
   const expenses = parseArgs([
     'dry-run',
     '--auth-user-id', targetAuthUserId,

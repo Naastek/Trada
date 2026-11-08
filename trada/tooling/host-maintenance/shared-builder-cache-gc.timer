@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily idle BuildKit capacity check
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 Asia/Shanghai
+RandomizedDelaySec=10m
+Persistent=true
+AccuracySec=1m
+Unit=shared-builder-cache-gc.service
+
+[Install]
+WantedBy=timers.target

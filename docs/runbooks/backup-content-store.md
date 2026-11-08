@@ -4,6 +4,8 @@
 
 `trada/tooling/scripts/ops/backup-content-store.py`将已完成备份中的相同**完整文件字节**保存为一个SHA-256对象，每个恢复点保留自己的清单。SQLite原件必须来自在线备份，PostgreSQL/附件仍由原生产者产生一致快照。它不重压缩或改写原文件，也不把硬链接塞进现有备份目录；原备份/清单/保留工具继续可用。
 
+Expenses 的每日 v3 材料须先形成声明 `expenses_attachments=excluded` 的文字投影，才允许新增 CAS 归档；已存在的旧混合归档仍可读取。该限制不改变其他 App 附件范围。
+
 ## 显式入口
 
 运行身份必须能读取原件。普通用户只读取自身私有文件；root只读源允许所选根目录owner与root混合，以兼容正式停写checkpoint。源模式保持不变；CAS库、输出容器及其父目录必须是当前用户所有的私有目录。不要通过修改原备份权限绕过错误。

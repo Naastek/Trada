@@ -186,9 +186,16 @@ function backedUpExpensesFileHashes(backupPath) {
     if (!sqliteTableExists(backup, 'expenses_deleted_batch_files')) {
       throw new Error(`Expenses file backup is missing its required table: ${backupPath}`)
     }
-    return new Map(backup.prepare(
-      'select stored_path, content from expenses_deleted_batch_files order by stored_path',
-    ).all().map((row) => [row.stored_path, createHash('sha256').update(row.content).digest('hex')]))
+    const columns = backup.prepare('pragma table_info(expenses_deleted_batch_files)').all().map((row) => row.name)
+    const hashOnly = columns.includes('sha256') && !columns.includes('content')
+    const rows = backup.prepare(hashOnly
+      ? 'select stored_path, sha256 from expenses_deleted_batch_files order by stored_path'
+      : 'select stored_path, content from expenses_deleted_batch_files order by stored_path').all()
+    return new Map(rows.map((row) => {
+      const hash = hashOnly ? row.sha256 : createHash('sha256').update(row.content).digest('hex')
+      if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('Invalid Expenses attachment fingerprint')
+      return [row.stored_path, hash]
+    }))
   } finally {
     backup.close()
   }

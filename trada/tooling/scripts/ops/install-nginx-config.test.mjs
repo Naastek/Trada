@@ -512,7 +512,7 @@ server {
     const candidate = await readFile(candidatePath, 'utf8')
     assert.match(candidate, /TRADA_MAINTENANCE_GATE/)
     assert.ok((candidate.match(/return 503;/g) ?? []).length >= 3)
-    const universalGate = 'location ~ ^/trada(?:/|$) {'
+    const universalGate = 'location ~ ^/trada(?:/|$)(?!folio/internal/consumers/) {'
     const genericRegex = 'location ~ ^/ { proxy_pass http://shared-generic-regex; }'
     assert.ok(candidate.indexOf(universalGate) >= 0)
     assert.ok(candidate.indexOf(universalGate) < candidate.indexOf(genericRegex))
@@ -604,5 +604,32 @@ test('final candidate can replace a verified live maintenance gate and add a Tra
     }
   } finally {
     await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('managed route updates can retire terminal 404 leaves but preserve live handlers and shared rejections', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'trada-route-retirement-'))
+  const livePath = path.join(directory, 'live.conf')
+  const candidatePath = path.join(directory, 'candidate.conf')
+  const verify = async (live, candidate, allow = true) => {
+    await writeFile(livePath, live)
+    await writeFile(candidatePath, candidate)
+    return spawnSync(process.execPath, [verifierPath, livePath, candidatePath,
+      ...(allow ? ['--allow-managed-location-additions'] : [])], { encoding: 'utf8' })
+  }
+  try {
+    const base = sharedServerConfig()
+    const live = base.replace('server {', 'server {\nlocation /trada/obsolete/ { return 404; }')
+    const candidate = base.replace('server {', 'server {\nlocation /trada/ { return 404; }')
+    const accepted = await verify(live, candidate)
+    assert.equal(accepted.status, 0, accepted.stderr)
+    assert.notEqual((await verify(live, candidate, false)).status, 0)
+    assert.notEqual((await verify(live, base)).status, 0)
+    for (const handler of ['return 200;', 'proxy_pass http://old_app;', 'return 404; add_header X-History keep;']) {
+      assert.notEqual((await verify(live.replace('return 404;', handler), candidate)).status, 0)
+    }
+    assert.notEqual((await verify(live.replace('/trada/obsolete/', '/other-project/obsolete/'), candidate)).status, 0)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
   }
 })

@@ -5,7 +5,7 @@ import { expensesTerminalMarkerHash, inspectExpensesRegularFileNoFollow, ensureG
 import { pathEntryExistsNoFollow, securePrivateDirectory, readPrivateRegularFileStable, verifyStokaPostgresPlainDumpFile } from './backup-integrity.mjs'
 import { terminallyEraseVerifiedFile, finalEntryExpectationMatchesFile, sanitizeSourceThenCapture, inspectExpensesDeletion } from './delete-auth-user.expenses-3.mjs'
 import { readdirSync, closeSync, lstatSync } from 'node:fs'
-import { inspectFapiaoRetirementState, openLabelErasureSqlite, labelTargetFingerprint, labelTargetRows } from './delete-auth-user.label-calculator.mjs'
+import { openLabelErasureSqlite, labelTargetFingerprint, labelTargetRows } from './delete-auth-user.label-calculator.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { platformTargetSnapshot, platformSummaryFromSnapshot } from './delete-auth-user.platform.mjs'
 import { formdeskTargetSnapshot, formdeskSummaryFromSnapshot } from './delete-auth-user.formdesk.mjs'
@@ -395,7 +395,22 @@ function assertAccountErasureCheckpoint(checkpoint, options) {
     checkpoint.targetFingerprints?.fapiaorule != null) {
     throw new Error('Legacy Fapiao account-erasure checkpoint requires offline reconciliation; no App phase was resumed')
   }
-  inspectFapiaoRetirementState(options)
+  // Old checkpoints with only a retired no-op slot can resume current Apps.
+  // Validate the complete legacy slot before dropping it from the in-memory view.
+  if (Object.hasOwn(checkpoint.phases ?? {}, 'fapiaorule')) {
+    const summary = checkpoint.initialSummaries?.fapiaorule
+    const result = checkpoint.results?.fapiaorule
+    const retired = (value) => value && Object.keys(value).length === 2 &&
+      value.retired === true && value.skipped === true
+    if (checkpoint.targetFingerprints?.fapiaorule !== null || !retired(summary) ||
+      typeof checkpoint.phases.fapiaorule !== 'boolean' ||
+      (checkpoint.phases.fapiaorule ? !retired(result) : result !== null)) {
+      throw new Error('Legacy Fapiao account-erasure checkpoint has ambiguous retirement evidence')
+    }
+    for (const map of [checkpoint.phases, checkpoint.results, checkpoint.targetFingerprints, checkpoint.initialSummaries]) {
+      delete map.fapiaorule
+    }
+  }
   if (checkpoint.authUserId !== options.authUserId) {
     throw new Error('Account erasure checkpoint belongs to a different auth user')
   }
@@ -435,19 +450,16 @@ function assertAccountErasureCheckpoint(checkpoint, options) {
     }
     exactObjectKeys(
       checkpoint.targetFingerprints,
-      ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'label', 'stoka'],
+      ['platform', 'formdesk', 'seal', 'expenses', 'label', 'stoka'],
       'Account erasure target fingerprints',
     )
     exactObjectKeys(
       checkpoint.initialSummaries,
-      ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'label', 'stoka'],
+      ['platform', 'formdesk', 'seal', 'expenses', 'label', 'stoka'],
       'Account erasure initial summaries',
     )
-    for (const key of ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'label']) {
+    for (const key of ['platform', 'formdesk', 'seal', 'expenses', 'label']) {
       if (key === 'label' && checkpoint.targetFingerprints[key] === null) continue
-      if (key === 'fapiaorule' && checkpoint.targetFingerprints[key] === null) {
-        continue
-      }
       if (!/^[a-f0-9]{64}$/.test(checkpoint.targetFingerprints[key] ?? '')) {
         throw new Error(`Account erasure checkpoint target fingerprint is invalid for ${key}`)
       }
@@ -521,7 +533,6 @@ function validateAccountErasureBackupSet(options) {
       options.labelSqlite.length > 0 && pathEntryExistsNoFollow(options.labelSqlite))) {
     requiredKeys.push('label')
   }
-  inspectFapiaoRetirementState(options)
   if (options.stokaMode === 'docker') requiredKeys.push('stoka')
   for (const key of requiredKeys) {
     if (!manifest.artifacts?.[key]) throw new Error(`Account erasure backup manifest is missing ${key}`)
@@ -580,7 +591,7 @@ function validateAccountErasureBackupSet(options) {
     }
     artifacts[key] = { ...entry, path: artifactPath }
   }
-  for (const optionalKey of ['fapiaoruleFiles', 'expensesFiles', 'calculator', 'label', 'stoka']) {
+  for (const optionalKey of ['expensesFiles', 'calculator', 'label', 'stoka']) {
     if (!Object.hasOwn(artifacts, optionalKey)) artifacts[optionalKey] = null
   }
   return {
@@ -614,8 +625,6 @@ function sqliteBackupTargetIdentity(backups, options) {
       db.close()
     }
   }
-  targetFingerprints.fapiaorule = null
-  initialSummaries.fapiaorule = { retired: true, skipped: true }
   if (backups.artifacts.label) {
     const label = openLabelErasureSqlite(backups.artifacts.label.path, {
       readOnly: true, databaseIdentity: 'Label initial backup',

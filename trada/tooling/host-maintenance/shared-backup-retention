@@ -1,0 +1,688 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+daily_keep=14
+checkpoint_keep=4
+pre_restore_keep=2
+apply=0
+lock_held=0
+limited_scope=0
+project=all
+project_seen=0
+category=all
+category_seen=0
+for argument in "$@"; do
+  case "$argument" in
+    --cogentia-trada-only) limited_scope=1 ;;
+    --project=cogentia|--project=trada|--project=hwsc)
+      [[ "$project_seen" -eq 0 ]] || { echo 'retention|failed|duplicate --project' >&2; exit 2; }
+      project="${argument#*=}"; project_seen=1 ;;
+    --category=daily|--category=checkpoint|--category=all)
+      [[ "$category_seen" -eq 0 ]] || { echo 'retention|failed|duplicate --category' >&2; exit 2; }
+      category="${argument#*=}"; category_seen=1 ;;
+    --apply) apply=1 ;;
+    --dry-run) apply=0 ;;
+    --lock-held) lock_held=1 ;;
+    *) echo "retention|failed|unknown argument: $argument" >&2; exit 2 ;;
+  esac
+done
+if [[ "$project" != all && "$limited_scope" -ne 0 ]]; then
+  echo 'retention|failed|--project cannot be combined with --cogentia-trada-only' >&2
+  exit 2
+fi
+
+if [[ "$category" != all && "$limited_scope" -ne 0 ]]; then
+  echo 'retention|failed|--category cannot be combined with --cogentia-trada-only' >&2
+  exit 2
+fi
+if [[ "$project" == hwsc && "$category" == checkpoint ]]; then
+  echo 'retention|failed|HWSC has no checkpoint category' >&2
+  exit 2
+fi
+
+if [[ -r /etc/shared-project-backup-policy.conf ]]; then
+  # shellcheck disable=SC1091
+  source /etc/shared-project-backup-policy.conf
+fi
+cogentia_daily_keep="${cogentia_daily_keep:-$daily_keep}"
+trada_daily_keep="${trada_daily_keep:-$daily_keep}"
+# Validate only the policy values consumed by this project. The aggregate
+# caller retains the original complete policy validation.
+case "$project" in
+  cogentia) policy_entries=("cogentia_daily_keep:$cogentia_daily_keep" "checkpoint_keep:$checkpoint_keep" "pre_restore_keep:$pre_restore_keep") ;;
+  trada) policy_entries=("trada_daily_keep:$trada_daily_keep" "checkpoint_keep:$checkpoint_keep" "pre_restore_keep:$pre_restore_keep") ;;
+  hwsc) policy_entries=("daily_keep:$daily_keep") ;;
+  all) policy_entries=("cogentia_daily_keep:$cogentia_daily_keep" "trada_daily_keep:$trada_daily_keep" "daily_keep:$daily_keep" "checkpoint_keep:$checkpoint_keep" "pre_restore_keep:$pre_restore_keep") ;;
+esac
+for entry in "${policy_entries[@]}"; do
+  name="${entry%%:*}"
+  value="${entry#*:}"
+  [[ "$value" =~ ^[1-9][0-9]*$ && "$value" -le 90 ]] || { echo "retention|failed|invalid $name" >&2; exit 2; }
+done
+
+if [[ "$lock_held" -eq 0 ]]; then
+  exec 9>/run/lock/shared-project-backup.lock
+  flock -n 9 || { echo 'retention|skipped|another backup or retention run holds the lock'; exit 75; }
+else
+  [[ -e /proc/$$/fd/9 && "$(readlink /proc/$$/fd/9)" == /run/lock/shared-project-backup.lock ]] || { echo 'retention|failed|missing inherited lock descriptor' >&2; exit 1; }
+  flock -n 9 || { echo 'retention|failed|inherited lock unavailable' >&2; exit 1; }
+fi
+
+verifier=/usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs
+deleted_count=0
+# Every category is inspected and verified before any destructive action.
+declare -a planned_kind=() planned_root=() planned_target=() planned_label=() planned_identity=()
+
+log() { printf '%s\n' "$*"; }
+fail() { log "retention|failed|$*" >&2; exit 1; }
+
+# 本次历史检查点确认完成后退役此一次性保护名单；不以年龄推断可删除。
+legacy_checkpoint_pins=/etc/project-backup-dedup/legacy-checkpoints.list
+plan_delete() {
+  local kind="$1" root="$2" target="$3" label="$4" identity
+  [[ -d "$root" && ! -L "$root" ]] || fail "unsafe root: $root"
+  [[ "$target" == "$root"/* && "$target" != "$root"/*/* ]] || fail "unsafe delete target: $target"
+  if [[ -f "$legacy_checkpoint_pins" ]]; then
+    local pin
+    while IFS= read -r pin; do
+      [[ -n "$pin" ]] || continue
+      if [[ "$target" == "$pin" || "$target" == "$pin/"* ]]; then
+        log "retention|legacy-confirmation-pending|$label|$target"
+        return
+      fi
+    done < "$legacy_checkpoint_pins"
+  fi
+  if [[ "$kind" == tree ]]; then
+    [[ -d "$target" && ! -L "$target" ]] || fail "unsafe delete target: $target"
+  else
+    [[ -f "$target" && ! -L "$target" ]] || fail "unsafe delete file: $target"
+    [[ "$(stat -c %h "$target")" -eq 1 ]] || fail "refusing hard-linked backup: $target"
+  fi
+  identity="$(stat -c '%d:%i' -- "$target")"
+  planned_kind+=("$kind")
+  planned_root+=("$root")
+  planned_target+=("$target")
+  planned_label+=("$label")
+  planned_identity+=("$identity")
+  log "retention|planned|$label|$target"
+}
+
+delete_tree() { plan_delete tree "$1" "$2" "$3"; }
+delete_file() { plan_delete file "$1" "$2" "$3"; }
+
+execute_plan() {
+  local index kind root target label identity
+  for index in "${!planned_target[@]}"; do
+    kind="${planned_kind[$index]}"
+    root="${planned_root[$index]}"
+    target="${planned_target[$index]}"
+    label="${planned_label[$index]}"
+    identity="${planned_identity[$index]}"
+    [[ -d "$root" && ! -L "$root" ]] || fail "root changed before apply: $root"
+    [[ "$(stat -c '%d:%i' -- "$target")" == "$identity" ]] || fail "target changed before apply: $target"
+    if [[ "$kind" == tree ]]; then
+      [[ -d "$target" && ! -L "$target" ]] || fail "unsafe tree before apply: $target"
+    else
+      [[ -f "$target" && ! -L "$target" && "$(stat -c %h "$target")" -eq 1 ]] || fail "unsafe file before apply: $target"
+    fi
+  done
+  if [[ "$apply" -eq 0 ]]; then
+    for index in "${!planned_target[@]}"; do
+      log "retention|would-delete|${planned_label[$index]}|${planned_target[$index]}"
+    done
+    return
+  fi
+  for index in "${!planned_target[@]}"; do
+    kind="${planned_kind[$index]}"
+    root="${planned_root[$index]}"
+    target="${planned_target[$index]}"
+    label="${planned_label[$index]}"
+    [[ "$(stat -c '%d:%i' -- "$target")" == "${planned_identity[$index]}" ]] || fail "target changed during apply: $target"
+    if [[ "$kind" == tree ]]; then
+      find "$target" -xdev -depth -delete
+    else
+      rm -- "$target"
+    fi
+    sync -f "$root"
+    deleted_count=$((deleted_count + 1))
+    log "retention|deleted|$label|$target"
+  done
+}
+
+verify_cogentia_daily() {
+  local directory="$1"
+  [[ -d "$directory" && ! -L "$directory" ]] || return 1
+  (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
+  docker exec -i cogentia-staging-postgres-1 pg_restore --list < "$directory/database.dump" >/dev/null || return 1
+}
+
+verify_trada_daily() {
+  local directory="$1"
+  [[ -d "$directory" && ! -L "$directory" ]] || return 1
+  local name="${directory##*/}" richer_component backup_date policy
+  if [[ "$name" =~ ^daily-([0-9]{8})-v4(-r([2-9]|[1-9][0-9]+))?$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+    policy=v4
+  elif [[ "$name" =~ ^daily-([0-9]{8})$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+    policy=legacy
+  else
+    return 1
+  fi
+  richer_component="$directory/trada-richer-daily-$backup_date"
+  [[ -d "$richer_component" && ! -L "$richer_component" ]] || return 1
+  (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
+  if [[ "$policy" == v4 ]]; then
+    node "$verifier" daily-trada "$directory" >/dev/null || return 1
+  elif grep -qx 'policy_version=3' "$directory/metadata.env"; then
+    grep -qx 'components=passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments' "$directory/metadata.env" || return 1
+    local expected actual file
+    expected="$(printf '%s\n' \
+      passauth.sqlite formdesk.sqlite seal.sqlite expenses.sqlite calculator.sqlite \
+      folio.sqlite label.sqlite stoka.dump seal-files.tar.gz expenses-uploads.tar.gz metadata.env \
+      "trada-richer-daily-$backup_date/database.dump" \
+      "trada-richer-daily-$backup_date/attachments.tar" \
+      "trada-richer-daily-$backup_date/attachments-manifest.json" \
+      "trada-richer-daily-$backup_date/backup-manifest.json" | LC_ALL=C sort)" || return 1
+    if grep -qx 'expenses_attachments=excluded' "$directory/metadata.env"; then
+      expected="$(printf '%s\n' "$expected" | sed '/^expenses-uploads\.tar\.gz$/d')"
+    fi
+    actual="$(awk '{print $2}' "$directory/SHA256SUMS" | LC_ALL=C sort)" || return 1
+    [[ "$actual" == "$expected" ]] || return 1
+    while IFS= read -r file; do
+      [[ -f "$directory/$file" && ! -L "$directory/$file" && "$(stat -c %h "$directory/$file")" -eq 1 ]] || return 1
+    done <<< "$expected"
+    local actual_tree expected_tree
+    actual_tree="$(find "$directory" -mindepth 1 -printf '%P\n' | LC_ALL=C sort)" || return 1
+    expected_tree="$(printf '%s\n' SHA256SUMS "trada-richer-daily-$backup_date" "$expected" | LC_ALL=C sort)" || return 1
+    [[ "$actual_tree" == "$expected_tree" ]] || return 1
+  fi
+  docker exec -i stoka-postgres-1 pg_restore --list < "$directory/stoka.dump" >/dev/null || return 1
+  tar --list --gzip --file "$directory/seal-files.tar.gz" >/dev/null || return 1
+  if ! grep -qx 'expenses_attachments=excluded' "$directory/metadata.env"; then
+    tar --list --gzip --file "$directory/expenses-uploads.tar.gz" >/dev/null || return 1
+  fi
+  verify_richer "$richer_component" || return 1
+  python3 - "$directory" <<'SQLITECHECK'
+import pathlib, sqlite3, sys
+for p in pathlib.Path(sys.argv[1]).glob('*.sqlite'):
+    db=sqlite3.connect(p.as_uri()+'?mode=ro&immutable=1', uri=True, timeout=5)
+    db.execute('PRAGMA query_only=ON')
+    if db.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:
+        raise RuntimeError('Invalid SQLite backup: '+str(p))
+    db.close()
+SQLITECHECK
+}
+
+verify_richer() {
+  local directory="$1"
+  node "$verifier" richer "$directory" >/dev/null || return 1
+  docker exec -i richer-postgres-1 pg_restore --list < "$directory/database.dump" >/dev/null || return 1
+  tar --list --file "$directory/attachments.tar" >/dev/null || return 1
+}
+
+verify_hwsc_daily() {
+  local directory="$1"
+  [[ -d "$directory" && ! -L "$directory" ]] || return 1
+  (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
+  for file in catalog-snapshot.json admin-config.json; do
+    [[ -f "$directory/$file" ]] || continue
+    node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$directory/$file" || return 1
+  done
+}
+
+validate_daily_date() {
+  local value="$1" parsed today
+  parsed="$(TZ=Asia/Shanghai date -d "${value:0:4}-${value:4:2}-${value:6:2}" +%Y%m%d 2>/dev/null)" || fail "invalid daily backup date: $value"
+  today="$(TZ=Asia/Shanghai date +%Y%m%d)"
+  [[ "$parsed" == "$value" && ( "$value" < "$today" || "$value" == "$today" ) ]] || fail "invalid or future daily backup date: $value"
+}
+
+dedup_projects=()
+plan_dedup_daily() {
+  local selected="$1"
+  [[ -f "/etc/project-backup-dedup/$selected.enabled" ]] || return 1
+  python3 -B /usr/local/libexec/shared-maintenance/project-backup-dedup.py retention --project "$selected" --lock-held
+  dedup_projects+=("$selected")
+}
+
+prune_daily_root() {
+  if [[ -f "/etc/project-backup-dedup/$2.enabled" ]]; then plan_dedup_daily "$2"; return; fi
+  local root="$1" kind="$2"
+  local label="$kind" keep="$daily_keep"
+  case "$kind" in cogentia) keep="$cogentia_daily_keep" ;; hwsc) ;; *) fail "unknown daily backup kind: $kind" ;; esac
+  [[ ! -L "$root" ]] || fail "daily backup root is unsafe: $root"
+  [[ -e "$root" ]] || { log "retention|daily-root-absent|$label|$root"; return; }
+  [[ -d "$root" ]] || fail "daily backup root is unsafe: $root"
+  local row type name count=0 scan offset required
+  scan="$(find "$root" -mindepth 1 -maxdepth 1 -name 'daily-*' -printf '%y|%f\n' | LC_ALL=C sort -t'|' -k2,2r)" || fail "daily scan failed: $root"
+  local rows=() names=()
+  [[ -z "$scan" ]] || mapfile -t rows <<< "$scan"
+  # Validate the entire inventory before planning any deletion. Calendar gaps
+  # are health warnings; retention counts actual, fully validated business dates.
+  for row in "${rows[@]}"; do
+    type="${row%%|*}"
+    name="${row#*|}"
+    [[ "$type" == d && "$name" =~ ^daily-[0-9]{8}$ ]] || fail "unexpected daily backup entry: $root/$name"
+    validate_daily_date "${name#daily-}"
+    case "$kind" in
+      cogentia) verify_cogentia_daily "$root/$name" ;;
+      hwsc) verify_hwsc_daily "$root/$name" ;;
+    esac || fail "daily backup validation failed: $root/$name"
+    names+=("$name")
+  done
+  for ((offset=0; offset<keep; offset++)); do
+    required="daily-$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date +%F) -$offset days" +%Y%m%d)"
+    [[ -d "$root/$required" ]] || log "retention|warning|daily-date-missing|$label|$required"
+  done
+  for name in "${names[@]}"; do
+    count=$((count + 1))
+    if [[ "$count" -gt "$keep" ]]; then
+      delete_tree "$root" "$root/$name" "$label-daily"
+    else
+      log "retention|kept|$label-daily|$root/$name"
+    fi
+  done
+}
+
+prune_trada_daily_root() {
+  if [[ -f /etc/project-backup-dedup/trada.enabled ]]; then plan_dedup_daily trada; return; fi
+  local root=/var/backups/trada/daily keep="$trada_daily_keep"
+  [[ -d "$root" && ! -L "$root" ]] || fail "Trada daily backup root is unsafe: $root"
+  local scan row type name date revision today oldest='' offset required
+  scan="$(find "$root" -mindepth 1 -maxdepth 1 -name 'daily-*' -printf '%y|%f\n' | LC_ALL=C sort -t'|' -k2,2r)" ||
+    fail "Trada daily scan failed: $root"
+  local rows=()
+  [[ -z "$scan" ]] || mapfile -t rows <<< "$scan"
+  declare -A dates=() revision_count=() latest_revision=()
+  local v4_paths=()
+  today="$(TZ=Asia/Shanghai date +%Y%m%d)"
+  for row in "${rows[@]}"; do
+    type="${row%%|*}"
+    name="${row#*|}"
+    [[ "$type" == d ]] || fail "unexpected daily backup entry: $root/$name"
+    if [[ "$name" =~ ^daily-([0-9]{8})$ ]]; then
+      validate_daily_date "${BASH_REMATCH[1]}"
+      verify_trada_daily "$root/$name" || fail "legacy Trada daily validation failed: $root/$name"
+      log "retention|kept-incomplete|trada-daily|$root/$name"
+      continue
+    elif [[ "$name" =~ ^daily-([0-9]{8})-v4$ ]]; then
+      date="${BASH_REMATCH[1]}"
+      revision=1
+    elif [[ "$name" =~ ^daily-([0-9]{8})-v4-r([2-9]|[1-9][0-9]+)$ ]]; then
+      date="${BASH_REMATCH[1]}"
+      revision=$((10#${BASH_REMATCH[2]}))
+    else
+      fail "unexpected Trada daily backup entry: $root/$name"
+    fi
+    validate_daily_date "$date"
+    [[ "$revision" -le 1000000 && ( "$date" < "$today" || "$date" == "$today" ) ]] ||
+      fail "invalid Trada v4 date or revision: $root/$name"
+    verify_trada_daily "$root/$name" || fail "Trada v4 daily validation failed: $root/$name"
+    dates["$date"]=1
+    revision_count["$date"]=$(( ${revision_count[$date]:-0} + 1 ))
+    if [[ "$revision" -gt "${latest_revision[$date]:-0}" ]]; then latest_revision["$date"]="$revision"; fi
+    if [[ -z "$oldest" || "$date" < "$oldest" ]]; then oldest="$date"; fi
+    v4_paths+=("$root/$name")
+  done
+  [[ -n "$oldest" ]] || fail 'Trada has no policy v4 daily recovery set; legacy sets remain incomplete'
+  for date in "${!dates[@]}"; do
+    [[ "${revision_count[$date]}" -eq "${latest_revision[$date]}" ]] ||
+      fail "Trada v4 same-day revision history has a gap: $date"
+  done
+  for ((offset=0; offset<keep; offset++)); do
+    date="$(TZ=Asia/Shanghai date -d "$(TZ=Asia/Shanghai date +%F) -$offset days" +%Y%m%d)"
+    [[ -n "${dates[$date]:-}" ]] || log "retention|warning|daily-date-missing|trada|$date"
+  done
+  local sorted_dates=() kept_dates=0 backup_path backup_name backup_date
+  scan="$(printf '%s\n' "${!dates[@]}" | LC_ALL=C sort -r)" || fail 'Trada v4 date sort failed'
+  mapfile -t sorted_dates <<< "$scan"
+  for date in "${sorted_dates[@]}"; do
+    kept_dates=$((kept_dates + 1))
+    for backup_path in "${v4_paths[@]}"; do
+      backup_name="${backup_path##*/}"
+      [[ "$backup_name" =~ ^daily-([0-9]{8})-v4 ]] || fail "Trada v4 path is invalid: $backup_path"
+      backup_date="${BASH_REMATCH[1]}"
+      [[ "$backup_date" == "$date" ]] || continue
+      if [[ "$kept_dates" -gt "$keep" ]]; then
+        delete_tree "$root" "$backup_path" trada-daily
+      else
+        log "retention|kept|trada-daily|$backup_path"
+      fi
+    done
+  done
+}
+
+prune_cogentia_checkpoints() {
+  local root=/opt/cogentia/current/backend/backups
+  [[ -d "$root" && ! -L "$root" ]] || fail 'Cogentia checkpoint root is unsafe'
+  local row type name count=0 scan
+  scan="$(find "$root" -mindepth 1 -maxdepth 1 -name 'cogentia-*.dump' ! -name 'cogentia-pre-restore-*.dump' -printf '%y|%f\n' | LC_ALL=C sort -t'|' -k2,2r)" || fail "Cogentia checkpoint scan failed: $root"
+  rows=()
+  [[ -z "$scan" ]] || mapfile -t rows <<< "$scan"
+  for row in "${rows[@]}"; do
+    type="${row%%|*}"
+    name="${row#*|}"
+    [[ "$type" == f && "$name" =~ ^cogentia-[0-9]{8}-[0-9]{6}\.dump$ ]] || fail "unexpected Cogentia checkpoint: $root/$name"
+    [[ "$(stat -c %h "$root/$name")" -eq 1 ]] || fail "hard-linked Cogentia checkpoint: $root/$name"
+    docker exec -i cogentia-staging-postgres-1 pg_restore --list < "$root/$name" >/dev/null || fail "invalid Cogentia checkpoint: $name"
+    count=$((count + 1))
+    if [[ "$count" -gt "$checkpoint_keep" ]]; then
+      delete_file "$root" "$root/$name" cogentia-checkpoint
+    else
+      log "retention|kept|cogentia-checkpoint|$root/$name"
+    fi
+  done
+
+  count=0
+  scan="$(find "$root" -mindepth 1 -maxdepth 1 -name 'cogentia-pre-restore-*.dump' -printf '%y|%f\n' | LC_ALL=C sort -t'|' -k2,2r)" || fail "Cogentia pre-restore scan failed: $root"
+  rows=()
+  [[ -z "$scan" ]] || mapfile -t rows <<< "$scan"
+  for row in "${rows[@]}"; do
+    type="${row%%|*}"
+    name="${row#*|}"
+    [[ "$type" == f && "$name" =~ ^cogentia-pre-restore-[0-9]{8}-[0-9]{6}-[0-9]+\.dump$ ]] || fail "unexpected Cogentia pre-restore backup: $root/$name"
+    docker exec -i cogentia-staging-postgres-1 pg_restore --list < "$root/$name" >/dev/null || fail "invalid Cogentia pre-restore backup: $name"
+    count=$((count + 1))
+    if [[ "$count" -gt "$pre_restore_keep" ]]; then
+      delete_file "$root" "$root/$name" cogentia-pre-restore
+    else
+      log "retention|kept|cogentia-pre-restore|$root/$name"
+    fi
+  done
+}
+
+verify_richer_pair_link() {
+  local trada_directory="$1" richer_directory="$2"
+  node - "$trada_directory/backup-manifest.json" "$richer_directory/backup-manifest.json" <<'NODE'
+const fs = require('node:fs')
+const crypto = require('node:crypto')
+const trada = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+const richer = trada.artifacts?.richer
+if (richer) {
+  const expected = crypto.createHash('sha256').update(fs.readFileSync(process.argv[3])).digest('hex')
+  if (richer.sha256 !== expected || richer.verifiedBackupManifestSha256 !== expected ||
+      richer.verifiedBackupManifestPath !== process.argv[3]) {
+    throw new Error('Richer pair evidence does not match the Trada manifest')
+  }
+}
+NODE
+}
+
+prune_trada_checkpoints() {
+  local trada_root=/opt/trada/.trada-deploy/backups
+  local richer_root=/var/backups/trada/richer
+  local releases_root=/opt/trada/.trada-deploy/releases
+  [[ -d "$trada_root" && ! -L "$trada_root" && -d "$richer_root" && ! -L "$richer_root" &&
+     -d "$releases_root" && ! -L "$releases_root" ]] || fail 'Trada/Richer checkpoint roots are unsafe'
+
+  declare -A protected=() keep=() seen_sha=() backup_kind=() backup_keys=() backup_extra=() quiesced_keys=()
+  declare -A backup_coverage=() quiesced_coverage=() checkpoint_incomplete=()
+  local release id row name sha unique_count=0 evidence kind keys eligibility coverage pair quiesced scan
+  # 用运行/恢复闭包替代“全部发布目录存在即保护同名检查点”。
+  scan="$(python3 -B /usr/local/libexec/shared-maintenance/trada-release-references.py --deploy-root /opt/trada/.trada-deploy --journal /var/lib/trada-folio-cutover/pending.json --lines)" || fail 'Trada live/recovery reference plan failed'
+  while IFS= read -r release; do
+    [[ -n "$release" ]] || continue
+    id="$(basename "$release")"
+    [[ "$id" =~ ^[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z-[0-9]+$ ]] || continue
+    protected["$id"]=1
+    keep["$id"]=1
+  done <<< "$scan"
+
+  scan="$(find "$trada_root" -mindepth 1 -maxdepth 1 -printf '%y|%f\n' | LC_ALL=C sort -t'|' -k2,2r)" || fail "Trada checkpoint scan failed: $trada_root"
+  ordered=()
+  [[ -z "$scan" ]] || mapfile -t ordered <<< "$scan"
+  declare -a base_ids=()
+  for row in "${ordered[@]}"; do
+    name="${row#*|}"
+    if [[ "$name" =~ ^[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z-[0-9]+$ ]]; then
+      [[ "${row%%|*}" == d ]] || fail "checkpoint is not a directory: $name"
+      base_ids+=("$name")
+    elif [[ "$name" =~ ^[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z-[0-9]+-quiesced$ ]]; then
+      [[ "${row%%|*}" == d ]] || fail "quiesced checkpoint is not a directory: $name"
+    else
+      log "retention|kept-unclassified|trada-checkpoint|$name"
+    fi
+  done
+  # Retain by release timestamp, never by the SHA prefix in the directory name.
+  scan="$(for id in "${base_ids[@]}"; do printf '%s|%s\n' "${id:13:16}" "$id"; done |
+      LC_ALL=C sort -r | cut -d'|' -f2)" || fail 'Trada timestamp sort failed'
+  base_ids=()
+  [[ -z "$scan" ]] || mapfile -t base_ids <<< "$scan"
+  for id in "${base_ids[@]}"; do
+    evidence="$(node "$verifier" trada "$trada_root/$id")" || fail "invalid Trada checkpoint: $id"
+    IFS='|' read -r _ _ _ kind keys eligibility coverage <<< "$evidence"
+    backup_kind["$id"]="$kind"
+    backup_keys["$id"]="$keys"
+    backup_coverage["$id"]="${coverage:-identity-incomplete}"
+    [[ "$eligibility" != extra-evidence ]] || backup_extra["$id"]=1
+    if [[ -d "$trada_root/$id-quiesced" || -L "$trada_root/$id-quiesced" ]]; then
+      evidence="$(node "$verifier" trada "$trada_root/$id-quiesced")" || fail "invalid quiesced Trada checkpoint: $id"
+      IFS='|' read -r _ _ _ kind keys eligibility coverage <<< "$evidence"
+      quiesced_keys["$id"]="$keys"
+      quiesced_coverage["$id"]="${coverage:-identity-incomplete}"
+      [[ "$eligibility" != extra-evidence ]] || backup_extra["$id"]=1
+    fi
+    pair="$richer_root/deploy-$id"
+    if [[ -e "$pair" || -L "$pair" ]]; then
+      verify_richer "$pair" || fail "invalid paired Richer checkpoint: $id"
+      verify_richer_pair_link "$trada_root/$id" "$pair" || fail "Richer pair mismatch: $id"
+      if [[ -d "$trada_root/$id-quiesced" ]]; then
+        verify_richer_pair_link "$trada_root/$id-quiesced" "$pair" || fail "quiesced Richer pair mismatch: $id"
+      fi
+    fi
+  done
+
+  # A historical full checkpoint without the PassAuth sidecar state, or an
+  # old partial quiesced checkpoint, remains evidence but is not a current
+  # complete recovery point. Ordinary App checkpoints retain their own scope.
+  for id in "${base_ids[@]}"; do
+    pair="$richer_root/deploy-$id"
+    case "${backup_kind[$id]}" in
+      full)
+        if [[ "${backup_coverage[$id]:-}" != identity-complete ||
+              "${quiesced_coverage[$id]:-}" != identity-complete || ! -d "$pair" ]]; then
+          checkpoint_incomplete["$id"]=1
+        fi ;;
+      app)
+        [[ "${backup_coverage[$id]:-}" == app-scoped ]] || checkpoint_incomplete["$id"]=1 ;;
+      *) checkpoint_incomplete["$id"]=1 ;;
+    esac
+  done
+  for id in "${base_ids[@]}"; do
+    [[ -n "${protected[$id]:-}" && -z "${checkpoint_incomplete[$id]:-}" ]] || continue
+    sha="${id%%-*}"
+    if [[ -z "${seen_sha[$sha]:-}" ]]; then seen_sha["$sha"]=1; unique_count=$((unique_count + 1)); fi
+  done
+  for row in "${ordered[@]}"; do
+    name="${row#*|}"
+    if [[ "$name" =~ ^([0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z-[0-9]+)-quiesced$ ]]; then
+      id="${BASH_REMATCH[1]}"
+      if [[ -z "${backup_kind[$id]:-}" ]]; then
+        node "$verifier" trada "$trada_root/$name" >/dev/null || fail "invalid unpaired quiesced checkpoint: $name"
+        log "retention|kept-unpaired|trada-quiesced-checkpoint|$name"
+      fi
+    fi
+  done
+
+  for id in "${base_ids[@]}"; do
+    [[ -z "${checkpoint_incomplete[$id]:-}" ]] || continue
+    sha="${id%%-*}"
+    if [[ -z "${seen_sha[$sha]:-}" && "$unique_count" -lt "$checkpoint_keep" ]]; then
+      seen_sha["$sha"]=1
+      keep["$id"]=1
+      unique_count=$((unique_count + 1))
+    fi
+  done
+  for id in "${base_ids[@]}"; do
+    pair="$richer_root/deploy-$id"
+    quiesced="$trada_root/$id-quiesced"
+    if [[ -n "${checkpoint_incomplete[$id]:-}" ]]; then
+      log "retention|kept-incomplete|trada-checkpoint|$id"
+      continue
+    fi
+    if [[ -n "${backup_extra[$id]:-}" ]]; then
+      log "retention|kept-extra-evidence|trada-checkpoint|$id"
+      continue
+    fi
+    if [[ -n "${keep[$id]:-}" ]]; then
+      log "retention|kept|trada-checkpoint|$id"
+      continue
+    fi
+    # Only an explicit Richer artifact binds a paired backup by SHA-256.
+    # Full releases can carry that link in their quiesced manifest.
+    local paired_evidence=0
+    if [[ ",${backup_keys[$id]}," == *,richer,* ]]; then paired_evidence=1; fi
+    if [[ "${backup_kind[$id]}" == full && -d "$quiesced" && ",${quiesced_keys[$id]:-}," == *,richer,* ]]; then
+      paired_evidence=1
+    fi
+    if [[ -d "$pair" && "$paired_evidence" -eq 0 ]]; then
+      log "retention|kept-unpaired|trada-checkpoint|$id"
+      continue
+    fi
+    # Full releases require both stop-write evidence and their Richer partner.
+    # App releases require Richer only when that app was in the backup scope.
+    # A quiesced sibling beside an app release is ambiguous and is preserved.
+    if [[ "${backup_kind[$id]}" == app && -e "$quiesced" ]]; then
+      log "retention|kept-unclassified|trada-checkpoint|$id"
+      continue
+    fi
+    if [[ "${backup_kind[$id]}" == full && ( ! -d "$quiesced" || ! -d "$pair" ) ]] ||
+       [[ ",${backup_keys[$id]}," == *,richer,* && ! -d "$pair" ]]; then
+      log "retention|kept-unpaired|trada-checkpoint|$id"
+      continue
+    fi
+    # Delete the base first. If apply stops mid-group, the remaining quiesced
+    # and Richer evidence is orphaned and the next run preserves it.
+    delete_tree "$trada_root" "$trada_root/$id" trada-checkpoint
+    [[ ! -d "$quiesced" ]] || delete_tree "$trada_root" "$quiesced" trada-quiesced-checkpoint
+    [[ ! -d "$pair" ]] || delete_tree "$richer_root" "$pair" trada-richer-checkpoint
+  done
+
+  scan="$(find "$richer_root" -mindepth 1 -maxdepth 1 -name 'deploy-*' -printf '%f\n' | LC_ALL=C sort -r)" || fail "Richer deploy scan failed: $richer_root"
+  while IFS= read -r name; do
+    [[ -n "$name" ]] || continue
+    [[ "$name" =~ ^deploy-([0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z-[0-9]+)$ ]] || {
+      log "retention|kept-unclassified|trada-richer-checkpoint|$name"
+      continue
+    }
+    id="${BASH_REMATCH[1]}"
+    if [[ -z "${backup_kind[$id]:-}" ]]; then
+      verify_richer "$richer_root/$name" || fail "invalid unpaired Richer checkpoint: $name"
+      log "retention|kept-unpaired|trada-richer-checkpoint|$id"
+    fi
+  done <<< "$scan"
+
+  local count=0
+  scan="$(find "$richer_root" -mindepth 1 -maxdepth 1 -type d -name 'pre-restore-*' -printf '%f\n' | LC_ALL=C sort -r)" || fail "Richer pre-restore scan failed: $richer_root"
+  while IFS= read -r name; do
+    [[ -n "$name" ]] || continue
+    [[ "$name" =~ ^pre-restore-[0-9]{8}T?[0-9]{6}Z?-[0-9]+$ ]] || { log "retention|kept-unclassified|trada-richer-pre-restore|$name"; continue; }
+    verify_richer "$richer_root/$name" || fail "invalid Richer pre-restore backup: $name"
+    count=$((count + 1))
+    if [[ "$count" -gt "$pre_restore_keep" ]]; then
+      delete_tree "$richer_root" "$richer_root/$name" trada-richer-pre-restore
+    else
+      log "retention|kept|trada-richer-pre-restore|$name"
+    fi
+  done <<< "$scan"
+}
+
+# Use the same order as the daily writer: shared backup lock, then Trada
+# deployment lock. Reuse fd 8 when that writer already holds it; opening the
+# same file again would create a separate flock and deadlock against ourselves.
+acquire_trada_deployment_lock() {
+  local lock=/opt/trada/.trada-deploy/deploy.lock descriptor=/proc/$$/fd/8
+  [[ -d /opt/trada/.trada-deploy && ! -L /opt/trada/.trada-deploy && ! -L "$lock" ]] ||
+    fail 'Trada deployment lock path is unsafe'
+  if [[ -e "$descriptor" ]]; then
+    [[ -f "$lock" && "$(readlink "$descriptor")" == "$lock" && "$descriptor" -ef "$lock" ]] ||
+      fail 'unexpected inherited Trada deployment lock descriptor'
+  else
+    exec 8>"$lock"
+  fi
+  flock -n 8 || { log 'retention|skipped|Trada deployment lock is busy'; exit 75; }
+  [[ "$descriptor" -ef "$lock" && ! -L "$lock" ]] || fail 'Trada deployment lock identity changed'
+}
+if [[ ( "$project" == all || "$project" == trada ) && "$category" != daily && "$limited_scope" -eq 0 ]]; then
+  acquire_trada_deployment_lock
+fi
+
+if [[ ( "$project" == all || "$project" == cogentia ) && "$category" != daily ]]; then
+  # Match the deployment directory lock to prevent a concurrent release during validation/apply.
+  release_lock=/tmp/cogentia-release-cogentia-staging.lock
+  mkdir "$release_lock" || fail 'Cogentia deployment lock is busy; retain all backups'
+  printf '%s\n' "pid=$$" "host=$(hostname)" "created_at=$(date --iso-8601=seconds)" > "$release_lock/retention-owner"
+  release_lock_identity="$(stat -c '%d:%i' "$release_lock")"
+  release_lock_cleanup() {
+    [[ "$(stat -c '%d:%i' "$release_lock" 2>/dev/null)" == "$release_lock_identity" ]] || return 0
+    [[ "$(head -n 1 "$release_lock/retention-owner" 2>/dev/null)" == "pid=$$" ]] || return 0
+    rm -- "$release_lock/retention-owner"
+    rmdir -- "$release_lock"
+  }
+  trap release_lock_cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+fi
+# Every selected category completes all its validation before execute_plan.
+# The default all-category path still fails atomically on any planner failure.
+# An explicit checkpoint category is independent of daily continuity; it never
+# catches/ignores a failed daily validation to reach destructive actions.
+case "$project" in
+  cogentia)
+    if [[ "$category" != checkpoint ]]; then prune_daily_root /var/backups/cogentia/daily cogentia; fi
+    if [[ "$category" != daily ]]; then
+      release_candidates="$(python3 /usr/local/libexec/shared-maintenance/cogentia-release-retention-plan.py)" || fail 'release backup verification failed'
+      while IFS= read -r target; do
+        [[ -n "$target" ]] || continue
+        delete_file "$(dirname "$target")" "$target" cogentia-release
+      done <<< "$release_candidates"
+      prune_cogentia_checkpoints
+    fi
+    ;;
+  trada)
+    if [[ "$category" != checkpoint ]]; then prune_trada_daily_root; fi
+    if [[ "$category" != daily ]]; then prune_trada_checkpoints; fi
+    ;;
+  hwsc)
+    prune_daily_root /var/backups/hwsc/daily hwsc
+    ;;
+  all)
+    if [[ "$category" != checkpoint ]]; then
+      prune_daily_root /var/backups/cogentia/daily cogentia
+      prune_trada_daily_root
+    fi
+    if [[ "$category" != daily ]]; then
+      release_candidates="$(python3 /usr/local/libexec/shared-maintenance/cogentia-release-retention-plan.py)" || fail 'release backup verification failed'
+      while IFS= read -r target; do
+        [[ -n "$target" ]] || continue
+        delete_file "$(dirname "$target")" "$target" cogentia-release
+      done <<< "$release_candidates"
+    fi
+    if [[ "$limited_scope" -eq 0 ]]; then
+      if [[ "$category" != checkpoint ]]; then prune_daily_root /var/backups/hwsc/daily hwsc; fi
+      if [[ "$category" != daily ]]; then
+        prune_cogentia_checkpoints
+        prune_trada_checkpoints
+      fi
+    fi
+    ;;
+esac
+execute_plan
+# 沿用已持有的共享/部署锁与准确删除计划；不扫描父目录扩大退出范围。
+# 历史收据默认永久保护，待逐项确认后再单独处理，不由此入口解除。
+if [[ "$apply" -eq 1 && "$category" != daily && ( "$project" == trada || "$project" == all ) &&
+      -f /etc/project-backup-dedup/trada.enabled ]]; then
+  checkpoint_args=()
+  for target in "${planned_target[@]}"; do checkpoint_args+=(--deleted-path "$target"); done
+  python3 -B /usr/local/libexec/shared-maintenance/project-checkpoint-dedup.py maintain --lock-held "${checkpoint_args[@]}" || fail 'checkpoint archive maintenance failed; preserve receipts and recovery state'
+fi
+if [[ "$apply" -eq 1 ]]; then
+  for selected in "${dedup_projects[@]}"; do
+    python3 -B /usr/local/libexec/shared-maintenance/project-backup-dedup.py retention --project "$selected" --lock-held --apply
+  done
+fi
+log "retention|complete|project=$project|category=$category|mode=$([[ "$apply" -eq 1 ]] && echo apply || echo dry-run)|deleted=$deleted_count|daily_keep=$daily_keep|cogentia_daily_keep=$cogentia_daily_keep|trada_daily_keep=$trada_daily_keep|checkpoint_keep=$checkpoint_keep|pre_restore_keep=$pre_restore_keep"

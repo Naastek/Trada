@@ -56,8 +56,7 @@ such as `/login`, `/formdesk/`, `/stoka/`, `/seal/`, `/expenses/`, `/richer/`,
 `/calculator/`, and `/passauth/api/*` are
 not the current shared-server deployment contract.
 
-Retired `/trada/fapiao/*` and `/trada/fapiaorule/*` routes return 404 and never
-redirect into Expenses.
+未知工作区路径统一返回 404，不重定向到其他 App。
 
 Non-Trada prefixes, loopback ports, service names, deploy roots, certificate
 paths, and health checks are maintained only in the shared server information
@@ -84,7 +83,6 @@ curl -sS -o /tmp/verify-calculator.html -w 'calculator:%{http_code}\n' "$TRADA_P
 curl -sS -o /tmp/verify-folio.html -w 'folio:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/folio/"
 curl -sS -o /tmp/verify-buttercheck.html -w 'buttercheck:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/buttercheck/"
 curl -sS -o /tmp/verify-label.html -w 'label:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/label/"
-curl -sS -o /tmp/verify-retired-fapiao.html -w 'fapiao_retired:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiao/"
 curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/passauth/api/auth/me"
 curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/formdesk/api/bootstrap"
 curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/stoka/api/health"
@@ -114,7 +112,6 @@ calculator:200
 folio:200
 buttercheck:200
 label:200
-fapiao_retired:404
 passauth_me:200
 formdesk_api:401
 stoka_health:200

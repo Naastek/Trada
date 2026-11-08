@@ -6,7 +6,7 @@ Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体
 
 接口契约见 [FOLIO_RUNTIME_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_RUNTIME_CONTRACT.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。primary 和 legacy 模式下具备 Folio grant 的账号可新增、编辑资料；来源投影冲突仍只允许平台管理员处理。
 
-整合候选的正式入口支持受持久许可约束的 `FOLIO_RUNTIME_MODE=read-model`，默认仍是 `legacy`。只读装配不构造旧同步 writer，主档 mutation 被拒绝，联系人、任务状态与 App 选用登记仍由本地权限控制。隔离测试模式不能代替生产许可；存量对账、启动屏障和发布证明见 [单向主档契约](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md) 与 [切换门槛](../../../docs/runbooks/folio-read-model-cutover.md)。
+兼容环境仍支持 legacy/read-model 装配；生产已采用 primary。许可、台账和失败恢复继续按 [正式资料运行与恢复](../../../docs/runbooks/folio-primary-cutover.md) 执行，不能直接切换环境变量启用旧 writer。
 
 日常资料类别是 `groups`（往来集团）、`entities`（主体）、`products`、`skus` 和 `locations`（仓库资料）。`memberships` 只保留历史记录、来源映射和修订供读取，不再新增、编辑或同步。维护字段由 `server/catalog.ts` 定义；自动编号、飞书记录 ID、旧仓库客户/收货主体关联和来源证据仍独立保存，不用名称合并，也不把客户关联推断为仓库所属。空标量值是 `null`，可选单条关联是 `[]`，资料状态可为 `null`（待确认），新建记录默认明确写入“正常”。
 
@@ -61,7 +61,7 @@ Administrator-only recovery uses `GET /api/sync/change-events` (at most 100 fail
 
 ## 单向采集基础（尚未切换运行时）
 
-目标与迁移门槛见 [FOLIO_READ_MODEL_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md)。`createFeishuReadClient` 只提供字段、记录读取，传输层限制目标、路径和方法；仅获取访问令牌允许 POST，不提供业务写入或附件上传。`collectReadSnapshot` 完成五表结构及分页校验后返回内存中的 `unpublished` 原始快照，不写数据库、不发布、不投影，不据缺失记录认定删除，也不保证跨表同一时刻一致性。下述隔离发布服务已负责领域解码、关联校验与原子版本发布；真实存量的稳定 ID 对账和运行时切换尚未执行。
+兼容环境仍支持 legacy/read-model 装配；生产已采用 primary。许可、台账和失败恢复继续按 [正式资料运行与恢复](../../../docs/runbooks/folio-primary-cutover.md) 执行，不能直接切换环境变量启用旧 writer。
 
 当前 `sync.run` 仍走原有双向同步，不能当作只读刷新入口；联系人仍由 Folio 本地维护。本轮没有修改真实凭据或权限，也没有接入定时任务。可从仓库根目录执行离线验收，全部响应来自注入的合成夹具，不读取环境配置、不访问真实飞书或数据库：
 
@@ -73,7 +73,7 @@ node --import tsx backend/apps/folio/scripts/verifyFeishuRead.ts
 
 第二阶段已实现持久暂存、全批事务发布、失败保留有效字段、版本化停用/删除保护，以及复用现有 consumer/CAS 投影。隔离验收需显式 `createRepository(path, { readModel: 'isolated' })` 与服务 `mode: 'isolated'`，生产/预发仍拒绝隔离模式。正式 `index.ts` 的独立许可装配见下文“正式只读运行装配”；默认 legacy 与旧 `sync.run` 不自动切换。已启用读模型的库不能关开关后按普通库打开。
 
-从仓库根目录执行 `NODE_ENV=test node --import tsx backend/apps/folio/scripts/verifyReadModel.ts` 可复现合成读取→发布→HTTP消费者→投影→停用/删除→恢复/重试。脚本创建并清理自己的临时 SQLite 与回环服务，不使用真实飞书或业务数据库。行为、失败语义和生产切换前置条件见 [单向主档契约](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md#第二阶段可执行的隔离发布链路)。
+兼容环境仍支持 legacy/read-model 装配；生产已采用 primary。许可、台账和失败恢复继续按 [正式资料运行与恢复](../../../docs/runbooks/folio-primary-cutover.md) 执行，不能直接切换环境变量启用旧 writer。
 
 
 ## 隔离完整 HTTP / 页面验收
@@ -86,7 +86,7 @@ node --import tsx backend/apps/folio/scripts/verifyFeishuRead.ts
 
 `FOLIO_BACKGROUND_MODE=paused` 是显式运维暂停，缺省 `active` 保持原有行为；未知值启动失败。暂停不运行旧 sync、订阅检查、删除/变更事件处理或定时投影，关闭时也不补跑投影；HTTP 的非读取方法在浏览器、consumer 和飞书回调路由之前返回503。健康响应含 `maintenancePaused: true`，身份校验与已有GET仍可验证。暂停不会跳过数据库初始化/增量DDL，也不是生产只读模式；不应把它理解为整库不可写。
 
-该环境变量不能阻止不支持它的旧binary启动，故普通发布器自动回滚仍不足以保护读模型切换。执行前必须完成持久启动阻断及失败恢复演练，见 [切换与回退门槛](../../../docs/runbooks/folio-read-model-cutover.md)。此机制只属于Folio，Expenses独立审批/附件写入不受影响。
+兼容环境仍支持 legacy/read-model 装配；生产已采用 primary。许可、台账和失败恢复继续按 [正式资料运行与恢复](../../../docs/runbooks/folio-primary-cutover.md) 执行，不能直接切换环境变量启用旧 writer。
 
 ### 正式只读运行装配
 

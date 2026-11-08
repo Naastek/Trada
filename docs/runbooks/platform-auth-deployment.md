@@ -68,8 +68,7 @@ Legacy root-level Trada routes such as `/login`, `/formdesk/`, `/stoka/`,
 `/buttercheck/`, and `/passauth/api/*` are
 also not public Trada routes on the shared server.
 
-Retired `/trada/fapiao/*` and `/trada/fapiaorule/*` requests must return 404;
-they are not compatibility aliases for Expenses.
+未知工作区路径统一返回 404，不重定向到其他 App。
 
 Non-Trada prefixes, loopback ports, service names, deploy roots, certificate
 paths, and health checks are maintained only in the shared server information
@@ -218,7 +217,7 @@ CLI first opens every SQLite source read-only, validates the current erasure
 schema, inspects the target rows/files, and preflights Stoka. No account freeze,
 quarantine recovery, backup write, or App mutation is allowed until that
 all-App preflight succeeds. `apply` then requires `--confirmation 完全删除`,
-freezes PassAuth, and verifies SQLite/file backups plus the manifest before any
+freezes PassAuth, and verifies SQLite backups, attachment fingerprints and the manifest before any
 App erasure phase starts. Each active App has an independent adapter; there is
 no archived invoice-App adapter or shared rules, upload, or Feishu integration.
 
@@ -286,7 +285,9 @@ If Calculator or Label already committed its local transaction before its phase
 checkpoint was published, a retry recognizes the zero-row live postcondition
 as completed and continues with the same verified backup set.
 
-Expenses metadata/file snapshot pairing uses a new private UUID
+Expenses 附件清单仅保存路径及 SHA-256，不保存附件内容；旧内容清单仍可读取核验。回滚依靠受保护的原件隔离区，不从备份生成附件副本。
+
+Expenses metadata/fingerprint snapshot pairing uses a new private UUID
 artifact basename for every attempt. An unstable or interrupted attempt is
 retained byte-for-byte and is never removed or reused by the online deletion
 command; only the final mutually consistent attempt is bound into the manifest.
@@ -300,9 +301,9 @@ files; the deletion command never applies `chmod` to a pathname after creation.
 directory. It binds the normalized auth user ID, Stoka mode, frozen-account
 result, exact `backup-manifest.json` SHA-256, artifact key set, per-App initial
 target fingerprints, and ordered phase results. Active App phases run before
-PassAuth, so the shared account is removed last. A retired schema v1/v2 phase
-is only a verified-empty checkpoint slot, never a business adapter. Checkpoint
-replacement is atomic and fsynced.
+PassAuth, so the shared account is removed last. Checkpoint replacement is atomic and fsynced.
+
+新检查点不再生成 Fapiao 空阶段。旧 schema v1/v2 的空退役槽经过完整核验后可兼容读取，不影响其他 App 继续删除；真实历史 artifact 或非空指纹不自动继续删除。此处是用户删除检查点，不是数据库恢复入口。
 The first checkpoint publication is a verified no-replace rename. Each later
 publication atomically exchanges a private UUID temporary file with the current
 checkpoint only when the current device, inode, link count, and SHA-256 still
@@ -362,7 +363,7 @@ connection. During apply, the
 live database is locked with `BEGIN IMMEDIATE`; all target rows are fingerprinted
 again and must match the verified metadata backup before any file or row is
 removed. A missing upload, unsafe storage path, post-backup file change, missing
-file backup, or metadata drift aborts before Expenses metadata deletion. The
+fingerprint manifest, or metadata drift aborts before Expenses metadata deletion. The
 backup directory itself is verified as a real private directory with no-follow
 semantics before any artifact is written.
 
@@ -437,7 +438,7 @@ installed before or after capture remains `FOREIGN` and is never sanitized.
 
 A cleanup failure does not claim that the database rolled back: the command
 returns an explicit warning and retains the private journal plus any recoverable
-quarantine file for the next `apply`; the verified deletion-file backup and
+quarantine file for the next `apply`; the verified attachment fingerprints and
 manifest remain authoritative. Terminal operation directories are deliberately
 outside the retry scan, so completed terminal state does not block a later
 deletion.

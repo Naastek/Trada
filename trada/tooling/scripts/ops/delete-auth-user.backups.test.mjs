@@ -158,7 +158,7 @@ test('delete-auth backups use a private directory and private artifact modes', a
       assert.equal((await stat(artifact.path)).mode & 0o777, 0o600)
     }
     assert.equal((await stat(result.manifestPath)).mode & 0o777, 0o600)
-    assert.equal(result.artifacts.fapiaorule, null)
+    assert.equal(result.artifacts.fapiaorule, undefined)
   } finally {
     await rm(tmpdir, { recursive: true, force: true })
   }

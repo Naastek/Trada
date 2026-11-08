@@ -44,8 +44,7 @@
         "requiredTable": "custom_rule_categories"
       },
       "dailyComponents": [
-        "expenses",
-        "expenses-uploads"
+        "expenses"
       ]
     },
     "richer": {
@@ -116,8 +115,8 @@
     }
   },
   "installedTools": {
-    "/usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs": "a80c6db6c4aabd19b0ae78bee1fe13785a82dc526b1c6c4b681785c72ef196ad",
-    "/usr/local/sbin/shared-backup-retention": "8dde15fe3ef0727816980527a21c5ee9b6d8f0154b386446e0e738813b331864",
-    "/usr/local/sbin/shared-project-daily-backup": "dc9b7ba88d32152e4774408f60607b9de1218c491a420ff49ecbfd2ac51fad61"
+    "/usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs": "9cf206284a94eaaa8e2ed7fbebb04d4c1ec001ad5bd9a2f197b027ed7e2ab952",
+    "/usr/local/sbin/shared-backup-retention": "7c504e85ac66773d07d11f103dd7d091fdcf795b6b224c0db7d28127543f01aa",
+    "/usr/local/sbin/shared-project-daily-backup": "9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235"
   }
 }

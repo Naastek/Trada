@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 39 ]]; then
-  echo "deploy-production-remote.sh expected 39 encoded arguments, received $#" >&2
+if [[ "$#" -ne 36 ]]; then
+  echo "deploy-production-remote.sh expected 36 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -38,23 +38,20 @@ expenses_data_dir="$(dirname "$expenses_sqlite_path")"
 expenses_storage_dir="$(decode_arg "${21}")"
 expenses_storage_dir="${expenses_storage_dir:-$expenses_data_dir/uploads}"
 expenses_env_file="$(decode_arg "${22}")"
-fapiaorule_web_root="$(decode_arg "${23}")"
-fapiaorule_sqlite_path="$(decode_arg "${24}")"
-fapiaorule_storage_dir="$(decode_arg "${25}")"
-richer_web_root="$(decode_arg "${26}")"
-richer_env_file="$(decode_arg "${27}")"
-richer_storage_dir="$(decode_arg "${28}")"
-richer_backup_dir="$(decode_arg "${29}")"
-calculator_web_root="$(decode_arg "${30}")"
-calculator_sqlite_path="$(decode_arg "${31}")"
-folio_web_root="$(decode_arg "${32}")"
-folio_sqlite_path="$(decode_arg "${33}")"
-confirmed_release_head="$(decode_arg "${34}")"
-stoka_static_parent="$(decode_arg "${35}")"
-buttercheck_web_root="$(decode_arg "${36}")"
-label_web_root="$(decode_arg "${37}")"
-label_sqlite_path="$(decode_arg "${38}")"
-buttercheck_sqlite_path="$(decode_arg "${39}")"
+richer_web_root="$(decode_arg "${23}")"
+richer_env_file="$(decode_arg "${24}")"
+richer_storage_dir="$(decode_arg "${25}")"
+richer_backup_dir="$(decode_arg "${26}")"
+calculator_web_root="$(decode_arg "${27}")"
+calculator_sqlite_path="$(decode_arg "${28}")"
+folio_web_root="$(decode_arg "${29}")"
+folio_sqlite_path="$(decode_arg "${30}")"
+confirmed_release_head="$(decode_arg "${31}")"
+stoka_static_parent="$(decode_arg "${32}")"
+buttercheck_web_root="$(decode_arg "${33}")"
+label_web_root="$(decode_arg "${34}")"
+label_sqlite_path="$(decode_arg "${35}")"
+buttercheck_sqlite_path="$(decode_arg "${36}")"
 stoka_web_root="$stoka_static_parent/live"
 [[ "$confirmed_release_head" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid confirmed release commit' >&2; exit 2; }
 calculator_data_dir="$(dirname "$calculator_sqlite_path")"
@@ -64,9 +61,6 @@ buttercheck_data_dir="$(dirname "$buttercheck_sqlite_path")"
 label_env_file="${TRADA_LABEL_ENV_FILE:-/etc/trada/label.env}"
 capability_env_file="$(dirname "$passauth_env_file")/capabilities/internal.env"
 folio_env_file="${TRADA_FOLIO_ENV_FILE:-/etc/trada/folio.env}"
-if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
-  fapiaorule_storage_dir="$(dirname "$fapiaorule_sqlite_path")/uploads"
-fi
 
 [[ "$release_token" =~ ^[A-Za-z0-9._-]+$ ]] || { echo 'Invalid deployment release token' >&2; exit 2; }
 [[ "$public_origin" == https://* ]] || { echo 'Release public origin must use https://' >&2; exit 2; }
@@ -694,40 +688,6 @@ restore_one_web_root() {
 paths_overlap() {
   local left="$1" right="$2"
   [[ "$left" == "$right" || "$left" == "$right/"* || "$right" == "$left/"* ]]
-}
-
-# Retired paths remain optional detection hints for older private configurations.
-# No retirement, backup or restoration of Fapiao is permitted by this release.
-assert_fapiaorule_retired() {
-  local candidate
-  # The retired installation's canonical paths remain guarded even after its
-  # optional private configuration is removed or points at another old layout.
-  for candidate in "$systemd_unit_dir/fapiaorule.service" \
-    /var/www/fapiaorule /var/lib/fapiaorule/fapiaorule.sqlite \
-    /var/lib/fapiaorule/fapiaorule.sqlite-wal /var/lib/fapiaorule/fapiaorule.sqlite-shm \
-    /var/lib/fapiaorule/fapiaorule.sqlite-journal /var/lib/fapiaorule/uploads \
-    "$remote_root/backend/apps/fapiaorule" "$remote_root/frontend/apps/fapiaorule" \
-    "$fapiaorule_web_root" "$fapiaorule_sqlite_path" "$fapiaorule_storage_dir"; do
-    [[ -n "$candidate" ]] || continue
-    if sudo test -e "$candidate" || sudo test -L "$candidate"; then
-      echo 'Retired Fapiao artifact remains; deployment requires separate offline reconciliation.' >&2
-      return 1
-    fi
-  done
-  if [[ -n "$fapiaorule_sqlite_path" ]]; then
-    for candidate in "$fapiaorule_sqlite_path-wal" "$fapiaorule_sqlite_path-shm" "$fapiaorule_sqlite_path-journal"; do
-      if sudo test -e "$candidate" || sudo test -L "$candidate"; then
-        echo 'Retired Fapiao SQLite sidecar remains; deployment refused.' >&2
-        return 1
-      fi
-    done
-  fi
-  local load_state
-  load_state="$(sudo systemctl show fapiaorule.service --property=LoadState --value)" || return 1
-  if [[ "$load_state" != not-found ]] || sudo systemctl is-active --quiet fapiaorule; then
-    echo 'Retired Fapiao service remains registered or active; deployment refused.' >&2
-    return 1
-  fi
 }
 
 restore_web_roots() {
@@ -2040,7 +2000,6 @@ previous_calculator_enabled_state="$(sed -n '1p' "$rollback_root/calculator.stat
 previous_folio_enabled_state="$(sed -n '1p' "$rollback_root/folio.state")"
 previous_buttercheck_enabled_state="$(sed -n '1p' "$rollback_root/buttercheck.state")"
 previous_label_enabled_state="$(sed -n '1p' "$rollback_root/label.state")"
-assert_fapiaorule_retired
 if sudo test -e "$nginx_site"; then
   sudo cp -p -- "$nginx_site" "$rollback_root/nginx.site"
   previous_nginx_present=1
@@ -2394,10 +2353,6 @@ run_with_stoka_lock_watchdog wait_for_http_status calculator http://127.0.0.1:87
 run_with_stoka_lock_watchdog wait_for_http_status buttercheck http://127.0.0.1:8798/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_http_status label http://127.0.0.1:8799/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_http_status label-health http://127.0.0.1:8799/api/health '200'
-if sudo systemctl is-active --quiet fapiaorule; then
-  echo 'Retired Fapiao service became active during deployment.' >&2
-  exit 1
-fi
 echo 'Deploy risk: FormDesk login smoke test required after Secure cookie cutover behind Nginx TLS.'
 assert_stoka_deploy_locks_held
 
@@ -2453,8 +2408,6 @@ run_with_stoka_lock_watchdog record_full_backend_baseline
 maintenance_active=0
 run_with_stoka_lock_watchdog install_final_nginx
 checkpoint maintenance-released
-run_with_stoka_lock_watchdog wait_for_http_status fapiao-retired-edge https://127.0.0.1/trada/fapiao/ '404' insecure
-run_with_stoka_lock_watchdog wait_for_http_status fapiaorule-retired-edge https://127.0.0.1/trada/fapiaorule/ '404' insecure
 run_with_stoka_lock_watchdog wait_for_http_status trada-selector https://127.0.0.1/trada/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status passauth-edge https://127.0.0.1/trada/passauth/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.1/trada/formdesk/ '200' insecure
@@ -2489,8 +2442,6 @@ run_with_stoka_lock_watchdog wait_for_http_status public-label "$public_origin/t
 run_with_stoka_lock_watchdog wait_for_http_status public-label-api "$public_origin/trada/label/api/bootstrap" '401'
 run_with_stoka_lock_watchdog wait_for_http_status public-label-health "$public_origin/trada/label/api/health" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-label-internal "$public_origin/trada/label/internal/" '404'
-run_with_stoka_lock_watchdog wait_for_http_status public-fapiao-retired "$public_origin/trada/fapiao/" '404'
-run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule-retired "$public_origin/trada/fapiaorule/" '404'
 assert_stoka_deploy_locks_held
 checkpoint late-health
 run_with_stoka_lock_watchdog node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" backend-verify "$release_root/.trada-backends.json" "$deploy_root"

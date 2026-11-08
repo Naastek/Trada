@@ -6,7 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 
-import { backupExpensesBatchFiles, backupSqliteDatabase, inspectFapiaoRetirementState, purgeFormdeskSqlite, purgePlatformSqlite, purgeSealSqlite, readExpensesQuarantineJournal, runCli } from './delete-auth-user.mjs'
+import { backupExpensesBatchFiles, backupSqliteDatabase, purgeFormdeskSqlite, purgePlatformSqlite, purgeSealSqlite, readExpensesQuarantineJournal, runCli } from './delete-auth-user.mjs'
 
 
 import { targetAuthUserId, purgeExpensesSqlite, withTempSqlite, scalar, regularFilesBelow, initializeExpensesSchemaFromRuntime, createExpensesCoreSchema, createPlatformErasureSchema, createFormdeskErasureSchema, createSealErasureSchema } from './delete-auth-user.test-helpers.mjs'
@@ -21,68 +21,6 @@ test('Expenses dry-run refuses a missing database without creating an empty SQLi
       /Expenses database.*exist|missing.*Expenses database|ENOENT/i,
     )
     await assert.rejects(stat(sqlitePath), /ENOENT/)
-  } finally {
-    await rm(tmpdir, { recursive: true, force: true })
-  }
-})
-
-test('treats fully removed Fapiao data as retired and rejects partial remnants', async () => {
-  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-retired-fapiao-'))
-  const sqlitePath = path.join(tmpdir, 'fapiaorule.sqlite')
-  const storageDir = path.join(tmpdir, 'uploads')
-  const options = { fapiaoruleSqlite: sqlitePath, fapiaoruleStorageDir: storageDir }
-
-  try {
-    assert.deepEqual(inspectFapiaoRetirementState(options), { retired: true, skipped: true })
-
-    const db = new DatabaseSync(sqlitePath)
-    db.close()
-    assert.throws(() => inspectFapiaoRetirementState(options), /Retired Fapiao artifacts remain/)
-
-    await rm(sqlitePath)
-    await mkdir(storageDir)
-    assert.throws(() => inspectFapiaoRetirementState(options), /Retired Fapiao artifacts remain/i)
-
-    await rm(storageDir, { recursive: true })
-    for (const suffix of ['-wal', '-shm', '-journal']) {
-      await writeFile(`${sqlitePath}${suffix}`, 'retired invoice residue')
-      assert.throws(() => inspectFapiaoRetirementState(options), /Retired Fapiao artifacts remain/i)
-      await rm(`${sqlitePath}${suffix}`)
-    }
-  } finally {
-    await rm(tmpdir, { recursive: true, force: true })
-  }
-})
-
-test('account deletion checks canonical retired Fapiao paths independently of explicit local paths', async () => {
-  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-retired-canonical-auth-'))
-  const residue = path.join(tmpdir, 'retired-residue')
-  try {
-    await writeFile(residue, 'retired evidence retained')
-    for (const canonicalPath of [
-      '/var/lib/fapiaorule/fapiaorule.sqlite', '/var/lib/fapiaorule/fapiaorule.sqlite-wal',
-      '/var/lib/fapiaorule/fapiaorule.sqlite-shm', '/var/lib/fapiaorule/fapiaorule.sqlite-journal',
-      '/var/lib/fapiaorule/uploads',
-    ]) {
-      // Isolate the builtin shim in a child; no host /var path is created or changed.
-      const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
-        import assert from 'node:assert/strict'
-        import fs from 'node:fs'
-        import { syncBuiltinESMExports } from 'node:module'
-        const lstat = fs.lstatSync
-        fs.lstatSync = (filename, ...args) => lstat(
-          filename === ${JSON.stringify(canonicalPath)} ? ${JSON.stringify(residue)} : filename, ...args,
-        )
-        syncBuiltinESMExports()
-        const { inspectFapiaoRetirementState } = await import(${JSON.stringify(new URL('./delete-auth-user.mjs', import.meta.url).href)})
-        assert.throws(() => inspectFapiaoRetirementState({
-          fapiaoruleSqlite: ${JSON.stringify(path.join(tmpdir, 'missing-local.sqlite'))},
-          fapiaoruleStorageDir: ${JSON.stringify(path.join(tmpdir, 'missing-local-uploads'))},
-        }), /Retired Fapiao artifacts remain/)
-      `], { encoding: 'utf8' })
-      assert.equal(result.status, 0, result.stderr)
-      assert.equal(await readFile(residue, 'utf8'), 'retired evidence retained')
-    }
   } finally {
     await rm(tmpdir, { recursive: true, force: true })
   }
@@ -132,7 +70,7 @@ test('account deletion dry-run and apply remain available after Fapiao data is p
       stokaMode: 'none',
     })
 
-    assert.deepEqual(result.fapiaorule, { retired: true, skipped: true })
+    assert.equal(Object.hasOwn(result, 'fapiaorule'), false)
     assert.equal(result.expenses.batches, 0)
 
     const applied = runCli({
@@ -150,18 +88,18 @@ test('account deletion dry-run and apply remain available after Fapiao data is p
       backupDir: path.join(tmpdir, 'backups'),
       stokaMode: 'none',
     })
-    assert.deepEqual(applied.fapiaorule, { retired: true, skipped: true })
+    assert.equal(Object.hasOwn(applied, 'fapiaorule'), false)
     assert.equal(applied.backups.artifacts.fapiaorule, undefined)
-    assert.equal(applied.backups.artifacts.fapiaoruleFiles, null)
+    assert.equal(applied.backups.artifacts.fapiaoruleFiles, undefined)
     assert.doesNotMatch(await readFile(applied.backups.manifestPath, 'utf8'), /fapiaorule/)
     assert.equal(applied.expenses.batches, 0)
     const checkpoint = JSON.parse(await readFile(
       path.join(tmpdir, 'backups', 'delete-auth-user-checkpoint.json'),
       'utf8',
     ))
-    assert.equal(checkpoint.targetFingerprints.fapiaorule, null)
-    assert.equal(checkpoint.phases.fapiaorule, true)
-    assert.deepEqual(checkpoint.results.fapiaorule, { retired: true, skipped: true })
+    assert.equal(checkpoint.targetFingerprints.fapiaorule, undefined)
+    assert.equal(checkpoint.phases.fapiaorule, undefined)
+    assert.equal(checkpoint.results.fapiaorule, undefined)
   } finally {
     await rm(tmpdir, { recursive: true, force: true })
   }
@@ -566,6 +504,15 @@ test('Expenses quarantine restores every file and keeps metadata retryable when 
       authUserId: targetAuthUserId,
       backupPath: fileBackupPath,
     })
+
+    const fingerprints = new DatabaseSync(fileBackupPath, { readOnly: true })
+    try {
+      assert.deepEqual(fingerprints.prepare('pragma table_info(expenses_deleted_batch_files)').all()
+        .map((column) => column.name), ['stored_path', 'sha256'])
+      assert.equal(fingerprints.prepare('select count(*) as count from expenses_deleted_batch_files').get().count, 2)
+      assert.equal((await readFile(fileBackupPath)).includes(Buffer.from('expenses file 1')), false)
+      assert.equal(await readFile(storedPaths[0], 'utf8'), 'expenses file 1')
+    } finally { fingerprints.close() }
 
     let moveCount = 0
     assert.throws(

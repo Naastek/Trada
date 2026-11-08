@@ -176,6 +176,11 @@ def daily(root):
     require(metadata.get('components') == 'passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments', 'Incomplete daily coverage')
     component = 'trada-richer-daily-' + name[6:]
     expected = {app + '.sqlite' for app in SQLITE} | {'stoka.dump', 'seal-files.tar.gz', 'expenses-uploads.tar.gz', 'metadata.env'} | {component + '/' + filename for filename in ['backup-manifest.json', *RICHER_FILES.values()]}
+    text_only = metadata.get('expenses_attachments') == 'excluded'
+    if not isinstance(root, ArchivedBackup):
+        require(text_only, 'Expenses attachment copies are retired; project the mixed daily backup before capture')
+    if text_only:
+        expected.remove('expenses-uploads.tar.gz')
     checksums_raw = contents(root, 'SHA256SUMS')
     checksums = {}
     for line in checksums_raw.decode('ascii').splitlines():

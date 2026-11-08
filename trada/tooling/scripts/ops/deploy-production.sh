@@ -113,7 +113,6 @@ buttercheck_web_root="${TRADA_BUTTERCHECK_WEB_ROOT:-/var/www/buttercheck}"
 label_web_root="${TRADA_LABEL_WEB_ROOT:-/var/www/label}"
 stoka_static_parent="${TRADA_STOKA_STATIC_PARENT:-}"
 # Compatibility hints only: the remote preflight refuses surviving retired artifacts.
-fapiaorule_web_root="${TRADA_FAPIAORULE_WEB_ROOT:-}"
 passauth_env_file="${TRADA_PASSAUTH_ENV_FILE:-}"
 passauth_data_dir="${TRADA_PASSAUTH_DATA_DIR:-}"
 formdesk_sqlite_path="${TRADA_FORMDESK_SQLITE_PATH:-}"
@@ -132,11 +131,6 @@ calculator_sqlite_path="${TRADA_CALCULATOR_SQLITE_PATH:-/var/lib/calculator/calc
 folio_sqlite_path="${TRADA_FOLIO_SQLITE_PATH:-/var/lib/folio/folio.sqlite}"
 label_sqlite_path="${TRADA_LABEL_SQLITE_PATH:-/var/lib/label/label.sqlite}"
 buttercheck_sqlite_path="${TRADA_BUTTERCHECK_SQLITE_PATH:-/var/lib/buttercheck/buttercheck-permissions.sqlite}"
-fapiaorule_sqlite_path="${TRADA_FAPIAORULE_SQLITE_PATH:-}"
-fapiaorule_storage_dir="${TRADA_FAPIAORULE_STORAGE_DIR:-}"
-if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
-  fapiaorule_storage_dir="$(dirname "$fapiaorule_sqlite_path")/uploads"
-fi
 nginx_site="${TRADA_NGINX_SITE:-}"
 nginx_site_bak="${nginx_site}.bak"
 public_origin="${TRADA_PUBLIC_ORIGIN:-}"
@@ -294,14 +288,6 @@ for remote_path_entry in \
   require_absolute_remote_path "${remote_path_entry%%:*}" "${remote_path_entry#*:}"
 done
 
-for optional_remote_path_entry in \
-  "TRADA_FAPIAORULE_WEB_ROOT:$fapiaorule_web_root" \
-  "TRADA_FAPIAORULE_SQLITE_PATH:$fapiaorule_sqlite_path" \
-  "TRADA_FAPIAORULE_STORAGE_DIR:$fapiaorule_storage_dir"; do
-  if [[ -n "${optional_remote_path_entry#*:}" ]]; then
-    require_absolute_remote_path "${optional_remote_path_entry%%:*}" "${optional_remote_path_entry#*:}"
-  fi
-done
 
 if [[ "$public_origin" != https://* ]]; then
   echo "TRADA_PUBLIC_ORIGIN must use https:// for normal-TLS smoke checks." >&2
@@ -493,9 +479,6 @@ remote_values=(
   "$expenses_sqlite_path"
   "$expenses_storage_dir"
   "$expenses_env_file"
-  "$fapiaorule_web_root"
-  "$fapiaorule_sqlite_path"
-  "$fapiaorule_storage_dir"
   "$richer_web_root"
   "$richer_env_file"
   "$richer_storage_dir"

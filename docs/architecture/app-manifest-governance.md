@@ -17,7 +17,6 @@
 - `expenses` is active and owns current invoice-rule and reimbursement workflows.
 - `calculator` is an active, profileless App that owns its saved profitability calculations in an isolated SQLite database; the current manifest declares `runtimeEnabled=true` and `grantable=true`.
 - `buttercheck` is an active, profileless delivery-checking App; `runtimeEnabled=true` and `grantable=true`. Uploaded evidence and results are session-local memory only, with no database or archive.
-- Fapiao was retired on 2026-07-25 and is no longer a manifest entry, workspace, technical key, grantable App or runtime route.
 - A retired App may remain in historical records or fail-closed checkpoint validation, but it must not be reintroduced into the manifest to make archived data executable.
 
 ## Required agent workflow

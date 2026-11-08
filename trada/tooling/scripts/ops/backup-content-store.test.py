@@ -87,9 +87,9 @@ class ContentStore(unittest.TestCase):
         shutil.move(richer, root / richer.name)
         for app in adapters.SQLITE:
             self.write(root / (app + '.sqlite'), b'synthetic opaque daily fixture')
-        for name in ('stoka.dump', 'seal-files.tar.gz', 'expenses-uploads.tar.gz'):
+        for name in ('stoka.dump', 'seal-files.tar.gz'):
             self.write(root / name, b'synthetic opaque daily fixture')
-        self.write(root / 'metadata.env', b'policy_version=3\nproject=trada\nkind=daily\nretention_key=trada:daily:20261015\ncomponents=passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments\n')
+        self.write(root / 'metadata.env', b'policy_version=3\nproject=trada\nkind=daily\nretention_key=trada:daily:20261015\ncomponents=passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments\nexpenses_attachments=excluded\n')
         lines = []
         for file in sorted(root.rglob('*')):
             if file.is_file():
@@ -308,7 +308,7 @@ class ContentStore(unittest.TestCase):
     def test_daily_v3_exact_closure_and_rejects_incomplete_history(self):
         root = self.daily()
         plan = adapters.daily(root)
-        self.assertEqual(len(plan['files']), 16)
+        self.assertEqual(len(plan['files']), 15)
         cas.capture(plan, self.store, 'daily')
         result = cas.materialize(self.store, 'daily', self.root / 'restored-daily')
         adapters.daily(Path(result['payload']) / root.name)
@@ -318,6 +318,13 @@ class ContentStore(unittest.TestCase):
         (root / 'unclassified').unlink()
         (root / 'folio.sqlite').unlink()
         with self.assertRaises(FileNotFoundError):
+            adapters.daily(root)
+
+    def test_daily_capture_rejects_retired_attachment_policy(self):
+        root = self.daily()
+        metadata = root / 'metadata.env'
+        self.write(metadata, metadata.read_bytes().replace(b'expenses_attachments=excluded\n', b''))
+        with self.assertRaisesRegex(ValueError, 'attachment copies are retired'):
             adapters.daily(root)
 
     def test_point_cannot_drop_files_or_change_source_identity(self):

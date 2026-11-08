@@ -4,7 +4,7 @@ Trada 的 agent 约定唯一来源。这里只放**保护数据和生产**的硬
 
 ## 项目概览
 
-Trada 是多 App 统一工作区：PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label。每个 App 有独立前端、后端、数据库、权限和备份，共用 PassAuth 登录壳层。Fapiao 已退役（旧路由 404）。
+Trada 是多 App 统一工作区：PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label。每个 App 有独立前端、后端、数据库、权限和备份，共用 PassAuth 登录壳层。
 
 App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-manifest.json` 为唯一机器来源（`runtimeEnabled` 表示在运行）。
 

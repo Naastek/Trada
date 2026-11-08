@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readJournal, releaseIdentity } from './folio-read-model-cutover.mjs'
+import { validateInventory } from './frontend-release-plan.mjs'
 import { retainedToolingRoots } from './tooling-release-state.mjs'
 
 const receiptName = '.trada-committed.json'
@@ -95,9 +96,33 @@ export function planReleaseRetention(deployRoot, journalFile, commit) {
   const baseline = json(path.join(current, '.trada-backends.json'))
   check(baseline.schemaVersion === 1 && baseline.backends && Object.keys(baseline.backends).length > 0, 'backend inventory missing')
   for (const backend of Object.values(baseline.backends)) retain(backend.root, 'backend')
-  // Full releases reset overlays before this call. A manual read-only plan must
-  // not silently ignore a newer App/frontend overlay.
-  check(!present(path.join(deployRoot, 'frontend-source.json')), 'App/frontend overlay needs its own retention plan')
+  const overlayFile = path.join(deployRoot, 'frontend-source.json')
+  if (present(overlayFile)) {
+    const overlay = json(overlayFile)
+    check([1, 2].includes(overlay.schemaVersion) && overlay.runtimeCommit === commit
+      && overlay.runtimeRelease === path.basename(current), 'overlay runtime anchor differs')
+    validateInventory(overlay.inventory)
+    check(overlay.frontends && typeof overlay.frontends === 'object' && !Array.isArray(overlay.frontends), 'invalid frontend overlay')
+    for (const entries of [overlay.backends ?? {}, overlay.backendRollbacks ?? {}]) {
+      check(entries && typeof entries === 'object' && !Array.isArray(entries), 'invalid backend overlay')
+      for (const entry of Object.values(entries)) {
+        check(entry && typeof entry.root === 'string' && path.dirname(entry.root) === releases, 'overlay root outside releases')
+        retain(entry.root, 'overlay-backend-or-rollback')
+      }
+    }
+    // 前端只记录提交号；同提交多次候选保守保留，不能误删任一来源。
+    for (const entry of Object.values(overlay.frontends)) {
+      check(entry && /^[a-f0-9]{40}$/.test(entry.commit), 'invalid frontend overlay commit')
+      let matched = false
+      for (const name of fs.readdirSync(releases)) {
+        const root = path.join(releases, name)
+        if (releaseIdentity(root).commit === entry.commit) {
+          retain(root, 'overlay-frontend'); matched = true
+        }
+      }
+      check(matched, 'frontend overlay source missing')
+    }
+  }
   for (const root of retainedToolingRoots(path.join(deployRoot, 'tooling-source.json'), current)) retain(root, 'tooling')
 
   const roots = [], review = []

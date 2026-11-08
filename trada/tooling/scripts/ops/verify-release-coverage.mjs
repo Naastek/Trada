@@ -19,6 +19,8 @@ const toolPaths = Object.freeze([
 // receive an explicit reviewed App/storage/component binding here. Changing
 // only release-coverage.json cannot make an old daily script cover a new App.
 const reviewedToolCoverage = Object.freeze({
+  // Expenses 文字备份；历史混合点仍可安全读取。
+  '9cf206284a94eaaa8e2ed7fbebb04d4c1ec001ad5bd9a2f197b027ed7e2ab952:7c504e85ac66773d07d11f103dd7d091fdcf795b6b224c0db7d28127543f01aa:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235': 'a4b986363269890f693a5bd73b347f81c1f4f0bb73393f027433e22a4df792c0',
   // Capability-storage candidate: Buttercheck grants only; session materials remain ephemeral.
   'a80c6db6c4aabd19b0ae78bee1fe13785a82dc526b1c6c4b681785c72ef196ad:8dde15fe3ef0727816980527a21c5ee9b6d8f0154b386446e0e738813b331864:dc9b7ba88d32152e4774408f60607b9de1218c491a420ff49ecbfd2ac51fad61': '174bf64f2a1fbd6d56395d56ce484bee0c06d560f1557685940843c886db92d3',
   // Reviewed 2026-11-03: complete-date retention, calendar-gap warnings, category scopes and shared/deploy locks;

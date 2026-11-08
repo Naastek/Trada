@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+builder_max_used_space=4GB
+builder_reserved_space=2GB
+if [[ -r /etc/shared-project-backup-policy.conf ]]; then
+  source /etc/shared-project-backup-policy.conf
+fi
+[[ "$builder_max_used_space" =~ ^[1-9][0-9]*(MB|GB)$ && "$builder_reserved_space" =~ ^[1-9][0-9]*(MB|GB)$ ]] || exit 2
+skip() { echo "storage-gc|builder|skipped|$*"; exit 75; }
+
+# 与现有维护、备份及各项目部署互斥；只释放本进程取得的目录锁。
+exec 9>/run/lock/shared-storage-gc.lock
+flock -n 9 || skip 'storage maintenance active'
+exec 8>/run/lock/shared-project-backup.lock
+flock -n 8 || skip 'backup or retention active'
+[[ -f /opt/trada/.trada-deploy/deploy.lock && ! -L /opt/trada/.trada-deploy/deploy.lock ]] || skip 'Trada lock missing or unsafe'
+exec 7<>/opt/trada/.trada-deploy/deploy.lock
+flock -n 7 || skip 'Trada deployment active'
+cogentia_lock=/tmp/cogentia-release-cogentia-staging.lock
+mkdir -- "$cogentia_lock" 2>/dev/null || skip 'Cogentia deployment active'
+lock_identity="$(stat -c '%d:%i' -- "$cogentia_lock")"
+cleanup() {
+  [[ "$(stat -c '%d:%i' -- "$cogentia_lock" 2>/dev/null)" != "$lock_identity" ]] || rmdir -- "$cogentia_lock"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+# 不支持共享锁的手动构建与 hwsc 发布再以进程检查保守跳过。
+processes="$(ps -eo args=)"
+if printf '%s\n' "$processes" | grep -E '(^|[[:space:]/])(docker|docker-compose)([[:space:]][^[:space:]]+)*[[:space:]](build|buildx)([[:space:]]|$)|(^|[[:space:]/])(docker|docker-compose)([[:space:]][^[:space:]]+)*[[:space:]]up([[:space:]][^[:space:]]+)*[[:space:]]--build([[:space:]]|$)|buildctl|deploy-production|staging-up\.sh|hwsc.*deploy|deploy.*hwsc' >/dev/null; then
+  skip 'build or deployment process active'
+fi
+
+size_to_bytes() {
+  node -e '
+    const match = /^([0-9]+(?:\.[0-9]+)?)(B|kB|MB|GB|TB)$/.exec(process.argv[1])
+    if (!match) process.exit(2)
+    const factors = { B: 1, kB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 }
+    process.stdout.write(String(Math.round(Number(match[1]) * factors[match[2]])))
+  ' "$1"
+}
+
+build_cache_bytes() {
+  local size
+  size="$(docker system df --format '{{.Type}}|{{.Size}}' | awk -F'|' '$1 == "Build Cache" { print $2; exit }')"
+  [[ -n "$size" ]] || { echo 'storage-gc|failed|Docker did not report Build Cache size' >&2; return 1; }
+  size_to_bytes "$size"
+}
+
+before_bytes="$(build_cache_bytes)"
+builder_max_bytes="$(size_to_bytes "$builder_max_used_space")"
+# 低于容量目标时保留热缓存；不再每周无条件清理七天以上的条目。
+if (( before_bytes > builder_max_bytes )); then
+  docker buildx prune --builder default --all --max-used-space "$builder_max_used_space" --reserved-space "$builder_reserved_space" --force >/dev/null
+  
+  builder_max_bytes="$(size_to_bytes "$builder_max_used_space")"
+  current_builder_bytes="$(build_cache_bytes)"
+  if (( current_builder_bytes > builder_max_bytes )); then
+    echo "storage-gc|builder|fallback|reason=max-used-space-not-enforced|bytes=$current_builder_bytes|max_bytes=$builder_max_bytes"
+    docker buildx prune --builder default --all --filter until=24h --force >/dev/null
+    current_builder_bytes="$(build_cache_bytes)"
+  fi
+  if (( current_builder_bytes > builder_max_bytes )); then
+    echo "storage-gc|builder|fallback|reason=recent-unused-cache-exceeds-limit|bytes=$current_builder_bytes|max_bytes=$builder_max_bytes"
+    docker buildx prune --builder default --all --force >/dev/null
+    current_builder_bytes="$(build_cache_bytes)"
+  fi
+  (( current_builder_bytes <= builder_max_bytes )) || { echo 'storage-gc|failed|unable to enforce BuildKit maximum' >&2; exit 1; }
+  
+else
+  current_builder_bytes="$before_bytes"
+fi
+echo "storage-gc|builder|complete|before_bytes=$before_bytes|after_bytes=$current_builder_bytes|max=$builder_max_used_space"

@@ -207,7 +207,7 @@ export async function writeSchemaFixture(root, { destructiveMigration = false, r
   }
 }
 
-export async function deployFixture({ legacyFapiao = false } = {}) {
+export async function deployFixture() {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'trada-atomic-deploy-')))
   const remoteRoot = path.join(root, 'remote')
   const deployRoot = path.join(remoteRoot, '.trada-deploy')
@@ -219,9 +219,6 @@ export async function deployFixture({ legacyFapiao = false } = {}) {
   const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label'].map((name) => [name, path.join(root, 'web', name)]))
   const stokaStaticParent = path.join(root, 'stoka-static')
   web.stoka = path.join(stokaStaticParent, 'live')
-  const fapiaoruleWeb = path.join(root, 'web', 'fapiaorule')
-  const fapiaoruleSqlite = path.join(root, 'fapiaorule-data', 'fapiaorule.sqlite')
-  const fapiaoruleStorage = path.join(root, 'fapiaorule-data', 'uploads')
   const nginx = path.join(root, 'nginx.conf')
   const nginxBak = path.join(root, 'nginx.conf.bak')
   const passauthEnv = path.join(root, 'passauth.env')
@@ -255,7 +252,6 @@ export async function deployFixture({ legacyFapiao = false } = {}) {
     path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'), path.join(root, 'calculator-data'), path.join(root, 'folio-data'), path.join(root, 'label-data'),
     path.join(root, 'richer-data', 'storage'), path.join(root, 'richer-data', 'backups'),
     ...Object.values(web),
-    ...(legacyFapiao ? [fapiaoruleWeb, path.join(fapiaoruleStorage, 'nested')] : []),
   ]
   await Promise.all(paths.map((entry) => mkdir(entry, { recursive: true })))
   await writeFile(path.join(stokaStaticParent, '.trada-stoka-static'), 'trada-stoka-static-v1\n')
@@ -265,11 +261,6 @@ export async function deployFixture({ legacyFapiao = false } = {}) {
   await writeFile(path.join(incoming, '.trada-force-full'), '')
   for (const [name, directory] of Object.entries(web)) {
     await writeFile(path.join(directory, 'index.txt'), `old-${name}\n`)
-  }
-  if (legacyFapiao) {
-    await writeFile(path.join(fapiaoruleWeb, 'index.txt'), 'old-fapiaorule\n')
-    await writeFile(fapiaoruleSqlite, 'legacy-sqlite-preserved\n')
-    await writeFile(path.join(fapiaoruleStorage, 'nested', 'receipt.pdf'), 'legacy-upload-preserved\n')
   }
   for (const target of [
     'frontend/apps/platform/dist', 'frontend/apps/platform/dist-selector',
@@ -395,14 +386,13 @@ destination="$2"
 install -d -m 700 "$destination"
 printf '{"schemaVersion":1,"application":"richer"}\n' > "$destination/backup-manifest.json"
 `)
-  for (const service of ['passauth', 'formdesk', 'seal', 'expenses', ...(legacyFapiao ? ['fapiaorule'] : [])]) {
+  for (const service of ['passauth', 'formdesk', 'seal', 'expenses']) {
     await writeFile(path.join(units, `${service}.service`), `old-${service}-unit\n`)
     await writeFile(path.join(state, `active-${service}`), 'active\n')
   }
   await writeFile(path.join(state, 'enabled-passauth'), 'enabled\n')
   await writeFile(path.join(state, 'enabled-formdesk'), 'enabled\n')
   await writeFile(path.join(state, 'enabled-seal'), 'disabled\n')
-  if (legacyFapiao) await writeFile(path.join(state, 'enabled-fapiaorule'), 'disabled\n')
   await writeFile(path.join(state, 'enabled-expenses'), 'disabled\n')
   await writeFile(path.join(state, 'docker-image'), 'old-image\n')
   await writeFile(path.join(state, 'docker-tag'), 'old-image\n')
@@ -418,10 +408,6 @@ fi
 if [[ "\${1:-}" == readlink && "\${2:-}" == -f && "\${3:-}" == /proc/4242/cwd && -n "\${TRADA_TEST_FAILED_RELEASE:-}" ]]; then
   printf '%s\\n' "$TRADA_TEST_FAILED_RELEASE"
   exit 0
-fi
-# Redirect only synthetic canonical-path probes, never write host /var paths.
-if [[ "\${1:-}" == test && "\${3:-}" == "\${TRADA_TEST_CANONICAL_FAPIAO_PATH:-unset}" ]]; then
-  exec /bin/test "$2" "$TRADA_TEST_CANONICAL_FAPIAO_FIXTURE"
 fi
 exec "$@"
 `)
@@ -597,7 +583,6 @@ case "$url" in
   *\/trada\/label\/api\/health) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *\/trada\/label\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
   *\/trada\/label\/internal\/*) printf 404 ;;
-  *\/trada\/fapiao\/*|*\/trada\/fapiaorule\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf '%s' "\${TRADA_TEST_RETIRED_ROUTE_STATUS:-404}"; fi ;;
   *\/trada\/folio\/*|*\/trada\/formdesk\/*|*\/trada\/stoka\/*|*\/trada\/richer\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" || -e "$TRADA_TEST_STATE/app-maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *127.0.0.1:8795\/api\/health)
@@ -624,7 +609,7 @@ case "$command" in
       service="\${1#trada-}"; service="\${service%.service}"
       [[ "$service" != passauth ]] || service=platform
       printf '/usr/bin/npm --workspace ./backend/apps/%s run start' "$service"
-    else printf '%s' "\${TRADA_TEST_FAPIAO_LOAD_STATE:-not-found}"; fi ;;
+    else printf 'not-found'; fi ;;
   is-enabled) service="\${1%.service}"; cat "$state/enabled-$service"; [[ "$(cat "$state/enabled-$service")" == enabled ]] ;;
   is-active) [[ "\${1:-}" == --quiet ]] && shift; service="\${1%.service}"; cat "$state/active-$service" 2>/dev/null || printf inactive; [[ -f "$state/active-$service" ]] ;;
   enable) for service in "$@"; do printf enabled > "$state/enabled-\${service%.service}"; done ;;
@@ -847,15 +832,13 @@ exec /bin/rm "$@"
     path.join(root, 'seal-data/seal.sqlite'), path.join(root, 'seal-data/uploads'), sealBridge,
     nginx, nginxBak, '1', token, 'https://public.example.invalid',
     web.expenses, path.join(root, 'expenses-data/expenses.sqlite'), path.join(root, 'expenses-data/uploads'), expensesEnv,
-    ...(legacyFapiao ? [fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage] : ['', '', '']),
     web.richer, richerEnv, path.join(root, 'richer-data/storage'), path.join(root, 'richer-data/backups'),
     web.calculator, path.join(root, 'calculator-data/calculator.sqlite'),
     web.folio, path.join(root, 'folio-data/folio.sqlite'), productionHead, stokaStaticParent, web.buttercheck, web.label, path.join(root, 'label-data/label.sqlite'), path.join(root, 'buttercheck-data/buttercheck-permissions.sqlite'),
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {
-    root, remoteRoot, bin, state, units, web, nginx, passauthEnv, formdeskBridge, folioEnv, labelEnv, args,
-    fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage, richerEnv,
+    root, remoteRoot, bin, state, units, web, nginx, passauthEnv, formdeskBridge, folioEnv, labelEnv, args, richerEnv,
   }
 }
 

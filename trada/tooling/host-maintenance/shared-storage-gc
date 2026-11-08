@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+hwsc_image_cache_max_bytes=268435456
+hwsc_image_cache_trim_bytes=134217728
+hwsc_image_cache_max_keys=4096
+hwsc_image_cache_trim_keys=2048
+if [[ -r /etc/shared-project-backup-policy.conf ]]; then
+  # shellcheck disable=SC1091
+  source /etc/shared-project-backup-policy.conf
+fi
+[[ "$hwsc_image_cache_max_bytes" =~ ^[1-9][0-9]*$ ]] || { echo 'storage-gc|failed|invalid hwsc_image_cache_max_bytes' >&2; exit 2; }
+[[ "$hwsc_image_cache_trim_bytes" =~ ^[1-9][0-9]*$ ]] || { echo 'storage-gc|failed|invalid hwsc_image_cache_trim_bytes' >&2; exit 2; }
+[[ "$hwsc_image_cache_max_keys" =~ ^[1-9][0-9]*$ ]] || { echo 'storage-gc|failed|invalid hwsc_image_cache_max_keys' >&2; exit 2; }
+[[ "$hwsc_image_cache_trim_keys" =~ ^[1-9][0-9]*$ ]] || { echo 'storage-gc|failed|invalid hwsc_image_cache_trim_keys' >&2; exit 2; }
+(( hwsc_image_cache_trim_bytes < hwsc_image_cache_max_bytes )) || { echo 'storage-gc|failed|HWSC trim target must be below maximum' >&2; exit 2; }
+(( hwsc_image_cache_trim_keys < hwsc_image_cache_max_keys )) || { echo 'storage-gc|failed|HWSC key trim target must be below maximum' >&2; exit 2; }
+
+exec 9>/run/lock/shared-storage-gc.lock
+flock -n 9 || { echo 'storage-gc|skipped|another storage GC is running'; exit 75; }
+exec 8>/run/lock/shared-project-backup.lock
+flock -n 8 || { echo 'storage-gc|skipped|backup or retention is running'; exit 75; }
+
+if ps -eo args= | grep -E '(^|[[:space:]/])(docker|docker-compose)([[:space:]][^[:space:]]+)*[[:space:]](build|buildx)([[:space:]]|$)|(^|[[:space:]/])(docker|docker-compose)([[:space:]][^[:space:]]+)*[[:space:]]up([[:space:]][^[:space:]]+)*[[:space:]]--build([[:space:]]|$)|buildctl|deploy-production|staging-up\.sh' | grep -v grep >/dev/null; then
+  echo 'storage-gc|skipped|build or deployment process is active'
+  exit 75
+fi
+
+if ! pgrep -f 'Google Chrome|Chromium|chrome-headless|playwright' >/dev/null; then
+  cache=/home/ubuntu/.cache/google-chrome-headless
+  if [[ -d "$cache" && ! -L "$cache" ]]; then
+    find "$cache" -xdev -type f -mtime +7 -delete
+    find "$cache" -xdev -depth -type d -empty -delete
+  fi
+fi
+
+cache=/tmp/node-compile-cache
+if [[ -d "$cache" && ! -L "$cache" ]] && ! lsof +D "$cache" >/dev/null 2>&1; then
+  find "$cache" -xdev -type f -mtime +7 -delete
+  find "$cache" -xdev -depth -type d -empty -delete
+fi
+
+prune_hwsc_image_cache() {
+  local cache=/var/lib/hwsc/image-cache
+  [[ -d "$cache" && ! -L "$cache" ]] || {
+    echo 'storage-gc|hwsc-image-cache|skipped|cache directory missing or unsafe'
+    return 0
+  }
+  local cache_real
+  cache_real="$(realpath -e -- "$cache")"
+  [[ "$cache_real" == /var/lib/hwsc/image-cache ]] || {
+    echo 'storage-gc|hwsc-image-cache|skipped|cache directory escaped expected root'
+    return 0
+  }
+
+  cache_key_count() {
+    find "$cache" -xdev -mindepth 1 -maxdepth 1 -type f -printf '%f\n' \
+      | awk -F. '/^[A-Za-z0-9_-]+\.(json|jpg|png|webp|gif|svg|bin)$/ { sub(/\.[^.]+$/, ""); print }' \
+      | LC_ALL=C sort -u \
+      | wc -l
+  }
+
+  local before_bytes before_keys current_bytes current_keys deleted_files=0 deleted_keys=0
+  local record file base key extension candidate was_active restart_needed=0
+  before_bytes="$(du -sb -- "$cache" | awk '{print $1}')"
+  before_keys="$(cache_key_count)"
+  if (( before_bytes <= hwsc_image_cache_max_bytes && before_keys <= hwsc_image_cache_max_keys )); then
+    echo "storage-gc|hwsc-image-cache|within-limit|bytes=$before_bytes|keys=$before_keys|max_bytes=$hwsc_image_cache_max_bytes|max_keys=$hwsc_image_cache_max_keys"
+    return 0
+  fi
+
+  was_active="$(systemctl is-active hwsc.service || true)"
+  if [[ "$was_active" == active ]]; then
+    systemctl stop hwsc.service
+    restart_needed=1
+  fi
+  restart_hwsc() {
+    if (( restart_needed == 1 )); then
+      systemctl start hwsc.service
+      restart_needed=0
+    fi
+  }
+  trap restart_hwsc EXIT
+
+  declare -A seen=()
+  while IFS= read -r -d '' record; do
+    file="${record#* }"
+    base="${file##*/}"
+    [[ "$file" == "$cache/"* ]] || continue
+    [[ "$base" =~ ^([A-Za-z0-9_-]+)\.(json|jpg|png|webp|gif|svg|bin)$ ]] || continue
+    key="${BASH_REMATCH[1]}"
+    [[ -z "${seen[$key]:-}" ]] || continue
+    seen[$key]=1
+    for extension in json jpg png webp gif svg bin; do
+      candidate="$cache/$key.$extension"
+      [[ -e "$candidate" || -L "$candidate" ]] || continue
+      [[ -f "$candidate" && ! -L "$candidate" && "$(stat -c %h -- "$candidate")" == 1 ]] || continue
+      rm -- "$candidate"
+      ((deleted_files += 1))
+    done
+    ((deleted_keys += 1))
+    current_bytes="$(du -sb -- "$cache" | awk '{print $1}')"
+    current_keys="$(cache_key_count)"
+    (( current_bytes <= hwsc_image_cache_trim_bytes && current_keys <= hwsc_image_cache_trim_keys )) && break
+  done < <(find "$cache" -xdev -mindepth 1 -maxdepth 1 -type f -links 1 -printf '%T@ %p\0' | sort -z -n)
+
+  current_bytes="$(du -sb -- "$cache" | awk '{print $1}')"
+  current_keys="$(cache_key_count)"
+  (( current_bytes <= hwsc_image_cache_trim_bytes && current_keys <= hwsc_image_cache_trim_keys )) || {
+    echo 'storage-gc|failed|HWSC cache contains unsupported entries and could not be safely trimmed' >&2
+    return 1
+  }
+
+  restart_hwsc
+  trap - EXIT
+  if [[ "$was_active" == active ]]; then
+    for _ in {1..30}; do
+      curl --fail --silent --show-error --insecure https://127.0.0.1/hwsc/health >/dev/null 2>&1 && break
+      sleep 1
+    done
+    curl --fail --silent --show-error --insecure https://127.0.0.1/hwsc/health >/dev/null
+  fi
+  echo "storage-gc|hwsc-image-cache|trimmed|before_bytes=$before_bytes|after_bytes=$current_bytes|before_keys=$before_keys|after_keys=$current_keys|deleted_keys=$deleted_keys|deleted_files=$deleted_files"
+}
+
+prune_hwsc_image_cache
+
+sudo -u ubuntu npm cache clean --force >/dev/null 2>&1 || true
+echo "storage-gc|complete|non-builder caches checked"
