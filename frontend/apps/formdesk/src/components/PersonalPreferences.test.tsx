@@ -46,7 +46,7 @@ it('隐藏默认后提示冲突，恢复显示不改写个人默认', async () =
   expect(bootstrap.customerHeaderDefaults?.['customer-tastient'].pickupServiceCompanyId).toBe('service-giverny')
 })
 
-it('切换客户取消时保留草稿，确认后应用新客户默认并保留其他内容', async () => {
+it('切换客户应用新客户默认并保留手工收货内容', async () => {
   const { default: App } = await import('../App')
   const bootstrap = createBootstrap()
   bootstrap.currentUser.username = 'jessie'
@@ -58,12 +58,6 @@ it('切换客户取消时保留草稿，确认后应用新客户默认并保留�
   fireEvent.change(screen.getByRole('textbox', { name: '收货人' }), { target: { value: '保留收货人' } })
   await userEvent.click(customer)
   await userEvent.click(screen.getByRole('option', { name: '鲜生活（鲜生活冷链有限公司）' }))
-  await userEvent.click(await screen.findByRole('button', { name: '保留当前草稿' }))
-  expect(customer).toHaveTextContent('塔斯汀')
-  expect(screen.getByRole('combobox', { name: '提货抬头' })).toHaveTextContent('吉维尼')
-  await userEvent.click(customer)
-  await userEvent.click(screen.getByRole('option', { name: '鲜生活（鲜生活冷链有限公司）' }))
-  await userEvent.click(await screen.findByRole('button', { name: '切换并应用默认' }))
   await waitFor(() => expect(customer).toHaveTextContent('鲜生活'))
   expect(screen.getByRole('combobox', { name: '提货抬头' })).not.toHaveTextContent('吉维尼')
   expect(screen.getByRole('textbox', { name: '收货人' })).toHaveValue('保留收货人')

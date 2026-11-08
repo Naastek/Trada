@@ -190,6 +190,9 @@ export interface SignatureLayerState {
 }
 
 export interface BootstrapPayload {
+  receivingRelations?: Array<{ customerId: string; groupNames: string[]; warehouseIds: string[] }>
+  receivingRelationsError?: string
+  hiddenWarehouseIds?: string[]
   /** Stable PassAuth identity; absent only in local compatibility mode. */
   authUserId?: string | null
   currentUser: UserRecord
@@ -202,7 +205,11 @@ export interface BootstrapPayload {
   signingPresets: SigningPresetRecord[]
 }
 
+export type ReceiverAutoValues = Partial<Record<'receiverName' | 'receiverPhone' | 'receiverAddress', string>>
 export interface DraftLineItem {
+  receiverWarehouseId?: string
+  receiverAutoValues?: ReceiverAutoValues
+  receiverManualFields?: Array<keyof ReceiverAutoValues>
   /** Stable client-side vehicle identity. All cargo rows belonging to one vehicle share it. */
   vehicleKey?: string
   productId: string
@@ -232,6 +239,11 @@ export interface DraftLineItem {
 }
 
 export interface DraftFormValues {
+  recognizedGroupName?: string
+  receiverWarehouseId?: string
+  manualHeaderFields?: string[]
+  receiverAutoValues?: ReceiverAutoValues
+  receiverManualFields?: Array<keyof ReceiverAutoValues>
   serviceCompanyId: string
   pickupServiceCompanyId?: string
   deliveryServiceCompanyId?: string

@@ -61,7 +61,8 @@ describe('FormDesk 10-group multi-vehicle acceptance matrix', () => {
         receiverAddress: vehicle.receiverAddress,
         receiverName: vehicle.receiverName,
         receiverPhone: vehicle.receiverPhone,
-        receiverWarehouseName: vehicle.receiverWarehouseName,
+        // 识别输入只给城市时保留原线索；收货三字段仍须匹配该车的仓库。
+        receiverWarehouseName: vehicle.destinationName,
         totalShipmentQuantity: String(
           Number(vehicle.deliveryQuantity) + Number(vehicle.additionalCargo?.deliveryQuantity ?? 0),
         ),
@@ -85,7 +86,7 @@ describe('FormDesk 10-group multi-vehicle acceptance matrix', () => {
       expect(deliveryHtml).toContain(vehicle.vehicleNumber)
       expect(deliveryHtml).toContain(vehicle.driverName)
       expect(deliveryHtml).toContain(vehicle.deliveryQuantity)
-      expect(deliveryHtml).toContain(vehicle.receiverWarehouseName)
+      expect(deliveryHtml).toContain(vehicle.destinationName)
       acceptanceCase.vehicles.forEach((siblingVehicle, siblingIndex) => {
         if (siblingIndex === index) {
           return

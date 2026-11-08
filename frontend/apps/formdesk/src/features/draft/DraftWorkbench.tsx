@@ -1,3 +1,4 @@
+import { receiverWarehouseCandidates } from '../../../shared/draftModel'
 import { useMasterDataPreferences, isPreferenceVisible, localPreferenceKeys } from '../../components/masterDataPreferences'
 import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
@@ -184,6 +185,10 @@ export function DraftWorkbench({
                       <input aria-label={`第${vehicleIndex}车提货备注`} className="line-item__transport-wide" placeholder="备注" readOnly={isReadOnly} value={primary.pickupNotes} onChange={(event) => updateVehicleFields(primaryIndex, 'pickupNotes', event.target.value)} />
                       {recognitionMode === 'multi' ? <>
                         <input aria-label={`第${vehicleIndex}车送达仓`} placeholder="送达仓" readOnly={isReadOnly} value={primary.receiverWarehouseName || primary.destinationName || ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverWarehouseName', event.target.value)} />
+                        {(() => {
+                          const candidates = receiverWarehouseCandidates(bootstrap, draft.customerId, primary.receiverWarehouseName || primary.destinationName || '')
+                          return <><p role="status" className="line-item__transport-wide">{bootstrap.receivingRelationsError || (!draft.customerId ? '选择客户后补全本车收货资料。' : !candidates.length ? '本车尚未匹配仓库，请核对或手工填写。' : candidates.length > 1 && !primary.receiverWarehouseId ? '本车有多个同名仓库，请选择。' : '本车已匹配仓库。')}{primary.receiverManualFields?.length ? ' 手工填写已保留，请核对。' : ''}</p>{candidates.length > 1 ? <SelectField label="确认收货仓库" ariaLabel={`第${vehicleIndex}车确认收货仓库`} value={primary.receiverWarehouseId || ''} options={candidates.map(row => ({ value: row.id, label: `${row.warehouseName} · ${row.receiverAddress || '地址待补'}` }))} onChange={value => updateVehicleFields(primaryIndex, 'receiverWarehouseId', value)} disabled={isReadOnly} /> : null}</>
+                        })()}
                         <input aria-label={`第${vehicleIndex}车收货人`} placeholder="收货人" readOnly={isReadOnly} value={primary.receiverName ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverName', event.target.value)} />
                         <input aria-label={`第${vehicleIndex}车收货电话`} placeholder="收货电话" readOnly={isReadOnly} value={primary.receiverPhone ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverPhone', event.target.value)} />
                         <input aria-label={`第${vehicleIndex}车客户收货时间`} placeholder="客户收货时间" readOnly={isReadOnly} value={primary.customerReceivingTime ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'customerReceivingTime', event.target.value)} />
@@ -488,13 +493,21 @@ export function DraftWorkbench({
               <div className="draft-document-grid">
               <FilterGrid variant="compact">
                 <SelectField ariaLabel="送货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="送货抬头" options={[...visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name })), ...directFolioOptions('serviceCompanies')]} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'deliveryServiceCompanyId')} highlight={hasMissingField('送货抬头')} />
-                <SelectField ariaLabel="客户" disabled={isReadOnly || !customerIdentityCatalog || Boolean(bindingFolioResource)} label="客户" error={customerIdentityError} description={!customerIdentityCatalog && !customerIdentityError ? '正在核对客户身份…' : legacyGroupCustomer ? `原关联：${legacyCustomerName}（集团）。新制单请另选具体公司；原有业务关系保留。` : undefined} options={[...localFolioCustomerOptions(visibleLocal('customers'), customerIdentityCatalog), ...directFolioOptions('customers')]} sortOptions={false} value={legacyGroupCustomer ? '' : draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} />
+                <SelectField ariaLabel="客户" disabled={isReadOnly || !customerIdentityCatalog || Boolean(bindingFolioResource)} label="客户" error={customerIdentityError} description={!customerIdentityCatalog && !customerIdentityError ? '正在核对客户身份…' : legacyGroupCustomer ? `原关联：${legacyCustomerName}（集团）。新制单请另选具体公司；原有业务关系保留。` : bootstrap.receivingRelations?.find(row => row.customerId === draft.customerId)?.groupNames.map(name => `所属集团：${name}`).join('、')} options={[...localFolioCustomerOptions(visibleLocal('customers').filter(row => !draft.recognizedGroupName || row.id === draft.customerId || bootstrap.receivingRelations?.some(relation => relation.customerId === row.id && relation.groupNames.includes(draft.recognizedGroupName!))), customerIdentityCatalog), ...(!draft.recognizedGroupName ? directFolioOptions('customers') : [])]} sortOptions={false} value={legacyGroupCustomer ? '' : draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} />
+                {draft.recognizedGroupName ? <div><span>已识别集团：{draft.recognizedGroupName}，请确认具体客户公司。</span><Button onClick={() => updateDraft('recognizedGroupName', '')} disabled={isReadOnly}>显示全部客户</Button></div> : null}
+                {(() => {
+                  const candidates = receiverWarehouseCandidates(bootstrap, draft.customerId, draft.receiverWarehouseName || draft.destinationName)
+                  return <>
+                    <p role="status">{bootstrap.receivingRelationsError || (!draft.customerId || legacyGroupCustomer ? '已识别的运输信息会保留，请选择具体客户公司后补全收货资料。' : candidates.length > 1 && !draft.receiverWarehouseId ? '找到多个同名仓库，请确认收货仓库。' : candidates.length === 0 ? '尚未匹配收货仓库，请核对客户与收货仓，或手工填写。' : '已匹配收货仓库，空缺资料请补齐。')}{draft.receiverManualFields?.length ? ' 手工填写已保留，请核对是否适用于当前客户与仓库。' : ''}</p>
+                    {candidates.length > 1 ? <SelectField label="确认收货仓库" ariaLabel="确认收货仓库" value={draft.receiverWarehouseId || ''} options={candidates.map(row => ({ value: row.id, label: `${row.warehouseName} · ${row.receiverAddress || '地址待补'}` }))} onChange={value => updateDraft('receiverWarehouseId', value)} disabled={isReadOnly} /> : null}
+                  </>
+                })()}
                 <SelectField ariaLabel="共同仓库" disabled={isReadOnly || !draft.customerId || Boolean(bindingFolioResource)} emptyLabel={draft.customerId ? '请选择' : '请先选择客户'} label="共同仓库" options={directFolioOptions('warehouses')} sortOptions={false} value="" onChange={selectFolioWarehouse} />
                 <SelectField ariaLabel="下游销售合同编号" disabled={isReadOnly} label="下游销售合同编号" options={contractOptions(downstreamContracts, draft.downstreamContractNumber)} sortOptions={false} value={draft.downstreamContractNumber} onChange={(value) => updateDraft('downstreamContractNumber', value)} />
                 <TextField label="发货日期" type="date" value={draft.shippingDate} onChange={(value) => updateDraft('shippingDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
                 <TextField label="收货仓" value={draft.destinationName} onChange={(value) => updateDraft('destinationName', value)} highlight={hasMissingField('收货仓')} readOnly={isReadOnly} />
-                <TextField label="收货人" value={draft.receiverName} onChange={(value) => updateDraft('receiverName', value)} highlight={hasMissingField('收货人')} readOnly={isReadOnly} />
-                <TextField label="收货电话" value={draft.receiverPhone} onChange={(value) => updateDraft('receiverPhone', value)} highlight={hasMissingField('收货电话')} readOnly={isReadOnly} />
+                <TextField label="收货人" description={draft.receiverManualFields?.includes('receiverName') ? '手工填写' : draft.receiverAutoValues?.receiverName ? '来自仓库资料' : undefined} value={draft.receiverName} onChange={(value) => updateDraft('receiverName', value)} highlight={hasMissingField('收货人')} readOnly={isReadOnly} />
+                <TextField label="收货电话" description={draft.receiverManualFields?.includes('receiverPhone') ? '手工填写' : draft.receiverAutoValues?.receiverPhone ? '来自仓库资料' : undefined} value={draft.receiverPhone} onChange={(value) => updateDraft('receiverPhone', value)} highlight={hasMissingField('收货电话')} readOnly={isReadOnly} />
                 <ArrivalDateField
                   arrivalDate={draft.arrivalDate}
                   highlight={hasMissingField('到货日期')}
@@ -505,7 +518,7 @@ export function DraftWorkbench({
                   disabled={isReadOnly}
                 />
                 <TextField label="客户收货时间" value={draft.customerReceivingTime} onChange={(value) => updateDraft('customerReceivingTime', value)} highlight={hasMissingField('客户收货时间')} readOnly={isReadOnly} />
-                <TextField label="收货地址" value={draft.receiverAddress} onChange={(value) => updateDraft('receiverAddress', value)} highlight={hasMissingField('收货地址')} readOnly={isReadOnly} />
+                <TextField label="收货地址" description={draft.receiverManualFields?.includes('receiverAddress') ? '手工填写' : draft.receiverAutoValues?.receiverAddress ? '来自仓库资料' : undefined} value={draft.receiverAddress} onChange={(value) => updateDraft('receiverAddress', value)} highlight={hasMissingField('收货地址')} readOnly={isReadOnly} />
               </FilterGrid>
               </div>
             </section>

@@ -193,11 +193,12 @@ function findDefaultServiceCompanyId(bootstrap: BootstrapPayload): string {
 
 function findPermittedCustomerId(bootstrap: BootstrapPayload): string {
   return bootstrap.currentUser.customerIds?.find((customerId) =>
-    bootstrap.masterData.customers.some((customer) => customer.id === customerId),
+    bootstrap.masterData.customers.some((customer) => customer.id === customerId) && (!bootstrap.receivingRelations || bootstrap.receivingRelations.some(row => row.customerId === customerId)),
   ) ?? ''
 }
 
 function findDefaultCustomerId(bootstrap: BootstrapPayload): string {
+  if (bootstrap.receivingRelations) return ''
   const username = bootstrap.currentUser.username
   const keyword = username === 'lizizhao' ? '正新' : username === 'jessie' ? '塔斯汀' : ''
 
@@ -205,7 +206,7 @@ function findDefaultCustomerId(bootstrap: BootstrapPayload): string {
     return findPermittedCustomerId(bootstrap)
   }
 
-  return bootstrap.masterData.customers.find((customer) => matchesKeyword(customer, keyword))?.id ??
+  return bootstrap.masterData.customers.find((customer) => (!bootstrap.receivingRelations || bootstrap.receivingRelations.some(row => row.customerId === customer.id)) && matchesKeyword(customer, keyword))?.id ??
     findPermittedCustomerId(bootstrap)
 }
 
@@ -220,15 +221,15 @@ export function applyCustomerServiceCompanyDefaults(
   bootstrap: BootstrapPayload,
 ): DraftFormValues {
   const defaults = bootstrap.customerHeaderDefaults?.[values.customerId]
-  const pickupServiceCompanyId = pickServiceCompanyId(bootstrap, defaults?.pickupServiceCompanyId)
-  const deliveryServiceCompanyId = pickServiceCompanyId(bootstrap, defaults?.deliveryServiceCompanyId)
+  const pickupServiceCompanyId = values.manualHeaderFields?.includes('pickupServiceCompanyId') ? values.pickupServiceCompanyId ?? '' : pickServiceCompanyId(bootstrap, defaults?.pickupServiceCompanyId)
+  const deliveryServiceCompanyId = values.manualHeaderFields?.includes('deliveryServiceCompanyId') ? values.deliveryServiceCompanyId ?? '' : pickServiceCompanyId(bootstrap, defaults?.deliveryServiceCompanyId)
   const serviceCompanyId = pickupServiceCompanyId && deliveryServiceCompanyId ? deliveryServiceCompanyId : ''
 
   return {
     ...values,
-    serviceCompanyId,
     pickupServiceCompanyId,
     deliveryServiceCompanyId,
+    serviceCompanyId: values.manualHeaderFields?.includes('serviceCompanyId') ? values.serviceCompanyId : serviceCompanyId,
   }
 }
 
@@ -240,52 +241,62 @@ function normalizeWarehouseKey(value: string): string {
     .trim()
 }
 
-export function findReceiverWarehouseMatch(
-  bootstrap: BootstrapPayload,
-  customerId: string,
-  warehouseName: string,
-): WarehouseRecord | null {
+export function receiverWarehouseCandidates(
+  bootstrap: BootstrapPayload, customerId: string, warehouseName: string,
+): WarehouseRecord[] {
   const source = normalizeWarehouseKey(warehouseName)
-
-  if (!customerId || !source) {
-    return null
-  }
-
-  return (
-    bootstrap.masterData.warehouses.find((warehouse) => {
-      if (warehouse.customerId !== customerId) {
-        return false
-      }
-
-      return [warehouse.destinationName, warehouse.warehouseName]
-        .map(normalizeWarehouseKey)
-        .filter(Boolean)
-        .some((candidate) => candidate === source)
-    }) ?? null
-  )
+  if (!customerId || !source || bootstrap.receivingRelationsError) return []
+  const relation = bootstrap.receivingRelations?.find(row => row.customerId === customerId)
+  if (bootstrap.receivingRelations && !relation) return []
+  const matches = bootstrap.masterData.warehouses.filter(warehouse =>
+    !bootstrap.hiddenWarehouseIds?.includes(warehouse.id) &&
+    [warehouse.destinationName, warehouse.warehouseName].map(normalizeWarehouseKey).includes(source))
+  const direct = matches.filter(warehouse => warehouse.customerId === customerId)
+  const candidates = direct.length ? direct : matches.filter(warehouse => relation?.warehouseIds.includes(warehouse.id))
+  return [...new Map(candidates.map(row => [row.id, row])).values()]
 }
 
-export function syncReceiverWarehouseFromMasterData(
-  values: DraftFormValues,
-  bootstrap: BootstrapPayload,
-): DraftFormValues {
-  const warehouse = findReceiverWarehouseMatch(
-    bootstrap,
-    values.customerId,
-    values.receiverWarehouseName || values.destinationName,
-  )
+export function findReceiverWarehouseMatch(bootstrap: BootstrapPayload, customerId: string, warehouseName: string, selectedId?: string): WarehouseRecord | null {
+  const candidates = receiverWarehouseCandidates(bootstrap, customerId, warehouseName)
+  return candidates.find(row => row.id === selectedId) ?? (candidates.length === 1 ? candidates[0] : null)
+}
 
-  if (!warehouse) {
-    return values
+export const receiverFields = ['receiverName', 'receiverPhone', 'receiverAddress'] as const
+
+export function syncReceiverFields<T extends {
+  receiverName?: string; receiverPhone?: string; receiverAddress?: string
+  receiverAutoValues?: Partial<Record<typeof receiverFields[number], string>>
+  receiverManualFields?: Array<typeof receiverFields[number]>
+}>(values: T, warehouse: WarehouseRecord | null): T {
+  const next = { ...values, receiverAutoValues: { ...values.receiverAutoValues } }
+  for (const key of receiverFields) {
+    const current = values[key] ?? ''
+    const prior = values.receiverAutoValues?.[key]
+    if (values.receiverManualFields?.includes(key) || (current && current !== prior)) {
+      delete next.receiverAutoValues[key]
+      continue
+    }
+    const value = warehouse?.[key] ?? ''
+    Object.assign(next, { [key]: value })
+    next.receiverAutoValues[key] = value
   }
+  return next
+}
 
+export function syncReceiverWarehouseFromMasterData(values: DraftFormValues, bootstrap: BootstrapPayload): DraftFormValues {
+  const warehouse = findReceiverWarehouseMatch(bootstrap, values.customerId, values.receiverWarehouseName || values.destinationName, values.receiverWarehouseId)
+  const next = syncReceiverFields(values, warehouse)
   return {
-    ...values,
-    destinationName: warehouse.destinationName,
-    receiverWarehouseName: warehouse.warehouseName,
-    receiverName: warehouse.receiverName,
-    receiverPhone: warehouse.receiverPhone,
-    receiverAddress: warehouse.receiverAddress,
+    ...next,
+    receiverWarehouseId: warehouse?.id,
+    // 匹配结果只补充收货资料，不以规范仓名或城市覆盖识别/手填的仓库线索。
+    ...(warehouse ? { destinationName: values.destinationName || warehouse.destinationName } : {}),
+    lineItems: values.lineItems.map((item, index) => {
+      const name = index === 0 ? values.receiverWarehouseName || values.destinationName : item.receiverWarehouseName || item.destinationName || ''
+      const match = findReceiverWarehouseMatch(bootstrap, values.customerId, name, index === 0 ? warehouse?.id : item.receiverWarehouseId)
+      const source = index === 0 ? { ...item, ...Object.fromEntries(receiverFields.map(key => [key, next[key]])), receiverAutoValues: next.receiverAutoValues, receiverManualFields: next.receiverManualFields, destinationName: next.destinationName, receiverWarehouseName: next.receiverWarehouseName } : item
+      return { ...syncReceiverFields(source, match), receiverWarehouseId: match?.id }
+    }),
   }
 }
 

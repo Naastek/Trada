@@ -289,7 +289,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     },
   }))
 
-  registerFormdeskAccountRoutes(app, { repository, authBridgeSecret })
+  registerFormdeskAccountRoutes(app, { repository, authBridgeSecret, ...(folioConnection.baseUrl && folioConnection.token ? { loadReceivingCatalog: () => fetchFolioConsumerCatalog(folioConnection) } : {}) })
 
   registerFormdeskPreferenceRoutes(app, { repository, listAssignableUsers, loadPreferenceFolioCatalog })
 
