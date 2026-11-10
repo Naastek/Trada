@@ -1,3 +1,6 @@
+import request from 'supertest'
+import { createApp } from './createApp.js'
+import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
@@ -32,6 +35,30 @@ async function promote(integration: ExpensesFeishuIntegration, api: Awaited<Retu
 }
 
 describe('Expenses canonical App cutover and verified event ownership', () => {
+  it('offers verification for an old administrator mapping without granting submission or changing it', async () => {
+    const { integration, api, repository, directory } = await fixture()
+    try {
+      integration.saveConnection(config(), admin)
+      await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', accountOptionId: 'bank-option-1' }, admin)
+      await promote(integration, api)
+      const db = (integration as unknown as { db: DatabaseSync }).db
+      const before = db.prepare('select * from expenses_feishu_identity_links').get()
+      const bridge = { resolve: vi.fn(async () => [{ connectionId: 'primary', identity: null }]), record: vi.fn() }
+      const http = request(await testServers.listen(createApp(repository, { authOverride: actor, feishuIntegration: integration, identityBridge: bridge, storageDir: join(directory, 'uploads') })))
+      const targets = await http.get('/api/feishu/targets').expect(200)
+      expect(targets.body.targets[0]).toMatchObject({ bound: false, selfBindAllowed: false, verifyOwnIdentityAllowed: true, identityReason: 'legacy_verification_required' })
+      expect(integration.listTargets(actor).targets[0]).toMatchObject({ verifyOwnIdentityAllowed: false, identityReason: 'admin_managed' })
+      const select = vi.spyOn(repository, 'setBatchFeishuTarget')
+      select.mockImplementation(() => { throw new Error('draft selection reached') })
+      expect(() => integration.selectBatchTarget('draft', 'primary', '', actor, true)).toThrow('draft selection reached')
+      expect(() => integration.selectBatchTarget('draft', 'primary', '', actor)).toThrow('当前用户无法使用')
+      expect(integration.setupStatus(actor).ready).toBe(false)
+      expect(db.prepare('select * from expenses_feishu_identity_links').get()).toEqual(before)
+      expect(api.createInstance).not.toHaveBeenCalled()
+      expect(api.exchangeOauthCode).not.toHaveBeenCalled()
+    } finally { integration.close() }
+  })
+
   it('preserves an empty old approval snapshot, reads with proved old App and blocks it from new work until fresh proof', async () => {
     const { integration, api } = await fixture()
     try {

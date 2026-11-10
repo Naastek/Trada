@@ -61,7 +61,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       next()
     } catch(error) {next(error instanceof SharedIdentityError?new HttpError(error.status,error.message):error)}
   })
-  registerFeishuTargetRoutes(app, options.feishuIntegration)
+  registerFeishuTargetRoutes(app, options.feishuIntegration, Boolean(options.identityBridge))
   registerExpensesFeishuRoutes(app, { requireActor, repository, options, now })
   const ruleState = () => makeRuleState(repository)
   const userCategoryFolders = () => {

@@ -168,17 +168,27 @@ export class ExpensesFeishuIntegration {
   private resolveDefaultConnection(authUserId: string) {
     return resolveDefaultFeishuConnection(this.db, authUserId, this.connections(), (userId, id) => this.creationIdentity(userId, id), () => this.timestamp())
   }
-  listTargets(actor: ExpensesActor) {
-    return listFeishuTargets(this.connections(), actor.authUserId, (userId, id) => this.creationIdentity(userId, id), (userId, id) => this.selfBindingCapability(userId, id).selfBindAllowed, this.resolveDefaultConnection(actor.authUserId))
+  listTargets(actor: ExpensesActor, sharedEnabled = false) {
+    return listFeishuTargets(this.connections(), actor.authUserId, (userId, id) => this.creationIdentity(userId, id), (userId, id) => this.selfBindingCapability(userId, id).selfBindAllowed, this.resolveDefaultConnection(actor.authUserId), (userId, id) => this.targetIdentityAvailability(userId, id, sharedEnabled))
+  }
+  private targetIdentityAvailability(authUserId: string, connectionId: string, sharedEnabled: boolean) {
+    const capability = this.selfBindingCapability(authUserId, connectionId, sharedEnabled)
+    const verifyOwnIdentityAllowed = 'verifyOwnIdentityAllowed' in capability && capability.verifyOwnIdentityAllowed === true
+    if (this.creationIdentity(authUserId, connectionId)) return { verifyOwnIdentityAllowed }
+    const projection = this.sharedProjectionReady ? this.db.prepare('select status from expenses_shared_identity_projection where connection_id=? and auth_user_id=?').get(connectionId, authUserId) : undefined
+    return { verifyOwnIdentityAllowed, identityReason: projection ? 'shared_identity_unavailable' : verifyOwnIdentityAllowed ? 'legacy_verification_required' : capability.selfBindAllowed ? 'organization_verification_required' : 'admin_managed' }
   }
   defaultBatchTarget(actor: ExpensesActor) {
     const defaultConnectionId = this.resolveDefaultConnection(actor.authUserId).connectionId
     return defaultBatchTarget(defaultConnectionId ? this.connection(defaultConnectionId, false) : null, actor.authUserId, (userId, id) => this.creationIdentity(userId, id))
   }
-  selectBatchTarget(batchId: string, connectionIdInput: unknown, expectedUpdatedAt: unknown, actor: ExpensesActor) {
+  selectBatchTarget(batchId: string, connectionIdInput: unknown, expectedUpdatedAt: unknown, actor: ExpensesActor, sharedEnabled = false) {
     const connectionId = stableConnectionId(connectionIdInput, false)
     const connection = this.connection(connectionId)!
-    return selectBatchTarget(this.repository, batchId, connection, expectedUpdatedAt, actor, this.creationIdentity(actor.authUserId, connectionId), this.selfBindingCapability(actor.authUserId, connectionId).selfBindAllowed)
+    const capability = this.selfBindingCapability(actor.authUserId, connectionId, sharedEnabled)
+    // Selecting a draft workflow exposes verification; submission still requires creationIdentity.
+    const canSelectUnbound = capability.selfBindAllowed || ('verifyOwnIdentityAllowed' in capability && capability.verifyOwnIdentityAllowed === true)
+    return selectBatchTarget(this.repository, batchId, connection, expectedUpdatedAt, actor, this.creationIdentity(actor.authUserId, connectionId), canSelectUnbound)
   }
   setDefaultConnection(connectionIdInput: unknown, actor: ExpensesActor) {
     const connectionId = stableConnectionId(connectionIdInput, false)
