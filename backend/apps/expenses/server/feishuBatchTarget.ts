@@ -5,7 +5,7 @@ import type { FeishuConnection, FeishuIdentityLink } from './feishuIntegration.j
 import { HttpError } from './httpError.js'
 import type { Repository } from './repositoryTypes.js'
 
-export function listFeishuTargets(connections: FeishuConnection[], actorAuthUserId: string, identity: (authUserId: string, connectionId: string) => FeishuIdentityLink | null, selfBindAllowed: (authUserId: string, connectionId: string) => boolean, defaultConnection: { connectionId: string; resolution: string }) {
+export function listFeishuTargets(connections: FeishuConnection[], actorAuthUserId: string, identity: (authUserId: string, connectionId: string) => FeishuIdentityLink | null, selfBindAllowed: (authUserId: string, connectionId: string) => boolean, defaultConnection: { connectionId: string; resolution: string }, availability?: (authUserId: string, connectionId: string) => { verifyOwnIdentityAllowed?: boolean; identityReason?: string }) {
   const targets = connections.filter((connection) => connection.enabled).map((connection) => {
     const binding = identity(actorAuthUserId, connection.id)
     return {
@@ -14,6 +14,7 @@ export function listFeishuTargets(connections: FeishuConnection[], actorAuthUser
       approvalDefinitionId: connection.approvalDefinitionId,
       connectionRevision: connection.revision, tenantKey: connection.tenantKey,
       enabled: true, bound: Boolean(binding), selfBindAllowed: selfBindAllowed(actorAuthUserId, connection.id),
+      ...availability?.(actorAuthUserId, connection.id),
       ...(binding ? { feishuUserName: binding.feishuUserName } : {}),
     }
   })
@@ -54,9 +55,9 @@ export function resolveDefaultFeishuConnection(db: DatabaseSync, authUserId: str
   return { connectionId, resolution: 'auto_assigned' as const }
 }
 
-export function selectBatchTarget(repository: Repository, batchId: string, connection: FeishuConnection, expectedUpdatedAt: unknown, actor: ExpensesActor, binding: FeishuIdentityLink | null, selfBindAllowed: boolean) {
+export function selectBatchTarget(repository: Repository, batchId: string, connection: FeishuConnection, expectedUpdatedAt: unknown, actor: ExpensesActor, binding: FeishuIdentityLink | null, canSelectUnbound: boolean) {
   if (!connection.enabled) throw new HttpError(409, '所选飞书审批流程已停用')
-  if (!binding && !selfBindAllowed) throw new HttpError(409, '当前用户无法使用所选飞书审批流程')
+  if (!binding && !canSelectUnbound) throw new HttpError(409, '当前用户无法使用所选飞书审批流程')
   return repository.setBatchFeishuTarget(batchId, { connectionId: connection.id, approvalCode: connection.approvalCode }, typeof expectedUpdatedAt === 'string' ? expectedUpdatedAt.trim() : '', actor)
 }
 

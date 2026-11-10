@@ -24,6 +24,19 @@ function setTargets(status: { connections: { id: string; name: string; enabled: 
 describe('Workbench saved approval target', () => {
   registerMainHooks()
 
+  it('opens global verification for a legacy administrator mapping while submission stays disabled', async () => {
+    api.fetchFeishuTargets.mockResolvedValue({ targets: [{ connectionId: 'primary', connectionName: '示例组织', tenantKey: 'tenant-primary', approvalName: '费用报销', approvalCode: 'approval-primary', enabled: true, bound: false, selfBindAllowed: false, verifyOwnIdentityAllowed: true, identityReason: 'legacy_verification_required' }], defaultConnectionId: '' })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+    const verify = await screen.findByRole('button', { name: '验证本人身份' })
+    expect(screen.getByText(/旧账号匹配尚缺共享认证证明/)).toBeInTheDocument()
+    fireEvent.click(verify)
+    expect(feishuSettings.open).toHaveBeenCalledWith({ module: 'expenses', connectionId: 'primary', tenantKey: 'tenant-primary' })
+    expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
+    expect(api.submitFeishuApproval).not.toHaveBeenCalled()
+  })
+
+
   it('persists an explicit batch workflow before previewing and never writes the personal default', async () => {
     setTargets({ connections: [{ id: 'primary', name: '主飞书', enabled: true }, { id: 'south', name: '南区组织', enabled: true }, { id: 'disabled', name: '停用组织', enabled: false }, { id: 'unbound', name: '未绑定组织', enabled: true }], identities: [{ connectionId: 'primary' }, { connectionId: 'south' }], defaultConnectionId: 'primary' })
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
@@ -32,7 +45,7 @@ describe('Workbench saved approval target', () => {
     await waitFor(() => expect(selector).toBeEnabled())
     fireEvent.click(selector)
     expect(screen.queryByRole('option', { name: /停用组织/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('option', { name: /未绑定组织.*需授权/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /未绑定组织.*待验证身份/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /南区组织/ }))
     await waitFor(() => expect(api.updateBatchFeishuTarget).toHaveBeenCalledWith(batch.id, 'south', batch.updated_at))
     expect(selector).toHaveTextContent('南区组织')
@@ -66,7 +79,7 @@ describe('Workbench saved approval target', () => {
     await waitFor(() => expect(screen.getByRole('combobox', { name: '选择报销流程' })).toBeEnabled())
     selectChoice(screen.getByRole('combobox', { name: '选择报销流程' }), 'unbound')
     await waitFor(() => expect(api.updateBatchFeishuTarget).toHaveBeenCalledWith(batch.id, 'unbound', batch.updated_at))
-    await screen.findByText('此组织尚未授权，完成授权后可继续核对。')
+    await screen.findByText('此组织尚缺可用身份，请在全局飞书设置验证；同组织已认证的身份可跨应用复用。')
     expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
     expect(within(screen.getByRole('complementary', { name: '上传队列' })).getByText(autoItem.original_filename)).toBeInTheDocument()
     expect(api.previewFeishuSubmission).not.toHaveBeenCalled()
