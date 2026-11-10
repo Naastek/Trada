@@ -419,3 +419,14 @@ test('Express receiver aliases and shadowed factories cannot hide immediate regi
     finally{await rm(f.root,{recursive:true,force:true})}
   }
 })
+
+
+test('handles declarations without initializers and still rejects startup changes', async () => {
+  const before = `let pending; export class Integration { constructor(db) { db.exec('create table records(id text)') } matches(value) { return value === 'old' } }`
+  const fixture = await roots(before, before.replace("value === 'old'", "value === 'new'"))
+  try {
+    assert.equal(verifyAppSchemaUnchanged(fixture.previous, fixture.candidate, 'expenses').app, 'expenses')
+    await writeFile(path.join(fixture.candidate, 'backend/apps/expenses/server/feature.ts'), before.replace('records(id text)', 'records(id text, amount integer)'))
+    assert.throws(() => verifyAppSchemaUnchanged(fixture.previous, fixture.candidate, 'expenses'), /fingerprint changed/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
