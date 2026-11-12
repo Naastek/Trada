@@ -383,7 +383,7 @@ export function useSettingsWorkspace({
   function renderMasterDataFields(disabled = previewReadOnly) {
     return (
       <div className="settings-inline-grid"><FilterGrid>
-        <SelectField
+        <SelectField showEmptyOption={false}
           ariaLabel="绑定客户"
           emptyLabel="请选择"
           label="绑定客户"
@@ -394,7 +394,7 @@ export function useSettingsWorkspace({
           onChange={(value) => setContractForm((current) => ({ ...current, customerId: value }))}
         />
         <TextField disabled={disabled} label="合同编号" value={contractForm.contractNumber} onChange={(value) => setContractForm((current) => ({ ...current, contractNumber: value }))} />
-        <SelectField ariaLabel="合同类型" disabled={disabled} label="合同类型" options={[{ value: 'upstream', label: '上游采购' }, { value: 'downstream', label: '下游销售' }, { value: 'general', label: '通用' }]} sortOptions={false} value={contractForm.contractType} onChange={(value) => setContractForm((current) => ({ ...current, contractType: value as CreateRecordInputMap['contracts']['contractType'] }))} />
+        <SelectField showEmptyOption={false} ariaLabel="合同类型" disabled={disabled} label="合同类型" options={[{ value: 'upstream', label: '上游采购' }, { value: 'downstream', label: '下游销售' }, { value: 'general', label: '通用' }]} sortOptions={false} value={contractForm.contractType} onChange={(value) => setContractForm((current) => ({ ...current, contractType: value as CreateRecordInputMap['contracts']['contractType'] }))} />
         <TextField disabled={disabled} label="添加日期" type="date" value={contractForm.addedDate} onChange={(value) => setContractForm((current) => ({ ...current, addedDate: value }))} />
         <TextField disabled={disabled} label="说明" value={contractForm.description} onChange={(value) => setContractForm((current) => ({ ...current, description: value }))} />
       </FilterGrid></div>
@@ -781,7 +781,7 @@ export function useSettingsWorkspace({
                 <CheckboxField checked={productForm.requiresContract} label="该产品有合同，制单时必须填写" onCheckedChange={(requiresContract) => setProductForm((current) => ({ ...current, requiresContract }))} />
               </FilterGrid></div>
             ) : resource === 'warehouses' ? (
-              <SelectField ariaLabel="服务客户" emptyLabel="请选择" label="服务客户" options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))} sortOptions={false} value={warehouseForm.customerId} onChange={(value) => setWarehouseForm((current) => ({ ...current, customerId: value }))} />
+              <SelectField showEmptyOption={false} ariaLabel="服务客户" emptyLabel="请选择" label="服务客户" options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))} sortOptions={false} value={warehouseForm.customerId} onChange={(value) => setWarehouseForm((current) => ({ ...current, customerId: value }))} />
             ) : renderMasterDataFields()}
             <div className="form-actions">
               <Button variant="primary" onClick={() => void saveRecord(resource)}>

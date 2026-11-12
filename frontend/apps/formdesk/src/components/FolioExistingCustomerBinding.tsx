@@ -85,7 +85,7 @@ export function FolioExistingCustomerBinding({
         <p className="muted">请选择已经核对的 Folio 往来主体。系统只按所选资料的稳定 ID 关联，不会根据名称自动匹配，也不会新建资料。</p>
         <p className="muted">关联后，主体名称和简称采用 Folio 当前值；默认抬头与客户权限保持不变。</p>
         {candidates.length ? (
-          <SelectField
+          <SelectField showEmptyOption={false}
             ariaLabel="Folio 往来主体"
             disabled={saving}
             emptyLabel="请选择"

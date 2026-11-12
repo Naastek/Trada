@@ -600,3 +600,20 @@ export function getDraftAttentionMissingFields(values: DraftFormValues, products
 
   return Array.from(missing)
 }
+
+/** Start a new document with only currently available counterparty selections. */
+export function createNextDraftValues(bootstrap: BootstrapPayload, previous: DraftFormValues | null): DraftFormValues {
+  let next = createBlankDraftValues(bootstrap)
+  if (!previous) return next
+  if (bootstrap.masterData.customers.some(row => row.id === previous.customerId)) {
+    next.customerId = previous.customerId
+    next = applyCustomerServiceCompanyDefaults(next, bootstrap)
+  }
+  next.serviceCompanyId = pickServiceCompanyId(bootstrap, previous.serviceCompanyId) || next.serviceCompanyId
+  next.pickupServiceCompanyId = pickServiceCompanyId(bootstrap, previous.pickupServiceCompanyId) || next.pickupServiceCompanyId
+  next.deliveryServiceCompanyId = pickServiceCompanyId(bootstrap, previous.deliveryServiceCompanyId) || next.deliveryServiceCompanyId
+  if (bootstrap.masterData.upstreamCompanies.some(row => row.name === previous.upstreamCompanyName)) {
+    next.upstreamCompanyName = previous.upstreamCompanyName
+  }
+  return next
+}

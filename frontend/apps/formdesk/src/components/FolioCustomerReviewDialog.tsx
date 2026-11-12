@@ -39,7 +39,7 @@ export function FolioCustomerReviewDialog({ group, customer, catalog, onClose, o
     <p>请根据合同或开票资料，确认这条客户记录对应的具体公司。</p>
     {error ? <ErrorState message={error} /> : null}
     {pending ? <p role="status">上次核对尚未完成，请继续确认所选公司。</p> : null}
-    {candidates.length ? <SelectField label="对应公司" ariaLabel="对应公司" emptyLabel="请选择公司主体" value={targetId} disabled={saving || Boolean(pending)} options={candidates.map(item => ({ value: item.id, label: `${folioFieldText(item, '全名')}（${item.code || '待补号'}）` }))} onChange={value => { setSelectedId(value); setConfirmationKey('') }} /> : <EmptyState title={null} message="暂无可选公司。请先在 Folio 补充往来主体，并设置客户标签。" />}
+    {candidates.length ? <SelectField showEmptyOption={false} label="对应公司" ariaLabel="对应公司" emptyLabel="请选择公司主体" value={targetId} disabled={saving || Boolean(pending)} options={candidates.map(item => ({ value: item.id, label: `${folioFieldText(item, '全名')}（${item.code || '待补号'}）` }))} onChange={value => { setSelectedId(value); setConfirmationKey('') }} /> : <EmptyState title={null} message="暂无可选公司。请先在 Folio 补充往来主体，并设置客户标签。" />}
     {selected ? <DisplayField label="税号" value={folioFieldText(selected, '税号') || '未填写，请按公司全名核对'} /> : null}
     <p>确认后仅后续制单使用所选公司；旧单据、仓库关系和客户权限保留。</p>
     {confirmationKey && !confirmed ? <p role="status">资料已更新，请重新核对公司信息并确认。</p> : null}

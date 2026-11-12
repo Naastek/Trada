@@ -30,7 +30,7 @@ export function MasterDataPreferenceControls({ resource: fixedResource, options:
       {preferences.canManage ? <div className="form-actions"><Button onClick={() => setManageUsers(value => !value)}>{manageUsers ? '查看我的选择' : '管理用户选择'}</Button></div> : null}
       {preferences.loading && !manageUsers ? <LoadingState message="正在加载显示偏好…" /> : <>
         {preferences.error ? <ErrorState message={preferences.error} action={<Button onClick={preferences.reload}>重新加载</Button>} /> : null}
-        {allOptions ? <SelectField label="资料类型" ariaLabel="资料类型" value={selectedResource}
+        {allOptions ? <SelectField showEmptyOption={false} label="资料类型" ariaLabel="资料类型" value={selectedResource}
           options={Object.keys(allOptions).map(key => ({ value: key, label: settingsPanelLabels[key as PreferenceResource] }))}
           sortOptions={false} onChange={value => { setSelectedResource(value as PreferenceResource); setQuery('') }} /> : null}
         {manageUsers && resource ? <AdminPreferencePanel key={resource} resource={resource} onSaved={preferences.reload} /> : <>

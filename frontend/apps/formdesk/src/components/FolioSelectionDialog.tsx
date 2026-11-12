@@ -86,9 +86,9 @@ export function FolioSelectionDialog({ resource, bootstrap, onClose, onSaved, ex
     {error ? <ErrorState message={error} action={<Button disabled={saving} onClick={() => setRefresh(value => value + 1)}>重试加载</Button>} /> : null}
     {!catalog && !error ? <LoadingState message="正在加载 Folio 资料…" /> : null}
     {catalog && !options.length ? <EmptyState title={null} message="暂无可选用的资料。" /> : null}
-    {catalog && options.length ? <SelectField label={`Folio ${folioViewLabels[resource]}`} ariaLabel={`Folio ${folioViewLabels[resource]}`} emptyLabel="请选择" value={selectedId} onChange={setSelectedId} options={options} disabled={saving} /> : null}
+    {catalog && options.length ? <SelectField showEmptyOption={false} label={`Folio ${folioViewLabels[resource]}`} ariaLabel={`Folio ${folioViewLabels[resource]}`} emptyLabel="请选择" value={selectedId} onChange={setSelectedId} options={options} disabled={saving} /> : null}
     {existing && selected && !selectedSaved ? <p>关联后使用 Folio 共同资料，原业务配置与历史记录保留。</p> : null}
-    {resource === 'warehouses' && !existing ? <SelectField label="服务客户" emptyLabel="请选择" value={customerId} onChange={setCustomerId} disabled={saving} options={bootstrap.masterData.customers.map(customer => ({ value: customer.id, label: customer.name }))} /> : null}
+    {resource === 'warehouses' && !existing ? <SelectField showEmptyOption={false} label="服务客户" emptyLabel="请选择" value={customerId} onChange={setCustomerId} disabled={saving} options={bootstrap.masterData.customers.map(customer => ({ value: customer.id, label: customer.name }))} /> : null}
     <ModalActions align="end">
       <Button disabled={saving} onClick={() => setRefresh(value => value + 1)}>刷新资料</Button>
       {guidedCreate ? <Button variant={empty ? 'primary' : 'secondary'} disabled={saving || selectedSaved} onClick={startCreate}>{createLabel}</Button> : <ButtonLink variant={empty ? 'primary' : 'secondary'} href={folioWorkspaceHref(createSearch)} target="_blank" rel="noopener noreferrer">{createLabel}</ButtonLink>}

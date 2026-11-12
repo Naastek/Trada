@@ -647,6 +647,7 @@ export function SelectField({
   required = false,
   disabled = false,
   emptyLabel = '请选择',
+  showEmptyOption = true,
   fieldClassName,
   highlight = false,
   sortOptions = true,
@@ -662,6 +663,7 @@ export function SelectField({
   options: ChoiceSelectOption[]
   required?: boolean
   disabled?: boolean
+  showEmptyOption?: boolean
   emptyLabel?: string
   fieldClassName?: string
   highlight?: boolean | FieldHighlight
@@ -683,8 +685,9 @@ export function SelectField({
       label={label}
       selectedValues={value ? [value] : []}
       onSelectedValuesChange={(values) => onChange(values[0] ?? '')}
-      options={options}
+      options={showEmptyOption ? options : options.filter(option => Boolean(option.value))}
       allLabel={emptyLabel}
+      showEmptyOption={showEmptyOption}
       disabled={disabled}
       fieldClassName={resolvedFieldClassName}
       invalid={isRequiredHighlight}

@@ -96,7 +96,7 @@ function FolioField({
     const options = (field.options ?? []).map((option) => ({ value: option, label: option }))
     return (
       <div>
-        <SelectField
+        <SelectField showEmptyOption={false}
           ariaLabel={field.name}
           disabled={disabled}
           emptyLabel={field.name === '资料状态' ? '未填写' : field.required ? '请选择' : '不指定'}
@@ -139,7 +139,7 @@ function FolioField({
       .map((record) => ({ value: record.id, label: recordLabel(record, targetCatalog) }))
     if (field.single) return (
       <div>
-        <SelectField ariaLabel={field.name} label={field.name} disabled={disabled}
+        <SelectField showEmptyOption={false} ariaLabel={field.name} label={field.name} disabled={disabled}
           emptyLabel={field.required ? '请选择' : '未关联'} required={field.required}
           options={options} sortOptions={false} highlight={Boolean(error)}
           value={selectedValues(value)[0] ?? ''} onChange={next => onChange(field.name, next ? [next] : [])} />
