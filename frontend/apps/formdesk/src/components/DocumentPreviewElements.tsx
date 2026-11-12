@@ -127,7 +127,7 @@ export function EditablePreviewValue({
 
     return (
       <div onClick={(event) => event.stopPropagation()}>
-        <ChoiceSelectControl
+        <ChoiceSelectControl showEmptyOption={false}
           ariaLabel={`快速选择-${label}`}
           autoFocus
           label={label}

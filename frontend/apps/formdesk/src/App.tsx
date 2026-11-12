@@ -19,7 +19,7 @@ import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as Perm
 import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen, SessionExpiredDialog } from "@trada/ui/authScreens"
 import { notifySessionRevoked, useIdleSessionGuard } from "@trada/ui/sessionGuard"
 import type { ToastTone } from "@trada/ui/toast"
-import { createBlankDraftValues } from "../shared/draftModel"
+import { createBlankDraftValues, createNextDraftValues } from "../shared/draftModel"
 import { resolveDocument } from "../shared/documentResolver"
 import { applyAutomaticSigningLayers, createEmptySignatureLayers } from "../shared/signingLayers"
 import { clearCachedBootstrap, clearLegacyBridgeBootstrapHandoff, fetchBootstrapWithCache, requestErrorMessage, requestErrorStatus, requestJson, refreshPassAuthSession, revokePassAuthSession, SESSION_EXPIRED_EVENT } from "./api/client"
@@ -519,7 +519,7 @@ export default function App() {
       return
     }
 
-    const nextDraft = createDraftWithBootstrap(bootstrap)
+    const nextDraft = createNextDraftValues(bootstrap, draft)
 
     setDraft(nextDraft)
     setCleanDraftSnapshot(serializeDraftState(nextDraft))

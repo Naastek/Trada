@@ -34,7 +34,7 @@ export function LocalUserPreviewDialog({ open, onClose, onChange }: {
   }
   return <Modal open={open} title="只读模拟用户" onClose={onClose} closeOnBackdrop={!busy} closeOnEscape={!busy} hideCloseButton={busy}>
     {error ? <ErrorState message={error} /> : null}
-    {loading ? <LoadingState message="正在加载用户…" /> : <SelectField label="用户" ariaLabel="预览用户" value={selected}
+    {loading ? <LoadingState message="正在加载用户…" /> : <SelectField showEmptyOption={false} label="用户" ariaLabel="预览用户" value={selected}
       emptyLabel="请选择用户" options={users.map(user => ({ value: user.id, label: user.name || user.username }))} onChange={setSelected} />}
     <ModalActions><Button disabled={busy} onClick={onClose}>取消</Button>
       <Button variant="primary" disabled={busy || loading || !selected || Boolean(error)} onClick={() => void start()}>进入只读模拟</Button></ModalActions>

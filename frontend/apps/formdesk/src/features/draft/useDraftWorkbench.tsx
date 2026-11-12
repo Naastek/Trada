@@ -875,7 +875,7 @@ export function useDraftWorkbench({
       setFolioSnapshotErrors(new Set())
       onDraftReset()
       onRawInputDirtyChange(false)
-      onToast(`${deliveryCount + 1} 份 PDF 已导出，制单台已清空。`, 'success')
+      onToast(`${deliveryCount + 1} 份 PDF 已导出，已开始下一单并沿用公司选择。`, 'success')
     } catch (error) {
       onToast(requestErrorMessage(error, 'PDF 导出失败。'), 'error')
     }

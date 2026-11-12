@@ -9,14 +9,14 @@ export function SigningPresetDocumentPreview({ draft, selectedSignatureLayer, on
   const [zoom, setZoom] = useState<PreviewZoom>('fit')
   return <div className="signing-defaults-preview" aria-label="签章默认值预览">
     <div className="signing-defaults-preview__toolbar">
-      <SelectField label="预览单据" value={side} sortOptions={false}
+      <SelectField showEmptyOption={false} label="预览单据" value={side} sortOptions={false}
         options={[{ value: 'pickup', label: '提货单' }, { value: 'delivery', label: '送货单' }]}
         onChange={(value) => {
           const nextSide = value as DocumentSide
           setSide(nextSide)
           onSelectSignatureLayer?.({ side: nextSide, id: `signing-default-preview-${nextSide}` })
         }} />
-      <SelectField label="缩放" value={zoom} sortOptions={false}
+      <SelectField showEmptyOption={false} label="缩放" value={zoom} sortOptions={false}
         options={[{ value: 'fit', label: '适合窗口' }, ...['50', '75', '100', '125'].map((value) => ({ value, label: `${value}%` }))]}
         onChange={(value) => setZoom(value as PreviewZoom)} />
     </div>

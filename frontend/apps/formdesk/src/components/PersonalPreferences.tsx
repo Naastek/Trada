@@ -47,9 +47,9 @@ export function PersonalPreferences({ bootstrap, onBootstrapChange }: { bootstra
       <h3>按客户设置默认抬头</h3>
       <p>保存仅影响以后新建或切换客户的单据，不修改当前草稿和历史单据。未配置时每次手选。</p>
       <Field readOnly={saving} label="搜索客户 / 往来主体" value={query} onChange={setQuery} />
-      <SelectField disabled={saving || preferences.readOnly} ariaLabel="配置客户" label="配置客户" value={customerId} emptyLabel="请选择客户" options={customers.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={chooseCustomer} />
-      <SelectField disabled={saving || preferences.readOnly} ariaLabel="默认提货抬头" label="默认提货抬头" value={pickup} emptyLabel="每次手选" options={companies.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={value => { setPickup(value); setSaved(false) }} />
-      <SelectField disabled={saving || preferences.readOnly} ariaLabel="默认送货抬头" label="默认送货抬头" value={delivery} emptyLabel="每次手选" options={companies.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={value => { setDelivery(value); setSaved(false) }} />
+      <SelectField showEmptyOption={false} disabled={saving || preferences.readOnly} ariaLabel="配置客户" label="配置客户" value={customerId} emptyLabel="请选择客户" options={customers.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={chooseCustomer} />
+      <SelectField showEmptyOption={false} disabled={saving || preferences.readOnly} ariaLabel="默认提货抬头" label="默认提货抬头" value={pickup} emptyLabel="每次手选" options={companies.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={value => { setPickup(value); setSaved(false) }} />
+      <SelectField showEmptyOption={false} disabled={saving || preferences.readOnly} ariaLabel="默认送货抬头" label="默认送货抬头" value={delivery} emptyLabel="每次手选" options={companies.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={value => { setDelivery(value); setSaved(false) }} />
       {invalid ? <ErrorState message="默认抬头已隐藏、归档或失效，请恢复显示或重新选择；已有草稿不会改变。" /> : null}
       {saved ? <p role="status">我的默认已保存，当前草稿保持原样。</p> : null}
       {error ? <ErrorState message={error} /> : null}

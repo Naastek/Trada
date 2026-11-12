@@ -406,7 +406,7 @@ export function SettingsWorkspace({
           </div>
           <fieldset className="settings-readonly-fieldset" disabled={previewReadOnly}>
           <div className="signing-preset-form"><FilterGrid>
-              <SelectField
+              <SelectField showEmptyOption={false}
                 ariaLabel="素材类型"
                 label="素材类型"
                 options={[{ value: 'signature', label: '签名' }, { value: 'stamp', label: '图章', disabled: !isAdminUser(bootstrap.currentUser) }]}
@@ -429,7 +429,7 @@ export function SettingsWorkspace({
                 onChange={(value) => setSigningPresetForm((current) => ({ ...current, name: value }))}
               />
               {signingPresetForm.kind === 'signature' ? (
-                <SelectField
+                <SelectField showEmptyOption={false}
                   ariaLabel="关联用户"
                   disabled
                   label="关联用户"
@@ -439,7 +439,7 @@ export function SettingsWorkspace({
                   onChange={(value) => setSigningPresetForm((current) => ({ ...current, userId: value }))}
                 />
               ) : (
-                <SelectField
+                <SelectField showEmptyOption={false}
                   ariaLabel="关联抬头"
                   emptyLabel="不联动"
                   label="关联抬头"

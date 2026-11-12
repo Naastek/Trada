@@ -23,6 +23,7 @@ type ChoiceSelectMenuProps = {
   onSelectedValuesChange: (values: string[]) => void
   options: ChoiceSelectOption[]
   allLabel?: string
+  showEmptyOption?: boolean
   allowMultiSelect?: boolean
   defaultMultiSelect?: boolean
   onRequestClose?: () => void
@@ -116,6 +117,7 @@ export function ChoiceSelectMenu({
   onSelectedValuesChange,
   options,
   allLabel = '全部',
+  showEmptyOption = true,
   allowMultiSelect = false,
   defaultMultiSelect = false,
   onRequestClose,
@@ -171,7 +173,7 @@ export function ChoiceSelectMenu({
   return (
     <div className={wrapOptionLabels ? 'choice-select-menu choice-select-menu--wrap-labels' : 'choice-select-menu'} role="group" aria-label={`${label}选项`} onKeyDown={handleMenuKeyDown}>
       <div className="choice-select-menu__top-row">
-        <button
+        {showEmptyOption ? <button
           aria-pressed={selectedValues.length === 0}
           className={`${optionClassName(selectedValues.length === 0)} choice-select-menu__all-button`}
           data-table-filter-option={!multiSelect ? true : undefined}
@@ -179,7 +181,7 @@ export function ChoiceSelectMenu({
           onClick={() => selectSingle('')}
         >
           {allLabel}
-        </button>
+        </button> : null}
         {allowMultiSelect ? (
           <button
             aria-label={multiSelect ? `切回${label}单选` : `启用${label}多选`}
@@ -264,6 +266,7 @@ export function ChoiceSelectField({
   onSelectedValuesChange,
   options,
   allLabel,
+  showEmptyOption = true,
   allowMultiSelect = false,
   disabled = false,
   fieldClassName,
@@ -290,6 +293,7 @@ export function ChoiceSelectField({
         onSelectedValuesChange={onSelectedValuesChange}
         options={options}
         allLabel={allLabel}
+        showEmptyOption={showEmptyOption}
         allowMultiSelect={allowMultiSelect}
         disabled={disabled}
         invalid={invalid || Boolean(error)}
@@ -312,6 +316,7 @@ export function ChoiceSelectControl({
   onSelectedValuesChange,
   options,
   allLabel,
+  showEmptyOption = true,
   allowMultiSelect = false,
   ariaLabel = `选择${label}`,
   ariaDescribedBy,
@@ -445,6 +450,7 @@ export function ChoiceSelectControl({
           }}
           options={options}
           allLabel={allLabel}
+          showEmptyOption={showEmptyOption}
           allowMultiSelect={allowMultiSelect}
           defaultMultiSelect={selectedValues.length > 1}
           onRequestClose={() => closePopover(true)}
