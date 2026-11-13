@@ -675,7 +675,6 @@
 .full-matrix-cell--non-alert:hover, .full-matrix-cell--non-alert:focus-visible { opacity: 1; }
 @media (max-width: 767px) { .full-matrix-alert-context { align-items: flex-start; flex-direction: column; } }
 .nav-item-with-badges { display: grid; gap: 4px; }
-.nav-item-with-badges > .nav-item { width: 100%; }
 :root { --stoka-color-plan-risk: #f4c542; --stoka-color-plan-risk-ink: #3f2f00; }
 .matrix-risk-badges { display: flex; align-items: center; flex-wrap: nowrap; min-width: 0; gap: 4px; padding: 0 8px 2px; }
 .matrix-risk-badge { display: inline-flex; align-items: center; gap: 3px; min-height: 22px; padding: 2px 6px; border: 1px solid transparent; border-radius: 5px; color: var(--color-text); font: inherit; font-size: 12px; line-height: 1; cursor: pointer; }

@@ -139,6 +139,8 @@
 }
 
 .nav-item {
+  width: 100%;
+  min-width: 0;
   position: relative;
   height: var(--trada-control-height);
   display: flex;
