@@ -57,7 +57,17 @@ export function createAutomaticConsumers(repository: Repository, config: Project
       for (const app of targets) {
         const adapter = adapters[app], target = config?.[app]
         if (!adapter || !target) { errors++; failures.push(`${app} 自动接入${!target ? '尚未配置' : '尚未支持'}`); continue }
-        for (const { resource, record } of adapter.candidates(records)) {
+        let inventoryLocations: Set<string> | undefined
+        if (app === 'stoka') {
+          try {
+            const response = await fetcher(`${target.baseUrl}/internal/folio/inventory-locations`, { headers: { 'x-folio-service-token': target.token }, signal: AbortSignal.timeout(15000), redirect: 'error' })
+            if (!response.ok) throw new Error('库存仓范围读取失败')
+            const payload = await response.json() as { recordIds?: unknown }
+            if (!Array.isArray(payload.recordIds) || payload.recordIds.some(id => typeof id !== 'string')) throw new Error('库存仓范围无效')
+            inventoryLocations = new Set(payload.recordIds)
+          } catch { errors++; failures.push('stoka 库存仓范围读取失败'); inventoryLocations = new Set() }
+        }
+        for (const { resource, record } of adapter.candidates(records).filter(candidate => app !== 'stoka' || candidate.resource !== 'warehouses' || inventoryLocations?.has(candidate.record.id))) {
           try {
             const response = await fetcher(`${target.baseUrl}/internal/folio/ensure/${encodeURIComponent(resource)}`, {
               method: 'POST', headers: { 'x-folio-service-token': target.token, 'content-type': 'application/json' },

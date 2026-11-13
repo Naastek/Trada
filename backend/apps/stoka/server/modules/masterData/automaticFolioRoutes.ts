@@ -43,12 +43,20 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw new HttpError(503, 'Folio 响应格式无效')
     return result as Record<string, unknown>
   }
+  // 库存仓须先在 Stoka 明确建立业务仓库并绑定 Folio；自动候选登记不代表库存用途。
+  async function inventoryLocations() {
+    const catalog = await folio(`/internal/consumers/${app}/catalog`) as unknown as { mappings: Array<{ sourceTable: string; sourceRecordId: string; recordId: string }> }
+    if (!Array.isArray(catalog.mappings)) throw new HttpError(503, 'Folio 目录无效')
+    const warehouses = await sql(async client => (await client.query("select id from warehouses where warehouse_type='星双耀港口大仓'")).rows)
+    return new Set(catalog.mappings.filter(mapping => mapping.sourceTable === 'warehouses' && warehouses.some(row => row.id === mapping.sourceRecordId)).map(mapping => mapping.recordId))
+  }
   async function ensure(resource: string, id: string, version: number) {
     return exclusive(`${resource}:${id}`, async () => {
       const catalog = await folio(`/internal/consumers/${app}/catalog`) as unknown as { records: SourceRecord[]; mappings: Array<{ sourceTable: string; sourceRecordId: string; recordId: string; kind: string }> }
       if (!Array.isArray(catalog.records) || !Array.isArray(catalog.mappings)) throw new HttpError(503, 'Folio 目录无效')
       const record = catalog.records.find(row => row.id === id)
       if (!record || record.version !== version || record.availability !== 'available' || ['停用', '归档'].includes(String(record.fields['资料状态']))) throw new HttpError(409, 'Folio 资料版本或可用状态已变化')
+      if (resource === 'warehouses' && !(await inventoryLocations()).has(id)) throw new HttpError(409, '此地点未登记为 Stoka 库存仓，请保留客户收货地点的原用途')
       const staged = await sql(async client => {
         const description = await describeSource(client, catalog.records, resource, record, {})
         const existing = (await client.query<Binding>('select * from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [resource, id])).rows[0]
@@ -91,6 +99,12 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
       return { app, resource, sourceTable: resource, sourceRecordId: staged.sourceId, folioRecordId: id, recordVersion: version, state: 'active' }
     })
   }
+  internal.get('/inventory-locations', async (request, response, next) => {
+    try {
+      authenticate(request.get('x-folio-service-token'))
+      response.json({ recordIds: [...await inventoryLocations()] })
+    } catch (error) { next(error) }
+  })
   internal.post('/ensure/:resource', async (request, response, next) => {
     try {
       authenticate(request.get('x-folio-service-token'))
@@ -129,8 +143,10 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
     try {
       if (!request.currentUser) throw new HttpError(401, '请先登录')
       const records = await sql(async client => (await client.query(`select i.*,b.folio_record_id,b.status as registration_status,a.availability from folio_intake_sources i join folio_source_bindings b on b.source_id=i.source_id and b.source_table=i.source_table left join folio_source_availability a on a.source_table=i.source_table and a.source_id=i.source_id where i.business_ready=false order by i.created_at,i.source_id`)).rows)
+      const eligibleWarehouses = records.some(row => row.source_table === 'warehouses') ? await inventoryLocations() : new Set<string>()
       const visible = []
       for (const row of records) {
+        if (row.source_table === 'warehouses' && !eligibleWarehouses.has(row.folio_record_id)) continue
         if (row.source_table === 'customers') {
           const keys = await getEffectivePermissionKeys(request.pool, request.currentUser)
           if (!(['workbench.full_matrix.read','entry.demands.read','entry.outbound_registration.read','config.customer_workbench.read'] as const).some(key => keys.includes(key))) continue
@@ -146,6 +162,10 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
     try {
       if (!request.currentUser) throw new HttpError(401, '请先登录')
       if (!(await getEffectivePermissionKeys(request.pool, request.currentUser)).includes('config.master_data.write')) throw new HttpError(403, '没有资料配置权限')
+      if (request.params.resource === 'warehouses') {
+        const binding = await sql(async client => (await client.query('select folio_record_id from folio_source_bindings where source_table=$1 and source_id=$2', ['warehouses', request.params.sourceId])).rows[0])
+        if (!binding || !(await inventoryLocations()).has(binding.folio_record_id)) throw new HttpError(409, '此地点未登记为 Stoka 库存仓，不能配置为库存仓候选')
+      }
       await exclusive(`${request.params.resource}:configuration:${request.params.sourceId}`, () => sql(async client => {
         const row = (await client.query('select * from folio_intake_sources where source_table=$1 and source_id=$2 for update', [request.params.resource, request.params.sourceId])).rows[0]
         if (!row || row.business_ready) throw new HttpError(409, '资料已就绪或不存在，请在原业务配置入口维护')

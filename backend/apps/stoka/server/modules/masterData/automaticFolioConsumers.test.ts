@@ -12,8 +12,7 @@ import { createPrimaryRuntime } from '../../../../folio/server/primaryRuntime.js
 import { createApp as richerApp } from '../../../../richer/server/createApp.js'
 import { PostgresRicherBusinessRepository } from '../../../../richer/server/postgresBusinessRepository.js'
 import { createAutomaticFolioTestPool } from '../../../../richer/tests/fixtures/automaticFolioDb.js'
-import { TEST_ONLY_ADMIN_PASSWORD, TEST_ONLY_COMPATIBLE_USER_PASSWORD } from '../../../tests/fixtures/testCredentials.js'
-import { assertWarehouseActive } from './warehouseMasterDataService.js'
+import { TEST_ONLY_ADMIN_PASSWORD } from '../../../tests/fixtures/testCredentials.js'
 import { assertProductActive } from './masterDataShared.js'
 import { MemoryProfileRepository } from '../../../../richer/server/profileRepository.js'
 import { MemoryDocumentStorage } from '../../../../richer/server/documentStorage.js'
@@ -54,9 +53,10 @@ it('automatically receives all supported Stoka/Richer types, keeps incomplete fa
   expect(sku.fields).toMatchObject({ 每包装净重: 5, 净重单位: 'kg' })
   const capacity = await f.create('skus', { 所属产品: [product.id], 每包装净含量: 5, 计量单位: 'L', 包装单位: '桶' })
   const warehouse = await f.create('locations', { 仓库名称: 'QA 自动仓库', 所在地区: '华东' })
+  expect(warehouse.id).toBeTruthy()
   const scopeBefore = (await f.stoka.query('select * from user_customer_scopes')).rows
   const sent = await f.sync()
-  for (const [app, table, identity] of [['stoka', 'customers', group.id], ['stoka', 'products', sku.id], ['stoka', 'products', capacity.id], ['stoka', 'warehouses', warehouse.id], ['richer', 'customer_groups', group.id], ['richer', 'own_entities', entity.id], ['richer', 'parties', entity.id], ['richer', 'products', sku.id]] as const) {
+  for (const [app, table, identity] of [['stoka', 'customers', group.id], ['stoka', 'products', sku.id], ['stoka', 'products', capacity.id], ['richer', 'customer_groups', group.id], ['richer', 'own_entities', entity.id], ['richer', 'parties', entity.id], ['richer', 'products', sku.id]] as const) {
     expect(await f.source(app, table, identity), `${app}/${table}`).toMatchObject({ status: 'active' })
   }
   const ready = (await f.source('stoka', 'products', sku.id))!.source_id
@@ -149,29 +149,36 @@ it('rejects forged service requests, wrong roles, unavailable records and stale 
   expect(await f.source('richer', 'customer_groups', inactive.id)).toBeUndefined()
 })
 
-it('exposes pending Stoka warehouses to readers, reserves domain settings for maintainers and never broadens customer scopes', async () => {
+it('keeps explicitly registered inventory warehouse identities and configuration across retries', async () => {
   const f = await fixture()
-  const group = await f.create('groups', { 集团名称: 'QA 范围隔离集团', 往来角色: ['客户'] })
-  const location = await f.create('locations', { 仓库名称: 'QA 配置仓库' })
-  const admin = request.agent(f.stokaServer), reader = request.agent(f.stokaServer)
+  const before = (await f.stoka.query("select * from warehouses where warehouse_type='星双耀港口大仓' order by id")).rows
+  expect(before).toHaveLength(8)
+  for (const warehouse of before) {
+    const location = await f.create('locations', { 仓库名称: warehouse.warehouse_name, 所在地区: warehouse.region })
+    f.folio.repository.registerSourceMapping({ kind: 'locations', sourceSystem: 'stoka', sourceTable: 'warehouses', sourceRecordId: warehouse.id, recordId: location.id, externalId: null })
+    for (let retry = 0; retry < 2; retry++) {
+      const scope = await request(f.stokaServer).get('/internal/folio/inventory-locations').set('x-folio-service-token', token).expect(200)
+      expect(scope.body.recordIds).toContain(location.id)
+      const receipt = await request(f.stokaServer).post('/internal/folio/ensure/warehouses').set('x-folio-service-token', token).send({ folioRecordId: location.id, recordVersion: location.version }).expect(200)
+      expect(receipt.body.sourceRecordId).toBe(warehouse.id)
+    }
+  }
+  expect((await f.stoka.query("select * from warehouses where warehouse_type='星双耀港口大仓' order by id")).rows).toEqual(before)
+})
+
+it('rejects customer locations on repeated sync and direct ensure without changing existing warehouses', async () => {
+  const f = await fixture()
+  const before = (await f.stoka.query('select * from warehouses order by id')).rows
+  const location = await f.create('locations', { 仓库名称: '上海', 所在地区: '华东' })
+  await f.sync()
+  await f.sync()
+  expect(await f.source('stoka', 'warehouses', location.id)).toBeUndefined()
+  await request(f.stokaServer).post('/internal/folio/ensure/warehouses').set('x-folio-service-token', token).send({ folioRecordId: location.id, recordVersion: location.version }).expect(409)
+  const admin = request.agent(f.stokaServer)
   await admin.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_ADMIN_PASSWORD }).expect(200)
-  await reader.post('/api/auth/login').send({ username: 'johnson', password: TEST_ONLY_COMPATIBLE_USER_PASSWORD }).expect(200)
-  const oldCustomer = (await f.stoka.query('select id from customers order by id limit 1')).rows[0].id
-  await f.stoka.query("insert into user_customer_scopes(id,user_id,customer_id) values('qa-scope','USER-JOHNSON',$1) on conflict do nothing", [oldCustomer])
-  await f.sync()
-  const id = (await f.source('stoka', 'warehouses', location.id))!.source_id
-  const customer = (await f.source('stoka', 'customers', group.id))!.source_id
-  await expect(assertWarehouseActive(f.stoka, id)).rejects.toThrow(/配置/)
-  expect((await reader.get('/api/folio-intake').expect(200)).body.records).toContainEqual(expect.objectContaining({ sourceId: id, missingFields: ['港口', '仓库类型'] }))
-  expect((await reader.get('/api/customers').expect(200)).body.rows.some((row: { id: string }) => row.id === customer)).toBe(false)
-  expect((await admin.get('/api/customers').expect(200)).body.rows.some((row: { id: string }) => row.id === customer)).toBe(true)
-  await reader.post(`/api/folio-intake/warehouses/${id}/configuration`).send({ portName: 'QA 港口', warehouseType: '第三方仓库' }).expect(403)
-  await admin.post(`/api/folio-intake/warehouses/${id}/configuration`).send({ portName: 'QA 港口', warehouseType: '第三方仓库' }).expect(200)
-  await f.sync()
-  await expect(assertWarehouseActive(f.stoka, id)).resolves.toBeUndefined()
-  expect((await f.stoka.query('select warehouse_name,port_name,warehouse_type,region from warehouses where id=$1', [id])).rows).toEqual([{ warehouse_name: 'QA 配置仓库', port_name: 'QA 港口', warehouse_type: '第三方仓库', region: '' }])
-  await f.sync()
-  expect((await f.stoka.query('select port_name,warehouse_type from warehouses where id=$1', [id])).rows).toEqual([{ port_name: 'QA 港口', warehouse_type: '第三方仓库' }])
+  expect((await admin.get('/api/folio-intake').expect(200)).body.records.filter((row: { resource: string }) => row.resource === 'warehouses')).toEqual([])
+  await admin.post('/api/folio-intake/warehouses/not-enrolled/configuration').send({ portName: '上海', warehouseType: '星双耀港口大仓' }).expect(409)
+  expect((await f.stoka.query('select * from warehouses order by id')).rows).toEqual(before)
 })
 
 it('recovers an automatic pending source after Folio facts changed during a registration outage without changing its ID', async () => {

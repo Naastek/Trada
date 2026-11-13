@@ -111,3 +111,13 @@ A retry reuses the original source ID and must preserve the creator, common fiel
 共同资料在 Folio 新增、编辑，普通同步自动加入本应用或待配置目录，不再需要人工首次选用/激活。待配置资料明确显示缺失项，补齐前不能用于业务。本地业务配置、权限及历史引用保留；旧资料身份对账仍走显式关联。页面可见时每 30 秒及重新聚焦刷新共同资料，保留未保存草稿并显示真实错误。类型、HTTP、存储与权限边界见 [自动消费者契约](../../../docs/product/master-data-center/FOLIO_AUTOMATIC_CONSUMERS.md)。
 
 Production Docker consumers use `FOLIO_API_BASE_URL=http://host.docker.internal/trada/folio`. Nginx restricts `/trada/folio/internal/consumers/` to loopback and the Docker private network, and Folio additionally validates each application's dedicated service token. Public requests are denied.
+
+### Folio 库存仓接入范围
+
+Stoka 只接入已在本应用明确登记为“星双耀港口大仓”、并已有 Folio 地点来源映射的库存仓。以本地仓库 ID 与 Folio 地点 ID 的映射判断，不按名称、城市或集团名称猜配。原有八仓沿用原 ID、配置和业务引用。今后新增库存仓先由维护人在原仓库资料入口建立真实业务仓库，再通过既有 Folio 绑定入口关联地点；仅在 Folio 新建地点不会自动创建库存仓。
+
+`GET /internal/folio/inventory-locations` 使用既有 Folio 服务认证，返回明确登记的库存地点 ID。Folio 自动接入、Stoka ensure、待配置读取与配置写入均复用该范围；范围读取失败会报错，不退回全量地点。正常/归档仍由原生命周期检查处理，库存范围不替代资料可用状态。
+
+历史自动接入产生但未成为库存仓的候选保留来源映射与登记记录，读取时退出待配置目录，配置入口拒绝转正；不删除、不归档 Folio 地点，不影响 FormDesk。当前修复无需生产数据清理。若后续要物理清理历史候选，应另行核查最新业务引用、备份对应登记与映射、明确恢复方式，并取得删除授权；本轮不执行。
+
+工作台仅显示待配置分类数量，可展开详情；产品及合格库存仓的真实缺项、归档提示与读取失败继续保留。详情页面维持原维护权限。

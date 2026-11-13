@@ -6,6 +6,7 @@ it('shows pending warehouse facts to readers and keeps unsaved domain settings w
   let fail = false
   vi.stubGlobal('fetch', async () => fail ? new Response(JSON.stringify({ message: '目录读取失败' }), { status: 503 }) : new Response(JSON.stringify({ records: [{ sourceId: 'wh1', resource: 'warehouses', fields: { warehouseName: 'QA 真实仓库', region: '华东' }, missingFields: ['港口', '仓库类型'], registrationStatus: 'active' }] }), { status: 200 }))
   const view = render(<FolioIntakePanel resource="all" canConfigure={false} />)
+  fireEvent.click(await screen.findByRole('button', { name: '查看待配置详情' }))
   expect(await screen.findByText(/QA 真实仓库/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '保存业务配置' })).toBeNull()
   view.rerender(<FolioIntakePanel resource="warehouses" canConfigure />)

@@ -11,6 +11,7 @@ export function FolioIntakePanel({ resource, canConfigure }: { resource: string;
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>({})
+  const [expanded, setExpanded] = useState(false)
   const [saving, setSaving] = useState(false)
   const lifecycle = useRef<AbortController | null>(null)
   const load = useCallback(async (signal: AbortSignal) => {
@@ -53,7 +54,8 @@ export function FolioIntakePanel({ resource, canConfigure }: { resource: string;
   return <Panel title="共同资料 · 待配置">
     {error ? <ErrorState title="共同资料读取或保存失败" message={error} /> : null}
     {message ? <p role="status">{message}</p> : null}
-    {!visible.length ? <p>暂无待配置资料。Folio 有效资料会自动加入，业务配置仍在本应用维护。</p> : visible.map(row => <div key={row.sourceId}>
+    {resource === 'all' && visible.length > 0 ? <><p>待配置产品 {visible.filter(row => row.resource === 'products').length} 项、库存仓 {visible.filter(row => row.resource === 'warehouses').length} 项、客户 {visible.filter(row => row.resource === 'customers').length} 项；完成前不可用于业务。</p><Button onClick={() => setExpanded(value => !value)}>{expanded ? '收起详情' : '查看待配置详情'}</Button></> : null}
+    {resource === 'all' && !expanded ? null : !visible.length ? <p>暂无待配置资料。Folio 有效资料会自动加入，业务配置仍在本应用维护。</p> : visible.map(row => <div key={row.sourceId}>
       <p>{Object.values(row.fields).filter(Boolean).join(' / ')} · {row.availability === 'archived' ? 'Folio 已归档' : row.registrationStatus === 'active' && row.availability !== 'archived' ? '已接入' : '登记未完成'} · 待配置：{row.missingFields.join('、')}</p>
       {canConfigure && resource === 'warehouses' ? <><Field label="港口" value={drafts[row.sourceId]?.portName ?? ''} onChange={value => edit(row.sourceId, 'portName', value)} /><Field label="仓库类型" value={drafts[row.sourceId]?.warehouseType ?? ''} onChange={value => edit(row.sourceId, 'warehouseType', value)} /></> : null}
       {canConfigure && resource === 'warehouses' && row.registrationStatus === 'active' && row.availability !== 'archived' ? <Button disabled={saving} onClick={() => void save(row)}>保存业务配置</Button> : <p>请在 Folio 补齐共同资料，或由有权限的维护人补齐本地业务配置；完成前不可用于业务。</p>}
