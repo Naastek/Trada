@@ -71,6 +71,8 @@ app_guarded() {
 }
 
 try_app_release() {
+  # 显式完整发布已通过前置范围检查，必须继续完整控制器。
+  [[ ! -f "$release_root/.trada-force-full" ]] || return 0
   app_plan="$rollback_root/frontend-plan.json"
   [[ -f "$app_plan" ]] || return 0
   [[ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).mode' "$app_plan")" == app ]] || return 0

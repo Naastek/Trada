@@ -81,6 +81,7 @@ async function writeRelease(root, releaseCommit) {
     readFile(frontendPlan).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-plan.mjs'), contents)),
     readFile(frontendBuild).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-build.mjs'), contents)),
     readFile('trada/tooling/scripts/ops/app-release-bundle.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/ops/app-release-bundle.mjs'),contents)),
+    readFile(new URL('./release-build-runner.mjs', import.meta.url)).then(contents => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'release-build-runner.mjs'), contents)),
     readFile(appBuild).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-build.mjs'), contents)),
     // The backup helper has dedicated coverage.  This substitute only gives the
     // controller a deterministic, non-production backup command boundary.
@@ -503,4 +504,18 @@ test('one confirmed inline schema change proceeds and retains recovery state on 
       }
     } finally { await rm(fixture.root,{recursive:true,force:true}) }
   }
+})
+
+// 完整入口仍会生成按应用差异计划；该计划不能把完整发布降回局部发布。
+test('explicit full release bypasses app mutation even when its source plan is app', async () => {
+  const f = await createFixture()
+  try {
+    await writeFile(path.join(f.releaseRoot, '.trada-force-full'), '')
+    const result = run(f)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(await contentsOrEmpty(f.events), '')
+    assert.equal(await contentsOrEmpty(f.npmLog), '')
+    assert.equal(await contentsOrEmpty(f.serviceEvents), '')
+    assert.equal(await unitRoot(f, 'expenses'), f.previous)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
 })
