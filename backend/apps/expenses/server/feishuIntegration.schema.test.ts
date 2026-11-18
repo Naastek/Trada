@@ -272,6 +272,82 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('uses Guanghui form types for classification and submits their option IDs alongside legacy invoices', async () => {
+    const { api, integration: fixtureIntegration, directory, sourcePath } = await fixture()
+    fixtureIntegration.close()
+    const sqlitePath = join(directory, 'expense-types.sqlite')
+    const repository = createRepository({ sqlitePath })
+    const storageDir = join(directory, 'uploads')
+    const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, {
+      storageDir, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'),
+    })
+    try {
+      const guanghui = guanghuiDefinition()
+      const type = guanghui.form.find((widget) => widget.id === config().fields.details)!.children!.find((widget) => widget.id === config().fields.detailType)!
+      type.option = [
+        { value: 'travel-option', text: '差旅费' }, { value: 'transport-option', text: '市内交通费' },
+        { value: 'gh-training', text: '培训费' }, { value: 'gh-office', text: '办公费' },
+      ]
+      const shanghai = nativeAccountDefinition()
+      api.getApprovalDefinition.mockImplementation(async (connection) => connection.id === 'guanghui' ? guanghui : shanghai)
+      integration.saveConnection(config(), admin)
+      integration.saveConnection({
+        ...config(), id: 'guanghui', name: '广荟食品', tenantKey: 'guanghui-tenant',
+        fields: { ...config().fields, detailAmount: 'guanghui-total-amount' },
+      }, admin)
+      await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: 'bank-option-1' }, admin)
+      const batch = repository.createBatch('差旅报销', actor, { connectionId: 'guanghui', approvalCode: 'approval-1' })
+      repository.addBatchItems(batch.id, actor.authUserId, [
+        ['old-transport', '交通费'], ['new-transport', '交通费'], ['training', '差旅费'], ['travel', '差旅费'],
+      ].map(([id, classificationCategory], index) => ({
+        id, kind: 'invoice', originalFilename: `${id}.pdf`, storedPath: sourcePath, storedSizeBytes: 100,
+        classificationCategory, classificationStatus: 'confirmed', extractedTextExcerpt: '',
+        recognitionMethod: 'pdf_text', amountCents: (index + 1) * 100, amountVerificationStatus: 'verified',
+      })), actor)
+      const http = request(await testServers.listen(createApp(repository, { authOverride: actor, feishuIntegration: integration, storageDir })))
+      const path = `/api/batches/${batch.id}`
+      await http.get(`${path}/feishu/expense-types`).expect(200, {
+        categoryOptions: [
+          { value: 'travel-option', label: '差旅费' }, { value: 'transport-option', label: '市内交通费' },
+          { value: 'gh-training', label: '培训费' }, { value: 'gh-office', label: '办公费' },
+        ],
+      })
+      await http.patch(`${path}/items/category`).send({ item_ids: ['training'], category: '固定资产' }).expect(400)
+      await http.patch(`${path}/items/training`).send({ classification_category: '培训费', amount: 3, confirm_information: true }).expect(200)
+      await http.patch(`${path}/items/category`).send({ item_ids: ['new-transport'], category: '市内交通费' }).expect(200)
+      await http.patch(`${path}/items/new-transport`).send({ amount: 2, confirm_information: true }).expect(200)
+      const currentOptions = type.option
+      type.option = currentOptions.filter(({ value }) => value !== 'gh-training')
+      const stalePreview = await http.get(`${path}/feishu/preview?connectionId=guanghui`).expect(409)
+      expect(stalePreview.body.message).toContain('培训费')
+      type.option = currentOptions
+      const preview = (await http.get(`${path}/feishu/preview?connectionId=guanghui`).expect(200)).body
+      expect(preview.details).toMatchObject([
+        { reimbursementType: '市内交通费', invoiceCount: 2, amountCents: 300 },
+        { reimbursementType: '培训费', amountCents: 300 },
+        { reimbursementType: '差旅费', amountCents: 400 },
+      ])
+      await http.post(`${path}/feishu/submit`).send({
+        ...preview, reviewedItemIds: ['old-transport', 'new-transport', 'training', 'travel'],
+        workflowValues: {
+          'guanghui-company': 'guanghui-food', 'guanghui-business-type': 'daily-expense',
+          'guanghui-reimbursement-method': 'employee', 'guanghui-vat-special:travel-option': 'vat-no',
+          'guanghui-vat-special:transport-option': 'vat-no', 'guanghui-vat-special:gh-training': 'vat-no',
+        },
+      }).expect(200)
+      expect(api.createInstance).toHaveBeenCalledTimes(1)
+      expect(api.createInstance.mock.calls[0]?.[0]).toMatchObject({ id: 'guanghui' })
+      const form = api.createInstance.mock.calls[0]?.[1].form as Array<{ id: string; value: Array<Array<{ id: string; value: string }>> }>
+      expect(form.find((field) => field.id === config().fields.details)?.value.map((row) => row.find((field) => field.id === config().fields.detailType)?.value))
+        .toEqual(['transport-option', 'gh-training', 'travel-option'])
+      expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items[0]?.classification_category).toBe('交通费')
+    } finally {
+      await testServers.closeAll()
+      integration.close()
+      repository.close()
+    }
+  })
+
   it('replaces a stale company mapping only with the unique exact top-level field', async () => {
     const { api, integration } = await fixture()
     const changedDefinition = nativeAccountDefinition()

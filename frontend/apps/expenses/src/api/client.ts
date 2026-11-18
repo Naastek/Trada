@@ -42,6 +42,7 @@ export interface FeishuStatus { connections: FeishuConnection[]; connectionDraft
 export interface FeishuTarget { connectionId: string; connectionName: string; tenantKey: string; approvalName: string; approvalCode: string; approvalDefinitionId: string; connectionRevision: number; enabled: boolean; bound: boolean; selfBindAllowed: boolean; verifyOwnIdentityAllowed?: boolean; identityReason?: 'shared_identity_unavailable' | 'legacy_verification_required' | 'organization_verification_required' | 'admin_managed'; feishuUserName?: string }
 export interface FeishuTargets { targets: FeishuTarget[]; defaultConnectionId: string; defaultConnectionResolution: FeishuDefaultConnectionResolution }
 export const fetchFeishuTargets = (signal?: AbortSignal) => requestJson<FeishuTargets>('/api/feishu/targets', { signal })
+export const fetchBatchExpenseTypes = (batchId: string, signal?: AbortSignal) => requestJson<{ categoryOptions: Array<{ value: string; label: string }> }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/expense-types`, { signal })
 export const updateBatchFeishuTarget = (batchId: string, connectionId: string, expectedUpdatedAt: string) => requestJson<{ batch: Batch }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/target`, { method: 'PATCH', body: JSON.stringify({ connectionId, expectedUpdatedAt }) })
 export interface ReceiptAccountSetting { value: string; configured: boolean; updatedAt: string }
 export interface ExpensesSetupStatus {
@@ -127,7 +128,7 @@ export const verifyFeishuConnection = (connectionId: string) => requestJson<{ ok
 export const subscribeFeishuApprovalEvents = (connectionId: string) => requestJson<{ ok: boolean; approvalCode: string }>('/api/feishu/events/subscribe', { method: 'POST', body: JSON.stringify({ connectionId }) })
 export const readFeishuDefinition = (connectionId: string) => requestJson<FeishuDefinitionReadResult>('/api/feishu/definition/read', { method: 'POST', body: JSON.stringify({ connectionId }) })
 function connectionQuery(connectionId: string) { return `?connectionId=${encodeURIComponent(connectionId)}` }
-export const fetchFeishuOptions = (connectionId: string) => requestJson<{ accountOptions: Array<{ value: string; label: string }>; accountWidgetType: string; categoryOptions: Array<{ value: string; label: string }> }>(`/api/feishu/options${connectionQuery(connectionId)}`)
+export const fetchFeishuOptions = (connectionId: string, signal?: AbortSignal) => requestJson<{ accountOptions: Array<{ value: string; label: string }>; accountWidgetType: string; categoryOptions: Array<{ value: string; label: string }> }>(`/api/feishu/options${connectionQuery(connectionId)}`, { signal })
 export const feishuAuthorizeUrl = (connectionId = '') => apiUrl(`/api/feishu/oauth/authorize${connectionId ? connectionQuery(connectionId) : ''}`)
 export const saveFeishuAccountOption = (connectionId: string, accountOptionId: string) => requestJson<{ identity: FeishuIdentity }>('/api/feishu/identity/account', { method: 'PATCH', body: JSON.stringify({ connectionId, accountOptionId }) })
 export const fetchReceiptAccountSetting = () => requestJson<{ setting: ReceiptAccountSetting }>('/api/feishu/receipt-account')

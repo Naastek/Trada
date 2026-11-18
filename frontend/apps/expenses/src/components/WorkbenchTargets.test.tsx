@@ -6,7 +6,7 @@ import { selectChoice } from '../testChoice'
 import { EXPENSES_TOAST_EVENT } from './toastEvents'
 import { createWorkbenchTestFixture } from './workbenchTestFixture'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), saveDefaultFeishuConnection: vi.fn(), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), saveDefaultFeishuConnection: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 const feishuSettings = vi.hoisted(() => ({ open: vi.fn() }))
 vi.mock('../../../../integrations/feishuIdentity', async (importOriginal) => ({ ...await importOriginal<typeof import('../../../../integrations/feishuIdentity')>(), useFeishuSettings: () => feishuSettings }))
@@ -55,6 +55,26 @@ describe('Workbench saved approval target', () => {
     expect(api.saveDefaultFeishuConnection).not.toHaveBeenCalled()
     expect(api.previewFeishuSubmission).not.toHaveBeenCalled()
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
+  })
+
+  it('uses the selected organization expense types and keeps occupied historical categories visible', async () => {
+    setTargets({ connections: [{ id: 'primary', name: '上海实创', enabled: true }, { id: 'guanghui', name: '广荟食品', enabled: true }], identities: [{ connectionId: 'primary' }, { connectionId: 'guanghui' }], defaultConnectionId: 'primary' })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories: ['交通费', '固定资产'] })
+    await uploadFile()
+    await screen.findByRole('button', { name: /固定资产0 张/ })
+    api.fetchBatchExpenseTypes.mockResolvedValue({
+      categoryOptions: [{ label: '培训费', value: 'gh-training' }, { label: '办公费', value: 'gh-office' }, { label: '市内交通费', value: 'gh-city' }],
+    })
+    selectChoice(screen.getByRole('combobox', { name: '选择报销流程' }), 'guanghui')
+    await screen.findByRole('button', { name: /培训费0 张/ })
+    expect(screen.getByRole('button', { name: /办公费0 张/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /市内交通费0 张/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^交通费1 张/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /固定资产0 张/ })).not.toBeInTheDocument()
+    const category = screen.getByRole('combobox', { name: '本次文件分类' })
+    fireEvent.click(category)
+    expect(screen.getByRole('option', { name: '培训费' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: '交通费' })).not.toBeInTheDocument()
   })
 
   it('keeps an unselected batch blocked even when a personal default exists', async () => {

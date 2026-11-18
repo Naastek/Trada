@@ -118,11 +118,6 @@ export function assertOneToOneCategoryOptions(categoryOptions: Record<string, st
     throw new HttpError(400, `Expenses 分类必须与飞书报销类型一一对应，以下分类不能共用同一个选项：${categories.join('、')}`)
   }
 }
-export function assertCompleteCategoryOptions(categoryOptions: Record<string, string>, categories: string[]) {
-  const missing = categories.filter((category) => !categoryOptions[category])
-  if (missing.length) throw new HttpError(400, `请为以下 Expenses 分类配置飞书报销类型：${missing.join('、')}`)
-}
-
 function supportedReceiptAccountDisplayCondition(widget: Record<string, unknown>): { sourceWidgetId: string; values: string[] } | undefined {
   if (widget.display_condition == null) return undefined
   if (!object(widget.display_condition)) throw new HttpError(409, '收款账户的显示条件不受支持，请在飞书审批中使用单个“等于”条件后重新预览')

@@ -386,14 +386,14 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       touchBatch(batchId)
       writeAudit(actor, 'batch_item_recognized', null, `重新识别电子 PDF：${itemId}`)
     },
-    rerecognizeBatchItem(batchId, itemId, input, actor) {
-      const category = validateCategoryName(input.classificationCategory)
+    rerecognizeBatchItem(batchId, itemId, input, actor, allowedCategories) {
       db.exec('begin immediate')
       try {
         requireMutableBatch(batchId, actor.authUserId)
         const item = db.prepare('select * from expenses_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as unknown as BatchItemRow | undefined
         if (!item) throw new HttpError(404, '未找到该批次项目')
         if (item.kind !== 'invoice') throw new HttpError(400, '只有发票可以重新识别')
+        const category = validateCategoryName(input.classificationCategory, allowedCategories, item.classification_category)
         if (input.recognitionMethod === 'none') throw new HttpError(422, '未能从该发票读取可识别内容')
         db.prepare(`update expenses_batch_items
           set recognition_method = ?, extracted_text = ?, extracted_text_excerpt = ?, invoice_identity = ?,
@@ -708,7 +708,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
     },
-    updateBatchItem(batchId, itemId, input, actor) {
+    updateBatchItem(batchId, itemId, input, actor, allowedCategories) {
       let resolvedException: BatchException | null = null
       db.exec('begin immediate')
       try {
@@ -720,7 +720,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const params: Array<string | number | null> = []
         let category: string | undefined
         if (input.classification_category !== undefined) {
-          category = validateCategoryName(input.classification_category)
+          category = validateCategoryName(input.classification_category, allowedCategories, item.classification_category)
           changes.push("classification_category = ?", "classification_status = 'confirmed'")
           params.push(category)
         }
@@ -794,14 +794,14 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       if (!item) throw new HttpError(404, '未找到该报销项目')
       return { item, resolvedException }
     },
-    reclassifyBatchItems(batchId, input, actor) {
+    reclassifyBatchItems(batchId, input, actor, allowedCategories) {
       db.exec('begin immediate')
       try {
         requireMutableBatch(batchId, actor.authUserId)
         if (!plainObject(input) || !Array.isArray(input.item_ids)) throw new HttpError(400, 'item_ids 必须是项目 ID 数组')
         const itemIds = input.item_ids.map((id) => typeof id === 'string' ? id.trim() : '')
         if (!itemIds.length || itemIds.length > MAX_BATCH_ITEM_COUNT || itemIds.some((id) => !id) || new Set(itemIds).size !== itemIds.length) throw new HttpError(400, `item_ids 必须包含 1 到 ${MAX_BATCH_ITEM_COUNT} 个不重复的项目 ID`)
-        const category = validateCategoryName(input.category)
+        const category = validateCategoryName(input.category, allowedCategories)
         const placeholders = itemIds.map(() => '?').join(', ')
         const selectedItems = db.prepare(`select * from expenses_batch_items where batch_id = ? and id in (${placeholders})`).all(batchId, ...itemIds) as unknown as BatchItemRow[]
         if (selectedItems.length !== itemIds.length) throw new HttpError(404, '部分所选发票不属于当前批次')
@@ -844,7 +844,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       } catch (error) { db.exec('rollback'); throw error }
       return withDuplicateWarnings(readBatchItems(batchId))
     },
-    resolveBatchException(batchId, exceptionId, input, actor) {
+    resolveBatchException(batchId, exceptionId, input, actor, allowedCategories) {
       let item!: BatchItemRow; let exception!: BatchExceptionRow
       db.exec('begin immediate')
       try {
@@ -864,9 +864,10 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         item = foundItem
         let resolvedCategory: string | null
         if (hasCategory) {
-          resolvedCategory = validateCategoryName(input.category)
+          resolvedCategory = validateCategoryName(input.category, allowedCategories)
           const applyAsDefault = input.applyAsDefault === true
           if (applyAsDefault) {
+            assertDefaultCategory(resolvedCategory)
             const itemTypeKey = findDefaultableItemType(item, typeof input.itemTypeKey === 'string' ? input.itemTypeKey.trim() : undefined)
             const itemType = itemTypeMoveEntry(itemTypeKey, resolvedCategory)
             insertItemType(itemType)

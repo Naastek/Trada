@@ -8,7 +8,7 @@ import type { BatchItem, Exception } from '../api/client'
 import { selectChoice } from '../testChoice'
 import { createWorkbenchTestFixture } from './workbenchTestFixture'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const { batch, autoItem, exceptionItem, exception, renderLoaded, uploadInput, uploadFile, openDetail, registerMainHooks } = createWorkbenchTestFixture(api, Workbench, ToastProvider)
@@ -216,7 +216,7 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
-    const officeTarget = screen.getByRole('button', { name: /办公费0 张/ })
+    const officeTarget = await screen.findByRole('button', { name: /办公费0 张/ })
     expect(officeTarget).toBeVisible()
     fireEvent.click(officeTarget)
     expect(screen.getByRole('region', { name: '办公费 分类' })).toHaveTextContent('拖到此处调整分类')
@@ -389,7 +389,7 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories })
     await uploadFile()
 
-    expect(screen.getByRole('button', { name: /自定义类别 2000 张/ })).toBeVisible()
+    expect(await screen.findByRole('button', { name: /自定义类别 2000 张/ })).toBeVisible()
   })
 
   it('moves the whole checked selection when dragging any checked invoice', () => {
@@ -462,7 +462,9 @@ describe('Workbench', () => {
     await uploadFile()
     expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '解决异常' })).toBeDisabled()
-    selectChoice(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), '交通费')
+    const category = screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`)
+    await waitFor(() => expect(category).toBeEnabled())
+    selectChoice(category, '交通费')
     fireEvent.click(screen.getByLabelText('设为以后默认'))
     fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
     await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, exception.id, { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }))
@@ -475,7 +477,9 @@ describe('Workbench', () => {
     const onRefresh = vi.fn(async () => {})
     renderLoaded(undefined, { onRefresh })
     await uploadFile()
-    selectChoice(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), '交通费')
+    const category = screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`)
+    await waitFor(() => expect(category).toBeEnabled())
+    selectChoice(category, '交通费')
     fireEvent.click(screen.getByLabelText('设为以后默认'))
     fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
 
