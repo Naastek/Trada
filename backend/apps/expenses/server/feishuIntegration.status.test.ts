@@ -269,13 +269,13 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('requires every current Expenses category to have a Feishu reimbursement type', async () => {
+  it('allows a form connection with only the applicable legacy category mappings', async () => {
     const { integration } = await fixture()
     expect(() => integration.saveConnection({
       ...config(),
       categoryOptions: { 差旅费: 'travel-option' },
-    }, admin)).toThrow('交通费')
-    expect(integration.getStatus(admin).connections).toEqual([])
+    }, admin)).not.toThrow()
+    expect(integration.getStatus(admin).connections[0]?.categoryOptions).toEqual({ 差旅费: 'travel-option' })
     integration.close()
   })
 

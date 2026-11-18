@@ -1,11 +1,10 @@
 import { definitionFormWidgets,definitionObjects,text,widgetOptionChoices } from './feishuDefinitionModel.js'
-import { assertCompleteCategoryOptions,assertOneToOneCategoryOptions,assertSupportedAccountWidget,connectRequirements } from './feishuFormHelpers.js'
+import { assertOneToOneCategoryOptions,assertSupportedAccountWidget,connectRequirements } from './feishuFormHelpers.js'
 import type { FeishuConnection,FeishuFieldMapping } from './feishuTypes.js'
 import { HttpError } from './httpError.js'
 
-export function validateDefinition(connection: FeishuConnection, definition: Record<string, unknown>, categories: () => string[], accountOptionId = '') {
-  assertOneToOneCategoryOptions(connection.categoryOptions)
-  assertCompleteCategoryOptions(connection.categoryOptions, categories())
+export function validateDefinition(connection: FeishuConnection, definition: Record<string, unknown>, categoryMappings: Record<string, string> | undefined, accountOptionId = '') {
+  if (categoryMappings) assertOneToOneCategoryOptions(categoryMappings)
   const widgets = definitionObjects(definition)
   const byId = new Map<string, Record<string, unknown>>()
   for (const widget of widgets) { const id = text(widget.id); if (id && text(widget.type) && !byId.has(id)) byId.set(id, widget) }
@@ -42,9 +41,8 @@ export function validateDefinition(connection: FeishuConnection, definition: Rec
   const misplacedDetails = (['detailType', 'detailContent', 'detailDate', 'detailAmount'] as const).filter((key) => !detailSerialized.includes(fields[key]))
   if (misplacedDetails.length) throw new HttpError(409, `以下控件不属于已配置的费用明细：${misplacedDetails.join('、')}`)
   const detailTypeOptions = new Map(widgetOptionChoices(byId.get(fields.detailType)).map((option) => [option.value, option.label]))
-  const missingCategoryOptions = Object.entries(connection.categoryOptions).filter(([, optionId]) => !detailTypeOptions.has(optionId)).map(([category]) => category)
+  const missingCategoryOptions = Object.entries(categoryMappings ?? {}).filter(([, optionId]) => !detailTypeOptions.has(optionId)).map(([category]) => category)
   if (missingCategoryOptions.length) throw new HttpError(409, `审批定义中找不到以下报销类型选项：${missingCategoryOptions.join('、')}`)
   if (accountOptionId && ['radio', 'radioV2'].includes(widgetTypes.account) && !widgetOptionChoices(byId.get(fields.account)).some((option) => option.value === accountOptionId)) throw new HttpError(409, '审批定义中找不到当前用户配置的收款账户选项')
-  const categoryOptionLabels = Object.fromEntries(Object.entries(connection.categoryOptions).map(([category, optionId]) => [category, detailTypeOptions.get(optionId)!]))
-  return { fields, widgetTypes, categoryOptionLabels, connectRequirements: connectRequirements(definition, fields.details, fields.detailType) }
+  return { fields, widgetTypes, connectRequirements: connectRequirements(definition, fields.details, fields.detailType) }
 }

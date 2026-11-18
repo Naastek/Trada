@@ -4,7 +4,7 @@ import { mkdir,readFile,rename,rm } from 'node:fs/promises'
 import { join,resolve } from 'node:path'
 
 
-import type { AuthenticatedRequest } from './auth.js'
+import type { AuthenticatedRequest, ExpensesActor } from './auth.js'
 import { HttpError } from './httpError.js'
 import { recognizeInvoiceAmount } from './invoiceAmount.js'
 import { extractInvoiceIdentity } from './invoiceIdentity.js'
@@ -19,6 +19,21 @@ import type { ExpensesRouteContext } from './expensesRouteContext.js'
 
 export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<ExpensesRouteContext, 'requireActor' | 'repository' | 'options' | 'storageDir' | 'pdfFontPath' | 'now' | 'batchUpload' | 'attachmentUpload' | 'deleteStoredBatchFiles' | 'readPdfFile' | 'renderPdfPreview' | 'readablePreviewCache' | 'userCategoryFolders' | 'finalizeRuleChange'>) {
   const { requireActor, repository, options, storageDir, pdfFontPath, now, batchUpload, attachmentUpload, deleteStoredBatchFiles, readPdfFile, renderPdfPreview, readablePreviewCache, userCategoryFolders, finalizeRuleChange } = ctx
+  async function selectedExpenseTypes(batchId: string, actor: ExpensesActor) {
+    const batch = repository.getBatch(batchId, actor.authUserId)
+    if (!batch) throw new HttpError(404, '未找到该批次')
+    if (!batch.feishu_target_connection_id) return undefined
+    if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+    const { categoryOptions } = await options.feishuIntegration.batchExpenseTypes(batchId, actor)
+    return new Set(categoryOptions.map(({ label }) => label))
+  }
+
+  app.get('/api/batches/:id/feishu/expense-types', async (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+    response.json(await options.feishuIntegration.batchExpenseTypes(stringParam(request, 'id'), actor))
+  })
+
   app.post('/api/batches', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest), payload = isPlainObject(request.body) ? request.body : {}
     response.status(201).json({ batch: repository.createBatch(payload.title, actor, options.feishuIntegration?.defaultBatchTarget(actor)) })
@@ -91,7 +106,12 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
       const rawRequestedCategory = isPlainObject(request.body) ? request.body.category : undefined
       if (rawRequestedCategory !== undefined && typeof rawRequestedCategory !== 'string') throw new HttpError(400, '所选本次文件分类无效')
       const requestedCategory = rawRequestedCategory?.trim() ?? ''
-      if (requestedCategory && !effectiveRules.categories.some((category) => category.name === requestedCategory)) throw new HttpError(400, '所选本次文件分类不存在，请刷新后重新选择')
+      if (requestedCategory) {
+        const allowedCategories = await selectedExpenseTypes(batchId, actor)
+        if (!(allowedCategories?.has(requestedCategory) ?? effectiveRules.categories.some((category) => category.name === requestedCategory))) {
+          throw new HttpError(400, '所选本次文件分类不存在，请刷新后重新选择')
+        }
+      }
       const categoryFolders = userCategoryFolders()
       for (const file of files) {
         const id = randomUUID()
@@ -145,6 +165,11 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
           taxAmountCents: tax.taxAmountCents,
           ...(isException ? { exception: { reason: result.reason, candidates: result.candidates, matchedKeywords: result.matched_keywords } } : {}),
         })
+      }
+      const currentBatch = repository.getBatch(batchId, actor.authUserId)
+      if (requestedCategory && (currentBatch?.feishu_target_connection_id !== batch.feishu_target_connection_id
+        || currentBatch?.feishu_target_approval_code !== batch.feishu_target_approval_code)) {
+        throw new HttpError(409, '批次所选审批流程已变化，请刷新后重试')
       }
       const added = repository.addBatchUpload(batchId, actor.authUserId, prepared, preparedAttachments, actor)
       for (const item of prepared) committedPaths.add(item.storedPath)
@@ -263,11 +288,15 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
       const payload = isPlainObject(request.body) ? request.body : {}
       const category = typeof payload.category === 'string' ? payload.category.trim() : ''
       const effectiveRules = repository.effectiveRules()
-      if (!category || !effectiveRules.categories.some((entry) => entry.name === category)) throw new HttpError(400, '请选择有效的识别模块')
+      if (!category) throw new HttpError(400, '请选择有效的识别模块')
       const detail = repository.getBatchExportDetail(batchId, actor.authUserId)
       const item = detail?.items.find((entry) => entry.id === itemId)
       if (!item) throw new HttpError(404, '未找到该发票')
       if (item.kind !== 'invoice') throw new HttpError(400, '只有发票可以重新识别')
+      if (category !== item.classification_category && !detail?.batch.feishu_target_connection_id
+        && !effectiveRules.categories.some((entry) => entry.name === category)) {
+        throw new HttpError(400, '请选择有效的识别模块')
+      }
       const fileData = await readFile(item.stored_path)
       const extraction = item.media_type === 'application/pdf'
         ? await extractPdfText(fileData, options.ocrPage, item.original_filename)
@@ -278,6 +307,7 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
         .map((itemType) => itemType.key)
       const amount = recognizeInvoiceAmount(extraction.text, 'layout' in extraction ? extraction.layout : undefined)
       const tax = recognizeInvoiceTax(extraction.text, amount.amountCents)
+      const allowedCategories = category === item.classification_category ? undefined : await selectedExpenseTypes(batchId, actor)
       response.json({ item: repository.rerecognizeBatchItem(batchId, itemId, {
         recognitionMethod: extraction.method,
         extractedText: extraction.text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
@@ -288,7 +318,7 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
         amountVerificationStatus: amount.status,
         invoiceType: tax.invoiceType,
         taxAmountCents: tax.taxAmountCents,
-      }, actor) })
+      }, actor, allowedCategories) })
     } catch (error) { next(error) }
   })
   app.delete('/api/batches/:id/items/:itemId', async (request, response, next) => {
@@ -364,19 +394,31 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
     const items = repository.reorderBatchItems(batchId, payload.order, actor)
     response.json({ items, batch: repository.getBatch(batchId, actor.authUserId) })
   })
-  app.patch('/api/batches/:id/items/category', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
-    response.json(repository.reclassifyBatchItems(stringParam(request, 'id'), request.body, actor))
-  })
-  app.patch('/api/batches/:id/items/:itemId', (request, response) => {
+  app.patch('/api/batches/:id/items/category', async (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     const batchId = stringParam(request, 'id')
-    const result = repository.updateBatchItem(batchId, stringParam(request, 'itemId'), request.body, actor)
+    const allowedCategories = await selectedExpenseTypes(batchId, actor)
+    response.json(repository.reclassifyBatchItems(batchId, request.body, actor, allowedCategories))
+  })
+  app.patch('/api/batches/:id/items/:itemId', async (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const batchId = stringParam(request, 'id')
+    const itemId = stringParam(request, 'itemId')
+    const category = isPlainObject(request.body) ? request.body.classification_category : undefined
+    const existing = typeof category === 'string' ? repository.getBatchDetail(batchId, actor.authUserId)?.items.find((item) => item.id === itemId) : undefined
+    const allowedCategories = typeof category === 'string' && category.trim() !== existing?.classification_category
+      ? await selectedExpenseTypes(batchId, actor)
+      : undefined
+    const result = repository.updateBatchItem(batchId, itemId, request.body, actor, allowedCategories)
     response.json({ ...result, batch: repository.getBatch(batchId, actor.authUserId) })
   })
-  app.post('/api/batches/:id/exceptions/:exceptionId/resolve', (request, response) => {
+  app.post('/api/batches/:id/exceptions/:exceptionId/resolve', async (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    const result = repository.resolveBatchException(stringParam(request, 'id'), stringParam(request, 'exceptionId'), request.body, actor)
+    const batchId = stringParam(request, 'id')
+    const allowedCategories = isPlainObject(request.body) && typeof request.body.category === 'string' && request.body.category.trim()
+      ? await selectedExpenseTypes(batchId, actor)
+      : undefined
+    const result = repository.resolveBatchException(batchId, stringParam(request, 'exceptionId'), request.body, actor, allowedCategories)
     if (isPlainObject(request.body) && request.body.applyAsDefault === true) finalizeRuleChange(actor)
     response.json(result)
   })

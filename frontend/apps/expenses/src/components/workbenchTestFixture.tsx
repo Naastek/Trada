@@ -6,7 +6,7 @@ import { EXPENSES_TOAST_EVENT } from './toastEvents'
 
 type WorkbenchMockApi = Record<
   'createBatch' | 'uploadBatchItems' | 'fetchBatch' | 'fetchBatches' |
-  'fetchFeishuStatus' | 'fetchFeishuTargets' | 'updateBatchFeishuTarget' | 'fetchReceiptAccountSetting' | 'saveReceiptAccountSetting',
+  'fetchFeishuStatus' | 'fetchBatchExpenseTypes' | 'fetchFeishuTargets' | 'updateBatchFeishuTarget' | 'fetchReceiptAccountSetting' | 'saveReceiptAccountSetting',
   Mock
 >
 
@@ -22,10 +22,12 @@ export function createWorkbenchTestFixture(
   const exception: Exception = { id: 'exception-1', batch_id: batch.id, batch_item_id: exceptionItem.id, reason: '无法确定分类', candidates: ['交通费'], matched_keywords: ['出租车'], item_type_candidates: [{ key: '交通服务', default_category: '交通费' }], status: 'open', resolved_category: null, resolved_by: null, resolved_at: null, created_at: batch.created_at }
 
   function renderLoaded(payload = { batch, items: [autoItem, exceptionItem, itinerary], exceptions: [exception] }, props: Partial<ComponentProps<typeof Workbench>> = {}) {
+    const categories = props.categories ?? ['交通费', '办公费']
+    api.fetchBatchExpenseTypes.mockResolvedValue({ categoryOptions: categories.map((label) => ({ label, value: label })) })
     api.createBatch.mockResolvedValue({ batch })
     api.uploadBatchItems.mockResolvedValue({ items: payload.items, exceptions: payload.exceptions })
     api.fetchBatch.mockResolvedValue(payload)
-    return render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench categories={['交通费', '办公费']} {...props} /></ToastProvider>)
+    return render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench categories={categories} {...props} /></ToastProvider>)
   }
   function uploadInput() {
     const input = document.querySelector<HTMLInputElement>('.workbench-queue-import .file-input-native')

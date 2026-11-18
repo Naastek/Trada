@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createExpensesFeishuApi,errorText,FeishuCreateRejected,type FeishuApi } from './feishuApi.js'
 import { buildConnectFields } from './feishuConnectFields.js'
 import { validateDefinition } from './feishuDefinitionValidation.js'
-import { activityMetadata,activityTypeMatchesCategory,approvalDefinitionFingerprint,assertCompleteCategoryOptions,assertOneToOneCategoryOptions,assertSupportedAccountWidget,connectionDraftInput,formFingerprint,normalizedReceiptAccount,pickTopLevelWidget,pickWidget,receiptAccountIsVisible,receiptAccountRequirement,returnedTaskSnapshot,stableConnectionId,workflowFieldValue } from './feishuFormHelpers.js'
+import { activityMetadata,activityTypeMatchesCategory,approvalDefinitionFingerprint,assertOneToOneCategoryOptions,assertSupportedAccountWidget,connectionDraftInput,formFingerprint,normalizedReceiptAccount,pickTopLevelWidget,pickWidget,receiptAccountIsVisible,receiptAccountRequirement,returnedTaskSnapshot,stableConnectionId,workflowFieldValue } from './feishuFormHelpers.js'
 import { previewFromItems } from './feishuPreviewSummary.js'
 import { assertRevisionSourceFile, createRevisionWorker, failRevisionPreparation, revisionDirectory } from './feishuRevision.js'
 import { recoverFeishuState } from './feishuStartupRecovery.js'
@@ -128,15 +128,17 @@ export class ExpensesFeishuIntegration {
   private connection(connectionId = CONNECTION_ID, required = true): FeishuConnection | null {
     const row = this.connectionRow(connectionId)
     if (!row) { if (required) throw new HttpError(409, '尚未配置飞书集成'); return null }
-    const storedCategoryOptions = JSON.parse(row.category_options_json) as Record<string, string>
-    const currentCategories = new Set(this.repository.effectiveRules().categories.map((category) => category.name))
-    const categoryOptions = Object.fromEntries(Object.entries(storedCategoryOptions).filter(([category]) => currentCategories.has(category)))
+    const categoryOptions = JSON.parse(row.category_options_json) as Record<string, string>
     return { id: row.id, name: row.name, approvalName: row.approval_name, appId: row.app_id, appSecret: this.decrypt(row.encrypted_app_secret), hasAppSecret: true, verificationToken: row.encrypted_verification_token ? this.decrypt(row.encrypted_verification_token) : '', hasVerificationToken: Boolean(row.encrypted_verification_token), tenantKey: row.tenant_key, approvalCode: row.approval_code, approvalDefinitionId: row.approval_definition_id, oauthRedirectUrl: row.oauth_redirect_url, enabled: Boolean(row.enabled), submitMode: row.submit_mode, fields: JSON.parse(row.fields_json) as FeishuFieldMapping, categoryOptions, revision: row.revision, updatedAt: row.updated_at }
   }
   private connections() {
     return (this.db.prepare('select id from expenses_feishu_connections order by case when id=? then 0 else 1 end, updated_at desc, id').all(CONNECTION_ID) as Array<{ id: string }>).map((row) => this.connection(row.id)!)
   }
-  private publicConnection(connection: FeishuConnection | null) { if (!connection) return null; return { id: connection.id, name: connection.name, approvalName: connection.approvalName, appId: connection.appId, hasAppSecret: connection.hasAppSecret, hasVerificationToken: connection.hasVerificationToken, tenantKey: connection.tenantKey, approvalCode: connection.approvalCode, approvalDefinitionId: connection.approvalDefinitionId, oauthRedirectUrl: connection.oauthRedirectUrl, enabled: connection.enabled, submitMode: connection.submitMode, fields: connection.fields, categoryOptions: connection.categoryOptions, revision: connection.revision, updatedAt: connection.updatedAt } }
+  private currentCategoryMappings(connection: FeishuConnection) {
+    const names = new Set(this.repository.effectiveRules().categories.map(({ name }) => name))
+    return Object.fromEntries(Object.entries(connection.categoryOptions).filter(([name]) => names.has(name)))
+  }
+  private publicConnection(connection: FeishuConnection | null) { if (!connection) return null; return { id: connection.id, name: connection.name, approvalName: connection.approvalName, appId: connection.appId, hasAppSecret: connection.hasAppSecret, hasVerificationToken: connection.hasVerificationToken, tenantKey: connection.tenantKey, approvalCode: connection.approvalCode, approvalDefinitionId: connection.approvalDefinitionId, oauthRedirectUrl: connection.oauthRedirectUrl, enabled: connection.enabled, submitMode: connection.submitMode, fields: connection.fields, categoryOptions: this.currentCategoryMappings(connection), revision: connection.revision, updatedAt: connection.updatedAt } }
   private connectionDraft(actor: ExpensesActor, connectionId = CONNECTION_ID): FeishuConnectionDraft | null {
     this.requireAdmin(actor)
     const row = this.db.prepare('select * from expenses_feishu_connection_drafts_v2 where connection_id = ? and auth_user_id = ?').get(connectionId, actor.authUserId) as unknown as ConnectionDraftRow | undefined
@@ -318,14 +320,17 @@ export class ExpensesFeishuIntegration {
       if (currentCategories.has(category) && optionId) categoryOptions[category] = optionId
     }
     assertOneToOneCategoryOptions(categoryOptions)
-    assertCompleteCategoryOptions(categoryOptions, [...currentCategories])
+    const historicalMappings = existing?.approvalCode === text(input.approvalCode)
+      && existing?.fields.detailType === fields.detailType
+      ? Object.fromEntries(Object.entries(existing.categoryOptions).filter(([category]) => !currentCategories.has(category)))
+      : {}
     const timestamp = this.timestamp()
     this.db.exec('begin immediate')
     try {
       if (existing) archiveConnectionRevision(this.db, connectionId, timestamp)
       this.db.prepare(`insert into expenses_feishu_connections(id,name,approval_name,app_id,encrypted_app_secret,encrypted_verification_token,tenant_key,approval_code,approval_definition_id,oauth_redirect_url,enabled,submit_mode,fields_json,category_options_json,revision,updated_at)
         values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do update set name=excluded.name,approval_name=excluded.approval_name,app_id=excluded.app_id,encrypted_app_secret=excluded.encrypted_app_secret,encrypted_verification_token=excluded.encrypted_verification_token,tenant_key=excluded.tenant_key,approval_code=excluded.approval_code,approval_definition_id=excluded.approval_definition_id,oauth_redirect_url=excluded.oauth_redirect_url,enabled=excluded.enabled,submit_mode=excluded.submit_mode,fields_json=excluded.fields_json,category_options_json=excluded.category_options_json,revision=expenses_feishu_connections.revision+1,updated_at=excluded.updated_at`
-      ).run(connectionId, text(input.name), text(input.approvalName), text(input.appId), this.encrypt(appSecret), verificationToken ? this.encrypt(verificationToken) : '', text(input.tenantKey), text(input.approvalCode), text(input.approvalDefinitionId), text(input.oauthRedirectUrl), input.enabled === false ? 0 : 1, input.submitMode === 'automatic' ? 'automatic' : 'review', JSON.stringify(fields), JSON.stringify(categoryOptions), 1, timestamp)
+      ).run(connectionId, text(input.name), text(input.approvalName), text(input.appId), this.encrypt(appSecret), verificationToken ? this.encrypt(verificationToken) : '', text(input.tenantKey), text(input.approvalCode), text(input.approvalDefinitionId), text(input.oauthRedirectUrl), input.enabled === false ? 0 : 1, input.submitMode === 'automatic' ? 'automatic' : 'review', JSON.stringify(fields), JSON.stringify({ ...historicalMappings, ...categoryOptions }), 1, timestamp)
       this.db.prepare('delete from expenses_feishu_connection_drafts_v2 where connection_id = ? and auth_user_id = ?').run(connectionId, actor.authUserId)
       if (connectionId === CONNECTION_ID) this.db.prepare('delete from expenses_feishu_connection_drafts where auth_user_id = ?').run(actor.authUserId)
       this.db.exec('commit')
@@ -343,7 +348,7 @@ export class ExpensesFeishuIntegration {
       publicConnection: (connection) => this.publicConnection(connection),
       getApprovalDefinition: (connection) => this.api.getApprovalDefinition(connection),
       getApprovalInstance: (connection, code) => this.api.getApprovalInstance(connection, code),
-      validateDefinition: (connection, definition) => { validateDefinition(connection, definition, () => this.repository.effectiveRules().categories.map((category) => category.name)) },
+      validateDefinition: (connection, definition) => { validateDefinition(connection, definition, this.currentCategoryMappings(connection)) },
       encrypt: (plainText) => this.encrypt(plainText), timestamp: () => this.timestamp(),
     })
   }
@@ -351,8 +356,8 @@ export class ExpensesFeishuIntegration {
     this.requireAdmin(actor)
     const connection = this.connection(stableConnectionId(connectionIdInput))!
     const definition = await this.api.getApprovalDefinition(connection)
-    validateDefinition(connection, definition, () => this.repository.effectiveRules().categories.map((category) => category.name))
-    return { ok: true, approvalCode: connection.approvalCode, definitionName: approvalDefinitionName(definition), checkedFields: Object.keys(connection.fields).length, checkedCategoryOptions: Object.keys(connection.categoryOptions).length }
+    validateDefinition(connection, definition, this.currentCategoryMappings(connection))
+    return { ok: true, approvalCode: connection.approvalCode, definitionName: approvalDefinitionName(definition), checkedFields: Object.keys(connection.fields).length, checkedCategoryOptions: Object.keys(this.currentCategoryMappings(connection)).length }
   }
   async readDefinition(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) {
     const connection = this.definitionConnection(actor, stableConnectionId(connectionIdInput))
@@ -384,6 +389,40 @@ export class ExpensesFeishuIntegration {
     return { ok: true, approvalCode: connection.approvalCode, definitionName: approvalDefinitionName(definition), fields, categoryOptions: categoryOptionMap(categories, categoryChoices, connection.categoryOptions), categoryChoices, accountChoices, accountWidgetType: text(accountWidget?.type), companyChoices, companyWidgetType: text(companyWidget?.type) }
   }
   async subscribeApproval(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { this.requireAdmin(actor); const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.verificationToken) throw new HttpError(400, '请先填写并保存飞书 Verification Token'); await this.api.subscribeApproval(connection); return { ok: true, approvalCode: connection.approvalCode } }
+  private expenseTypeChoices(connection: FeishuConnection, definition: Record<string, unknown>) {
+    const detail = widgetById(definition, connection.fields.details)
+    const widget = widgetById(detail, connection.fields.detailType)
+    const choices = widgetOptionChoices(widget)
+    if (text(detail?.type) !== 'fieldList' || !['radio', 'radioV2'].includes(text(widget?.type)) || !choices.length) {
+      throw new HttpError(409, '当前飞书表单的费用类型选项不可用，请核对审批流程配置')
+    }
+    if (new Set(choices.map(({ label }) => label)).size !== choices.length) {
+      throw new HttpError(409, '当前飞书表单有同名费用类型，请调整飞书表单后重试')
+    }
+    return choices
+  }
+
+  async batchExpenseTypes(batchId: string, actor: ExpensesActor) {
+    const batch = this.repository.getBatch(batchId, actor.authUserId)
+    if (!batch) throw new HttpError(404, '未找到该报销批次')
+    const connectionId = batch.feishu_target_connection_id
+    if (!connectionId) throw new HttpError(409, '请先选择报销流程')
+    const revision = this.revisionForBatch(batchId, actor)
+    const active = this.connection(connectionId)!
+    const connection = revision ? this.revisionReader(revision, true).connection : active
+    if (!active.enabled || connection.approvalCode !== batch.feishu_target_approval_code) {
+      throw new HttpError(409, '批次所选审批流程已变化，请重新选择')
+    }
+    const definition = await this.api.getApprovalDefinition(connection)
+    const current = this.repository.getBatch(batchId, actor.authUserId)
+    if (current?.feishu_target_connection_id !== connectionId
+      || current.feishu_target_approval_code !== batch.feishu_target_approval_code
+      || this.connectionRow(connectionId)?.revision !== active.revision) {
+      throw new HttpError(409, '批次所选审批流程已变化，请刷新后重试')
+    }
+    return { categoryOptions: this.expenseTypeChoices(connection, definition) }
+  }
+
   async availableOptions(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const definition = await this.api.getApprovalDefinition(connection); const accountWidget = widgetById(definition, connection.fields.account); return { connectionId: connection.id, accountOptions: widgetOptionChoices(accountWidget), accountWidgetType: text(accountWidget?.type), categoryOptions: widgetOptionChoices(widgetById(definition, connection.fields.detailType)), actorAuthUserId: actor.authUserId } }
   private identityFromRow(row: IdentityRow): FeishuIdentityLink { return { connectionId: row.connection_id, authUserId: row.auth_user_id, feishuUserId: row.feishu_user_id, feishuUserName: row.feishu_user_name, accountOptionId: row.account_option_id, adminManaged: Boolean(row.admin_managed), updatedAt: row.updated_at } }
   identity(authUserId: string, connectionId = CONNECTION_ID) {
@@ -699,7 +738,10 @@ export class ExpensesFeishuIntegration {
     const approvalDefinition = await this.api.getApprovalDefinition(connection)
     const identity = revision ? this.identity(actor.authUserId, connection.id) : this.creationIdentity(actor.authUserId, connection.id)
     if (!identity) throw new HttpError(409, '请先绑定飞书账号')
-    const definition = validateDefinition(connection, approvalDefinition, () => this.repository.effectiveRules().categories.map((category) => category.name), identity.accountOptionId)
+    const definition = validateDefinition(connection, approvalDefinition, undefined, identity.accountOptionId)
+    const categoryChoices = this.expenseTypeChoices(connection, approvalDefinition)
+    const optionsById = new Map(categoryChoices.map(({ value, label }) => [value, label]))
+    const idsByLabel = new Map(categoryChoices.map(({ value, label }) => [label, value]))
     const companyWidget = text(definition.fields.company) ? widgetById(approvalDefinition, text(definition.fields.company)) : undefined
     const companyField = companyWidget ? {
       widgetId: text(companyWidget.id),
@@ -710,14 +752,18 @@ export class ExpensesFeishuIntegration {
     if (!forGrouping) {
       assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items)
     }
-    const preview = previewFromItems(detail.items, actor, groups)
-    const unmapped = preview.details.filter((row) => !connection.categoryOptions[row.category]).map((row) => row.category)
-    if (!forGrouping && unmapped.length) throw new HttpError(409, `以下报销类型尚未映射到飞书选项：${unmapped.join('、')}`)
+    const categoryOptions = Object.fromEntries([...new Set(detail.items.map((item) => text(item.classification_category)))].map((category) => {
+      const legacyId = Object.hasOwn(connection.categoryOptions, category) ? connection.categoryOptions[category] : undefined
+      return [category, idsByLabel.get(category) ?? (legacyId && optionsById.has(legacyId) ? legacyId : '')]
+    }))
+    const preview = previewFromItems(detail.items, actor, groups, categoryOptions)
+    const unmapped = preview.details.filter((row) => !categoryOptions[row.category]).map((row) => row.category)
+    if (!forGrouping && unmapped.length) throw new HttpError(409, `以下报销类型在当前飞书表单中不可用，请重新选择：${[...new Set(unmapped)].join('、')}`)
     const connectRows = forGrouping ? preview.details.filter((row) => row.groupId === invoiceGroupId) : preview.details
-    const usedCategoryOptionIds = new Set(connectRows.map((row) => connection.categoryOptions[row.category]).filter(Boolean))
+    const usedCategoryOptionIds = new Set(connectRows.map((row) => categoryOptions[row.category]).filter(Boolean))
     const requiredConnectFields = definition.connectRequirements.filter((requirement) => (!forGrouping || requirement.placement === 'detailRow')
       && (requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.some((optionId) => usedCategoryOptionIds.has(optionId))))
-    const fields = await buildConnectFields({ requiredConnectFields, connection, categoryOptions: connection.categoryOptions, previewDetails: connectRows, feishuUserId: identity.feishuUserId, api: this.api, activityMetadataFor: (currentConnection, code) => this.activityMetadataFor(currentConnection, code), connectMetadataBudgetMs: this.options.connectMetadataBudgetMs })
+    const fields = await buildConnectFields({ requiredConnectFields, connection, categoryOptions, previewDetails: connectRows, feishuUserId: identity.feishuUserId, api: this.api, activityMetadataFor: (currentConnection, code) => this.activityMetadataFor(currentConnection, code), connectMetadataBudgetMs: this.options.connectMetadataBudgetMs })
     const groupFields = new Map(groups.map((group) => {
       const applicable = fields.filter((field) => field.groupId === group.id)
       const required = applicable.filter((field) => field.required)
@@ -738,8 +784,8 @@ export class ExpensesFeishuIntegration {
       media_type: attachment.media_type,
       stored_size_bytes: attachment.stored_size_bytes,
     }))
-    const normalizedDetails = preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] }))
-    const workflow = workflowFields(approvalDefinition, definition.fields, [...new Map(normalizedDetails.map((row) => [row.category, row])).values()], connection.categoryOptions)
+    const normalizedDetails = preview.details.map((row) => ({ ...row, reimbursementType: optionsById.get(categoryOptions[row.category]), expenseTypeOptionId: categoryOptions[row.category] }))
+    const workflow = workflowFields(approvalDefinition, definition.fields, [...new Map(normalizedDetails.map((row) => [row.category, row])).values()], categoryOptions)
     const accountWidget = widgetById(approvalDefinition, definition.fields.account)
     const topLevelWidgets = definitionFormWidgets(approvalDefinition)
     const accountRequirement = ['textarea', 'input'].includes(definition.widgetTypes.account)
@@ -968,7 +1014,7 @@ export class ExpensesFeishuIntegration {
         ...selectedWorkflowFields.filter(({ field }) => field.placement === 'topLevel').map(({ field, value }) => ({ id: field.widgetId, type: field.type, value })),
         { id: f.reason, type: preview.widgetTypes.reason, value: reimbursementReason },
         { id: f.details, type: 'fieldList', value: preview.details.map((row) => [
-          { id: f.detailType, type: preview.widgetTypes.detailType, value: connection.categoryOptions[row.category] },
+          { id: f.detailType, type: preview.widgetTypes.detailType, value: row.expenseTypeOptionId },
           { id: f.detailContent, type: preview.widgetTypes.detailContent, value: row.groupLabel ? `${row.reimbursementType} · ${row.groupLabel}` : row.reimbursementType },
           { id: f.detailDate, type: 'date', value: `${exportDate}T00:00:00+08:00` },
           { id: f.detailAmount, type: preview.widgetTypes.detailAmount, value: row.amountCents / 100 },

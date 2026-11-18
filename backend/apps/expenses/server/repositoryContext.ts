@@ -263,11 +263,14 @@ export function createRepositoryContext({ sqlitePath }: { sqlitePath: string }) 
     if (!title || title.length > 120) throw new HttpError(400, '批次名称不能为空且不能超过 120 字')
     return title
   }
-  function validateCategoryName(input: unknown): string {
+  function validateCategoryName(input: unknown, allowedCategories?: ReadonlySet<string>, existingCategory?: string | null): string {
     if (typeof input !== 'string') throw new HttpError(400, 'classification_category 必须是文本')
     const category = input.trim()
     if (!category || category.length > 60) throw new HttpError(400, '分类不能为空且不能超过 60 字')
-    assertDefaultCategory(category)
+    if (RESERVED_CATEGORY_NAMES.has(category)) throw new HttpError(400, '请选择有效的报销类目')
+    if (category === existingCategory) return category
+    if (!allowedCategories) assertDefaultCategory(category)
+    else if (!allowedCategories.has(category)) throw new HttpError(400, '请选择当前飞书表单中的费用类型')
     return category
   }
   function validatePdfCornerConfig(input: unknown): PdfCornerConfig {
