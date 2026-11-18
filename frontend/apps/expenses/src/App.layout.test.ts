@@ -45,9 +45,10 @@ describe('Expenses workbench desktop layout', () => {
 
   it('keeps the review toolbar and category tabs inside narrow workspaces', () => {
     expect(css).toMatch(/\.workbench-category-tabs \{[^}]*display: flex;[^}]*overflow-x: auto;/)
+    expect(css).toMatch(/\.workbench-category-tab \{[^}]*grid-template-columns: max-content;[^}]*flex: 0 0 max-content;[^}]*width: max-content;[^}]*min-width: max-content;[^}]*padding: 9px 12px;/)
     expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-review > header \{[^}]*flex-direction: column;/)
     expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tabs \{[^}]*overflow-x: auto;/)
-    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tab \{[^}]*min-width: 0;[^}]*max-width: none;/)
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tab \{[^}]*width: max-content;[^}]*min-width: max-content;[^}]*max-width: none;[^}]*padding-inline: 10px;/)
   })
 
   it('lets the drag overlay inherit the measured source-card size', () => {
