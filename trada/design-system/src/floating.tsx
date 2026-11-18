@@ -70,6 +70,8 @@ export function useFloatingLayerPosition(
       left = side === 'left' ? rect.left - width - distance : rect.right + distance
       top = align === 'start' ? rect.top : align === 'end' ? rect.bottom - height : rect.top + (rect.height - height) / 2
     }
+    let minLeft = margin
+    let maxLeft = viewportWidth - width - margin
     let visible = point || !hideWhenAnchorOutOfView || (rect.width === 0 && rect.height === 0)
       || (rect.right > 0 && rect.left < viewportWidth && rect.bottom > 0 && rect.top < viewportHeight)
     if (visible && !point && hideWhenAnchorOutOfView && anchor && rect.width > 0) {
@@ -79,13 +81,19 @@ export function useFloatingLayerPosition(
         if (/(auto|scroll|hidden|clip)/.test(`${css.overflow}${css.overflowX}${css.overflowY}`)) {
           const boundary = parent.getBoundingClientRect()
           if (rect.right <= boundary.left || rect.left >= boundary.right || rect.bottom <= boundary.top || rect.top >= boundary.bottom) visible = false
+          const nextMinLeft = Math.max(minLeft, Math.round(boundary.left) + margin)
+          const nextMaxLeft = Math.min(maxLeft, Math.round(boundary.right) - width - margin)
+          if (nextMinLeft <= nextMaxLeft) {
+            minLeft = nextMinLeft
+            maxLeft = nextMaxLeft
+          }
         }
         // Fixed modals escape background scrolling containers, but their own clipping still applies.
         if (parent === modalScope) break
       }
     }
     const next = { placement: (align === 'center' ? side : `${side}-${align}`) as FloatingPlacement,
-      style: { position: 'fixed' as const, left: clamp(Math.round(left), margin, viewportWidth - width - margin),
+      style: { position: 'fixed' as const, left: clamp(Math.round(left), minLeft, maxLeft),
         top: clamp(Math.round(top), margin, viewportHeight - height - margin),
         width: matchAnchorWidth ? width : undefined, visibility: visible ? undefined : 'hidden' as const,
         zIndex: 'var(--trada-z-popover)' } }

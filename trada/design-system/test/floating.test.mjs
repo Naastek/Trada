@@ -140,6 +140,19 @@ test('a non-modal popover still hides when its trigger leaves a scroll container
   assert.equal(document.querySelector('.trada-floating-layer').style.visibility, 'hidden')
 })
 
+test('a centered tooltip stays within its scroll container horizontal bounds', async () => {
+  const scroller = document.createElement('div')
+  scroller.style.overflow = 'auto'
+  scroller.getBoundingClientRect = () => ({ left: 200, right: 750, top: 100, bottom: 500, width: 550, height: 400 })
+  document.body.append(scroller)
+  scroller.append(anchor.current)
+  anchor.current.getBoundingClientRect = () => ({ left: 216, right: 240, top: 120, bottom: 144, width: 24, height: 24 })
+  await render({ placement: 'bottom', width: 280, role: 'tooltip' })
+  const layer = document.querySelector('.trada-floating-layer')
+  assert.equal(layer.style.left, '212px')
+  assert.notEqual(layer.style.visibility, 'hidden')
+})
+
 test('pointer position stays inside a narrow viewport and closing hides stale actions immediately', async () => {
   await render({ anchorPoint: { x: 795, y: 595 } })
   const layer = document.querySelector('.trada-floating-layer')

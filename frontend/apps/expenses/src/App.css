@@ -388,7 +388,6 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-classified-results > summary { padding: 12px 2px 4px; color: var(--color-brand); font-size: 12px; font-weight: 700; cursor: pointer; }
 .workbench-classified-results[open] > summary { margin-bottom: 8px; }
 .workbench-category-focus { display: grid; min-width: 0; gap: 9px; }
-.workbench-category-drag-hint { margin: 0; color: var(--color-text-secondary); font-size: 12px; line-height: 1.45; }
 .workbench-category-tabs { display: flex; min-width: 0; gap: 7px; overflow-x: auto; padding: 1px 1px 4px; }
 .workbench-category-tab { display: grid; flex: 1 0 84px; min-width: 0; max-width: none; gap: 3px; padding: 9px 10px; border: 1px solid var(--color-border-medium); border-radius: 7px; background: var(--color-surface); color: var(--color-text-secondary); font: inherit; text-align: left; transition: border-color .15s, background-color .15s, box-shadow .15s; }
 .workbench-category-tab:hover, .workbench-category-tab:focus-visible { border-color: color-mix(in srgb, var(--color-brand) 55%, var(--color-border-medium)); outline: none; }

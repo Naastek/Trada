@@ -124,6 +124,10 @@ describe('Workbench', () => {
     expect(screen.queryByText('一次下载台账与附件 PDF')).not.toBeInTheDocument()
     expect(screen.queryByText('每次导入都会追加在这里，并自动进入右侧分类。')).not.toBeInTheDocument()
     expect(screen.queryByText('勾选多张后，右键任意已选发票批量归类；也可拖动单张调整。')).not.toBeInTheDocument()
+    const heading = screen.getByRole('heading', { name: '分类审核看板' })
+    const titleRow = heading.closest('.panel-title-row')
+    expect(titleRow).not.toBeNull()
+    expect(within(titleRow as HTMLElement).getByRole('button', { name: '批量归类说明' })).toBeInTheDocument()
   })
 
   it('keeps the new-batch guidance before the first import', () => {
