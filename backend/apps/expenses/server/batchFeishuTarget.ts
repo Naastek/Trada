@@ -42,7 +42,8 @@ export function setBatchFeishuTarget(db: DatabaseSync, batchId: string, target: 
       const groups = callbacks.readBatch().invoiceApprovalGroups ?? []
       if (groups.length) db.prepare('update expenses_batches set invoice_approval_groups_json=? where id=?').run(JSON.stringify(groups.map((group) => ({ ...group, bindings: {} }))), batchId)
       callbacks.touchBatch(batchId)
-      callbacks.writeAudit(actor, 'batch_feishu_target_selected', null, `选择报销批次审批流程：${batchId} / ${target.connectionId}`)
+      if (target.connectionId) callbacks.writeAudit(actor, 'batch_feishu_target_selected', null, `选择报销批次审批流程：${batchId} / ${target.connectionId}`)
+      else callbacks.writeAudit(actor, 'batch_feishu_target_cleared', null, `清空报销批次审批流程：${batchId}`)
     }
     db.exec('commit')
   } catch (error) { db.exec('rollback'); throw error }

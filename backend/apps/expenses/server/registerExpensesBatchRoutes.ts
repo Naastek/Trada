@@ -36,7 +36,8 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
 
   app.post('/api/batches', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest), payload = isPlainObject(request.body) ? request.body : {}
-    response.status(201).json({ batch: repository.createBatch(payload.title, actor, options.feishuIntegration?.defaultBatchTarget(actor)) })
+    const target = payload.useDefaultFeishuTarget === false ? undefined : options.feishuIntegration?.defaultBatchTarget(actor)
+    response.status(201).json({ batch: repository.createBatch(payload.title, actor, target) })
   })
   app.patch('/api/batches/:id/invoice-groups', async (request, response, next) => {
     try {

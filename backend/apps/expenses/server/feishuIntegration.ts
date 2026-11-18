@@ -185,6 +185,10 @@ export class ExpensesFeishuIntegration {
     return defaultBatchTarget(defaultConnectionId ? this.connection(defaultConnectionId, false) : null, actor.authUserId, (userId, id) => this.creationIdentity(userId, id))
   }
   selectBatchTarget(batchId: string, connectionIdInput: unknown, expectedUpdatedAt: unknown, actor: ExpensesActor, sharedEnabled = false) {
+    if (connectionIdInput === '') {
+      const version = typeof expectedUpdatedAt === 'string' ? expectedUpdatedAt.trim() : ''
+      return this.repository.setBatchFeishuTarget(batchId, { connectionId: '', approvalCode: '' }, version, actor)
+    }
     const connectionId = stableConnectionId(connectionIdInput, false)
     const connection = this.connection(connectionId)!
     const capability = this.selfBindingCapability(actor.authUserId, connectionId, sharedEnabled)

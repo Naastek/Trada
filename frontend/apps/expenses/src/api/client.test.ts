@@ -71,7 +71,7 @@ describe('Expenses API client', () => {
     await resolveException('batch-1', 'exception-1', { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' })
     await deleteBatch('batch-1')
 
-    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/expenses/api/batches', expect.objectContaining({ method: 'POST', body: JSON.stringify({ title: '七月报销' }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/expenses/api/batches', expect.objectContaining({ method: 'POST', body: JSON.stringify({ title: '七月报销', useDefaultFeishuTarget: false }) }))
     expect(fetchMock.mock.calls[1][0]).toBe('/trada/expenses/api/batches/batch-1/items')
     expect(fetchMock.mock.calls[1][1]?.method).toBe('POST')
     expect(uploadBody).toBeInstanceOf(FormData)

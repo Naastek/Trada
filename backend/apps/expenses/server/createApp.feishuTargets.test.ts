@@ -50,6 +50,12 @@ describe('Expenses workflow targeting API', () => {
     const selected = await api.patch(`/api/batches/${batchId}/feishu/target`).send({ connectionId: 'primary', expectedUpdatedAt: detail.body.batch.updated_at }).expect(200)
     expect(selected.body.batch).toMatchObject({ feishu_target_connection_id: 'primary', feishu_target_approval_code: 'approval-1' })
     await api.get(`/api/batches/${batchId}/feishu/preview`).query({ connectionId: 'primary' }).expect(409, { message: '请先绑定飞书账号' })
+    await api.patch(`/api/batches/${batchId}/feishu/target`).send({ connectionId: '', expectedUpdatedAt: 'stale-version' }).expect(409)
+    const cleared = await api.patch(`/api/batches/${batchId}/feishu/target`).send({ connectionId: '', expectedUpdatedAt: selected.body.batch.updated_at }).expect(200)
+    expect(cleared.body.batch).toMatchObject({ feishu_target_connection_id: '', feishu_target_approval_code: '' })
+    await api.get(`/api/batches/${batchId}/feishu/expense-types`).expect(409, { message: '请先选择报销流程' })
+    const afterClear = await api.get(`/api/batches/${batchId}`).expect(200)
+    expect(afterClear.body.items).toEqual(detail.body.items)
   })
 
   it('returns a signed popup result without exposing OAuth tokens and retains full-page callback', async () => {

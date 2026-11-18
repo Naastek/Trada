@@ -216,11 +216,13 @@ describe('Workbench', () => {
   })
 
   it('assigns the selected category only to the current file upload', async () => {
-    renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories: ['交通费', '招待费'] })
+    api.fetchBatches.mockResolvedValue({ batches: [batch] })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] }, { activeBatchId: batch.id, categories: ['交通费', '招待费'] })
+    await screen.findByRole('button', { name: /招待费0 张/ })
     const firstFile = new File(['hospitality'], '招待发票.pdf', { type: 'application/pdf' })
     fireEvent.change(uploadInput(), { target: { files: [firstFile] } })
     selectChoice(screen.getByLabelText('本次文件分类'), '招待费')
-    fireEvent.click(screen.getByRole('button', { name: /创建批次/ }))
+    fireEvent.click(screen.getByRole('button', { name: '追加并归入招待费' }))
 
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith('batch-1', [firstFile], '招待费'))
     expect(screen.getByLabelText('本次文件分类')).toHaveValue('')

@@ -20,7 +20,7 @@ export function WorkbenchFeishuTarget({ batch, disabled, readOnly, state, onChan
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => { setSaveError('') }, [batch?.id])
   async function select(connectionId: string) {
-    if (disabled || readOnly || batch?.feishuRevision || writing.current || !connectionId || connectionId === state.connectionId && !state.invalid) return
+    if (disabled || readOnly || batch?.feishuRevision || writing.current || (!batch && !connectionId) || connectionId === state.connectionId && !state.invalid) return
     const batchId = batch?.id
     writing.current = true; setSaving(true); setSaveError('')
     try { await onChange(connectionId) }
@@ -34,7 +34,7 @@ export function WorkbenchFeishuTarget({ batch, disabled, readOnly, state, onChan
   const message = saveError || state.error || (state.invalid ? '原流程已停用或配置已变化，请重新选择并确认；票据仍保留。' : state.target && !state.target.bound ? identityMessage : '')
   return <section className="workbench-feishu-target" aria-label="本次报销流程" aria-busy={saving || state.loading}>
     <div className="workbench-feishu-target__selection">
-      {locked ? <><strong>报销流程</strong><span>{state.label}</span></> : <SelectField ariaLabel="选择报销流程" label="报销流程" emptyLabel={state.loading ? '正在加载报销流程…' : '请选择组织，审批流程'} disabled={disabled || saving || state.loading} options={options} required sortOptions={false} value={state.connectionId} wrapOptionLabels onChange={(value) => void select(value)} />}
+      {locked ? <><strong>报销流程</strong><span>{state.label}</span></> : <SelectField ariaLabel="选择报销流程" label="报销流程" emptyLabel={state.loading ? '正在加载报销流程…' : state.connectionId ? '清空报销流程' : '请选择组织，审批流程'} disabled={disabled || saving || state.loading} options={options} sortOptions={false} value={state.connectionId} wrapOptionLabels onChange={(value) => void select(value)} />}
     </div>
     {state.target?.bound ? <span className="workbench-feishu-target__identity">申请人：{state.target.feishuUserName || '已连接的飞书账号'}</span> : null}
     {!locked && state.target?.enabled && !state.target.bound && (state.target.selfBindAllowed || state.target.verifyOwnIdentityAllowed) ? <Button disabled={saving || disabled || !settings} onClick={() => settings?.open({ module: 'expenses', connectionId: state.target!.connectionId, tenantKey: state.target!.tenantKey })}>{state.target.identityReason === 'shared_identity_unavailable' ? '查看飞书身份' : state.target.verifyOwnIdentityAllowed ? '验证本人身份' : '授权飞书账号'}</Button> : null}

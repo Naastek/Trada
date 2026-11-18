@@ -19,6 +19,7 @@ describe('Workbench', () => {
   it('groups sentinel-category exceptions as pending and never as droppable categories', async () => {
     renderLoaded()
     await uploadFile()
+    await screen.findByRole('region', { name: '交通费 分类' })
     const pending = screen.getByRole('region', { name: '待处理 分类' })
     const travel = screen.getByRole('region', { name: '交通费 分类' })
     expect(within(pending).getByText('未知发票.pdf')).toBeInTheDocument()
@@ -226,6 +227,7 @@ describe('Workbench', () => {
     const officeItem = { ...autoItem, id: 'item-office', original_filename: '办公发票.pdf', classification_category: '办公费', classification_status: 'confirmed' as const, sort_order: 1 }
     renderLoaded({ batch, items: [autoItem, officeItem], exceptions: [] })
     await uploadFile()
+    await screen.findByRole('region', { name: '交通费 分类' })
 
     expect(screen.getByRole('button', { name: /交通费1 张/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('region', { name: '交通费 分类' })).toBeInTheDocument()
@@ -242,6 +244,7 @@ describe('Workbench', () => {
     api.reclassifyItems.mockResolvedValue({ batch, items: [{ ...autoItem, classification_category: '办公费', classification_status: 'confirmed' }], exceptions: [] })
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
+    await screen.findByRole('region', { name: '交通费 分类' })
 
     const card = within(screen.getByRole('region', { name: '交通费 分类' })).getByText(autoItem.original_filename).closest('article')!
     fireEvent.contextMenu(card, { clientX: 180, clientY: 220 })
@@ -257,6 +260,7 @@ describe('Workbench', () => {
   it('opens and closes the category menu from the keyboard', async () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories: ['交通费', '办公费', '快递费'] })
     await uploadFile()
+    await screen.findByRole('region', { name: '交通费 分类' })
 
     const cardButton = within(screen.getByRole('region', { name: '交通费 分类' })).getByText(autoItem.original_filename).closest('button')!
     cardButton.focus()
@@ -278,6 +282,7 @@ describe('Workbench', () => {
   it('focuses the delete action when every category option is already selected', async () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories: ['交通费'] })
     await uploadFile()
+    await screen.findByRole('region', { name: '交通费 分类' })
 
     const cardButton = within(screen.getByRole('region', { name: '交通费 分类' })).getByText(autoItem.original_filename).closest('button')!
     cardButton.focus()
@@ -317,6 +322,7 @@ describe('Workbench', () => {
     api.reclassifyItems.mockResolvedValue({ batch, items: nextItems, exceptions: [{ ...exception, status: 'resolved', resolved_category: '快递费' }] })
     renderLoaded({ batch, items: [autoItem, exceptionItem, confirmedItem, alreadyTargetedItem], exceptions: [exception] }, { categories: ['交通费', '办公费', '快递费'] })
     await uploadFile()
+    await screen.findByRole('region', { name: '交通费 分类' })
 
     for (const item of [autoItem, exceptionItem, confirmedItem, alreadyTargetedItem]) fireEvent.click(screen.getAllByRole('checkbox', { name: `选择发票：${item.original_filename}` })[0]!)
     expect(screen.getByText('4 张已选')).toBeInTheDocument()
@@ -496,8 +502,10 @@ describe('Workbench', () => {
     renderLoaded(payload)
     await uploadFile()
 
+    const category = screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`)
+    await waitFor(() => expect(category).toBeEnabled())
     fireEvent.click(screen.getByLabelText('设为以后默认'))
-    selectChoice(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), '交通费')
+    selectChoice(category, '交通费')
     const itemTypeSelect = screen.getByLabelText('为以后默认选择开票项目')
     expect(itemTypeSelect).toHaveValue('餐饮服务')
     selectChoice(itemTypeSelect, '住宿服务')

@@ -14,11 +14,11 @@ const { batch, autoItem, exceptionItem, exception, renderLoaded, uploadInput, up
 describe('Workbench', () => {
   registerMainHooks()
 
-  it('keeps empty categories and blank disabled invoice fields visible before upload', () => {
+  it('keeps categories hidden and invoice fields blank before workflow selection', () => {
     renderLoaded()
     const categoryTabs = screen.getByRole('group', { name: '报销类别' })
-    expect(categoryTabs).toHaveTextContent('交通费')
-    expect(categoryTabs).toHaveTextContent('办公费')
+    expect(within(categoryTabs).queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '本次文件分类' })).toBeDisabled()
     const detail = screen.getByRole('complementary', { name: '发票详情' }).querySelector<HTMLElement>('.workbench-detail')!
     expect(within(detail).getByLabelText('金额（元）*')).toHaveValue('')
     expect(within(detail).getByLabelText('金额（元）*')).toBeDisabled()
@@ -36,7 +36,7 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [identifiedItem], exceptions: [] })
     await uploadFile()
 
-    expect(await screen.findByText('出租车')).toBeInTheDocument()
+    expect(within(await screen.findByRole('region', { name: '交通费 分类' })).getByText('出租车')).toBeInTheDocument()
     expect(screen.queryByText('自动识别完成')).not.toBeInTheDocument()
   })
 

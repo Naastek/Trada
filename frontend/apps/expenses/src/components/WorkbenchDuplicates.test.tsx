@@ -62,6 +62,7 @@ describe('Workbench duplicate warnings', () => {
   })
 
   it('automatically keeps the earliest uploaded invoice when duplicate sort orders match', async () => {
+  api.fetchBatchExpenseTypes.mockResolvedValue({ categoryOptions: [{ label: '交通费', value: 'transport' }, { label: '办公费', value: 'office' }] })
   const laterOriginal = { ...autoItem, created_at: '2026-07-13T00:02:00.000Z' }
   const firstDuplicate = { ...autoItem, id: 'item-first-duplicate', original_filename: '交通发票副本.pdf', sort_order: 0, created_at: '2026-07-13T00:01:00.000Z', classification_category: '办公费', amount_cents: 9900, note: '副本草稿', duplicate_warning: { duplicate_of_item_id: laterOriginal.id, reason: '发票代码和号码相同' as const } }
   const secondOriginal = { ...autoItem, id: 'item-second-original', original_filename: '办公发票.pdf', classification_category: '办公费', sort_order: 2 }
