@@ -15,7 +15,7 @@ export const pointerFirstCollisionDetection: CollisionDetection = (args) => {
   return pointerCollisions.length ? pointerCollisions : closestCenter(args)
 }
 export function applyReclassificationResponse(current: WorkbenchBatchPayload, response: ReclassifyItemResponse): WorkbenchBatchPayload {
-  return { ...current, items: current.items.map((item) => item.id === response.item.id ? response.item : item), exceptions: response.resolvedException ? current.exceptions.filter((exception) => exception.id !== response.resolvedException?.id) : current.exceptions }
+  return { ...current, batch: response.batch ?? current.batch, items: current.items.map((item) => item.id === response.item.id ? response.item : item), exceptions: response.resolvedException ? current.exceptions.filter((exception) => exception.id !== response.resolvedException?.id) : current.exceptions }
 }
 export async function persistBatchItemReclassification({ batchId, itemId, previousItem, category, onChange, onError, onSuccess, request = reclassifyItem }: { batchId: string; itemId: string; previousItem: Pick<BatchItem, 'classification_category' | 'classification_status'>; category: string; onChange: (update: (items: BatchItem[]) => BatchItem[]) => void; onError: (message: string) => void; onSuccess?: (response: ReclassifyItemResponse) => void; request?: ReclassifyRequest }) {
   onChange((items) => movedBatchItems(items, itemId, category))

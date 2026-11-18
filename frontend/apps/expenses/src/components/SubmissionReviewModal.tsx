@@ -1,3 +1,4 @@
+import { connectOptionLabel } from './connectOptionLabel'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import type { ReviewEvidenceField } from './InvoicePdfReview'
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
@@ -6,7 +7,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { Field, SelectField, TextAreaField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
-import { type BatchItem, type BatchRevision, type FeishuConnectField, type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
+import { type BatchItem, type BatchRevision,  type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
 import { SubmissionReviewPreview } from './SubmissionReviewPreview'
 
 type EditableField = 'category' | 'amount' | 'invoiceType' | 'taxAmount' | 'note' | null
@@ -36,21 +37,6 @@ function isDraftEqual(left: ReviewDraft, right: ReviewDraft) {
 
 function isTypingTarget(target: EventTarget | null) {
   return target instanceof HTMLElement && (target.matches('input, select, textarea') || target.isContentEditable)
-}
-
-function connectOptionLabel(option: FeishuConnectField['options'][number]) {
-  const timestamp = option.startTime ? Number(option.startTime) : Number.NaN
-  const startDate = Number.isFinite(timestamp) && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleDateString('zh-CN') : ''
-  return [
-    option.approvalName,
-    option.travelReason ? `出差事由：${option.travelReason}` : '',
-    option.travelItinerary ? `出差行程：${option.travelItinerary}` : '',
-    option.activityType ? `活动经费类型：${option.activityType}` : '',
-    option.activityDescription ? `活动说明：${option.activityDescription}` : '',
-    option.title,
-    option.serialId ? `#${option.serialId}` : '',
-    startDate,
-  ].filter(Boolean).join('，')
 }
 
 function pdfFieldText(field: PdfExportField, item: BatchItem, index: number, exportDate: string) {
@@ -165,8 +151,13 @@ export function SubmissionReviewModal({
   const requiredWorkflowMissing = missingRequiredWorkflowFields.length > 0
   const receiptAccountVisible = Boolean(preview?.receiptAccount && (!preview.receiptAccount.visibleWhen || preview.receiptAccount.visibleWhen.values.includes(workflowValues[preview.receiptAccount.visibleWhen.selectionKey] ?? '')))
   const receiptAccountMissing = Boolean(receiptAccountVisible && preview?.receiptAccount?.required && !preview.receiptAccount.configured)
-  const missingRequiredConnectFields = preview?.connectFields.filter((field) => field.required && !connectSelections[field.selectionKey]) ?? []
-  const requiredConnectMissing = missingRequiredConnectFields.length > 0
+  const missingRequiredConnectFields = preview?.connectFields.filter((field) => !field.groupId && field.required && !connectSelections[field.selectionKey]) ?? []
+  const groupFields = preview?.connectFields.filter((field) => field.groupId) ?? []
+  const incompleteGroup = groupFields.find((field) => (field.selectedInstanceCode && !field.options.some((option) => option.instanceCode === field.selectedInstanceCode))
+    || (field.required && !field.selectedInstanceCode)
+    || !groupFields.some((candidate) => candidate.groupId === field.groupId && candidate.selectedInstanceCode))
+  const groupProblem = incompleteGroup ? `请在分类审核看板核对并绑定${incompleteGroup.name}` : preview?.unsupportedInvoiceGroups?.length ? `当前审批流程无法为这些发票组绑定单张审批：${preview.unsupportedInvoiceGroups.join('、')}` : ''
+  const requiredConnectMissing = missingRequiredConnectFields.length > 0 || Boolean(groupProblem)
   const canSelectLatestConnectFields = missingRequiredConnectFields.length > 0 && missingRequiredConnectFields.every((field) => field.options.length > 0)
   const submitRequirements = [
     orderedItems.length - reviewedIds.size > 0 ? `核对剩余 ${orderedItems.length - reviewedIds.size} 张发票` : '',
@@ -176,6 +167,7 @@ export function SubmissionReviewModal({
     ...missingRequiredWorkflowFields.map((field) => `${field.options.length ? '选择' : '填写'}${field.categories.length ? `${field.categories.join('、')}的` : ''}${field.name}`),
     receiptAccountMissing ? `设置${preview?.receiptAccount?.name ?? '收款账户'}` : '',
     ...missingRequiredConnectFields.map((field) => `选择${field.name}`),
+    groupProblem,
     dirty ? '保存或撤销当前发票修改' : '',
     saving ? '等待当前发票保存完成' : '',
     error ? '处理当前提交错误' : '',
@@ -464,7 +456,7 @@ export function SubmissionReviewModal({
 
       {receiptAccountVisible && receiptAccountMissing ? <section className="submission-review__connect-fields"><strong>{preview.receiptAccount?.name}</strong><small>当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角“收款账户设置”完成填写，再重新预览提交。</small></section> : null}
 
-      {preview.connectFields.length ? <section className="submission-review__connect-fields"><header><div><strong>关联审批</strong><small>已通过的关联审批可以重复使用，不会因之前提交过报销而失效。</small></div>{canSelectLatestConnectFields ? <Button disabled={mutationsDisabled} onClick={selectLatestConnectFields}>选择每项最新一条</Button> : null}</header>{preview.connectFields.map((field) => <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
+      {preview.connectFields.length ? <section className="submission-review__connect-fields"><header><div><strong>关联审批</strong><small>已通过的关联审批可以重复使用，不会因之前提交过报销而失效。</small></div>{canSelectLatestConnectFields ? <Button disabled={mutationsDisabled} onClick={selectLatestConnectFields}>选择每项最新一条</Button> : null}</header>{preview.connectFields.map((field) => field.groupId ? <div key={field.selectionKey}><strong>{field.name}</strong><p>{field.selectedLabel || '请在分类审核看板绑定审批'}</p></div> : <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
 
       <section aria-label="提交条件" aria-live="polite" className={`submission-review__requirements${submitRequirements.length ? '' : ' submission-review__requirements--ready'}`} role="status">
         {submitRequirements.length ? <AlertTriangle aria-hidden="true" size={16} /> : <CheckCircle2 aria-hidden="true" size={16} />}

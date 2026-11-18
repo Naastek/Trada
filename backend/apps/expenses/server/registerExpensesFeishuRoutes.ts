@@ -191,6 +191,16 @@ export function registerExpensesFeishuRoutes(app: express.Express, ctx: Pick<Exp
       }, actor) })
     } catch (error) { next(error) }
   })
+  app.get('/api/batches/:id/feishu/invoice-group-options', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      const groupId = request.query.groupId
+      if (typeof groupId !== 'string' || !groupId) throw new HttpError(400, '缺少发票组')
+      const preview = await options.feishuIntegration.preview(stringParam(request, 'id'), actor, explicitConnectionId(request.query.connectionId), groupId)
+      response.json({ connectFields: preview.connectFields })
+    } catch (error) { next(error) }
+  })
   app.get('/api/batches/:id/feishu/preview', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)

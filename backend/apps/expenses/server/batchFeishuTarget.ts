@@ -39,6 +39,8 @@ export function setBatchFeishuTarget(db: DatabaseSync, batchId: string, target: 
     if (batch.updated_at !== expectedUpdatedAt) throw new HttpError(409, '报销批次已变化，请刷新后重试')
     if (batch.feishu_target_connection_id !== target.connectionId || batch.feishu_target_approval_code !== target.approvalCode) {
       db.prepare('update expenses_batches set feishu_target_connection_id=?,feishu_target_approval_code=? where id=? and owner_auth_user_id=?').run(target.connectionId, target.approvalCode, batchId, actor.authUserId)
+      const groups = callbacks.readBatch().invoiceApprovalGroups ?? []
+      if (groups.length) db.prepare('update expenses_batches set invoice_approval_groups_json=? where id=?').run(JSON.stringify(groups.map((group) => ({ ...group, bindings: {} }))), batchId)
       callbacks.touchBatch(batchId)
       callbacks.writeAudit(actor, 'batch_feishu_target_selected', null, `选择报销批次审批流程：${batchId} / ${target.connectionId}`)
     }

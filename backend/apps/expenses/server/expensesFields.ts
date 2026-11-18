@@ -1,3 +1,4 @@
+import { invoiceGroupLabel, type InvoiceApprovalGroup } from './invoiceApprovalGroups.js'
 import fontkit from '@pdf-lib/fontkit'
 import ExcelJS from 'exceljs'
 import express from 'express'
@@ -243,7 +244,11 @@ export function drawPdfInfoBand(page: PDFPage, font: PDFFont, height: number, li
   lines.forEach((line, lineIndex) => page.drawText(line, { x: margin, y: height - 34 - lineIndex * 11, size: 8, font, color: rgb(0.08, 0.16, 0.13) }))
 }
 
-export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[] }) {
+export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]; batch?: { invoiceApprovalGroups?: InvoiceApprovalGroup[] } }) {
+  const groups = detail.batch?.invoiceApprovalGroups ?? []
+  const groupByItem = new Map(groups.flatMap((group, index) => group.itemIds.map((id) => [id, {
+    group: invoiceGroupLabel(index), approval: Object.values(group.bindings).map((binding) => binding.label).join('、'),
+  }] as const)))
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('报销台账')
   sheet.columns = [
@@ -255,6 +260,7 @@ export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]
     { header: '发票类型', key: 'invoiceType', width: 20 },
     { header: '税额', key: 'taxAmount', width: 16, style: { numFmt: '¥#,##0.00' } },
     { header: '备注', key: 'note', width: 42 },
+    ...(groups.length ? [{ header: '发票组', key: 'group', width: 16 }, { header: '关联审批', key: 'approval', width: 36 }] : []),
   ]
   sortInvoicesByIssueDate(exportRows(detail.items)).forEach((item, index) => sheet.addRow({
     number: index + 1,
@@ -265,10 +271,11 @@ export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]
     invoiceType: item.invoice_type,
     taxAmount: item.tax_amount_cents === null ? null : item.tax_amount_cents / 100,
     note: item.note,
+    ...groupByItem.get(item.id),
   }))
   sheet.getRow(1).font = { bold: true }
   sheet.views = [{ state: 'frozen', ySplit: 1 }]
-  sheet.autoFilter = { from: 'A1', to: 'H1' }
+  sheet.autoFilter = { from: 'A1', to: groups.length ? 'J1' : 'H1' }
   return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 

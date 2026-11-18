@@ -1,3 +1,9 @@
+import ExcelJS from 'exceljs'
+import request from 'supertest'
+import { join, resolve } from 'node:path'
+import { createApp } from './createApp.js'
+import { createRepository } from './repository.js'
+import { ExpensesFeishuIntegration } from './feishuIntegration.js'
 import { readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +13,104 @@ const { directories, testServers, actor, admin, config, nativeAccountDefinition,
 afterEach(async () => { await testServers.closeAll(); await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true }))) })
 
 describe('Expenses Feishu integration', () => {
+
+  it('persists two same-category groups and submits their own scoped approvals in separate detail rows', async () => {
+    const { api, integration: fixtureIntegration, directory, sourcePath } = await fixture()
+    fixtureIntegration.close()
+    const sqlitePath = join(directory, 'groups.sqlite')
+    const now = () => new Date('2026-07-19T08:00:00+08:00')
+    const storageDir = join(directory, 'uploads')
+    let repository = createRepository({ sqlitePath })
+    const openIntegration = () => new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now, storageDir, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf') })
+    let integration = openIntegration()
+    let server: Awaited<ReturnType<typeof testServers.listen>> | undefined
+    try {
+      const categoryOptions = Object.fromEntries(repository.effectiveRules().categories.map(({ name }) => [name, config().categoryOptions[name] ?? name]))
+      const definition = mixedExpenseConnectDefinition()
+      const details = definition.form.find((widget) => widget.id === config().fields.details)!
+      const categoryWidget = details.children!.find((widget) => widget.id === config().fields.detailType)!
+      categoryOptions['招待费'] = 'entertainment-option'
+      categoryOptions['团建费'] = 'team-building-option'
+      categoryWidget.option = Object.entries(categoryOptions).map(([text, value]) => ({ text, value }))
+      const approvalWidget = details.children!.find((widget) => widget.id === 'activity-connect')!
+      Object.assign(approvalWidget, { option: { definitionIds: ['activity-approval'] } })
+      api.getApprovalDefinition.mockResolvedValue(definition)
+      const candidate = (instanceCode: string, approvalCode: string, definitionId: string, userId = 'feishu-user-1') => ({
+        approval: { code: approvalCode, approval_id: definitionId, name: '活动经费申请' },
+        instance: { code: instanceCode, user_id: userId, serial_id: instanceCode, status: 'APPROVED', start_time: '1784851200000' },
+      })
+      api.queryApprovalInstances.mockResolvedValue([
+        candidate('activity-A', 'activity-approval', '9000000000000000001'),
+        candidate('activity-B', 'activity-approval', '9000000000000000001'),
+        candidate('wrong-flow', 'another-approval', '9000000000000000002'),
+        candidate('wrong-owner', 'activity-approval', '9000000000000000001', 'another-user'),
+      ])
+      api.getApprovalInstance.mockResolvedValue(activityInstance('交际应酬（招待）', '测试招待'))
+      integration.saveConnection({ ...config(), categoryOptions }, admin)
+      await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '测试用户', accountOptionId: 'bank-option-1' }, admin)
+      const batch = repository.createBatch('分组验收', actor, { connectionId: 'primary', approvalCode: 'approval-1' })
+      const invoices = ['a', 'b', 'c'].map((id, index) => ({
+        id, kind: 'invoice' as const, originalFilename: `${id}.pdf`, storedPath: sourcePath, storedSizeBytes: readFileSync(sourcePath).length, classificationCategory: '招待费',
+        classificationStatus: 'confirmed' as const, extractedTextExcerpt: '', matchedItemTypeKeys: [], recognitionMethod: 'pdf_text' as const,
+        amountCents: (index + 1) * 100, amountVerificationStatus: 'verified' as const,
+      }))
+      repository.addBatchItems(batch.id, actor.authUserId, invoices, actor)
+      const path = `/api/batches/${batch.id}`
+      const startServer = async () => {
+        server = await testServers.listen(createApp(repository, { authOverride: actor, feishuIntegration: integration, storageDir, now }))
+        return request(server)
+      }
+      let http = await startServer()
+      let draft = (await http.get(path).expect(200)).body.batch
+      const groups = [{ id: 'group-a', category: '招待费', itemIds: ['a', 'c'] }, { id: 'group-b', category: '招待费', itemIds: ['b'] }]
+      await http.patch(`${path}/invoice-groups`).send({ expectedUpdatedAt: draft.updated_at, groups: [...groups, { ...groups[1], id: 'duplicate' }] }).expect(400)
+      draft = (await http.patch(`${path}/invoice-groups`).send({ expectedUpdatedAt: draft.updated_at, groups }).expect(200)).body.batch
+      const options = (await http.get(`${path}/feishu/invoice-group-options?connectionId=primary&groupId=group-a`).expect(200)).body.connectFields
+      expect(options).toHaveLength(1)
+      expect(options[0].options.map((option: { instanceCode: string }) => option.instanceCode)).toEqual(['activity-A', 'activity-B'])
+      expect(api.getApprovalInstance).not.toHaveBeenCalledWith(expect.anything(), 'wrong-flow')
+      const bind = (groupId: string, instanceCode: string) => http.patch(`${path}/invoice-groups`).send({
+        expectedUpdatedAt: draft.updated_at, selection: { groupId, widgetId: 'activity-connect', instanceCode },
+      })
+      await bind('group-a', 'wrong-flow').expect(409)
+      draft = (await bind('group-a', 'activity-A').expect(200)).body.batch
+      draft = (await bind('group-b', 'activity-B').expect(200)).body.batch
+
+      await testServers.closeAll()
+      integration.close()
+      repository.close()
+      repository = createRepository({ sqlitePath })
+      integration = openIntegration()
+      http = await startServer()
+      const reopened = (await http.get(path).expect(200)).body.batch
+      expect(reopened.invoiceApprovalGroups).toEqual(draft.invoiceApprovalGroups)
+      const preview = (await http.get(`${path}/feishu/preview?connectionId=primary`).expect(200)).body
+      expect(preview.details).toMatchObject([{ groupId: 'group-a', amountCents: 400, invoiceCount: 2 }, { groupId: 'group-b', amountCents: 200, invoiceCount: 1 }])
+      expect(preview.totalAmountCents).toBe(600)
+      await http.post(`${path}/feishu/submit`).send({
+        ...preview, reviewedItemIds: ['a', 'b', 'c'],
+        connectSelections: { 'activity-connect:entertainment-option:group-a': 'activity-B' },
+      }).expect(200)
+      const form = api.createInstance.mock.calls[0]?.[1].form as Array<{ id: string; value: unknown[][] }>
+      expect(form.find((field) => field.id === config().fields.details)?.value.map((row) => row.filter((widget) => ['activity-connect', config().fields.detailAmount].includes((widget as { id: string }).id)))).toEqual([
+        [{ id: config().fields.detailAmount, type: 'amount', value: 4 }, { id: 'activity-connect', type: 'connect', value: ['activity-A'] }],
+        [{ id: config().fields.detailAmount, type: 'amount', value: 2 }, { id: 'activity-connect', type: 'connect', value: ['activity-B'] }],
+      ])
+      const workbook = new ExcelJS.Workbook()
+      const xlsx = api.uploadFile.mock.calls.find(([, name]) => name === '报销明细.xlsx')
+      expect(xlsx).toBeDefined()
+      await workbook.xlsx.load((xlsx as unknown as [unknown, string, Buffer])[2] as unknown as ExcelJS.Buffer)
+      const sheet = workbook.getWorksheet('报销台账')!
+      expect([2, 3, 4].map((row) => [sheet.getCell(`I${row}`).value, sheet.getCell(`J${row}`).value])).toEqual([
+        ['发票组 1', '活动经费申请 #activity-A'], ['发票组 2', '活动经费申请 #activity-B'], ['发票组 1', '活动经费申请 #activity-A'],
+      ])
+      expect((await http.get(path).expect(200)).body.batch).toMatchObject({ status: 'submitted', invoiceApprovalGroups: reopened.invoiceApprovalGroups })
+    } finally {
+      if (server) await testServers.closeAll()
+      integration.close()
+      repository.close()
+    }
+  })
 
   it('encrypts the app secret, verifies widget ids, and never returns the secret', async () => {
     const { api, integration } = await fixture()

@@ -7,7 +7,7 @@ import { selectChoice } from '../testChoice'
 import { EXPENSES_TOAST_EVENT } from './toastEvents'
 import { createWorkbenchTestFixture } from './workbenchTestFixture'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), saveInvoiceGroups: vi.fn(), fetchInvoiceGroupOptions: vi.fn(), requestErrorStatus: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const { batch, autoItem, renderLoaded, uploadInput, uploadFrame, uploadFile, loadReviewPreview, openDetail, registerMainHooks } = createWorkbenchTestFixture(api, Workbench, ToastProvider)
@@ -21,6 +21,47 @@ function setTargets(status: { connections: { id: string; name: string; enabled: 
 
 describe('Workbench', () => {
   registerMainHooks()
+
+  it('groups selected invoices before choosing an approval and restores both saved groups', async () => {
+    const itemB = { ...autoItem, id: 'item-b', original_filename: '另一张交通发票.pdf', sort_order: 1 }
+    let draft = { ...batch, invoiceApprovalGroups: [] as NonNullable<Batch['invoiceApprovalGroups']> }
+    const items = [autoItem, itemB]
+    api.fetchBatches.mockResolvedValue({ batches: [draft] })
+    api.saveInvoiceGroups.mockImplementation(async (_batch, change) => {
+      const groups = change.groups?.map((group: { id: string; category: string; itemIds: string[] }) => ({
+        ...group, bindings: draft.invoiceApprovalGroups.find((saved) => saved.id === group.id)?.bindings ?? {},
+      })) ?? draft.invoiceApprovalGroups.map((group) => group.id === change.selection.groupId ? {
+        ...group, bindings: { outing: { instanceCode: change.selection.instanceCode, label: `外出申请 #${change.selection.instanceCode}` } },
+      } : group)
+      draft = { ...draft, invoiceApprovalGroups: groups }
+      return { batch: draft }
+    })
+    api.fetchInvoiceGroupOptions.mockImplementation(async (_batch, _connection, groupId) => ({
+      connectFields: [{
+        widgetId: 'outing', selectionKey: groupId, name: '交通费 → 外出申请', options: [
+          { instanceCode: 'A', approvalName: '外出申请', serialId: 'A' },
+          { instanceCode: 'B', approvalName: '外出申请', serialId: 'B' },
+        ],
+      }],
+    }))
+    const view = renderLoaded({ batch: draft, items, exceptions: [] }, { activeBatchId: draft.id })
+    for (const [index, item] of items.entries()) {
+      const category = await screen.findByRole('region', { name: index ? '交通费 · 未分组 分类' : '交通费 分类' })
+      fireEvent.click(within(category).getByRole('checkbox', { name: `选择发票：${item.original_filename}` }))
+      fireEvent.click(screen.getByRole('button', { name: '将已选发票新建为组' }))
+      const group = await screen.findByRole('region', { name: `发票组 ${index + 1} 分类` })
+      expect(within(group).getByText(item.original_filename)).toBeInTheDocument()
+      fireEvent.click(within(group).getByRole('button', { name: '选择审批' }))
+      const dialog = await screen.findByRole('dialog')
+      selectChoice(await within(dialog).findByRole('combobox'), index ? 'B' : 'A')
+      await within(group).findByText(`外出申请 #${index ? 'B' : 'A'}`)
+      fireEvent.click(within(dialog).getByRole('button', { name: '关闭弹窗' }))
+    }
+    view.unmount()
+    renderLoaded({ batch: draft, items, exceptions: [] }, { activeBatchId: draft.id })
+    expect(within(await screen.findByRole('region', { name: '发票组 1 分类' })).getByText('外出申请 #A')).toBeInTheDocument()
+    expect(within(await screen.findByRole('region', { name: '发票组 2 分类' })).getByText('外出申请 #B')).toBeInTheDocument()
+  })
 
   it('creates a batch then uploads all selected files', async () => {
     renderLoaded()

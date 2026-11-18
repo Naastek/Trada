@@ -16,7 +16,9 @@ export const DEFAULT_PDF_EXPORT_SETTINGS: PdfExportSettings = {
 export interface CustomCategoryRow { name: string; original_name: string | null; form: string; keywords_json: string; required_attachments_json: string; note: string; updated_at: string }
 interface CustomItemTypeRow { key: string; original_key: string | null; default_category: string; keywords_json: string; context_sensitive: number; context_categories_json: string; note: string; updated_at: string }
 export interface AuditRow { id: string; actor_auth_user_id: string; actor_display_name: string; action: string; category_name: string | null; summary: string; created_at: string }
-export interface BatchRow { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config_json: string; last_upload_sequence: number; revision_source_submission_id: string; revision_connection_id: string; revision_serial_number: string; revision_return_reason: string; feishu_target_connection_id: string; feishu_target_approval_code: string; created_at: string; updated_at: string }
+import { currentInvoiceGroups, type InvoiceApprovalGroup } from './invoiceApprovalGroups.js'
+
+export interface BatchRow { invoice_approval_groups_json: string; id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config_json: string; last_upload_sequence: number; revision_source_submission_id: string; revision_connection_id: string; revision_serial_number: string; revision_return_reason: string; feishu_target_connection_id: string; feishu_target_approval_code: string; created_at: string; updated_at: string }
 export interface BatchSummaryRow extends BatchRow { item_count: number; attachment_count: number }
 export interface BatchItemRow extends Omit<BatchItemForExport, 'duplicate_warning' | 'matched_item_type_keys' | 'invoice_type'> { invoice_type: InvoiceType | null; extracted_text: string; matched_item_type_keys_json: string; content_sha256: string; invoice_identity: string | null }
 export type BatchAttachmentRow = BatchAttachmentForExport
@@ -83,10 +85,12 @@ export function createRepositoryContext({ sqlitePath }: { sqlitePath: string }) 
     } catch { return { ...DEFAULT_PDF_CORNER_CONFIG } }
   }
   const rowToBatch = (row: BatchRow): Batch => {
+    const groups = JSON.parse(row.invoice_approval_groups_json) as InvoiceApprovalGroup[]
     return {
       id: row.id,
       owner_auth_user_id: row.owner_auth_user_id,
       title: row.title,
+      ...(groups.length ? { invoiceApprovalGroups: currentInvoiceGroups(groups, readBatchItems(row.id)) } : {}),
       status: row.status,
       feishu_target_connection_id: row.feishu_target_connection_id,
       feishu_target_approval_code: row.feishu_target_approval_code,
@@ -317,10 +321,12 @@ export function createRepositoryContext({ sqlitePath }: { sqlitePath: string }) 
     return batch
   }
   function touchBatch(batchId: string) {
-    const row = db.prepare('select updated_at from expenses_batches where id = ?').get(batchId) as { updated_at: string } | undefined
+    const row = db.prepare('select updated_at, invoice_approval_groups_json from expenses_batches where id = ?').get(batchId) as Pick<BatchRow, 'updated_at' | 'invoice_approval_groups_json'> | undefined
     const timestamp = now()
     const next = row && timestamp <= row.updated_at ? new Date(new Date(row.updated_at).getTime() + 1).toISOString() : timestamp
-    db.prepare('update expenses_batches set updated_at = ? where id = ?').run(next, batchId)
+    const groups = row?.invoice_approval_groups_json ?? '[]'
+    const currentGroups = groups === '[]' ? groups : JSON.stringify(currentInvoiceGroups(JSON.parse(groups), readBatchItems(batchId)))
+    db.prepare('update expenses_batches set updated_at = ?, invoice_approval_groups_json = ? where id = ?').run(next, currentGroups, batchId)
   }
   function findDefaultableItemType(item: BatchItemRow, itemTypeKey?: string): string {
     const matches = matchedItemTypeCandidates(item).map((itemType) => itemType.key)

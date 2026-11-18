@@ -4,6 +4,7 @@ import { createCapabilityPermissions } from './capabilityPermissions.js'
 import { extractInvoiceIdentity } from './invoiceIdentity.js'
 
 import { createTargetedBatch,setBatchFeishuTarget } from './batchFeishuTarget.js'
+import { validateInvoiceGroups } from './invoiceApprovalGroups.js'
 import { HttpError } from './httpError.js'
 import { recognizeInvoiceTax,type InvoiceType } from './invoiceTax.js'
 import { isRailwayElectronicTicketText } from './railwayTicket.js'
@@ -255,6 +256,11 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
             Number(item.information_confirmed), item.recognition_method, item.upload_sequence, createdAt, createdAt,
           )
         }
+        const groups = rowToBatch(source).invoiceApprovalGroups ?? []
+        if (groups.length) {
+          const copiedGroups = groups.map((group) => ({ ...group, itemIds: group.itemIds.map((id) => itemIds.get(id)!) }))
+          db.prepare('update expenses_batches set invoice_approval_groups_json = ? where id = ?').run(JSON.stringify(copiedGroups), revisionBatchId)
+        }
         const insertAttachment = db.prepare(`insert into expenses_batch_attachments(
           id,batch_id,kind,original_filename,stored_path,stored_size_bytes,media_type,content_sha256,status,created_at,updated_at
         ) values(?,?,?,?,?,?,?,?, 'active',?,?)`)
@@ -321,6 +327,27 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         from expenses_batches b
         where b.owner_auth_user_id = ? and b.status <> 'submitted'
         order by b.updated_at desc, b.id desc`).all(ownerAuthUserId) as unknown as BatchSummaryRow[]).map(rowToBatchSummary)
+    },
+    saveInvoiceApprovalGroups(batchId, expectedUpdatedAt, input, actor, selection) {
+      db.exec('begin immediate')
+      try {
+        const batch = requireMutableBatch(batchId, actor.authUserId)
+        if (batch.updated_at !== expectedUpdatedAt) throw new HttpError(409, '报销批次已变化，请刷新后重试')
+        const previous = rowToBatch(batch).invoiceApprovalGroups ?? []
+        const groups = selection ? previous : validateInvoiceGroups(input, previous, readBatchItems(batchId))
+        if (selection) {
+          const group = groups.find((entry) => entry.id === selection.groupId)
+          if (!group) throw new HttpError(400, '未找到该发票组')
+          if (selection.instanceCode) group.bindings = { [selection.widgetId]: { instanceCode: selection.instanceCode, label: selection.label } }
+          else delete group.bindings[selection.widgetId]
+        }
+        db.prepare('update expenses_batches set invoice_approval_groups_json = ? where id = ?').run(JSON.stringify(groups), batchId)
+        touchBatch(batchId)
+        writeAudit(actor, selection ? 'batch_invoice_approval_selected' : 'batch_invoice_groups_saved', null, `保存发票分组：${batchId}`)
+        const result = rowToBatch(requireOwnedBatch(batchId, actor.authUserId))
+        db.exec('commit')
+        return result
+      } catch (error) { db.exec('rollback'); throw error }
     },
     getBatch(id, ownerAuthUserId) {
       const batch = readBatch(id, ownerAuthUserId)
@@ -948,7 +975,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           }
         }
         for (const batchId of touchedBatches) {
-          db.prepare('update expenses_batches set updated_at = ? where id = ?').run(now(), batchId)
+          touchBatch(batchId)
         }
         if (reclassified) writeAudit(actor, 'pending_items_reclassified', null, `${trigger === 'startup' ? '服务启动后' : '规则变更后'}自动重新分类 ${reclassified} 个项目`)
         db.prepare('delete from expenses_settings where key = ?').run(RULE_RECLASSIFICATION_PENDING_KEY)
@@ -974,7 +1001,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           if (!['verified', 'uppercase_verified'].includes(result.status) || result.amountCents === null) continue
           if (updateItem.run(result.amountCents, result.status, now(), item.id).changes) { recognized += 1; touchedBatches.add(item.batch_id) }
         }
-        for (const batchId of touchedBatches) db.prepare('update expenses_batches set updated_at = ? where id = ?').run(now(), batchId)
+        for (const batchId of touchedBatches) touchBatch(batchId)
         if (recognized) writeAudit(actor, 'pending_amounts_recognized', null, `服务启动后自动补齐 ${recognized} 张电子发票金额`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }

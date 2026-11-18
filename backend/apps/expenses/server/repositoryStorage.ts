@@ -65,6 +65,7 @@ export function initializeRepositoryStorage(db: DatabaseSync, DEFAULT_PDF_CORNER
     ensureColumn(db, 'expenses_batches', 'revision_connection_id', "revision_connection_id text not null default ''")
     ensureColumn(db, 'expenses_batches', 'revision_serial_number', "revision_serial_number text not null default ''")
     ensureColumn(db, 'expenses_batches', 'revision_return_reason', "revision_return_reason text not null default ''")
+    ensureColumn(db, 'expenses_batches', 'invoice_approval_groups_json', "invoice_approval_groups_json text not null default '[]'")
     migrateBatchFeishuTargets(db, ensureColumn)
     if (uploadSequenceAdded) {
       db.exec(`

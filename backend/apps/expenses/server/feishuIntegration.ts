@@ -681,9 +681,12 @@ export class ExpensesFeishuIntegration {
     if (shared) await this.synchronizeSharedIdentity(actor,shared.cookie,shared.bridge)
     return this.identity(actor.authUserId, connection.id)
   }
-  async preview(batchId: string, actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) {
+  async preview(batchId: string, actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID, invoiceGroupId?: string) {
     const detail = this.repository.getBatchExportDetail(batchId, actor.authUserId)
     if (!detail) throw new HttpError(404, '未找到该报销批次')
+    const groups = detail.batch.invoiceApprovalGroups ?? []
+    if (invoiceGroupId !== undefined && !groups.some((group) => group.id === invoiceGroupId)) throw new HttpError(404, '未找到该发票组')
+    const forGrouping = invoiceGroupId !== undefined
     const connectionId = stableConnectionId(connectionIdInput)
     if (!detail.batch.feishu_target_connection_id || !detail.batch.feishu_target_approval_code) throw new HttpError(409, '请先为该报销批次选择所属组织和审批流程')
     if (detail.batch.feishu_target_connection_id !== connectionId) throw new HttpError(409, '本次预览流程与批次所选流程不一致')
@@ -704,13 +707,31 @@ export class ExpensesFeishuIntegration {
       required: true,
       options: widgetOptionChoices(companyWidget),
     } : undefined
-    assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items)
-    const preview = previewFromItems(detail.items, actor)
+    if (!forGrouping) {
+      assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items)
+    }
+    const preview = previewFromItems(detail.items, actor, groups)
     const unmapped = preview.details.filter((row) => !connection.categoryOptions[row.category]).map((row) => row.category)
-    if (unmapped.length) throw new HttpError(409, `以下报销类型尚未映射到飞书选项：${unmapped.join('、')}`)
-    const usedCategoryOptionIds = new Set(preview.details.map((row) => connection.categoryOptions[row.category]).filter(Boolean))
-    const requiredConnectFields = definition.connectRequirements.filter((requirement) => requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.some((optionId) => usedCategoryOptionIds.has(optionId)))
-    const connectFields = await buildConnectFields({ requiredConnectFields, connection, categoryOptions: connection.categoryOptions, previewDetails: preview.details, feishuUserId: identity.feishuUserId, api: this.api, activityMetadataFor: (currentConnection, code) => this.activityMetadataFor(currentConnection, code), connectMetadataBudgetMs: this.options.connectMetadataBudgetMs })
+    if (!forGrouping && unmapped.length) throw new HttpError(409, `以下报销类型尚未映射到飞书选项：${unmapped.join('、')}`)
+    const connectRows = forGrouping ? preview.details.filter((row) => row.groupId === invoiceGroupId) : preview.details
+    const usedCategoryOptionIds = new Set(connectRows.map((row) => connection.categoryOptions[row.category]).filter(Boolean))
+    const requiredConnectFields = definition.connectRequirements.filter((requirement) => (!forGrouping || requirement.placement === 'detailRow')
+      && (requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.some((optionId) => usedCategoryOptionIds.has(optionId))))
+    const fields = await buildConnectFields({ requiredConnectFields, connection, categoryOptions: connection.categoryOptions, previewDetails: connectRows, feishuUserId: identity.feishuUserId, api: this.api, activityMetadataFor: (currentConnection, code) => this.activityMetadataFor(currentConnection, code), connectMetadataBudgetMs: this.options.connectMetadataBudgetMs })
+    const groupFields = new Map(groups.map((group) => {
+      const applicable = fields.filter((field) => field.groupId === group.id)
+      const required = applicable.filter((field) => field.required)
+      // A group carries one approval. It cannot satisfy a row with multiple required controls.
+      return [group.id, required.length > 1 ? [] : required.length ? required : applicable]
+    }))
+    const connectFields = fields.filter((field) => !field.groupId || groupFields.get(field.groupId)?.includes(field)).map((field) => {
+      if (!field.groupId) return { ...field, selectedInstanceCode: undefined, selectedLabel: undefined }
+      const binding = groups.find((group) => group.id === field.groupId)?.bindings[field.widgetId]
+      return { ...field, selectedInstanceCode: binding?.instanceCode ?? '', selectedLabel: binding?.label ?? '',
+        options: forGrouping ? field.options : field.options.filter((option) => option.instanceCode === binding?.instanceCode),
+      }
+    })
+    const unsupportedInvoiceGroups = groups.filter((group) => !groupFields.get(group.id)?.length).map((group) => preview.details.find((row) => row.groupId === group.id)?.groupLabel ?? group.category)
     const itineraryAttachments = (detail.attachments ?? []).filter((attachment) => attachment.status === 'active').map((attachment) => ({
       id: attachment.id,
       original_filename: attachment.original_filename,
@@ -718,7 +739,7 @@ export class ExpensesFeishuIntegration {
       stored_size_bytes: attachment.stored_size_bytes,
     }))
     const normalizedDetails = preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] }))
-    const workflow = workflowFields(approvalDefinition, definition.fields, normalizedDetails, connection.categoryOptions)
+    const workflow = workflowFields(approvalDefinition, definition.fields, [...new Map(normalizedDetails.map((row) => [row.category, row])).values()], connection.categoryOptions)
     const accountWidget = widgetById(approvalDefinition, definition.fields.account)
     const topLevelWidgets = definitionFormWidgets(approvalDefinition)
     const accountRequirement = ['textarea', 'input'].includes(definition.widgetTypes.account)
@@ -728,9 +749,38 @@ export class ExpensesFeishuIntegration {
     const receiptAccount = accountRequirement && !accountRequirement.visibleWhen
       ? this.receiptAccountSnapshot(actor.authUserId)
       : null
-    if (!accountRequirement && !identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项')
-    return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, definitionFingerprint: approvalDefinitionFingerprint(approvalDefinition), submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? receiptAccountState?.bindingKey ?? identity.updatedAt, ...(accountRequirement ? { receiptAccount: { ...accountRequirement, configured: receiptAccountState!.configured } } : {}), feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, workflowFields: workflow, connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
+    if (!forGrouping && !accountRequirement && !identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项')
+    return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, definitionFingerprint: approvalDefinitionFingerprint(approvalDefinition), submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? receiptAccountState?.bindingKey ?? identity.updatedAt, ...(accountRequirement ? { receiptAccount: { ...accountRequirement, configured: receiptAccountState!.configured } } : {}), feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, workflowFields: workflow, connectFields, unsupportedInvoiceGroups, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
   }
+  private async validateConnectSelection(connection: FeishuConnection, feishuUserId: string, field: Awaited<ReturnType<ExpensesFeishuIntegration['preview']>>['connectFields'][number], instanceCode: string) {
+    const option = field.options.find((candidate) => candidate.instanceCode === instanceCode)
+    if (!option) throw new HttpError(409, `${field.name}的可选审批已变化，请重新预览后选择`)
+    const instance = await this.api.getApprovalInstance(connection, instanceCode)
+    if (text(instance.user_id || instance.open_id) !== feishuUserId) throw new HttpError(409, `${field.name}不属于当前飞书审批发起人`)
+    if (text(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, `${field.name}尚未审批通过，请重新选择`)
+    if (!option.approvalCode || text(instance.approval_code) !== option.approvalCode) throw new HttpError(409, `${field.name}所属审批流程不匹配`)
+    if (option.activityType) {
+      const currentActivityType = activityMetadata(instance).activityType
+      if (!currentActivityType || field.categories.some((category) => !activityTypeMatchesCategory(currentActivityType, category))) throw new HttpError(409, `${field.name}的活动经费类型与费用明细不匹配`)
+    }
+    return option
+  }
+
+  async saveInvoiceGroupBinding(batchId: string, actor: ExpensesActor, expectedUpdatedAt: string, groupId: string, widgetId: string, instanceCode: string) {
+    const batch = this.repository.getBatch(batchId, actor.authUserId)
+    if (!batch) throw new HttpError(404, '未找到该报销批次')
+    if (batch.updated_at !== expectedUpdatedAt) throw new HttpError(409, '报销批次已变化，请刷新后重试')
+    const preview = await this.preview(batchId, actor, batch.feishu_target_connection_id, groupId)
+    const field = preview.connectFields.find((entry) => entry.groupId === groupId && entry.widgetId === widgetId)
+    if (!field) throw new HttpError(400, '该发票组没有此关联审批控件')
+    const revision = this.revisionForBatch(batchId, actor)
+    const connection = revision ? this.revisionReader(revision, true).connection : this.connection(preview.connectionId)!
+    const option = instanceCode ? await this.validateConnectSelection(connection, preview.feishuUserId, field, instanceCode) : null
+    return this.repository.saveInvoiceApprovalGroups(batchId, expectedUpdatedAt, undefined, actor, {
+      groupId, widgetId, instanceCode, label: option ? [option.approvalName, option.serialId ? `#${option.serialId}` : option.title || option.instanceCode].filter(Boolean).join(' ') : '',
+    })
+  }
+
   private async reconcileRevision(revision: RevisionRow, actor: ExpensesActor) {
     const { connection } = this.revisionReader(revision)
     const current = await this.api.getApprovalInstance(connection, revision.instance_code)
@@ -824,22 +874,18 @@ export class ExpensesFeishuIntegration {
       : null
     if (receiptAccount && receiptAccount.bindingKey !== preview.accountBindingKey) throw new HttpError(409, '收款账户设置已变化，请重新预览后提交')
     const connectSelections = expected.connectSelections ?? {}
-    const selectedConnectFields: Array<{ widgetId: string; instanceCode: string; placement: 'topLevel' | 'detailRow'; categories: string[] }> = []
+    if (preview.unsupportedInvoiceGroups.length) throw new HttpError(400, `当前审批流程无法为这些发票组绑定单张审批：${preview.unsupportedInvoiceGroups.join('、')}`)
+    for (const groupId of new Set(preview.connectFields.flatMap((field) => field.groupId ? [field.groupId] : []))) {
+      const fields = preview.connectFields.filter((field) => field.groupId === groupId)
+      if (!fields.some((field) => field.selectedInstanceCode)) throw new HttpError(400, `请在分类审核看板绑定${fields[0]!.name}`)
+    }
+    const selectedConnectFields: Array<{ widgetId: string; instanceCode: string; placement: 'topLevel' | 'detailRow'; categories: string[]; groupId?: string }> = []
     for (const field of preview.connectFields) {
-      const instanceCode = text(connectSelections[field.selectionKey])
+      const instanceCode = field.groupId ? field.selectedInstanceCode ?? '' : text(connectSelections[field.selectionKey])
       if (field.required && !instanceCode) throw new HttpError(400, `请选择${field.name}`)
       if (!instanceCode) continue
-      const option = field.options.find((candidate) => candidate.instanceCode === instanceCode)
-      if (!option) throw new HttpError(409, `${field.name}的可选审批已变化，请重新预览后选择`)
-      const instance = await this.api.getApprovalInstance(connection, instanceCode)
-      if (text(instance.user_id || instance.open_id) !== identity.feishuUserId) throw new HttpError(409, `${field.name}不属于当前飞书审批发起人`)
-      if (text(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, `${field.name}尚未审批通过，请重新选择`)
-      if (!option.approvalCode || text(instance.approval_code) !== option.approvalCode) throw new HttpError(409, `${field.name}所属审批流程不匹配`)
-      if (option.activityType) {
-        const currentActivityType = activityMetadata(instance).activityType
-        if (!currentActivityType || field.categories.some((category) => !activityTypeMatchesCategory(currentActivityType, category))) throw new HttpError(409, `${field.name}的活动经费类型与费用明细不匹配`)
-      }
-      selectedConnectFields.push({ widgetId: field.widgetId, instanceCode, placement: field.placement, categories: field.categories })
+      await this.validateConnectSelection(connection, identity.feishuUserId, field, instanceCode)
+      selectedConnectFields.push({ widgetId: field.widgetId, instanceCode, placement: field.placement, categories: field.categories, groupId: field.groupId })
     }
     const revision = initialRevision
     let submission: SubmissionRow | undefined
@@ -923,11 +969,11 @@ export class ExpensesFeishuIntegration {
         { id: f.reason, type: preview.widgetTypes.reason, value: reimbursementReason },
         { id: f.details, type: 'fieldList', value: preview.details.map((row) => [
           { id: f.detailType, type: preview.widgetTypes.detailType, value: connection.categoryOptions[row.category] },
-          { id: f.detailContent, type: preview.widgetTypes.detailContent, value: row.reimbursementType },
+          { id: f.detailContent, type: preview.widgetTypes.detailContent, value: row.groupLabel ? `${row.reimbursementType} · ${row.groupLabel}` : row.reimbursementType },
           { id: f.detailDate, type: 'date', value: `${exportDate}T00:00:00+08:00` },
           { id: f.detailAmount, type: preview.widgetTypes.detailAmount, value: row.amountCents / 100 },
           ...selectedWorkflowFields.filter(({ field }) => field.placement === 'detailRow' && field.categories.includes(row.category)).map(({ field, value }) => ({ id: field.widgetId, type: field.type, value })),
-          ...selectedConnectFields.filter((field) => field.placement === 'detailRow' && field.categories.includes(row.category)).map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
+          ...selectedConnectFields.filter((field) => field.placement === 'detailRow' && field.groupId === row.groupId && field.categories.includes(row.category)).map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
         ]) },
         ...(receiptAccount || !['textarea', 'input'].includes(preview.widgetTypes.account) ? [{ id: f.account, type: preview.widgetTypes.account, value: receiptAccount?.value ?? identity.accountOptionId }] : []),
         { id: f.attachments, type: preview.widgetTypes.attachments, value: [xlsxCode, pdfCode, ...itineraryCodes] },

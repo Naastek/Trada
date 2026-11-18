@@ -1,3 +1,4 @@
+import { InvoiceGroupApprovalModal } from './InvoiceGroupApprovalModal'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
 import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, Paperclip, RotateCw, Save, Send, Settings, Trash2, X, ZoomIn } from 'lucide-react'
@@ -14,16 +15,19 @@ import { useWorkbenchFeishuTargets } from './useWorkbenchFeishuTargets'
 import { feishuSubmissionMessage, batchLabel, batchTimes, batchFileSummary, defaultBatchTitle, formatAmount } from './workbenchPresentation'
 import { WorkbenchEmptyDetail } from './WorkbenchEmptyDetail'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { batchAttachmentFileUrl, batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchAttachment, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, fetchReceiptAccountSetting, isRuleWritePartialFailure, previewFeishuSubmission, reconcileFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, rerecognizeBatchItem, resolveException, saveReceiptAccountSetting, submitFeishuApproval, updateBatchItem, uploadBatchAttachments, uploadBatchItems, type BatchAttachment, type BatchItem, type BatchSummary, type Exception, type FeishuApprovalRecord, type FeishuPreview } from '../api/client'
+import { batchAttachmentFileUrl, batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchAttachment, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, fetchReceiptAccountSetting, isRuleWritePartialFailure, requestErrorStatus, previewFeishuSubmission, reconcileFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, rerecognizeBatchItem, resolveException, saveReceiptAccountSetting, saveInvoiceGroups, type InvoiceGroupsChange, submitFeishuApproval, updateBatchItem, uploadBatchAttachments, uploadBatchItems, type BatchAttachment, type BatchItem, type BatchSummary, type Exception, type FeishuApprovalRecord, type FeishuPreview } from '../api/client'
 import { SubmissionReviewModal } from './SubmissionReviewModal'
 import { dispatchExpensesToast } from './toastEvents'
 import { applyReclassificationResponse, dragSelectionItems, pointerFirstCollisionDetection, type WorkbenchBatchPayload } from './workbenchMove'
 type BatchPayload = WorkbenchBatchPayload
-import { CategoryContextMenu, CategoryFocusTab, CategoryGroup, DuplicateChoice, ExceptionResolver, ReviewItemContent } from './WorkbenchReviewComponents'
+import { CategoryContextMenu, CategoryFocusTab, CategoryGroup, DuplicateChoice, ExceptionResolver, NewInvoiceGroupDrop, ReviewItemContent } from './WorkbenchReviewComponents'
 import { automaticDuplicateKeeper, buildDuplicateGroups, detailDraftAttemptKey, detailDraftFor, EMPTY_DETAIL_DRAFT, EMPTY_ITEMS, errorMessage, exportOrder, groupByUpload, isLikelyItineraryFile, isSelectableCategory, isUnrecognizedInvoice, mergeById, mergeFiles, noRefresh, noop, reimbursementCopyText, sameDetailDraft, totalAmount, uploadTime, usesReadablePdfPreview, visibleItems, withSortOrder, type DetailDraft } from './workbenchHelpers'
 export function Workbench({ categories, currentUserName = '', activeBatchId = null, readOnlyApproval = null, onActiveBatchChange = noop, onCloseReadOnly = noop, onDirtyChange, onRefresh = noRefresh }: { categories: string[]; currentUserName?: string; activeBatchId?: string | null; readOnlyApproval?: FeishuApprovalRecord | null; onActiveBatchChange?: (batchId: string | null) => void; onCloseReadOnly?: () => void; onDirtyChange?: (dirty: boolean) => void; onRefresh?: () => Promise<void> }) {
   const submissionStatusId = useId()
   const [data, setData] = useState<BatchPayload | null>(null)
+  const [groupSaving, setGroupSaving] = useState(false)
+  const groupSaveInFlight = useRef(false)
+  const [bindingGroupId, setBindingGroupId] = useState<string | null>(null)
   const [batches, setBatches] = useState<BatchSummary[]>([])
   const [batchesLoading, setBatchesLoading] = useState(true)
   const [batchesError, setBatchesError] = useState('')
@@ -144,7 +148,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const itineraryMutationPending = itineraryFiles.length > 0 || uploadingItineraries || Boolean(deletingAttachmentId)
   const receiptPending = submissionUncertain || data?.batch.status === 'submit_unknown' || data?.batch.status === 'resubmit_unknown' || data?.batch.status === 'exporting'
   const submissionLocked = receiptPending || feishuSubmitting || reconciling
-  const batchMutationsBlocked = targetSaving || Boolean(data) && (submissionLocked || Boolean(readOnlyApproval) || !batchAuthoritative || loading || uploading || uploadingItineraries || hasPersistedDeletion || downloading !== null || movingCurrentBatch || Boolean(deletingItemId) || Boolean(deletingAttachmentId))
+  const batchMutationsBlocked = groupSaving || targetSaving || Boolean(data) && (submissionLocked || Boolean(readOnlyApproval) || !batchAuthoritative || loading || uploading || uploadingItineraries || hasPersistedDeletion || downloading !== null || movingCurrentBatch || Boolean(deletingItemId) || Boolean(deletingAttachmentId))
   const selectedItemDeleting = selectedItem?.classification_status === 'deleting'
   const detailDirty = Boolean(selectedItem && !sameDetailDraft(detailDraft, detailBaseline))
   const exportBlocked = batchMutationsBlocked || detailDirty || files.length > 0 || itineraryMutationPending || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || duplicateGroups.length > 0 || unconfirmedItems.length > 0 || missingAmountItems.length > 0 || downloading !== null || exportItems.length === 0
@@ -475,10 +479,52 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     setActiveDragWidth(Math.max(1, event.active.rect.current.initial?.width ?? 330))
     setCategoryMenu(null)
   }
+  const invoiceGroups = data?.batch.invoiceApprovalGroups ?? []
+  const bindingGroup = invoiceGroups.find((group) => group.id === bindingGroupId)
+
+  async function persistInvoiceGroups(change: InvoiceGroupsChange) {
+    if (!data || batchMutationsBlocked || savingDetail || reordering || movingIdsRef.current.size || groupSaveInFlight.current) return
+    const batch = data.batch
+    groupSaveInFlight.current = true
+    setGroupSaving(true)
+    try {
+      const result = await saveInvoiceGroups(batch, change)
+      if (activeBatchIdRef.current !== batch.id) return
+      setData((current) => current?.batch.id === batch.id ? { ...current, batch: { ...current.batch, ...result.batch, invoiceApprovalGroups: result.batch.invoiceApprovalGroups } } : current)
+    } catch (cause) {
+      if (activeBatchIdRef.current === batch.id && requestErrorStatus(cause) === 409) await refreshBatch(batch.id)
+      throw cause
+    } finally {
+      groupSaveInFlight.current = false
+      setGroupSaving(false)
+    }
+  }
+
+  function groupInvoices(category: string, destination: string, invoices: BatchItem[]) {
+    if (groupEditingBlocked || !invoices.length) return
+    if (invoices.some((item) => item.classification_category !== category || item.paired_item_id || !['auto', 'confirmed'].includes(item.classification_status))) {
+      setError('请先选择同分类的发票，再调整分组。')
+      return
+    }
+    const ids = new Set(invoices.map((item) => item.id))
+    const groups = invoiceGroups.map((group) => ({
+      ...group,
+      itemIds: group.id === destination ? [...new Set([...group.itemIds, ...ids])] : group.itemIds.filter((id) => !ids.has(id)),
+    })).filter((group) => group.itemIds.length > 0)
+    if (destination === 'new') groups.push({ id: crypto.randomUUID(), category, itemIds: [...ids], bindings: {} })
+    void persistInvoiceGroups({ groups: groups.map(({ id, category, itemIds }) => ({ id, category, itemIds })) }).then(() => setSelectedItemIds(new Set())).catch((cause) => setError(errorMessage(cause, '保存发票分组失败')))
+  }
+
   function onReviewDragEnd(event: DragEndEvent) {
     setActiveDragItemId(null)
     const itemId = event.active.data.current?.itemId
-    moveItemsToCategory(typeof itemId === 'string' ? dragSelectionItems(reviewItems, selectedItemIds, itemId) : [], event.over?.data.current?.category)
+    const invoices = typeof itemId === 'string' ? dragSelectionItems(reviewItems, selectedItemIds, itemId) : []
+    const target = event.over?.data.current
+    if (target?.groupDrop && (target.groupDrop !== 'ungrouped' || invoices.every((item) => item.classification_category === target.category))) {
+      groupInvoices(target.category, target.groupDrop, invoices)
+      return
+    }
+    moveItemsToCategory(invoices, target?.category)
   }
   function openCategoryMenu(item: BatchItem, point: { x: number; y: number }, trigger: HTMLElement, initialFocus = false) {
     if (batchMutationsBlocked || movingIdsRef.current.has(item.id) || item.classification_status === 'deleting') return
@@ -644,7 +690,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     setReordering(true); setError(''); setItems(withSortOrder(data.items, nextOrder))
     try {
       const response = await reorderItems(batchId, nextOrder)
-      setData((current) => current?.batch.id === batchId ? { ...current, items: response.items } : current)
+      setData((current) => current?.batch.id === batchId ? { ...current, batch: response.batch ?? current.batch, items: response.items } : current)
     }
     catch (cause) {
       setData((current) => current?.batch.id === batchId ? { ...current, items: previousItems } : current)
@@ -898,8 +944,21 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     { id: 'review-required', label: '待处理', value: `${reviewRequiredCount} 项`, hint: reviewRequiredCount ? reviewRequiredLabel : undefined, severity: reviewRequiredCount ? 'warning' : 'normal', state: summaryState, active: reviewRequiredCount > 0, priority: 4, onClick: reviewRequiredCount ? focusReview : undefined },
     { id: 'other-attachments', label: '其他附件', value: `${attachments.length} 个`, state: summaryState, active: attachments.length > 0, priority: 5 },
   ]
+  const groupEditingBlocked = batchMutationsBlocked || savingDetail || detailDirty || reordering || movingCurrentBatch
+  const canGroupCategory = ['交通费', '差旅费', '招待费', '团建费'].includes(focusedCategory)
+  const focusedItems = reviewItems.filter((item) => item.classification_status !== 'exception' && item.classification_category === focusedCategory)
+  const selectedForGrouping = reviewItems.filter((item) => selectedItemIds.has(item.id))
+  const canGroupSelection = selectedForGrouping.length > 0 && selectedForGrouping.length === selectedItemIds.size
+    && selectedForGrouping.every((item) => item.classification_category === focusedCategory && !item.paired_item_id && ['auto', 'confirmed'].includes(item.classification_status))
+  const focusedGroups = invoiceGroups.filter((group) => group.category === focusedCategory)
+  const groupedIds = new Set(focusedGroups.flatMap((group) => group.itemIds))
+  const categoryGroupProps = {
+    allItems: items, category: focusedCategory, deletingItemId, disabled: batchMutationsBlocked, movingIds,
+    onDelete: (item: BatchItem) => void removeItem(item), onOpenCategoryMenu: openCategoryMenu,
+    onSelect: requestDetailSelection, onToggle: toggleBatchSelection, selectedItemId: selectedItem?.id ?? null, selectedItemIds,
+  }
   const classificationBoard = restoringBatch ? <LoadingState message="正在加载批次分类结果..." /> : <DndContext
-    accessibility={{ screenReaderInstructions: { draggable: '按空格键拾取文件，再用方向键选择目标分类，按空格键放下。勾选多张发票后，拖动任意一张已选发票可批量移动。也可以聚焦卡片后按 Shift 加 F10 打开分类菜单。' } }}
+    accessibility={{ screenReaderInstructions: { draggable: '按空格键拾取文件，再用方向键选择目标分类，按空格键放下。勾选多张发票后，拖动任意一张已选发票可批量移动或分组。也可以聚焦卡片后按 Shift 加 F10 打开分类菜单。' } }}
     collisionDetection={pointerFirstCollisionDetection}
     sensors={sensors}
     onDragCancel={() => setActiveDragItemId(null)}
@@ -915,7 +974,26 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
         })}
       </ScrollArea>
       <ScrollArea className="workbench-board-scroll-area" viewportClassName="workbench-board" >
-        {focusedCategory ? <CategoryGroup allItems={items} category={focusedCategory} deletingItemId={deletingItemId} disabled={batchMutationsBlocked} items={reviewItems.filter((item) => item.classification_status !== 'exception' && item.classification_category === focusedCategory)} movingIds={movingIds} onDelete={(item) => void removeItem(item)} onOpenCategoryMenu={openCategoryMenu} onSelect={(itemId) => requestDetailSelection(itemId)} onToggle={toggleBatchSelection} selectedItemId={selectedItem?.id ?? null} selectedItemIds={selectedItemIds} /> : <EmptyState message="暂无已分类发票。" />}
+        {focusedCategory ? <>
+          <CategoryGroup {...categoryGroupProps} title={focusedGroups.length ? `${focusedCategory} · 未分组` : focusedCategory}
+            groupDrop={focusedGroups.length ? 'ungrouped' : undefined} items={focusedItems.filter((item) => !groupedIds.has(item.id))} />
+          {focusedGroups.map((group) => {
+            const groupItems = focusedItems.filter((item) => group.itemIds.includes(item.id))
+            const title = `发票组 ${invoiceGroups.indexOf(group) + 1}`
+            const labels = Object.values(group.bindings).map((binding) => binding.label)
+            return <CategoryGroup {...categoryGroupProps} key={group.id} title={title} groupDrop={group.id} items={groupItems} actions={
+              <div className="workbench-group-actions">
+                <span>{labels.length ? labels.join('、') : '待绑定审批'}</span>
+                {!readOnlyApproval ? <>
+                  <TextAction disabled={groupEditingBlocked} onClick={() => setBindingGroupId(group.id)}>{labels.length ? '更换审批' : '选择审批'}</TextAction>
+                  <TextAction disabled={groupEditingBlocked || !canGroupSelection} onClick={() => groupInvoices(group.category, group.id, selectedForGrouping)}>加入已选发票</TextAction>
+                  <TextAction disabled={groupEditingBlocked} onClick={() => groupInvoices(group.category, 'ungrouped', groupItems)}>解散组</TextAction>
+                </> : null}
+              </div>
+            } />
+          })}
+          {!readOnlyApproval && canGroupCategory && focusedItems.length ? <NewInvoiceGroupDrop category={focusedCategory} disabled={groupEditingBlocked} canCreate={canGroupSelection} onCreate={() => groupInvoices(focusedCategory, 'new', selectedForGrouping)} /> : null}
+        </> : <EmptyState message="暂无已分类发票。" />}
       </ScrollArea>
     </div>
     <DragOverlay adjustScale={false} dropAnimation={null}>
@@ -993,6 +1071,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       {receiptAccountLoading ? <LoadingState message="正在加载收款账户设置..." /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}
       <ModalActions align="end"><Button disabled={receiptAccountLoading || receiptAccountSaving} icon={<Save size={15} />} variant="primary" onClick={() => void persistReceiptAccountSettings()} loading={receiptAccountSaving}>{'保存设置'}</Button><Button disabled={receiptAccountSaving} onClick={() => setReceiptAccountOpen(false)}>取消</Button></ModalActions>
     </Modal>
+    {data && bindingGroup ? <InvoiceGroupApprovalModal key={`${data.batch.id}:${bindingGroup.id}`} batch={data.batch} group={bindingGroup} title={`关联审批 · 发票组 ${invoiceGroups.indexOf(bindingGroup) + 1}`} disabled={batchMutationsBlocked} saving={groupSaving} onChange={persistInvoiceGroups} onClose={() => setBindingGroupId(null)} /> : null}
     <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={categoryNames} companyOptionId={feishuCompanyOptionId} connectSelections={feishuConnectSelections} reimbursementPurpose={feishuReimbursementPurpose} workflowValues={feishuWorkflowValues} connectionId={feishuConnectionId} targetLabel={workflowTarget.label} targetApprovalName={workflowTarget.target?.approvalName} error={feishuSubmitError} isRevision={Boolean(data?.batch.feishuRevision)} revision={data?.batch.feishuRevision} items={exportItems} loadingConnection={feishuPreviewLoading} onClearError={() => setFeishuSubmitError('')} onClose={closeSubmissionReview} onRetry={() => void submitToFeishu()} onCompanyOptionChange={setFeishuCompanyOptionId} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onReimbursementPurposeChange={setFeishuReimbursementPurpose} onWorkflowValueChange={(selectionKey, value) => setFeishuWorkflowValues((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={feishuReviewOpen && Boolean(data)} preview={feishuPreview} submitting={feishuSubmitting} />
     {confirmDialog}
   </div>

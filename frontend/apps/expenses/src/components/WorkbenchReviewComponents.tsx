@@ -1,6 +1,6 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { Check, FolderInput, GripVertical, Trash2, ZoomIn } from 'lucide-react'
-import { useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
+import { useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject, type ReactNode } from 'react'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
@@ -33,9 +33,17 @@ export function DuplicateChoice({ item, disabled, onKeep }: { item: BatchItem; d
   return <button aria-label={`保留${item.original_filename}`} className="workbench-duplicate-choice" disabled={disabled} type="button" onClick={onKeep}><span><strong title={item.original_filename}>{item.original_filename}</strong><small>{item.classification_category ?? '待确认分类'}，{formatAmount(item.amount_cents)}</small></span><b><Check aria-hidden="true" size={14} />保留此张</b></button>
 }
 
-export function CategoryGroup({ category, items, allItems, movingIds, deletingItemId, selectedItemId, selectedItemIds, onDelete, onSelect, onToggle, onOpenCategoryMenu, disabled }: { category: string; items: BatchItem[]; allItems: BatchItem[]; movingIds: Set<string>; deletingItemId: string; selectedItemId: string | null; selectedItemIds: Set<string>; onDelete: (item: BatchItem) => void; onSelect: (itemId: string) => void; onToggle: (itemId: string) => void; onOpenCategoryMenu: (item: BatchItem, point: { x: number; y: number }, trigger: HTMLButtonElement, initialFocus?: boolean) => void; disabled: boolean }) {
-  const { setNodeRef, isOver } = useDroppable({ id: categoryDropId(category), data: { category }, disabled })
-  return <section ref={setNodeRef} aria-label={`${category} 分类`} className={isOver ? 'workbench-category workbench-category--over' : 'workbench-category'}><header><strong title={category}>{category}</strong><span>{items.length} 张，{formatAmount(totalAmount(items))}</span></header><div className="workbench-category__items">{items.map((item) => <ReviewItemCard checked={selectedItemIds.has(item.id)} deleting={deletingItemId === item.id} disabled={disabled || Boolean(deletingItemId)} item={item} key={item.id} moving={movingIds.has(item.id)} onDelete={onDelete} onOpenCategoryMenu={onOpenCategoryMenu} onSelect={onSelect} onToggle={onToggle} order={visibleItems(allItems).findIndex((entry) => entry.id === item.id) + 1} selected={selectedItemId === item.id} />)}{items.length === 0 ? <span className="workbench-category__empty">拖到此处调整分类</span> : null}</div></section>
+export function CategoryGroup({ category, title = category, groupDrop, actions, items, allItems, movingIds, deletingItemId, selectedItemId, selectedItemIds, onDelete, onSelect, onToggle, onOpenCategoryMenu, disabled }: { category: string; title?: string; groupDrop?: string; actions?: ReactNode; items: BatchItem[]; allItems: BatchItem[]; movingIds: Set<string>; deletingItemId: string; selectedItemId: string | null; selectedItemIds: Set<string>; onDelete: (item: BatchItem) => void; onSelect: (itemId: string) => void; onToggle: (itemId: string) => void; onOpenCategoryMenu: (item: BatchItem, point: { x: number; y: number }, trigger: HTMLButtonElement, initialFocus?: boolean) => void; disabled: boolean }) {
+  const { setNodeRef, isOver } = useDroppable({ id: groupDrop ? `${categoryDropId(category)}:${groupDrop}` : categoryDropId(category), data: { category, groupDrop }, disabled })
+  return <section ref={setNodeRef} aria-label={`${title} 分类`} className={isOver ? 'workbench-category workbench-category--over' : 'workbench-category'}><header><strong title={title}>{title}</strong><span>{items.length} 张，{formatAmount(totalAmount(items))}</span></header>{actions}<div className="workbench-category__items">{items.map((item) => <ReviewItemCard checked={selectedItemIds.has(item.id)} deleting={deletingItemId === item.id} disabled={disabled || Boolean(deletingItemId)} item={item} key={item.id} moving={movingIds.has(item.id)} onDelete={onDelete} onOpenCategoryMenu={onOpenCategoryMenu} onSelect={onSelect} onToggle={onToggle} order={visibleItems(allItems).findIndex((entry) => entry.id === item.id) + 1} selected={selectedItemId === item.id} />)}{items.length === 0 ? <span className="workbench-category__empty">拖到此处调整分类</span> : null}</div></section>
+}
+
+export function NewInvoiceGroupDrop({ category, disabled, onCreate, canCreate }: { category: string; disabled: boolean; onCreate: () => void; canCreate: boolean }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `${categoryDropId(category)}:new-group`, data: { category, groupDrop: 'new' }, disabled })
+  return <div ref={setNodeRef} className={`workbench-group-drop${isOver ? ' workbench-category--over' : ''}`}>
+    <Button disabled={disabled || !canCreate} onClick={onCreate}>将已选发票新建为组</Button>
+    <small>也可将同类发票拖到此处新建组</small>
+  </div>
 }
 
 export function CategoryFocusTab({ active, category, count, amount, disabled, onSelect }: { active: boolean; category: string; count: number; amount: number; disabled: boolean; onSelect: () => void }) {

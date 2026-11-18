@@ -23,6 +23,25 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
     const actor = requireActor(request as AuthenticatedRequest), payload = isPlainObject(request.body) ? request.body : {}
     response.status(201).json({ batch: repository.createBatch(payload.title, actor, options.feishuIntegration?.defaultBatchTarget(actor)) })
   })
+  app.patch('/api/batches/:id/invoice-groups', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batchId = stringParam(request, 'id')
+      const payload = isPlainObject(request.body) ? request.body : {}
+      const version = payload.expectedUpdatedAt
+      if (typeof version !== 'string' || !version) throw new HttpError(400, '缺少批次版本，请刷新后重试')
+      if (payload.selection !== undefined) {
+        const selection = payload.selection
+        if (!isPlainObject(selection) || typeof selection.groupId !== 'string' || typeof selection.widgetId !== 'string'
+          || typeof selection.instanceCode !== 'string' || selection.instanceCode.length > 256) throw new HttpError(400, '关联审批选择无效')
+        if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+        repository.checkMutableBatch(batchId, actor.authUserId)
+        response.json({ batch: await options.feishuIntegration.saveInvoiceGroupBinding(batchId, actor, version, selection.groupId, selection.widgetId, selection.instanceCode) })
+        return
+      }
+      response.json({ batch: repository.saveInvoiceApprovalGroups(batchId, version, payload.groups, actor) })
+    } catch (error) { next(error) }
+  })
   app.patch('/api/batches/:id/pdf-corners', (request, response) => {
     requireActor(request as AuthenticatedRequest)
     response.status(410).json({ message: 'PDF 信息栏已改为系统级导出设置' })
@@ -341,7 +360,9 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
   app.patch('/api/batches/:id/items/reorder', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    response.json({ items: repository.reorderBatchItems(stringParam(request, 'id'), payload.order, actor) })
+    const batchId = stringParam(request, 'id')
+    const items = repository.reorderBatchItems(batchId, payload.order, actor)
+    response.json({ items, batch: repository.getBatch(batchId, actor.authUserId) })
   })
   app.patch('/api/batches/:id/items/category', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
@@ -349,7 +370,9 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
   })
   app.patch('/api/batches/:id/items/:itemId', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    response.json(repository.updateBatchItem(stringParam(request, 'id'), stringParam(request, 'itemId'), request.body, actor))
+    const batchId = stringParam(request, 'id')
+    const result = repository.updateBatchItem(batchId, stringParam(request, 'itemId'), request.body, actor)
+    response.json({ ...result, batch: repository.getBatch(batchId, actor.authUserId) })
   })
   app.post('/api/batches/:id/exceptions/:exceptionId/resolve', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
