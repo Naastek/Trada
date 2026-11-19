@@ -1,6 +1,6 @@
 import { json, Router } from 'express'
 
-import { getCatalog } from './catalog.js'
+import { catalogFor } from './catalog.js'
 import { assertConsumerRequest, consumerCatalogFields, type ConsumerApp } from './consumerRoutes.js'
 import { HttpError } from './httpError.js'
 import { projectionFields, type BaselineInput, type ProjectionConfig } from './projectionService.js'
@@ -92,9 +92,9 @@ export function createSourceSnapshotRoutes(repository: Repository, baselines: Ba
           throw error
         }
         if (!links.length || baseline.sourceSystem !== app || baseline.sourceTable !== sourceTable || baseline.sourceRecordId !== sourceRecordId) throw new HttpError(409, '共同资料关联需要核对')
-        const expectedKinds = sourceKinds[app][sourceTable]!
+        const expectedKinds = repository.unifiedProducts && sourceTable === 'products' ? ['products'] : sourceKinds[app][sourceTable]!
         const actualKinds = links.map(link => link.kind)
-        const allowedKinds = app === 'formdesk' && sourceTable === 'products' ? [...expectedKinds, 'skus'] : expectedKinds
+        const allowedKinds = !repository.unifiedProducts && app === 'formdesk' && sourceTable === 'products' ? [...expectedKinds, 'skus'] : expectedKinds
         // Earlier verified mappings can represent a FormDesk customer by its legal
         // entity, or a Richer counterparty by its group. Preserve those exact
         // identities; this read path never creates or remaps a source.
@@ -116,7 +116,7 @@ export function createSourceSnapshotRoutes(repository: Repository, baselines: Ba
         for (const [name, binding] of bindings) {
           const record = records.find(item => item.id === binding.recordId)
           const revision = revisions.find(item => item.recordId === binding.recordId)
-          if (!projectionFields[app][sourceTable]!.includes(name) || !record || !revision || getCatalog(record.kind).fields.find(field => field.name === binding.fieldName)?.type !== 'text') throw new HttpError(409, '共同资料字段关联需要核对')
+          if (!projectionFields[app][sourceTable]!.includes(name) || !record || !revision || catalogFor(record.kind, repository.unifiedProducts).fields.find(field => field.name === binding.fieldName)?.type !== 'text') throw new HttpError(409, '共同资料字段关联需要核对')
           const value = revision.fields[binding.fieldName]
           if (value !== null && typeof value !== 'string') throw new HttpError(409, '共同资料字段尚未完整记录')
           fields[name] = value === null && app === 'formdesk' && ['shortName', 'specification', 'receiverAddress', 'receiverName', 'receiverPhone'].includes(name) ? '' : value

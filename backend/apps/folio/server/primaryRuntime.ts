@@ -42,7 +42,7 @@ export function createPrimaryRuntime(options: {
         const supplied = Buffer.from(request.get('x-trada-internal-token') ?? '')
         if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) { response.status(401).json({ message: '内部服务认证失败' }); return }
         const status = service.status()
-        response.json({ mode: 'primary', ready: status.primary.backupConfigured && (!requireInitialBackup || !status.running) && status.primary.deliveries.filter(job => requireInitialBackup || job.target === 'projection').every(job => job.state === 'succeeded'), deliveries: status.primary.deliveries.length })
+        response.json({ mode: 'primary', ready: status.primary.backupConfigured && (!requireInitialBackup || !status.running) && status.primary.deliveries.filter(job => requireInitialBackup || job.target === 'projection' || repository.unifiedProducts && job.kind === 'products').every(job => job.state === 'succeeded'), deliveries: status.primary.deliveries.length })
       })
     }
     const run = () => { try { assertRuntime(); return service.run() } catch (error) { return Promise.reject(error) } }

@@ -5,7 +5,7 @@ import { isAbsolute } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
 
-import { getCatalog, normalizeFields, type RecordKind } from './catalog.js'
+import { catalogFor, normalizeFields, type RecordKind } from './catalog.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
 
@@ -116,7 +116,7 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
       const binding = input.fieldBindings[name]!
       const mapping = mappings.find((item) => item.recordId === binding.recordId)
       if (!mapping) throw new HttpError(409, '投影字段缺少已确认的来源身份映射')
-      const field = getCatalog(mapping.kind).fields.find((item) => item.name === binding.fieldName)
+      const field = catalogFor(mapping.kind, repository.unifiedProducts).fields.find((item) => item.name === binding.fieldName)
       if (binding.publishAfterVersion !== undefined && (!field?.derived || !Number.isSafeInteger(binding.publishAfterVersion) || binding.publishAfterVersion < 1)) throw new HttpError(400, '规格投影迁移版本无效')
       if (!field || field.type !== 'text') throw new HttpError(400, '投影仅支持已绑定的共同文本字段')
     }
@@ -340,8 +340,8 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
       repository.recordApplicationConflictResolution({ recordId: record.id, fieldName: binding.fieldName, before: fresh[input.fieldName], after: desiredValue, app: input.sourceSystem, choice: input.choice, actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName })
       return { recordId: record.id, recordVersion: record.version, choice: input.choice }
     }
-    if (getCatalog(mapping.kind).fields.find((field) => field.name === binding.fieldName)?.derived) throw new HttpError(409, '规格名称由净含量和包装生成，请在 Folio 核对结构化字段')
-    const nextFields = normalizeFields(mapping.kind, { ...record.fields, [binding.fieldName]: fresh[input.fieldName] })
+    if (catalogFor(mapping.kind, repository.unifiedProducts).fields.find((field) => field.name === binding.fieldName)?.derived) throw new HttpError(409, '规格名称由净含量和包装生成，请在 Folio 核对结构化字段')
+    const nextFields = normalizeFields(mapping.kind, { ...record.fields, [binding.fieldName]: fresh[input.fieldName] }, repository.unifiedProducts)
     const updated = repository.updateRecord({ kind: mapping.kind, id: record.id, fields: nextFields, expectedVersion: input.recordVersion, actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName, history: { action: 'conflict_resolved', origin: 'application', app: input.sourceSystem, evidence: 'resolution', note: '应用同步冲突裁决：采用应用来源' } })
     commitResolution(input, fresh[input.fieldName])
     return { recordId: updated.id, recordVersion: updated.version, choice: input.choice }

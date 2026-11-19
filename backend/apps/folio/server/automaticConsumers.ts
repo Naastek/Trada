@@ -2,12 +2,12 @@ import type { FolioRecord, Repository } from './repository.js'
 import type { BaselineInput, ProjectionConfig } from './projectionService.js'
 
 type Candidate = { resource: string; record: FolioRecord }
-export type AutomaticConsumerAdapter = { candidates(records: FolioRecord[]): Candidate[]; sourceTable(resource: string): string }
+export type AutomaticConsumerAdapter = { candidates(records: FolioRecord[], unifiedProducts?: boolean): Candidate[]; sourceTable(resource: string): string }
 const available = (record: FolioRecord) => record.availability === 'available' && record.fields['资料状态'] !== '归档'
 
 const formdesk: AutomaticConsumerAdapter = {
   sourceTable: resource => resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource,
-  candidates(records) {
+  candidates(records, unifiedProducts) {
     const result: Candidate[] = []
     for (const record of records.filter(available)) {
       if (record.kind === 'entities') {
@@ -16,7 +16,7 @@ const formdesk: AutomaticConsumerAdapter = {
         if (uses?.includes('往来主体') && roles?.includes('供应商')) result.push({ resource: 'upstreamCompanies', record })
         if (uses?.includes('我方主体')) result.push({ resource: 'serviceCompanies', record })
       } else if (record.kind === 'locations') result.push({ resource: 'warehouses', record })
-      else if (record.kind === 'products' && !records.some(row => row.kind === 'skus' && (row.fields['所属产品'] as string[])?.includes(record.id))) result.push({ resource: 'products', record })
+      else if (record.kind === 'products' && (unifiedProducts || !records.some(row => row.kind === 'skus' && (row.fields['所属产品'] as string[])?.includes(record.id)))) result.push({ resource: 'products', record })
       else if (record.kind === 'skus') {
         const parents = record.fields['所属产品'] as string[]
         if (parents?.length === 1 && records.some(row => row.id === parents[0] && row.kind === 'products' && available(row))) result.push({ resource: 'products', record })
@@ -27,21 +27,22 @@ const formdesk: AutomaticConsumerAdapter = {
 }
 
 const skuCandidates = (records: FolioRecord[]) => records.filter(record => available(record) && record.kind === 'skus' && (record.fields['所属产品'] as string[])?.length === 1 && records.some(parent => parent.id === (record.fields['所属产品'] as string[])[0] && parent.kind === 'products' && available(parent)))
+const productCandidates = (records: FolioRecord[], unifiedProducts?: boolean) => unifiedProducts ? records.filter(record => available(record) && record.kind === 'products') : skuCandidates(records)
 const stoka: AutomaticConsumerAdapter = {
   sourceTable: resource => resource,
-  candidates: records => [
+  candidates: (records, unifiedProducts) => [
     ...records.filter(record => available(record) && record.kind === 'groups' && (record.fields['往来角色'] as string[])?.includes('客户')).map(record => ({ resource: 'customers', record })),
-    ...skuCandidates(records).map(record => ({ resource: 'products', record })),
+    ...productCandidates(records, unifiedProducts).map(record => ({ resource: 'products', record })),
     ...records.filter(record => available(record) && record.kind === 'locations').map(record => ({ resource: 'warehouses', record })),
   ],
 }
 const richer: AutomaticConsumerAdapter = {
   sourceTable: resource => resource,
-  candidates: records => [
+  candidates: (records, unifiedProducts) => [
     ...records.filter(record => available(record) && record.kind === 'groups' && (record.fields['往来角色'] as string[])?.includes('客户')).map(record => ({ resource: 'customer_groups', record })),
     ...records.filter(record => available(record) && record.kind === 'entities' && (record.fields['主体用途'] as string[])?.includes('我方主体')).map(record => ({ resource: 'own_entities', record })),
     ...records.filter(record => available(record) && record.kind === 'entities' && (record.fields['主体用途'] as string[])?.includes('往来主体')).map(record => ({ resource: 'parties', record })),
-    ...skuCandidates(records).map(record => ({ resource: 'products', record })),
+    ...productCandidates(records, unifiedProducts).map(record => ({ resource: 'products', record })),
   ],
 }
 
@@ -67,7 +68,7 @@ export function createAutomaticConsumers(repository: Repository, config: Project
             inventoryLocations = new Set(payload.recordIds)
           } catch { errors++; failures.push('stoka 库存仓范围读取失败'); inventoryLocations = new Set() }
         }
-        for (const { resource, record } of adapter.candidates(records).filter(candidate => app !== 'stoka' || candidate.resource !== 'warehouses' || inventoryLocations?.has(candidate.record.id))) {
+        for (const { resource, record } of adapter.candidates(records, repository.unifiedProducts).filter(candidate => app !== 'stoka' || candidate.resource !== 'warehouses' || inventoryLocations?.has(candidate.record.id))) {
           try {
             const response = await fetcher(`${target.baseUrl}/internal/folio/ensure/${encodeURIComponent(resource)}`, {
               method: 'POST', headers: { 'x-folio-service-token': target.token, 'content-type': 'application/json' },

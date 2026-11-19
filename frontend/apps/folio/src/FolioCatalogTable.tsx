@@ -70,6 +70,7 @@ export function FolioCatalogTable({
   const dataColumns = columns.filter((column) => column.key !== 'actions')
   function headerLabel(key: string) {
     if (catalog.key === 'skus') return SKU_HEADERS[key] ?? key
+    if (key === 'weight') return '每包装净重'
     if (key === 'code') return '编号'
     if (key === 'sync') return '同步状态'
     if (key === '往来角色') return '标签'

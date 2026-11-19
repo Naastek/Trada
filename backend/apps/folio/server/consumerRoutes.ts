@@ -2,13 +2,13 @@ import { customerIdentityReviewHandler, type CustomerIdentityReview } from './cu
 import { timingSafeEqual } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { json as jsonBody, Router } from 'express'
-import { getCatalog, type RecordKind } from './catalog.js'
+import { catalogFor, type RecordKind } from './catalog.js'
 import { HttpError } from './httpError.js'
 import { projectionFields, type BaselineInput, type ProjectionConfig } from './projectionService.js'
 import type { Repository } from './repository.js'
 
 export type ConsumerApp = BaselineInput['sourceSystem']
-export const consumerCatalogFields = ['集团名称', '集团类型', '简称', '往来角色', '全名', '主体用途', '所属集团', '税号', '登记地址', '产品名称', '品牌', '所属产品', '规格名称', '每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位', '仓库名称', '所在地区', '详细地址', '联系人', '联系电话', '资料状态'] as const
+export const consumerCatalogFields = ['集团名称', '集团类型', '简称', '往来角色', '全名', '主体用途', '所属集团', '税号', '登记地址', '产品名称', '产品全名', '品牌', '所属产品', '规格名称', '每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位', '仓库名称', '所在地区', '详细地址', '联系人', '联系电话', '资料状态'] as const
 interface RegistrationService {
   reviewCustomer(input: CustomerIdentityReview): void
   registerBaseline(input: BaselineInput): { created: boolean }
@@ -57,6 +57,7 @@ export function createConsumerRoutes(repository: Repository, service: Registrati
         kind: record.kind,
         code: record.code,
         version: record.version,
+        ...(repository.unifiedProducts && record.kind === 'products' ? { legacySkuRecordIds: record.legacySkuRecordIds ?? [] } : {}),
         availability: (record as { availability?: string }).availability ?? 'available',
         fields: Object.fromEntries(Object.entries(record.fields).filter(([name]) => names.has(name))),
       })),
@@ -88,7 +89,7 @@ export function createConsumerRoutes(repository: Repository, service: Registrati
           if (!record || record.kind === 'memberships') throw new HttpError(404, '共同资料不存在')
           if ((record as { availability?: string }).availability === 'archived' || record.fields['资料状态'] === '归档') throw new HttpError(409, '共同资料已归档')
           if (!Number.isSafeInteger(versions[recordId]) || versions[recordId] !== record.version) throw new HttpError(409, '共同资料已变化，请刷新后重试')
-          if (getCatalog(record.kind).fields.find(field => field.name === fieldName)?.type !== 'text' || !isDeepStrictEqual(fields[name], consumerValue(app, name, record.fields[fieldName]))) throw new HttpError(409, '共同资料与来源字段不一致')
+          if (catalogFor(record.kind, repository.unifiedProducts).fields.find(field => field.name === fieldName)?.type !== 'text' || !isDeepStrictEqual(fields[name], consumerValue(app, name, record.fields[fieldName]))) throw new HttpError(409, '共同资料与来源字段不一致')
           fieldBindings[name] = { recordId, fieldName }; kinds.set(recordId, record.kind)
         }
         for (const linkValue of recordLinks) {
