@@ -267,7 +267,7 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
             p.plan_end_date,
             s.split_qty_ton,
             s.split_box_qty,
-            product.box_weight_kg,
+            coalesce(p.package_weight_kg, product.box_weight_kg) as box_weight_kg,
             product.product_name,
             warehouse.warehouse_name
      from customer_plan_splits s

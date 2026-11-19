@@ -3,13 +3,14 @@ import { createId } from '../../shared/ids.js'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { getCustomerScope } from '../auth/permissions.js'
 import { createCustomerOrder, deleteCustomerOrder, updateCustomerOrder } from '../actualPickup/actualPickupService.js'
-import { createCustomerPlan, deleteCustomerPlan, updateCustomerPlan } from '../customerPlan/customerPlanService.js'
+import { createCustomerPlan, deleteCustomerPlan, updateArchivedPlanWeight, updateCustomerPlan } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import {
   refreshFuturePlanAnalysisBaselineCandidates,
   sealEligiblePlanAnalysisBaselines,
 } from '../planAnalysis/planAnalysisBaselineService.js'
 import {
+  FEISHU_BITABLE_SETTING_ID,
   FEISHU_BITABLE_SOURCE,
   FEISHU_BITABLE_SOURCE_PATTERN,
   feishuBitableSourceKey,
@@ -17,11 +18,12 @@ import {
   unmappedRequiredPlanFieldLabels,
   type FeishuBitableSyncSummary,
   type MappingIssue,
+  type PlanWritebackFailure,
   parseFieldMapping,
 } from './feishuBitableContract.js'
 import { discoverTable } from './feishuBitableDiscovery.js'
 import type { FeishuBitableClient } from './feishuBitableClient.js'
-import { mapOrderRecords, mapPlanRecords } from './feishuBitableMapping.js'
+import { assertArchivedPlanUnchanged, feishuNumber, mapOrderRecords, mapPlanRecords, resolvePlanWeightFields, samePlanSourceValues } from './feishuBitableMapping.js'
 import {
   type FeishuBitableRuntime,
   credentialsConfigured,
@@ -29,6 +31,7 @@ import {
   getPublicStatus,
   lockSettingsRowForSync,
   pruneExpiredBitableMappings,
+  planSourceForTable,
   recordProbeResult,
   recordSyncResult,
   resolveFeishuBitableClient,
@@ -105,14 +108,19 @@ async function upsertPlan(
   sourceKey: string,
   draft: Awaited<ReturnType<typeof mapPlanRecords>>['drafts'][number],
 ): Promise<'created' | 'updated'> {
+  if (draft.weightUpdate?.archived) {
+    const id = await assertArchivedPlanUnchanged(pool, sourceKey, draft, true)
+    await updateArchivedPlanWeight(pool, userId, id, draft.packageWeightKg, draft.totalQtyTon!)
+    return 'updated'
+  }
   const existing = await pool.query<{ id: string }>(
     `select id
      from customer_plans
      where feishu_record_id = $1
-       and (source = $2 or source like $3)
+       and (source = $2 or ($4 = false and source like $3))
        and status <> 'deleted'
      for update`,
-    [draft.recordId, FEISHU_BITABLE_SOURCE, FEISHU_BITABLE_SOURCE_PATTERN],
+    [draft.recordId, draft.weightUpdate ? sourceKey : FEISHU_BITABLE_SOURCE, FEISHU_BITABLE_SOURCE_PATTERN, Boolean(draft.weightUpdate)],
   )
   if (existing.rows.length > 1) {
     throw new Error(`飞书计划记录 ${draft.recordId} 对应多条本地计划，已停止同步以免覆盖错误行`)
@@ -131,10 +139,10 @@ async function upsertPlan(
     feishuRecordId: draft.recordId,
   }
   if (existing.rows[0]) {
-    await updateCustomerPlan(pool, userId, existing.rows[0].id, payload)
+    await updateCustomerPlan(pool, userId, existing.rows[0].id, payload, draft.weightUpdate ? draft.packageWeightKg : undefined)
     return 'updated'
   }
-  await createCustomerPlan(pool, userId, payload)
+  await createCustomerPlan(pool, userId, payload, draft.weightUpdate ? draft.packageWeightKg : undefined)
   return 'created'
 }
 
@@ -282,7 +290,31 @@ export async function syncFeishuBitable(
       orders: Boolean(syncOrders && configured.orderTableId),
     })
     configured.mapping = pruned.mapping
-    const planSourceKey = feishuBitableSourceKey(configured.appToken, configured.planTableId, configured.mapping.plans)
+    let weightFields: Awaited<ReturnType<typeof resolvePlanWeightFields>>
+    let writebackFailure: PlanWritebackFailure | undefined
+    if (syncPlans && configured.planTableId && !blockedTables.has('plans')) {
+      try {
+        weightFields = await resolvePlanWeightFields(client, appToken, configured.planTableId, configured.mapping.plans,
+          discovered.find(table => table.tableId === configured.planTableId)?.fields)
+        if (weightFields && (!client.getRecord || !client.updateRecordWeight)) badRequest('当前飞书连接不支持计划净重写回')
+        if (!weightFields && settings.plan_source_state_json) badRequest('请恢复计划净重映射后再同步')
+      } catch (error) {
+        blockedTables.add('plans')
+        issues.push({ table: 'plans', message: error instanceof Error ? error.message : '计划净重配置无效' })
+      }
+    }
+    const planSource = weightFields && configured.planTableId ? planSourceForTable(settings, appToken, configured.planTableId) : null
+    if (planSource && configured.planTableId) {
+      const rows = await pool.query<{ source: string; feishu_record_id: string }>(
+        `select source, feishu_record_id from customer_plans where source like $1 and status <> 'deleted'`,
+        [`${FEISHU_BITABLE_SOURCE}%`],
+      )
+      const knownSources = new Set(Object.values(planSource.state.tables))
+      const incomingIds = new Set(recordsByTable.get(configured.planTableId)?.map(record => record.recordId))
+      const unresolved = rows.rows.find(row => !knownSources.has(row.source) && incomingIds.has(row.feishu_record_id))
+      if (unresolved) issues.push({ table: 'plans', recordId: unresolved.feishu_record_id, message: '已有计划的来源无法确认，请核对原表和映射后再同步' })
+    }
+    const planSourceKey = planSource?.key ?? feishuBitableSourceKey(configured.appToken, configured.planTableId, configured.mapping.plans)
     const orderSourceKey = feishuBitableSourceKey(configured.appToken, configured.orderTableId, configured.mapping.orders)
     let planDrafts: Awaited<ReturnType<typeof mapPlanRecords>>['drafts'] = []
     let orderDrafts: Awaited<ReturnType<typeof mapOrderRecords>>['drafts'] = []
@@ -293,8 +325,13 @@ export async function syncFeishuBitable(
     if (syncPlans && configured.planTableId && !blockedTables.has('plans')) {
       const records = recordsByTable.get(configured.planTableId)!
       plansRead = records.length
-      for (const record of records) seenPlanIds.add(record.recordId)
-      const mapped = await mapPlanRecords(pool, records, configured.mapping.plans)
+      for (const record of records) {
+        if (seenPlanIds.has(record.recordId)) issues.push({ table: 'plans', recordId: record.recordId, message: '飞书计划记录 ID 重复' })
+        seenPlanIds.add(record.recordId)
+      }
+      const mapped = await mapPlanRecords(pool, records, configured.mapping.plans, weightFields && planSource
+        ? { fields: weightFields, source: planSource.key, getProduct: id => client.getRecord!(appToken, weightFields!.productTable, id) }
+        : undefined)
       planDrafts = mapped.drafts
       issues.push(...mapped.issues)
       for (const draft of planDrafts) {
@@ -318,7 +355,34 @@ export async function syncFeishuBitable(
       }
     }
 
-    if (issues.length === 0) {
+    if (issues.length === 0 && weightFields && configured.planTableId) {
+      const originals = new Map(recordsByTable.get(configured.planTableId)!.map(record => [record.recordId, record]))
+      const confirmedRecordIds: string[] = []
+      for (const draft of planDrafts) {
+        const weight = Number(draft.packageWeightKg)
+        let stage: PlanWritebackFailure['stage'] = 'readback'
+        try {
+          const original = originals.get(draft.recordId)!
+          const current = await client.getRecord!(appToken, configured.planTableId, draft.recordId)
+          if (!samePlanSourceValues(original, current, configured.mapping.plans, weightFields.link)) throw new Error('飞书计划在同步期间已修改')
+          if (feishuNumber(current.fields[weightFields.weight]) !== weight) {
+            stage = 'write'
+            await client.updateRecordWeight!(appToken, configured.planTableId, draft.recordId, weightFields.weight, weight)
+            stage = 'readback'
+            const saved = await client.getRecord!(appToken, configured.planTableId, draft.recordId)
+            if (feishuNumber(saved.fields[weightFields.weight]) !== weight
+              || !samePlanSourceValues(original, saved, configured.mapping.plans, weightFields.link)) throw new Error('飞书计划净重或业务字段读回不一致')
+            confirmedRecordIds.push(draft.recordId)
+          }
+        } catch (error) {
+          writebackFailure = { stage, message: error instanceof Error ? error.message : '飞书计划净重同步失败',
+            recordId: draft.recordId, confirmedRecordIds }
+          break
+        }
+      }
+    }
+
+    if (issues.length === 0 && !writebackFailure) {
       await sealEligiblePlanAnalysisBaselines(pool, userId)
       if (syncPlans && configured.planTableId) {
         if (!planSourceKey) badRequest('当前飞书计划来源配置不完整')
@@ -337,11 +401,15 @@ export async function syncFeishuBitable(
           [FEISHU_BITABLE_SOURCE, FEISHU_BITABLE_SOURCE_PATTERN],
         )
         for (const row of existingPlans.rows) {
-          if (!canAccessCustomer(scope, row.customer_id)) continue
+          if (!canAccessCustomer(scope, row.customer_id) || (planSource && row.source !== planSourceKey)) continue
           if (row.source === planSourceKey && seenPlanIds.has(row.feishu_record_id)) continue
           await deleteCustomerPlan(pool, userId, row.id)
           plansRemoved += 1
         }
+        if (planSource) await pool.query(
+          'update feishu_bitable_settings set plan_source_state_json = $1::jsonb where id = $2',
+          [JSON.stringify(planSource.state), FEISHU_BITABLE_SETTING_ID],
+        )
         await refreshFuturePlanAnalysisBaselineCandidates(pool, planSourceKey)
       }
 
@@ -378,11 +446,12 @@ export async function syncFeishuBitable(
       ordersUpserted,
       ordersRemoved,
       mappingIssues: issues,
+      ...(writebackFailure ? { writebackFailure } : {}),
     }
-    const status = issues.length === 0 ? 'success' : 'failed'
+    const status = issues.length === 0 && !writebackFailure ? 'success' : 'failed'
     await recordSyncResult(pool, {
       status,
-      error: issues.length ? `${issues.length} 条记录未能写入` : null,
+      error: writebackFailure?.message ?? (issues.length ? `${issues.length} 条记录未能写入` : null),
       summary,
       userId,
     })
@@ -400,6 +469,7 @@ export async function syncFeishuBitable(
         ordersUpserted,
         ordersRemoved,
         issueCount: issues.length,
+        ...(writebackFailure ? { writebackFailure } : {}),
         trigger,
       },
     })

@@ -46,6 +46,131 @@ async function saveMockSettings(agent: ReturnType<typeof request.agent>) {
 }
 
 describe('Stoka Feishu Bitable connector', () => {
+  it('refreshes all months from Folio, preserves archived rows and retries partially written plans', async () => {
+    const mock = createMockFeishuBitableClient()
+    const productTable = 'tblFolioProducts'
+    const replacementTable = 'tblReplacementPlans'
+    const productRecord = 'recFolioProduct'
+    const fieldNames = { netWeight: '每箱净重（kg）', productLink: 'Folio 产品',
+      folioCode: 'Folio编号', folioStatus: '资料状态', folioPackage: '包装单位',
+      folioWeightUnit: '净重单位', folioWeight: '每包装净重' }
+    const productFields = [
+      { fieldId: 'folioCode', fieldName: fieldNames.folioCode, type: '1' },
+      { fieldId: 'folioStatus', fieldName: fieldNames.folioStatus, type: '3' },
+      { fieldId: 'folioPackage', fieldName: fieldNames.folioPackage, type: '3' },
+      { fieldId: 'folioWeightUnit', fieldName: fieldNames.folioWeightUnit, type: '3' },
+      { fieldId: 'folioWeight', fieldName: fieldNames.folioWeight, type: '2' },
+    ]
+    const [original] = await mock.listRecords(MOCK_BITABLE_APP_TOKEN, MOCK_PLAN_TABLE_ID)
+    const records = ['2025-01', '2026-11', '2029-01'].map((month, index) => ({
+      recordId: index ? `rec-plan-${index}` : original.recordId,
+      fields: { ...original.fields, 所属月份: month, [MOCK_FIELD_MAPPING.plans.planDate]: month,
+        [fieldNames.productLink]: [{ record_ids: [productRecord] }], [fieldNames.netWeight]: 16 },
+    }))
+    let weight = '18.125'
+    let lifecycle = '正常'
+    let failRecord: string | undefined
+    const writes: string[] = []
+    const client: FeishuBitableClient = {
+      ...mock,
+      async listFields(app, table) {
+        if (table === productTable) return productFields
+        const fields = await mock.listFields(app, table === replacementTable ? MOCK_PLAN_TABLE_ID : table)
+        return table === MOCK_PLAN_TABLE_ID || table === replacementTable ? [...fields.map(field => field.fieldName === MOCK_FIELD_MAPPING.plans.product ? { ...field, type: '20' } : field),
+          { fieldId: 'month', fieldName: '所属月份', type: '1' },
+          { fieldId: 'netWeight', fieldName: fieldNames.netWeight, type: '2' },
+          { fieldId: 'productLink', fieldName: fieldNames.productLink, type: '18', table_id: productTable },
+        ] : fields
+      },
+      async listRecords(app, table) {
+        return table === MOCK_PLAN_TABLE_ID || table === replacementTable ? structuredClone(records) : mock.listRecords(app, table)
+      },
+      async getRecord(_app, table, id) {
+        if (table === productTable && id === productRecord) return { recordId: id, fields: {
+          [fieldNames.folioCode]: 'FOLIO-CODE-1', [fieldNames.folioStatus]: lifecycle,
+          [fieldNames.folioPackage]: '箱', [fieldNames.folioWeightUnit]: 'kg', [fieldNames.folioWeight]: weight,
+        } }
+        return structuredClone(records.find(record => record.recordId === id)!)
+      },
+      async updateRecordWeight(_app, _table, id, field, value) {
+        if (id === failRecord) throw new Error('飞书拒绝写入测试记录')
+        writes.push(id)
+        records.find(record => record.recordId === id)!.fields[field] = value
+      },
+    }
+    const { app, pool } = await createFeishuApp(client)
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    const mapping = {
+      ...MOCK_FIELD_MAPPING,
+      plans: { ...MOCK_FIELD_MAPPING.plans, productMapping: { ...MOCK_FIELD_MAPPING.plans.productMapping, 'FOLIO-CODE-1': 'SKU-001' },
+        ...Object.fromEntries(Object.keys(fieldNames).map(key => [key, key])) },
+    }
+    await saveMockSettings(agent)
+    await agent.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200)
+    const readLocal = () => pool.query(`select p.id, p.source, p.feishu_record_id, p.total_qty_ton, p.package_weight_kg,
+        s.id as split_id, s.split_qty_ton from customer_plans p join customer_plan_splits s on s.plan_id = p.id
+      where p.status <> 'deleted' order by p.feishu_record_id`).then(result => result.rows)
+    const before = await readLocal()
+    expect(before).toHaveLength(3)
+    await agent.put('/api/feishu-bitable/settings').send({
+      mapping: { ...mapping, plans: { ...mapping.plans, planDate: '所属月份' } },
+    }).expect(200)
+    lifecycle = '归档'
+    const preview = await agent.post('/api/feishu-bitable/preview').send({ table: 'plans' }).expect(200)
+    expect(preview.body.issues).toEqual([])
+    expect(preview.body.rows).toHaveLength(3)
+    expect(preview.body.rows[0]).toMatchObject({ previousPackageWeightKg: 16, packageWeightKg: '18.125', qtyTon: '18.125' })
+    expect(writes).toEqual([])
+
+    failRecord = records[1].recordId
+    const partial = await agent.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200)
+    expect(partial.body.summary.writebackFailure).toEqual({
+      stage: 'write', message: '飞书拒绝写入测试记录', recordId: failRecord, confirmedRecordIds: [original.recordId],
+    })
+    expect(partial.body.status.lastSyncSummary.writebackFailure).toEqual(partial.body.summary.writebackFailure)
+    expect(partial.body.status.lastSyncStatus).toBe('failed')
+    expect(partial.body.calculation).toBeUndefined()
+    expect(await readLocal()).toEqual(before)
+
+    failRecord = undefined
+    const retry = await agent.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200)
+    expect(retry.body.summary).toMatchObject({ plansUpserted: 3, plansRemoved: 0, mappingIssues: [] })
+    expect(writes).toEqual(records.map(record => record.recordId))
+    expect(await readLocal()).toEqual(before.map(row => ({
+      ...row, package_weight_kg: 18.125, total_qty_ton: 18.125, split_qty_ton: 18.125,
+    })))
+    expect(records.map(record => record.fields[fieldNames.netWeight])).toEqual([18.125, 18.125, 18.125])
+
+    lifecycle = '正常'
+    await pool.query("update products set status = 'inactive' where id = 'SKU-001'")
+    weight = '19'
+    await agent.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200)
+    expect(writes).toHaveLength(6)
+    await pool.query("update products set status = 'active' where id = 'SKU-001'")
+    await pool.query("insert into folio_source_availability (source_table, source_id, availability) values ('products', 'SKU-001', 'archived')")
+    records[0].fields[MOCK_FIELD_MAPPING.plans.quantity] = 900
+    weight = '20'
+    const rejected = await agent.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200)
+    expect(rejected.body.summary.mappingIssues[0]).toMatchObject({ recordId: original.recordId })
+    expect(writes).toHaveLength(6)
+
+    await pool.query("update folio_source_availability set availability = 'available' where source_table = 'products' and source_id = 'SKU-001'")
+    records[0].fields[MOCK_FIELD_MAPPING.plans.quantity] = 1000
+    await agent.put('/api/feishu-bitable/settings').send({ planTableId: replacementTable, mapping }).expect(200)
+    expect((await listCustomerPlans(pool, {})).map(plan => plan.id).sort()).toEqual(before.map(row => row.id).sort())
+    const switched = await agent.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200)
+    expect(switched.body.summary).toMatchObject({ plansUpserted: 3, plansRemoved: 0, mappingIssues: [] })
+    expect((await readLocal())).toHaveLength(6)
+    const newPlans = await listCustomerPlans(pool, {})
+    expect(newPlans).toHaveLength(3)
+    expect(newPlans.every(plan => !before.some(row => row.id === plan.id))).toBe(true)
+
+    const removed = records.pop()!
+    const removedResult = await agent.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200)
+    expect(removedResult.body.summary).toMatchObject({ plansUpserted: 2, plansRemoved: 1 })
+    expect((await readLocal()).filter(row => row.feishu_record_id === removed.recordId)).toHaveLength(1)
+  })
+
   it('keeps the retired login-sync endpoint behind authentication', async () => {
     const { app } = await createFeishuApp()
     await request(app).post('/api/feishu-bitable/login-sync').expect(401)

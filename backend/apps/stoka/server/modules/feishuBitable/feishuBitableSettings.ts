@@ -10,10 +10,12 @@ import { createLiveFeishuBitableClient, isFeishuSelectionField } from './feishuB
 import {
   type BitableFieldMapping,
   type BitableMode,
+  type DiscoveredTable,
   type FeishuBitablePublicStatus,
   type FeishuBitableSyncSummary,
   type TableCapability,
   FEISHU_BITABLE_SETTING_ID,
+  PLAN_WEIGHT_FIELDS,
   feishuBitableSourceKey,
   capabilityStatusForTable,
   maskSecret,
@@ -50,18 +52,7 @@ export type SettingsRow = {
   last_sync_status: string | null
   last_sync_error: string | null
   last_sync_summary_json: unknown
-}
-
-type DiscoveredTable = {
-  tableId: string
-  tableName: string
-  fieldNames: string[]
-  fields?: Array<{
-    fieldId: string
-    fieldName: string
-    type: string
-    options?: string[]
-  }>
+  plan_source_state_json?: unknown
 }
 
 export function runtimeFromEnv(overrides: Partial<FeishuBitableRuntime> = {}): FeishuBitableRuntime {
@@ -128,6 +119,7 @@ function discoveredTables(value: unknown): DiscoveredTable[] {
         fieldId: String(obj.fieldId ?? ''),
         fieldName: String(obj.fieldName ?? ''),
         type: String(obj.type ?? ''),
+        ...(typeof obj.table_id === 'string' ? { table_id: obj.table_id } : {}),
         options: rawOpts.map((o) => String(o ?? '').trim()).filter(Boolean),
       }
     })
@@ -139,6 +131,7 @@ function syncSummary(value: unknown): FeishuBitableSyncSummary | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const row = value as Record<string, unknown>
   return {
+    ...(row.writebackFailure ? { writebackFailure: row.writebackFailure as FeishuBitableSyncSummary['writebackFailure'] } : {}),
     plansRead: Number(row.plansRead ?? 0),
     plansUpserted: Number(row.plansUpserted ?? 0),
     plansRemoved: Number(row.plansRemoved ?? 0),
@@ -181,6 +174,29 @@ export async function loadSettingsRow(pool: Queryable): Promise<SettingsRow | nu
   return result.rows[0] ?? null
 }
 
+type PlanSourceState = { active: string | null; tables: Record<string, string> }
+
+function planTableIdentity(appToken: string, tableId: string) {
+  return feishuBitableSourceKey(appToken, tableId, null)!
+}
+
+export function readPlanSourceState(settings: SettingsRow | null): PlanSourceState {
+  if (settings?.plan_source_state_json) return settings.plan_source_state_json as PlanSourceState
+  const app = settings?.bitable_app_token
+  const table = settings?.plan_table_id
+  if (!app || !table) return { active: null, tables: {} }
+  const mapping = parseFieldMapping(settings.field_mapping_json)
+  const active = feishuBitableSourceKey(app, table, mapping.plans)!
+  return { active, tables: { [planTableIdentity(app, table)]: active } }
+}
+
+export function planSourceForTable(settings: SettingsRow, app: string, table: string) {
+  const state = readPlanSourceState(settings)
+  const identity = planTableIdentity(app, table)
+  const key = state.tables[identity] ?? identity
+  return { key, state: { active: key, tables: { ...state.tables, [identity]: key } } }
+}
+
 export type CurrentFeishuSourceKeys = {
   plans: string | null
   orders: string | null
@@ -190,7 +206,7 @@ export async function loadCurrentFeishuSourceKeys(pool: Queryable): Promise<Curr
   const settings = await loadSettingsRow(pool)
   const mapping = parseFieldMapping(settings?.field_mapping_json)
   return {
-    plans: feishuBitableSourceKey(settings?.bitable_app_token, settings?.plan_table_id, mapping.plans),
+    plans: readPlanSourceState(settings).active,
     orders: feishuBitableSourceKey(settings?.bitable_app_token, settings?.order_table_id, mapping.orders),
   }
 }
@@ -513,6 +529,10 @@ export async function saveBitableSettings(
       || resolvedPlanTableId !== current.plan_table_id
       || resolvedOrderTableId !== current.order_table_id
       || JSON.stringify(mapping) !== JSON.stringify(parseFieldMapping(current.field_mapping_json))
+    const previousPlan = parseFieldMapping(current.field_mapping_json).plans
+    const keepPlanSource = current.plan_source_state_json != null
+      || PLAN_WEIGHT_FIELDS.some(key => previousPlan[key])
+      || PLAN_WEIGHT_FIELDS.some(key => mapping.plans[key])
     assertProductionCredentials(appId, appSecret)
     const updated = await client.query<SettingsRow>(
     `update feishu_bitable_settings
@@ -527,10 +547,11 @@ export async function saveBitableSettings(
          last_sync_at = case when $9 then null else last_sync_at end,
          last_sync_status = case when $9 then null else last_sync_status end,
          last_sync_error = case when $9 then null else last_sync_error end,
-         last_sync_summary_json = case when $9 then null else last_sync_summary_json end
+         last_sync_summary_json = case when $9 then null else last_sync_summary_json end,
+         plan_source_state_json = $10::jsonb
      where id = $1
      returning *`,
-    [FEISHU_BITABLE_SETTING_ID, appId, appSecret, bitableAppToken, resolvedPlanTableId, resolvedOrderTableId, JSON.stringify(mapping), userId ?? null, sourceContractChanged],
+    [FEISHU_BITABLE_SETTING_ID, appId, appSecret, bitableAppToken, resolvedPlanTableId, resolvedOrderTableId, JSON.stringify(mapping), userId ?? null, sourceContractChanged, keepPlanSource ? JSON.stringify(readPlanSourceState(current)) : null],
   )
     const row = updated.rows[0]
     if (!row) badRequest('飞书多维表格配置不存在')

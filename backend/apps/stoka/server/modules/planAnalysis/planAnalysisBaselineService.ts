@@ -98,7 +98,7 @@ export async function buildPlanAnalysisRowsForMonths(
             to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date,
             to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date,
             s.split_box_qty,
-            product.box_weight_kg,
+            coalesce(p.package_weight_kg, product.box_weight_kg) as box_weight_kg,
             p.source,
             p.feishu_record_id
      from customer_plan_splits s

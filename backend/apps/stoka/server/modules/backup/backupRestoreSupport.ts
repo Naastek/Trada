@@ -314,6 +314,7 @@ export function restoreColumnValue(table: (typeof backupTables)[number], column:
       column === 'field_mapping_json'
       || column === 'last_probe_tables_json'
       || column === 'last_sync_summary_json'
+      || column === 'plan_source_state_json'
     ))
     || (table === 'feishu_bitable_sync_runs' && column === 'summary_json')
     || (table === 'plan_analysis_month_baselines' && column === 'rows_json')

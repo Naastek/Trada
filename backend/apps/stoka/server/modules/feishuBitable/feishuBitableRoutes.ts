@@ -146,7 +146,7 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
           syncOrders,
         })
         const result = { summary, status: await publicStatusForUser(client, runtime, request.currentUser) }
-        if (summary.mappingIssues.length > 0) return result
+        if (summary.writebackFailure || summary.mappingIssues.length > 0) return result
         const calculation = await runCalculation(client, { actorId: request.currentUser?.id ?? null, trigger: 'automatic' })
         return { ...result, calculation: { calculationRunId: calculation.calculationRunId } }
       }))

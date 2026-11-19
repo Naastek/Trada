@@ -13,6 +13,7 @@ import {
   MOCK_FIELD_MAPPING,
   MOCK_ORDER_TABLE_ID,
   MOCK_ORDER_RECORD_ID,
+  MOCK_PLAN_TABLE_ID,
 } from '../../server/modules/feishuBitable/feishuBitableMockFixture'
 import { feishuBitableSourceKey } from '../../server/modules/feishuBitable/feishuBitableContract'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
@@ -135,6 +136,50 @@ describe.skipIf(!databaseUrl)('Feishu Bitable sync real PostgreSQL concurrency b
     if (control) {
       await control.query(`drop schema if exists "${schemaName}" cascade`)
       await control.end()
+    }
+  })
+
+  it('keeps the settings row locked until an in-flight plan sync commits', async () => {
+    const mock = createMockFeishuBitableClient()
+    let reachRead!: () => void
+    let releaseRead!: () => void
+    const reached = new Promise<void>(resolve => { reachRead = resolve })
+    const release = new Promise<void>(resolve => { releaseRead = resolve })
+    const app = createApp({ pool, useMemorySession: true,
+      backupScheduler: { schedule: () => ({ stop: () => undefined }) },
+      feishuBitableRuntime: { mode: 'mock', client: { ...mock,
+        async listRecords(token, table) {
+          if (table === MOCK_PLAN_TABLE_ID) { reachRead(); await release }
+          return mock.listRecords(token, table)
+        },
+      } },
+    })
+    const server = http.createServer(app)
+    try {
+      await listen(server)
+      const first = request.agent(server)
+      const second = request.agent(server)
+      await Promise.all([first, second].map(agent => agent.post('/api/auth/login')
+        .send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)))
+      await first.put('/api/feishu-bitable/settings').send({
+        bitableAppToken: MOCK_BITABLE_APP_TOKEN, planTableId: MOCK_PLAN_TABLE_ID, mapping: MOCK_FIELD_MAPPING,
+      }).expect(200)
+      const sync = first.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200).then(() => undefined)
+      await waitForFirstIdentityRead(sync, reached)
+      const save = second.put('/api/feishu-bitable/settings').send({
+        mapping: { ...MOCK_FIELD_MAPPING, plans: { ...MOCK_FIELD_MAPPING.plans, quantity: '新箱数列' } },
+      }).expect(200).then(() => 'saved')
+      try {
+        await expect(Promise.race([save, delay(150).then(() => 'waiting')])).resolves.toBe('waiting')
+      } finally {
+        releaseRead()
+        await Promise.all([sync, save])
+      }
+      const settings = await pool.query("select field_mapping_json from feishu_bitable_settings where id = 'default'")
+      expect(settings.rows[0].field_mapping_json.plans.quantity).toBe('新箱数列')
+    } finally {
+      releaseRead()
+      await close(server)
     }
   })
 

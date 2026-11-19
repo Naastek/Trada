@@ -12,6 +12,7 @@ export type CustomerPlanRow = {
   amplification_pct: string
   amplification_revision: number
   package_weight_kg?: string
+  effective_package_weight_kg?: string
   source: string
   status: string
   feishu_record_id: string | null

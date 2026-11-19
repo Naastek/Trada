@@ -159,6 +159,7 @@ CREATE TABLE IF NOT EXISTS customer_plans (
   product_id text NOT NULL REFERENCES products(id),
   plan_start_date date NOT NULL,
   plan_end_date date NOT NULL,
+  package_weight_kg numeric,
   total_qty_ton numeric(12,3) NOT NULL,
   total_box_qty integer NOT NULL,
   amplification_pct numeric(6,2) NOT NULL DEFAULT 100 CHECK (amplification_pct >= 100 AND amplification_pct <= 9999.99),
@@ -625,6 +626,7 @@ CREATE TABLE IF NOT EXISTS feishu_bitable_settings (
   last_sync_at timestamptz,
   last_sync_status text,
   last_sync_error text,
+  plan_source_state_json jsonb,
   last_sync_summary_json jsonb,
   updated_by text REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -751,5 +753,15 @@ CREATE TABLE IF NOT EXISTS folio_source_availability (
   availability text NOT NULL CHECK (availability IN ('available', 'archived')),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (source_table, source_id)
+);
+CREATE TABLE IF NOT EXISTS "folio_intake_sources" (
+  "source_id" text PRIMARY KEY NOT NULL,
+  "source_table" text NOT NULL,
+  "fields" jsonb NOT NULL,
+  "configuration" jsonb DEFAULT '{}'::jsonb NOT NULL,
+  "missing_fields" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "business_ready" boolean DEFAULT false NOT NULL,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 `

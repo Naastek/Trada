@@ -3,6 +3,7 @@ import {
   mappingsEqual,
   ORDER_MAPPING_FIELDS,
   PLAN_MAPPING_FIELDS,
+  PLAN_WEIGHT_FIELDS,
   type FeishuBitablePublicStatus,
 } from './feishuBitable'
 import { type FeishuSettingsPanel } from './settingsQuery'
@@ -83,7 +84,7 @@ export function sanitizeFeishuSettingsDraft(value: unknown): FeishuBitableSettin
   if (planTableId) draft.planTableId = planTableId
   const orderTableId = optionalText(row.orderTableId)
   if (orderTableId) draft.orderTableId = orderTableId
-  const planMapping = boxColumnMapping(row.planMapping, PLAN_MAPPING_FIELDS)
+  const planMapping = boxColumnMapping(row.planMapping, [...PLAN_MAPPING_FIELDS, ...PLAN_WEIGHT_FIELDS])
   if (planMapping) {
     if (Object.hasOwn(row, 'planUnitMapping')) delete planMapping.quantity
     draft.planMapping = planMapping
@@ -215,7 +216,7 @@ export function buildFeishuSettingsDraft(input: {
   if (input.orderTableId.trim() !== (input.status.tables.orders.tableId ?? '').trim()) {
     draft.orderTableId = input.orderTableId.trim()
   }
-  if (!mappingsEqual(input.planMapping, input.status.mapping.plans, PLAN_MAPPING_FIELDS)) {
+  if (!mappingsEqual(input.planMapping, input.status.mapping.plans, [...PLAN_MAPPING_FIELDS, ...PLAN_WEIGHT_FIELDS])) {
     draft.planMapping = { ...input.planMapping }
   }
   if (input.planProductMapping && JSON.stringify(input.planProductMapping) !== JSON.stringify(input.status.mapping.plans.productMapping ?? {})) {
