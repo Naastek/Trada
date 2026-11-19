@@ -3,6 +3,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus } from "lucide-react"
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from "@trada/shared/moduleAccess"
+import { TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { readAllowedSearchParam } from "@trada/shared/navigationState"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button } from "@trada/ui/controls"
@@ -93,6 +94,9 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
   const [createMessage, setCreateMessage] = useState('')
   const [createCopyError, setCreateCopyError] = useState('')
   const [createdCredential, setCreatedCredential] = useState<TemporaryPasswordRowState | null>(null)
+  const createdCredentialText = createdCredential
+    ? `${formatTemporaryCredential(createdCredential.credential)}\n登录网址：${new URL(TRADA_LOGIN_PATH, window.location.origin).href}`
+    : ''
   const [isCreating, setIsCreating] = useState(false)
   const [bulkRoleLabelDrafts, setBulkRoleLabelDrafts] = useState<Record<string, string>>({})
   const [bulkRoleLabelDirtyKeys, setBulkRoleLabelDirtyKeys] = useState<Set<string>>(() => new Set())
@@ -464,11 +468,11 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
         throw new Error('clipboard unavailable')
       }
 
-      await navigator.clipboard.writeText(formatTemporaryCredential(createdCredential.credential))
+      await navigator.clipboard.writeText(createdCredentialText)
       setCreateCopyError('')
       setCreatedCredential({ ...createdCredential, copied: true })
     } catch {
-      setCreateCopyError('无法复制初始密码，请手动复制')
+      setCreateCopyError('无法复制登录信息，请手动复制')
     }
   }
 
@@ -681,9 +685,9 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
           {createdCredential ? (
             <div className="temporary-password-result create-account-result">
               <SuccessState message={createMessage} />
-              <ScrollArea viewportClassName="trada-pre-viewport"><pre>{formatTemporaryCredential(createdCredential.credential)}</pre></ScrollArea>
+              <ScrollArea viewportClassName="trada-pre-viewport"><pre>{createdCredentialText}</pre></ScrollArea>
               <Button onClick={() => void copyCreatedCredential()}>
-                一键复制初始密码
+                一键复制登录信息
               </Button>
               {createdCredential.copied ? <span className="copy-state">已复制</span> : null}
               {createCopyError ? <ErrorState message={createCopyError} /> : null}

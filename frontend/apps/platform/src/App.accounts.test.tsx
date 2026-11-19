@@ -344,7 +344,7 @@ describe('PassAuth UI', () => {
     expect(within(dialog).getByText('创建时随机生成初始密码，首次登录须修改。')).toBeInTheDocument()
   })
 
-  it('admin can create an account and copy its generated temporary password', async () => {
+  it('admin can create an account and copy its credentials and login URL', async () => {
     const fetchMock = mockFetchForAdmin()
     const writeText = vi.fn().mockResolvedValue(undefined)
     const user = userEvent.setup()
@@ -379,15 +379,20 @@ describe('PassAuth UI', () => {
     expect(within(createDialog).getByText(/username: new-operator/)).toBeInTheDocument()
     expect(within(createDialog).getByText(/password: Generated-Password_123456/)).toBeInTheDocument()
 
+    const loginUrl = `${window.location.origin}/trada/login`
+    expect(within(createDialog).getByText(`登录网址：${loginUrl}`, { exact: false })).toBeInTheDocument()
     await user.click(within(createDialog).getByRole('button', { name: /一键复制/i }))
 
-    expect(writeText).toHaveBeenCalledWith('username: new-operator\npassword: Generated-Password_123456')
+    expect(writeText).toHaveBeenCalledTimes(1)
+    expect(writeText).toHaveBeenCalledWith(
+      `username: new-operator\npassword: Generated-Password_123456\n登录网址：${loginUrl}`,
+    )
     expect(within(createDialog).getByText(/已复制/i)).toBeInTheDocument()
 
     writeText.mockRejectedValueOnce(new Error('clipboard denied'))
     await user.click(within(createDialog).getByRole('button', { name: /一键复制/i }))
 
-    expect(await within(createDialog).findByRole('alert')).toHaveTextContent('无法复制初始密码，请手动复制')
+    expect(await within(createDialog).findByRole('alert')).toHaveTextContent('无法复制登录信息，请手动复制')
   })
 
   it('admin can edit an existing account display name and account type', async () => {
