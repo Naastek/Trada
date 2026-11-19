@@ -12,6 +12,8 @@ Buttercheck 首次初始化由正式发布入口明确执行；应用正常启�
 
 ## 主机每日备份前置条件
 
+独立去重仓库接管后，`shared-project-daily-backup` 负责调度，权限库和身份库的备份由 `shared-project-backup-producer` 生成。安装路径和恢复步骤见[主机工具说明](../../trada/tooling/host-maintenance/project-backup-dedup.md)。下文的补丁适用于仍使用旧入口的主机。
+
 仓库中的 [主机补丁](../../trada/tooling/scripts/ops/host-patches/capability-backup.patch) 对应 `shared-project-daily-backup` 和 `verify-backup-manifest.mjs`。必须先审核主机原文件并在获得发布授权后应用补丁，核对结果与 `release-coverage.json` 的精确 hash 一致；覆盖门禁未通过时禁止绕过。补丁兼容旧 v4 备份校验，新备份增加 Buttercheck 权限库。同日旧备份缺少该库时生成新 revision，不复用旧集合。实际主机安装与生产恢复需另行验收。
 
 发布前执行 `npm run deploy:status`、`npm run deploy:plan`，按计划使用确认完整 HEAD 的正式入口，不直接启停服务或删除 journal。恢复前先创建当前状态备份，再校验来源快照、数据库身份和完整性；与其他 App 一样按授权的恢复范围执行。
