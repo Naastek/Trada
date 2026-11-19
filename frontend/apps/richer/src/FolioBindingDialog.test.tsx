@@ -37,6 +37,31 @@ describe("FolioBindingDialog", () => {
 
   });
 
+  it("binds the selected complete product without a separate SKU", async () => {
+    vi.spyOn(richerApi, "folioCatalog").mockResolvedValue({
+      records: [
+        { id: "product-16", kind: "products", availability: "available", version: 2, fields: { 产品名称: "黄维艺", 产品全名: "黄维艺 16KG/箱", 规格名称: "16KG/箱" } },
+        { id: "product-20", kind: "products", availability: "available", version: 3, fields: { 产品名称: "黄维艺", 产品全名: "黄维艺 20KG/桶", 规格名称: "20KG/桶" } },
+      ],
+      mappings: [],
+    });
+    const bind = vi.spyOn(richerApi, "createFolioBinding").mockResolvedValue({ sourceTable: "products", sourceId: "richer-20", status: "active" });
+    render(<FolioBindingDialog
+      boot={{ ...boot, categories: [{ id: "cat-1", name: "原料", status: "active" }] }}
+      table="products"
+      onClose={vi.fn()}
+      onSaved={vi.fn(async () => undefined)}
+    />);
+    fireEvent.click(await screen.findByRole("combobox", { name: "选择Folio 资料" }));
+    expect(screen.getByRole("option", { name: "待补号，黄维艺 16KG/箱" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "待补号，黄维艺 20KG/桶" }));
+    expect(screen.queryByRole("combobox", { name: "选择Folio 产品规格" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox", { name: "选择Richer 品类" }));
+    fireEvent.click(screen.getByRole("option", { name: "原料" }));
+    fireEvent.click(screen.getByRole("button", { name: "选用并继续" }));
+    await waitFor(() => expect(bind).toHaveBeenCalledWith({ sourceTable: "products", folioRecordId: "product-20", configuration: { categoryId: "cat-1" } }));
+  });
+
   it("returns the stable Richer source id after a Folio record is selected", async () => {
     vi.spyOn(richerApi, "folioCatalog").mockResolvedValue({
       records: [{

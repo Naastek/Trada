@@ -10,7 +10,7 @@ import { EmptyState } from "@trada/ui/states"
 import { WorkspaceTabsPage } from "@trada/ui/workspaceTabs"
 import { type Bootstrap, type Category, type CustomerGroup, type OwnEntity, type Party, type Product } from "../api"
 import { type Selection } from "../workflowTypes"
-import { type MasterDataSection } from "../workspaceModel";
+import { productDisplayName, type MasterDataSection } from "../workspaceModel";
 import { Metric, Table, Status } from "../components/WorkspacePrimitives";
 import { FolioBindingDialog, RicherBusinessSettingsDialog, type RicherBusinessSettingsTarget } from "../FolioBindingDialog";
 import { openFolioCreate, type RicherBindingTable } from "../folioNavigation";
@@ -151,5 +151,5 @@ function CategoriesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Catego
 
 function ProductsTable({ boot, rows, canManage, onEdit, onAssociate }: { boot: Bootstrap; rows: Product[]; canManage: boolean; onEdit: (row: Product) => void; onAssociate?: Associate }) {
   if (!rows.length) return <EmptyState title="暂无产品" message="请在 Folio 维护有效规格，应用同步后自动加入或显示待配置。" />;
-  return <Table label="产品"><thead><tr><th>Folio 资料编号</th><th>业务产品编号</th><th>品名</th><th>品类</th><th>规格</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><span>产品：<FolioNumber table="products" sourceId={row.id} kind="products" onAssociate={onAssociate ? () => onAssociate('products', row) : undefined} /></span><br/><span>规格：<FolioNumber table="products" sourceId={row.id} kind="skus" onAssociate={onAssociate ? () => onAssociate('products', row) : undefined} /></span></td><td><strong>{row.code}</strong></td><td>{row.name}</td><td>{boot.categories.find((category) => category.id === row.categoryId)?.name ?? "—"}</td><td>{row.specification || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td><FolioRowAction table="products" sourceId={row.id} kind="products" onEdit={canManage ? () => onEdit(row) : undefined} /></td></tr>)}</tbody></Table>;
+  return <Table label="产品"><thead><tr><th>Folio 资料编号</th><th>业务产品编号</th><th>品名</th><th>品类</th><th>规格</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><FolioNumber table="products" sourceId={row.id} kind="products" onAssociate={onAssociate ? () => onAssociate('products', row) : undefined} /></td><td><strong>{row.code}</strong></td><td>{productDisplayName(row)}</td><td>{boot.categories.find((category) => category.id === row.categoryId)?.name ?? "—"}</td><td>{row.specification || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td><FolioRowAction table="products" sourceId={row.id} kind="products" onEdit={canManage ? () => onEdit(row) : undefined} /></td></tr>)}</tbody></Table>;
 }

@@ -6,7 +6,7 @@ import type { Queryable } from '../../shared/types.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import type { FeishuBitableClient } from './feishuBitableClient.js'
-import { createLiveFeishuBitableClient } from './feishuBitableClient.js'
+import { createLiveFeishuBitableClient, isFeishuSelectionField } from './feishuBitableClient.js'
 import {
   type BitableFieldMapping,
   type BitableMode,
@@ -300,7 +300,8 @@ function availableSourceValues(table: DiscoveredTable | undefined, fieldName: st
   const selected = fieldName.trim()
   if (!selected || !table?.fields) return null
   const field = table.fields.find(item => item.fieldName === selected)
-  if (!field) return null
+  // Observed text and formula values do not enumerate future or unused values.
+  if (!field || !isFeishuSelectionField(field.type)) return null
   return new Set((field.options ?? []).map(value => value.trim()).filter(Boolean))
 }
 

@@ -264,6 +264,45 @@ function SigningPreviewHarness() {
     )
   })
 
+  it('selects a single canonical product and shows its complete name after binding', async () => {
+    const product = { id: 'folio-product-8', kind: 'products', version: 3, availability: 'available', legacySkuRecordIds: ['old-sku-8'],
+      fields: { 产品名称: '共同资料起酥油', 产品全名: '共同资料起酥油 8KG/箱', 规格名称: '8KG/箱' } }
+    const sibling = { ...product, id: 'folio-product-16', legacySkuRecordIds: ['old-sku-16'],
+      fields: { ...product.fields, 产品全名: '共同资料起酥油 16KG/箱', 规格名称: '16KG/箱' } }
+    const boundProduct = { id: 'local-product-8', officialName: '共同资料起酥油', aliasName: '', specification: '8KG/箱', unit: '箱', requiresContract: true }
+    let bound = false
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/api/folio-catalog?resource=products')) return Response.json({
+        records: [product, sibling],
+        boundRecordIds: bound ? [product.id] : [],
+        bindings: bound ? [{ folioRecordId: product.id, sourceRecordId: boundProduct.id }] : [],
+      })
+      if (url.endsWith('/api/folio-bindings/products') && init?.method === 'POST') {
+        bound = true
+        return Response.json({ record: boundProduct }, { status: 201 })
+      }
+      if (url.endsWith('/api/bootstrap')) return Response.json({
+        ...bootstrap,
+        masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, ...(bound ? [boundProduct] : [])] },
+      })
+      if (url.includes('/api/folio-catalog')) return Response.json({ records: [], boundRecordIds: [], bindings: [] })
+      return Response.json({})
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
+    expect(await screen.findByRole('option', { name: '共同资料起酥油 16KG/箱（共同资料）' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('option', { name: '共同资料起酥油 8KG/箱（共同资料）' }))
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('共同资料起酥油 8KG/箱'))
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      '/trada/formdesk/api/folio-bindings/products',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ folioRecordId: product.id, recordVersion: product.version }) }),
+    )
+  })
+
   it('retains a hidden SKU preference when binding creates a local product', async () => {
     const product = {
       id: 'folio-product-sku',

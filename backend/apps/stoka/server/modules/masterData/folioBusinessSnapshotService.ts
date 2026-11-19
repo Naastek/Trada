@@ -3,8 +3,8 @@ import { HttpError } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { Queryable } from '../../shared/types.js'
 import { loadFolioManagedSources } from './folioManagedSources.js'
-import { productWeightFromMeasure } from '../shared/productPackaging.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { folioProductPackaging } from './folioProduct.js'
 
 type Source = { sourceTable: 'customers' | 'products' | 'warehouses'; sourceRecordId: string }
 type Identities = { customerId?: string; productId?: string; warehouseId?: string }
@@ -25,14 +25,15 @@ function assertSnapshotRevisions(revisions: unknown, source: Source): asserts re
     if (!revision || typeof revision !== 'object' || typeof revision.recordId !== 'string' || !revision.recordId || typeof revision.kind !== 'string' || !Number.isSafeInteger(revision.version) || revision.version < 1 || typeof revision.evidenceAt !== 'string' || !Number.isFinite(Date.parse(revision.evidenceAt)) || !revision.fields || typeof revision.fields !== 'object' || Array.isArray(revision.fields) || seen.has(revision.recordId)) throw new HttpError(409, 'Folio 资料版本证据不完整')
     seen.add(revision.recordId)
   }
-  const expectedKinds = source.sourceTable === 'products' ? ['products', 'skus'] : [source.sourceTable === 'customers' ? 'groups' : 'locations']
+  const expectedKinds = source.sourceTable === 'products' ? (revisions.length === 1 ? ['products'] : ['products', 'skus']) : [source.sourceTable === 'customers' ? 'groups' : 'locations']
   if (revisions.length !== expectedKinds.length || expectedKinds.some(kind => revisions.filter(row => row.kind === kind).length !== 1)) throw new HttpError(409, 'Folio 资料类别关联不完整')
   if (source.sourceTable === 'products') {
-    const sku = revisions.find(row => row.kind === 'skus')!
+    const sku = revisions.find(row => row.kind === 'skus')
     const product = revisions.find(row => row.kind === 'products')!
-    const parents = sku.fields['所属产品']
-    const weight = sku.fields['每包装净重']; const unit = sku.fields['净重单位']; const packageUnit = sku.fields['包装单位']
-    if (!Array.isArray(parents) || parents.length !== 1 || parents[0] !== product.recordId || typeof weight !== 'number' || !Number.isFinite(weight) || weight <= 0 || typeof unit !== 'string' || typeof packageUnit !== 'string' || !packageUnit.trim() || productWeightFromMeasure(String(weight), unit) === null) throw new HttpError(409, 'Folio SKU 包装资料不可计算，不能保存业务事实')
+    const parents = sku?.fields['所属产品']
+    if (sku && (!Array.isArray(parents) || parents.length !== 1 || parents[0] !== product.recordId)) throw new HttpError(409, 'Folio 产品规格关联不一致，不能保存业务事实')
+    if (!sku && !text(product.fields['产品全名'])) throw new HttpError(409, 'Folio 产品名称证据不完整')
+    if (folioProductPackaging((sku ?? product).fields).missingFields.length) throw new HttpError(409, 'Folio 产品包装资料不可计算，不能保存业务事实')
   }
 }
 function text(value: unknown) { return typeof value === 'string' && value.trim() ? value.trim() : null }
@@ -92,6 +93,9 @@ async function resolveSnapshot(client: Queryable, input: SnapshotInput, previous
         if (!Object.hasOwn(snapshot.fields, key)) continue
         if (snapshot.fields[key] !== null && typeof snapshot.fields[key] !== 'string') throw new HttpError(409, 'Folio 资料字段不完整')
         fields[key] = snapshot.fields[key] as string | null
+      }
+      if (source.sourceTable === 'products' && revisions.length === 1) {
+        fields.productName = text(revisions[0]!.fields['产品全名'])
       }
       references.push({ ...source, revisions: snapshot.revisions })
     }

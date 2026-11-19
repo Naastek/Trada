@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestPool } from '../../../tests/fixtures/testDb.js'
 import { captureFolioBusinessSnapshot, folioBusinessSnapshotFields } from './folioBusinessSnapshotService.js'
+import { migrateFolioProductBindings, parseFolioProductIdentities } from './folioProductBindings.js'
 
 const source = { customerId: 'C-1', productId: 'P-1', warehouseId: 'W-1' }
 
@@ -135,6 +136,45 @@ describe('Folio business fact snapshots', () => {
       const stored = (await pool.query<{ fields: Record<string, unknown> }>('select fields from folio_business_snapshots where id=$1', [first])).rows[0]!
       expect(stored.fields).toMatchObject({ productName: 'Folio 产品' })
       expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally { await pool.end() }
+  })
+
+  it('keeps an old plan and its SKU evidence when the same local product receives a new single-record snapshot', async () => {
+    const pool = await fixture()
+    configureFolio()
+    try {
+      const fieldBindings = { productName: { recordId: 'folio-product-1', fieldName: '产品名称' } }
+      const recordLinks = [{ recordId: 'folio-sku-1', kind: 'skus' }]
+      const recordVersions = { 'folio-product-1': 3, 'folio-sku-1': 5 }
+      const fingerprint = { fields: { productName: 'Folio 产品' }, fieldBindings, recordLinks, configuration: { packageQuantity: '2', measureUnit: 'kg', packageUnit: '箱' }, recordVersions }
+      await pool.query(`insert into folio_source_bindings (id,source_table,source_id,folio_record_id,status,field_bindings,record_versions,binding_fingerprint)
+        values ('OLD-BIND','products','P-1','folio-sku-1','active',$1::jsonb,$2::jsonb,$3)`,
+      [JSON.stringify({ fields: fieldBindings, recordLinks }), JSON.stringify(recordVersions), JSON.stringify(fingerprint)])
+      await pool.query("update products set box_weight_kg=2, box_conversion_rate=500 where id='P-1'")
+      await pool.query(`insert into customer_plans (id,customer_id,product_id,plan_start_date,plan_end_date,total_qty_ton,total_box_qty,source,status)
+        values ('PLAN-OLD-SKU','C-1','P-1','2026-09-20','2026-09-20',2,1000,'manual','active')`)
+      const readPlan = async () => (await pool.query("select * from customer_plans where id='PLAN-OLD-SKU'")).rows[0]
+      const readProduct = async () => (await pool.query("select * from products where id='P-1'")).rows[0]
+      const plan = await readPlan()
+      const product = await readProduct()
+      mockSnapshots([managedProduct()])
+      const oldId = await captureFolioBusinessSnapshot(pool, { sourceTable: 'customer_plans', sourceRecordId: 'PLAN-OLD-SKU', ...source })
+      const readSnapshot = async (id: string) => (await pool.query('select fields,"references" from folio_business_snapshots where id=$1', [id])).rows[0]
+      const oldEvidence = await readSnapshot(oldId)
+      const manifest = parseFolioProductIdentities({ records: [{ kind: 'products', id: 'folio-product-1', version: 4, legacySkuRecordIds: ['folio-sku-1'] }] })
+
+      await expect(migrateFolioProductBindings(pool, manifest, false)).resolves.toMatchObject({ checked: 1, changed: 1, applied: false })
+      expect((await pool.query('select folio_record_id from folio_source_bindings')).rows).toEqual([{ folio_record_id: 'folio-sku-1' }])
+      await expect(migrateFolioProductBindings(pool, manifest, true)).resolves.toMatchObject({ checked: 1, changed: 1, applied: true })
+      await expect(migrateFolioProductBindings(pool, manifest, true)).resolves.toMatchObject({ changed: 0 })
+
+      const revisions = [{ recordId: 'folio-product-1', kind: 'products', version: 4, evidenceAt: '2026-11-19T00:00:00.000Z', fields: { 产品名称: 'Folio 产品', 产品全名: 'Folio 产品 2KG/箱', 每包装净重: 2, 净重单位: 'kg', 包装单位: '箱' } }]
+      mockSnapshots([managedProduct({ revisions })])
+      const newId = await captureFolioBusinessSnapshot(pool, { sourceTable: 'customer_plans', sourceRecordId: 'PLAN-NEW-PRODUCT', ...source })
+      expect(await readSnapshot(newId)).toMatchObject({ fields: { productName: 'Folio 产品 2KG/箱', productId: 'P-1' }, references: [{ sourceRecordId: 'P-1', revisions }] })
+      expect(await readSnapshot(oldId)).toEqual(oldEvidence)
+      expect(await readPlan()).toEqual(plan)
+      expect(await readProduct()).toEqual(product)
     } finally { await pool.end() }
   })
 

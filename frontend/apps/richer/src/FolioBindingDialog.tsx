@@ -37,7 +37,7 @@ function recordLabel(row: FolioCatalogRecord) {
       row.kind === "groups"
         ? "集团名称"
         : row.kind === "products"
-        ? "产品名称"
+        ? (row.fields["产品全名"] ? "产品全名" : "产品名称")
         : row.kind === "skus"
         ? "规格名称"
         : "全名"
@@ -115,6 +115,8 @@ export function FolioBindingDialog({
   const primary = records.filter(
     (row) => row.kind === (table ? folioKinds[table] : "") && (table !== "customer_groups" || Array.isArray(row.fields["往来角色"]) && row.fields["往来角色"].includes("客户")) && (!["own_entities", "parties"].includes(table ?? "") || Array.isArray(row.fields["主体用途"]) && row.fields["主体用途"].includes(table === "own_entities" ? "我方主体" : "往来主体")),
   );
+  const selected = primary.find(row => row.id === folioRecordId);
+  const usesLegacySku = table === "products" && selected !== undefined && !Object.hasOwn(selected.fields, "产品全名");
   const skus = records.filter(
     (row) =>
       row.kind === "skus" &&
@@ -138,10 +140,10 @@ export function FolioBindingDialog({
               contactPhone: contactPhone || undefined,
             }
           : {};
-      const versions = Object.fromEntries(records.filter(row => row.id === folioRecordId || table === 'products' && row.id === folioSkuRecordId).map(row => [row.id, row.version]));
+      const versions = Object.fromEntries(records.filter(row => row.id === folioRecordId || usesLegacySku && row.id === folioSkuRecordId).map(row => [row.id, row.version]));
       const binding = completedId ? { sourceId: completedId } : existing
-        ? await request<{ sourceId: string }>('/folio-existing-bindings', { method: 'POST', body: JSON.stringify({ sourceTable: table, sourceRecordId: existing.sourceId, expectedSource: existing.fields, recordVersions: versions, folioRecordId, ...(table === 'products' ? { folioSkuRecordId } : {}) }) })
-        : await richerApi.createFolioBinding({ sourceTable: table, folioRecordId, ...(table === 'products' ? { folioSkuRecordId } : {}), configuration });
+        ? await request<{ sourceId: string }>('/folio-existing-bindings', { method: 'POST', body: JSON.stringify({ sourceTable: table, sourceRecordId: existing.sourceId, expectedSource: existing.fields, recordVersions: versions, folioRecordId, ...(usesLegacySku ? { folioSkuRecordId } : {}) }) })
+        : await richerApi.createFolioBinding({ sourceTable: table, folioRecordId, ...(usesLegacySku ? { folioSkuRecordId } : {}), configuration });
       setCompletedId(binding.sourceId);
       window.dispatchEvent(new Event('folio-source-binding-changed'));
       await onBound?.(binding.sourceId);
@@ -180,7 +182,7 @@ export function FolioBindingDialog({
         />}
         {table === "products" ? (
           <>
-            {!initialSelection ? <SelectField
+            {usesLegacySku && !initialSelection ? <SelectField
               label="Folio 产品规格"
               required
               value={folioSkuRecordId}
@@ -242,8 +244,9 @@ export function FolioBindingDialog({
         <Button
           disabled={
             saving ||
-            !primary.some(row => row.id === folioRecordId) ||
-            (table === "products" && (!skus.some(row => row.id === folioSkuRecordId) || !existing && !categoryId)) ||
+            !selected ||
+            (usesLegacySku && !skus.some(row => row.id === folioSkuRecordId)) ||
+            (table === "products" && !existing && !categoryId) ||
             (table === "parties" && !existing && roles.length === 0)
           }
           variant="primary"

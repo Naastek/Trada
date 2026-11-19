@@ -8,9 +8,9 @@ import { getProductFormalName,getProductInternalName } from "../../../shared/pro
 import type { BootstrapPayload,ContractRecord,DraftFormValues,DraftLineItem,ResolvedDocumentDraft,SignatureLayerState } from "../../../shared/types"
 import { requestErrorMessage,requestErrorStatus,requestJson } from "../../api/client"
 import { type PreviewEditableField,type PreviewFieldOption,type PreviewFieldValues } from "../../components/DocumentPreview"
-import { emptyFolioCatalog,folioSourceTable,type FolioCatalogPayload,type FolioViewResource } from "../../components/folioCatalog"
+import { emptyFolioCatalog,folioFieldText,folioRecordForLocalId,folioSourceTable,type FolioCatalogPayload,type FolioViewResource } from "../../components/folioCatalog"
 import { directFolioId,directFolioLabel,directFolioProductOptions,directFolioValue,isDirectFolioRecord,isLegacyGroupCustomer,localFolioCustomerOptions } from "../../components/folioSelectionOptions"
-import { isPreferenceVisible,localPreferenceKeys,useMasterDataPreferences } from "../../components/masterDataPreferences"
+import { folioPreferenceKeys,isPreferenceVisible,localPreferenceKeys,useMasterDataPreferences } from "../../components/masterDataPreferences"
 import { observeFolioCatalog } from '../../components/observeFolioCatalog'
 import { canAccessFormDeskPermission,isSigningPresetVisibleForUser,sortContractsByAddedDateDesc,type DocumentSide } from "../../workspaceModel"
 import { retainFolioSnapshots,selectedFolioSourceKeys,type CapturedFolioSnapshot } from "./draftFolioSnapshots"
@@ -212,7 +212,16 @@ export function useDraftWorkbenchBase({
   const downstreamContracts = filterContracts(visibleLocal('contracts'), 'downstream')
   const favoriteProductIds = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
   const selectedProductIds = new Set([draft.productId, ...draft.lineItems.map(item => item.productId)])
-  const selectableProducts = visibleLocal('products').filter(product => preferences.showAll || productSelectionScope === 'all' || favoriteProductIds.size === 0 || favoriteProductIds.has(product.id) || selectedProductIds.has(product.id))
+  function productNameForDraft(product: BootstrapPayload['masterData']['products'][number], products = bootstrap.masterData.products) {
+    const fullName = folioFieldText(folioRecordForLocalId(folioCatalogs.products, product.id, 'products'), '产品全名')
+    const name = getProductFormalName(product)
+    const specification = product.specification.trim()
+    const duplicateName = products.some(other => other.id !== product.id && getProductFormalName(other) === name)
+    return fullName || (duplicateName && name && specification ? `${name} ${specification}` : name)
+  }
+  const selectableProductOptions = visibleLocal('products')
+    .filter(product => preferences.showAll || productSelectionScope === 'all' || favoriteProductIds.size === 0 || favoriteProductIds.has(product.id) || selectedProductIds.has(product.id))
+    .map(product => ({ value: product.id, label: getProductInternalName({ ...product, officialName: productNameForDraft(product) }) }))
   const selectedUpstreamCompany =
     bootstrap.masterData.upstreamCompanies.find((company) => company.name === draft.upstreamCompanyName) ??
     null
@@ -378,7 +387,7 @@ export function useDraftWorkbenchBase({
     }
     const catalog = folioCatalogs[resource]
     if (resource === 'products') {
-      return directFolioProductOptions(catalog).filter(option => preferences.showAll || isPreferenceVisible(preferences.hiddenKeys, resource, [`folio:${directFolioId(resource, option.value)}`]))
+      return directFolioProductOptions(catalog).filter(option => preferences.showAll || isPreferenceVisible(preferences.hiddenKeys, resource, folioPreferenceKeys(directFolioId(resource, option.value)!, catalog)))
     }
     const boundIds = new Set(catalog.boundRecordIds)
     return catalog.records
@@ -400,7 +409,7 @@ export function useDraftWorkbenchBase({
     ],
     productId: [
       { label: '请选择', value: '' },
-      ...selectableProducts.map((product) => ({ label: getProductInternalName(product), value: product.id })),
+      ...selectableProductOptions,
       ...directFolioOptions('products'),
     ],
   }
@@ -827,7 +836,7 @@ export function useDraftWorkbenchBase({
 
   function syncRawInputProduct(index: number, productId: string, sourceBootstrap = bootstrap) {
     const product = sourceBootstrap.masterData.products.find((candidate) => candidate.id === productId)
-    const productName = getProductFormalName(product)
+    const productName = product ? productNameForDraft(product, sourceBootstrap.masterData.products) : ''
 
     if (productId && !productName) {
       return
@@ -860,7 +869,7 @@ export function useDraftWorkbenchBase({
     selectedStampPresetId, signingTargetSide, setSelectedSignatureLayer, selectedSignatureLayer,
     selectedLayer, canExport, exportBlockers, missingFields, resolved,
     folioSnapshots, setFolioSnapshotErrors, firstIncompleteField, hasLineMissing,
-    bindingFolioResource, selectableProducts, directFolioOptions, hasMissingField,
+    bindingFolioResource, selectableProductOptions, directFolioOptions, hasMissingField,
     setProductSelectionScope, productSelectionScope, expandedLineItems, unrecognizedItems,
     directFolioResources, folioCatalogErrors, isSummaryOpen, summaryTriggerRef,
     setSummaryInitialFocus, setIsSummaryOpen, isSigningOpen, setIsSigningOpen,

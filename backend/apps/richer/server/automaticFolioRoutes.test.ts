@@ -36,7 +36,7 @@ it('still checks pending customer group changes', async () => {
   } finally { client.release(); await pool.end() }
 })
 
-it('allocates one sequential product code and preserves it across lost receipts and retries', async () => {
+it.each(['legacy', 'unified'])('preserves one sequential product code across lost receipts and retries (%s)', async mode => {
   const pool = createAutomaticFolioTestPool()
   await pool.query("insert into categories(id,name) values('cat','Category')")
   await pool.query("insert into products(id,code,name,category_id,unit) values('old','PRD-000041','Old','cat',''),('legacy','LEGACY','Legacy','cat','')")
@@ -50,13 +50,17 @@ it('allocates one sequential product code and preserves it across lost receipts 
     { id: 'parent', kind: 'products', version: 1, availability: 'available', fields: { 产品名称: 'Product' } },
     { id: 'sku', kind: 'skus', version: 1, availability: 'available', fields: { 所属产品: ['parent'], 规格名称: 'Spec' } },
   ]
+  const folioRecordId = mode === 'legacy' ? 'sku' : 'parent'
+  const catalog = mode === 'legacy' ? records : [{ ...records[0], fields: { 产品名称: 'Product', 产品全名: 'Product Spec', 规格名称: 'Spec' } }]
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-    if (url.endsWith('/catalog')) return Response.json({ records, mappings: [] })
+    if (url.endsWith('/catalog')) return Response.json({ records: catalog, mappings: [] })
     if (failReceipt) return Response.json({}, { status: 503 })
     const body = JSON.parse(String(init?.body))
+    expect(body.fieldBindings).toEqual({ name: { recordId: 'parent', fieldName: '产品名称' }, specification: { recordId: folioRecordId, fieldName: '规格名称' } })
+    expect(Object.keys(body.recordVersions)).toHaveLength(mode === 'legacy' ? 2 : 1)
     return Response.json({ registered: true, sourceSystem: 'richer', sourceTable: body.sourceTable, sourceRecordId: body.sourceRecordId })
   }))
-  const ensure = () => request(server).post('/internal/folio/ensure/products').set('x-folio-service-token', 'test-token').send({ folioRecordId: 'sku', recordVersion: 1 })
+  const ensure = () => request(server).post('/internal/folio/ensure/products').set('x-folio-service-token', 'test-token').send({ folioRecordId, recordVersion: 1 })
   try {
     const staged = await ensure().expect(200)
     const id = staged.body.sourceRecordId as string

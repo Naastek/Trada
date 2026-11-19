@@ -26,7 +26,7 @@ export function directFolioLabel(resource: FolioViewResource, record: FolioCatal
   const name = resource === 'customers'
     ? folioFieldText(record, '全名') || folioFieldText(record, '简称')
     : resource === 'products'
-      ? folioFieldText(record, '产品名称')
+      ? folioFieldText(record, '产品全名') || folioFieldText(record, '产品名称')
       : resource === 'warehouses'
         ? folioFieldText(record, '仓库名称')
         : folioFieldText(record, '简称') || folioFieldText(record, '全名')
@@ -38,6 +38,10 @@ export function directFolioProductOptions(catalog: FolioCatalogPayload) {
   return catalog.records
     .filter((record) => record.kind === 'products' && record.availability === 'available' && !['停用', '归档'].includes(String(record.fields['资料状态'])))
     .flatMap((product) => {
+      if (typeof product.fields['产品全名'] === 'string') {
+        return boundIds.has(product.id) ? []
+          : [{ value: directFolioValue('products', product.id), label: directFolioLabel('products', product) }]
+      }
       const skus = catalog.records.filter((record) => (
         record.kind === 'skus' &&
         Array.isArray(record.fields['所属产品']) &&

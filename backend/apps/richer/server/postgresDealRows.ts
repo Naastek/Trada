@@ -5,6 +5,9 @@ export const nowIso = (value: Date | string) => (value instanceof Date ? value.t
 
 function frozenReferenceField(references: FolioReferenceSnapshot[] | undefined, sourceTable: FolioReferenceSnapshot['sourceTable'], sourceRecordId: string | null, field: string) {
   const reference = references?.find(item => item.sourceTable === sourceTable && item.sourceRecordId === sourceRecordId)
+  const productName = sourceTable === 'products' && field === 'name' && reference?.revisions?.length === 1 && reference.revisions[0]?.kind === 'products'
+    ? reference.revisions[0].fields['产品全名'] : null
+  if (typeof productName === 'string' && productName.trim()) return productName
   return reference ? reference.fields[field] ?? '当时名称未记录' : null
 }
 export type DealRow = QueryResultRow & {

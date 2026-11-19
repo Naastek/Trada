@@ -10,12 +10,14 @@ import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletio
 import { assertCanAccessCustomer, getEffectivePermissionKeys, requireAuth } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { createCustomer, createProduct, createWarehouse } from './masterDataService.js'
-import { productWeightFromMeasure } from '../shared/productPackaging.js'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
+import { folioProductPackaging } from './folioProduct.js'
+import { reconcileFolioProductBinding } from './folioProductBindings.js'
+import type { SourceRecord } from './automaticFolioDomain.js'
 
 const sourceFields = { products: ['productName'], customers: ['customerName'], warehouses: ['warehouseName'] } as const
 type SourceTable = keyof typeof sourceFields
-type FolioRecord = { id: string; kind: string; fields: Record<string, unknown>; version: number; availability: string }
+type FolioRecord = SourceRecord
 
 function object(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, `${label}无效`)
@@ -98,12 +100,28 @@ function bindingFor(table: SourceTable, records: FolioRecord[], body: Record<str
     }
   }
   const product = record(records, text(body.folioRecordId, 'Folio 产品 ID'), 'products')
-  const sku = record(records, text(body.folioSkuRecordId, 'Folio 产品规格 ID'), 'skus')
-  if (!Array.isArray(sku.fields['所属产品']) || sku.fields['所属产品'].length !== 1 || sku.fields['所属产品'][0] !== product.id) throw new HttpError(409, '所选产品规格不属于该 Folio 产品')
-  const netWeight = sku.fields['每包装净重']; const netWeightUnit = sku.fields['净重单位']; const packageUnit = sku.fields['包装单位']
-  if (typeof netWeight !== 'number' || !Number.isFinite(netWeight) || typeof packageUnit !== 'string' || !packageUnit || typeof netWeightUnit !== 'string' || !netWeightUnit) throw new HttpError(409, 'Folio 产品规格尚未完成每包装净重和净重单位，不能配置可计算的 Stoka SKU')
-  if (productWeightFromMeasure(String(netWeight), netWeightUnit) === null) throw new HttpError(409, 'Folio 产品规格的净重单位不能换算为 Stoka 吨制库存，不能直接用于业务')
-  return { folioRecordId: sku.id, fields: { productName: text(product.fields['产品名称'], 'Folio 产品名称') }, fieldBindings: { productName: { recordId: product.id, fieldName: '产品名称' } }, recordLinks: [{ recordId: sku.id, kind: 'skus' }], recordVersions: { [product.id]: product.version, [sku.id]: sku.version }, configuration: { ...configuration, packageQuantity: String(netWeight), packageUnit, measureUnit: netWeightUnit } }
+  let packagingRecord = product
+  const recordLinks: Array<{ recordId: string; kind: string }> = []
+  const recordVersions = { [product.id]: product.version }
+  if (typeof product.fields['产品全名'] !== 'string' || !product.fields['产品全名'].trim()) {
+    const sku = record(records, text(body.folioSkuRecordId, 'Folio 产品规格 ID'), 'skus')
+    if (!Array.isArray(sku.fields['所属产品']) || sku.fields['所属产品'].length !== 1 || sku.fields['所属产品'][0] !== product.id) throw new HttpError(409, '所选产品规格不属于该 Folio 产品')
+    packagingRecord = sku
+    recordLinks.push({ recordId: sku.id, kind: 'skus' })
+    recordVersions[sku.id] = sku.version
+  } else if (body.folioSkuRecordId !== undefined && !product.legacySkuRecordIds?.includes(text(body.folioSkuRecordId, 'Folio 产品规格 ID'))) {
+    throw new HttpError(409, '旧规格编号与所选 Folio 产品不一致，请刷新资料')
+  }
+  const packaging = folioProductPackaging(packagingRecord.fields)
+  if (packaging.missingFields.length) throw new HttpError(409, `Folio 产品包装资料不可用于 Stoka 换算：${packaging.missingFields.join('、')}`)
+  return {
+    folioRecordId: packagingRecord.id,
+    fields: { productName: text(product.fields['产品名称'], 'Folio 产品名称') },
+    fieldBindings: { productName: { recordId: product.id, fieldName: '产品名称' } },
+    recordLinks,
+    recordVersions,
+    configuration: { ...configuration, ...packaging.configuration },
+  }
 }
 function localCreateInput(table: SourceTable, fields: Record<string, string>, configuration: Record<string, unknown>) {
   if (table === 'products') return { productName: fields.productName, productFamily: typeof configuration.productFamily === 'string' && configuration.productFamily.trim() ? text(configuration.productFamily, '产品系列') : '', packageUnit: text(configuration.packageUnit, '包装单位'), packageQuantity: text(configuration.packageQuantity, '每包装净含量'), measureUnit: text(configuration.measureUnit, '净含量单位'), specificationNotes: typeof configuration.specificationNotes === 'string' ? configuration.specificationNotes : '', shelfLifeDays: configuration.shelfLifeDays, minProductionQty: configuration.minProductionQty, status: 'active' }
@@ -159,7 +177,11 @@ export function createFolioBindingRoutes(options: {
       if (body.configuration !== undefined) throw new HttpError(400, '请在业务资料入口修改本地配置')
       const current = await catalog(); const binding = bindingFor(table, current.records, body)
       if (current.mappings.some(mapping => mapping.sourceTable === table && (mapping.recordId === binding.folioRecordId && mapping.sourceRecordId !== sourceId || mapping.sourceRecordId === sourceId && typeof mapping.recordId === 'string' && !Object.hasOwn(binding.recordVersions, mapping.recordId)))) throw new HttpError(409, '旧资料或所选 Folio 档案已有其他关联，请先核对')
-      const stage = await withTransaction(request.pool, client => stageExistingBinding(client, table, sourceId, binding, body, request.platformAuth!.accountId))
+      const stage = await withTransaction(request.pool, async client => {
+        const product = table === 'products' && current.records.find(row => row.id === binding.folioRecordId && row.kind === 'products')
+        if (product) await reconcileFolioProductBinding(client, product, sourceId)
+        return stageExistingBinding(client, table, sourceId, binding, body, request.platformAuth!.accountId)
+      })
       if (!stage.active) {
         const receipt = object(await folioRequest(baseUrl, options.token, '/internal/consumers/stoka/bindings', { method: 'POST', body: JSON.stringify({ sourceTable: table, sourceRecordId: sourceId, fields: binding.fields, fieldBindings: binding.fieldBindings, recordLinks: binding.recordLinks ?? [], recordVersions: binding.recordVersions }) }), 'Folio 关联回执')
         if (receipt.registered !== true || receipt.sourceSystem !== 'stoka' || receipt.sourceTable !== table || receipt.sourceRecordId !== sourceId) throw new HttpError(503, '关联结果待核对，旧资料仍可使用，请重试')
@@ -174,8 +196,10 @@ export function createFolioBindingRoutes(options: {
       const body = object(request.body, '绑定请求'); const folioCatalog = await catalog(); const binding = bindingFor(table, folioCatalog.records, body)
       const fingerprint = JSON.stringify({ fields: binding.fields, fieldBindings: binding.fieldBindings, recordLinks: binding.recordLinks ?? [], configuration: binding.configuration, recordVersions: binding.recordVersions })
       const created = await withAutomaticCalculation(request, async (transaction) => {
-        const existing = await transaction.query<{ source_id: string; status: string; created_by_auth_user_id: string | null; binding_fingerprint: string | null }>('select source_id, status, created_by_auth_user_id, binding_fingerprint from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [table, binding.folioRecordId])
         const mapped = folioCatalog.mappings.find((mapping) => mapping.sourceTable === table && mapping.recordId === binding.folioRecordId)
+        const product = table === 'products' && folioCatalog.records.find(row => row.id === binding.folioRecordId && row.kind === 'products')
+        if (product) await reconcileFolioProductBinding(transaction, product, typeof mapped?.sourceRecordId === 'string' ? mapped.sourceRecordId : undefined)
+        const existing = await transaction.query<{ source_id: string; status: string; created_by_auth_user_id: string | null; binding_fingerprint: string | null }>('select source_id, status, created_by_auth_user_id, binding_fingerprint from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [table, binding.folioRecordId])
         if (mapped && (!existing.rows[0] || mapped.sourceRecordId !== existing.rows[0].source_id)) throw new HttpError(409, '该 Folio 资料已接入既有 Stoka 资料，请先核对原资料，不能重复配置')
         if (existing.rows[0]) {
           // An active binding is the stable identity for this Folio record.

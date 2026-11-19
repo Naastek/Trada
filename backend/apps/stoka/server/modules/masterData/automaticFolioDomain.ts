@@ -2,10 +2,11 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Queryable } from '../../shared/types.js'
 import { HttpError } from '../../shared/errors.js'
 import { createCustomer, createProduct, createWarehouse, updateProduct } from './masterDataService.js'
-import { normalizeProductMeasureUnit, productWeightFromMeasure } from '../shared/productPackaging.js'
+import { normalizeProductMeasureUnit } from '../shared/productPackaging.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { folioProductPackaging } from './folioProduct.js'
 
-export type SourceRecord = { id: string; kind: string; version: number; availability: string; fields: Record<string, unknown> }
+export type SourceRecord = { id: string; kind: string; version: number; availability: string; fields: Record<string, unknown>; legacySkuRecordIds?: string[] }
 export type SourcePlan = { fields: Record<string, string>; fieldBindings: Record<string, { recordId: string; fieldName: string }>; recordLinks: Array<{ recordId: string; kind: string }>; recordVersions: Record<string, number>; missingFields: string[]; configuration: Record<string, unknown> }
 export async function describeSource(_client: Queryable, records: SourceRecord[], resource: string, record: SourceRecord, configuration: Record<string, unknown>): Promise<SourcePlan> {
   const fields: Record<string, string> = {}, fieldBindings: SourcePlan['fieldBindings'] = {}, recordVersions = { [record.id]: record.version }, recordLinks: SourcePlan['recordLinks'] = [], missingFields: string[] = []
@@ -15,17 +16,20 @@ export async function describeSource(_client: Queryable, records: SourceRecord[]
     bind('warehouseName', record, '仓库名称'); bind('region', record, '所在地区')
     if (typeof configuration.portName !== 'string' || !configuration.portName.trim()) missingFields.push('港口')
     if (typeof configuration.warehouseType !== 'string' || !configuration.warehouseType.trim()) missingFields.push('仓库类型')
-  } else if (resource === 'products' && record.kind === 'skus') {
-    const parents = record.fields['所属产品'] as string[]
-    const parent = parents?.length === 1 && records.find(row => row.id === parents[0] && row.kind === 'products' && row.availability === 'available' && !['停用', '归档'].includes(String(row.fields['资料状态'])))
-    if (!parent) throw new HttpError(409, 'Folio 规格所属产品不可用')
-    bind('productName', parent, '产品名称'); recordLinks.push({ recordId: record.id, kind: 'skus' })
-    const weight = record.fields['每包装净重'], unit = record.fields['净重单位'], packageUnit = record.fields['包装单位']
-    const kilograms = typeof weight === 'number' && Number.isFinite(weight) && weight > 0 && typeof unit === 'string' ? productWeightFromMeasure(String(weight), unit) : null
-    // Keep the existing numeric(12,3) reciprocal presentation constraint; never invent a rounded business weight.
-    if (kilograms === null || Number((1000 / Number(kilograms)).toFixed(3)) <= 0) missingFields.push('可精确表示吨制及换算率的每包装净重/净重单位（在 Folio 维护）')
-    if (typeof packageUnit !== 'string' || !packageUnit.trim()) missingFields.push('包装单位（在 Folio 维护）')
-    configuration = { ...configuration, packageQuantity: String(weight ?? ''), measureUnit: unit, packageUnit }
+  } else if (resource === 'products' && (record.kind === 'skus' || record.kind === 'products')) {
+    if (record.kind === 'products') {
+      if (typeof record.fields['产品全名'] !== 'string' || !record.fields['产品全名'].trim()) throw new HttpError(409, 'Folio 产品全名不可用')
+      bind('productName', record, '产品名称')
+    } else {
+      const parents = record.fields['所属产品']
+      const parent = Array.isArray(parents) && parents.length === 1 && records.find(row => row.id === parents[0] && row.kind === 'products' && row.availability === 'available' && !['停用', '归档'].includes(String(row.fields['资料状态'])))
+      if (!parent) throw new HttpError(409, 'Folio 规格所属产品不可用')
+      bind('productName', parent, '产品名称')
+      recordLinks.push({ recordId: record.id, kind: 'skus' })
+    }
+    const packaging = folioProductPackaging(record.fields)
+    missingFields.push(...packaging.missingFields)
+    configuration = { ...configuration, ...packaging.configuration }
   } else throw new HttpError(409, 'Folio 类型或用途角色不符合 Stoka 契约')
   return { fields, fieldBindings, recordVersions, recordLinks, missingFields, configuration }
 }

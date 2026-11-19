@@ -122,7 +122,7 @@ export function useDraftWorkbench({
     selectedStampPresetId, signingTargetSide, setSelectedSignatureLayer, selectedSignatureLayer,
     selectedLayer, canExport, exportBlockers, missingFields, resolved,
     folioSnapshots, setFolioSnapshotErrors, firstIncompleteField, hasLineMissing,
-    bindingFolioResource, selectableProducts, directFolioOptions, hasMissingField,
+    bindingFolioResource, selectableProductOptions, directFolioOptions, hasMissingField,
     setProductSelectionScope, productSelectionScope, expandedLineItems, unrecognizedItems,
     directFolioResources, folioCatalogErrors, isSummaryOpen, summaryTriggerRef,
     setSummaryInitialFocus, setIsSummaryOpen, isSigningOpen, setIsSigningOpen,
@@ -923,7 +923,7 @@ export function useDraftWorkbench({
   return {
     confirmDialog,
     hasLineMissing, isReadOnly, isMultiLineMode, handleMultiLineModeToggle,
-    recognitionMode, bindingFolioResource, selectableProducts, directFolioOptions,
+    recognitionMode, bindingFolioResource, selectableProductOptions, directFolioOptions,
     selectFolioProduct, hasMissingField, setProductSelectionScope, productSelectionScope,
     vehicleGroups, expandedLineItems, toggleLineItemExpanded, updateVehicleFields,
     updateLineItem, captureFolioSnapshot, bindFolioRecord, syncRawInputProduct,

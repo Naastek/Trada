@@ -12,7 +12,6 @@ import type { ToastTone } from "@trada/ui/toast"
 import { ChevronDown,Copy,Download,FileText,Minus,Plus,Signature,Trash2 } from "lucide-react"
 import { type ReactNode } from "react"
 import { createEmptyLineItem,syncDraftFromLineItems } from "../../../shared/draftModel"
-import { getProductInternalName } from "../../../shared/productDisplay"
 import type { BootstrapPayload,DraftFormValues,ResolvedDocumentDraft,SignatureLayerState } from "../../../shared/types"
 import { DocumentPreview } from "../../components/DocumentPreview"
 import { directFolioId,localFolioCustomerOptions } from "../../components/folioSelectionOptions"
@@ -107,7 +106,7 @@ export function DraftWorkbench({
   const preferenceState = useMasterDataPreferences()
   const {
     confirmDialog, hasLineMissing, isReadOnly, isMultiLineMode, handleMultiLineModeToggle,
-    recognitionMode, bindingFolioResource, selectableProducts, directFolioOptions,
+    recognitionMode, bindingFolioResource, selectableProductOptions, directFolioOptions,
     selectFolioProduct, hasMissingField, setProductSelectionScope, productSelectionScope,
     vehicleGroups, expandedLineItems, toggleLineItemExpanded, updateVehicleFields,
     updateLineItem, captureFolioSnapshot, bindFolioRecord, syncRawInputProduct,
@@ -147,7 +146,7 @@ export function DraftWorkbench({
           ) : null}
         </div>
         <div className="line-items__global-controls">
-          {recognitionMode === 'single' ? <SelectField showEmptyOption={false} ariaLabel="产品" disabled={isReadOnly || Boolean(bindingFolioResource)} label="产品" options={[...selectableProducts.map((product) => ({ value: product.id, label: getProductInternalName(product) })), ...directFolioOptions('products')]} sortOptions={false} value={draft.productId} onChange={selectFolioProduct} highlight={hasMissingField('产品')} /> : null}
+          {recognitionMode === 'single' ? <SelectField showEmptyOption={false} ariaLabel="产品" disabled={isReadOnly || Boolean(bindingFolioResource)} label="产品" options={[...selectableProductOptions, ...directFolioOptions('products')]} sortOptions={false} value={draft.productId} onChange={selectFolioProduct} highlight={hasMissingField('产品')} /> : null}
           <Button disabled={isReadOnly} onClick={() => setProductSelectionScope((current) => current === 'favorites' ? 'all' : 'favorites')}>
             {productSelectionScope === 'favorites' ? '显示全部产品' : '仅看常用产品'}
           </Button>
@@ -205,7 +204,7 @@ export function DraftWorkbench({
                         const item = draft.lineItems[lineIndex] ?? createEmptyLineItem()
                         return <div className="cargo-row" key={lineIndex}>
                           <strong>货物 {cargoIndex + 1}</strong>
-                          <ChoiceSelectControl showEmptyOption={false} ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}产品`} disabled={isReadOnly || Boolean(bindingFolioResource)} label="产品" options={[...selectableProducts.map((product) => ({ value: product.id, label: getProductInternalName(product) })), ...directFolioOptions('products')]} rootClassName="choice-select line-item__choice-select" selectedValues={item.productId ? [item.productId] : []} onSelectedValuesChange={(values) => {
+                          <ChoiceSelectControl showEmptyOption={false} ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}产品`} disabled={isReadOnly || Boolean(bindingFolioResource)} label="产品" options={[...selectableProductOptions, ...directFolioOptions('products')]} rootClassName="choice-select line-item__choice-select" selectedValues={item.productId ? [item.productId] : []} onSelectedValuesChange={(values) => {
                             const value = values[0] ?? ''
                             if (!directFolioId('products', value)) {
                               const next = updateLineItem(lineIndex, 'productId', value)

@@ -12,7 +12,7 @@ import { notify } from "../toast";
 import { useInputDraft } from "../useInputDraft";
 import { restoreWorkflowForm,workflowDraftContext,workflowDraftFields,workflowDraftSubmitAction } from "../workflowDraftState";
 import { type Selection } from "../workflowTypes";
-import { dealDisplayName,errorMessage,labelOfDeal,labelOfExecution } from "../workspaceModel";
+import { dealDisplayName,errorMessage,labelOfDeal,labelOfExecution,productDisplayName } from "../workspaceModel";
 import { CONTRACT_RECOGNITION_COMMERCIAL_FIELDS,CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,RECOGNITION_DOCUMENT_TYPE_LABELS,STANDARD_TAX_RATE_OPTIONS,emptyWorkflowForm,folioOptionSelection,recognitionDocumentKind,type FolioSelection } from "./workflowModalModel";
 
 export function useWorkflowModalState({
@@ -335,7 +335,7 @@ export function useWorkflowModalState({
   const activeProducts = products.filter((product) => product.status === "active");
   const selectedProduct = activeProducts.find((product) => product.id === form.productId);
   const selectedProductCategory = categories.find((category) => category.id === selectedProduct?.categoryId);
-  const productOptions = prependFrozen(activeProducts.map(product => ({ value: product.id, label: product.name })), 'products', form.productId);
+  const productOptions = prependFrozen(activeProducts.map(product => ({ value: product.id, label: productDisplayName(product) })), 'products', form.productId);
   const taxRateOptions = (selected: string) => STANDARD_TAX_RATE_OPTIONS.some((option) => option.value === selected) || !selected
     ? STANDARD_TAX_RATE_OPTIONS
     : [...STANDARD_TAX_RATE_OPTIONS, { value: selected, label: `${selected}%` }];
@@ -407,7 +407,7 @@ export function useWorkflowModalState({
         const options = prependFrozen([
           ...products
           .filter((product) => (product.status === "active" || product.id === productId) && !selectedElsewhere.has(product.id))
-          .map((product) => ({ value: product.id, label: product.specification ? `${product.name}，${product.specification}` : product.name })),
+          .map((product) => ({ value: product.id, label: productDisplayName(product) })),
           ...productOptions.filter((option) => folioOptionSelection(option.value) && !selectedElsewhere.has(option.value)),
         ], 'products', productId);
         return <div className="richer-contract-products__row" key={`${index}:${productId}`}>
