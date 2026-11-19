@@ -11,7 +11,7 @@ import { prepareProjectionService } from '../server/projectionService.js'
 import { createRepository } from '../server/repository.js'
 import { createSourceSnapshotRoutes } from '../server/sourceSnapshotRoutes.js'
 import { createVersionRoutes } from '../server/versionRoutes.js'
-import { applyUnifiedProducts, planUnifiedProducts } from './migrateUnifiedProducts.js'
+import { applyUnifiedProducts, planUnifiedProducts, prepareUnifiedProductManagedSources } from './migrateUnifiedProducts.js'
 
 const config = { formdesk: { baseUrl: 'http://127.0.0.1:8791', token: 'isolated-formdesk-token' } }
 
@@ -50,6 +50,18 @@ it('consolidates ownership while preserving application values and exact histori
   const db = new DatabaseSync(path)
   try {
     const plan = planUnifiedProducts(db)
+    const managed = {
+      products: { [source.sourceRecordId]: { officialName: product.id, specification: sku.id } },
+      warehouses: { example: { warehouseName: 'related-record' } },
+    }
+    expect(prepareUnifiedProductManagedSources(db, 'formdesk', managed)).toEqual({
+      ...managed,
+      products: { [source.sourceRecordId]: { officialName: product.id, specification: product.id } },
+    })
+    expect(managed.products[source.sourceRecordId]?.specification).toBe(sku.id)
+    expect(() => prepareUnifiedProductManagedSources(db, 'formdesk', {
+      products: { [source.sourceRecordId]: { officialName: product.id, specification: archivedSku.id } },
+    })).toThrow('与现有投影身份不符')
     expect(() => applyUnifiedProducts(db, 'stale')).toThrow('核对后已变化')
     expect(db.prepare('pragma user_version').get()?.user_version).toBe(3)
     applyUnifiedProducts(db, plan.hash)

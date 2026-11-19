@@ -41,7 +41,7 @@ export function planUnifiedProducts(db: DatabaseSync) {
     const rawProduct = normalizeFields('products', JSON.parse(product.fields_json))
     const archived = [product, sku].some(row => row.availability === 'archived') || [rawProduct, skuFields].some(fields => fields['资料状态'] === '归档')
     const packaging = Object.fromEntries(PRODUCT_PACKAGING_FIELDS.map(name => [name, skuFields[name]]))
-    const fields = normalizeFields('products', { ...rawProduct, ...packaging, '资料状态': archived ? '归档' : rawProduct['资料状态'] }, true)
+    const fields = normalizeFields('products', { ...rawProduct, ...packaging, '资料状态': archived ? '归档' : '正常' }, true)
     for (const name of PRODUCT_PACKAGING_FIELDS) requireInvariant(isDeepStrictEqual(fields[name], JSON.parse(sku.fields_json)[name] ?? null), `规格 ${sku.code} 的 ${name} 无法无损迁移`)
     return { product, sku, fields, archived, backupId: backupIds.get(product.id) ?? product.external_id, skuBackupId: backupIds.get(sku.id) ?? sku.external_id }
   })
@@ -142,16 +142,40 @@ function report(db: DatabaseSync) {
   }
 }
 
+export function prepareUnifiedProductManagedSources(db: DatabaseSync, app: string, input: unknown) {
+  requireInvariant(['formdesk', 'stoka', 'richer'].includes(app), '应用来源无效')
+  requireInvariant(input && typeof input === 'object' && !Array.isArray(input), '应用受管资料配置无效')
+  const config = structuredClone(input) as Record<string, Record<string, Record<string, string>>>
+  if (config.products === undefined) return config
+  requireInvariant(config.products && typeof config.products === 'object' && !Array.isArray(config.products), '应用产品配置无效')
+  const plan = planUnifiedProducts(db)
+  const bySource = new Map(plan.projectionChanges.filter(({ row }) => row.source_system === app)
+    .map(({ row, bindings }) => [String(row.source_record_id), { previous: JSON.parse(String(row.bindings_json)) as Record<string, Binding>, bindings }]))
+  for (const [id, fields] of Object.entries(config.products)) {
+    const source = bySource.get(id)
+    requireInvariant(source && fields && typeof fields === 'object' && !Array.isArray(fields), `产品来源 ${id} 没有对应投影`)
+    const identities = (bindings: Record<string, Binding>) => Object.fromEntries(Object.entries(bindings).map(([name, binding]) => [name, binding.recordId]))
+    requireInvariant(isDeepStrictEqual(fields, identities(source.previous)), `产品来源 ${id} 与现有投影身份不符`)
+    config.products[id] = identities(source.bindings)
+  }
+  return config
+}
+
 async function main() {
   const [mode, sqlitePath, planPath, backupPath] = process.argv.slice(2)
   requireInvariant(sqlitePath && isAbsolute(sqlitePath), '请提供 Folio SQLite 绝对路径')
   requireInvariant(statSync(sqlitePath).isFile(), 'Folio SQLite 路径无效')
-  requireInvariant(mode === '--plan' || mode === '--apply', '用法：--plan /绝对路径/folio.sqlite，或 --apply /绝对路径/folio.sqlite /计划.json /备份.sqlite')
-  const db = new DatabaseSync(sqlitePath, { readOnly: mode === '--plan' })
+  requireInvariant(mode === '--plan' || mode === '--apply' || mode === '--managed', '用法：--plan /绝对路径/folio.sqlite，--apply /绝对路径/folio.sqlite /计划.json /备份.sqlite，或 --managed /绝对路径/folio.sqlite 应用 /受管配置.json')
+  const db = new DatabaseSync(sqlitePath, { readOnly: mode !== '--apply' })
   try {
-    if (mode === '--plan') {
+    if (mode === '--plan' || mode === '--managed') {
       db.exec('begin')
-      console.log(JSON.stringify(report(db), null, 2))
+      if (mode === '--managed') {
+        requireInvariant(planPath && backupPath && isAbsolute(backupPath), '请提供应用与受管配置的绝对路径')
+        console.log(JSON.stringify(prepareUnifiedProductManagedSources(db, planPath, JSON.parse(readFileSync(backupPath, 'utf8'))), null, 2))
+      } else {
+        console.log(JSON.stringify(report(db), null, 2))
+      }
       db.exec('rollback')
     } else {
       requireInvariant(planPath && backupPath && isAbsolute(planPath) && isAbsolute(backupPath), '应用迁移前须明确核对计划和备份路径')
