@@ -24,6 +24,44 @@ function renderFolio(strict = false) {
 
 describe('Folio runtime', () => {
   beforeEach(() => { window.history.replaceState(null, '', '/trada/folio/?view=groups'); vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : json({ record })) ) })
+  it('filters warehouses by their direct group link and restores the group from the URL', async () => {
+    const west = { ...record, id: 'group-2', fields: { ...record.fields, 集团名称: '华西集团' } }
+    const empty = { ...record, id: 'group-3', fields: { ...record.fields, 集团名称: '空白集团' } }
+    const warehouse = (id: string, name: string, group?: string) => ({
+      ...record, id, kind: 'locations',
+      fields: { 仓库名称: name, ...(group ? { 所属集团: [group] } : {}) },
+    })
+    const entity = { ...record, id: 'entity-1', kind: 'entities', fields: { 全名: '华东集团下属主体', 所属集团: [record.id] } }
+    const records = [record, west, empty, entity, warehouse('east', '东区仓库', record.id), warehouse('west', '西区仓库', west.id), warehouse('old', '旧仓库')]
+    window.history.replaceState(null, '', '/trada/folio/?view=locations&group=group-1')
+    vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap') ? json({ ...boot, records }) : json({}))
+    renderFolio()
+
+    expect(await screen.findByRole('tab', { name: '华东集团', selected: true })).toBeInTheDocument()
+    const panel = within(screen.getByRole('tabpanel'))
+    expect(panel.getByText('东区仓库')).toBeInTheDocument()
+    expect(panel.queryByText('西区仓库')).not.toBeInTheDocument()
+    expect(panel.queryByText('旧仓库')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: '华西集团' }))
+    expect(await panel.findByText('西区仓库')).toBeInTheDocument()
+    expect(panel.queryByText('东区仓库')).not.toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get('group')).toBe(west.id)
+
+    fireEvent.click(screen.getByRole('tab', { name: '空白集团' }))
+    await screen.findByRole('tab', { name: '空白集团', selected: true })
+    expect(panel.queryByText('西区仓库')).not.toBeInTheDocument()
+
+    act(() => window.history.back())
+    await screen.findByRole('tab', { name: '华西集团', selected: true })
+    expect(panel.getByText('西区仓库')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: '全部仓库' }))
+    expect(await panel.findByText('旧仓库')).toBeInTheDocument()
+    expect(panel.getByText('东区仓库')).toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).has('group')).toBe(false)
+  })
+
   it('fills the original missing number while preserving an unsaved draft and uses the new version on save', async () => {
     window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
     const missing = { ...record, code: null }
