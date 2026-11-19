@@ -12,6 +12,7 @@ export type BitablePreviewRow = {
   qtyTon: string
   boxQty: number
   packageUnit?: string
+  previousPackageWeightKg?: number | null
   packageWeightKg?: string
   planStartDate?: string
   planEndDate?: string

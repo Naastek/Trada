@@ -78,12 +78,12 @@ async function runBitableDailySync(pool: Queryable, runtime: FeishuBitableRuntim
         scope: 'system',
         trigger: 'scheduled',
       })
-      if (summary.mappingIssues.length > 0) return { summary, calculationRunId: null }
+      if (summary.writebackFailure || summary.mappingIssues.length > 0) return { summary, calculationRunId: null }
       const calculation = await runCalculation(client, { actorId: null, trigger: 'automatic' })
       return { summary, calculationRunId: calculation.calculationRunId }
     })
     if (!result.calculationRunId) {
-      await logScheduledResult(pool, 'bitable', 'failed', { reason: 'source_validation_failed' })
+      await logScheduledResult(pool, 'bitable', 'failed', { reason: result.summary.writebackFailure?.message ?? 'source_validation_failed' }).catch(() => undefined)
       return 'failed'
     }
     // The calculation and source writes are durable at this point.

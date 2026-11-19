@@ -20,6 +20,8 @@ import {
   ORDER_MAPPING_FIELDS,
   parseFeishuBitableLocator,
   PLAN_MAPPING_FIELDS,
+  PLAN_WEIGHT_FIELDS,
+  planWeightOptions,
   type FeishuBitablePublicStatus,
 } from '../feishuBitable'
 import {
@@ -102,7 +104,7 @@ export function FeishuBitablePanel({
   const [appId, setAppId] = useState('')
   const [appSecret, setAppSecret] = useState('')
   const [bitableAppToken, setBitableAppToken] = useState('')
-  const [planDraft, planActions] = useBitableMappingDraft(PLAN_MAPPING_FIELDS)
+  const [planDraft, planActions] = useBitableMappingDraft(PLAN_MAPPING_FIELDS, true)
   const [orderDraft, orderActions] = useBitableMappingDraft(ORDER_MAPPING_FIELDS)
   const { tableId: planTableId, mapping: planMapping, productMapping: planProductMapping,
     customerMapping: planCustomerMapping, warehouseMapping: planWarehouseMapping } = planDraft
@@ -550,6 +552,7 @@ export function FeishuBitablePanel({
           mapping: {
             plans: {
               ...constrainMappingToFieldNames(planMapping, planFieldNames, PLAN_MAPPING_FIELDS),
+              ...Object.fromEntries(PLAN_WEIGHT_FIELDS.flatMap(({ key }) => planMapping[key] ? [[key, planMapping[key]]] : [])),
               productMapping: { ...planProductMapping },
               customerMapping: { ...planCustomerMapping },
               warehouseMapping: { ...planWarehouseMapping },
@@ -783,6 +786,11 @@ export function FeishuBitablePanel({
     { label: '产品', values: discoveredProductOptions, mapping: planProductMapping },
     { label: '港口大仓', values: discoveredPlanWarehouseOptions, mapping: planWarehouseMapping },
   ])
+  const weightOptions = planWeightOptions(status?.discoveredTables ?? [], planTableId, planMapping)
+  if (PLAN_WEIGHT_FIELDS.some(({ key }) => planMapping[key])) {
+    const missing = weightOptions.filter(field => !field.options.some(option => option.value === planMapping[field.key]))
+    if (missing.length) planSaveIssues.push(`请完成计划净重映射：${missing.map(field => field.title).join('、')}。`)
+  }
   const orderSaveIssues = mappingSaveIssues(orderMapping, ORDER_MAPPING_FIELDS, orderFieldNames, [
     { label: '客户', values: discoveredOrderCustomerOptions, mapping: orderCustomerMapping },
     { label: '产品', values: discoveredOrderProductOptions, mapping: orderProductMapping },
@@ -792,6 +800,7 @@ export function FeishuBitablePanel({
   const canPreviewPlans = canManage && Boolean(status?.tables.plans.fieldMappingComplete)
   const canPreviewOrders = canManage && Boolean(status?.tables.orders.fieldMappingComplete)
 
+  const writebackFailure = status?.lastSyncSummary?.writebackFailure
   const editorModal = variant === 'settings' && canManage && panel && status ? (
     <FeishuBitableEditor {...{
       panel, status, handleClosePanel, appId,
@@ -799,7 +808,7 @@ export function FeishuBitablePanel({
       applyBitableLink, planTableId, applyTableId, orderTableId,
       planOptions, selectPlanTable, orderOptions, selectOrderTable,
       busy, probe, planFieldNames, openPanel,
-      planMapping, planActions, discoveredPlanCustomerOptions, planCustomerMapping,
+      planMapping, planActions, weightOptions, discoveredPlanCustomerOptions, planCustomerMapping,
       stokaCustomerSelectOptions, mappingDetectionError, mappingDetection, pendingPlanProductMappings,
       discoveredProductOptions, planProductMapping, stokaProductSelectOptions, discoveredPlanWarehouseOptions,
       planWarehouseMapping, stokaWarehouseSelectOptions, orderFieldNames, orderMapping,
@@ -832,6 +841,10 @@ export function FeishuBitablePanel({
                   { key: 'productId', title: '产品', width: 'identity', render: (row) => productNameById.get(String(row.productId)) ?? String(row.productId) },
                   { key: 'warehouseId', title: '大仓', width: 'identity', render: (row) => warehouseNameById.get(String(row.warehouseId)) ?? String(row.warehouseId) },
                   { key: 'packageWeightKg', title: '换算规格', width: 'quantity', render: (row) => `${String(row.packageWeightKg ?? '-')} kg/${String(row.packageUnit ?? '箱')}` },
+                  ...(preview.rows.some(row => row.previousPackageWeightKg !== undefined) ? [{
+                    key: 'previousPackageWeightKg', title: '飞书原净重（kg）', width: 'quantity' as const,
+                    render: (row: Record<string, unknown>) => String(row.previousPackageWeightKg ?? '空'),
+                  }] : []),
                   { key: 'qtyTon', title: '换算吨数', width: 'quantity', render: (row) => String(row.qtyTon) },
                   { key: 'boxQty', title: '箱数', width: 'quantity', render: (row) => `${String(row.boxQty)} ${String(row.packageUnit ?? '箱')}` },
                 ]}
@@ -955,6 +968,8 @@ export function FeishuBitablePanel({
           ) : null}
         </Stack>
       ) : null}
+      {writebackFailure ? <ErrorState title="计划净重同步未完成"
+        message={`${writebackFailure.recordId}：${writebackFailure.message}。已确认写入：${writebackFailure.confirmedRecordIds.join('、') || '无'}`} /> : null}
       {editorModal}
       {previewModal}
     </Panel>

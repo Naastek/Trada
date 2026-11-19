@@ -1,8 +1,8 @@
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 import { parseFeishuBitableLocator, parseFieldMapping, type MappingIssue } from './feishuBitableContract.js'
-import { mapOrderRecords, mapPlanRecords, unwrapFeishuText } from './feishuBitableMapping.js'
-import { credentialsConfigured, loadSettingsRow, resolveFeishuBitableClient, runtimeWithStoredCredentials, type FeishuBitableRuntime } from './feishuBitableSettings.js'
+import { mapOrderRecords, mapPlanRecords, resolvePlanWeightFields, unwrapFeishuText } from './feishuBitableMapping.js'
+import { credentialsConfigured, loadSettingsRow, planSourceForTable, resolveFeishuBitableClient, runtimeWithStoredCredentials, type FeishuBitableRuntime } from './feishuBitableSettings.js'
 
 export type FeishuPreviewRow = {
   recordId: string
@@ -14,6 +14,7 @@ export type FeishuPreviewRow = {
   boxQty: number
   packageUnit: string
   packageWeightKg: string
+  previousPackageWeightKg?: number | null
   planStartDate?: string
   planEndDate?: string
   outboundDate?: string
@@ -48,12 +49,18 @@ export async function previewFeishuBitable(pool: Queryable, runtime: FeishuBitab
     }
   }
   if (table === 'plans') {
-    const mapped = await mapPlanRecords(pool, records, mapping.plans)
+    const fields = await resolvePlanWeightFields(client, appToken, tableId, mapping.plans)
+    if (fields && !client.getRecord) badRequest('当前飞书连接不支持读取关联产品')
+    if (!fields && settings.plan_source_state_json) badRequest('请恢复计划净重映射后再预览')
+    const mapped = await mapPlanRecords(pool, records, mapping.plans, fields
+      ? { fields, source: planSourceForTable(settings, appToken, tableId).key,
+        getProduct: id => client.getRecord!(appToken, fields.productTable, id) } : undefined)
     issues = mapped.issues
     for (const draft of mapped.drafts) {
       rows.push({ recordId: draft.recordId, ...source(draft.recordId), customerId: draft.customerId,
         productId: draft.productId, warehouseId: draft.splits[0]?.warehouseId ?? '',
         qtyTon: draft.totalQtyTon!, boxQty: draft.totalBoxQty!, packageUnit: draft.packageUnit,
+        ...(draft.weightUpdate ? { previousPackageWeightKg: typeof draft.weightUpdate.previous === 'number' ? draft.weightUpdate.previous : null } : {}),
         packageWeightKg: draft.packageWeightKg, planStartDate: draft.planStartDate, planEndDate: draft.planEndDate })
     }
   } else {

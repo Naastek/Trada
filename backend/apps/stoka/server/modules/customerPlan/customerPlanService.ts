@@ -283,6 +283,7 @@ async function prepareCustomerPlanInput(
   pool: Queryable,
   input: Record<string, unknown>,
   defaults: CustomerPlanDefaults = {},
+  syncedWeightKg?: string,
 ): Promise<PreparedCustomerPlan> {
   const id = String(input.id ?? defaults.id ?? createId('PLAN'))
   const customerId = String(input.customerId ?? defaults.customerId ?? '')
@@ -295,8 +296,9 @@ async function prepareCustomerPlanInput(
 
   await assertProductActive(pool, productId)
   await assertCustomerProductBinding(pool, customerId, productId)
-  const product = await getProduct(pool, productId)
-  assertExpectedProductPackaging(input, product)
+  const localProduct = await getProduct(pool, productId)
+  if (syncedWeightKg === undefined) assertExpectedProductPackaging(input, localProduct)
+  const product = syncedWeightKg === undefined ? localProduct : { ...localProduct, package_unit: '箱', box_weight_kg: syncedWeightKg }
   const totalQtyInput = input.totalBoxQty !== undefined && input.totalQtyTon === undefined
     ? undefined
     : input.totalQtyTon ?? defaults.totalQtyTon
@@ -384,14 +386,14 @@ function optionalFeishuRecordId(value: unknown): string | null {
 }
 
 
-export async function createCustomerPlan(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
+export async function createCustomerPlan(pool: Queryable, userId: string | undefined, input: Record<string, unknown>, syncedWeightKg?: string) {
   return withTransaction(pool, async (client) => {
-    const { payload, splits } = await prepareCustomerPlanInput(client, input)
+    const { payload, splits } = await prepareCustomerPlanInput(client, input, {}, syncedWeightKg)
     const inserted = await client.query<CustomerPlanRow>(
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton,
-         total_box_qty, source, status, feishu_record_id, created_by)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         total_box_qty, source, status, feishu_record_id, created_by, package_weight_kg)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        returning *`,
       [
         payload.id,
@@ -405,6 +407,7 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
         payload.status,
         payload.feishuRecordId,
         userId ?? null,
+        syncedWeightKg ?? null,
       ],
     )
     await captureFolioBusinessSnapshot(client, { sourceTable: 'customer_plans', sourceRecordId: payload.id, actorId: userId, customerId: payload.customerId, productId: payload.productId })
@@ -442,7 +445,28 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
 }
 
 
-export async function updateCustomerPlan(pool: Queryable, userId: string | undefined, id: string, input: Record<string, unknown>) {
+export async function updateArchivedPlanWeight(
+  client: Queryable, userId: string | undefined, id: string, weight: string, totalTon: string,
+) {
+  const splits = await client.query<CustomerPlanSplitRow>(
+    'select * from customer_plan_splits where plan_id = $1 order by warehouse_id for update', [id],
+  )
+  const quantities = allocateRoundedProductQuantities(splits.rows.map(split => Number(split.split_box_qty)),
+    { id, box_weight_kg: weight }, '大仓拆分量', '大仓拆分箱数', { allowZero: true })
+  const updated = await client.query(
+    `update customer_plans set package_weight_kg = $2, total_qty_ton = $3, updated_at = now()
+     where id = $1 and (coalesce(package_weight_kg, 0) <> $2::numeric or total_qty_ton <> $3::numeric)`,
+    [id, weight, totalTon],
+  )
+  if (!updated.rowCount) return
+  for (const [index, split] of splits.rows.entries()) {
+    await client.query('update customer_plan_splits set split_qty_ton = $2 where id = $1', [split.id, quantities[index].qtyTon])
+  }
+  await logOperation(client, { userId, actionType: 'update', objectType: 'customer_plan', objectId: id,
+    newValue: { packageWeightKg: weight, totalQtyTon: totalTon } })
+}
+
+export async function updateCustomerPlan(pool: Queryable, userId: string | undefined, id: string, input: Record<string, unknown>, syncedWeightKg?: string) {
   return withTransaction(pool, async (client) => {
     const currentResult = await client.query<CustomerPlanRow>(
       "select * from customer_plans where id = $1 and status <> 'deleted' for update",
@@ -474,7 +498,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
         splitQtyTon: split.split_qty_ton,
         splitBoxQty: split.split_box_qty,
       })),
-    })
+    }, syncedWeightKg)
 
     const updated = await client.query<CustomerPlanRow>(
       `update customer_plans
@@ -487,6 +511,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
            source = $8,
            status = $9,
            feishu_record_id = $10,
+           package_weight_kg = $11,
            amplification_revision = amplification_revision + 1,
            updated_at = now()
        where id = $1
@@ -502,6 +527,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
         payload.source,
         payload.status,
         payload.feishuRecordId,
+        syncedWeightKg ?? null,
       ],
     )
 
@@ -587,7 +613,7 @@ export async function listCustomerPlans(
     }
   }
   const planResult = await pool.query<CustomerPlanRow>(
-    `select p.*, product.box_weight_kg as package_weight_kg
+    `select p.*, coalesce(p.package_weight_kg, product.box_weight_kg) as effective_package_weight_kg
      from customer_plans p
      left join products product on product.id = p.product_id
      where ${clauses.join(' and ')}
@@ -710,7 +736,7 @@ export async function listCustomerPlans(
         })
         const shares = remaining ? remainingPlanPackageShareInRange({
           planStartDate, planEndDate, splitBoxQty: Number(split.splitBoxQty),
-          packageWeightKg: Number(row.package_weight_kg), amplificationPct: Number(amplificationPct),
+          packageWeightKg: Number(row.effective_package_weight_kg), amplificationPct: Number(amplificationPct),
           scheduleStartDate: remaining.start,
           orderedBoxQty: orderedBySplit.get(split.id) ?? 0,
         }, remaining.start, remaining.end) : { splitQtyTon: 0, bufferedQtyTon: 0 }

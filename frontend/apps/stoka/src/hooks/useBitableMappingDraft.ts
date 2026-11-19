@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { constrainMappingToFieldNames } from '../feishuBitable'
+import { constrainMappingToFieldNames, PLAN_WEIGHT_FIELDS } from '../feishuBitable'
 
 type Mapping = Record<string, string>
 type Entity = 'product' | 'customer' | 'warehouse'
@@ -22,14 +22,15 @@ const emptyDraft = (): BitableMappingDraft => ({
 /** One source table owns its field selections and the identities tied to them.
  * Persistence and credentials belong to the surrounding connection workflow.
  */
-export function useBitableMappingDraft(fields: readonly { key: string; title: string }[]) {
+export function useBitableMappingDraft(fields: readonly { key: string; title: string }[], hasPlanWeight = false) {
   const [draft, setDraft] = useState<BitableMappingDraft>(emptyDraft)
   const actions = useMemo(() => ({
     restore(snapshot: BitableMappingDraft, fieldNames: string[]) {
       setDraft({
         ...snapshot,
         mapping: fieldNames.length
-          ? constrainMappingToFieldNames(snapshot.mapping, fieldNames, fields)
+          ? { ...constrainMappingToFieldNames(snapshot.mapping, fieldNames, fields),
+            ...(hasPlanWeight ? Object.fromEntries(PLAN_WEIGHT_FIELDS.flatMap(({ key }) => snapshot.mapping[key] ? [[key, snapshot.mapping[key]]] : [])) : {}) }
           : { ...snapshot.mapping },
         productMapping: { ...snapshot.productMapping },
         customerMapping: { ...snapshot.customerMapping },
@@ -47,15 +48,18 @@ export function useBitableMappingDraft(fields: readonly { key: string; title: st
       setDraft(current => ({
         ...current,
         tableId,
-        mapping: fieldNames === undefined ? current.mapping
-          : constrainMappingToFieldNames(current.mapping, fieldNames, fields),
+        mapping: fieldNames === undefined && (!hasPlanWeight || current.tableId === tableId) ? current.mapping
+          : constrainMappingToFieldNames(current.mapping, fieldNames ?? [], fields),
         productMapping: {}, customerMapping: {}, warehouseMapping: {},
       }))
     },
     selectField(field: string, value: string) {
       setDraft(current => ({
         ...current,
-        mapping: { ...current.mapping, [field]: value },
+        mapping: { ...current.mapping,
+          ...(field === 'productLink' && current.mapping.productLink !== value
+            ? Object.fromEntries(PLAN_WEIGHT_FIELDS.filter(item => item.target).map(item => [item.key, ''])) : {}),
+          [field]: value },
         ...(Object.hasOwn(entityKey, field) ? { [entityKey[field as Entity]]: {} } : {}),
       }))
     },
@@ -67,7 +71,7 @@ export function useBitableMappingDraft(fields: readonly { key: string; title: st
       const key = entityKey[entity]
       setDraft(current => ({ ...current, [key]: { ...mappings, ...current[key] } }))
     },
-  }), [fields])
+  }), [fields, hasPlanWeight])
 
   return [draft, actions] as const
 }

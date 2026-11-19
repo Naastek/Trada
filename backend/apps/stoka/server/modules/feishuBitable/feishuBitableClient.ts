@@ -1,6 +1,10 @@
+import type { FeishuBitableField, FeishuBitableRecord } from './feishuBitableContract.js'
+
 export type FeishuBitableClient = {
   listTables(appToken: string): Promise<Array<{ tableId: string; tableName: string }>>
-  listFields(appToken: string, tableId: string): Promise<Array<{ fieldId: string; fieldName: string; type: string; options?: string[] }>>
+  listFields(appToken: string, tableId: string): Promise<FeishuBitableField[]>
+  getRecord?(appToken: string, tableId: string, recordId: string): Promise<FeishuBitableRecord>
+  updateRecordWeight?(appToken: string, tableId: string, recordId: string, fieldName: string, weight: number): Promise<void>
   listRecords(appToken: string, tableId: string): Promise<Array<{ recordId: string; fields: Record<string, unknown> }>>
   resolveWikiBitableAppToken(wikiNodeToken: string): Promise<string>
 }
@@ -90,10 +94,12 @@ export function createLiveFeishuBitableClient(options: {
     return token
   }
 
-  async function feishuGet(path: string): Promise<Record<string, unknown>> {
+  async function feishuGet(path: string, fields?: Record<string, number>): Promise<Record<string, unknown>> {
     const token = await tenantAccessToken()
     const response = await fetchImpl(`${baseUrl}${path}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      method: fields ? 'PUT' : 'GET',
+      headers: { Authorization: `Bearer ${token}`, ...(fields ? { 'Content-Type': 'application/json' } : {}) },
+      body: fields ? JSON.stringify({ fields }) : undefined,
     })
     const payload = jsonObject(await response.json().catch(() => null))
     if (!response.ok || Number(payload.code ?? 1) !== 0) {
@@ -102,7 +108,22 @@ export function createLiveFeishuBitableClient(options: {
     return jsonObject(payload.data)
   }
 
+  function recordPath(appToken: string, tableId: string, recordId: string) {
+    return `/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records/${encodeURIComponent(recordId)}`
+  }
+
   return {
+    async getRecord(appToken, tableId, recordId) {
+      const data = await feishuGet(recordPath(appToken, tableId, recordId))
+      const record = jsonObject(data.record)
+      if (record.record_id !== recordId || !record.fields || typeof record.fields !== 'object' || Array.isArray(record.fields)) {
+        throw new Error('飞书记录读回格式错误')
+      }
+      return { recordId, fields: jsonObject(record.fields) }
+    },
+    async updateRecordWeight(appToken, tableId, recordId, fieldName, weight) {
+      await feishuGet(recordPath(appToken, tableId, recordId), { [fieldName]: weight })
+    },
     async resolveWikiBitableAppToken(wikiNodeToken) {
       const token = wikiNodeToken.trim()
       if (!token) throw new Error('知识库节点 token 缺失')
@@ -133,7 +154,7 @@ export function createLiveFeishuBitableClient(options: {
     },
 
     async listFields(appToken, tableId) {
-      const fields: Array<{ fieldId: string; fieldName: string; type: string; options: string[] }> = []
+      const fields: FeishuBitableField[] = []
       let pageToken = ''
       const seenPageTokens = new Set<string>()
       for (let page = 0; page < 20; page += 1) {
@@ -159,6 +180,7 @@ export function createLiveFeishuBitableClient(options: {
             fieldName: requiredString(row.field_name ?? row.fieldName, '多维表格字段名'),
             type,
             options,
+            ...(typeof property?.table_id === 'string' ? { table_id: property.table_id } : {}),
           })
         }
         const nextToken = nextPageToken(data, '飞书字段', seenPageTokens, true)
