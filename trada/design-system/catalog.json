@@ -15030,7 +15030,7 @@
               "source": "frontend/apps/folio/src/App.tsx",
               "anchors": [
                 "new URLSearchParams(window.location.search).get('view')",
-                "const ACTIVITY_VIEWS = new Set(['contacts', 'history', 'tasks'])"
+                "const ACTIVITY_VIEWS = new Set(['history', 'tasks'])"
               ],
               "limits": "独立活动任务，数据权限仍由服务端强制"
             }
@@ -15131,7 +15131,7 @@
               "source": "frontend/apps/folio/src/App.tsx",
               "anchors": [
                 "new URLSearchParams(window.location.search).get('view')",
-                "const ACTIVITY_VIEWS = new Set(['contacts', 'history', 'tasks'])"
+                "const ACTIVITY_VIEWS = new Set(['history', 'tasks'])"
               ],
               "limits": "独立活动任务，数据权限仍由服务端强制"
             },

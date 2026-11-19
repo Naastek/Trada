@@ -42,7 +42,7 @@ try {
     const scenes = [{ id: `${app.key}.default`, urlState: '' }, ...(!focus ? catalog.appBaselines.find(item => item.app === app.key).pages.filter(item => !item.id.endsWith('.login')) : [])]
     if (focus && app.key === 'richer') scenes.push(catalog.appBaselines.find(item => item.app === app.key).pages.find(item => item.id === 'richer-business-current'))
     if (!focus) for (const [id, fixture] of Object.entries(fixtures)) if (fixture.app === app.key && !scenes.some(scene => scene.id === id)) scenes.push({ id, urlState: fixture.state })
-    if (!focus && app.key === 'folio') for (const kind of ['groups', 'entities', 'products', 'skus', 'locations', 'contacts']) scenes.push({ id: `folio-${kind}`, urlState: `view=${kind}`, expectedParams: { view: kind } })
+    if (!focus && app.key === 'folio') for (const kind of ['groups', 'entities', 'products', 'skus', 'locations']) scenes.push({ id: `folio-${kind}`, urlState: `view=${kind}`, expectedParams: { view: kind } })
     for (const scene of scenes) {
       const fixture = fixtures[scene.id]
       if (scene.urlState.includes(':') && !fixture) {
