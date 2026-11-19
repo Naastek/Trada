@@ -41,11 +41,11 @@ it('creates one stable pending customer identity, activates it only on an exact 
   }
 })
 
-it('selects a Folio SKU without local configuration, preserves blank local classification, and replays the same identity', async () => {
+it('reuses a legacy Stoka product when its Folio SKU is merged, and binds an independent size directly', async () => {
   const pool = await createTestPool(true)
   try {
     const user = (await pool.query<{ id: string; username: string; display_name: string; role: 'admin' }>("select id,username,display_name,role from users where username='admin'")).rows[0]!
-    const catalog = {
+    const catalog: { records: Array<{ id: string; kind: string; availability: string; version: number; fields: Record<string, unknown>; legacySkuRecordIds?: string[] }>; mappings: Array<{ sourceTable: string; sourceRecordId: string; recordId: string }> } = {
       records: [
         { id: 'product-qa', kind: 'products', availability: 'available', version: 2, fields: { 产品名称: '合成起酥油' } },
         { id: 'sku-qa', kind: 'skus', availability: 'available', version: 3, fields: { 所属产品: ['product-qa'], 规格名称: '2 kg/箱', 每包装净重: 2, 净重单位: 'kg', 包装单位: '箱' } },
@@ -73,6 +73,29 @@ it('selects a Folio SKU without local configuration, preserves blank local class
     expect((await pool.query('select product_name,product_family,box_weight_kg from products where id=$1', [first.body.sourceId])).rows[0]).toMatchObject({ product_name: '合成起酥油', product_family: '', box_weight_kg: 2 })
     expect((await pool.query('select * from folio_source_bindings where source_table=$1 and source_id=$2', ['products', first.body.sourceId])).rows).toHaveLength(1)
     expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    catalog.records = [
+      { id: 'product-qa', kind: 'products', availability: 'available', version: 4, legacySkuRecordIds: ['sku-qa'], fields: { 产品名称: '合成起酥油', 产品全名: '合成起酥油 2KG/箱', 每包装净重: 2, 净重单位: 'kg', 包装单位: '箱' } },
+      { id: 'product-qa-other', kind: 'products', availability: 'available', version: 1, legacySkuRecordIds: [], fields: { 产品名称: '合成起酥油', 产品全名: '合成起酥油 16KG/箱', 每包装净重: 16, 净重单位: 'kg', 包装单位: '箱' } },
+    ]
+    catalog.mappings = [{ sourceTable: 'products', sourceRecordId: first.body.sourceId, recordId: 'product-qa' }]
+    const select = (chosen: object) => request(server).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(chosen)
+    await select({ ...body, folioSkuRecordId: 'wrong-sku' }).expect(409)
+    const migrated = await select(body).expect(200)
+    expect(migrated.body.sourceId).toBe(first.body.sourceId)
+    expect((await pool.query('select folio_record_id,field_bindings,record_versions from folio_source_bindings where source_id=$1', [first.body.sourceId])).rows[0]).toEqual({
+      folio_record_id: 'product-qa',
+      field_bindings: { fields: { productName: { recordId: 'product-qa', fieldName: '产品名称' } }, recordLinks: [] },
+      record_versions: { 'product-qa': 4 },
+    })
+    const independent = await select({ sourceTable: 'products', folioRecordId: 'product-qa-other' }).expect(201)
+    expect(independent.body.sourceId).not.toBe(first.body.sourceId)
+    expect((await pool.query('select id, box_weight_kg from products where id in ($1,$2)', [first.body.sourceId, independent.body.sourceId])).rows).toEqual(expect.arrayContaining([
+      { id: first.body.sourceId, box_weight_kg: 2 },
+      { id: independent.body.sourceId, box_weight_kg: 16 },
+    ]))
+    const registered = JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))
+    expect(registered).toMatchObject({ fieldBindings: { productName: { recordId: 'product-qa-other', fieldName: '产品名称' } }, recordLinks: [], recordVersions: { 'product-qa-other': 1 } })
   } finally {
     try { await cleanupTestServers() } finally { await pool.end() }
   }

@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { Router } from 'express'
 import type { CreateRecordInputMap, FolioManagedMasterDataResource } from '../shared/types.js'
-import { callFolioConsumer, fetchFolioConsumerCatalog, folioFieldName, type CenterRecord, type FolioConsumerConnectionOptions } from './folioConsumerRoutes.js'
+import { callFolioConsumer, fetchFolioConsumerCatalog, folioFieldName, isUnifiedFolioProduct, type CenterRecord, type FolioConsumerConnectionOptions } from './folioConsumerRoutes.js'
 import { type FolioManagedSources } from './folioManagedSources.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
@@ -44,7 +44,7 @@ export function createAutomaticFolioRoutes(repository: Repository, options: Foli
           const ids = selected.fields['所属产品']
           if (!Array.isArray(ids) || ids.length !== 1) throw new HttpError(409, '规格所属产品无效')
           const product = data.records.find(row => row.id === ids[0] && row.kind === 'products')
-          if (!product || !available(product)) throw new HttpError(409, '规格所属产品不可用')
+          if (!product || !available(product) || isUnifiedFolioProduct(product)) throw new HttpError(409, '规格所属产品不可用')
           parent = product
         }
         const mappings = data.mappings.filter(row => row.sourceSystem === 'formdesk' && row.sourceTable === tables[type] && row.recordId === identity)
@@ -70,7 +70,7 @@ export function createAutomaticFolioRoutes(repository: Repository, options: Foli
         let payload: Record<string, unknown>
         if (type === 'products') {
           bind('officialName', parent)
-          if (selected.kind === 'skus') bind('specification')
+          if (selected.kind === 'skus' || isUnifiedFolioProduct(selected)) bind('specification')
           payload = { ...fields, specification: fields.specification ?? '', aliasName: '', unit: '', requiresContract: true }
         } else if (type === 'warehouses') {
           for (const field of ['warehouseName', 'receiverName', 'receiverPhone', 'receiverAddress']) bind(field)

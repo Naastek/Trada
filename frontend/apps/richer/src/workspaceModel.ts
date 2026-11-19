@@ -1,4 +1,4 @@
-import { richerApi,type Bootstrap,type BusinessDocument,type BusinessHealth,type Currency,type Execution,type LegalContract,type OwnEntity,type Party,type SettlementPeriod,type TradeDeal } from "./api";
+import { richerApi,type Bootstrap,type BusinessDocument,type BusinessHealth,type Currency,type Execution,type LegalContract,type OwnEntity,type Party,type Product,type SettlementPeriod,type TradeDeal } from "./api";
 import { notify } from "./toast";
 
 export type View =
@@ -18,6 +18,11 @@ export type GlobalLedgerTab = "contracts" | "orders" | "reconciliation";
 export type ContractViewMode = "calendar" | "ledger";
 
 export type MasterDataSection = "entities" | "customerGroups" | "parties" | "categories" | "products";
+
+export function productDisplayName(product: Pick<Product, "name" | "specification">) {
+  const specification = product.specification?.trim();
+  return specification && !product.name.endsWith(` ${specification}`) ? `${product.name} ${specification}` : product.name;
+}
 
 const BUSINESS_MAP_TABS = new Set<BusinessMapTab>(["overview", "next", "outcome", "contracts", "orders", "settlements", "documents"]);
 
@@ -109,6 +114,11 @@ export function formatPercent(value?: string | null) {
 
 export function labelOfParty(parties: Party[], id: string) {
   return parties.find((row) => row.id === id)?.name ?? "—";
+}
+
+export function labelOfProduct(products: Product[], id: string) {
+  const product = products.find(row => row.id === id);
+  return product ? productDisplayName(product) : undefined;
 }
 
 export function labelOfOwnEntity(entities: OwnEntity[], id: string | null) {

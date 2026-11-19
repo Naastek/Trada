@@ -9,6 +9,7 @@ import type { Request } from 'express'
 import { getCustomerScope, getEffectivePermissionKeys } from '../auth/permissions.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { describeSource, materializeSource, refreshPendingSource, type SourceRecord } from './automaticFolioDomain.js'
+import { reconcileFolioProductBinding } from './folioProductBindings.js'
 
 type Binding = { source_id: string; status: string; folio_record_id: string; field_bindings: { origin?: string; automaticSnapshot?: { fields: Record<string, string | null>; configuration: Record<string, unknown> }; fields: Record<string, { recordId: string; fieldName: string }>; recordLinks: unknown[] }; binding_fingerprint: string | null }
 export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: string; pool: Queryable }) {
@@ -59,8 +60,9 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
       if (resource === 'warehouses' && !(await inventoryLocations()).has(id)) throw new HttpError(409, '此地点未登记为 Stoka 库存仓，请保留客户收货地点的原用途')
       const staged = await sql(async client => {
         const description = await describeSource(client, catalog.records, resource, record, {})
-        const existing = (await client.query<Binding>('select * from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [resource, id])).rows[0]
         const mapping = catalog.mappings.find(row => row.sourceTable === resource && row.recordId === id && row.kind === record.kind)
+        if (resource === 'products' && record.kind === 'products') await reconcileFolioProductBinding(client, record, mapping?.sourceRecordId)
+        const existing = (await client.query<Binding>('select * from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [resource, id])).rows[0]
         // Historical registered sources retain their IDs, ownership and existing baseline.
         if (mapping && !existing) return { sourceId: mapping.sourceRecordId, active: true }
         if (mapping && existing && mapping.sourceRecordId !== existing.source_id) throw new HttpError(409, '历史身份映射冲突，请核对旧资料')

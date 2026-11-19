@@ -159,6 +159,38 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.warnings).not.toContain('产品：起酥油')
   })
 
+  it('requires a unique specification when multiple products have the same original name', () => {
+    const variants = {
+      ...bootstrap,
+      masterData: {
+        ...bootstrap.masterData,
+        products: [
+          ...bootstrap.masterData.products,
+          { ...bootstrap.masterData.products[0], id: 'product-butter-8', specification: '8kg/箱' },
+        ],
+      },
+    }
+    const draft = createBlankDraftValues(variants, new Date('2026-04-27T12:00:00+08:00'))
+    const selected = recognizeDraftFromRawInput(variants, draft, '产品：维艺起酥油 8KG/箱\n装运数量：100箱')
+    expect(selected.draftValues.lineItems[0]).toMatchObject({ productId: 'product-butter-8', pickupTonnage: '0.8吨' })
+    for (const name of ['维艺起酥油', '维艺起酥油 10KG/箱']) {
+      const ambiguous = recognizeDraftFromRawInput(variants, draft, `产品：${name}\n装运数量：100箱`)
+      expect(ambiguous.draftValues.lineItems[0].productId).toBe('')
+      expect(ambiguous.warnings).toContain(`产品：${name}`)
+    }
+
+    const multi = recognizeDraftFromRawInput(variants, draft, `第1车：
+车号：鲁BH3059
+货物1：
+产品：维艺起酥油 16KG/箱
+装运数量：100箱
+货物2：
+产品：起酥油（8公斤/箱）
+装运数量：100箱`)
+    expect(multi.draftValues.lineItems.slice(0, 2).map(line => [line.productId, line.deliveryTonnage]))
+      .toEqual([['product-butter', '1.6吨'], ['product-butter-8', '0.8吨']])
+  })
+
   it('warns about an unrecognized product label without erasing the selected product', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,

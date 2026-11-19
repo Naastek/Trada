@@ -18,6 +18,7 @@ import { richerApi } from "./api";
 import type { Selection } from "./workflowTypes";
 import { ContractPairProfit } from "./ContractPairProfitPanel";
 import { notify } from "./toast";
+import { labelOfProduct } from "./workspaceModel";
 import "./BusinessContractPairs.css";
 
 type ContractActionHandler = (
@@ -142,7 +143,7 @@ async function downloadDocument(document: BusinessDocument) {
 }
 
 function productNames(boot: Bootstrap, contract: LegalContract) {
-  const names = contract.productIds.map((id) => frozenName(contract, 'products', id) ?? boot.products.find((product) => product.id === id)?.name).filter((name): name is string => Boolean(name));
+  const names = contract.productIds.map((id) => frozenName(contract, 'products', id) ?? labelOfProduct(boot.products, id)).filter((name): name is string => Boolean(name));
   return names.length ? names.join("、") : "待补产品";
 }
 

@@ -37,6 +37,23 @@ export const CATALOGS: readonly Catalog[] = [
 // revision/attachment evidence, but have no daily maintenance or sync path.
 const historicalMembershipCatalog: Catalog = { key: 'memberships', label: '集团主体关系（历史）', nameField: '关系类型', fields: [link('客户集团', 'groups', true, true), link('主体', 'entities', true, true), text('关系类型', true), date('有效起日'), date('有效止日'), attachment('依据附件'), select('资料状态', status)] }
 const catalogByKind = new Map([...CATALOGS, historicalMembershipCatalog].map((catalog) => [catalog.key, catalog]))
+export const PRODUCT_PACKAGING_FIELDS = ['包装单位', '每包装净含量', '计量单位', '每包装净重', '净重单位'] as const
+export const unifiedProductCatalog: Catalog = {
+  key: 'products',
+  label: '产品',
+  nameField: '产品全名',
+  fields: [
+    { name: '产品全名', type: 'text', derived: true },
+    text('产品名称', true),
+    text('品牌'),
+    ...getCatalog('skus').fields.filter(field => field.name !== '所属产品'),
+  ],
+}
+export const unifiedCatalogs = CATALOGS.filter(item => item.key !== 'skus').map(item => item.key === 'products' ? unifiedProductCatalog : item)
+
+export function catalogFor(kind: string, unifiedProducts?: boolean): Catalog {
+  return kind === 'products' && unifiedProducts ? unifiedProductCatalog : getCatalog(kind)
+}
 export function isRecordKind(value: string): value is RecordKind { return (RECORD_KINDS as readonly string[]).includes(value) }
 export function isActiveRecordKind(value: string): value is ActiveRecordKind { return (ACTIVE_RECORD_KINDS as readonly string[]).includes(value) }
 export function getCatalog(kind: string): Catalog { const catalog = catalogByKind.get(kind as RecordKind); if (!catalog) throw new HttpError(404, '资料类别不存在'); return catalog }
@@ -45,9 +62,10 @@ function plainObject(value: unknown): value is Record<string, unknown> { return 
 function nonBlank(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 }
 function validDate(value: string) { if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const date = new Date(`${value}T00:00:00.000Z`); return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value }
 
-export function normalizeFields(kind: RecordKind, input: unknown): CatalogFields {
+export function normalizeFields(kind: RecordKind, input: unknown, unifiedProducts?: boolean): CatalogFields {
   if (!plainObject(input)) throw new HttpError(400, 'fields 必须是对象')
-  const catalog = getCatalog(kind); const allowed = new Map(catalog.fields.map((field) => [field.name, field])); const normalized: CatalogFields = {}
+  const catalog = catalogFor(kind, unifiedProducts); const allowed = new Map(catalog.fields.map((field) => [field.name, field])); const normalized: CatalogFields = {}
+  const hasPackaging = kind === 'skus' || catalog === unifiedProductCatalog
   for (const name of Object.keys(input)) if (!allowed.has(name)) throw new HttpError(400, `不支持字段：${name}`)
   for (const field of catalog.fields) {
     const source = field.name === '资料状态' ? normalizeLifecycleStatus(input[field.name]) : input[field.name]
@@ -61,8 +79,8 @@ export function normalizeFields(kind: RecordKind, input: unknown): CatalogFields
     if (field.type === 'number') { if (typeof source !== 'number' || !Number.isFinite(source) || source < 0) throw new HttpError(400, `${field.name}必须是非负数字`); normalized[field.name] = source; continue }
     if (field.type === 'date') { if (typeof source !== 'string' || !validDate(source)) throw new HttpError(400, `${field.name}必须是 YYYY-MM-DD 日期`); normalized[field.name] = source; continue }
     if (field.type === 'select') {
-      if (kind === 'skus' && field.name === '计量单位') { normalized[field.name] = normalizeContentUnit(source); continue }
-      if (kind === 'skus' && field.name === '净重单位') { normalized[field.name] = normalizeNetWeightUnit(source); continue }
+      if (hasPackaging && field.name === '计量单位') { normalized[field.name] = normalizeContentUnit(source); continue }
+      if (hasPackaging && field.name === '净重单位') { normalized[field.name] = normalizeNetWeightUnit(source); continue }
       if (typeof source !== 'string' || !field.options?.includes(source)) throw new HttpError(400, `${field.name}选项无效`); normalized[field.name] = source; continue
     }
     if (field.type === 'multiSelect') { if (!Array.isArray(source) || source.some((value) => typeof value !== 'string' || !field.options?.includes(value)) || new Set(source).size !== source.length) throw new HttpError(400, `${field.name}选项无效`); normalized[field.name] = [...source].sort((left, right) => left.localeCompare(right)); continue }
@@ -70,7 +88,7 @@ export function normalizeFields(kind: RecordKind, input: unknown): CatalogFields
     if (!Array.isArray(source) || source.some((value) => !plainObject(value) || !nonBlank(value.fileToken) || !nonBlank(value.name) || (value.size !== undefined && (typeof value.size !== 'number' || !Number.isFinite(value.size) || value.size < 0)) || (value.type !== undefined && typeof value.type !== 'string'))) throw new HttpError(400, `${field.name}附件无效`)
     normalized[field.name] = source.map((value) => ({ fileToken: String(value.fileToken), name: String(value.name), ...(typeof value.size === 'number' ? { size: value.size } : {}), ...(typeof value.type === 'string' ? { type: value.type } : {}) })).sort((left, right) => left.fileToken.localeCompare(right.fileToken))
   }
-  if (kind === 'skus') {
+  if (hasPackaging) {
     const packaging = normalizeSkuPackaging({
       contentAmount: normalized['每包装净含量'], contentUnit: normalized['计量单位'], packageUnit: normalized['包装单位'],
       netWeightAmount: normalized['每包装净重'], netWeightUnit: normalized['净重单位'],
@@ -81,6 +99,12 @@ export function normalizeFields(kind: RecordKind, input: unknown): CatalogFields
     normalized['每包装净重'] = packaging.netWeightAmount
     normalized['净重单位'] = packaging.netWeightUnit
     normalized['规格名称'] = packaging.specification
+    if (catalog === unifiedProductCatalog) {
+      const spec = packaging.contentAmount === null
+        ? ''
+        : `${packaging.contentAmount}${packaging.contentUnit === 'kg' ? 'KG' : packaging.contentUnit}${packaging.packageUnit ? `/${packaging.packageUnit}` : ''}`
+      normalized['产品全名'] = [normalized['产品名称'], spec].filter(Boolean).join(' ')
+    }
   }
   return normalized
 }

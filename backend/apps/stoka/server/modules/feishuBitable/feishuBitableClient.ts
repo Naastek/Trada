@@ -44,7 +44,7 @@ function nextPageToken(
   return token
 }
 
-function selectionFieldRequiresOptions(type: unknown): boolean {
+export function isFeishuSelectionField(type: unknown): boolean {
   const value = String(type ?? '').trim()
   return value === '3' || value === '4' || value === 'singleSelect' || value === 'multiSelect'
 }
@@ -147,11 +147,11 @@ export function createLiveFeishuBitableClient(options: {
           const row = jsonObject(item)
           const type = String(row.type ?? 'unknown')
           const property = row.property && typeof row.property === 'object' ? (row.property as Record<string, unknown>) : null
-          if (selectionFieldRequiresOptions(type) && (!property || !Array.isArray(property.options))) {
+          if (isFeishuSelectionField(type) && (!property || !Array.isArray(property.options))) {
             throw new Error('飞书选择字段选项格式错误，无法确认已完整读取')
           }
           const rawOptions = property && Array.isArray(property.options) ? property.options : []
-          const options = selectionFieldRequiresOptions(type)
+          const options = isFeishuSelectionField(type)
             ? rawOptions.map(selectionOptionLabel)
             : rawOptions.flatMap((option) => typeof option === 'string' && option.trim() ? [option.trim()] : [])
           fields.push({
@@ -178,7 +178,10 @@ export function createLiveFeishuBitableClient(options: {
         const data = await feishuGet(
           `/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records?${query.toString()}`,
         )
-        const items = pagedItems(data, '飞书记录')
+        // Feishu represents an empty table with null items and an explicit zero total.
+        const items = page === 0 && data.items === null && data.total === 0 && data.has_more === false
+          ? []
+          : pagedItems(data, '飞书记录')
         for (const item of items) {
           const row = jsonObject(item)
           if (!row.fields || typeof row.fields !== 'object' || Array.isArray(row.fields)) {

@@ -15,6 +15,23 @@ describe('FolioReferenceResolver', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response([{ ...row('products', 'p1'), revisions: [revision('products', 'p1'), revision('products', 'p1')] }])))
     await expect(resolver.resolve([{ sourceTable: 'products', sourceRecordId: 'p1' }], 'initial')).rejects.toMatchObject({ status: 503 } satisfies Partial<HttpError>)
   })
+  it('pins one unified product revision while keeping original two-record evidence', async () => {
+    const resolver = new FolioReferenceResolver({ baseUrl: 'http://127.0.0.1:19077', token: 'test' })
+    const old = row('products', 'old-local')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response([old])))
+    const frozen = await resolver.resolve([{ sourceTable: 'products', sourceRecordId: 'old-local' }], 'initial')
+    const product = { ...revision('products', 'p1'), version: 4, fields: { 产品全名: '黄维艺 16KG/箱', 规格名称: '16KG/箱' } }
+    const current = { ...row('products', 'new-local'), revisions: [product] }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response([current])))
+    const merged = await mergeFolioReferenceSnapshots(resolver, frozen, [
+      { sourceTable: 'products', sourceRecordId: 'old-local' },
+      { sourceTable: 'products', sourceRecordId: 'new-local' },
+    ], 'reselect')
+    expect(merged[0]).toEqual(frozen[0])
+    expect(merged[1]).toMatchObject({ sourceRecordId: 'new-local', revisions: [product] })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response([{ ...current, revisions: [revision('products', 'p1')] }])))
+    await expect(resolver.resolve([{ sourceTable: 'products', sourceRecordId: 'new-local' }], 'initial')).rejects.toMatchObject({ status: 503 })
+  })
   it('times out a stalled Folio request', async () => {
     vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))))
     const resolver = new FolioReferenceResolver({ baseUrl: 'http://127.0.0.1:19077', token: 'test', timeoutMs: 1 })

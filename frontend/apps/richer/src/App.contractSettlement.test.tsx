@@ -177,7 +177,7 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(groupSelect); fireEvent.click(screen.getByRole('option', { name: '按客户分组' }))
     expect(screen.getByRole('button', { name: '收起广州往来集团分组' })).toHaveTextContent('4 份合同')
     fireEvent.click(groupSelect); fireEvent.click(screen.getByRole('option', { name: '按产品分组' }))
-    expect(screen.getByRole('button', { name: '收起标准铜精矿分组' })).toHaveTextContent('4 份合同')
+    expect(screen.getByRole('button', { name: '收起标准铜精矿 Cu 25%分组' })).toHaveTextContent('4 份合同')
     fireEvent.click(groupSelect); fireEvent.click(screen.getByRole('option', { name: '按我方主体分组' }))
     expect(screen.getByRole('button', { name: '收起上海自营分组' })).toHaveTextContent('4 份合同')
     fireEvent.click(groupSelect); fireEvent.click(screen.getByRole('option', { name: '按背靠背关系分组' }))

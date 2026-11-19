@@ -101,7 +101,9 @@ export function verifyFolioProductionProjection({ sqlitePath, projectionConfigPa
   privateFile(sqlitePath, 'Folio SQLite')
   const db = new DatabaseSync(sqlitePath, { readOnly: true })
   try {
-    if (db.prepare('pragma user_version').get().user_version !== 3) fail('Folio catalog v3 migration has not been applied')
+    const { user_version: catalogVersion } = db.prepare('pragma user_version').get()
+    if (catalogVersion !== 3 && catalogVersion !== 4) fail('Folio catalog migration has not been applied')
+    if (catalogVersion === 4 && db.prepare("select 1 from folio_source_mappings where kind='skus'").get()) fail('retired SKU has an active source mapping')
     const integrity = db.prepare('pragma quick_check').all()
     if (integrity.length !== 1 || integrity[0].quick_check !== 'ok') fail('Folio SQLite integrity check failed')
     const mappings = db.prepare('select source_system,source_table,source_record_id,record_id,kind from folio_source_mappings').all()

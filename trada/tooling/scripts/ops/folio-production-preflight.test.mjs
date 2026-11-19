@@ -55,8 +55,22 @@ test('rejects otherwise consistent legacy catalogs before the v3 runtime starts'
     const db = new DatabaseSync(input.sqlitePath)
     db.exec('pragma user_version = 0')
     db.close()
-    assert.throws(() => verifyFolioProductionProjection(input), /catalog v3 migration has not been applied/)
+    assert.throws(() => verifyFolioProductionProjection(input), /catalog migration has not been applied/)
   } finally { rmSync(input.dir, { recursive: true, force: true }) }
+})
+
+test('accepts unified bindings and rejects any remaining live SKU mapping', () => {
+  const input = fixture()
+  const db = new DatabaseSync(input.sqlitePath)
+  try {
+    db.exec('pragma user_version=4')
+    assert.deepEqual(verifyFolioProductionProjection(input), { sources: 3, bindings: 3, mappings: 3 })
+    db.prepare('insert into folio_source_mappings values (?,?,?,?,?)').run('stoka', 'products', 'source', 'sku', 'skus')
+    assert.throws(() => verifyFolioProductionProjection(input), /retired SKU has an active source mapping/)
+  } finally {
+    db.close()
+    rmSync(input.dir, { recursive: true, force: true })
+  }
 })
 
 test('rejects empty and unmapped Folio databases before source guards can be activated', () => {

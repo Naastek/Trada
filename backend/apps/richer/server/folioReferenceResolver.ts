@@ -34,9 +34,9 @@ function parseFields(value: unknown, scalarOnly: boolean) {
   if (!fields || Object.values(fields).some(item => scalarOnly ? !(item === null || typeof item === 'string') : !validFieldValue(item))) invalidResponse()
   return fields as Record<string, never>
 }
-function expectedKinds(sourceTable: FolioSourceTable) {
+function expectedKinds(sourceTable: FolioSourceTable, revisionCount: number) {
   if (sourceTable === 'customer_groups') return ['groups']
-  if (sourceTable === 'products') return ['products', 'skus']
+  if (sourceTable === 'products') return revisionCount === 1 ? ['products'] : ['products', 'skus']
   return ['entities']
 }
 function parseRow(value: unknown, requested: Set<string>): FolioSourceResponse {
@@ -57,8 +57,10 @@ function parseRow(value: unknown, requested: Set<string>): FolioSourceResponse {
       fields: parseFields(revision.fields, false) as FolioRevision['fields'],
     }
   })
-  const requiredKinds = expectedKinds(sourceTable)
+  const requiredKinds = expectedKinds(sourceTable, revisions.length)
   const kinds = revisions.map(item => item.kind)
+  if (raw.managed && sourceTable === 'products' && revisions.length === 1 &&
+      (!text(revisions[0]?.fields['产品全名']) || !text(revisions[0]?.fields['规格名称']))) invalidResponse()
   if ((raw.managed && (revisions.length !== requiredKinds.length || new Set(kinds).size !== kinds.length || requiredKinds.some(kind => kinds.filter(item => item === kind).length !== 1) || new Set(revisions.map(item => item.recordId)).size !== revisions.length)) || (!raw.managed && (revisions.length || Object.keys(fields).length))) invalidResponse()
   return { sourceTable, sourceRecordId, managed: raw.managed, selectable: raw.selectable, fields, revisions }
 }

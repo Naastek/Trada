@@ -24,13 +24,13 @@ type Catalog = { records: FolioRecord[] };
 type BindingResponse = { sourceId: string };
 
 const kindLabel: Record<SourceTable, string> = {
-  products: "产品规格",
+  products: "产品",
   customers: "往来集团",
   warehouses: "仓库",
 };
 const label = (record: FolioRecord) =>
   `${record.code?.trim() || '待补号'}，` + String(
-    record.fields[
+    record.fields["产品全名"] ?? record.fields[
       record.kind === "groups"
         ? "集团名称"
         : record.kind === "locations"
@@ -104,23 +104,26 @@ export function FolioBindingDialog({
       ? "locations"
       : "products";
   const primary = records.filter((record) => record.kind === primaryKind && (sourceTable !== "customers" || Array.isArray(record.fields["往来角色"]) && record.fields["往来角色"].includes("客户")));
-  const skus = records.filter(
+  const selected = primary.find(record => record.id === folioRecordId);
+  const needsLegacySku = sourceTable === "products" && selected !== undefined &&
+    !(typeof selected.fields["产品全名"] === "string" && selected.fields["产品全名"].trim());
+  const skus = needsLegacySku ? records.filter(
     (record) =>
       record.kind === "skus" &&
-      (Array.isArray(record.fields["所属产品"])
-        ? record.fields["所属产品"].includes(folioRecordId)
-        : record.fields["所属产品"] === folioRecordId),
-  );
+      Array.isArray(record.fields["所属产品"]) &&
+      record.fields["所属产品"].length === 1 &&
+      record.fields["所属产品"][0] === folioRecordId,
+  ) : [];
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!sourceTable || saving) return;
     setSaving(true);
     setError("");
     try {
-      const versions = Object.fromEntries(records.filter(row => row.id === folioRecordId || sourceTable === 'products' && row.id === folioSkuRecordId).map(row => [row.id, row.version]));
+      const versions = Object.fromEntries(records.filter(row => row.id === folioRecordId || needsLegacySku && row.id === folioSkuRecordId).map(row => [row.id, row.version]));
       const result = completedId ? { sourceId: completedId } : await postJson<BindingResponse>(existing ? '/api/folio-existing-bindings' : '/api/folio-bindings', {
         sourceTable, folioRecordId,
-        ...(sourceTable === 'products' ? { folioSkuRecordId } : {}),
+        ...(needsLegacySku ? { folioSkuRecordId } : {}),
         ...(existing ? { sourceRecordId: existing.sourceId, expectedSource: existing.fields, recordVersions: versions } : {}),
       });
       setCompletedId(result.sourceId);
@@ -165,8 +168,7 @@ export function FolioBindingDialog({
             label: label(record),
           }))}
         />
-        {sourceTable === "products" ? (
-          <>
+        {needsLegacySku ? (
             <SelectField
               label="Folio 产品规格"
               required
@@ -177,7 +179,6 @@ export function FolioBindingDialog({
                 label: label(record),
               }))}
             />
-          </>
         ) : null}
         <FormActions>
           <Button disabled={saving} onClick={() => setRefresh(value => value + 1)}>刷新资料</Button>
@@ -186,8 +187,8 @@ export function FolioBindingDialog({
             variant="primary"
             disabled={
               saving ||
-              !primary.some(record => record.id === folioRecordId) ||
-              (sourceTable === "products" && !skus.some(record => record.id === folioSkuRecordId))
+              !selected ||
+              (needsLegacySku && !skus.some(record => record.id === folioSkuRecordId))
             }
            loading={saving}>
             {completedId ? '重试刷新' : existing ? '确认关联' : '选用共同资料'}

@@ -16,7 +16,7 @@ const sourceFields = {
   customer_groups: ['name'], own_entities: ['name', 'shortName', 'taxId'], parties: ['name', 'taxId'], products: ['name', 'specification'],
 } as const
 type SourceTable = keyof typeof sourceFields
-type FolioRecord = { id: string; kind: string; fields: Record<string, unknown>; version: number; availability: string }
+type FolioRecord = { id: string; kind: string; fields: Record<string, unknown>; version: number; availability: string; legacySkuRecordIds?: string[] }
 
 function object(value: unknown, label: string): Record<string, unknown> { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, `${label}无效`); return value as Record<string, unknown> }
 function text(value: unknown, label: string, required = true) { if (value === undefined || value === null || value === '') { if (!required) return undefined; throw new HttpError(400, `${label}不能为空`) }; if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${label}格式无效`); return value.trim() }
@@ -75,6 +75,24 @@ function fieldsFor(sourceTable: SourceTable, records: FolioRecord[], body: Recor
     return { folioRecordId: entity.id, fields, fieldBindings, recordVersions: { [entity.id]: entity.version }, configuration: config }
   }
   const product = record(records, text(body.folioRecordId, 'Folio 产品 ID')!, 'products')
+  if (Object.hasOwn(product.fields, '产品全名')) {
+    text(product.fields['产品全名'], 'Folio 产品全名')
+    const legacySkuId = text(body.folioSkuRecordId, 'Folio 产品规格 ID', false)
+    if (legacySkuId && (!Array.isArray(product.legacySkuRecordIds) || !product.legacySkuRecordIds.includes(legacySkuId))) throw new HttpError(409, '所选产品规格不属于该 Folio 产品')
+    return {
+      folioRecordId: product.id,
+      fields: {
+        name: text(product.fields['产品名称'], 'Folio 产品名称')!,
+        specification: text(product.fields['规格名称'], 'Folio 产品规格')!,
+      },
+      fieldBindings: {
+        name: { recordId: product.id, fieldName: '产品名称' },
+        specification: { recordId: product.id, fieldName: '规格名称' },
+      },
+      recordVersions: { [product.id]: product.version },
+      configuration: config,
+    }
+  }
   const sku = record(records, text(body.folioSkuRecordId, 'Folio 产品规格 ID')!, 'skus')
   if (!Array.isArray(sku.fields['所属产品']) || sku.fields['所属产品'].length !== 1 || sku.fields['所属产品'][0] !== product.id) throw new HttpError(409, '所选产品规格不属于该 Folio 产品')
   return { folioRecordId: sku.id, fields: { name: text(product.fields['产品名称'], 'Folio 产品名称')!, specification: text(sku.fields['规格名称'], 'Folio 产品规格')! }, fieldBindings: { name: { recordId: product.id, fieldName: '产品名称' }, specification: { recordId: sku.id, fieldName: '规格名称' } }, recordLinks: [{ recordId: sku.id, kind: 'skus' }], recordVersions: { [product.id]: product.version, [sku.id]: sku.version }, configuration: config }

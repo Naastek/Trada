@@ -212,7 +212,7 @@ APP_PREBUILT_REQUEST
   node "$app_helper" app-pending "$app_pending" "$rollback_root" "$release_root" "$app_state" "$app_plan" ${app_surface_args[@]+"${app_surface_args[@]}"}
   app_maintenance=1
   bash "$release_root/trada/tooling/scripts/ops/install-nginx-config.sh" "$rollback_root/app-maintenance.conf" "$nginx_site" "$rollback_root/app-nginx.pre-gate"
-  for app in "${app_backend_keys[@]}"; do app_guarded wait_for_http_status "app-maintenance-$app" "$public_origin/trada/$app/api/bootstrap" 503; done
+  for app in "${app_backend_keys[@]}"; do app_run wait_for_http_status "app-maintenance-$app" "$public_origin/trada/$app/api/bootstrap" 503; done
   checkpoint app-maintenance-active
   if [[ "$app_has_stoka" == 1 ]]; then acquire_stoka_deploy_locks; fi
   for ((i=0; i<${#app_backend_keys[@]}; i++)); do

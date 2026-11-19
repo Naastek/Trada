@@ -4,6 +4,13 @@ import { DatabaseSync } from 'node:sqlite'
 import type { FolioManagedMasterDataResource } from '../shared/types.js'
 import { HttpError } from './httpError.js'
 
+export const legacyProductBindingSchemaSql = `
+  create table if not exists folio_legacy_product_bindings (
+    source_id text primary key references products(id),
+    legacy_field_records_json text not null check(json_valid(legacy_field_records_json))
+  );
+`
+
 export const folioSourceBindingSchemaSql = `
   create table if not exists folio_customer_identity_reviews (
     source_id text primary key references customers(id),
@@ -38,6 +45,8 @@ export const folioSourceBindingSchemaSql = `
     created_at text not null
   );
 
+  ${legacyProductBindingSchemaSql}
+
   create table if not exists folio_source_availability (
     resource_type text not null,
     source_id text not null,
@@ -57,6 +66,7 @@ export interface FolioBindingMetadata {
   pendingValues: Record<string, string>
   legacyGroupId?: string
   legacyFieldRecords?: Record<string, string>
+  legacyProductFieldRecords?: Record<string, string>
 }
 
 interface StoredBindingRow {
@@ -128,6 +138,9 @@ export function readFolioBindingMetadata(
     "select 1 from folio_source_binding_audit_logs where resource_type=? and source_id=? and action_type='provisioned' and actor_user_id='folio:service' limit 1",
   ).get(resource, sourceId))
   const review = resource === 'customers' ? db.prepare('select legacy_group_id,legacy_field_records_json from folio_customer_identity_reviews where source_id = ?').get(sourceId) as { legacy_group_id: string; legacy_field_records_json: string } | undefined : undefined
+  const legacyProduct = resource === 'products'
+    ? db.prepare('select legacy_field_records_json from folio_legacy_product_bindings where source_id=?').get(sourceId) as { legacy_field_records_json: string } | undefined
+    : undefined
   return {
     status: row.status,
     folioRecordId: row.folioRecordId,
@@ -135,6 +148,7 @@ export function readFolioBindingMetadata(
     ...(automatic ? { automatic: true as const } : {}),
     fieldRecords: parseStringRecord(row.fieldRecords, 'Folio 资料绑定不完整，请重新核对'),
     pendingValues: parseStringRecord(row.pendingValues, 'Folio 资料绑定不完整，请重新核对'),
+    ...(legacyProduct ? { legacyProductFieldRecords: parseStringRecord(legacyProduct.legacy_field_records_json, '历史产品关联不完整') } : {}),
     ...(review ? { legacyGroupId: review.legacy_group_id, legacyFieldRecords: parseStringRecord(review.legacy_field_records_json, '历史主体关联不完整') } : {}),
   }
 }

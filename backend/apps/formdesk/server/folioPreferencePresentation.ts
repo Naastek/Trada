@@ -16,7 +16,7 @@ export function folioPreferenceLabel(
   const name = resource === 'customers'
     ? folioPreferenceFieldText(record, '全名') || folioPreferenceFieldText(record, '简称')
     : resource === 'products'
-      ? folioPreferenceFieldText(record, '产品名称')
+      ? folioPreferenceFieldText(record, '产品全名') || folioPreferenceFieldText(record, '产品名称')
       : resource === 'warehouses'
         ? folioPreferenceFieldText(record, '仓库名称')
         : folioPreferenceFieldText(record, '简称') || folioPreferenceFieldText(record, '全名')

@@ -16,7 +16,7 @@ import { richerApi, type Bootstrap, type LegalContract, type Product, type Other
 import { type Selection } from "../workflowTypes"
 import { notify } from "../toast"
 import { useDeleteResolution } from "../deleteContext"
-import { labelOfParty, formatAmount, downloadDocument, type ContractViewMode, type BusinessMapTab, labelOfDeal, labelOfOwnEntity, errorMessage, businessPortfolioFilterOptions, hasCompleteCommercialTerms, formatBusinessDate, dealBusinessPath, formatQuantity } from "../workspaceModel";
+import { labelOfParty, labelOfProduct, formatAmount, downloadDocument, type ContractViewMode, type BusinessMapTab, labelOfDeal, labelOfOwnEntity, errorMessage, businessPortfolioFilterOptions, hasCompleteCommercialTerms, formatBusinessDate, dealBusinessPath, formatQuantity } from "../workspaceModel";
 import { Status, Table, ContractClosureSummary } from "../components/WorkspacePrimitives";
 
 type ContractGroupBy = "none" | "customer" | "product" | "ownEntity" | "relationship";
@@ -47,7 +47,7 @@ function contractOwnEntityName(boot: Bootstrap, contract: LegalContract) { retur
 function labelOfContractProducts(products: Product[], contract: LegalContract, deals: TradeDeal[]) {
   const fallbackProductId = deals.find((deal) => deal.id === contract.dealId)?.productId;
   const productIds = contract.productIds?.length ? contract.productIds : fallbackProductId ? [fallbackProductId] : [];
-  return productIds.map((productId) => frozenContractName(contract, 'products', productId) ?? products.find((product) => product.id === productId)?.name ?? "产品已不可见").join("、") || "未关联产品";
+  return productIds.map((productId) => frozenContractName(contract, 'products', productId) ?? labelOfProduct(products, productId) ?? "产品已不可见").join("、") || "未关联产品";
 }
 
 function ContractPriceCalendar({ boot, selectedLinkId, onSelectLink, onOpen }: { boot: Bootstrap; selectedLinkId: string; onSelectLink: (id: string) => void; onOpen: (selection: Selection) => void }) {
@@ -179,7 +179,7 @@ export function ContractsView({
       if (groupBy === "product") {
         const productIds = contract.productIds?.length ? contract.productIds : deal?.productId ? [deal.productId] : [];
         const identities = productIds.length
-          ? productIds.map((productId) => ({ key: productId, label: boot.products.find((product) => product.id === productId)?.name ?? "产品已不可见" }))
+          ? productIds.map((productId) => ({ key: productId, label: labelOfProduct(boot.products, productId) ?? "产品已不可见" }))
           : [{ key: "unbound", label: "未绑定产品" }];
         for (const identity of identities) {
           const key = `product:${identity.key}`;

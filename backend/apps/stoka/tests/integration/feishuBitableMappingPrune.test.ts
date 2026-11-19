@@ -132,8 +132,8 @@ describe('Feishu Bitable expired mapping pruning', () => {
     const result = await agent.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200)
     expect(result.body.status.mapping.plans).toMatchObject({
       productMapping: {},
-      customerMapping: {},
-      warehouseMapping: {},
+      customerMapping: MOCK_FIELD_MAPPING.plans.customerMapping,
+      warehouseMapping: MOCK_FIELD_MAPPING.plans.warehouseMapping,
     })
     expect(result.body.status.mapping.orders).toMatchObject(MOCK_FIELD_MAPPING.orders)
     expect(result.body.summary.mappingIssues).toEqual(expect.arrayContaining([
@@ -145,26 +145,26 @@ describe('Feishu Bitable expired mapping pruning', () => {
     expect(audit.rows).toHaveLength(1)
     expect(audit.rows[0]).toMatchObject({
       action_type: 'prune',
-      new_value: { removed: { plans: { productMapping: 1, customerMapping: 1, warehouseMapping: 1 } } },
+      new_value: { removed: { plans: { productMapping: 1, customerMapping: 0, warehouseMapping: 0 } } },
     })
     expect(JSON.stringify(audit.rows[0].new_value)).not.toContain('土维艺')
     expect(JSON.stringify(audit.rows[0].new_value)).not.toContain('黄维艺')
   })
 
-  it('retains a mapping when the source option still exists even if no record currently uses it', async () => {
+  it('retains configured options and open-ended mappings when starting with an empty table', async () => {
     const base = createMockFeishuBitableClient()
     const client: FeishuBitableClient = {
       ...base,
       async listRecords(token, tableId) {
         if (tableId !== MOCK_PLAN_TABLE_ID) return base.listRecords(token, tableId)
-        return planRecord({ 客户: '当前客户', 产品: '黄维艺起酥油', 仓库: '当前仓' })
+        return []
       },
     }
     const { agent } = await setup(client)
     const result = await agent.post('/api/feishu-bitable/probe').expect(200)
     expect(result.body.mapping.plans.productMapping).toEqual({ 土维艺起酥油: 'SKU-001' })
-    expect(result.body.mapping.plans.customerMapping).toEqual({})
-    expect(result.body.mapping.plans.warehouseMapping).toEqual({})
+    expect(result.body.mapping.plans.customerMapping).toEqual(MOCK_FIELD_MAPPING.plans.customerMapping)
+    expect(result.body.mapping.plans.warehouseMapping).toEqual(MOCK_FIELD_MAPPING.plans.warehouseMapping)
   })
 
   it('does not prune a mapping when its field is missing or the current source read fails', async () => {

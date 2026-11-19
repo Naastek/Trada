@@ -19,7 +19,7 @@ async function setup(client: FeishuBitableClient) {
 }
 
 describe('sync refresh and new customer onboarding', () => {
-  it('discovers appended values past 100 records, removes only expired mappings, and leaves new values manual', async () => {
+  it('discovers appended values past 100 records and preserves mappings for unobserved text values', async () => {
     const base = createMockFeishuBitableClient()
     let added = false
     const listFields = vi.fn(base.listFields)
@@ -41,11 +41,10 @@ describe('sync refresh and new customer onboarding', () => {
       expect.objectContaining({ fieldName: '产品', options: expect.arrayContaining(['新产品']) }),
       expect.objectContaining({ fieldName: MOCK_FIELD_MAPPING.plans.warehouse, options: expect.arrayContaining(['新仓库']) }),
     ]))
-    // 产品单选仍保留旧选项，所以映射保留；客户和仓库在当前字段
-    // 选项及全部记录中都不存在，必须自动移除，不能要求管理员手工清理。
+    // 产品单选仍保留旧选项。文本字段的观测值不限制未来可录入的值。
     expect(result.body.status.mapping.plans.productMapping).toEqual(MOCK_FIELD_MAPPING.plans.productMapping)
-    expect(result.body.status.mapping.plans.customerMapping).toEqual({})
-    expect(result.body.status.mapping.plans.warehouseMapping).toEqual({})
+    expect(result.body.status.mapping.plans.customerMapping).toEqual(MOCK_FIELD_MAPPING.plans.customerMapping)
+    expect(result.body.status.mapping.plans.warehouseMapping).toEqual(MOCK_FIELD_MAPPING.plans.warehouseMapping)
     expect(result.body.summary.mappingIssues).toEqual(expect.arrayContaining([expect.objectContaining({ recordId: 'new-record' })]))
     expect(listFields).toHaveBeenCalledExactlyOnceWith(MOCK_BITABLE_APP_TOKEN, MOCK_PLAN_TABLE_ID)
     expect(listRecords).toHaveBeenCalledExactlyOnceWith(MOCK_BITABLE_APP_TOKEN, MOCK_PLAN_TABLE_ID)

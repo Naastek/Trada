@@ -2,6 +2,21 @@ import { describe, expect, it, vi } from 'vitest'
 import { createLiveFeishuBitableClient } from './feishuBitableClient.js'
 
 describe('live Feishu bitable client', () => {
+  it.each([
+    { items: null, total: 0, has_more: false, empty: true },
+    { items: null, total: 1, has_more: false, empty: false },
+    { items: null, total: 0, has_more: true, empty: false },
+    { items: null, total: 0, empty: false },
+  ])('accepts null records only for a confirmed empty table: %j', async ({ empty, ...data }) => {
+    const fetchImpl: typeof fetch = async (input) => new Response(JSON.stringify(
+      String(input).includes('/auth/') ? { code: 0, tenant_access_token: 'tenant-token' } : { code: 0, data },
+    ))
+    const client = createLiveFeishuBitableClient({ appId: 'cli_test', appSecret: 'test-secret', fetchImpl })
+    const result = client.listRecords('bascnApp', 'tblPlans')
+    if (empty) await expect(result).resolves.toEqual([])
+    else await expect(result).rejects.toThrow('飞书记录响应格式错误')
+  })
+
   it('resolves a wiki node token to the bitable app token', async () => {
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = String(input)

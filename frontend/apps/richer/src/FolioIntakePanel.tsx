@@ -4,6 +4,7 @@ import { SelectField } from '@trada/ui/form'
 import { Panel } from '@trada/ui/surfaces'
 import { ErrorState } from '@trada/ui/states'
 import { request, type Category } from './api'
+import { productDisplayName } from './workspaceModel'
 
 type Intake = { sourceId: string; resource: string; folioRecordId: string; fields: Record<string, string | null>; missingFields: string[]; registrationStatus: string; availability?: string }
 export function FolioIntakePanel({ resource, canConfigure, categories }: { resource: string; canConfigure: boolean; categories: Category[] }) {
@@ -53,7 +54,7 @@ export function FolioIntakePanel({ resource, canConfigure, categories }: { resou
     {error ? <ErrorState title="共同资料读取或保存失败" message={error} /> : null}
     {message ? <p role="status">{message}</p> : null}
     {!visible.length ? <p>暂无待配置资料。Folio 有效资料会自动加入，业务配置仍在本应用维护。</p> : visible.map(row => <div key={row.sourceId}>
-      <p>{Object.values(row.fields).filter(Boolean).join(' / ')} · {row.availability === 'archived' ? 'Folio 已归档' : row.registrationStatus === 'active' && row.availability !== 'archived' ? '已接入' : '登记未完成'} · 待配置：{row.missingFields.join('、')}</p>
+      <p>{resource === 'products' && row.fields.name ? productDisplayName({ name: row.fields.name, specification: row.fields.specification ?? null }) : Object.values(row.fields).filter(Boolean).join(' / ')} · {row.availability === 'archived' ? 'Folio 已归档' : row.registrationStatus === 'active' && row.availability !== 'archived' ? '已接入' : '登记未完成'} · 待配置：{row.missingFields.join('、')}</p>
       {canConfigure && resource === 'products' ? <SelectField label="品类" value={drafts[row.sourceId]?.categoryId ?? ''} onChange={value => edit(row.sourceId, 'categoryId', value)} options={categories.filter(category => category.status === 'active').map(category => ({ value: category.id, label: category.name }))} /> : null}
       {canConfigure && resource === 'products' && row.registrationStatus === 'active' && row.availability !== 'archived' ? <Button disabled={saving} onClick={() => void save(row)}>保存业务配置</Button> : <p>请在 Folio 补齐共同资料，或由有权限的维护人补齐本地业务配置；完成前不可用于业务。</p>}
     </div>)}

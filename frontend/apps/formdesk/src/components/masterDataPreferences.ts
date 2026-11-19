@@ -16,8 +16,15 @@ export function parseHiddenKeys(value: unknown): HiddenKeys {
   return hidden
 }
 
+export function folioPreferenceKeys(id: string, catalog?: FolioCatalogPayload | null): string[] {
+  const record = catalog?.records.find(item => item.id === id)
+  return [id, ...(record?.legacySkuRecordIds ?? [])].map(recordId => `folio:${recordId}`)
+}
+
 export function localPreferenceKeys(id: string, catalog?: FolioCatalogPayload | null): string[] {
-  return [`local:${id}`, ...(catalog?.bindings ?? []).filter(binding => binding.sourceRecordId === id).map(binding => `folio:${binding.folioRecordId}`)]
+  return [`local:${id}`, ...(catalog?.bindings ?? [])
+    .filter(binding => binding.sourceRecordId === id)
+    .flatMap(binding => folioPreferenceKeys(binding.folioRecordId, catalog))]
 }
 export function isPreferenceVisible(hidden: HiddenKeys, resource: PreferenceResource, keys: string[]): boolean {
   return !keys.some(key => hidden[resource].includes(key))

@@ -251,8 +251,11 @@ wait_for_expenses_health() { printf 'health:%s\\n' "$1" >> "$TRADA_TEST_EVENTS";
 wait_for_http_status() { printf 'health:%s\\n' "$1" >> "$TRADA_TEST_EVENTS"; [[ "${'$'}{TRADA_TEST_FAIL_HEALTH:-}" != "$1" ]]; }
 terminate_stoka_guard_child() { :; }
 release_stoka_deploy_locks() { :; }
-acquire_stoka_deploy_locks() { :; }
-run_with_stoka_lock_watchdog() { "$@"; }
+acquire_stoka_deploy_locks() { fixture_stoka_lock_acquired=1; }
+run_with_stoka_lock_watchdog() {
+  [[ "${'$'}{fixture_stoka_lock_acquired:-0}" == 1 ]] || return 98
+  "$@"
+}
 source "$TRADA_TEST_CONTROLLER"
 try_app_release
 `)

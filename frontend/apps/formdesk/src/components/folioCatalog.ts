@@ -9,6 +9,7 @@ export type FolioCatalogRecord = {
   version: number
   availability: 'available' | 'archived' | string
   code?: string | null
+  legacySkuRecordIds?: string[]
   fields: Record<string, unknown>
 }
 
@@ -109,10 +110,11 @@ export function folioRecordForLocalId(
   if (!catalog) return undefined
   const ids = new Set(catalog.bindings?.filter((item) => item.sourceRecordId === localId).map((item) => item.folioRecordId))
   const bound = catalog.records.filter((record) => ids.has(record.id))
-  // A FormDesk product is a SKU when both product and SKU identities exist.
-  // Never let response ordering silently choose the parent product's code.
-  const preferred = kind === 'products' ? bound.filter((record) => record.kind === 'skus') : []
-  const candidates = preferred.length ? preferred : bound.filter((record) => record.kind === kind)
+  const unified = kind === 'products'
+    ? bound.filter((record) => record.kind === 'products' && typeof record.fields['产品全名'] === 'string')
+    : []
+  const legacySkus = kind === 'products' ? bound.filter((record) => record.kind === 'skus') : []
+  const candidates = unified.length ? unified : legacySkus.length ? legacySkus : bound.filter((record) => record.kind === kind)
   if (candidates.length === 1) return candidates[0]
   if (candidates.length > 1) return undefined
   if (bound.length === 1) return bound[0]

@@ -11,6 +11,7 @@ export interface CenterRecord {
   version: number
   availability: string
   code: string | null
+  legacySkuRecordIds?: string[]
   fields: Record<string, unknown>
 }
 export interface Mapping { sourceSystem: string; sourceTable: string; sourceRecordId: string; recordId: string }
@@ -46,6 +47,10 @@ export function folioFieldName(resource: Resource, field: string, historicalKind
   const name = canonicalFieldNames[resource][field]
   if (!name) throw new HttpError(409, 'Folio 字段绑定不匹配')
   return name
+}
+
+export function isUnifiedFolioProduct(record: CenterRecord): boolean {
+  return record.kind === 'products' && typeof record.fields['产品全名'] === 'string'
 }
 
 const sourceTable = (resource: Resource) =>
@@ -98,12 +103,17 @@ export async function fetchFolioConsumerCatalog(options: FolioConsumerConnection
     if (typeof row.id !== 'string' || typeof row.kind !== 'string' || !Number.isSafeInteger(row.version) || !['available', 'archived'].includes(String(row.availability))) {
       throw new HttpError(503, 'Folio 资料返回不完整')
     }
+    const aliases = row.legacySkuRecordIds
+    if (aliases !== undefined && (row.kind !== 'products' || !Array.isArray(aliases) || aliases.some(id => typeof id !== 'string' || !id.trim()))) {
+      throw new HttpError(503, 'Folio 产品引用返回不完整')
+    }
     return {
       id: row.id,
       kind: row.kind,
       version: Number(row.version),
       availability: String(row.availability),
       code: optionalCode(row.code),
+      ...(aliases === undefined ? {} : { legacySkuRecordIds: aliases as string[] }),
       fields: plain(row.fields),
     }
   })
@@ -341,10 +351,11 @@ export function createFolioConsumerRoutes(repository: Repository, options: Folio
             throw new HttpError(409, '产品规格已变化，请重新选择')
           }
           product = data.records.find((item) => item.id === parentIds[0] && item.kind === 'products') ?? selected
-          if (product.kind !== 'products' || product.availability !== 'available' || ['停用', '归档'].includes(String(product.fields['资料状态']))) {
+          if (isUnifiedFolioProduct(product) || product.kind !== 'products' || product.availability !== 'available' || ['停用', '归档'].includes(String(product.fields['资料状态']))) {
             throw new HttpError(409, '产品规格已变化，请重新选择')
           }
         } else if (body.skuId !== undefined && body.skuId !== '') {
+          if (isUnifiedFolioProduct(product)) throw new HttpError(409, '产品资料已变化，请重新选择')
           const legacySku = data.records.find((item) => item.id === body.skuId && item.kind === 'skus')
           if (!legacySku || legacySku.availability !== 'available' || ['停用', '归档'].includes(String(legacySku.fields['资料状态'])) || legacySku.version !== body.skuVersion || !Array.isArray(legacySku.fields['所属产品']) || legacySku.fields['所属产品'].length !== 1 || legacySku.fields['所属产品'][0] !== selected.id) {
             throw new HttpError(409, '产品规格已变化，请重新选择')
@@ -352,7 +363,7 @@ export function createFolioConsumerRoutes(repository: Repository, options: Folio
           sku = legacySku
         }
         bind('officialName', product)
-        if (sku) bind('specification', sku)
+        if (sku || isUnifiedFolioProduct(product)) bind('specification', sku ?? product)
         if (settings.requiresContract !== undefined && typeof settings.requiresContract !== 'boolean') throw new HttpError(400, '合同要求必须为布尔值')
         payload = { ...fields, specification: fields.specification ?? '', aliasName: optionalText(settings.aliasName), unit: optionalText(settings.unit), requiresContract: settings.requiresContract ?? true }
       } else if (type === 'warehouses') {

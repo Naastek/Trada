@@ -81,6 +81,41 @@ it('automatically receives all supported Stoka/Richer types, keeps incomplete fa
   await expect(assertProductActive(f.stoka, pending)).resolves.toBeUndefined()
 })
 
+it('receives a single Folio product and keeps its identity while an absent package unit is completed', async () => {
+  const f = await fixture()
+  const id = 'canonical-20kg'
+  const product = { id, kind: 'products', availability: 'available', version: 4, legacySkuRecordIds: [],
+    fields: { 产品名称: '黄维艺', 产品全名: '黄维艺 20KG', 每包装净重: 20, 净重单位: 'kg', 包装单位: null as string | null } }
+  const registration: Array<{ sourceRecordId: string; recordLinks: unknown; recordVersions: unknown }> = []
+  const originalFetch = globalThis.fetch
+  const folio = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const path = String(input)
+    if (path.endsWith('/internal/consumers/stoka/catalog')) return Response.json({ records: [product], mappings: [] })
+    if (path.endsWith('/internal/consumers/stoka/bindings')) {
+      const body = JSON.parse(String(init?.body))
+      registration.push(body)
+      return Response.json({ registered: true, sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: body.sourceRecordId })
+    }
+    return originalFetch(input, init)
+  })
+  try {
+    const ensure = () => request(f.stokaServer).post('/internal/folio/ensure/products')
+      .set('x-folio-service-token', token).send({ folioRecordId: id, recordVersion: product.version }).expect(200)
+    const pending = (await ensure()).body.sourceRecordId
+    await expect(assertProductActive(f.stoka, pending)).rejects.toThrow(/配置/)
+    expect((await f.stoka.query('select * from products where id=$1', [pending])).rows).toEqual([])
+
+    product.fields.包装单位 = '箱'
+    product.fields.产品全名 = '黄维艺 20KG/箱'
+    product.version = 5
+    expect((await ensure()).body.sourceRecordId).toBe(pending)
+    expect((await ensure()).body.sourceRecordId).toBe(pending)
+    await expect(assertProductActive(f.stoka, pending)).resolves.toBeUndefined()
+    expect((await f.stoka.query('select box_weight_kg,package_unit from products where id=$1', [pending])).rows).toEqual([{ box_weight_kg: 20, package_unit: '箱' }])
+    expect(registration).toMatchObject([4, 5].map(version => ({ sourceRecordId: pending, recordLinks: [], recordVersions: { [id]: version } })))
+  } finally { folio.mockRestore() }
+})
+
 it('recovers registration failure and lost acknowledgement with one identity; concurrent deliveries never take over human pending work', async () => {
   const f = await fixture()
   const group = await f.create('groups', { 集团名称: 'QA 恢复集团', 往来角色: ['客户'] })

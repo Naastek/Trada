@@ -603,7 +603,7 @@ export function useSettingsWorkspace({
       const favoriteProductIds = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
       const values: Record<string, string> = {
         'Folio 资料编号': displayFolioCode(sku ?? product, isFolioSourceUnmapped(productRecord.id)),
-        '产品名称': folioDisplay(product?.fields['产品名称'], productRecord.officialName),
+        '产品名称': folioDisplay(product?.fields['产品全名'] ?? product?.fields['产品名称'], productRecord.officialName),
         '品牌': folioDisplay(product?.fields['品牌']),
         '规格名称': folioDisplay((sku ?? product)?.fields['规格名称'], productRecord.specification),
         '资料状态': folioDisplay((sku ?? product)?.fields['资料状态']),

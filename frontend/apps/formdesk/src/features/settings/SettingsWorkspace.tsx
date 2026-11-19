@@ -223,7 +223,7 @@ export function SettingsWorkspace({
         const product = sku
           ? folioCatalog?.records.find((item) => item.id === parentId)
           : folio
-        const productName = folioDisplay(product?.fields['产品名称'], record.officialName)
+        const productName = folioDisplay(product?.fields['产品全名'] ?? product?.fields['产品名称'], record.officialName)
         const brand = folioDisplay(product?.fields['品牌'])
         const specification = folioDisplay((sku ?? product)?.fields['规格名称'], record.specification)
         const status = folioDisplay((sku ?? product)?.fields['资料状态'])

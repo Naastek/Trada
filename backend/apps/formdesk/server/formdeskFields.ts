@@ -401,12 +401,21 @@ export function completeUserMasterDataPreferenceOptions(
       const localId = option.keys.find((key) => key.startsWith('local:'))?.slice('local:'.length)
       const folioKeys = view.bindings
         .filter((binding) => binding.sourceRecordId === localId)
-        .map((binding) => `folio:${binding.folioRecordId}`)
+        .flatMap((binding) => {
+          const record = view.records.find(record => record.id === binding.folioRecordId)
+          return [binding.folioRecordId, ...(record?.legacySkuRecordIds ?? [])].map(id => `folio:${id}`)
+        })
       return { ...option, keys: [...new Set([...option.keys, ...folioKeys])] }
     })
 
     if (resource === 'products') {
       view.records.filter((record) => record.kind === 'products').forEach((product) => {
+        if (typeof product.fields['产品全名'] === 'string') {
+          if (!boundIds.has(product.id) && product.availability === 'available' && !['停用', '归档'].includes(String(product.fields['资料状态']))) {
+            options.products.push({ keys: [product.id, ...(product.legacySkuRecordIds ?? [])].map(id => `folio:${id}`), label: folioPreferenceLabel('products', product) })
+          }
+          return
+        }
         const skus = view.records.filter((record) => record.kind === 'skus' &&
           Array.isArray(record.fields['所属产品']) && record.fields['所属产品'].length === 1 &&
           record.fields['所属产品'][0] === product.id)

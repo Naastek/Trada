@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import request from 'supertest'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createBlankDraftValues, createEmptyLineItem } from '../shared/draftModel.js'
 import { createApp } from './createApp.js'
+import { migrateFolioProductReferences, readFolioProductAliases } from './migrateFolioProductReferences.js'
 import { createRepository } from './repository.js'
 import { HttpError } from './httpError.js'
 import { createTestServerRegistry } from './testServer.js'
@@ -644,4 +646,90 @@ it('reads all shared draft customer identities without exposing fields', async (
   await request(f.app).get('/api/draft-customer-catalog').set('Cookie', 'passauth_session=test-only').expect(503)
   f.fetcher.mockImplementation(async () => new Response('{}', { status: 503 }))
   await request(f.app).get('/api/draft-customer-catalog').set('Cookie', 'passauth_session=test-only').expect(503)
+})
+
+it('selects and enrolls independent products through one Folio record while preserving the document name', async () => {
+  const f = await fixture()
+  const products = ['16KG/箱', '8KG/箱', '12KG/箱'].map((specification, index) => ({
+    id: `product-${index}`,
+    kind: 'products',
+    version: 4,
+    availability: 'available',
+    legacySkuRecordIds: [`old-sku-${index}`],
+    fields: { 产品名称: '合成黄油', 产品全名: `合成黄油 ${specification}`, 规格名称: specification },
+  }))
+  const migrated = products[2]
+  const sku = migrated.legacySkuRecordIds[0]
+  const local = f.repository.provisionFolioRecord('products', sku, {
+    officialName: '合成黄油', specification: '12KG/箱', aliasName: '', unit: '箱', requiresContract: false,
+  }, { officialName: migrated.id, specification: sku }).record
+  f.repository.activateFolioRecord('products', local.id)
+  const db = new DatabaseSync(f.sqlitePath)
+  try {
+    migrateFolioProductReferences(db, readFolioProductAliases({ records: products }), true)
+  } finally { db.close() }
+  const evidenceAt = '2026-11-19T00:00:00Z'
+  const sources = [{ sourceTable: 'products', sourceRecordId: local.id }]
+  const currentRefs = {
+    officialName: { recordId: migrated.id, kind: 'products', version: 4, fieldName: '产品名称' },
+    specification: { recordId: migrated.id, kind: 'products', version: 4, fieldName: '规格名称' },
+  }
+  const archivedRefs = {
+    officialName: { ...currentRefs.officialName, version: 2 },
+    specification: { ...currentRefs.specification, recordId: sku, kind: 'skus', version: 3 },
+  }
+  const mappings: Array<{ sourceSystem: string; sourceTable: string; sourceRecordId: string; recordId: string }> = [{ sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: local.id, recordId: migrated.id }]
+  f.fetcher.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/catalog')) return new Response(JSON.stringify({ records: products, mappings }))
+    if (String(url).endsWith('/source-snapshots')) {
+      expect(JSON.parse(String(init?.body))).toEqual({ sources })
+      return Response.json({ snapshots: [{
+        ...sources[0], managed: true, selectable: true, resolvedAt: evidenceAt, revisions: [], selectionIssues: [],
+        fields: { officialName: '合成黄油', specification: '12KG/箱' }, fieldRefs: currentRefs,
+      }] })
+    }
+    if (String(url).includes('/revisions/')) {
+      const fields = String(url).endsWith(`/skus/${sku}/revisions/3`)
+        ? { ...archivedRefs.specification, fields: { 规格名称: '原包装 12KG/箱' } }
+        : { ...archivedRefs.officialName, fields: { 产品名称: '原合成黄油' } }
+      return Response.json({ ...fields, evidenceAt, source: 'history', metadataCompleteness: 'full', code: null, availability: 'available' })
+    }
+    const body = JSON.parse(String(init?.body))
+    const recordId = body.fieldBindings.officialName.recordId
+    expect(body.fieldBindings).toEqual({
+      officialName: { recordId, fieldName: '产品名称' },
+      specification: { recordId, fieldName: '规格名称' },
+    })
+    expect(body.recordVersions).toEqual({ [recordId]: 4 })
+    mappings.push({ sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: body.sourceRecordId, recordId })
+    return new Response(JSON.stringify({ registered: true, sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: body.sourceRecordId }))
+  })
+
+  const catalog = await request(f.app).get('/api/folio-catalog?resource=products').set('Cookie', 'passauth_session=test-only').expect(200)
+  expect(catalog.body.records).toMatchObject(products)
+
+  const first = await f.post().send({ folioRecordId: products[0].id, recordVersion: 4 }).expect(201)
+  const second = await request(f.app).post('/internal/folio/ensure/products')
+    .set('x-folio-service-token', 'test-only-service')
+    .send({ folioRecordId: products[1].id, recordVersion: 4 }).expect(200)
+  expect(second.body.sourceRecordId).not.toBe(first.body.record.id)
+  expect(first.body.record).toMatchObject({ officialName: '合成黄油', specification: '16KG/箱' })
+  expect(f.repository.getFolioSourceRecord('products', second.body.sourceRecordId)).toMatchObject({ officialName: '合成黄油', specification: '8KG/箱' })
+  expect(f.repository.getFolioBindings('products', second.body.sourceRecordId)).toEqual({ officialName: products[1].id, specification: products[1].id })
+  await f.post().send({ folioRecordId: products[0].legacySkuRecordIds[0], recordVersion: 1 }).expect(409)
+
+  const cookie = 'passauth_session=test-only'
+  const bootstrap = await request(f.app).get('/api/bootstrap').set('Cookie', cookie).expect(200)
+  const draft = {
+    ...createBlankDraftValues(bootstrap.body),
+    productId: local.id,
+    lineItems: [{ ...createEmptyLineItem(), productId: local.id, vehicleNumber: '苏A10001', pickupQuantity: '3', deliveryQuantity: '3' }],
+  }
+  const captured = await request(f.app).post('/api/folio-document-snapshots').set('Cookie', cookie).send({ draft, sources }).expect(200)
+  expect(captured.body.snapshots[0].fieldRefs).toEqual(currentRefs)
+  const current = await request(f.app).post('/api/document/resolve').set('Cookie', cookie).send({ draft }).expect(200)
+  expect(current.body.pickupDocument).toMatchObject({ productName: '合成黄油', productSpecification: '12KG/箱' })
+  const archived = await request(f.app).post('/api/document/resolve').set('Cookie', cookie)
+    .send({ draft, folioSnapshots: [{ ...sources[0], fieldRefs: archivedRefs }] }).expect(200)
+  expect(archived.body.pickupDocument).toMatchObject({ productName: '原合成黄油', productSpecification: '原包装 12KG/箱' })
 })

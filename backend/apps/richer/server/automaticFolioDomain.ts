@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg'
 import { HttpError } from './httpError.js'
 import { nextProductCode } from './productCode.js'
 
-export type SourceRecord = { id: string; kind: string; version: number; availability: string; fields: Record<string, unknown> }
+export type SourceRecord = { id: string; kind: string; version: number; availability: string; fields: Record<string, unknown>; legacySkuRecordIds?: string[] }
 export type SourcePlan = { fields: Record<string, string | null>; fieldBindings: Record<string, { recordId: string; fieldName: string }>; recordLinks: Array<{ recordId: string; kind: string }>; recordVersions: Record<string, number>; missingFields: string[]; configuration: Record<string, unknown> }
 export async function describeSource(client: PoolClient, records: SourceRecord[], resource: string, record: SourceRecord, configuration: Record<string, unknown>, sourceMappings: Array<{ sourceTable: string; recordId: string; sourceRecordId: string; kind: string }> = []): Promise<SourcePlan> {
   const fields: SourcePlan['fields'] = {}, fieldBindings: SourcePlan['fieldBindings'] = {}, recordVersions = { [record.id]: record.version }, recordLinks: SourcePlan['recordLinks'] = [], missingFields: string[] = []
@@ -32,11 +32,19 @@ export async function describeSource(client: PoolClient, records: SourceRecord[]
       }
       configuration = { ...configuration, roles, customerGroupId }
     }
-  } else if (resource === 'products' && record.kind === 'skus') {
-    const parents = record.fields['所属产品'] as string[]
-    const parent = parents?.length === 1 && records.find(row => row.id === parents[0] && row.kind === 'products' && row.availability === 'available' && !['停用', '归档'].includes(String(row.fields['资料状态'])))
-    if (!parent) throw new HttpError(409, 'Folio 规格所属产品不可用')
-    bind('name', parent, '产品名称'); bind('specification', record, '规格名称'); recordLinks.push({ recordId: record.id, kind: 'skus' })
+  } else if (resource === 'products' && (record.kind === 'skus' || record.kind === 'products' && Object.hasOwn(record.fields, '产品全名'))) {
+    if (record.kind === 'products') {
+      bind('name', record, '产品名称'); bind('specification', record, '规格名称')
+      const displayName = record.fields['产品全名']
+      if (!fields.name?.trim() || !fields.specification?.trim() || typeof displayName !== 'string' || !displayName.trim()) {
+        throw new HttpError(409, 'Folio 产品缺少名称或规格')
+      }
+    } else {
+      const parents = record.fields['所属产品']
+      const parent = Array.isArray(parents) && parents.length === 1 && records.find(row => row.id === parents[0] && row.kind === 'products' && row.availability === 'available' && !['停用', '归档'].includes(String(row.fields['资料状态'])))
+      if (!parent) throw new HttpError(409, 'Folio 规格所属产品不可用')
+      bind('name', parent, '产品名称'); bind('specification', record, '规格名称'); recordLinks.push({ recordId: record.id, kind: 'skus' })
+    }
     if (typeof configuration.categoryId !== 'string' || !(await client.query("select id from categories where id=$1 and status='active' for share", [configuration.categoryId])).rowCount) missingFields.push('品类')
   } else throw new HttpError(409, 'Folio 类型或用途角色不符合 Richer 契约')
   return { fields, fieldBindings, recordVersions, recordLinks, missingFields, configuration }

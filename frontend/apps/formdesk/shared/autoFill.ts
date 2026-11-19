@@ -74,20 +74,30 @@ function findProduct(
   products: BootstrapPayload['masterData']['products'],
   text: string,
 ): BootstrapPayload['masterData']['products'][number] | null {
-  const source = normalize(text)
+  const normalizeProduct = (value: string) => normalize(value.normalize('NFKC')).toLowerCase().replace(/(?<=\d)(?:千克|公斤)/g, 'kg')
+  const source = normalizeProduct(text)
+  if (!source) return null
 
-  if (!source) {
-    return null
-  }
+  const candidates = products.map(product => {
+    const names = [product.officialName, product.aliasName].map(normalizeProduct).filter(Boolean)
+    const specification = normalizeProduct(product.specification)
+    return { product, names, qualifiedNames: specification ? names.map(name => `${name}${specification}`) : [] }
+  })
+  const exactQualified = candidates.filter(({ qualifiedNames }) => qualifiedNames.includes(source))
+  if (exactQualified.length) return exactQualified.length === 1 ? exactQualified[0].product : null
 
-  const productNames = (product: BootstrapPayload['masterData']['products'][number]) =>
-    [product.officialName, product.aliasName].map(normalize).filter(Boolean)
+  const exactName = candidates.filter(({ names }) => names.includes(source))
+  if (exactName.length) return exactName.length === 1 ? exactName[0].product : null
 
-  return (
-    products.find((product) => productNames(product).some((name) => name === source)) ??
-    products.find((product) => productNames(product).some((name) => source.includes(name) || name.includes(source))) ??
-    null
-  )
+  const qualified = candidates.filter(({ qualifiedNames }) => qualifiedNames.some(name => source.includes(name)))
+  if (qualified.length) return qualified.length === 1 ? qualified[0].product : null
+
+  // An explicit package quantity is evidence. An unrecognized specification
+  // must stay unresolved instead of falling back to the base product name.
+  if (/\d+(?:\.\d+)?(?:kg|mg|g|克|t|吨)/.test(source)) return null
+
+  const partialName = candidates.filter(({ names }) => names.some(name => source.includes(name) || name.includes(source)))
+  return partialName.length === 1 ? partialName[0].product : null
 }
 
 function hasParsedLineItemContent(lineItem: ParsedRawLineItem): boolean {
