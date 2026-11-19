@@ -79,7 +79,7 @@ async function syncBitableManually(
         scope: 'system',
         trigger: 'manual',
       })
-      if (summary.mappingIssues.length > 0) return { summary, calculationRunId: null }
+      if (summary.writebackFailure || summary.mappingIssues.length > 0) return { summary, calculationRunId: null }
       const calculation = await runCalculation(client, { actorId: user.id, trigger: 'automatic' })
       await logManualResult(client, user, 'bitable', 'success', {
         plansRead: summary.plansRead,
@@ -97,8 +97,9 @@ async function syncBitableManually(
         plansRead: result.summary.plansRead,
         ordersRead: result.summary.ordersRead,
         issueCount: result.summary.mappingIssues.length,
+        writebackFailure: result.summary.writebackFailure,
       }).catch(() => undefined)
-      return { status: 'failed', message: '计划与订单飞书数据校验未通过，请检查映射后重试' }
+      return { status: 'failed', message: result.summary.writebackFailure?.message ?? '计划与订单飞书数据校验未通过，请检查映射后重试' }
     }
     publishStokaDataChange(pool, 'feishu-sync', result.calculationRunId)
     return {

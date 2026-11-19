@@ -15,8 +15,11 @@ export function feishuBitableSourceKey(appToken: unknown, tableId: unknown, mapp
   const normalizedAppToken = String(appToken ?? '').trim()
   const normalizedTableId = String(tableId ?? '').trim()
   if (!normalizedAppToken || !normalizedTableId) return null
+  const sourceMapping = mapping && typeof mapping === 'object' && !Array.isArray(mapping)
+    ? Object.fromEntries(Object.entries(mapping).filter(([key]) => !isPlanWeightField(key)))
+    : mapping
   const fingerprint = createHash('sha256')
-    .update(`${normalizedAppToken}\u0000${normalizedTableId}\u0000${canonicalJson(mapping)}`)
+    .update(`${normalizedAppToken}\u0000${normalizedTableId}\u0000${canonicalJson(sourceMapping)}`)
     .digest('hex')
   return `${FEISHU_BITABLE_SOURCE}:${fingerprint}`
 }
@@ -81,7 +84,14 @@ export const DEFAULT_ORDER_FIELD_MAPPING: Record<OrderFieldKey, string> = {
 export type ProductMapping = Record<string, string>
 export type CustomerMapping = Record<string, string>
 export type WarehouseMapping = Record<string, string>
-export type PlanFieldMapping = Record<PlanFieldKey, string> & {
+export const PLAN_WEIGHT_FIELDS = ['netWeight', 'productLink', 'folioCode', 'folioStatus', 'folioPackage', 'folioWeightUnit', 'folioWeight'] as const
+function isPlanWeightField(key: string): boolean {
+  return (PLAN_WEIGHT_FIELDS as readonly string[]).includes(key)
+}
+
+export type PlanWeightField = typeof PLAN_WEIGHT_FIELDS[number]
+
+export type PlanFieldMapping = Record<PlanFieldKey, string> & Partial<Record<PlanWeightField, string>> & {
   productMapping?: ProductMapping
   customerMapping?: CustomerMapping
   warehouseMapping?: WarehouseMapping
@@ -103,6 +113,7 @@ export type FeishuBitableRecord = {
 }
 
 export type FeishuBitableField = {
+  table_id?: string
   fieldId: string
   fieldName: string
   type: string
@@ -166,7 +177,15 @@ export type FeishuBitablePublicStatus = {
   notes: string[]
 }
 
+export type PlanWritebackFailure = {
+  stage: 'write' | 'readback'
+  message: string
+  recordId: string
+  confirmedRecordIds: string[]
+}
+
 export type FeishuBitableSyncSummary = {
+  writebackFailure?: PlanWritebackFailure
   plansRead: number
   plansUpserted: number
   plansRemoved: number
@@ -254,6 +273,7 @@ export function parseFieldMapping(value: unknown): BitableFieldMapping {
   return {
     plans: {
       ...mappingFromUnknown(plansObj, PLAN_FIELD_KEYS),
+      ...Object.fromEntries(PLAN_WEIGHT_FIELDS.flatMap(key => typeof plansObj[key] === 'string' && plansObj[key].trim() ? [[key, plansObj[key].trim()]] : [])),
       ...(hasRetiredQuantityConfiguration(plansObj) ? { quantity: '' } : {}),
       productMapping: productMappingFromUnknown(plansObj.productMapping),
       customerMapping: customerMappingFromUnknown(plansObj.customerMapping),

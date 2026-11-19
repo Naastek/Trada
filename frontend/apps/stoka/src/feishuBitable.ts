@@ -2,6 +2,7 @@ export const FEISHU_CAPABILITY_STATUSES = ['unconfigured', 'pending_verification
 export type FeishuCapabilityStatus = (typeof FEISHU_CAPABILITY_STATUSES)[number]
 
 export type FeishuBitableField = {
+  table_id?: string
   fieldId: string
   fieldName: string
   type: string
@@ -16,6 +17,7 @@ export type DiscoveredTable = {
 }
 
 export type FeishuBitableSyncSummary = {
+  writebackFailure?: { stage: 'write' | 'readback'; message: string; recordId: string; confirmedRecordIds: string[] }
   plansRead: number
   plansUpserted: number
   plansRemoved: number
@@ -86,6 +88,29 @@ export const PLAN_MAPPING_FIELDS = [
   { key: 'warehouse', title: '港口大仓', required: true, help: '' },
   { key: 'quantity', title: '数量（箱）', required: true, help: '按产品管理中的每箱净重自动换算吨数' },
 ] as const
+
+export const PLAN_WEIGHT_FIELDS = [
+  { key: 'netWeight', title: '计划每箱净重', types: ['2'], target: false },
+  { key: 'productLink', title: '计划关联产品', types: ['18', '21'], target: false },
+  { key: 'folioCode', title: '关联产品编号', types: ['1', '1005'], target: true },
+  { key: 'folioStatus', title: '关联产品状态', types: ['1', '3', '20'], target: true },
+  { key: 'folioPackage', title: '关联产品包装单位', types: ['1', '3'], target: true },
+  { key: 'folioWeightUnit', title: '关联产品净重单位', types: ['1', '3'], target: true },
+  { key: 'folioWeight', title: '关联产品每箱净重', types: ['2'], target: true },
+] as const
+
+export function planWeightOptions(tables: DiscoveredTable[], tableId: string, mapping: Record<string, string>) {
+  const fields = tables.find(table => table.tableId === tableId)?.fields ?? []
+  const target = fields.find(field => field.fieldId === mapping.productLink)?.table_id
+  const targetFields = tables.find(table => table.tableId === target)?.fields ?? []
+  return PLAN_WEIGHT_FIELDS.map(field => ({
+    ...field,
+    options: (field.target ? targetFields : fields)
+      .filter(item => (field.types as readonly string[]).includes(item.type)
+        && (field.key !== 'productLink' || Boolean(item.table_id && item.table_id !== tableId)))
+      .map(item => ({ value: item.fieldId, label: item.fieldName })),
+  }))
+}
 
 export const ORDER_MAPPING_FIELDS = [
   { key: 'customer', title: '客户', required: true, help: '' },
@@ -250,6 +275,7 @@ export function isFeishuBitablePublicStatus(value: unknown): value is FeishuBita
       && typeof table.tableId === 'string' && typeof table.tableName === 'string' && stringArray(table.fieldNames)
       && (table.fields === undefined || (Array.isArray(table.fields) && table.fields.every((field) => isRecord(field)
         && ['fieldId', 'fieldName', 'type'].every((key) => typeof field[key] === 'string')
+        && (field.table_id === undefined || typeof field.table_id === 'string')
         && (field.options === undefined || stringArray(field.options))))))
     && (row.lastSyncSummary === null || isFeishuBitableSyncSummary(row.lastSyncSummary))
 }
@@ -283,6 +309,11 @@ function isFieldMapping(value: unknown): boolean {
 export function isFeishuBitableSyncSummary(value: unknown): value is FeishuBitableSyncSummary {
   return isRecord(value)
     && ['plansRead', 'plansUpserted', 'plansRemoved', 'ordersRead', 'ordersUpserted', 'ordersRemoved'].every((key) => nonnegativeInteger(value[key]))
+    && (value.writebackFailure === undefined || (isRecord(value.writebackFailure)
+      && ['write', 'readback'].includes(String(value.writebackFailure.stage))
+      && typeof value.writebackFailure.message === 'string'
+      && typeof value.writebackFailure.recordId === 'string'
+      && stringArray(value.writebackFailure.confirmedRecordIds)))
     && Array.isArray(value.mappingIssues) && value.mappingIssues.every((issue) => isRecord(issue)
       && (issue.table === 'plans' || issue.table === 'orders') && typeof issue.message === 'string'
       && (issue.recordId === undefined || typeof issue.recordId === 'string'))

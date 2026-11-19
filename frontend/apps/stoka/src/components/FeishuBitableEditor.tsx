@@ -34,6 +34,7 @@ type EditorProps = {
   openPanel: (next: FeishuSettingsPanel) => void
   planMapping: Record<string, string>
   planActions: ReturnType<typeof useBitableMappingDraft>[1]
+  weightOptions: Array<{ key: string; title: string; options: Array<{ value: string; label: string }> }>
   discoveredPlanCustomerOptions: string[]
   planCustomerMapping: Record<string, string>
   stokaCustomerSelectOptions: { value: string; label: string; }[]
@@ -89,6 +90,7 @@ export function FeishuBitableEditor({
   openPanel,
   planMapping,
   planActions,
+  weightOptions,
   discoveredPlanCustomerOptions,
   planCustomerMapping,
   stokaCustomerSelectOptions,
@@ -249,6 +251,11 @@ export function FeishuBitableEditor({
                       emptyLabel="请选择飞书列"
                       required={field.required}
                     />
+                  ))}
+                  {weightOptions.map(field => (
+                    <HelpSelect key={field.key} label={field.title} value={planMapping[field.key] ?? ''}
+                      onChange={value => planActions.selectField(field.key, value)}
+                      options={field.options} emptyLabel="请选择飞书字段" />
                   ))}
                 </FormGrid>
                 <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
