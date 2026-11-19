@@ -15,9 +15,10 @@ export type SyncStatus = 'pending' | 'synced' | 'conflict' | 'error' | 'missing'
 export type Availability = 'available' | 'archived'
 export type SyncRunStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 export interface FolioRecord { id: string; kind: RecordKind; code: string | null; fields: CatalogFields; version: number; createdAt: string; updatedAt: string; syncStatus: SyncStatus; availability: Availability; readonlyFields: string[]; legacySkuRecordIds?: string[]; readModelState?: ReadModelState }
-export interface FolioContact { id: string; entityId: string; name: string; phone: string; status: '正常' | '归档'; version: number; createdAt: string; updatedAt: string }
+export interface ContactRolePhone { role: string; phone: string }
+export interface FolioContact { id: string; entityId: string; name: string; phone: string; rolePhones?: ContactRolePhone[]; status: '正常' | '归档'; version: number; createdAt: string; updatedAt: string }
 export interface ContactRevision { contact: FolioContact; actorAuthUserId: string; actorDisplayName: string | null; recordedAt: string }
-export interface ContactInput { entityId: string; name: string; phone: string; status: '正常' | '归档'; actorAuthUserId: string; actorDisplayName: string | null; confirmDeactivate?: boolean }
+export interface ContactInput { entityId: string; name: string; phone?: string; rolePhones?: unknown; status: '正常' | '归档'; actorAuthUserId: string; actorDisplayName: string | null; confirmDeactivate?: boolean }
 export interface SyncRecord extends FolioRecord { externalId: string | null }
 export interface SyncBaseline { recordId: string; externalId: string | null; version: number; fields: CatalogFields; updatedAt: string }
 export interface SourceMapping { kind: RecordKind; sourceSystem: string; sourceTable: string; sourceRecordId: string; recordId: string; externalId: string | null; createdAt: string }
@@ -78,7 +79,7 @@ export interface Repository {
   readonly readModel?: ReadModelStore
   readonly primary?: PrimaryStore
   close(): void
-  listContacts(): FolioContact[]
+  listContacts(entityId?: string): FolioContact[]
   listContactReferences(entityId: string): Array<{ id: string; name: string }>
   getContact(id: string): FolioContact
   listContactRevisions(id: string): ContactRevision[]
@@ -145,14 +146,34 @@ type DbRow = Record<string, unknown>
 const now = () => new Date().toISOString()
 const json = (value: unknown) => JSON.stringify(value)
 function parseFields(value: unknown): CatalogFields { return JSON.parse(String(value)) as CatalogFields }
-function parseContact(row: DbRow): FolioContact { return { id: String(row.id), entityId: String(row.entity_id), name: String(row.name), phone: String(row.phone), status: normalizeLifecycleStatus(row.status) as FolioContact['status'], version: Number(row.version), createdAt: String(row.created_at), updatedAt: String(row.updated_at) } }
-function validateContact(input: ContactInput) {
+function parseContact(row: DbRow): FolioContact { const rolePhones = JSON.parse(String(row.role_phones_json)) as ContactRolePhone[]; return { id: String(row.id), entityId: String(row.entity_id), name: String(row.name), phone: String(row.phone), ...(rolePhones.length ? { rolePhones } : {}), status: normalizeLifecycleStatus(row.status) as FolioContact['status'], version: Number(row.version), createdAt: String(row.created_at), updatedAt: String(row.updated_at) } }
+function validateRolePhones(value: unknown): ContactRolePhone[] {
+  if (!Array.isArray(value) || value.length > 10) throw new HttpError(400, '每位联系人最多填写 10 个角色电话')
+  const roles = new Set<string>()
+  return value.map((item) => {
+    const role = typeof item?.role === 'string' ? item.role.trim() : ''
+    const phone = typeof item?.phone === 'string' ? item.phone.trim() : ''
+    if (!role || role.length > 40) throw new HttpError(400, '角色名称须为 1 至 40 个字符')
+    const key = role.normalize('NFKC').toLowerCase()
+    if (roles.has(key)) throw new HttpError(400, '同一联系人的角色名称不能重复')
+    if (!validContactPhone(phone)) throw new HttpError(400, '角色电话无效')
+    roles.add(key)
+    return { role, phone }
+  })
+}
+
+const validContactPhone = (phone: string) => /^\+?[0-9][0-9\s-]{5,29}$/.test(phone)
+
+function validateContact(input: ContactInput, current?: FolioContact) {
   input = { ...input, status: normalizeLifecycleStatus(input.status) as ContactInput['status'] }
   if (typeof input.entityId !== 'string' || !input.entityId.trim()) throw new HttpError(400, '所属主体为必填项')
   if (typeof input.name !== 'string' || !input.name.trim() || input.name.trim().length > 200) throw new HttpError(400, '联系人姓名无效')
-  if (typeof input.phone !== 'string' || !/^\+?[0-9][0-9\s-]{5,29}$/.test(input.phone.trim())) throw new HttpError(400, '联系电话无效')
+  const rolePhones = input.rolePhones === undefined ? current?.rolePhones ?? [] : validateRolePhones(input.rolePhones)
+  if (input.phone !== undefined && typeof input.phone !== 'string') throw new HttpError(400, '联系电话无效')
+  const phone = input.phone?.trim() ?? current?.phone ?? ''
+  if ((phone && !validContactPhone(phone)) || (!phone && !rolePhones.length)) throw new HttpError(400, '请填写有效的联系电话或角色电话')
   if (input.status !== '正常' && input.status !== '归档') throw new HttpError(400, '资料状态无效')
-  return { entityId: input.entityId.trim(), name: input.name.trim(), phone: input.phone.trim(), status: input.status }
+  return { entityId: input.entityId.trim(), name: input.name.trim(), phone, rolePhones, status: input.status }
 }
 function assertVersion(value: number | undefined) { if (value !== undefined && (!Number.isInteger(value) || value < 1)) throw new HttpError(400, 'version 无效') }
 function cleanOptionalCode(value: string | null | undefined) { if (value === undefined || value === null) return null; if (typeof value !== 'string' || !value.trim() || value.trim().length > 100) throw new HttpError(400, '编号无效'); return value.trim() }
@@ -249,6 +270,8 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
     create table if not exists folio_deletion_notice_reads (event_id text not null references folio_deletion_events(id), auth_user_id text not null, app text not null, read_at text not null, primary key(event_id,auth_user_id));
   `)
   const consumerReadiness = createConsumerReadiness(db)
+  const contactColumns = db.prepare('pragma table_info(folio_contacts)').all() as DbRow[]
+  if (!contactColumns.some((column) => column.name === 'role_phones_json')) db.exec("alter table folio_contacts add column role_phones_json text not null default '[]'")
   const recordColumns = new Set((db.prepare('pragma table_info(folio_records)').all() as DbRow[]).map((row) => String(row.name)))
   if (!recordColumns.has('availability')) db.exec("alter table folio_records add column availability text not null default 'available' check(availability in ('available','archived'))")
   const changeColumns = new Set((db.prepare('pragma table_info(folio_record_changes)').all() as DbRow[]).map((row) => String(row.name)))
@@ -495,12 +518,17 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
     permissions: createCapabilityPermissions(db),
     ...(readModel ? { readModel } : {}),
     ...(primary ? { primary } : {}),
-    listContacts() { return (db.prepare('select * from folio_contacts order by updated_at desc,id desc').all() as DbRow[]).map(parseContact) },
+    listContacts(entityId) {
+      const rows = entityId === undefined
+        ? db.prepare('select * from folio_contacts order by updated_at desc,id desc').all()
+        : db.prepare('select * from folio_contacts where entity_id=? order by updated_at desc,id desc').all(entityId)
+      return (rows as DbRow[]).map(parseContact)
+    },
     listContactReferences,
     getContact(id) { return parseContact(requireContact(id)) },
     listContactRevisions(id) { requireContact(id); return (db.prepare('select * from folio_contact_revisions where contact_id=? order by version desc').all(id) as DbRow[]).map((row) => ({ contact: JSON.parse(String(row.snapshot_json)) as FolioContact, actorAuthUserId: String(row.actor_auth_user_id), actorDisplayName: row.actor_display_name === null ? null : String(row.actor_display_name), recordedAt: String(row.recorded_at) })) },
-    createContact(input) { const fields = validateContact(input); return transactional(() => { requireContactEntity(fields.entityId); const id = randomUUID(); const timestamp = now(); db.prepare('insert into folio_contacts(id,entity_id,name,phone,status,version,created_at,updated_at) values(?,?,?,?,?,1,?,?)').run(id, fields.entityId, fields.name, fields.phone, fields.status === '归档' ? '停用' : '使用中', timestamp, timestamp); const contact = parseContact(requireContact(id)); db.prepare('insert into folio_contact_revisions(contact_id,version,snapshot_json,actor_auth_user_id,actor_display_name,recorded_at) values(?,?,?,?,?,?)').run(id, 1, json(contact), input.actorAuthUserId, input.actorDisplayName, timestamp); audit(input.actorAuthUserId, 'create_contact', id, { entityId: fields.entityId }); return contact }) },
-    updateContact(id, expectedVersion, input) { assertVersion(expectedVersion); const fields = validateContact(input); return transactional(() => { const current = parseContact(requireContact(id)); if (current.version !== expectedVersion) throw new HttpError(409, '联系人已变化，请刷新后重试'); requireContactEntity(fields.entityId, current.entityId); if (current.status === '正常' && fields.status === '归档' && input.confirmDeactivate !== true) throw new HttpError(409, '归档联系人前必须确认影响'); if (fields.entityId === current.entityId && fields.name === current.name && fields.phone === current.phone && fields.status === current.status) return current; const timestamp = now(); const result = db.prepare('update folio_contacts set entity_id=?,name=?,phone=?,status=?,version=version+1,updated_at=? where id=? and version=?').run(fields.entityId, fields.name, fields.phone, fields.status === '归档' ? '停用' : '使用中', timestamp, id, expectedVersion); if (result.changes !== 1) throw new HttpError(409, '联系人已变化，请刷新后重试'); const contact = parseContact(requireContact(id)); db.prepare('insert into folio_contact_revisions(contact_id,version,snapshot_json,actor_auth_user_id,actor_display_name,recorded_at) values(?,?,?,?,?,?)').run(id, contact.version, json(contact), input.actorAuthUserId, input.actorDisplayName, timestamp); audit(input.actorAuthUserId, 'update_contact', id, { entityId: fields.entityId, version: contact.version, deactivated: current.status === '正常' && fields.status === '归档' }); return contact }) },
+    createContact(input) { const fields = validateContact(input); return transactional(() => { requireContactEntity(fields.entityId); const id = randomUUID(); const timestamp = now(); db.prepare('insert into folio_contacts(id,entity_id,name,phone,role_phones_json,status,version,created_at,updated_at) values(?,?,?,?,?,?,1,?,?)').run(id, fields.entityId, fields.name, fields.phone, json(fields.rolePhones), fields.status === '归档' ? '停用' : '使用中', timestamp, timestamp); const contact = parseContact(requireContact(id)); db.prepare('insert into folio_contact_revisions(contact_id,version,snapshot_json,actor_auth_user_id,actor_display_name,recorded_at) values(?,?,?,?,?,?)').run(id, 1, json(contact), input.actorAuthUserId, input.actorDisplayName, timestamp); audit(input.actorAuthUserId, 'create_contact', id, { entityId: fields.entityId }); return contact }) },
+    updateContact(id, expectedVersion, input) { assertVersion(expectedVersion); return transactional(() => { const current = parseContact(requireContact(id)); if (current.version !== expectedVersion) throw new HttpError(409, '联系人已变化，请刷新后重试'); const fields = validateContact(input, current); requireContactEntity(fields.entityId, current.entityId); if (current.status === '正常' && fields.status === '归档' && input.confirmDeactivate !== true) throw new HttpError(409, '归档联系人前必须确认影响'); if (fields.entityId === current.entityId && fields.name === current.name && fields.phone === current.phone && json(fields.rolePhones) === json(current.rolePhones ?? []) && fields.status === current.status) return current; const timestamp = now(); const result = db.prepare('update folio_contacts set entity_id=?,name=?,phone=?,role_phones_json=?,status=?,version=version+1,updated_at=? where id=? and version=?').run(fields.entityId, fields.name, fields.phone, json(fields.rolePhones), fields.status === '归档' ? '停用' : '使用中', timestamp, id, expectedVersion); if (result.changes !== 1) throw new HttpError(409, '联系人已变化，请刷新后重试'); const contact = parseContact(requireContact(id)); db.prepare('insert into folio_contact_revisions(contact_id,version,snapshot_json,actor_auth_user_id,actor_display_name,recorded_at) values(?,?,?,?,?,?)').run(id, contact.version, json(contact), input.actorAuthUserId, input.actorDisplayName, timestamp); audit(input.actorAuthUserId, 'update_contact', id, { entityId: fields.entityId, version: contact.version, deactivated: current.status === '正常' && fields.status === '归档' }); return contact }) },
     close: () => db.close(),
     listRecords: () => (db.prepare("select * from folio_records where (?=0 or kind!='skus') order by kind, updated_at desc, id desc").all(Number(unifiedProducts)) as DbRow[]).map(presentRecord),
     getRecord: (kind, id) => presentRecord(requireRecord(kind, id)),

@@ -62,6 +62,25 @@ describe('Folio HTTP 边界', () => {
     const afterStop = await request(labelServer).get('/internal/label/catalog').set('x-folio-service-token', 'local-label-service-token').expect(200)
     expect(afterStop.body.contacts).toEqual([])
   })
+  it('keeps role sources distinct and stable when a contact changes telephone numbers', async () => {
+    const entity = repository.createRecord({ kind: 'entities', fields: { 全名: '样品主体', 所属集团: [], 主体用途: ['我方主体'], 资料状态: '正常' }, actorAuthUserId: 'admin' })
+    const labelServer = await startServer(createApp(repository, { labelToken: 'local-label-service-token' }))
+    const readCatalog = () => request(labelServer).get('/internal/label/catalog').set('x-folio-service-token', 'local-label-service-token')
+    const rolePhones = [{ role: '销售', phone: '00000001' }, { role: '质量', phone: '00000002' }]
+    const input = { entityId: entity.id, name: '多角色联系人', rolePhones, status: '正常' }
+    await request(server).post('/api/contacts').send({ ...input, rolePhones: [...rolePhones, { role: ' 销售 ', phone: '00000003' }] }).expect(400)
+    await request(server).post('/api/contacts').send({ ...input, rolePhones: [{ role: '销售', phone: 'invalid' }] }).expect(400)
+    const { body: { contact } } = await request(server).post('/api/contacts').send(input).expect(201)
+    await request(server).post('/api/contacts').send({ ...input, name: '另一位联系人' }).expect(201)
+    expect((await request(server).get('/api/contacts').query({ entityId: entity.id }).expect(200)).body.contacts).toHaveLength(2)
+    expect((await request(server).get('/api/contacts').query({ entityId: 'other' }).expect(200)).body.contacts).toEqual([])
+    const before = (await readCatalog().expect(200)).body.contacts.filter((row: { name: string }) => row.name === input.name)
+    expect(before).toMatchObject(rolePhones)
+    expect(new Set(before.map((row: { id: string }) => row.id)).size).toBe(2)
+    await request(server).put(`/api/contacts/${contact.id}`).send({ ...input, version: 1, rolePhones: [rolePhones[1], { ...rolePhones[0], phone: '00000003' }] }).expect(200)
+    const after = (await readCatalog().expect(200)).body.contacts.filter((row: { name: string }) => row.name === input.name)
+    expect(after).toMatchObject([{ ...before[1], version: 2 }, { ...before[0], version: 2, phone: '00000003' }])
+  })
   it('allows a granted Folio user to maintain records while keeping projection administration restricted', async () => {
     const granted = await startServer(createApp(repository, {
       platformAuthMode: 'required',

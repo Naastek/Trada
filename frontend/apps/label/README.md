@@ -2,7 +2,7 @@
 
 Label 是独立的样品标签编辑及 A4 打印工具。使用共享 AppShell、字段、日期、选择控件、通知和会话保护。普通账号需在 PassAuth 明确开通 Label；模板按登录账号保存在 Label 独立 SQLite 中，带版本冲突保护。当前代码已接入运行入口，生产部署单独授权。
 
-公司、联系人和生产商均可直接输入临时文字，也可通过旁边的下拉按钮选取 Folio 资料。公司选项为我方主体，生产商为可用主体，联系人为独立联系人。临时文字仅保存到当前样品，不回写 Folio；修改已选资料的文字会解除该字段的来源关联。保存标签保留稳定 ID、资料版本与显示内容，不按名称匹配；打印前重新读取 Folio，失效或版本变化时须明确更新所选资料。联系人维护位于 Folio 的“联系人”，不在 Label 改共同资料。
+公司、联系人和生产商均可直接输入临时文字，也可通过旁边的下拉按钮选取 Folio 资料。公司选项为我方主体，生产商为可用主体，联系人按所属主体、姓名和角色显示对应电话。临时文字仅保存到当前样品，不回写 Folio；修改已选资料的文字会解除该字段的来源关联。保存标签保留稳定 ID、资料版本与显示内容，不按名称匹配；打印前重新读取 Folio，失效或版本变化时须明确更新所选资料。可通过“在 Folio 管理”打开所属主体，在主体详情的“联系人”区域维护。
 
 默认进入“每张不同”：逐份新增、复制或删除样品，每份打印 1 张，最多 50 份。点击预览中的标签可切换到对应样品。“相同内容密铺”使用第一份样品的内容，可铺满一页或指定 1–500 张；切回每张不同仍保留所有样品。一个账号保存一份工作内容，保存带版本冲突保护，不是共享模板或历史标签档案。
 
@@ -23,11 +23,11 @@ Label 是独立的样品标签编辑及 A4 打印工具。使用共享 AppShell�
 ```bash
 NODE_ENV=development node --import tsx backend/apps/folio/scripts/labelQa.ts
 NODE_ENV=development node --import tsx backend/apps/label/scripts/labelQa.ts
-LABEL_DEV_SERVER_URL=http://127.0.0.1:18899 npm --workspace ./frontend/apps/label run dev -- --port 5184 --strictPort
-FOLIO_DEV_SERVER_URL=http://127.0.0.1:18897 npm --workspace ./frontend/apps/folio run dev -- --port 5185 --strictPort
+PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:18897 LABEL_DEV_SERVER_URL=http://127.0.0.1:18899 VITE_FOLIO_WEB_ORIGIN=http://127.0.0.1:5185 npm --workspace ./frontend/apps/label run dev -- --port 5184 --strictPort
+PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:18897 FOLIO_DEV_SERVER_URL=http://127.0.0.1:18897 npm --workspace ./frontend/apps/folio run dev -- --port 5185 --strictPort
 ```
 
-Label 地址 `http://127.0.0.1:5184/trada/label/`；联系人入口 `http://127.0.0.1:5185/trada/folio/?view=contacts`。样例为“样品公司（验收）”“样品生产商（验收）”“样品联系人”，脚本幂等复用且不覆盖人工改动。各终端 Ctrl-C 停止本次服务；保留验收库与样张，若需重置只在核对独占且完成备份后处理 `.codex-local/label-qa/`，不删除其他应用资料。
+Label 地址 `http://127.0.0.1:5184/trada/label/`；主体入口 `http://127.0.0.1:5185/trada/folio/?view=entities`，打开“样品公司（验收）”查看联系人。样例为“样品公司（验收）”“样品生产商（验收）”“样品联系人”，脚本幂等复用且不覆盖人工改动。各终端 Ctrl-C 停止本次服务；保留验收库与样张，若需重置只在核对独占且完成备份后处理 `.codex-local/label-qa/`，不删除其他应用资料。
 
 验证：`npm --workspace ./frontend/apps/label run test:run`、`npm --workspace ./frontend/apps/label run lint`、`npm --workspace ./frontend/apps/label run build`。打印验收使用实际 CSS A4 页面，自动化 PDF 导出需 `preferCSSPageSize: true`，不能使用 Playwright 默认 Letter 纸张。
 

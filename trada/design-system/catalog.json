@@ -14981,139 +14981,12 @@
             "normalizer": "updateLocation",
             "possibleTargets": [
               "folio-catalog",
-              "folio-contacts",
               "folio-history",
               "folio-tasks"
             ],
             "reason": "kind fallback accepts catalog key or activity view and is normalized to view after boot",
             "sourceSha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
           }
-        },
-        {
-          "id": "folio-contacts",
-          "urlState": "view=contacts&record=:contactId",
-          "entry": "frontend/apps/folio/src/FolioContactsPage.tsx",
-          "owner": "frontend/apps/folio",
-          "states": [
-            "normal",
-            "empty",
-            "loading",
-            "error",
-            "401",
-            "403",
-            "readonly"
-          ],
-          "disposition": "converge",
-          "runtimeEvidence": "unverified",
-          "evidence": [
-            {
-              "kind": "source",
-              "path": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de"
-            },
-            {
-              "kind": "source",
-              "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
-            },
-            {
-              "kind": "test",
-              "path": "frontend/apps/folio/src/App.test.tsx",
-              "sha256": "e8577f1d64b3f9a3f67b02d24e7981207c55faebb9e7fa8fd099838ebee36b8f"
-            }
-          ],
-          "urlProof": [
-            {
-              "location": "query",
-              "key": "view",
-              "value": "contacts",
-              "kind": "literal",
-              "source": "frontend/apps/folio/src/App.tsx",
-              "anchors": [
-                "new URLSearchParams(window.location.search).get('view')",
-                "const ACTIVITY_VIEWS = new Set(['contacts', 'history', 'tasks'])"
-              ],
-              "limits": "独立活动任务，数据权限仍由服务端强制"
-            },
-            {
-              "location": "query",
-              "key": "record",
-              "value": ":contactId",
-              "kind": "dynamic",
-              "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "anchors": [
-                "new URLSearchParams(window.location.search).get('record')"
-              ],
-              "limits": "当前可读取联系人ID；失效清除；未保存编辑离开前确认",
-              "optional": true
-            }
-          ],
-          "unknowns": [
-            "当前源码与测试仅为静态来源；未运行浏览器任务或证明任何列出的状态",
-            "真实角色/安全样例、刷新后流程、窄屏/键盘/读屏/减少动效未验",
-            "states 为待核验检查维度；各状态的适用性与真实行为尚未逐项确认，未声明 n/a。"
-          ],
-          "archetype": "list",
-          "surface": "table",
-          "listGroup": "master-data",
-          "columns": [
-            "identity",
-            "contact",
-            "status",
-            "actions"
-          ],
-          "columnBindings": [
-            {
-              "table": "contacts",
-              "key": "th@117:1",
-              "label": "姓名",
-              "semantic": "identity",
-              "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de",
-              "line": 117,
-              "kind": "th-position"
-            },
-            {
-              "table": "contacts",
-              "key": "th@117:2",
-              "label": "联系电话",
-              "semantic": "contact",
-              "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de",
-              "line": 117,
-              "kind": "th-position"
-            },
-            {
-              "table": "contacts",
-              "key": "th@117:3",
-              "label": "所属主体",
-              "semantic": "identity",
-              "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de",
-              "line": 117,
-              "kind": "th-position"
-            },
-            {
-              "table": "contacts",
-              "key": "th@117:4",
-              "label": "资料状态",
-              "semantic": "status",
-              "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de",
-              "line": 117,
-              "kind": "th-position"
-            },
-            {
-              "table": "contacts",
-              "key": "th@117:5",
-              "label": "操作",
-              "semantic": "actions",
-              "source": "frontend/apps/folio/src/FolioContactsPage.tsx",
-              "sourceSha256": "0810e27866b62604bceba318da23ba48b4a872cdf853ed6e9375164ff01c27de",
-              "line": 117,
-              "kind": "th-position"
-            }
-          ]
         },
         {
           "id": "folio-history",
@@ -16166,7 +16039,6 @@
         "basis": "现有真实清单入口可由下列 pageId 查证",
         "pageIds": [
           "folio-catalog",
-          "folio-contacts",
           "folio-history",
           "folio-tasks",
           "folio-embedded"

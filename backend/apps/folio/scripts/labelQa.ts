@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import express from 'express'
 
 import { createApp } from '../server/createApp.js'
 import { createRepository } from '../server/repository.js'
@@ -32,7 +33,16 @@ if (existsSync(marker)) {
   writeFileSync(marker, JSON.stringify(ids, null, 2), { flag: 'wx', mode: 0o600 })
 }
 
-const server = createApp(repository, { labelToken: token, authOverride: { authUserId: 'qa:label', username: 'qa-label', displayName: 'Label 验收', isPlatformAdmin: true, canEdit: true } }).listen(18897, '127.0.0.1', () => {
+const actor = { authUserId: 'qa:label', username: 'qa-label', displayName: 'Label 验收', isPlatformAdmin: true, canEdit: true }
+const fixture = express()
+fixture.get('/api/passauth/readonly-preview', (_request, response) => {
+  response.json({ actor: { accountId: actor.authUserId, username: actor.username, displayName: actor.displayName }, canStart: false, invalid: false, context: null, accounts: [], modules: ['folio', 'label'] })
+})
+fixture.get('/api/auth/preferences/theme', (_request, response) => {
+  response.json({ theme: 'turquoise', revision: 0 })
+})
+fixture.use(createApp(repository, { labelToken: token, authOverride: actor }))
+const server = fixture.listen(18897, '127.0.0.1', () => {
   console.log(JSON.stringify({ url: 'http://127.0.0.1:18897', database, ids }))
 })
 function shutdown() { server.close(() => { repository.close(); process.exit(0) }) }

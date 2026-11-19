@@ -1,7 +1,7 @@
 import { HttpError } from './httpError.js'
 
 export interface FolioEntity { id: string; version: number; code?: string | null; name: string; usage: string[] }
-export interface FolioContact { id: string; version: number; name: string; phone: string; entityId: string; entityVersion: number }
+export interface FolioContact { id: string; version: number; name: string; phone: string; role?: string; entityId: string; entityVersion: number }
 export interface FolioCatalog { entities: FolioEntity[]; contacts: FolioContact[] }
 export interface FolioCatalogOptions { baseUrl?: string; token?: string; fetcher?: typeof fetch }
 
@@ -19,20 +19,20 @@ function version(input: unknown): number {
 }
 function parseCatalog(input: unknown): FolioCatalog {
   const data = object(input)
-  if (!Array.isArray(data.entities) || !Array.isArray(data.contacts) || data.entities.length > 10_000 || data.contacts.length > 20_000) throw new Error('invalid catalog arrays')
+  if (!Array.isArray(data.entities) || !Array.isArray(data.contacts) || data.entities.length > 10_000 || data.contacts.length > 220_000) throw new Error('invalid catalog arrays')
   const entities: FolioEntity[] = data.entities.map((item) => {
     const entity = object(item)
     if (!Array.isArray(entity.usage) || entity.usage.length > 20) throw new Error('invalid entity usage')
     return { id: text(entity.id, 100), version: version(entity.version), code: entity.code == null || typeof entity.code === 'string' && !entity.code.trim() ? null : text(entity.code, 100), name: text(entity.name), usage: entity.usage.map((value: unknown) => text(value, 100)) }
   })
-  const entityIds = new Set(entities.map((entity) => entity.id))
-  if (entityIds.size !== entities.length) throw new Error('duplicate entity')
+  const entityVersions = new Map(entities.map((entity) => [entity.id, entity.version]))
+  if (entityVersions.size !== entities.length) throw new Error('duplicate entity')
   const contacts: FolioContact[] = data.contacts.map((item) => {
     const contact = object(item)
     const entityId = text(contact.entityId, 100)
     const entityVersion = version(contact.entityVersion)
-    if (!entities.some((entity) => entity.id === entityId && entity.version === entityVersion)) throw new Error('unknown contact entity')
-    return { id: text(contact.id, 100), version: version(contact.version), name: text(contact.name), phone: text(contact.phone, 100), entityId, entityVersion }
+    if (entityVersions.get(entityId) !== entityVersion) throw new Error('unknown contact entity')
+    return { id: text(contact.id, 100), version: version(contact.version), name: text(contact.name), phone: text(contact.phone, 100), ...(contact.role === undefined ? {} : { role: text(contact.role, 40) }), entityId, entityVersion }
   })
   if (new Set(contacts.map((contact) => contact.id)).size !== contacts.length) throw new Error('duplicate contact')
   return { entities, contacts }

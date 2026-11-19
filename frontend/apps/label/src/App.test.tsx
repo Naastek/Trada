@@ -611,6 +611,26 @@ it('saves and prints temporary source text without retaining the previous Folio 
   print.mockRestore()
 })
 
+it('saves the specific phone selected by role for a contact', async () => {
+  vi.mocked(api.catalog).mockResolvedValue({
+    entities: [{ id: 'entity', version: 3, name: '资料公司', usage: ['我方主体'] }],
+    contacts: [
+      { id: 'sales', version: 2, name: '示例联系人', role: '销售', phone: '00000001', entityId: 'entity', entityVersion: 3 },
+      { id: 'quality', version: 2, name: '示例联系人', role: '质量', phone: '00000002', entityId: 'entity', entityVersion: 3 },
+    ],
+  })
+  vi.mocked(api.save).mockImplementation(async value => ({ template: value, version: 1 }))
+  await renderEditor()
+  fireEvent.click(screen.getByRole('combobox', { name: '选择联系人资料' }))
+  expect(await screen.findByRole('option', { name: /示例联系人（销售） 00000001/ })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('option', { name: /示例联系人（质量） 00000002/ }))
+  expect(screen.getByRole('textbox', { name: '联系人' })).toHaveValue('示例联系人 00000002')
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() => expect(api.save).toHaveBeenCalled())
+  expect(vi.mocked(api.save).mock.calls[0][0].fields.find(field => field.kind === 'contact'))
+    .toMatchObject({ sourceId: 'quality', sourceVersion: 2, value: '示例联系人 00000002' })
+})
+
 it('can bind a Folio selection again after temporary typing', async () => {
   vi.mocked(api.catalog).mockResolvedValue({entities:[{id:'entity',version:3,name:'资料公司',usage:['我方主体']}],contacts:[]})
   vi.mocked(api.save).mockImplementation(async value => ({template:value,version:1}))

@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { DatabaseSync } from 'node:sqlite'
+import { backup, DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { HttpError } from './httpError.js'
@@ -47,6 +47,31 @@ describe('Folio SQLite repository', () => {
     expect(repository.getRecord('entities', entity.id)).toEqual(entity)
     expect(repository.getContact(contact.id)).toEqual(contact)
     expect(repository.listContactRevisions(contact.id)).toEqual([expect.objectContaining({ contact, actorAuthUserId: 'editor', actorDisplayName: '编辑者' })])
+  })
+  it('restores old and new contact backups without rewriting earlier revisions', async () => {
+    const entity = repository.createRecord({ kind: 'entities', fields: { 全名: '备份验收主体', 所属集团: [], 主体用途: ['我方主体'], 资料状态: '正常' }, actorAuthUserId: 'admin' })
+    const input = { entityId: entity.id, name: '旧联系人', phone: '00000000', status: '正常' as const, actorAuthUserId: 'editor', actorDisplayName: null }
+    const legacy = repository.createContact(input)
+    const db = new DatabaseSync(database)
+    const oldBackup = join(directory, 'old.sqlite')
+    try {
+      db.exec('alter table folio_contacts drop column role_phones_json')
+      await backup(db, oldBackup)
+    } finally { db.close() }
+    const restored = createRepository(oldBackup)
+    try {
+      expect(restored.getContact(legacy.id)).toEqual(legacy)
+      const rolePhones = [{ role: '销售', phone: '00000001' }, { role: '质量', phone: '00000002' }]
+      const updated = restored.updateContact(legacy.id, legacy.version, { ...input, rolePhones })
+      const newBackup = join(directory, 'new.sqlite')
+      const restoredDb = new DatabaseSync(oldBackup)
+      try { await backup(restoredDb, newBackup) } finally { restoredDb.close() }
+      const reopened = createRepository(newBackup)
+      try {
+        expect(reopened.getContact(legacy.id)).toEqual({ ...updated, rolePhones })
+        expect(reopened.listContactRevisions(legacy.id).map(row => row.contact)).toEqual([updated, legacy])
+      } finally { reopened.close() }
+    } finally { restored.close() }
   })
   it('rejects concurrent optimistic writes and source remapping', () => {
     const created = repository.createRecord({ kind: 'groups', fields: group(), actorAuthUserId: 'admin' })

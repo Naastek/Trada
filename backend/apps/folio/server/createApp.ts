@@ -1,7 +1,7 @@
 import { registerCapabilityRoutes } from './capabilityPermissions.js'
 import { requiredCapabilities } from './capabilityPolicy.js'
 import express from 'express'
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { getTradaApp } from '@trada/shared/appManifest'
 
 import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
@@ -61,7 +61,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (!a.length || !b.length || a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(401, 'Folio 服务认证失败')
       const entities = repository.listRecords().filter((record) => record.kind === 'entities' && record.availability === 'available' && record.fields['资料状态'] === '正常' && typeof record.fields['全名'] === 'string' && record.fields['全名'].trim()).map((record) => ({ id: record.id, version: record.version, code: record.code, name: String(record.fields['全名']), usage: Array.isArray(record.fields['主体用途']) ? record.fields['主体用途'] : [] }))
       const available = new Map(entities.map((entity) => [entity.id, entity.version]))
-      const contacts = repository.listContacts().filter((contact) => contact.status === '正常' && available.has(contact.entityId)).map((contact) => ({ id: contact.id, version: contact.version, name: contact.name, phone: contact.phone, entityId: contact.entityId, entityVersion: available.get(contact.entityId)! }))
+      const contacts = repository.listContacts().flatMap((contact) => {
+        const entityVersion = available.get(contact.entityId)
+        if (contact.status !== '正常' || entityVersion === undefined) return []
+        const base = { version: contact.version, name: contact.name, entityId: contact.entityId, entityVersion }
+        const roles = (contact.rolePhones ?? []).map(({ role, phone }) => ({
+          ...base, role, phone,
+          id: createHash('sha256').update(JSON.stringify([contact.id, role])).digest('hex'),
+        }))
+        return contact.phone ? [{ ...base, id: contact.id, phone: contact.phone }, ...roles] : roles
+      })
       response.json({ entities, contacts })
     } catch (error) { next(error) }
   })
@@ -131,10 +140,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const assignee = async (request: AuthenticatedRequest, id: string) => { const { actor, task } = viewTaskFor(request, id); if (!options.taskAssignees) throw new HttpError(503, '处理人目录尚未配置'); const accountId = requiredText(request.body?.assigneeAuthUserId, '处理人'); const candidates = await options.taskAssignees(); const selected = candidates.find((item) => item.id === accountId); if (!selected || task.type === 'projection_exception' && !selected.isPlatformAdmin) throw new HttpError(400, '处理人当前不具备处理权限'); return { actor, selected } }
   app.get('/api/bootstrap', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); response.json({ ...(repository.primary ? { masterDataMode: 'primary' } : {}), ...(options.readModel ? { masterDataMode: options.readModel.mode === 'production' ? 'read-model' : 'read-model-preview' } : {}), actor: { authUserId: actor.authUserId, displayName: actor.displayName, isPlatformAdmin: actor.isPlatformAdmin, canEdit: actor.canEdit, permissionKeys: repository.permissions.get(actor.authUserId, actor.isPlatformAdmin).effectivePermissionKeys }, catalogs: unifiedProducts ? unifiedCatalogs : CATALOGS, records: repository.permissions.allows(actor, 'records.view') ? repository.listRecords() : [], sync: repository.permissions.allows(actor, 'records.view') ? options.readModel?.getStatus() ?? options.sync?.getStatus() ?? { configured: false, running: false, conflicts: [], counts: {} } : { configured: false, running: false, conflicts: [], counts: {} } }) })
   app.get('/api/requests/:key', (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); if (!repository.primary) throw new HttpError(404, '保存结果不存在'); const result = repository.primary.readRequest(actor.authUserId, String(request.params.key)); if (result && typeof result === 'object' && 'entityId' in result) repository.permissions.assert(actor, 'contacts.view'); response.json({ result }) } catch (error) { next(error) } })
-  app.get('/api/contacts', (request, response) => { requireActor(request as AuthenticatedRequest); response.json({ contacts: repository.listContacts() }) })
+  app.get('/api/contacts', (request, response) => { requireActor(request as AuthenticatedRequest)
+    const { entityId } = request.query
+    if (entityId !== undefined && (typeof entityId !== 'string' || !entityId.trim())) throw new HttpError(400, '所属主体无效')
+    response.json({ contacts: repository.listContacts(entityId) }) })
   app.get('/api/contacts/:id/revisions', (request, response, next) => { try { requireActor(request as AuthenticatedRequest); response.json({ revisions: repository.listContactRevisions(String(request.params.id)) }) } catch (error) { next(error) } })
-  app.post('/api/contacts', (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); const input = request.body ?? {}; const create = () => repository.createContact({ entityId: input.entityId, name: input.name, phone: input.phone, status: input.status ?? '正常', actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName }); const contact = repository.primary ? repository.primary.execute(actor.authUserId, request.get('x-folio-request-id'), { contacts: input }, create) : create(); response.status(201).json({ contact }) } catch (error) { next(error) } })
-  app.put('/api/contacts/:id', (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); const input = request.body ?? {}; const contact = repository.updateContact(String(request.params.id), version(input.version), { entityId: input.entityId, name: input.name, phone: input.phone, status: input.status, actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName, confirmDeactivate: input.confirmDeactivate === true }); response.json({ contact }) } catch (error) { next(error) } })
+  app.post('/api/contacts', (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); const input = request.body ?? {}; const create = () => repository.createContact({ entityId: input.entityId, name: input.name, phone: input.phone, rolePhones: input.rolePhones, status: input.status ?? '正常', actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName }); const contact = repository.primary ? repository.primary.execute(actor.authUserId, request.get('x-folio-request-id'), { contacts: input }, create) : create(); response.status(201).json({ contact }) } catch (error) { next(error) } })
+  app.put('/api/contacts/:id', (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); const input = request.body ?? {}; const contact = repository.updateContact(String(request.params.id), version(input.version), { entityId: input.entityId, name: input.name, phone: input.phone, rolePhones: input.rolePhones, status: input.status, actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName, confirmDeactivate: input.confirmDeactivate === true }); response.json({ contact }) } catch (error) { next(error) } })
   app.get('/api/records/:kind/:id/impact', (request, response) => { requireActor(request as AuthenticatedRequest); const recordKind = kind(String(request.params.kind)); const id = String(request.params.id); const contacts = recordKind === 'entities' && repository.permissions.allows(requireActor(request as AuthenticatedRequest), 'contacts.view') ? repository.listContactReferences(id).map((item) => ({ id: item.id, kind: 'contacts', code: null, label: item.name })) : []; response.json({ references: [...repository.listReferences(id), ...contacts], sourceMappings: repository.listSourceMappings().filter((mapping) => mapping.recordId === id) }) })
   app.get('/api/records/:kind/:id', (request, response) => { requireActor(request as AuthenticatedRequest); const recordKind = kind(String(request.params.kind)); response.json({ record: repository.getRecord(recordKind, String(request.params.id)) }) })
   app.get('/api/records/:kind/:id/history', async (request, response, next) => { try { requireActor(request as AuthenticatedRequest); const recordKind = kind(String(request.params.kind)); response.json({ revisions: repository.listRecordRevisions(recordKind, String(request.params.id)), changes: await hydrateHistoryActors(repository.listRecordChanges(recordKind, String(request.params.id))) }) } catch (error) { next(error) } })
