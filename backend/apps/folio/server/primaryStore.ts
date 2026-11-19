@@ -23,23 +23,22 @@ export function createPrimaryStore(db: DatabaseSync) {
     create table if not exists folio_primary_requests (actor text not null, request_key text not null, hash text not null, result_json text not null, primary key(actor,request_key));
   `)
   if (!(db.prepare('pragma table_info(folio_primary_receipts)').all() as Row[]).some(row => row.name === 'create_attempted')) db.exec('alter table folio_primary_receipts add column create_attempted integer not null default 0')
-  for (const [table, kind] of [['folio_records', 'new.kind'], ['folio_contacts', "'contacts'"]] as const) {
-    for (const event of ['insert', 'update'] as const) {
-      db.exec(`create trigger if not exists ${table}_primary_${event} after ${event} on ${table}
-        ${event === 'update' ? 'when new.version != old.version' : ''}
-        begin
-          insert into folio_primary_deliveries(record_id,kind,version,target) values(new.id,${kind},new.version,'backup')
-          on conflict(record_id,target) do update set version=excluded.version,state='pending',error=null,finished_at=null;
-          ${table === 'folio_records' ? `insert into folio_primary_deliveries(record_id,kind,version,target) values(new.id,new.kind,new.version,'projection')
-          on conflict(record_id,target) do update set version=excluded.version,state='pending',error=null,finished_at=null;` : ''}
-        end;`)
-    }
+  db.exec(`drop trigger if exists folio_contacts_primary_insert;
+    drop trigger if exists folio_contacts_primary_update;`)
+  for (const event of ['insert', 'update'] as const) {
+    db.exec(`create trigger if not exists folio_records_primary_${event} after ${event} on folio_records
+      ${event === 'update' ? 'when new.version != old.version' : ''}
+      begin
+        insert into folio_primary_deliveries(record_id,kind,version,target) values(new.id,new.kind,new.version,'backup')
+        on conflict(record_id,target) do update set version=excluded.version,state='pending',error=null,finished_at=null;
+        insert into folio_primary_deliveries(record_id,kind,version,target) values(new.id,new.kind,new.version,'projection')
+        on conflict(record_id,target) do update set version=excluded.version,state='pending',error=null,finished_at=null;
+      end;`)
   }
   // Reopen is non-destructive: existing completion/error evidence is retained.
   db.exec(`insert or ignore into folio_primary_deliveries(record_id,kind,version,target) select id,kind,version,'backup' from folio_records where kind!='memberships';
-    insert or ignore into folio_primary_deliveries(record_id,kind,version,target) select id,kind,version,'projection' from folio_records where kind!='memberships';
-    insert or ignore into folio_primary_deliveries(record_id,kind,version,target) select id,'contacts',version,'backup' from folio_contacts;`)
-  const jobs = (): DeliveryJob[] => (db.prepare('select * from folio_primary_deliveries order by rowid').all() as Row[]).map(row => ({ recordId: String(row.record_id), kind: String(row.kind), version: Number(row.version), target: row.target as DeliveryTarget, state: row.state as DeliveryJob['state'], error: row.error === null ? null : String(row.error), finishedAt: row.finished_at === null ? null : String(row.finished_at) }))
+    insert or ignore into folio_primary_deliveries(record_id,kind,version,target) select id,kind,version,'projection' from folio_records where kind!='memberships';`)
+  const jobs = (): DeliveryJob[] => (db.prepare('select * from folio_primary_deliveries where kind not in (\'contacts\', \'memberships\') order by rowid').all() as Row[]).map(row => ({ recordId: String(row.record_id), kind: String(row.kind), version: Number(row.version), target: row.target as DeliveryTarget, state: row.state as DeliveryJob['state'], error: row.error === null ? null : String(row.error), finishedAt: row.finished_at === null ? null : String(row.finished_at) }))
   return {
     jobs,
     nextCode(kind: RecordKind) {

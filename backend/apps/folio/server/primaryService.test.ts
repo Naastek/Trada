@@ -59,13 +59,14 @@ it('recovers an uncertain create by stable ID and leaves a newer edit pending un
   } finally { await service.stop(); repository.close() }
 })
 
-it('backs up parent links, local attachments and contacts, while network failure cannot block local edits', async () => {
+it('backs up parent links and attachments while keeping contacts in Folio', async () => {
   const repository = createRepository(':memory:', { primary: true })
   const fixture = primaryBackupFixture()
   const service = createPrimaryService(repository, createFeishuClient(fixture.config, fixture.fetcher))
   try {
     const file = repository.primary!.upload({ data: Buffer.from('%PDF-1.7\nfixture'), name: '资质.pdf', type: 'application/pdf', actorAuthUserId: 'admin' })
-    const entity = repository.createRecord({ kind: 'entities', fields: normalizeFields('entities', { 全名: '主体', 主体用途: ['我方主体'], 营业执照: [file], 资料状态: '正常' }), actorAuthUserId: 'admin' })
+    const group = repository.createRecord({ kind: 'groups', fields: normalizeFields('groups', { 集团名称: '集团', 资料状态: '正常' }), actorAuthUserId: 'admin' })
+    const entity = repository.createRecord({ kind: 'entities', fields: normalizeFields('entities', { 全名: '主体', 所属集团: [group.id], 主体用途: ['我方主体'], 营业执照: [file], 资料状态: '正常' }), actorAuthUserId: 'admin' })
     const contact = repository.createContact({ entityId: entity.id, name: '联系人', phone: '00000000', status: '正常', actorAuthUserId: 'admin', actorDisplayName: '管理员' })
     fixture.offline(true)
     await service.run()
@@ -74,6 +75,9 @@ it('backs up parent links, local attachments and contacts, while network failure
     fixture.offline(false)
     await service.run()
     expect(fixture.records.get('entities')![0].fields['营业执照']).toEqual([expect.objectContaining({ file_token: expect.stringMatching(/^remote_/) })])
-    expect(fixture.records.get('contacts')![0].fields).toMatchObject({ 'Folio ID': contact.id, 姓名: '联系人', 所属主体: [fixture.records.get('entities')![0].record_id] })
+    expect(fixture.records.get('entities')![0].fields['所属集团']).toEqual([fixture.records.get('groups')![0].record_id])
+    expect(repository.getContact(contact.id)).toEqual(contact)
+    expect(service.status().primary.deliveries.some(job => job.recordId === contact.id)).toBe(false)
+    expect(fixture.operations.some(operation => /tbl_(contacts|memberships)/.test(operation))).toBe(false)
   } finally { await service.stop(); repository.close() }
 })

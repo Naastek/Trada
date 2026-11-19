@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { createRepository } from './repository.js'
 import { normalizeFields } from './catalog.js'
@@ -34,5 +35,34 @@ describe('Folio authoritative storage', () => {
       expect(repository.primary!.download(saved.fileToken).data).toEqual(input.data)
       expect(() => repository.primary!.upload({ ...input, data: Buffer.from('not a pdf') })).toThrow(/附件/)
     } finally { repository.close() }
+  })
+  it('retires pre-existing contact backup triggers and jobs when reopening a primary database', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'folio-primary-retired-backup-'))
+    const path = join(directory, 'test.sqlite')
+    let repository = createRepository(path, { primary: true })
+    try {
+      const entity = repository.createRecord({ kind: 'entities', fields: normalizeFields('entities', { 全名: '主体', 主体用途: ['我方主体'], 资料状态: '正常' }), actorAuthUserId: 'admin' })
+      const input = { entityId: entity.id, name: '联系人', phone: '00000000', status: '正常' as const, actorAuthUserId: 'admin', actorDisplayName: '管理员' }
+      repository.close()
+      const db = new DatabaseSync(path)
+      try {
+        for (const event of ['insert', 'update']) {
+          db.exec(`create trigger folio_contacts_primary_${event} after ${event} on folio_contacts begin
+            insert or replace into folio_primary_deliveries(record_id,kind,version,target)
+            values(new.id,'contacts',new.version,'backup');
+          end;`)
+        }
+        db.exec("insert into folio_primary_deliveries(record_id,kind,version,target,state) values('legacy','contacts',1,'backup','failed')")
+      } finally { db.close() }
+      repository = createRepository(path, { primary: true })
+      const contact = repository.createContact(input)
+      const updated = repository.updateContact(contact.id, contact.version, { ...input, name: '新联系人' })
+      expect(repository.getContact(contact.id)).toEqual(updated)
+      expect(repository.primary!.jobs().map(job => job.recordId)).toEqual([entity.id, entity.id])
+      const check = new DatabaseSync(path, { readOnly: true })
+      try {
+        expect(check.prepare("select record_id, version from folio_primary_deliveries where kind='contacts'").all()).toEqual([{ record_id: 'legacy', version: 1 }])
+      } finally { check.close() }
+    } finally { repository.close(); rmSync(directory, { recursive: true, force: true }) }
   })
 })

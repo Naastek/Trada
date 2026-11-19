@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { catalogFor, type AttachmentValue } from './catalog.js'
 import { externalLinks, textCell } from './feishuCodec.js'
-import { FeishuError, type ExternalField, type ExternalRecord, type FeishuClient } from './feishuClient.js'
+import { FeishuError, FOLIO_KINDS, type FeishuKind, type ExternalField, type ExternalRecord, type FeishuClient } from './feishuClient.js'
 import type { Repository } from './repository.js'
 import type { ProjectionStatus, ProjectionSummary } from './projectionService.js'
 
@@ -9,9 +9,6 @@ const idField = 'Folio ID'
 const codeField = 'Folio编号'
 const versionField = 'Folio版本'
 const availabilityField = 'Folio状态'
-const contactFields = [{ name: '所属主体', type: 'link', target: 'entities' }, { name: '姓名', type: 'text' }, { name: '联系电话', type: 'text' }, { name: '资料状态', type: 'select' }] as const
-const kinds = ['groups', 'entities', 'products', 'skus', 'locations', 'contacts'] as const
-type Kind = typeof kinds[number]
 type Projection = { run(): Promise<ProjectionSummary>; status(): ProjectionStatus }
 const scalar = (value: unknown) => value === undefined || value === null ? null : textCell(value)
 
@@ -19,12 +16,12 @@ const scalar = (value: unknown) => value === undefined || value === null ? null 
 export function createPrimaryService(repository: Repository, client: FeishuClient | null, projection?: Projection, automatic?: { run(): Promise<{ errors: number; error: string }> }) {
   const store = repository.primary
   if (!store || repository.readModel) throw new Error('Folio 正式资料服务要求独立的正式资料库')
-  const deliveryKinds = kinds.filter(kind => !repository.unifiedProducts || kind !== 'skus')
+  const deliveryKinds = FOLIO_KINDS.filter(kind => !repository.unifiedProducts || kind !== 'skus')
   let inFlight: Promise<unknown> | null = null
   function status() {
     const deliveries = store!.jobs().filter(job => !repository.unifiedProducts || job.kind !== 'skus')
     return { configured: Boolean(client), running: Boolean(inFlight), conflicts: [], counts: {},
-      primary: { deliveries, backupConfigured: Boolean(client?.config.backupContacts) },
+      primary: { deliveries, backupConfigured: Boolean(client) },
       ...(projection ? { projection: projection.status() } : {}),
     }
   }
@@ -39,9 +36,9 @@ export function createPrimaryService(repository: Repository, client: FeishuClien
       return intake?.errors ? { ...result, status: 'failed', errors: (result?.errors ?? 0) + intake.errors, conflicts: result?.conflicts ?? 0 } : result ?? { status: 'unconfigured', errors: 0, conflicts: 0 }
     } catch { for (const job of jobs) store!.finish(job.recordId, 'projection', job.version, 'failed', '应用同步失败，请重试'); return { status: 'failed', errors: 1, conflicts: 0 } }
   }
-  function assertSchema(kind: Kind, fields: ExternalField[]) {
+  function assertSchema(kind: FeishuKind, fields: ExternalField[]) {
     const required = [{ name: idField, type: 1 }, { name: codeField, type: 1 }, { name: versionField, type: 2 }, { name: availabilityField, type: 1 }]
-    const definitions = kind === 'contacts' ? contactFields : catalogFor(kind, repository.unifiedProducts).fields
+    const definitions = catalogFor(kind, repository.unifiedProducts).fields
     const types: Record<string, number[]> = { text: [1], number: [2], select: [3], multiSelect: [4], link: [18, 21], attachment: [17], date: [5] }
     if (required.some(item => !fields.some(field => field.field_name === item.name && field.type === item.type)) || definitions.some(item => !fields.some(field => field.field_name === item.name && types[item.type].includes(field.type)))) throw new FeishuError('飞书备份表结构不完整，请核对备份字段配置')
   }
@@ -49,9 +46,9 @@ export function createPrimaryService(repository: Repository, client: FeishuClien
     const jobs = status().primary.deliveries.filter(job => job.target === 'backup')
     if (!jobs.length) return
     try {
-      if (!client?.config.backupContacts) throw new FeishuError('飞书备份尚未完整配置')
+      if (!client) throw new FeishuError('飞书备份尚未完整配置')
       // Validate every destination before the first external mutation.
-      const snapshots = new Map<Kind, ExternalRecord[]>()
+      const snapshots = new Map<FeishuKind, ExternalRecord[]>()
       for (const kind of deliveryKinds) {
         assertSchema(kind, await client.listFields(kind))
         const rows = await client.listRecords(kind)
@@ -62,9 +59,9 @@ export function createPrimaryService(repository: Repository, client: FeishuClien
       }
       for (const kind of deliveryKinds) for (const job of jobs.filter(item => item.kind === kind)) {
         try {
-          const record = kind === 'contacts' ? repository.getContact(job.recordId) : repository.getSyncRecord(kind, job.recordId)
+          const record = repository.getSyncRecord(kind, job.recordId)
           const snapshotVersion = record.version
-          const receipt = store!.receipt(record.id, 'externalId' in record ? record.externalId : null)
+          const receipt = store!.receipt(record.id, record.externalId)
           const rows = snapshots.get(kind)!
           const marked = rows.find(row => scalar(row.fields[idField]) === record.id)
           let prior = marked ?? rows.find(row => row.record_id === receipt.externalId)
@@ -77,9 +74,9 @@ export function createPrimaryService(repository: Repository, client: FeishuClien
             } else store!.remoteDeleted(record.id)
           }
           const currentReceipt = store!.receipt(record.id)
-          const definitions = kind === 'contacts' ? contactFields : catalogFor(kind, repository.unifiedProducts).fields
-          const values: Record<string, unknown> = kind === 'contacts' && 'entityId' in record ? { 所属主体: [record.entityId], 姓名: record.name, 联系电话: record.phone, 资料状态: record.status } : 'fields' in record ? record.fields : {}
-          const encoded: Record<string, unknown> = { [idField]: record.id, [codeField]: 'code' in record ? record.code : null, [versionField]: snapshotVersion, [availabilityField]: values['资料状态'] === '归档' ? 'archived' : 'availability' in record ? record.availability : 'available' }
+          const definitions = catalogFor(kind, repository.unifiedProducts).fields
+          const values: Record<string, unknown> = record.fields
+          const encoded: Record<string, unknown> = { [idField]: record.id, [codeField]: record.code, [versionField]: snapshotVersion, [availabilityField]: values['资料状态'] === '归档' ? 'archived' : record.availability }
           for (const field of definitions) {
             const value = field.type === 'multiSelect' && values[field.name] == null ? [] : values[field.name]
             if (field.type === 'link') encoded[field.name] = (value as string[]).map(id => {

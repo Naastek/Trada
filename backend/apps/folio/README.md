@@ -12,7 +12,7 @@ Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体
 
 只读模型兼容切换前已可用的空状态资料：须在首批冻结基线中保持同一外部身份，基线修订有可用性证据（旧修订缺字段时须有切换前同身份消费映射），且基础记录未归档。历史修订或任一完整持久快照（包括拒收批次）出现明确状态决定、真实归档/删除或身份变化后，不再享有空值兼容；新记录及未知状态仍不可用。该兼容只恢复读模型可用性和正常投影，不改飞书空字段，不绕过必需父项或应用权限。
 
-联系人使用独立的 `folio_contacts` 与不可变版本表，按稳定主体 ID 关联姓名、联系电话和使用状态，由 Folio 授权账号在“联系人”页维护。在 legacy/read-model 兼容模式中该资料只存在 Folio SQLite，未加入原五表飞书同步；primary 模式另有专用联系人单向备份表，也不进入 FormDesk/Stoka/Richer 旧 consumer 目录。归档联系人或主体会立即退出 Label 新标签候选，已保存的标签应保留所选 ID、版本和文字快照。`GET /internal/label/catalog` 使用独立 `FOLIO_LABEL_TOKEN` 的 `x-folio-service-token` 头，仅返回可用主体 `{id,version,name,usage}` 与联系人 `{id,version,name,phone,entityId,entityVersion}`；未配置令牌时路由拒绝所有请求，既有 Folio 服务仍可运行。预发和生产环境配置非空令牌时必须满足共享强密钥校验。此路由只能经内网调用，公网反代不得开放 `/internal/*`。
+联系人使用独立的 `folio_contacts` 与不可变版本表，按稳定主体 ID 关联姓名、联系电话和使用状态，由 Folio 授权账号在“联系人”页维护。联系人由 Folio 保存，并通过专用接口供 Label 使用。归档联系人或主体会立即退出 Label 新标签候选，已保存的标签应保留所选 ID、版本和文字快照。`GET /internal/label/catalog` 使用独立 `FOLIO_LABEL_TOKEN` 的 `x-folio-service-token` 头，仅返回可用主体 `{id,version,name,usage}` 与联系人 `{id,version,name,phone,entityId,entityVersion}`；未配置令牌时路由拒绝所有请求，既有 Folio 服务仍可运行。预发和生产环境配置非空令牌时必须满足共享强密钥校验。此路由只能经内网调用，公网反代不得开放 `/internal/*`。
 
 旧资料库必须先在停止 Folio 写入与同步、完成 SQLite 在线备份和飞书字段核对后，使用显式迁移计划升级。新服务对尚未迁移的非空旧库拒绝启动，不在启动时改写业务数据。计划中的每条资料和来源基线都带版本及内容摘要；人工逐条核对新集团角色、主体归属、仓库所属和联系人后才将 `reviewed` 设为 `true`。计划文件包含真实资料，应存放在私有目录、权限 0600，不能提交。
 
