@@ -5,7 +5,7 @@ const API_ORIGIN = 'https://open.feishu.cn/open-apis/'
 export const FOLIO_KINDS = ['groups', 'entities', 'products', 'skus', 'locations'] as const
 export type FeishuKind = typeof FOLIO_KINDS[number]
 export interface FeishuTableConfig { tableId: string; codeFieldId: string; fields: Record<string, string> }
-export interface FeishuConfig { appId: string; appSecret: string; appToken: string; tables: Record<FeishuKind, FeishuTableConfig>; backupContacts?: FeishuTableConfig }
+export interface FeishuConfig { appId: string; appSecret: string; appToken: string; tables: Record<FeishuKind, FeishuTableConfig> }
 export interface ExternalRecord { record_id: string; fields: Record<string, unknown>; last_modified_by?: { id?: string }; last_modified_time?: number }
 export interface ExternalField { field_id: string; field_name: string; type: number; property?: { multiple?: boolean; table_id?: string; options?: Array<{ name: string; id?: string; color?: number }> } }
 export interface FeishuFieldInput { field_name: string; type: number; property?: ExternalField['property'] }
@@ -22,7 +22,7 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 function pageItems(data: Record<string, unknown>): unknown[] {
-  // Feishu returns null for a confirmed empty table (observed on contacts).
+  // Feishu returns null for a confirmed empty table.
   if (data.items === null && data.total === 0 && data.has_more === false) return []
   if (!Array.isArray(data.items) || typeof data.has_more !== 'boolean') throw new FeishuError('飞书分页结果不完整，本次同步已停止')
   return data.items
@@ -53,9 +53,7 @@ export function loadFeishuConfig(env: NodeJS.ProcessEnv): FeishuConfig | null {
     }
     tables[kind] = { tableId: identifier(table.tableId, 'tbl'), codeFieldId: identifier(table.codeFieldId, 'fld'), fields }
   }
-  const contact = raw.backupContacts ? object(raw.backupContacts) : null
-  const backupContacts = contact ? { tableId: identifier(contact.tableId, 'tbl'), codeFieldId: identifier(contact.codeFieldId, 'fld'), fields: Object.fromEntries(Object.entries(object(contact.fields)).map(([name,id]) => [name, identifier(id, 'fld')])) } : undefined
-  return { ...(backupContacts ? { backupContacts } : {}), appId: env.FOLIO_FEISHU_APP_ID.trim(), appSecret: env.FOLIO_FEISHU_APP_SECRET.trim(), appToken: identifier(raw.appToken, ''), tables }
+  return { appId: env.FOLIO_FEISHU_APP_ID.trim(), appSecret: env.FOLIO_FEISHU_APP_SECRET.trim(), appToken: identifier(raw.appToken, ''), tables }
 }
 
 export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch = fetch) {
@@ -86,8 +84,8 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
   }
   const tablesPath = `bitable/v1/apps/${encodeURIComponent(config.appToken)}/tables`
   const tableIdPath = (tableId: string) => `${tablesPath}/${encodeURIComponent(identifier(tableId, 'tbl'))}`
-  const tablePath = (kind: FeishuKind | 'contacts') => tableIdPath((kind === 'contacts' ? config.backupContacts! : config.tables[kind]).tableId)
-  const getRecord = async (kind: FeishuKind | 'contacts', id: string) => object((await request(`${tablePath(kind)}/records/${encodeURIComponent(id)}`)).record) as unknown as ExternalRecord
+  const tablePath = (kind: FeishuKind) => tableIdPath(config.tables[kind].tableId)
+  const getRecord = async (kind: FeishuKind, id: string) => object((await request(`${tablePath(kind)}/records/${encodeURIComponent(id)}`)).record) as unknown as ExternalRecord
   async function listAll<T>(path: string, pageSize = 500): Promise<T[]> {
     const result: T[] = []; const seen = new Set<string>(); let page = ''
     for (let index = 0; index < 100; index++) {
@@ -104,34 +102,23 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
     // Schema writes are only used by the explicitly invoked primary cutover setup.
     listTables: () => listAll<ExternalTable>(tablesPath, 100),
     listTableFields: (tableId: string) => listAll<ExternalField>(`${tableIdPath(tableId)}/fields`),
-    async tableHasRecords(tableId: string) {
-      const data = await request(`${tableIdPath(tableId)}/records?page_size=1`)
-      const items = pageItems(data)
-      if (!items.length && data.has_more) throw new FeishuError('飞书记录清单不完整，请核对')
-      return items.length > 0
-    },
-    async createTable(name: string) {
-      const data = await request(tablesPath, { method: 'POST', body: JSON.stringify({ table: { name, default_view_name: '备份资料', fields: [{ field_name: 'Folio ID', type: 1 }] } }) })
-      if (typeof data.table_id !== 'string' || !/^tbl[A-Za-z0-9_-]{3,120}$/.test(data.table_id)) throw new FeishuError('飞书建表回执不完整，请核对结果', true)
-      return data.table_id
-    },
     async createTableField(tableId: string, field: FeishuFieldInput) {
       const data = await request(`${tableIdPath(tableId)}/fields`, { method: 'POST', body: JSON.stringify(field) })
       const result = object(data.field)
       if (typeof result.field_id !== 'string') throw new FeishuError('飞书字段新增回执不完整，请核对结果', true)
       return result as unknown as ExternalField
     },
-    listFields: (kind: FeishuKind | 'contacts') => listAll<ExternalField>(`${tablePath(kind)}/fields`),
-    listRecords: (kind: FeishuKind | 'contacts') => listAll<ExternalRecord>(`${tablePath(kind)}/records`),
+    listFields: (kind: FeishuKind) => listAll<ExternalField>(`${tablePath(kind)}/fields`),
+    listRecords: (kind: FeishuKind) => listAll<ExternalRecord>(`${tablePath(kind)}/records`),
     getRecord,
-    async getRecordIfExists(kind: FeishuKind | 'contacts', id: string) {
+    async getRecordIfExists(kind: FeishuKind, id: string) {
       try { return await getRecord(kind, id) }
       catch (error) {
         if (error instanceof FeishuError && error.code === 1254043) return null
         throw error
       }
     },
-    async createRecord(kind: FeishuKind | 'contacts', fields: Record<string, unknown>, operationId: string) {
+    async createRecord(kind: FeishuKind, fields: Record<string, unknown>, operationId: string) {
       // Official SDK exposes client_token for this endpoint. Reuse the persisted UUID for one logical create.
       const result = await request(`${tablePath(kind)}/records?client_token=${encodeURIComponent(operationId)}`, { method: 'POST', body: JSON.stringify({ fields }) })
       let record: ExternalRecord
@@ -139,7 +126,7 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
       if (!record.record_id) throw new FeishuError('飞书新增结果尚未确认，请核对后重试', true)
       return record
     },
-    async updateRecord(kind: FeishuKind | 'contacts', id: string, fields: Record<string, unknown>) {
+    async updateRecord(kind: FeishuKind, id: string, fields: Record<string, unknown>) {
       const result = await request(`${tablePath(kind)}/records/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ fields }) })
       return object(result.record) as unknown as ExternalRecord
     },

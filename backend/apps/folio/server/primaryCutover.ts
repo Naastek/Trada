@@ -129,9 +129,11 @@ export async function prepareBackupConfiguration(configPath: string, retained: s
   const temporary = `${configPath}.primary-next`
   const owner = statSync(configPath)
   const raw = JSON.parse(original)
-  writeFileSync(temporary, JSON.stringify({ ...raw, ...prepared.configuration, tables: { ...raw.tables, ...prepared.configuration.tables } }, null, 2), { mode: 0o600 })
+  delete raw.backupContacts
+  delete raw.tables.memberships
+  writeFileSync(temporary, JSON.stringify({ ...raw, tables: { ...raw.tables, ...prepared.configuration.tables } }, null, 2), { mode: 0o600 })
   chownSync(temporary, owner.uid, owner.gid); renameSync(temporary, configPath)
-  return { createdFields: prepared.createdFields, createdContactTable: prepared.createdContactTable }
+  return { createdFields: prepared.createdFields }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

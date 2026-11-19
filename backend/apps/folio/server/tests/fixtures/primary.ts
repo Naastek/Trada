@@ -5,8 +5,8 @@ import { FOLIO_KINDS, type FeishuConfig, type ExternalRecord } from '../../feish
 /** Synthetic Feishu HTTP, shared by offline acceptance and transport regressions. */
 export function primaryBackupFixture() {
   const tables = Object.fromEntries(FOLIO_KINDS.map(kind => [kind, { tableId: `tbl_${kind}`, codeFieldId: 'fld_code', fields: Object.fromEntries(getCatalog(kind).fields.map((field, index) => [field.name, `fld_${index}`])) }])) as FeishuConfig['tables']
-  const config: FeishuConfig = { appId: 'cli_synthetic', appSecret: 'synthetic-only-no-real-secret', appToken: 'synthetic_base', tables, backupContacts: { tableId: 'tbl_contacts', codeFieldId: 'fld_code', fields: {} } }
-  const records = new Map<string, ExternalRecord[]>([...FOLIO_KINDS, 'contacts'].map(kind => [kind, []]))
+  const config: FeishuConfig = { appId: 'cli_synthetic', appSecret: 'synthetic-only-no-real-secret', appToken: 'synthetic_base', tables }
+  const records = new Map<string, ExternalRecord[]>(FOLIO_KINDS.map(kind => [kind, []]))
   const operations: string[] = []
   let omitListing = false
   let fail = false
@@ -25,7 +25,7 @@ export function primaryBackupFixture() {
     const [, kind, resource, id] = match
     const rows = records.get(kind)!
     if (resource === 'fields') {
-      const definitions = kind === 'contacts' ? [{ name: '所属主体', type: 'link' }, { name: '姓名', type: 'text' }, { name: '联系电话', type: 'text' }, { name: '资料状态', type: 'select' }] : getCatalog(kind).fields
+      const definitions = getCatalog(kind).fields
       const types: Record<string, number> = { text: 1, number: 2, select: 3, multiSelect: 4, link: 18, attachment: 17, date: 5 }
       return reply({ items: [...definitions.map((field, index) => ({ field_id: `fld_${index}`, field_name: field.name, type: types[field.type] })), ...['Folio ID', 'Folio编号', 'Folio版本', 'Folio状态'].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
     }

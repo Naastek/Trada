@@ -1,7 +1,6 @@
 import { getCatalog } from './catalog.js'
-import { createFeishuClient, FeishuError, FOLIO_KINDS, type ExternalField, type FeishuConfig, type FeishuFieldInput, type FeishuTableConfig } from './feishuClient.js'
+import { createFeishuClient, FeishuError, FOLIO_KINDS, type ExternalField, type FeishuConfig, type FeishuFieldInput } from './feishuClient.js'
 
-export const PRIMARY_CONTACTS_BACKUP_TABLE = 'Folio 联系人备份'
 const metadata: FeishuFieldInput[] = [
   { field_name: 'Folio ID', type: 1 }, { field_name: 'Folio编号', type: 1 },
   { field_name: 'Folio版本', type: 2 }, { field_name: 'Folio状态', type: 1 },
@@ -32,13 +31,6 @@ export async function preparePrimaryBackupSchema(input: FeishuConfig, fetcher: t
   const client = createFeishuClient(config, fetcher)
   const snapshots = new Map<string, ExternalField[]>()
   const createdFields: Array<{ tableId: string; fieldId: string; name: string }> = []
-  const entityTableId = config.tables.entities.tableId
-  const contacts: FeishuFieldInput[] = [
-    ...metadata,
-    { field_name: '所属主体', type: 18, property: { table_id: entityTableId, multiple: false } },
-    { field_name: '姓名', type: 1 }, { field_name: '联系电话', type: 1 },
-    { field_name: '资料状态', type: 3, property: { options: [{ name: '正常' }, { name: '归档' }] } },
-  ]
   const tables = await client.listTables()
   if (tables.some(table => !table.table_id || !table.name) || new Set(tables.map(table => table.table_id)).size !== tables.length) throw new FeishuError('飞书备份表清单不完整，请核对')
   // Read and validate every existing destination before any schema mutation.
@@ -54,25 +46,6 @@ export async function preparePrimaryBackupSchema(input: FeishuConfig, fetcher: t
     }
     snapshots.set(tableId, fields)
   }
-  let contactTableId = config.backupContacts?.tableId
-  if (!contactTableId) {
-    const matching = tables.filter(table => table.name === PRIMARY_CONTACTS_BACKUP_TABLE)
-    if (matching.length > 1) throw new FeishuError('联系人备份表名称重复，请明确配置表 ID')
-    contactTableId = matching[0]?.table_id
-    if (contactTableId && await client.tableHasRecords(contactTableId)) throw new FeishuError('未配置的联系人备份表已有记录，请先核对表身份')
-  } else if (!tables.some(table => table.table_id === contactTableId)) throw new FeishuError('配置的联系人备份表不存在，请核对')
-  if (contactTableId) {
-    if (FOLIO_KINDS.some(kind => config.tables[kind].tableId === contactTableId)) throw new FeishuError('联系人备份必须使用独立数据表')
-    const fields = await client.listTableFields(contactTableId)
-    assertCompatible(fields, contacts, true)
-    snapshots.set(contactTableId, fields)
-  }
-  const createdContactTable = !contactTableId
-  if (!contactTableId) {
-    contactTableId = await client.createTable(PRIMARY_CONTACTS_BACKUP_TABLE)
-    snapshots.set(contactTableId, await client.listTableFields(contactTableId))
-    assertCompatible(snapshots.get(contactTableId)!, contacts, true)
-  }
   async function ensureFields(tableId: string, definitions: FeishuFieldInput[]) {
     for (const definition of definitions) if (!snapshots.get(tableId)!.some(field => field.field_name === definition.field_name)) {
       const created = await client.createTableField(tableId, definition)
@@ -86,8 +59,5 @@ export async function preparePrimaryBackupSchema(input: FeishuConfig, fetcher: t
     const fields = await ensureFields(config.tables[kind].tableId, additions(kind))
     for (const definition of additions(kind)) config.tables[kind].fields[definition.field_name] = fields.find(field => field.field_name === definition.field_name)!.field_id
   }
-  const contactFields = await ensureFields(contactTableId, contacts)
-  const backupContacts: FeishuTableConfig = { tableId: contactTableId, codeFieldId: contactFields.find(field => field.field_name === 'Folio编号')!.field_id, fields: Object.fromEntries(contacts.map(definition => [definition.field_name, contactFields.find(field => field.field_name === definition.field_name)!.field_id])) }
-  config.backupContacts = backupContacts
-  return { configuration: { tables: config.tables, backupContacts }, createdFields, createdContactTable }
+  return { configuration: { tables: config.tables }, createdFields }
 }

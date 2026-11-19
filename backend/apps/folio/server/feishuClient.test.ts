@@ -18,14 +18,14 @@ describe('Feishu client response safety', () => {
     expect(() => loadFeishuConfig({ NODE_ENV: 'production', FOLIO_FEISHU_CONFIG_PATH: '/missing/private/config.json', FOLIO_FEISHU_APP_ID: 'cli_abcdefghijkl', FOLIO_FEISHU_APP_SECRET: 'change-me-change-me-change-me' })).toThrow('生产环境')
     expect(loadFeishuConfig({ NODE_ENV: 'test' })).toBeNull()
   })
-  it('loads the active catalog without requiring a historical membership table binding', () => {
+  it('loads the active catalog and ignores obsolete table bindings', () => {
     const directory = mkdtempSync(join(tmpdir(), 'folio-feishu-config-'))
     try {
       const path = join(directory, 'config.json')
-      writeFileSync(path, JSON.stringify({ appToken: 'bascatalog001', tables: config.tables }))
+      writeFileSync(path, JSON.stringify({ appToken: 'bascatalog001', tables: { ...config.tables, memberships: {} }, backupContacts: {} }))
       const loaded = loadFeishuConfig({ NODE_ENV: 'test', FOLIO_FEISHU_CONFIG_PATH: path, FOLIO_FEISHU_APP_ID: 'cli_synthetic', FOLIO_FEISHU_APP_SECRET: 'synthetic_secret' })
       expect(Object.keys(loaded!.tables)).toEqual([...FOLIO_KINDS])
-      expect(Object.keys(loaded!.tables)).not.toContain('memberships')
+      expect(loaded).not.toHaveProperty('backupContacts')
     } finally { rmSync(directory, { recursive: true, force: true }) }
   })
   it('rejects a broken later page rather than returning a partial snapshot', async () => {
@@ -38,19 +38,17 @@ describe('Feishu client response safety', () => {
     expect(fetcher).toHaveBeenCalledTimes(3)
   })
 
-  it('accepts the observed zero-record Feishu response for listing and empty backup-table detection', async () => {
+  it('accepts the observed zero-record Feishu response when listing backup rows', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(token())
       .mockImplementation(async () => json({ code: 0, data: { items: null, total: 0, has_more: false } }))
-    const client = createFeishuClient({ ...config, backupContacts: { tableId: 'tbl_contacts', codeFieldId: 'fld_code', fields: {} } }, fetcher)
-    await expect(client.listRecords('contacts')).resolves.toEqual([])
-    await expect(client.tableHasRecords('tbl_contacts')).resolves.toBe(false)
+    const client = createFeishuClient(config, fetcher)
+    await expect(client.listRecords('groups')).resolves.toEqual([])
   })
 
   it.each([{ items: null, total: 1, has_more: false }, { items: null, total: 0, has_more: true }, { total: 0, has_more: false }])('still rejects incomplete empty-looking pagination: %j', async data => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(token()).mockImplementation(async () => json({ code: 0, data }))
     const client = createFeishuClient(config, fetcher)
     await expect(client.listRecords('groups')).rejects.toThrow('分页')
-    await expect(client.tableHasRecords('tbl_groups')).rejects.toThrow()
   })
 
   it('classifies a successful create with missing record ID as uncertain', async () => {
