@@ -12,7 +12,7 @@ import {
   PLAN_WEIGHT_FIELDS,
   ORDER_FOLIO_LINK_FIELDS,
   isOrderFolioLink,
-  orderWarehouseField,
+  orderLinkField,
   usesFolioNumber,
   type FeishuBitableField,
   type FeishuBitableRecord,
@@ -407,9 +407,11 @@ export async function resolveOrderLinks(
   }
 
   const orderFields = fields ?? await client.listFields(app, table)
+  const fieldNames = orderFields.map(field => field.fieldName)
   const labels = {
     ...mapping,
-    warehouse: orderWarehouseField(mapping.warehouse, orderFields.map(field => field.fieldName)),
+    customer: orderLinkField('customer', mapping.customer, fieldNames),
+    warehouse: orderLinkField('warehouse', mapping.warehouse, fieldNames),
   }
   const targets = new Map(linkedDimensions.map(dimension => [
     dimension, orderLinkedTable(orderFields, labels[dimension], table),
@@ -442,7 +444,7 @@ export async function resolveOrderLinks(
 
     let linked = await readLink(record, label, target)
     if (dimension === 'customer' && groupTable) {
-      if (!unwrapSingleFeishuValue(fieldValue(linked.fields, '合同原编号'), '合同原编号')) badRequest('合同缺编号')
+      if (!unwrapSingleFeishuValue(fieldValue(linked.fields, '内部编号'), '内部编号')) badRequest('合同缺内部编号')
       linked = await readLink(linked, '客户集团', groupTable)
     }
     if (unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio状态'), 'Folio状态') !== 'available') {
@@ -451,7 +453,14 @@ export async function resolveOrderLinks(
     if (dimension === 'warehouse' && unwrapSingleFeishuValue(fieldValue(linked.fields, '地点类型'), '地点类型') !== '仓库') {
       badRequest('发货仓必须关联仓库地点')
     }
-    const code = unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio编号'), 'Folio编号')
+    const legacyCode = unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio编号'), 'Folio编号')
+    const warehouseCode = dimension === 'warehouse'
+      ? unwrapSingleFeishuValue(fieldValue(linked.fields, '仓库编号'), '仓库编号')
+      : ''
+    if (warehouseCode && legacyCode && warehouseCode !== legacyCode) {
+      badRequest('发货仓的仓库编号与 Folio 编号不一致')
+    }
+    const code = warehouseCode || legacyCode
     if (!code) badRequest(`「${label}」关联的资料缺少 Folio 编号`)
     if (dimension !== 'product') return { value: code }
     const packageUnit = unwrapSingleFeishuValue(fieldValue(linked.fields, '包装单位'), '包装单位')

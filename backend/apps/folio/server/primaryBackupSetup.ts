@@ -6,7 +6,10 @@ const metadata: FeishuFieldInput[] = [
   { field_name: 'Folio版本', type: 2 }, { field_name: 'Folio状态', type: 1 },
 ]
 const entityRoles: FeishuFieldInput = { field_name: '往来角色', type: 4, property: { options: [{ name: '客户' }, { name: '供应商' }] } }
-const additions = (kind: string) => kind === 'entities' ? [...metadata, entityRoles] : metadata
+const additions = (kind: string) => {
+  if (kind === 'locations') return [{ field_name: '仓库编号', type: 1 }, { field_name: 'Folio状态', type: 1 }]
+  return kind === 'entities' ? [...metadata, entityRoles] : metadata
+}
 const catalogTypes: Record<string, number[]> = { text: [1], number: [2], select: [3], multiSelect: [4], link: [18, 21], attachment: [17], date: [5] }
 
 function assertUniqueFields(fields: ExternalField[]) {
@@ -41,7 +44,7 @@ export async function preparePrimaryBackupSchema(input: FeishuConfig, fetcher: t
     assertCompatible(fields, additions(kind), true)
     for (const definition of getCatalog(kind).fields) {
       const field = fields.find(item => item.field_name === definition.name)
-      if (!field && kind === 'entities' && definition.name === '往来角色') continue
+      if (!field && ((kind === 'entities' && definition.name === '往来角色') || (kind === 'locations' && definition.name === '所在地区'))) continue
       if (!field || !catalogTypes[definition.type].includes(field.type) || definition.type === 'link' && field.property?.table_id !== config.tables[definition.target as keyof FeishuConfig['tables']]?.tableId) throw new FeishuError(`飞书资料字段“${definition.name}”与现有目录不一致，请先核对`)
     }
     snapshots.set(tableId, fields)

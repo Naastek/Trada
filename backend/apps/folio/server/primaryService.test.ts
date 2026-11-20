@@ -5,6 +5,83 @@ import { createPrimaryService } from './primaryService.js'
 import { createFeishuClient } from './feishuClient.js'
 import { primaryBackupFixture } from './tests/fixtures/primary.js'
 
+it('keeps the warehouse backup identity while moving the Folio number to the primary field', async () => {
+  const repository = createRepository(':memory:', { primary: true })
+  const fixture = primaryBackupFixture()
+  const service = createPrimaryService(repository, createFeishuClient(fixture.config, fixture.fetcher))
+  try {
+    const warehouse = repository.createRecord({ kind: 'locations', fields: normalizeFields('locations', { 仓库名称: '样本仓', 资料状态: '正常' }), actorAuthUserId: 'admin' })
+    const remote = fixture.records.get('locations')!
+    await service.run()
+    const originalId = remote[0].record_id
+    expect(remote[0].fields.Folio编号).toBe(warehouse.code)
+    fixture.setWarehouseCodeColumns(['仓库编号', 'Folio编号'])
+    await service.run()
+    expect(remote).toEqual([expect.objectContaining({
+      record_id: originalId,
+      fields: expect.objectContaining({ 仓库编号: warehouse.code, Folio编号: warehouse.code }),
+    })])
+    fixture.setWarehouseCodeColumns(['仓库编号'])
+    delete remote[0].fields.Folio编号
+    await service.run()
+    expect(remote).toHaveLength(1)
+    expect(remote[0].record_id).toBe(originalId)
+    expect(remote[0].fields).not.toHaveProperty('Folio编号')
+    expect(service.status().primary.deliveries.find(job => job.target === 'backup')?.state).toBe('succeeded')
+  } finally { await service.stop(); repository.close() }
+})
+
+it('recovers warehouse creation and rejects a conflicting number using only the official code and receipt', async () => {
+  const repository = createRepository(':memory:', { primary: true })
+  const fixture = primaryBackupFixture()
+  fixture.setWarehouseCodeColumns(['仓库编号'])
+  const client = createFeishuClient(fixture.config, fixture.fetcher)
+  let service = createPrimaryService(repository, client)
+  try {
+    const warehouse = repository.createRecord({ kind: 'locations', fields: normalizeFields('locations', { 仓库名称: '样本仓' }), actorAuthUserId: 'admin' })
+    const remote = fixture.records.get('locations')!
+    fixture.loseNextCreate()
+    await service.run()
+    const original = remote[0].record_id
+    expect(remote[0].fields).toHaveProperty('仓库编号', warehouse.code)
+    expect(remote[0].fields).not.toHaveProperty('Folio ID')
+    expect(remote[0].fields).not.toHaveProperty('Folio版本')
+
+    await service.stop()
+    service = createPrimaryService(repository, client)
+    fixture.omitListings(true)
+    await service.run()
+    expect(remote).toHaveLength(1)
+    expect(repository.primary!.receipt(warehouse.id).externalId).toBeNull()
+    fixture.omitListings(false)
+    await service.run()
+    expect(repository.primary!.receipt(warehouse.id)).toMatchObject({ externalId: original, version: warehouse.version })
+
+    fixture.duringNextWrite(() => repository.updateRecord({
+      kind: 'locations', id: warehouse.id, expectedVersion: warehouse.version,
+      fields: { ...warehouse.fields, 仓库名称: '新名称' }, actorAuthUserId: 'admin',
+    }))
+    await service.run()
+    expect(service.status().primary.deliveries.find(job => job.target === 'backup')).toMatchObject({ version: 2, state: 'pending' })
+    await service.run()
+    expect(remote[0].fields['仓库名称']).toBe('新名称')
+    expect(repository.primary!.receipt(warehouse.id).version).toBe(2)
+
+    remote[0].fields['仓库编号'] = '飞书误改编号'
+    await service.run()
+    expect(service.status().primary.deliveries.find(job => job.target === 'backup')?.state).toBe('failed')
+    expect(remote).toHaveLength(1)
+    expect(remote[0].fields['仓库编号']).toBe('飞书误改编号')
+
+    remote.splice(0)
+    await service.run()
+    expect(remote).toHaveLength(1)
+    expect(remote[0].record_id).not.toBe(original)
+    expect(remote[0].fields['仓库编号']).toBe(warehouse.code)
+    expect(repository.primary!.receipt(warehouse.id)).toMatchObject({ externalId: remote[0].record_id, version: 2 })
+  } finally { await service.stop(); repository.close() }
+})
+
 it('writes only Folio values, repairs changed/deleted copies, and never imports remote-only rows', async () => {
   const repository = createRepository(':memory:', { primary: true })
   const fixture = primaryBackupFixture()

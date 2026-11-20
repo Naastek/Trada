@@ -58,6 +58,10 @@ export function createPrimaryStore(db: DatabaseSync) {
       const row = db.prepare('select * from folio_primary_receipts where record_id=?').get(id) as Row
       return { externalId: row.external_id === null ? null : String(row.external_id), operationId: String(row.operation_id), version: Number(row.version), createAttempted: Boolean(row.create_attempted) }
     },
+    backupOwner(externalId: string): string | undefined {
+      const row = db.prepare('select record_id from folio_primary_receipts where external_id=? limit 1').get(externalId) as Row | undefined
+      return row ? String(row.record_id) : undefined
+    },
     markCreate(id: string, attempted: boolean) { db.prepare('update folio_primary_receipts set create_attempted=? where record_id=?').run(attempted ? 1 : 0, id) },
     bind(id: string, externalId: string, version: number) {
       db.prepare('update folio_primary_receipts set external_id=?,version=?,create_attempted=0 where record_id=?').run(externalId, version, id)
