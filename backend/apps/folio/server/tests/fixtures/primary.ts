@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { catalogFor } from '../../catalog.js'
+import { catalogFor, normalizeFields } from '../../catalog.js'
 import { FOLIO_KINDS, type FeishuConfig, type ExternalRecord } from '../../feishuClient.js'
 
 /** Synthetic Feishu HTTP, shared by offline acceptance and transport regressions. */
-export function primaryBackupFixture(unifiedProducts = false) {
+export function primaryBackupFixture(unifiedProducts = false, productFormulas = false) {
   const tables = Object.fromEntries(FOLIO_KINDS.map(kind => [kind, { tableId: `tbl_${kind}`, codeFieldId: 'fld_code', fields: Object.fromEntries(catalogFor(kind, unifiedProducts).fields.map((field, index) => [field.name, `fld_${String(index).padStart(3, '0')}`])) }])) as FeishuConfig['tables']
   const config: FeishuConfig = { appId: 'cli_synthetic', appSecret: 'synthetic-only-no-real-secret', appToken: 'synthetic_base', tables }
   const records = new Map<string, ExternalRecord[]>(FOLIO_KINDS.map(kind => [kind, []]))
@@ -27,12 +27,23 @@ export function primaryBackupFixture(unifiedProducts = false) {
     if (resource === 'fields') {
       const definitions = catalogFor(kind, unifiedProducts).fields
       const types: Record<string, number> = { text: 1, number: 2, select: 3, multiSelect: 4, link: 18, attachment: 17, date: 5 }
-      return reply({ items: [...definitions.map((field, index) => ({ field_id: `fld_${String(index).padStart(3, '0')}`, field_name: field.name, type: types[field.type] })), ...['Folio ID', 'Folio编号', 'Folio版本', 'Folio状态'].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
+      const fields = definitions.map((field, index) => ({ field_id: `fld_${String(index).padStart(3, '0')}`, field_name: field.name, type: types[field.type] }))
+      if (kind === 'products' && productFormulas) {
+        fields.find(field => field.field_name === '产品全名')!.field_name = '关联名称'
+        for (const field of fields) if (['规格名称', '关联名称'].includes(field.field_name)) field.type = 20
+      }
+      return reply({ items: [...fields, ...['Folio ID', 'Folio编号', 'Folio版本', 'Folio状态'].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
     }
     if (method === 'GET' && id && !rows.some(row => row.record_id === id)) return new Response(JSON.stringify({ code: 1254043 }), { status: 400 })
     if (method === 'GET') return id ? reply({ record: rows.find(row => row.record_id === id) }) : reply({ items: omitListing ? [] : rows, has_more: false })
     const fields = JSON.parse(String(init.body)).fields as Record<string, unknown>
     const record = method === 'PUT' ? rows.find(row => row.record_id === id)! : { record_id: `rec_${randomUUID()}`, fields: {} }
+    if (kind === 'products' && productFormulas) {
+      if (['产品全名', '关联名称', '规格名称', '合同资料'].some(name => Object.hasOwn(fields, name))) return new Response(JSON.stringify({ code: 1254060 }), { status: 400 })
+      const calculated = normalizeFields('products', Object.fromEntries(catalogFor('products', true).fields.filter(field => !field.derived).map(field => [field.name, fields[field.name]])), true)
+      record.fields['规格名称'] = { type: 1, value: [{ text: calculated['规格名称'] }] }
+      record.fields['关联名称'] = { type: 1, value: [{ text: calculated['产品全名'] }] }
+    }
     record.fields = { ...record.fields, ...fields }
     if (method === 'POST') rows.push(record)
     onWrite?.(); onWrite = undefined
