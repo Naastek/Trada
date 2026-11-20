@@ -31,7 +31,7 @@ type ActualPickupRow = {
   customer_id: string
   warehouse_id: string
   product_id: string
-  outbound_date: unknown
+  arrival_date: unknown
   qty_ton: string
   box_qty: number
   status: string
@@ -49,7 +49,7 @@ type ResolvedPickupInput = {
   customerId: string
   productId: string
   warehouseId: string
-  outboundDate: string
+  arrivalDate: string | null
   qtyTon: number
   boxQty: number
 }
@@ -96,7 +96,7 @@ async function getProduct(pool: Queryable, productId: string): Promise<ProductRo
 }
 
 function pickupDto(row: ActualPickupRow, coverageKnown?: boolean) {
-  const outboundDate = dateOnly(row.outbound_date)
+  const arrivalDate = row.arrival_date == null ? null : dateOnly(row.arrival_date)
   const coverageShortageQtyTon = coverageKnown
     ? toFixedTon(toNumber(row.coverage_shortage_qty_ton))
     : null
@@ -105,11 +105,11 @@ function pickupDto(row: ActualPickupRow, coverageKnown?: boolean) {
     customerId: row.customer_id,
     warehouseId: row.warehouse_id,
     productId: row.product_id,
-    outboundDate,
+    arrivalDate,
     qtyTon: toFixedTon(toNumber(row.qty_ton)),
     boxQty: Number(row.box_qty),
     status: row.status,
-    isExpired: row.status === 'posted' && outboundDate < today(),
+    isExpired: row.status === 'posted' && arrivalDate !== null && arrivalDate < today(),
     ...(coverageKnown === undefined ? {} : { coverageKnown }),
     coverageShortageQtyTon,
     hasCoverageRisk: coverageKnown === true && toNumber(coverageShortageQtyTon) > 0,
@@ -127,7 +127,7 @@ async function resolvePickupInput(pool: Queryable, input: Record<string, unknown
   const customerId = String(input.customerId ?? '')
   const warehouseId = String(input.warehouseId ?? input.mappedWarehouseId ?? '')
   const productId = String(input.productId ?? '')
-  const outboundDate = requiredDate(input.outboundDate ?? input.pickupDate ?? input.occurredOn, '出货日期')
+  const arrivalDate = input.arrivalDate == null ? null : requiredDate(input.arrivalDate, '到货日期')
   await assertWarehouseActive(pool, warehouseId)
   await assertCustomerProductBinding(pool, customerId, productId)
   await assertProductActive(pool, productId)
@@ -143,7 +143,7 @@ async function resolvePickupInput(pool: Queryable, input: Record<string, unknown
     customerId,
     productId,
     warehouseId,
-    outboundDate,
+    arrivalDate,
     qtyTon: Number(quantity.qtyTon),
     boxQty: quantity.boxQty,
   }
@@ -185,7 +185,7 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
     const id = String(input.id || createId('PICKUP'))
     const row = await client.query<ActualPickupRow>(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id, created_by, remark)
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id, created_by, remark)
        values ($1, $2, $3, $4, $5, $6, $7, 'posted', $8, $9, $10, $11)
        returning *`,
       [
@@ -193,7 +193,7 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
         resolved.customerId,
         resolved.warehouseId,
         resolved.productId,
-        resolved.outboundDate,
+        resolved.arrivalDate,
         toFixedTon(resolved.qtyTon),
         resolved.boxQty,
         String(input.source ?? 'manual'),
@@ -258,15 +258,15 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
        on alert.customer_id = ap.customer_id
       and alert.warehouse_id = ap.warehouse_id
       and alert.product_id = ap.product_id
-      and alert.affected_date = ap.outbound_date
+      and alert.affected_date = ap.arrival_date
      where ${clauses.join(' and ')}
-     order by ap.outbound_date desc, ap.created_at desc`,
+     order by ap.arrival_date desc nulls last, ap.created_at desc`,
     params,
   )
   const snapshots = await folioBusinessSnapshotFields(pool, 'actual_pickups', result.rows.map((row) => row.id))
   return result.rows.map((row) => {
-    const daysFromCalculation = calculationDate
-      ? daysBetween(calculationDate, dateOnly(row.outbound_date))
+    const daysFromCalculation = calculationDate && row.arrival_date != null
+      ? daysBetween(calculationDate, dateOnly(row.arrival_date))
       : null
     const coverageKnown = daysFromCalculation !== null
       && coverageLeadDays !== null
@@ -282,7 +282,7 @@ export type OrderCoverageOrderInput = {
   customerId: string
   warehouseId: string
   productId: string
-  outboundDate: string
+  arrivalDate: string
   quantityTon: number
 }
 
@@ -322,10 +322,10 @@ export async function listOrderCoverageOrders(
 ): Promise<OrderCoverageOrderInput[]> {
   const { orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
   const params: unknown[] = [options.today, currentOrderSource]
-  const clauses = ["ap.status = 'posted'", 'ap.outbound_date >= $1', 'ap.source = $2', 'ap.feishu_record_id is not null']
+  const clauses = ["ap.status = 'posted'", 'ap.arrival_date >= $1', 'ap.source = $2', 'ap.feishu_record_id is not null']
   if (options.to) {
     params.push(options.to)
-    clauses.push(`ap.outbound_date <= $${params.length}`)
+    clauses.push(`ap.arrival_date <= $${params.length}`)
   }
   addCoverageListFilter(params, clauses, 'ap.customer_id', options.customerIds)
   addCoverageListFilter(params, clauses, 'ap.warehouse_id', options.warehouseIds)
@@ -335,18 +335,18 @@ export async function listOrderCoverageOrders(
     customer_id: string
     warehouse_id: string
     product_id: string
-    outbound_date: unknown
+    arrival_date: unknown
     qty_ton: string
   }>(
     `select ap.id, ap.customer_id, ap.warehouse_id, ap.product_id,
-            to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date, ap.qty_ton
+            to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date, ap.qty_ton
      from actual_pickups ap
      join customers c on c.id = ap.customer_id
      join products p on p.id = ap.product_id and p.status = 'active'
      join warehouses w on w.id = ap.warehouse_id and w.status = 'active'
      join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
      where ${clauses.join(' and ')}
-     order by ap.outbound_date, ap.id`,
+     order by ap.arrival_date, ap.id`,
     params,
   )
   return result.rows.map((row) => ({
@@ -354,7 +354,7 @@ export async function listOrderCoverageOrders(
     customerId: row.customer_id,
     warehouseId: row.warehouse_id,
     productId: row.product_id,
-    outboundDate: dateOnly(row.outbound_date),
+    arrivalDate: dateOnly(row.arrival_date),
     quantityTon: toNumber(row.qty_ton),
   }))
 }
@@ -384,7 +384,7 @@ export async function updateCustomerOrder(
       customerId: input.customerId ?? current.customer_id,
       warehouseId: input.warehouseId ?? current.warehouse_id,
       productId: input.productId ?? current.product_id,
-      outboundDate: input.outboundDate ?? current.outbound_date,
+      arrivalDate: input.arrivalDate === undefined ? current.arrival_date : input.arrivalDate,
       qtyTon: hasUpdatedBoxQuantity && !hasUpdatedTonQuantity
         ? undefined
         : input.qtyTon ?? input.quantityTon ?? current.qty_ton,
@@ -399,7 +399,7 @@ export async function updateCustomerOrder(
        set customer_id = $2,
            warehouse_id = $3,
            product_id = $4,
-           outbound_date = $5,
+           arrival_date = $5,
            qty_ton = $6,
            box_qty = $7,
            status = 'posted',
@@ -415,7 +415,7 @@ export async function updateCustomerOrder(
         resolved.customerId,
         resolved.warehouseId,
         resolved.productId,
-        resolved.outboundDate,
+        resolved.arrivalDate,
         toFixedTon(resolved.qtyTon),
         resolved.boxQty,
         optionalText(input.remark ?? current.remark),

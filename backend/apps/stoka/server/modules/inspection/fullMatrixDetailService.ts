@@ -21,7 +21,7 @@ type FullMatrixDetailOrderRow = {
   id: string
   customer_id: string
   customer_name: string
-  outbound_date: unknown
+  arrival_date: unknown
   qty_ton: string
   box_qty: number
   status: string
@@ -102,7 +102,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   addListFilter(orderParams, orderFilters, 'ap.customer_id', scopedCustomerIds)
   const customerFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
   const orders = await pool.query<FullMatrixDetailOrderRow>(
-    `select ap.id, ap.customer_id, c.customer_name, to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date, ap.qty_ton, ap.box_qty,
+    `select ap.id, ap.customer_id, c.customer_name, to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date, ap.qty_ton, ap.box_qty,
             ap.status, ap.source, ap.remark, ap.created_at
      from actual_pickups ap
      join customers c on c.id = ap.customer_id
@@ -110,10 +110,10 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
      where ap.product_id = $1
        and ap.warehouse_id = $2
        and ap.status = 'posted' and ap.source = $5 and ap.feishu_record_id is not null
-       and ap.outbound_date >= $3
-       and ap.outbound_date <= $4
+       and ap.arrival_date >= $3
+       and ap.arrival_date <= $4
        ${customerFilterClause}
-     order by ap.outbound_date, c.customer_name, ap.created_at, ap.id`,
+     order by ap.arrival_date, c.customer_name, ap.created_at, ap.id`,
     orderParams,
   )
 
@@ -199,7 +199,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
       id: row.id,
       customerId: row.customer_id,
       customerName: row.customer_name,
-      outboundDate: dateOnly(row.outbound_date),
+      arrivalDate: dateOnly(row.arrival_date),
       qtyTon: toFixedTon(toNumber(row.qty_ton)),
       boxQty: Number(row.box_qty),
       status: row.status,

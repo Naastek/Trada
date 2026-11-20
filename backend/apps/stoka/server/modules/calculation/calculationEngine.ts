@@ -120,12 +120,12 @@ export function simulateOrderCoverage(input: {
   }
 
   const sortedOrders = [...input.orders].sort((a, b) => {
-    if (a.outboundDate !== b.outboundDate) return a.outboundDate.localeCompare(b.outboundDate)
+    if (a.arrivalDate !== b.arrivalDate) return a.arrivalDate.localeCompare(b.arrivalDate)
     return a.id.localeCompare(b.id)
   })
 
   for (const order of sortedOrders) {
-    if (order.outboundDate < input.today) continue
+    if (order.arrivalDate < input.today) continue
     let remaining = order.quantityTon
     const bucketKey = key(order.productId, order.warehouseId)
     const inventoryBucket = inventoryBuckets.get(bucketKey) ?? []
@@ -141,22 +141,22 @@ export function simulateOrderCoverage(input: {
     const shipmentBucket = shipmentBuckets.get(bucketKey) ?? []
     for (const shipment of shipmentBucket) {
       if (remaining <= 0) break
-      if (shipment.expectedAvailableDate > order.outboundDate) continue
+      if (shipment.expectedAvailableDate > order.arrivalDate) continue
       const qty = Math.min(remaining, shipment.quantityTon)
       if (qty <= 0) continue
       shipment.quantityTon -= qty
       remaining -= qty
     }
 
-    if (remaining > 0.0001 && daysBetween(input.today, order.outboundDate) <= input.params.p1LeadDays) {
+    if (remaining > 0.0001 && daysBetween(input.today, order.arrivalDate) <= input.params.p1LeadDays) {
       alerts.push({
         alertType: 'order_coverage_shortage',
-        riskLevel: riskLevel(input.today, order.outboundDate, input.params),
+        riskLevel: riskLevel(input.today, order.arrivalDate, input.params),
         customerId: order.customerId,
         warehouseId: order.warehouseId,
         productId: order.productId,
         affectedQtyTon: remaining,
-        affectedDate: order.outboundDate,
+        affectedDate: order.arrivalDate,
         reason: '近两周客户订单预测库存不足',
         suggestedAction: '确认调货或补充船期安排',
       })
@@ -280,10 +280,10 @@ export function simulateSharedSupplyTimeline(
     })
   }
 
-  const futureOrders = (input.customerOrders ?? []).filter((order) => order.outboundDate >= input.today)
+  const futureOrders = (input.customerOrders ?? []).filter((order) => order.arrivalDate >= input.today)
   const eventDates = [...new Set([
     ...input.shipments.map((shipment) => shipment.expectedAvailableDate),
-    ...futureOrders.map((order) => order.outboundDate),
+    ...futureOrders.map((order) => order.arrivalDate),
     ...input.demands.map((demand) => demand.demandDate),
   ])].sort()
   const allocations: ExactSkuAllocationLine[] = []
@@ -327,7 +327,7 @@ export function simulateSharedSupplyTimeline(
       })
     }
 
-    const ordersForDate = futureOrders.filter((order) => order.outboundDate === eventDate)
+    const ordersForDate = futureOrders.filter((order) => order.arrivalDate === eventDate)
     if (ordersForDate.length) {
       const orderReplay = planExactSkuAllocation({
         supplies: currentSupplies(),
@@ -336,7 +336,7 @@ export function simulateSharedSupplyTimeline(
           customerId: order.customerId,
           warehouseId: order.warehouseId,
           productId: order.productId,
-          demandDate: order.outboundDate,
+          demandDate: order.arrivalDate,
           qtyTon: Math.max(order.quantityTon, 0),
         })),
       })

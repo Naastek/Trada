@@ -103,8 +103,8 @@ export async function loadCycleOrderedBoxes(pool: Queryable, splits: CycleSplit[
        on ap.customer_id = cycles.customer_id
       and ap.warehouse_id = cycles.warehouse_id
       and ap.product_id = cycles.product_id
-      and ap.outbound_date >= cycles.plan_start_date
-      and ap.outbound_date <= cycles.plan_end_date
+      and ap.arrival_date >= cycles.plan_start_date
+      and ap.arrival_date <= cycles.plan_end_date
       and ap.status = 'posted'
       and ap.source = $${ids.length + 1}
       and ap.feishu_record_id is not null
@@ -710,8 +710,8 @@ export async function listCustomerPlans(
       and ap.status = 'posted'
       and ap.source = $${planIds.length + 1}
       and ap.feishu_record_id is not null
-      and ap.outbound_date >= p.plan_start_date
-      and ap.outbound_date <= p.plan_end_date
+      and ap.arrival_date >= p.plan_start_date
+      and ap.arrival_date <= p.plan_end_date
      where p.id in (${planPlaceholders})
      group by p.id`,
     [...planIds, currentOrderSource],

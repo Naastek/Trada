@@ -421,6 +421,13 @@
       "when": 1795092080651,
       "tag": "0059_long_synch",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795161320375,
+      "tag": "0060_order_arrival_date",
+      "breakpoints": true
     }
   ]
 }

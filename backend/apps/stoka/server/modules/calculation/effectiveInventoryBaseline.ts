@@ -44,7 +44,7 @@ export function filterOrdersAfterInventoryBalance(
   const dates = inventoryBalanceDateByBucket(inventories, runDate)
   return orders.filter((order) => {
     const balanceDate = dates.get(bucketKey(order.warehouseId, order.productId))
-    return balanceDate !== undefined && order.outboundDate > balanceDate
+    return balanceDate !== undefined && order.arrivalDate > balanceDate
   })
 }
 
@@ -105,7 +105,7 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
     .map((shipment) => ({ ...shipment }))
   const historicalOrders = input.historicalOrders.filter((order) => {
     const inventory = validByBucket.get(bucketKey(order.warehouseId, order.productId))
-    return Boolean(inventory && order.outboundDate > inventory.balanceDate! && order.outboundDate < input.runDate)
+    return Boolean(inventory && order.arrivalDate > inventory.balanceDate! && order.arrivalDate < input.runDate)
   })
   const historicalPlanDemands = input.historicalPlanDemands.filter((demand) => {
     const inventory = validByBucket.get(bucketKey(demand.warehouseId, demand.productId))
@@ -113,7 +113,7 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
   })
   const eventDates = [...new Set([
     ...historicalShipments.map((shipment) => shipment.expectedAvailableDate),
-    ...historicalOrders.map((order) => order.outboundDate),
+    ...historicalOrders.map((order) => order.arrivalDate),
     ...historicalPlanDemands.map((demand) => demand.demandDate),
   ])].sort()
   const balanceByBucket = new Map(validInventories.map((inventory) => [
@@ -126,7 +126,7 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
       const key = bucketKey(shipment.warehouseId, shipment.productId)
       balanceByBucket.set(key, (balanceByBucket.get(key) ?? 0) + shipment.quantityTon)
     }
-    for (const order of historicalOrders.filter((row) => row.outboundDate === eventDate)) {
+    for (const order of historicalOrders.filter((row) => row.arrivalDate === eventDate)) {
       const key = bucketKey(order.warehouseId, order.productId)
       balanceByBucket.set(key, (balanceByBucket.get(key) ?? 0) - order.quantityTon)
     }

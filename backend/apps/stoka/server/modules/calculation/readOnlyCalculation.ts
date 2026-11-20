@@ -98,7 +98,7 @@ async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
     customer_id: string
     warehouse_id: string
     product_id: string
-    outbound_date: string
+    arrival_date: string
     qty_ton: string
     invalid_reason: string
   }>(
@@ -106,7 +106,7 @@ async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
             ap.customer_id,
             ap.warehouse_id,
             ap.product_id,
-            to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date,
+            to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date,
             ap.qty_ton,
             case
               when c.id is null then '客户不存在'
@@ -121,7 +121,7 @@ async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
      left join warehouses warehouse on warehouse.id = ap.warehouse_id
      left join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
      where ap.status = 'posted' and ap.source = $2 and ap.feishu_record_id is not null
-       and ap.outbound_date >= $1
+       and ap.arrival_date >= $1
        and (
          c.id is null
          or product.id is null
@@ -232,7 +232,7 @@ export async function loadCalculationProjectionInputs(
       customerId: row.customerId,
       warehouseId: row.warehouseId,
       productId: row.productId,
-      outboundDate: row.outboundDate,
+      arrivalDate: row.arrivalDate,
       quantityTon: row.quantityTon,
     }))
   const rawShipmentInputs = shipments.rows.filter((row) => transitKnownForProduct(row.productId)).map((row) => ({

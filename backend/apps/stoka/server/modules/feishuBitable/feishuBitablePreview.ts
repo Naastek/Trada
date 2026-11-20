@@ -1,7 +1,7 @@
 import { loadFolioNumbers } from './feishuBitableFolio.js'
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
-import { parseFeishuBitableLocator, parseFieldMapping, type MappingIssue } from './feishuBitableContract.js'
+import { parseFeishuBitableLocator, parseFieldMapping, unmappedRequiredOrderFieldLabels, type MappingIssue } from './feishuBitableContract.js'
 import { mapOrderRecords, mapPlanRecords, resolvePlanWeightFields, resolveOrderLinks, unwrapFeishuText } from './feishuBitableMapping.js'
 import { credentialsConfigured, loadSettingsRow, planSourceForTable, resolveFeishuBitableClient, runtimeWithStoredCredentials, type FeishuBitableRuntime } from './feishuBitableSettings.js'
 
@@ -18,7 +18,7 @@ export type FeishuPreviewRow = {
   previousPackageWeightKg?: number | null
   planStartDate?: string
   planEndDate?: string
-  outboundDate?: string
+  arrivalDate?: string | null
 }
 
 // A conversion preview deliberately performs no settings, business or calculation writes.
@@ -66,13 +66,16 @@ export async function previewFeishuBitable(pool: Queryable, runtime: FeishuBitab
         packageWeightKg: draft.packageWeightKg, planStartDate: draft.planStartDate, planEndDate: draft.planEndDate })
     }
   } else {
-    const readLink = await resolveOrderLinks(client, appToken, tableId, mapping.orders)
+    const fields = await client.listFields(appToken, tableId)
+    const missing = unmappedRequiredOrderFieldLabels(mapping.orders, fields.map(field => field.fieldName))
+    if (missing.length) badRequest(`请在订单列映射中选择：${missing.join('、')}`)
+    const readLink = await resolveOrderLinks(client, appToken, tableId, mapping.orders, fields)
     const mapped = await mapOrderRecords(pool, records, mapping.orders, folio, readLink)
     issues = mapped.issues
     for (const draft of mapped.drafts) {
       rows.push({ recordId: draft.recordId, ...source(draft.recordId), customerId: draft.customerId,
         productId: draft.productId, warehouseId: draft.warehouseId, qtyTon: draft.qtyTon!, boxQty: draft.boxQty!,
-        packageUnit: draft.packageUnit, packageWeightKg: draft.packageWeightKg, outboundDate: draft.outboundDate })
+        packageUnit: draft.packageUnit, packageWeightKg: draft.packageWeightKg, arrivalDate: draft.arrivalDate })
     }
   }
   return { table, mode: resolved.mode, recordsRead: records.length, validCount: rows.length,

@@ -88,19 +88,19 @@ async function createTestPool() {
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
      values ('ORDER-1', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-16', 60, 6000,
        'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-1')`,
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
      values ('ORDER-HISTORY', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-10', 30, 3000,
        'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-HISTORY')`,
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
      values ('ORDER-2', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-17', 30, 3000,
        'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-2')`,
   )
@@ -163,7 +163,7 @@ async function createTestPool() {
 async function addSkuTrendContributorRows(pool: Awaited<ReturnType<typeof createTestPool>>) {
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
      values ('ORDER-CUST-2', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-17', 70, 7000,
        'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-CUST-2')`,
   )
@@ -273,7 +273,7 @@ async function addUrgencySortRows(pool: Awaited<ReturnType<typeof createTestPool
   await pool.query("insert into product_customer_bindings (id, product_id, customer_id) values ('PCB-URG-A-MISSING', 'URG-A-MISSING', 'CUST-1')")
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
      values ('ORDER-URG-A-MISSING', 'CUST-1', 'URG-A', 'URG-A-MISSING', '2026-06-15', 60, 6000,
        'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-URG-A-MISSING')`,
   )
@@ -341,7 +341,7 @@ async function addUrgencyVectorRows(pool: Awaited<ReturnType<typeof createTestPo
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
      values ${orderedProducts.map(([productId, date]) =>
        `('ORDER-${productId}', 'CUST-1', '${productId}', '${productId}', '${date}', 60, 6000,
          'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-${productId}')`).join(', ')}`,

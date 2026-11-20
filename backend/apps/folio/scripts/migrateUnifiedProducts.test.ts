@@ -184,8 +184,8 @@ it.each([false, true])('backs up a recovered unified catalog without the retired
     await runtime.service.run()
     expect(fixture.operations.some(operation => operation.includes('/tables/tbl_skus/'))).toBe(false)
     expect(fixture.records.get('products')).toEqual([expect.objectContaining({ fields: expect.objectContaining({
-      'Folio ID': product.id, Folio编号: product.code, 每包装净重: 16, 净重单位: 'kg',
-      ...(productFormulas ? { 规格名称: { type: 1, value: [{ text: '16 kg/箱' }] }, 关联名称: { type: 1, value: [{ text: '测试产品 16KG/箱' }] } } : { 规格名称: '16 kg/箱', 产品全名: '测试产品 16KG/箱' }),
+      'Folio ID': product.id, Folio编号: product.code,
+      ...(productFormulas ? { 净含量单位: 'kg', 原规格描述: { type: 1, value: [{ text: '16 kg/箱' }] }, 关联名称: { type: 1, value: [{ text: '测试产品 16KG/箱' }] } } : { 每包装净重: 16, 净重单位: 'kg', 规格名称: '16 kg/箱', 产品全名: '测试产品 16KG/箱' }),
     }) })])
     expect(runtime.service.status().primary.deliveries.find(job => job.recordId === product.id && job.target === 'backup')?.state).toBe('succeeded')
     expect(runtime.repository.getRecord('products', product.id).legacySkuRecordIds).toEqual([sku.id])

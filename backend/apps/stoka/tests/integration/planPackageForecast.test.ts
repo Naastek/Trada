@@ -43,7 +43,7 @@ async function installWholePackageBaseline(pool: Awaited<ReturnType<typeof creat
   await pool.query(`update actual_pickups set status = 'cancelled'
     where id in ('PROJECTION-ORDER-OLD', 'PROJECTION-ORDER-NEXT')`)
   await pool.query(`update actual_pickups
-    set outbound_date = '2026-09-06', qty_ton = 19.980, box_qty = 1998, status = 'posted'
+    set arrival_date = '2026-09-06', qty_ton = 19.980, box_qty = 1998, status = 'posted'
     where id = 'PROJECTION-ORDER-BASE'`)
   await pool.query(`update customer_plans
     set total_qty_ton = 100, total_box_qty = 10000, amplification_pct = 100
@@ -112,7 +112,7 @@ describe('whole-package plan forecast contract', () => {
       // This current-source order falls before the queried matrix window but
       // inside its displayed W37 label. It must count toward the full week.
       await pool.query(`update actual_pickups
-        set status = 'posted', outbound_date = '2026-09-08', qty_ton = 20, box_qty = 2000
+        set status = 'posted', arrival_date = '2026-09-08', qty_ton = 20, box_qty = 2000
         where id = 'PROJECTION-ORDER-NEXT'`)
       const matrix = await getFullMatrix(reader, {
         productIds: productId, warehouseIds: warehouseId,
@@ -255,7 +255,7 @@ describe('whole-package plan forecast contract', () => {
       const excluded = await getMatrixRiskBadges(reader, { customerIds: ['NO-ACCESS'] }, businessDate)
       expect(excluded.counts).toEqual({ missing: 0, plan_risk: 0, critical: 0, risk: 0 })
       // The future order also reduces the complete plan before redistribution.
-      await pool.query(`update actual_pickups set status = 'posted', outbound_date = '2026-09-08', qty_ton = 20, box_qty = 2000 where id = 'PROJECTION-ORDER-NEXT'`)
+      await pool.query(`update actual_pickups set status = 'posted', arrival_date = '2026-09-08', qty_ton = 20, box_qty = 2000 where id = 'PROJECTION-ORDER-NEXT'`)
       // Late arrival fixes the period-end balance but cannot erase the earlier gap.
       await pool.query(`update shipment_schedule_lines set available_date = '2026-09-13', quantity_ton = 40 where id = 'PROJECTION-ARRIVAL-NEXT'`)
       const ordered = await getFullMatrix(reader, query)

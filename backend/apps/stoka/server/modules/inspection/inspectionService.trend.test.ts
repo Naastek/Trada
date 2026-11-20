@@ -344,7 +344,7 @@ describe('getSkuTrend', () => {
     await pool.query("update inventories set balance_date = null where id = 'INV-2'")
     await pool.query(
       `insert into actual_pickups
-         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+         (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
        values ('ORDER-NB-WITHOUT-D', 'CUST-1', 'WH-NB', 'PROD-1', '2026-06-17', 7, 700,
          'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-NB-WITHOUT-D')`,
     )

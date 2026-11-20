@@ -59,7 +59,7 @@ describe('order line and plan line split', () => {
     await createJunePlan(pool, source, 'PLAN-SPLIT-NO-DEPLETION')
     await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-SPLIT-NO-DEPLETION', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-05-31' })
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
-      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-01', qtyTon: 50,
+      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', arrivalDate: '2026-06-01', qtyTon: 50,
     })
     expect((await pool.query('select source, feishu_record_id from actual_pickups')).rows).toEqual([
       { source: source.orderSource, feishu_record_id: expect.any(String) },
@@ -100,7 +100,7 @@ describe('order line and plan line split', () => {
 
     await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-SPLIT-RUSH', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 20, balanceDate: '2026-05-31' })
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
-      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-08', qtyTon: 50,
+      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', arrivalDate: '2026-06-08', qtyTon: 50,
     })
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
@@ -178,7 +178,7 @@ describe('order line and plan line split', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-06-08',
+      arrivalDate: '2026-06-08',
       qtyTon: 50,
     })
 
@@ -209,7 +209,7 @@ describe('order line and plan line split', () => {
     await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-SPLIT-END-DATE', warehouseId: 'WH-001',
       productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-05-31' })
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
-      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-30', qtyTon: 200,
+      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', arrivalDate: '2026-06-30', qtyTon: 200,
     })
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
@@ -249,7 +249,7 @@ describe('order line and plan line split', () => {
       productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-05-31' })
     await createJunePlan(pool, source, 'PLAN-SPLIT-CONSISTENT')
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
-      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-10', qtyTon: 80,
+      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', arrivalDate: '2026-06-10', qtyTon: 80,
     })
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)

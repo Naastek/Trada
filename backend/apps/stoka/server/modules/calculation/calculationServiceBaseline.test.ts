@@ -101,7 +101,7 @@ describe('calculation service inventory baseline state', () => {
     const observedSql = observedQueries.join('\n')
     expect(observedSql).toContain(`to_char(i.balance_date, 'YYYY-MM-DD')`)
     expect(observedSql).toContain(`to_char(p.plan_start_date, 'YYYY-MM-DD')`)
-    expect(observedSql).toContain(`to_char(ap.outbound_date, 'YYYY-MM-DD')`)
+    expect(observedSql).toContain(`to_char(ap.arrival_date, 'YYYY-MM-DD')`)
   })
 
   it('keeps missing transit unknown but treats a current empty snapshot as explicit zero inbound', async () => {

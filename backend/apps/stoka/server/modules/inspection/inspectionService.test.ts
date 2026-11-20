@@ -44,8 +44,8 @@ describe('getFullMatrix', () => {
     const pool = await createTestPool()
     try {
       await addUrgencyVectorRows(pool)
-      await pool.query("update actual_pickups set outbound_date = '2026-06-19', qty_ton = 500 where product_id = 'URG-V-M'")
-      await pool.query("update actual_pickups set outbound_date = '2026-06-16' where product_id = 'URG-V-C'")
+      await pool.query("update actual_pickups set arrival_date = '2026-06-19', qty_ton = 500 where product_id = 'URG-V-M'")
+      await pool.query("update actual_pickups set arrival_date = '2026-06-16' where product_id = 'URG-V-C'")
       for (const grain of ['day', 'week']) {
         const result = await getFullMatrix(pool, {
           from: '2026-06-15', to: '2026-07-05', today: '2026-06-15', grain, sort: 'urgency',
@@ -260,7 +260,7 @@ describe('getFullMatrix', () => {
     await pool.query("update inventories set balance_date = '2026-06-21' where id = 'INV-1'")
     await pool.query(
       `insert into actual_pickups
-         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+         (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
        values ('ORDER-ON-BASELINE', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-21', 10, 1000,
          'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-ON-BASELINE')`,
     )
@@ -355,7 +355,7 @@ describe('getFullMatrix', () => {
     await pool.query('delete from actual_pickups')
     await pool.query("update inventories set balance_date = '2026-09-06' where id = 'INV-1'")
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
       values ('ORDER-W42', 'CUST-1', 'WH-SH', 'PROD-1', '2026-10-12', 60, 6000,
         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-W42')`)
     await pool.query(`insert into shortages
@@ -435,7 +435,7 @@ describe('getFullMatrix', () => {
     const pool = await createTestPool()
     await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
       values ('ORDER-RECOVERY', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-23', 60, 6000,
         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-RECOVERY')`)
     const matrix = await getFullMatrix(pool, {
@@ -529,7 +529,7 @@ describe('getFullMatrix', () => {
     )
     await pool.query(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
        values ('ORDER-SCENARIO-TAKEOVER', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-02', 10, 1000,
          'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-SCENARIO-TAKEOVER')`,
     )

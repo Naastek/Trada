@@ -42,7 +42,7 @@ type OrderComparisonRow = {
   customer_name: string
   warehouse_id: string
   product_id: string
-  outbound_date: unknown
+  arrival_date: unknown
   qty_ton: string
   product_name: string
   warehouse_name: string
@@ -52,7 +52,7 @@ type ComparisonOrderDetail = {
   id: string
   customerId: string
   customerName: string
-  outboundDate: string
+  arrivalDate: string
   qtyTon: string
 }
 
@@ -186,7 +186,7 @@ function publicCell(cell: ComparisonCellAccumulator) {
     orders: cell.orders
       .slice()
       .sort((left, right) => {
-        const dateOrder = left.outboundDate.localeCompare(right.outboundDate)
+        const dateOrder = left.arrivalDate.localeCompare(right.arrivalDate)
         if (dateOrder !== 0) return dateOrder
         const customerOrder = left.customerName.localeCompare(right.customerName, 'zh-Hans-CN')
         return customerOrder !== 0 ? customerOrder : left.id.localeCompare(right.id)
@@ -312,8 +312,8 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
   const orderParams: unknown[] = [from, to, currentOrderSource]
   const orderFilters = [
     "ap.status = 'posted'",
-    'ap.outbound_date >= $1',
-    'ap.outbound_date <= $2',
+    'ap.arrival_date >= $1',
+    'ap.arrival_date <= $2',
     'ap.source = $3',
     'ap.feishu_record_id is not null',
   ]
@@ -332,7 +332,7 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
             customer.customer_name,
             ap.warehouse_id,
             ap.product_id,
-            ap.outbound_date,
+            ap.arrival_date,
             ap.qty_ton,
             product.product_name,
             warehouse.warehouse_name
@@ -341,12 +341,12 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
      join products product on product.id = ap.product_id
      join warehouses warehouse on warehouse.id = ap.warehouse_id
      where ${orderFilters.join(' and ')}
-     order by ap.outbound_date, customer.customer_name, product.product_name, warehouse.warehouse_name, ap.id`,
+     order by ap.arrival_date, customer.customer_name, product.product_name, warehouse.warehouse_name, ap.id`,
     orderParams,
   )
   for (const order of orderResult.rows) {
-    const outboundDate = dateOnly(order.outbound_date)
-    const periodKey = periodKeyForDate(outboundDate, periods)
+    const arrivalDate = dateOnly(order.arrival_date)
+    const periodKey = periodKeyForDate(arrivalDate, periods)
     if (!periodKey) continue
     const row = ensureRow(rows, {
       productId: order.product_id,
@@ -361,7 +361,7 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
       id: order.id,
       customerId: order.customer_id,
       customerName: order.customer_name,
-      outboundDate,
+      arrivalDate,
       qtyTon: toFixedTon(toNumber(order.qty_ton)),
     })
   }

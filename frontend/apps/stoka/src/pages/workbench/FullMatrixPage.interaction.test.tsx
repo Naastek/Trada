@@ -138,7 +138,7 @@ describe('FullMatrixPage', () => {
     expect(within(drawer).getByRole('heading', { name: '订单' })).toBeInTheDocument()
     const orderList = within(drawer).getByRole('list', { name: '订单明细列表' })
     expect(within(orderList).getByText('塔斯汀')).toBeInTheDocument()
-    expect(within(orderList).getByText('订单日期')).toBeInTheDocument()
+    expect(within(orderList).getByText('到货日期')).toBeInTheDocument()
     expect(within(orderList).getByText('订单量')).toBeInTheDocument()
     expect(within(orderList).getByText('到港')).toBeInTheDocument()
     expect(within(orderList).getByText('入仓')).toBeInTheDocument()

@@ -36,7 +36,7 @@ describe('Feishu order record identity', () => {
     const linkedFields = {
       'contract-1': { 合同原编号: 'CON-1', 客户集团: link('groups', 'group-1') },
       'group-1': { Folio编号: numbers.customer, Folio状态: 'available' },
-      'product-1': { Folio编号: numbers.product, Folio状态: 'available', 包装单位: '箱', 净重单位: 'g', 每包装净重: 16000 },
+      'product-1': { Folio编号: numbers.product, Folio状态: 'available', 包装单位: '箱', 净重单位: 'g', 每包装净重: 16000 } as Record<string, unknown>,
       'warehouse-1': { Folio编号: numbers.warehouse, Folio状态: 'available', 地点类型: '仓库' },
     }
     let includeFormulaColumns = true
@@ -154,14 +154,31 @@ describe('Feishu order record identity', () => {
       expect.objectContaining({ message: expect.stringContaining('每箱净重与 Stoka 产品配置不一致') }),
     ))
     expect((await saved()).rows).toEqual(created)
-    linkedFields['product-1'].每包装净重 = 16000
+    linkedFields['product-1'] = { Folio编号: numbers.product, Folio状态: 'available', 包装单位: '箱', 净含量单位: 'g', 每包装净含量: 16000 }
+    const contentPreview = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
+    expect(contentPreview.body.rows).toEqual(linkedPreview.body.rows)
 
     records = [original, { ...original, recordId: secondId, fields: { ...original.fields, [MOCK_FIELD_MAPPING.orders.quantity]: 200 } }]
     await sync(2)
     expect((await saved()).rows).toEqual(created.map(row => ({ ...row, box_qty: row.feishu_record_id === secondId ? 200 : 100 })))
     await assertCoverage(2, 4.8)
 
-    records = [records[1]]
+    const arrivalField = MOCK_FIELD_MAPPING.orders.arrivalDate
+    const dated = records[1]
+    const originalDate = dated.fields[arrivalField]
+    records[1] = { ...dated, fields: { ...dated.fields, [arrivalField]: null, 出货日期: '2026-10-10' } }
+    const datePreview = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
+    expect(datePreview.body.rows.find((row: { recordId: string }) => row.recordId === secondId)).toMatchObject({ arrivalDate: null })
+    await sync(2)
+    await sync(2)
+    const undated = await agent.get('/api/customer-orders').expect(200)
+    expect(undated.body.rows.find((row: { feishuRecordId: string }) => row.feishuRecordId === secondId)).toMatchObject({
+      id: created.find(row => row.feishu_record_id === secondId)?.id,
+      status: 'posted', arrivalDate: null, boxQty: 200, isExpired: false, coverageKnown: false,
+    })
+    expect(await listOrderCoverageOrders(pool, { today: '2026-09-01' })).toHaveLength(1)
+
+    records = [{ ...dated, fields: { ...dated.fields, [arrivalField]: originalDate } }]
     await sync(1, 1)
     const remaining = (await saved()).rows
     expect(remaining.find(row => row.feishu_record_id === MOCK_ORDER_RECORD_ID)?.status).toBe('deleted')

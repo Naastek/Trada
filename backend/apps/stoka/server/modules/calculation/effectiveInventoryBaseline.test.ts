@@ -28,7 +28,7 @@ function order(overrides: Partial<CustomerOrderInput> = {}): CustomerOrderInput 
     customerId: 'CUST-A',
     warehouseId: 'WH-A',
     productId: 'SKU-A',
-    outboundDate: '2026-09-02',
+    arrivalDate: '2026-09-02',
     quantityTon: 20,
     ...overrides,
   }
@@ -64,8 +64,8 @@ describe('effective inventory baseline', () => {
   it('excludes events on the stock balance date and clips future plan supply to D+1', () => {
     const sameDayInventory = inventory({ balanceDate: '2026-09-07' })
     expect(filterOrdersAfterInventoryBalance([
-      order({ id: 'ORDER-SAME', outboundDate: '2026-09-07' }),
-      order({ id: 'ORDER-NEXT', outboundDate: '2026-09-08' }),
+      order({ id: 'ORDER-SAME', arrivalDate: '2026-09-07' }),
+      order({ id: 'ORDER-NEXT', arrivalDate: '2026-09-08' }),
     ], [sameDayInventory], '2026-09-07').map((row) => row.id)).toEqual(['ORDER-NEXT'])
 
     const clipped = clipPlanSupplyInputsAfterInventoryBalance([{
@@ -91,7 +91,7 @@ describe('effective inventory baseline', () => {
       runDate: '2026-09-07',
       inventories: [inventory()],
       historicalOrders: [
-        order({ id: 'ORDER-OLD', outboundDate: '2026-09-01', quantityTon: 777 }),
+        order({ id: 'ORDER-OLD', arrivalDate: '2026-09-01', quantityTon: 777 }),
         order(),
       ],
       historicalPlanDemands: ['03', '04', '05', '06'].map((day) => demand({
@@ -168,7 +168,7 @@ describe('effective inventory baseline', () => {
   it('removes unknown buckets from every normal downstream calculation input', () => {
     const unknownInventory = inventory({ balanceDate: null })
     const orders = filterOrdersAfterInventoryBalance([
-      order({ outboundDate: '2026-09-08' }),
+      order({ arrivalDate: '2026-09-08' }),
     ], [unknownInventory], '2026-09-07')
     const planRows = clipPlanSupplyInputsAfterInventoryBalance([{
       warehouseId: 'WH-A', productId: 'SKU-A',

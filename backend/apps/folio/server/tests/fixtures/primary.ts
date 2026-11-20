@@ -27,10 +27,13 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
     if (resource === 'fields') {
       const definitions = catalogFor(kind, unifiedProducts).fields
       const types: Record<string, number> = { text: 1, number: 2, select: 3, multiSelect: 4, link: 18, attachment: 17, date: 5 }
-      const fields = definitions.map((field, index) => ({ field_id: `fld_${String(index).padStart(3, '0')}`, field_name: field.name, type: types[field.type] }))
+      let fields = definitions.map((field, index) => ({ field_id: `fld_${String(index).padStart(3, '0')}`, field_name: field.name, type: types[field.type] }))
       if (kind === 'products' && productFormulas) {
         fields.find(field => field.field_name === '产品全名')!.field_name = '关联名称'
-        for (const field of fields) if (['规格名称', '关联名称'].includes(field.field_name)) field.type = 20
+        fields.find(field => field.field_name === '规格名称')!.field_name = '原规格描述'
+        fields.find(field => field.field_name === '计量单位')!.field_name = '净含量单位'
+        fields = fields.filter(field => !['每包装净重', '净重单位'].includes(field.field_name))
+        for (const field of fields) if (['原规格描述', '关联名称'].includes(field.field_name)) field.type = 20
       }
       return reply({ items: [...fields, ...['Folio ID', 'Folio编号', 'Folio版本', 'Folio状态'].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
     }
@@ -39,9 +42,9 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
     const fields = JSON.parse(String(init.body)).fields as Record<string, unknown>
     const record = method === 'PUT' ? rows.find(row => row.record_id === id)! : { record_id: `rec_${randomUUID()}`, fields: {} }
     if (kind === 'products' && productFormulas) {
-      if (['产品全名', '关联名称', '规格名称', '合同资料'].some(name => Object.hasOwn(fields, name))) return new Response(JSON.stringify({ code: 1254060 }), { status: 400 })
-      const calculated = normalizeFields('products', Object.fromEntries(catalogFor('products', true).fields.filter(field => !field.derived).map(field => [field.name, fields[field.name]])), true)
-      record.fields['规格名称'] = { type: 1, value: [{ text: calculated['规格名称'] }] }
+      if (['产品全名', '关联名称', '规格名称', '原规格描述', '合同资料', '计量单位', '每包装净重', '净重单位'].some(name => Object.hasOwn(fields, name))) return new Response(JSON.stringify({ code: 1254060 }), { status: 400 })
+      const calculated = normalizeFields('products', Object.fromEntries(catalogFor('products', true).fields.filter(field => !field.derived).map(field => [field.name, fields[field.name === '计量单位' ? '净含量单位' : field.name]])), true)
+      record.fields['原规格描述'] = { type: 1, value: [{ text: calculated['规格名称'] }] }
       record.fields['关联名称'] = { type: 1, value: [{ text: calculated['产品全名'] }] }
     }
     record.fields = { ...record.fields, ...fields }

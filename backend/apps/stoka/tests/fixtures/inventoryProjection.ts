@@ -24,7 +24,7 @@ export async function insertInventoryProjectionFixture(pool: Queryable) {
     values ('PROJECTION-INV-EAST', 'PROJECTION-EAST', 'PROJECTION-SKU', 100, '2026-09-01', 'PROJECTION 日终实盘', 'normal'),
            ('PROJECTION-INV-SOUTH', 'PROJECTION-SOUTH', 'PROJECTION-SKU', 50, '2026-09-06', 'PROJECTION 日终实盘', 'normal')`)
   await pool.query(`insert into actual_pickups
-    (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+    (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
     values ('PROJECTION-ORDER-OLD', 'PROJECTION-CUSTOMER', 'PROJECTION-EAST', 'PROJECTION-SKU', '2026-08-31', 999, 99900, 'posted', 'feishu'),
            ('PROJECTION-ORDER-BASE', 'PROJECTION-CUSTOMER', 'PROJECTION-EAST', 'PROJECTION-SKU', '2026-09-01', 888, 88800, 'posted', 'feishu'),
            ('PROJECTION-ORDER-NEXT', 'PROJECTION-CUSTOMER', 'PROJECTION-EAST', 'PROJECTION-SKU', '2026-09-02', 20, 2000, 'posted', 'feishu')`)

@@ -85,11 +85,11 @@ const data: AppData = {
     createdAt: '2026-05-02T08:00:00.000Z', updatedAt: '2026-05-02T08:00:00.000Z', splits: [],
   }],
   actualPickups: [{
-    id: 'ORDER-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-05-05',
+    id: 'ORDER-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', arrivalDate: '2026-05-05',
     qtyTon: '12.000', boxQty: 120, status: 'posted', isExpired: true, source: 'feishu_bitable', createdBy: null,
     createdAt: '2026-05-05T08:00:00.000Z', cancelledBy: null, cancelledAt: null, remark: null,
   }, {
-    id: 'ORDER-002', customerId: 'CUST-002', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-08',
+    id: 'ORDER-002', customerId: 'CUST-002', warehouseId: 'WH-001', productId: 'SKU-001', arrivalDate: '2026-06-08',
     qtyTon: '8.000', boxQty: 80, status: 'posted', isExpired: true, source: 'feishu_bitable', createdBy: null,
     createdAt: '2026-06-08T08:00:00.000Z', cancelledBy: null, cancelledAt: null, remark: null,
   }],
@@ -169,8 +169,8 @@ describe('DemandOrderPage workspace', () => {
     const cards = [...summary.querySelectorAll<HTMLButtonElement>('.trada-dynamic-summary__metric')]
     expect(cards).toHaveLength(5)
     expect(within(summary).getByRole('button', { name: /未过期计划.*1.*条/ })).toBeInTheDocument()
-    expect(within(summary).getByRole('button', { name: /待出货订单.*0.*吨/ })).toBeInTheDocument()
-    expect(within(summary).getByRole('button', { name: /本周待出货.*0.*吨/ })).toBeInTheDocument()
+    expect(within(summary).getByRole('button', { name: /待到货订单.*0.*吨/ })).toBeInTheDocument()
+    expect(within(summary).getByRole('button', { name: /本周待到货.*0.*吨/ })).toBeInTheDocument()
     for (const card of cards) {
       expect(card.querySelectorAll('.trada-dynamic-summary__value')).toHaveLength(1)
     }
@@ -181,7 +181,7 @@ describe('DemandOrderPage workspace', () => {
     { mode: 'covered', known: true, shortage: '0.000', extraUnknown: false, expected: '0吨' },
     { mode: 'partial', known: true, shortage: '4.000', extraUnknown: true, expected: '≥ 4吨' },
   ])('distinguishes $mode order coverage without treating missing results as zero', ({ mode, known, shortage, extraUnknown, expected }) => {
-    const order = { ...data.actualPickups[0], outboundDate: todayLocalDate(), isExpired: false, coverageKnown: known, coverageShortageQtyTon: shortage, hasCoverageRisk: Number(shortage) > 0 }
+    const order = { ...data.actualPickups[0], arrivalDate: todayLocalDate(), isExpired: false, coverageKnown: known, coverageShortageQtyTon: shortage, hasCoverageRisk: Number(shortage) > 0 }
     const rows = extraUnknown ? [order, { ...order, id: 'ORDER-UNKNOWN', coverageKnown: false, coverageShortageQtyTon: null, hasCoverageRisk: false }] : [order]
     render(<DemandOrderPage data={{ ...data, actualPickups: rows }} reload={async () => undefined} />)
     const card = screen.getByRole('button', { name: mode === 'unknown' ? /订单覆盖待确认/ : /两周已知缺口/ })

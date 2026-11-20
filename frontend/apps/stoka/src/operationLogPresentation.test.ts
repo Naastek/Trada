@@ -115,9 +115,9 @@ describe('operation-log presentation', () => {
     expect(operationLogTime('2026-09-22T19:07:03Z')).toBe('2026-09-23 03:07:03')
   })
   it('shows actual pickup quantity and date changes with safe full details', () => {
-    const row = log({ old_value: { qtyTon: '1', outboundDate: '2026-09-20', boxQty: 100 }, new_value: { qtyTon: 2, outboundDate: '2026-09-22', boxQty: 200, token: 'private-secret' } })
+    const row = log({ old_value: { qtyTon: '1', arrivalDate: '2026-09-20', boxQty: 100 }, new_value: { qtyTon: 2, arrivalDate: '2026-09-22', boxQty: 200, token: 'private-secret' } })
     expect(operationLogChangeSummary(row)).toContain('数量：1 吨 → 2 吨')
-    expect(operationLogChangeSummary(row)).toContain('出货日期：2026-09-20 → 2026-09-22')
+    expect(operationLogChangeSummary(row)).toContain('到货日期：2026-09-20 → 2026-09-22')
     expect(JSON.stringify(operationLogDetails(row))).not.toContain('private-secret')
   })
   it('distinguishes sync outcome, trigger and counts without assuming missing results', () => {

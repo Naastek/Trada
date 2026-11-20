@@ -328,7 +328,7 @@ export function FeishuBitableEditor({
                   </div>
                 )}
                     {planMapping.warehouse === FOLIO_SYNC_FIELDS.warehouse ? (
-                      <p className="muted">按 Folio 发货仓编号匹配。</p>
+                      <p className="muted">按发货仓编号匹配。</p>
                     ) : (
                       <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
                         <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
@@ -382,7 +382,7 @@ export function FeishuBitableEditor({
                       label={field.title}
                       value={mappingSelectValue(orderMapping[field.key], orderFieldNames)}
                       onChange={(value) => orderActions.selectField(field.key, value)}
-                      options={fieldSelectOptions(orderFieldNames)}
+                      options={fieldSelectOptions(field.key === 'arrivalDate' ? orderFieldNames.filter(name => name !== '出货日期') : orderFieldNames)}
                       emptyLabel="请选择飞书列"
                       required={field.required}
                     />
@@ -476,7 +476,7 @@ export function FeishuBitableEditor({
                   </div>
                 )}
                     {usesOrderFolioNumber('warehouse', orderMapping.warehouse) ? (
-                      <p className="muted">按 Folio 发货仓编号匹配。</p>
+                      <p className="muted">按发货仓编号匹配。</p>
                     ) : (
                       <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
                         <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>

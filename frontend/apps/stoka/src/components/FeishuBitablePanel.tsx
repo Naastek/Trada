@@ -842,7 +842,7 @@ export function FeishuBitablePanel({
                 rows={preview.rows.map((row) => ({ ...row, id: row.recordId }))}
                 columns={[
                   { key: 'recordId', title: '飞书记录', width: 'identity', render: (row) => String(row.recordId) },
-                  { key: 'date', title: '日期 / 月份', width: 'date', render: (row) => String(row.outboundDate ?? (row.planStartDate && row.planEndDate ? `${row.planStartDate} → ${row.planEndDate}` : row.planStartDate ?? '')) },
+                  { key: 'date', title: '日期 / 月份', width: 'date', render: (row) => String(row.arrivalDate ?? (row.planStartDate && row.planEndDate ? `${row.planStartDate} → ${row.planEndDate}` : row.planStartDate ?? '待填写')) },
                   { key: 'sourceBoxQty', title: '数量（箱）', width: 'quantity', render: (row) => String(row.sourceBoxQty) },
                   { key: 'customerId', title: '客户', width: 'identity', render: (row) => customerNameById.get(String(row.customerId)) ?? String(row.customerId) },
                   { key: 'productId', title: '产品', width: 'identity', render: (row) => productNameById.get(String(row.productId)) ?? String(row.productId) },

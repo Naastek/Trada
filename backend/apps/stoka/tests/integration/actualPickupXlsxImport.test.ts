@@ -18,7 +18,7 @@ describe('retired manual customer-order entry and XLSX import', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-09-04',
+      arrivalDate: '2026-09-04',
       qtyTon: '1.600',
     }
     const before = await pool.query('select count(*)::int as count from actual_pickups')
