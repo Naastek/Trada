@@ -353,3 +353,9 @@ export function fallbackUnconfiguredStatus(): FeishuBitablePublicStatus {
     notes: ['尚未读取到完整接入状态，不能视为已接入。'],
   }
 }
+
+export const FOLIO_SYNC_FIELDS = {
+  customer: '同步客户集团编号',
+  product: '同步 Folio 产品编号',
+  warehouse: '同步发货仓编号',
+} as const

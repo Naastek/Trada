@@ -1,6 +1,7 @@
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
-import { normalizeFieldLabel, parseFeishuBitableLocator, parseFieldMapping } from './feishuBitableContract.js'
+import { FOLIO_SYNC_FIELDS, normalizeFieldLabel, parseFeishuBitableLocator, parseFieldMapping } from './feishuBitableContract.js'
+import { loadFolioNumbers } from './feishuBitableFolio.js'
 import { unwrapFeishuText } from './feishuBitableMapping.js'
 import { credentialsConfigured, loadSettingsRow, resolveFeishuBitableClient, runtimeWithStoredCredentials, type FeishuBitableRuntime } from './feishuBitableSettings.js'
 
@@ -27,6 +28,7 @@ export async function detectFeishuProductMappings(pool: Queryable, runtime: Feis
     : locator.appToken
   if (!appToken) badRequest('请先保存飞书多维表格链接')
   const mapping = parseFieldMapping(settings.field_mapping_json)
+  let folio: ReturnType<typeof loadFolioNumbers> | undefined
   const products = await pool.query<{ id: string }>("select id from products where status = 'active'")
   const activeProductIds = new Set(products.rows.map(row => row.id))
   const inspectTable = async (table: 'plans' | 'orders'): Promise<ProductMappingDetection> => {
@@ -48,8 +50,15 @@ export async function detectFeishuProductMappings(pool: Queryable, runtime: Feis
       }
       result.recordsRead = records.length
       result.sourceProducts = [...values].sort((a, b) => a.localeCompare(b, 'zh-CN'))
+      const resolveNumber = productField === FOLIO_SYNC_FIELDS.product
+        ? await (folio ??= loadFolioNumbers(resolved.readFolioCatalog, { ...mapping[table], customer: '', warehouse: '' }))
+        : undefined
       result.pendingProducts = result.sourceProducts.flatMap<ProductMappingDetection['pendingProducts'][number]>(sourceValue => {
-        const target = mapping[table].productMapping?.[sourceValue]
+        let target = mapping[table].productMapping?.[sourceValue]
+        if (resolveNumber) {
+          try { target = resolveNumber('product', sourceValue) }
+          catch { return [{ sourceValue, reason: 'target_unavailable' as const }] }
+        }
         if (!target || typeof target !== 'string') return [{ sourceValue, reason: 'unmapped' as const }]
         if (!activeProductIds.has(target)) return [{ sourceValue, reason: 'target_unavailable' as const }]
         return []

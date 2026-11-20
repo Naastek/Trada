@@ -4,7 +4,7 @@ import { HelpTip } from '@trada/ui/surfaces'
 import { RefreshCw, Save, Unplug } from 'lucide-react'
 import { Button, FormActions, FormGrid, Modal, ModalActions, Stack } from './Primitives'
 import { HelpInput, HelpSelect } from './FeishuBitableDisplay'
-import { PLAN_MAPPING_FIELDS, ORDER_MAPPING_FIELDS, type FeishuBitablePublicStatus } from '../feishuBitable'
+import { FOLIO_SYNC_FIELDS, PLAN_MAPPING_FIELDS, ORDER_MAPPING_FIELDS, type FeishuBitablePublicStatus } from '../feishuBitable'
 import { panelHasFeishuDraft, type FeishuSettingsDraftSections } from '../feishuBitableDraft'
 import { type FeishuSettingsPanel } from '../settingsQuery'
 import { type MappingDetection } from './feishuBitablePanelModel'
@@ -258,71 +258,83 @@ export function FeishuBitableEditor({
                       options={field.options} emptyLabel="请选择飞书字段" />
                   ))}
                 </FormGrid>
-                <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                    <div>
-                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>客户映射</span>
-                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
-                        匹配飞书「{planMapping.customer || '客户'}」选项至系统客户
-                      </span>
+                {planMapping.customer === FOLIO_SYNC_FIELDS.customer ? (
+                  <p className="muted">按 Folio 集团编号匹配。</p>
+                ) : (
+                  <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                      <div>
+                        <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>客户映射</span>
+                        <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
+                          匹配飞书「{planMapping.customer || '客户'}」选项至系统客户
+                        </span>
+                      </div>
                     </div>
+                    {discoveredPlanCustomerOptions.length > 0 ? (
+                      <FormGrid>
+                        {discoveredPlanCustomerOptions.map((optName) => (
+                          <HelpSelect
+                            key={`plan-cust-opt-${optName}`}
+                            label={optName}
+                            value={planCustomerMapping[optName] ?? ''}
+                            onChange={(val) => planActions.mapEntity('customer', optName, val)}
+                            options={stokaCustomerSelectOptions}
+                            emptyLabel="请选择 Stoka 客户"
+                            required
+                          />
+                        ))}
+                      </FormGrid>
+                    ) : (
+                      <p className="muted" style={{ fontSize: '0.875rem' }}>
+                        未读取到客户选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书客户列。
+                      </p>
+                    )}
                   </div>
-                  {discoveredPlanCustomerOptions.length > 0 ? (
-                    <FormGrid>
-                      {discoveredPlanCustomerOptions.map((optName) => (
-                        <HelpSelect
-                          key={`plan-cust-opt-${optName}`}
-                          label={optName}
-                          value={planCustomerMapping[optName] ?? ''}
-                          onChange={(val) => planActions.mapEntity('customer', optName, val)}
-                          options={stokaCustomerSelectOptions}
-                          emptyLabel="请选择 Stoka 客户"
-                          required
-                        />
-                      ))}
-                    </FormGrid>
-                  ) : (
-                    <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未读取到客户选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书客户列。
-                    </p>
-                  )}
-                </div>
-                <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                    <div>
-                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>产品映射</span>
-                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
-                        匹配飞书「{planMapping.product || '产品'}」选项至系统产品
-                      </span>
+                )}
+                {planMapping.product === FOLIO_SYNC_FIELDS.product ? (
+                  <p className="muted">按 Folio 产品编号匹配。</p>
+                ) : (
+                  <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                      <div>
+                        <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>产品映射</span>
+                        <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
+                          匹配飞书「{planMapping.product || '产品'}」选项至系统产品
+                        </span>
+                      </div>
                     </div>
+                    {mappingDetectionError ? <p className="muted">待匹配产品检测失败：{mappingDetectionError}</p> : null}
+                    {mappingDetection?.tables.plans.error ? <p className="muted">计划表产品检测：{mappingDetection.tables.plans.error}</p> : null}
+                    {pendingPlanProductMappings.length ? <p className="muted">检测到 {pendingPlanProductMappings.length} 个待处理产品：{pendingPlanProductMappings.map((item) => `${item.sourceValue}${item.reason === 'target_unavailable' ? '（原 SKU 已停用或不存在）' : ''}`).join('、')}。请在下方逐项选择 Stoka SKU。</p> : null}
+                    {discoveredProductOptions.length > 0 ? (
+                      <FormGrid>
+                        {discoveredProductOptions.map((optName) => (
+                          <HelpSelect
+                            key={`prod-opt-${optName}`}
+                            label={optName}
+                            value={planProductMapping[optName] ?? ''}
+                            onChange={(val) => planActions.mapEntity('product', optName, val)}
+                            options={stokaProductSelectOptions}
+                            emptyLabel="请选择 Stoka 产品"
+                            required
+                          />
+                        ))}
+                      </FormGrid>
+                    ) : (
+                      <p className="muted" style={{ fontSize: '0.875rem' }}>
+                        未读取到产品选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书产品列。
+                      </p>
+                    )}
                   </div>
-                  {mappingDetectionError ? <p className="muted">待匹配产品检测失败：{mappingDetectionError}</p> : null}
-                  {mappingDetection?.tables.plans.error ? <p className="muted">计划表产品检测：{mappingDetection.tables.plans.error}</p> : null}
-                  {pendingPlanProductMappings.length ? <p className="muted">检测到 {pendingPlanProductMappings.length} 个待处理产品：{pendingPlanProductMappings.map((item) => `${item.sourceValue}${item.reason === 'target_unavailable' ? '（原 SKU 已停用或不存在）' : ''}`).join('、')}。请在下方逐项选择 Stoka SKU。</p> : null}
-                  {discoveredProductOptions.length > 0 ? (
-                    <FormGrid>
-                      {discoveredProductOptions.map((optName) => (
-                        <HelpSelect
-                          key={`prod-opt-${optName}`}
-                          label={optName}
-                          value={planProductMapping[optName] ?? ''}
-                          onChange={(val) => planActions.mapEntity('product', optName, val)}
-                          options={stokaProductSelectOptions}
-                          emptyLabel="请选择 Stoka 产品"
-                          required
-                        />
-                      ))}
-                    </FormGrid>
-                  ) : (
-                    <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未读取到产品选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书产品列。
-                    </p>
-                  )}
-                </div>
-                    <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
-                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
-                      {discoveredPlanWarehouseOptions.length ? <FormGrid>{discoveredPlanWarehouseOptions.map((name) => <HelpSelect key={`plan-wh-${name}`} label={name} value={planWarehouseMapping[name] ?? ''} onChange={(value) => planActions.mapEntity('warehouse', name, value)} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到仓库选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书仓库列。</p>}
-                    </div>
+                )}
+                    {planMapping.warehouse === FOLIO_SYNC_FIELDS.warehouse ? (
+                      <p className="muted">按 Folio 发货仓编号匹配。</p>
+                    ) : (
+                      <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                        <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
+                        {discoveredPlanWarehouseOptions.length ? <FormGrid>{discoveredPlanWarehouseOptions.map((name) => <HelpSelect key={`plan-wh-${name}`} label={name} value={planWarehouseMapping[name] ?? ''} onChange={(value) => planActions.mapEntity('warehouse', name, value)} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到仓库选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书仓库列。</p>}
+                      </div>
+                    )}
                 <div className="toolbar"><span>数量单位：箱</span><HelpTip label="飞书数量换算说明" content="按产品管理中的每箱净重换算为吨数；每个来源产品和仓库须匹配至系统记录。" /></div>
               </>
             )}
@@ -376,89 +388,101 @@ export function FeishuBitableEditor({
                     />
                   ))}
                 </FormGrid>
-                <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                    <div>
-                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>客户映射</span>
-                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
-                        匹配飞书「{orderMapping.customer || '客户'}」选项至系统客户
-                      </span>
+                {orderMapping.customer === FOLIO_SYNC_FIELDS.customer ? (
+                  <p className="muted">按 Folio 集团编号匹配。</p>
+                ) : (
+                  <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                      <div>
+                        <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>客户映射</span>
+                        <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
+                          匹配飞书「{orderMapping.customer || '客户'}」选项至系统客户
+                        </span>
+                      </div>
+                      {Object.keys(planCustomerMapping).length > 0 ? (
+                        <Button
+                          onClick={() => {
+                            orderActions.inheritEntities('customer', planCustomerMapping)
+                          }}
+                        >
+                          从计划表继承匹配
+                        </Button>
+                      ) : null}
                     </div>
-                    {Object.keys(planCustomerMapping).length > 0 ? (
-                      <Button
-                        onClick={() => {
-                          orderActions.inheritEntities('customer', planCustomerMapping)
-                        }}
-                      >
-                        从计划表继承匹配
-                      </Button>
-                    ) : null}
+                    {discoveredOrderCustomerOptions.length > 0 ? (
+                      <FormGrid>
+                        {discoveredOrderCustomerOptions.map((optName) => (
+                          <HelpSelect
+                            key={`order-cust-opt-${optName}`}
+                            label={optName}
+                            value={orderCustomerMapping[optName] ?? ''}
+                            onChange={(val) => orderActions.mapEntity('customer', optName, val)}
+                            options={stokaCustomerSelectOptions}
+                            emptyLabel="请选择 Stoka 客户"
+                            required
+                          />
+                        ))}
+                      </FormGrid>
+                    ) : (
+                      <p className="muted" style={{ fontSize: '0.875rem' }}>
+                        未读取到客户选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书客户列。
+                      </p>
+                    )}
                   </div>
-                  {discoveredOrderCustomerOptions.length > 0 ? (
-                    <FormGrid>
-                      {discoveredOrderCustomerOptions.map((optName) => (
-                        <HelpSelect
-                          key={`order-cust-opt-${optName}`}
-                          label={optName}
-                          value={orderCustomerMapping[optName] ?? ''}
-                          onChange={(val) => orderActions.mapEntity('customer', optName, val)}
-                          options={stokaCustomerSelectOptions}
-                          emptyLabel="请选择 Stoka 客户"
-                          required
-                        />
-                      ))}
-                    </FormGrid>
-                  ) : (
-                    <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未读取到客户选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书客户列。
-                    </p>
-                  )}
-                </div>
-                <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                    <div>
-                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>产品映射</span>
-                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
-                        匹配飞书「{orderMapping.product || '产品'}」选项至系统产品
-                      </span>
+                )}
+                {orderMapping.product === FOLIO_SYNC_FIELDS.product ? (
+                  <p className="muted">按 Folio 产品编号匹配。</p>
+                ) : (
+                  <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                      <div>
+                        <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>产品映射</span>
+                        <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
+                          匹配飞书「{orderMapping.product || '产品'}」选项至系统产品
+                        </span>
+                      </div>
+                      {Object.keys(planProductMapping).length > 0 ? (
+                        <Button
+                          onClick={() => {
+                            orderActions.inheritEntities('product', planProductMapping)
+                          }}
+                        >
+                          从计划表继承匹配
+                        </Button>
+                      ) : null}
                     </div>
-                    {Object.keys(planProductMapping).length > 0 ? (
-                      <Button
-                        onClick={() => {
-                          orderActions.inheritEntities('product', planProductMapping)
-                        }}
-                      >
-                        从计划表继承匹配
-                      </Button>
-                    ) : null}
+                    {mappingDetectionError ? <p className="muted">待匹配产品检测失败：{mappingDetectionError}</p> : null}
+                    {mappingDetection?.tables.orders.error ? <p className="muted">订单表产品检测：{mappingDetection.tables.orders.error}</p> : null}
+                    {pendingOrderProductMappings.length ? <p className="muted">检测到 {pendingOrderProductMappings.length} 个待处理产品：{pendingOrderProductMappings.map((item) => `${item.sourceValue}${item.reason === 'target_unavailable' ? '（原 SKU 已停用或不存在）' : ''}`).join('、')}。请在下方逐项选择 Stoka SKU。</p> : null}
+                    {discoveredOrderProductOptions.length > 0 ? (
+                      <FormGrid>
+                        {discoveredOrderProductOptions.map((optName) => (
+                          <HelpSelect
+                            key={`order-prod-opt-${optName}`}
+                            label={optName}
+                            value={orderProductMapping[optName] ?? ''}
+                            onChange={(val) => orderActions.mapEntity('product', optName, val)}
+                            options={stokaProductSelectOptions}
+                            emptyLabel="请选择 Stoka 产品"
+                            required
+                          />
+                        ))}
+                      </FormGrid>
+                    ) : (
+                      <p className="muted" style={{ fontSize: '0.875rem' }}>
+                        未读取到产品选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书产品列。
+                      </p>
+                    )}
                   </div>
-                  {mappingDetectionError ? <p className="muted">待匹配产品检测失败：{mappingDetectionError}</p> : null}
-                  {mappingDetection?.tables.orders.error ? <p className="muted">订单表产品检测：{mappingDetection.tables.orders.error}</p> : null}
-                  {pendingOrderProductMappings.length ? <p className="muted">检测到 {pendingOrderProductMappings.length} 个待处理产品：{pendingOrderProductMappings.map((item) => `${item.sourceValue}${item.reason === 'target_unavailable' ? '（原 SKU 已停用或不存在）' : ''}`).join('、')}。请在下方逐项选择 Stoka SKU。</p> : null}
-                  {discoveredOrderProductOptions.length > 0 ? (
-                    <FormGrid>
-                      {discoveredOrderProductOptions.map((optName) => (
-                        <HelpSelect
-                          key={`order-prod-opt-${optName}`}
-                          label={optName}
-                          value={orderProductMapping[optName] ?? ''}
-                          onChange={(val) => orderActions.mapEntity('product', optName, val)}
-                          options={stokaProductSelectOptions}
-                          emptyLabel="请选择 Stoka 产品"
-                          required
-                        />
-                      ))}
-                    </FormGrid>
-                  ) : (
-                    <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未读取到产品选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书产品列。
-                    </p>
-                  )}
-                </div>
-                    <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
-                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
-                      {discoveredOrderWarehouseOptions.length ? <FormGrid>{discoveredOrderWarehouseOptions.map((name) => <HelpSelect key={`order-wh-${name}`} label={name} value={orderWarehouseMapping[name] ?? ''} onChange={(value) => orderActions.mapEntity('warehouse', name, value)} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到仓库选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书仓库列。</p>}
-                    </div>
+                )}
+                    {orderMapping.warehouse === FOLIO_SYNC_FIELDS.warehouse ? (
+                      <p className="muted">按 Folio 发货仓编号匹配。</p>
+                    ) : (
+                      <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                        <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
+                        {discoveredOrderWarehouseOptions.length ? <FormGrid>{discoveredOrderWarehouseOptions.map((name) => <HelpSelect key={`order-wh-${name}`} label={name} value={orderWarehouseMapping[name] ?? ''} onChange={(value) => orderActions.mapEntity('warehouse', name, value)} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到仓库选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书仓库列。</p>}
+                      </div>
+                    )}
                 <div className="toolbar"><span>数量单位：箱</span><HelpTip label="飞书数量换算说明" content="按产品管理中的每箱净重换算为吨数；每个来源产品和仓库须匹配至系统记录。" /></div>
               </>
             )}

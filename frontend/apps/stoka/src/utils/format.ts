@@ -183,8 +183,7 @@ export function formatWarehouseName(warehouse: Pick<WarehouseRow, 'warehouse_nam
   if (!warehouse) return '-'
   const port = String(warehouse.port_name ?? '').trim()
   const name = String(warehouse.warehouse_name ?? '').trim()
-  if (name && name !== OWNED_WAREHOUSE_TYPE) return name
-  return warehouseNameFromPort(port) || name || port || '-'
+  return name || warehouseNameFromPort(port) || '-'
 }
 
 export function warehouseName(data: AppData, id: string | null | undefined) {

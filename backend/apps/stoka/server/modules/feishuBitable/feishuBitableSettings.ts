@@ -34,6 +34,7 @@ export type FeishuBitableRuntime = {
   appSecret?: string
   openApiBaseUrl: string
   client?: FeishuBitableClient
+  readFolioCatalog?: () => Promise<Record<string, unknown>>
 }
 
 export type SettingsRow = {
@@ -61,6 +62,7 @@ export function runtimeFromEnv(overrides: Partial<FeishuBitableRuntime> = {}): F
     appId: overrides.appId ?? env.STOKA_FEISHU_APP_ID,
     appSecret: overrides.appSecret ?? env.STOKA_FEISHU_APP_SECRET,
     openApiBaseUrl: overrides.openApiBaseUrl ?? env.STOKA_FEISHU_OPEN_API_BASE_URL,
+    readFolioCatalog: overrides.readFolioCatalog,
     ...(overrides.client ? { client: overrides.client } : {}),
   }
 }

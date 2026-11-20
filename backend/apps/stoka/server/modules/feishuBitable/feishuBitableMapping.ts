@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
+import type { FolioNumberResolver } from './feishuBitableFolio.js'
+import { assertWarehouseActive } from '../masterData/warehouseMasterDataService.js'
 import type { FeishuBitableClient } from './feishuBitableClient.js'
 import { dateOnly, parseDateOnly } from '../../shared/dates.js'
 import { HttpError, badRequest } from '../../shared/errors.js'
@@ -6,6 +8,7 @@ import type { Queryable } from '../../shared/types.js'
 import { resolveProductQuantity } from '../shared/productQuantity.js'
 import { productPackageUnit } from '../shared/productPackaging.js'
 import {
+  FOLIO_SYNC_FIELDS,
   PLAN_WEIGHT_FIELDS,
   type FeishuBitableRecord,
   type MappingIssue,
@@ -159,6 +162,25 @@ function matchExplicitMapping<T extends MasterIdentity>(
   return matched
 }
 
+function matchSource<T extends MasterIdentity>(
+  value: string,
+  dimension: keyof typeof FOLIO_SYNC_FIELDS,
+  mapping: PlanFieldMapping | OrderFieldMapping,
+  rows: T[],
+  label: string,
+  folio?: FolioNumberResolver,
+  allowArchived = false,
+): T {
+  if (mapping[dimension] !== FOLIO_SYNC_FIELDS[dimension]) {
+    return matchExplicitMapping(value, mapping[`${dimension}Mapping`], rows, label)
+  }
+  if (!folio) throw new Error('Folio 目录连接尚未配置')
+  const id = folio(dimension, value, allowArchived)
+  const row = rows.find(item => item.id === id)
+  if (!row) throw new Error(`${label}编号“${value}”对应的 Stoka 资料不存在或已停用`)
+  return row
+}
+
 function resolveBoxQuantity(quantityValue: unknown, product: ProductMaster, totalLabel: string, allowZero = false) {
   if (productPackageUnit(product) !== '箱') {
     throw new Error(`产品包装单位为“${productPackageUnit(product)}”，当前飞书只支持以箱数同步；请先维护为“箱”`)
@@ -276,6 +298,7 @@ export async function mapPlanRecords(
   records: Array<{ recordId: string; fields: Record<string, unknown> }>,
   mapping: PlanFieldMapping,
   weightContext?: PlanWeightContext,
+  folio?: FolioNumberResolver,
 ): Promise<{ drafts: MappedPlanDraft[]; issues: MappingIssue[] }> {
   const [customers, products, warehouses] = await Promise.all([
     loadCustomers(pool),
@@ -296,8 +319,8 @@ export async function mapPlanRecords(
       const productText = unwrapSingleFeishuValue(fieldValue(record.fields, mapping.product), '产品')
       const monthRange = parsePlanMonthRange(fieldValue(record.fields, mapping.planDate))
       if (!monthRange) throw new Error('计划月份无效')
-      const customer = matchExplicitMapping(customerText, mapping.customerMapping, customers, '客户')
-      let product = matchExplicitMapping(productText, mapping.productMapping, products, '产品')
+      const customer = matchSource(customerText, 'customer', mapping, customers, '客户', folio)
+      let product = matchSource(productText, 'product', mapping, products, '产品', folio, Boolean(weightContext))
       let weightUpdate: MappedPlanDraft['weightUpdate']
       if (weightContext) {
         const fields = weightContext.fields
@@ -308,7 +331,7 @@ export async function mapPlanRecords(
           productRecords.set(productRecordId, related)
         }
         const code = unwrapSingleFeishuValue(related.fields[fields.folioCode], 'Folio 编号')
-        if (!code || (product.code !== code && mapping.productMapping?.[code] !== product.id)) badRequest('关联 Folio 编号与已匹配的 Stoka SKU 不一致')
+        if (!code || (mapping.product === FOLIO_SYNC_FIELDS.product ? productText !== code : product.code !== code && mapping.productMapping?.[code] !== product.id)) badRequest('关联 Folio 编号与已匹配的 Stoka SKU 不一致')
         const status = unwrapSingleFeishuValue(related.fields[fields.folioStatus], '产品状态')
         if (!['正常', 'available', '归档', 'archived', '停用', 'inactive'].includes(status)) badRequest('关联产品状态无效')
         const weight = feishuNumber(related.fields[fields.folioWeight])
@@ -319,12 +342,11 @@ export async function mapPlanRecords(
         weightUpdate = { archived: ['归档', 'archived', '停用', 'inactive'].includes(status) || product.status !== 'active' || product.availability === 'archived',
           previous: feishuNumber(record.fields[fields.weight]) }
       }
-      const warehouse = matchExplicitMapping(
+      const warehouse = matchSource(
         unwrapSingleFeishuValue(fieldValue(record.fields, mapping.warehouse), '港口大仓'),
-        mapping.warehouseMapping,
-        warehouses,
-        '港口大仓',
+        'warehouse', mapping, warehouses, '港口大仓', folio,
       )
+      if (mapping.warehouse === FOLIO_SYNC_FIELDS.warehouse) await assertWarehouseActive(pool, warehouse.id)
       const quantity = resolveBoxQuantity(fieldValue(record.fields, mapping.quantity), product, '计划总量', true)
       const splits = [{ warehouseId: warehouse.id, splitBoxQty: quantity.boxQty }]
 
@@ -359,6 +381,7 @@ export async function mapOrderRecords(
   pool: Queryable,
   records: Array<{ recordId: string; fields: Record<string, unknown> }>,
   mapping: OrderFieldMapping,
+  folio?: FolioNumberResolver,
 ): Promise<{ drafts: MappedOrderDraft[]; issues: MappingIssue[] }> {
   const [customers, products, warehouses] = await Promise.all([
     loadCustomers(pool),
@@ -370,24 +393,19 @@ export async function mapOrderRecords(
 
   for (const record of records) {
     try {
-      const customer = matchExplicitMapping(
+      const customer = matchSource(
         unwrapSingleFeishuValue(fieldValue(record.fields, mapping.customer), '客户'),
-        mapping.customerMapping,
-        customers,
-        '客户',
+        'customer', mapping, customers, '客户', folio,
       )
-      const product = matchExplicitMapping(
+      const product = matchSource(
         unwrapSingleFeishuValue(fieldValue(record.fields, mapping.product), '产品'),
-        mapping.productMapping,
-        products,
-        '产品',
+        'product', mapping, products, '产品', folio,
       )
-      const warehouse = matchExplicitMapping(
+      const warehouse = matchSource(
         unwrapSingleFeishuValue(fieldValue(record.fields, mapping.warehouse), '港口大仓'),
-        mapping.warehouseMapping,
-        warehouses,
-        '港口大仓',
+        'warehouse', mapping, warehouses, '港口大仓', folio,
       )
+      if (mapping.warehouse === FOLIO_SYNC_FIELDS.warehouse) await assertWarehouseActive(pool, warehouse.id)
       const outboundDate = parseFeishuDate(fieldValue(record.fields, mapping.outboundDate))
       if (!outboundDate) throw new Error('出货日期无效')
       const quantity = resolveBoxQuantity(fieldValue(record.fields, mapping.quantity), product, '订单总量')

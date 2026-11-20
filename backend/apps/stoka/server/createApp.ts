@@ -186,7 +186,8 @@ export function createApp(options: CreateAppOptions = {}) {
   const platformSessionCookieName = options.platformSessionCookieName ?? env.PLATFORM_SESSION_COOKIE_NAME
   const internalPlatformToken = options.internalPlatformToken ?? env.TRADA_INTERNAL_TOKEN
   const runtimeEnvironment = options.runtimeEnvironment ?? env.NODE_ENV
-  const feishuBitableRuntime = runtimeFromEnv(options.feishuBitableRuntime)
+  const automaticFolio = createAutomaticFolioRoutes({ token: options.folioServiceToken ?? env.FOLIO_SERVICE_TOKEN, baseUrl: options.folioApiBaseUrl ?? env.FOLIO_API_BASE_URL, pool })
+  const feishuBitableRuntime = runtimeFromEnv({ readFolioCatalog: automaticFolio.readCatalog, ...options.feishuBitableRuntime })
   const feishuInventoryRuntime: FeishuInventoryRuntime = {
     nodeEnv: runtimeEnvironment,
     credentialsRuntime: feishuBitableRuntime,
@@ -264,7 +265,6 @@ export function createApp(options: CreateAppOptions = {}) {
     }),
   )
   app.use(loadCurrentUser)
-  const automaticFolio = createAutomaticFolioRoutes({ token: options.folioServiceToken ?? env.FOLIO_SERVICE_TOKEN, baseUrl: options.folioApiBaseUrl ?? env.FOLIO_API_BASE_URL, pool })
   app.use('/internal/folio', automaticFolio.internal)
   app.use('/internal/folio', createFolioProjectionRoutes(options.folioServiceToken ?? env.FOLIO_SERVICE_TOKEN, options.folioManagedSourcesPath ?? env.FOLIO_MANAGED_SOURCES_PATH))
   app.use('/internal', createPlatformAdminRoutes(internalPlatformToken))

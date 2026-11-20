@@ -180,5 +180,5 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
       response.json({ saved: true, message: '业务配置已保存，应用同步后生效' })
     } catch (error) { next(error) }
   })
-  return { internal, api }
+  return { internal, api, readCatalog: () => folio(`/internal/consumers/${app}/catalog`) }
 }
