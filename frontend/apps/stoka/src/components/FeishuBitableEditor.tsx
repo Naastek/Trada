@@ -4,7 +4,7 @@ import { HelpTip } from '@trada/ui/surfaces'
 import { RefreshCw, Save, Unplug } from 'lucide-react'
 import { Button, FormActions, FormGrid, Modal, ModalActions, Stack } from './Primitives'
 import { HelpInput, HelpSelect } from './FeishuBitableDisplay'
-import { FOLIO_SYNC_FIELDS, PLAN_MAPPING_FIELDS, ORDER_MAPPING_FIELDS, type FeishuBitablePublicStatus } from '../feishuBitable'
+import { FOLIO_SYNC_FIELDS, usesOrderFolioNumber, PLAN_MAPPING_FIELDS, ORDER_MAPPING_FIELDS, type FeishuBitablePublicStatus } from '../feishuBitable'
 import { panelHasFeishuDraft, type FeishuSettingsDraftSections } from '../feishuBitableDraft'
 import { type FeishuSettingsPanel } from '../settingsQuery'
 import { type MappingDetection } from './feishuBitablePanelModel'
@@ -388,7 +388,7 @@ export function FeishuBitableEditor({
                     />
                   ))}
                 </FormGrid>
-                {orderMapping.customer === FOLIO_SYNC_FIELDS.customer ? (
+                {usesOrderFolioNumber('customer', orderMapping.customer) ? (
                   <p className="muted">按 Folio 集团编号匹配。</p>
                 ) : (
                   <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
@@ -430,7 +430,7 @@ export function FeishuBitableEditor({
                     )}
                   </div>
                 )}
-                {orderMapping.product === FOLIO_SYNC_FIELDS.product ? (
+                {usesOrderFolioNumber('product', orderMapping.product) ? (
                   <p className="muted">按 Folio 产品编号匹配。</p>
                 ) : (
                   <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
@@ -475,7 +475,7 @@ export function FeishuBitableEditor({
                     )}
                   </div>
                 )}
-                    {orderMapping.warehouse === FOLIO_SYNC_FIELDS.warehouse ? (
+                    {usesOrderFolioNumber('warehouse', orderMapping.warehouse) ? (
                       <p className="muted">按 Folio 发货仓编号匹配。</p>
                     ) : (
                       <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>

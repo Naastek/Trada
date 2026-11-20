@@ -87,6 +87,21 @@ export const FOLIO_SYNC_FIELDS = {
   warehouse: '同步发货仓编号',
 } as const
 
+export const ORDER_FOLIO_LINK_FIELDS = {
+  customer: '合同资料',
+  product: 'Folio 产品',
+  warehouse: 'Folio 发货仓',
+} as const
+
+export function usesFolioNumber(
+  dimension: keyof typeof FOLIO_SYNC_FIELDS,
+  field: string,
+  allowOrderLinks = false,
+): boolean {
+  return field === FOLIO_SYNC_FIELDS[dimension]
+    || (allowOrderLinks && field === ORDER_FOLIO_LINK_FIELDS[dimension])
+}
+
 export type ProductMapping = Record<string, string>
 export type CustomerMapping = Record<string, string>
 export type WarehouseMapping = Record<string, string>

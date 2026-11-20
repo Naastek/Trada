@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { verifyPrimaryStartup, assertPrimaryPermit, type ReadModelStartupInput } from './readModelPermit.js'
 import { createApp, type CreateAppOptions } from './createApp.js'
 import { createRepository } from './repository.js'
-import { createFeishuClient, type FeishuConfig } from './feishuClient.js'
+import { createFeishuClient, type FeishuBackupConfig } from './feishuClient.js'
 import { createPrimaryService } from './primaryService.js'
 import { prepareProjectionService, type ProjectionConfig } from './projectionService.js'
 import { createConsumerRoutes } from './consumerRoutes.js'
@@ -12,7 +12,7 @@ import { createVersionRoutes } from './versionRoutes.js'
 import { createAutomaticConsumers } from './automaticConsumers.js'
 
 export function createPrimaryRuntime(options: {
-  sqlitePath: string; config: FeishuConfig | null; projectionConfig: ProjectionConfig | null;
+  sqlitePath: string; config: FeishuBackupConfig | null; projectionConfig: ProjectionConfig | null;
   startup?: ReadModelStartupInput & { probeToken: string }; paused: boolean; intervalMs: number; auth: Pick<CreateAppOptions, 'internalToken' | 'authOverride' | 'verifyPlatformAccess' | 'platformAuthMode' | 'platformAuthVerifyUrl' | 'platformSessionCookieName' | 'labelToken' | 'taskAssignees' | 'actorDirectory'>; fetcher?: typeof fetch
 }) {
   const primaryPermit = options.startup ? verifyPrimaryStartup(options.startup) : undefined

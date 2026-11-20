@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { getCatalog } from '../../catalog.js'
+import { catalogFor } from '../../catalog.js'
 import { FOLIO_KINDS, type FeishuConfig, type ExternalRecord } from '../../feishuClient.js'
 
 /** Synthetic Feishu HTTP, shared by offline acceptance and transport regressions. */
-export function primaryBackupFixture() {
-  const tables = Object.fromEntries(FOLIO_KINDS.map(kind => [kind, { tableId: `tbl_${kind}`, codeFieldId: 'fld_code', fields: Object.fromEntries(getCatalog(kind).fields.map((field, index) => [field.name, `fld_${index}`])) }])) as FeishuConfig['tables']
+export function primaryBackupFixture(unifiedProducts = false) {
+  const tables = Object.fromEntries(FOLIO_KINDS.map(kind => [kind, { tableId: `tbl_${kind}`, codeFieldId: 'fld_code', fields: Object.fromEntries(catalogFor(kind, unifiedProducts).fields.map((field, index) => [field.name, `fld_${String(index).padStart(3, '0')}`])) }])) as FeishuConfig['tables']
   const config: FeishuConfig = { appId: 'cli_synthetic', appSecret: 'synthetic-only-no-real-secret', appToken: 'synthetic_base', tables }
   const records = new Map<string, ExternalRecord[]>(FOLIO_KINDS.map(kind => [kind, []]))
   const operations: string[] = []
@@ -25,9 +25,9 @@ export function primaryBackupFixture() {
     const [, kind, resource, id] = match
     const rows = records.get(kind)!
     if (resource === 'fields') {
-      const definitions = getCatalog(kind).fields
+      const definitions = catalogFor(kind, unifiedProducts).fields
       const types: Record<string, number> = { text: 1, number: 2, select: 3, multiSelect: 4, link: 18, attachment: 17, date: 5 }
-      return reply({ items: [...definitions.map((field, index) => ({ field_id: `fld_${index}`, field_name: field.name, type: types[field.type] })), ...['Folio ID', 'Folio编号', 'Folio版本', 'Folio状态'].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
+      return reply({ items: [...definitions.map((field, index) => ({ field_id: `fld_${String(index).padStart(3, '0')}`, field_name: field.name, type: types[field.type] })), ...['Folio ID', 'Folio编号', 'Folio版本', 'Folio状态'].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
     }
     if (method === 'GET' && id && !rows.some(row => row.record_id === id)) return new Response(JSON.stringify({ code: 1254043 }), { status: 400 })
     if (method === 'GET') return id ? reply({ record: rows.find(row => row.record_id === id) }) : reply({ items: omitListing ? [] : rows, has_more: false })

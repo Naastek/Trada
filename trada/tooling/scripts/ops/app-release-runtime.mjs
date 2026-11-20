@@ -159,7 +159,7 @@ export function captureBackend(root, app, commit, config, run = command, { fence
   const readModelFence = !dropIns ? null : fenceUid === undefined
     ? capturePrivilegedFolioFence(root, commit, config, run)
     : captureFolioFence(root, commit, config, unitContents, property, {
-      expectedUid: fenceUid, readSourceIdentity: () => configuredSourceIdentity(root, config.envFile, run),
+      expectedUid: fenceUid, readSourceIdentity: (primaryBackupInitialized) => configuredSourceIdentity(root, config.envFile, run, primaryBackupInitialized),
     })
   if (property('ActiveState') !== 'active') throw new Error('Backend service is not active')
   const pid = property('MainPID')

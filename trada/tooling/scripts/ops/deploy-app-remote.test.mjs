@@ -94,7 +94,7 @@ if (command === 'sqlite') { const destination = args[args.indexOf('--destination
 if (command === 'app-manifest') { const directory = args[args.indexOf('--directory') + 1]; mkdirSync(directory, { recursive: true }); writeFileSync(directory + '/manifest.json', '{}\\n') }
 `),
   ])
-  for (const helper of ['create-app-maintenance-nginx.mjs', 'install-nginx-config.sh', 'verify-preserved-nginx-locations.mjs']) await writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', helper), await readFile(new URL(helper, import.meta.url)))
+  for (const helper of ['create-app-maintenance-nginx.mjs', 'install-nginx-config.sh', 'verify-preserved-nginx-locations.mjs', 'trada-maintenance-page.mjs']) await writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', helper), await readFile(new URL(helper, import.meta.url)))
   for (const app of apps) {
     await mkdir(path.join(root, 'frontend', 'apps', app, 'src'), { recursive: true })
     await mkdir(path.join(root, 'backend', 'apps', app, 'server'), { recursive: true })

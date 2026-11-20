@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
+import { maintenanceContentType, maintenanceResponse } from './trada-maintenance-page.mjs'
 
 function tokenizeNginx(source) {
   const tokens = []
@@ -153,7 +154,8 @@ function namedBlocks(source, directiveName) {
   return blocks
 }
 
-const universalMaintenanceHeader = ['location', '~', '^/trada(?:/|$)']
+const universalMaintenancePattern = '^/trada(?:/|$)(?!folio/internal/consumers/)'
+const universalMaintenancePatterns = new Set(['^/trada(?:/|$)', universalMaintenancePattern])
 
 function isUniversalMaintenanceLocation(source) {
   const tokens = tokenizeNginx(source)
@@ -163,9 +165,8 @@ function isUniversalMaintenanceLocation(source) {
     let openingIndex = index + 1
     while (openingIndex < tokens.length && tokens[openingIndex].value !== '{') openingIndex += 1
     if (!pairs.has(openingIndex)) continue
-    const header = tokens.slice(index, openingIndex).map((token) => token.value)
-    if (header.length === universalMaintenanceHeader.length &&
-      header.every((value, headerIndex) => value === universalMaintenanceHeader[headerIndex])) {
+    const [, modifier, pattern, ...extra] = tokens.slice(index, openingIndex).map((token) => token.value)
+    if (modifier === '~' && universalMaintenancePatterns.has(pattern) && extra.length === 0) {
       return true
     }
   }
@@ -215,24 +216,16 @@ export function createTradaMaintenanceNginx(source) {
     '    add_header Strict-Transport-Security "max-age=31536000" always;',
     '    add_header Content-Security-Policy "default-src \'self\'; base-uri \'self\'; object-src \'none\'; frame-ancestors \'self\'; form-action \'self\'; img-src \'self\' data: blob:; font-src \'self\' data:; style-src \'self\' \'unsafe-inline\'; script-src \'self\' \'sha256-OTbS8xcmKKeen0Zm1XogLn0KUfHc1wdBnNYDbw0GGhY=\'; connect-src \'self\'; worker-src \'self\' blob:; frame-src \'self\' blob:" always;',
     '    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;',
-    '    return 503;',
+    `    default_type ${maintenanceContentType};`,
+    `    ${maintenanceResponse};`,
     '  ',
   ].join('\n')
 
   const universalGate = [
     '',
     '  # TRADA_MAINTENANCE_UNIVERSAL_GATE',
-    '  location ~ ^/trada(?:/|$)(?!folio/internal/consumers/) {',
-    '    # TRADA_MAINTENANCE_GATE',
-    '    add_header Retry-After "60" always;',
-    '    add_header Cache-Control "no-store" always;',
-    '    add_header X-Content-Type-Options "nosniff" always;',
-    '    add_header X-Frame-Options "SAMEORIGIN" always;',
-    '    add_header Referrer-Policy "strict-origin-when-cross-origin" always;',
-    '    add_header Strict-Transport-Security "max-age=31536000" always;',
-    '    add_header Content-Security-Policy "default-src \'self\'; base-uri \'self\'; object-src \'none\'; frame-ancestors \'self\'; form-action \'self\'; img-src \'self\' data: blob:; font-src \'self\' data:; style-src \'self\' \'unsafe-inline\'; script-src \'self\' \'sha256-OTbS8xcmKKeen0Zm1XogLn0KUfHc1wdBnNYDbw0GGhY=\'; connect-src \'self\'; worker-src \'self\' blob:; frame-src \'self\' blob:" always;',
-    '    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;',
-    '    return 503;',
+    `  location ~ ${universalMaintenancePattern} {`,
+    replacement.trimEnd(),
     '  }',
     '',
   ].join('\n')

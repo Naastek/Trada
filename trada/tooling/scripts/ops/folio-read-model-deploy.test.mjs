@@ -17,7 +17,7 @@ function fixture(primary = false) {
   writeFileSync(path.join(release, 'package.json'), '{"type":"module"}')
   writeFileSync(path.join(release, '.trada-release.json'), JSON.stringify({ source: { commit: 'a'.repeat(40), dirty: false } }))
   writeFileSync(path.join(release, 'backend/apps/folio/dist-server/server/feishuClient.js'), 'export const loadFeishuConfig=()=>({})')
-  writeFileSync(path.join(release, 'backend/apps/folio/dist-server/server/feishuReadClient.js'), `export const createFeishuReadClient=()=>({sourceIdentity:'${'b'.repeat(64)}'})`)
+  writeFileSync(path.join(release, 'backend/apps/folio/dist-server/server/feishuReadClient.js'), `export const feishuSourceIdentity=()=>'${'b'.repeat(64)}'`)
   copyFileSync(path.join(here, 'folio-read-model-cutover.mjs'), path.join(release, 'trada/tooling/scripts/ops/folio-read-model-cutover.mjs'))
   writeFileSync(path.join(root, 'folio.sqlite'), 'isolated placeholder')
   writeFileSync(path.join(root, 'backup/folio.sqlite'), 'isolated consistent-backup placeholder')

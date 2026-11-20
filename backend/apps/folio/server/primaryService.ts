@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { catalogFor, type AttachmentValue } from './catalog.js'
 import { externalLinks, textCell } from './feishuCodec.js'
-import { FeishuError, FOLIO_KINDS, type FeishuKind, type ExternalField, type ExternalRecord, type FeishuClient } from './feishuClient.js'
+import { FeishuError, FOLIO_KINDS, type FeishuKind, type ExternalField, type ExternalRecord, type createFeishuClient, type FeishuBackupConfig } from './feishuClient.js'
 import type { Repository } from './repository.js'
 import type { ProjectionStatus, ProjectionSummary } from './projectionService.js'
 
@@ -13,9 +13,10 @@ type Projection = { run(): Promise<ProjectionSummary>; status(): ProjectionStatu
 const scalar = (value: unknown) => value === undefined || value === null ? null : textCell(value)
 
 /** Outbound only. Remote reads verify backup receipts; they never update master data. */
-export function createPrimaryService(repository: Repository, client: FeishuClient | null, projection?: Projection, automatic?: { run(): Promise<{ errors: number; error: string }> }) {
+export function createPrimaryService(repository: Repository, client: ReturnType<typeof createFeishuClient<FeishuBackupConfig>> | null, projection?: Projection, automatic?: { run(): Promise<{ errors: number; error: string }> }) {
   const store = repository.primary
   if (!store || repository.readModel) throw new Error('Folio 正式资料服务要求独立的正式资料库')
+  if (client && !client.config.tables.skus && !repository.unifiedProducts) throw new Error('退役飞书旧规格表需要已完成产品合并的正式资料库')
   const deliveryKinds = FOLIO_KINDS.filter(kind => !repository.unifiedProducts || kind !== 'skus')
   let inFlight: Promise<unknown> | null = null
   function status() {

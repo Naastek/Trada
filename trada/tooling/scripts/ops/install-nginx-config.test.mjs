@@ -466,7 +466,7 @@ test('verified existing maintenance gate compares exactly on both sides and pres
     await writeFile(candidatePath, gated.replace('proxy_pass http://shared_v1;', 'proxy_pass http://other_project;'))
     const changedSharedRoute = verify('--allow-live-maintenance-gate', '--allow-maintenance-gate')
     assert.notEqual(changedSharedRoute.status, 0)
-    await writeFile(candidatePath, gated.replace('return 503;', 'return 200;'))
+    await writeFile(candidatePath, gated.replace('return 503 ', 'return 200 '))
     const weakenedGate = verify('--allow-live-maintenance-gate', '--allow-maintenance-gate')
     assert.notEqual(weakenedGate.status, 0)
     assert.match(weakenedGate.stderr, /gate|503|exact/i)
@@ -511,7 +511,7 @@ server {
     assert.equal(generated.status, 0, generated.stderr)
     const candidate = await readFile(candidatePath, 'utf8')
     assert.match(candidate, /TRADA_MAINTENANCE_GATE/)
-    assert.ok((candidate.match(/return 503;/g) ?? []).length >= 3)
+    assert.ok((candidate.match(/return 503 "<!doctype html>/g) ?? []).length >= 3)
     const universalGate = 'location ~ ^/trada(?:/|$)(?!folio/internal/consumers/) {'
     const genericRegex = 'location ~ ^/ { proxy_pass http://shared-generic-regex; }'
     assert.ok(candidate.indexOf(universalGate) >= 0)
@@ -525,8 +525,8 @@ server {
     assert.equal(verified.status, 0, verified.stderr)
     const unsafePath = path.join(tmpdir, 'unsafe-maintenance.conf')
     await writeFile(unsafePath, candidate.replace(
-      '    return 503;',
-      '    proxy_pass http://unexpected-upstream;\n    return 503;',
+      '    return 503 ',
+      '    proxy_pass http://unexpected-upstream;\n    return 503 ',
     ))
     const unsafeVerification = spawnSync(process.execPath, [
       verifierPath,
@@ -549,7 +549,7 @@ server {
     for (const pathname of ['/hwsc/', '/cogentia/', '/internal/passauth/verify']) {
       assert.doesNotMatch(pathname, gatePattern)
     }
-    const maintenanceBodies = [...candidate.matchAll(/# TRADA_MAINTENANCE_GATE([\s\S]*?)return 503;/g)]
+    const maintenanceBodies = [...candidate.matchAll(/# TRADA_MAINTENANCE_GATE([\s\S]*?)return 503 "<!doctype html>/g)]
     assert.ok(maintenanceBodies.length >= 3)
     for (const [, body] of maintenanceBodies) {
       assert.match(body, /add_header X-Content-Type-Options "nosniff" always;/)

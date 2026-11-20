@@ -137,7 +137,7 @@ case "\${1:-}" in
   -e)
     if [[ "$*" == *'Release retention:'* ]]; then exec ${JSON.stringify(process.execPath)} "$@"; fi ;;
   --input-type=module)
-    if [[ "$*" == *createFeishuReadClient* ]]; then printf '%s\\n' '${'b'.repeat(64)}'; exit 0; fi
+    if [[ "$*" == *'console.log(feishuSourceIdentity(config));'* ]]; then printf '%s\\n' '${'b'.repeat(64)}'; exit 0; fi
     if [[ "$*" == *readFileSync* || "$*" == *process.stdin* || "$*" == *RECOVERY_STATE* ]]; then exec ${JSON.stringify(process.execPath)} "$@"; fi ;;
 esac
 exec ${JSON.stringify(path.join(fixture.bin, 'node-fixture'))} "$@"

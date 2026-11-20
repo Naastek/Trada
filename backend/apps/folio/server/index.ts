@@ -41,7 +41,7 @@ const runtimeMode = parseRuntimeMode(process.env.FOLIO_RUNTIME_MODE)
 const intervalMs = Number(process.env.FOLIO_SYNC_INTERVAL_MS ?? 60_000)
 if (!Number.isInteger(intervalMs) || intervalMs < 15_000 || intervalMs > 3_600_000) throw new Error('FOLIO_SYNC_INTERVAL_MS must be between 15000 and 3600000')
 if (runtimeMode === 'primary') {
-  const config = loadFeishuConfig(process.env)
+  const config = loadFeishuConfig(process.env, 'primary')
   const startup = ['production', 'staging'].includes(process.env.NODE_ENV ?? '') ? (() => {
     const releasePath = resolve(dirname(fileURLToPath(import.meta.url)), import.meta.url.endsWith('.ts') ? '../../../..' : '../../../../..')
     const metadata = JSON.parse(readFileSync(resolve(releasePath, '.trada-release.json'), 'utf8'))

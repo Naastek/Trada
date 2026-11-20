@@ -31,7 +31,7 @@ export function captureFolioFence(root, commit, config, unitContents, property, 
   regular(journalFile, expectedUid)
   const journal = readJournal(journalFile)
   check(journal.phase === 'active', 'journal is not active')
-  check(typeof readSourceIdentity === 'function' && readSourceIdentity() === journal.sourceIdentity, 'configured source identity drift')
+  check(typeof readSourceIdentity === 'function' && readSourceIdentity(journal.runtimeMode === 'primary' && journal.primaryBackupInitialized === true) === journal.sourceIdentity, 'configured source identity drift')
   check(hash(guardText) === hash(readFileSync(path.join(root, 'trada/tooling/scripts/ops/folio-read-model-cutover.mjs'))), 'installed guard differs from running release')
   const mode = journal.runtimeMode ?? 'read-model'
   check(runtimeText === `FOLIO_RUNTIME_MODE=${mode}\nFOLIO_BACKGROUND_MODE=active\nFOLIO_READ_MODEL_JOURNAL=${journalFile}\n`, 'runtime environment drift')
@@ -52,8 +52,16 @@ export function captureFolioFence(root, commit, config, unitContents, property, 
 export function capturePrivilegedFolioFence(root, commit, config, run) {
   return JSON.parse(run('sudo', ['node', fileURLToPath(import.meta.url), 'capture', root, commit, JSON.stringify(config)]))
 }
-export function configuredSourceIdentity(root, envFile, run) {
-  return run('sudo', ['bash', '-c', 'set -euo pipefail; set -a; source "$1"; set +a; cd "$2"; node --input-type=module -e \'import {loadFeishuConfig} from "./backend/apps/folio/dist-server/server/feishuClient.js"; import {createFeishuReadClient} from "./backend/apps/folio/dist-server/server/feishuReadClient.js"; console.log(createFeishuReadClient(loadFeishuConfig(process.env)).sourceIdentity)\'', 'fence-source', envFile, root])
+export function configuredSourceIdentity(root, envFile, run, primaryBackupInitialized) {
+  return run('sudo', ['bash', '-c', `
+    set -euo pipefail; set -a; source "$1"; set +a; cd "$2"
+    node --input-type=module -e '
+      import {loadFeishuConfig} from "./backend/apps/folio/dist-server/server/feishuClient.js";
+      import {feishuSourceIdentity} from "./backend/apps/folio/dist-server/server/feishuReadClient.js";
+      const mode = process.argv[1] === "true" ? "primary" : undefined;
+      console.log(feishuSourceIdentity(loadFeishuConfig(process.env, mode)));
+    ' "$3"
+  `, 'fence-source', envFile, root, String(primaryBackupInitialized)])
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
@@ -64,6 +72,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 10000, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
     const property = name => run('systemctl', ['show', 'trada-folio.service', `--property=${name}`, '--value'])
     const unitContents = regular(path.join(config.unitDir, 'trada-folio.service'), 0)
-    console.log(JSON.stringify(captureFolioFence(root, commit, config, unitContents, property, { readSourceIdentity: () => configuredSourceIdentity(root, config.envFile, run) })))
+    console.log(JSON.stringify(captureFolioFence(root, commit, config, unitContents, property, { readSourceIdentity: (primaryBackupInitialized) => configuredSourceIdentity(root, config.envFile, run, primaryBackupInitialized) })))
   } catch { console.error('Folio privileged runtime fence verification failed'); process.exitCode = 1 }
 }

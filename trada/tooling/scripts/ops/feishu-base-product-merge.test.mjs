@@ -262,7 +262,7 @@ test('migration is idempotent, preserves 2 null package units & 42 plan weights,
   assert.ok(plan.operations.length > 0)
   const orderFormulas = plan.operations.filter(op => op.tableId === TRADA_TABLES.orders && op.kind === 'field_create')
     .flatMap(op => op.fields.map(field => field.name))
-  assert.ok(orderFormulas.includes('同步 Folio 产品编号'))
+  assert.ok(!orderFormulas.includes('同步 Folio 产品编号'))
   assert.ok(!orderFormulas.includes('同步产品'))
   assert.ok(!orderFormulas.includes('同步产品编号'))
 

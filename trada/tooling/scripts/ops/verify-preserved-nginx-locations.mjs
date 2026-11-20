@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { maintenanceContentType, maintenanceResponse } from './trada-maintenance-page.mjs'
 
 function tokenizeNginx(source) {
   const tokens = []
@@ -214,6 +215,12 @@ const maintenanceGateBody = [
   ['return', '503'],
 ]
 
+const brandedMaintenanceGateBody = [
+  ...maintenanceGateBody.slice(0, -1),
+  ['default_type', maintenanceContentType],
+  ['return', '503', maintenanceResponse.slice('return 503 '.length)],
+]
+
 function arraysEqual(left, right) {
   return left.length === right.length && left.every((value, index) => value === right[index])
 }
@@ -223,9 +230,11 @@ function isMaintenanceGateHeader(node) {
 }
 
 function isExactMaintenanceGate(node) {
-  return isMaintenanceGateHeader(node) && node.children?.length === maintenanceGateBody.length &&
-    node.children.every((child, index) => child.children === null &&
-      arraysEqual(child.headerTokens, maintenanceGateBody[index]))
+  return isMaintenanceGateHeader(node) && [maintenanceGateBody, brandedMaintenanceGateBody].some(
+    (body) => node.children?.length === body.length && node.children.every(
+      (child, index) => child.children === null && arraysEqual(child.headerTokens, body[index]),
+    ),
+  )
 }
 
 function containsTradaPublicLocation(nodes) {

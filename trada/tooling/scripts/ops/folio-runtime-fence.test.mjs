@@ -96,7 +96,7 @@ test('Linux non-owner reads root-only fence through the real privileged CLI', {
  f.save(f.config.envFile,'TRADA_INTERNAL_TOKEN=private-fixture-never-printed\n')
  f.save(path.join(f.root,'backend/apps/folio/package.json'),'{"type":"module"}')
  f.save(path.join(f.root,'backend/apps/folio/dist-server/server/feishuClient.js'),'export const loadFeishuConfig=()=>({})')
- f.save(path.join(f.root,'backend/apps/folio/dist-server/server/feishuReadClient.js'),`export const createFeishuReadClient=()=>({sourceIdentity:${JSON.stringify(f.live.source)}})`)
+ f.save(path.join(f.root,'backend/apps/folio/dist-server/server/feishuReadClient.js'),`export const feishuSourceIdentity=()=>${JSON.stringify(f.live.source)}`)
  const props={DropInPaths:f.drop,ExecStart:'/usr/bin/npm --workspace ./backend/apps/folio run start'}
  f.save(path.join(bin,'systemctl'),`#!/usr/bin/env node\nconst values=${JSON.stringify(props)}; console.log(values[process.argv.find(x=>x.startsWith('--property=')).slice(11)] ?? '')\n`)
  fs.chmodSync(path.join(bin,'systemctl'),0o755)
