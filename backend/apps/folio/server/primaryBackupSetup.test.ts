@@ -43,11 +43,15 @@ it('adds backup metadata to existing catalog tables, reads back exact IDs, and r
   const original = structuredClone(mock.config)
   const result = await preparePrimaryBackupSchema(mock.config, mock.fetcher)
   expect(result.configuration).not.toHaveProperty('appSecret')
-  expect(result.createdFields).toHaveLength(20)
+  expect(result.createdFields).toHaveLength(18)
   expect(mock.config).toEqual(original)
   for (const kind of FOLIO_KINDS) {
     expect(result.configuration.tables[kind].codeFieldId).toBe(original.tables[kind].codeFieldId)
-    expect(result.configuration.tables[kind].fields.Folio版本).toEqual(expect.any(String))
+    if (kind === 'locations') {
+      expect(result.configuration.tables[kind].fields['仓库编号']).toEqual(expect.any(String))
+      expect(result.configuration.tables[kind].fields).not.toHaveProperty('Folio ID')
+      expect(result.configuration.tables[kind].fields).not.toHaveProperty('Folio版本')
+    } else expect(result.configuration.tables[kind].fields.Folio版本).toEqual(expect.any(String))
   }
   const count = mock.mutations.length
   const again = await preparePrimaryBackupSchema({ ...mock.config, ...result.configuration }, mock.fetcher)
@@ -59,7 +63,7 @@ it('adds backup metadata to existing catalog tables, reads back exact IDs, and r
 
 it('rejects a conflicting existing metadata field before changing any destination', async () => {
   const mock = fixture()
-  mock.definitions.get('tbl_locations')!.push({ field_id: 'fld_bad_version', field_name: 'Folio版本', type: 1 })
+  mock.definitions.get('tbl_locations')!.push({ field_id: 'fld_bad_version', field_name: '仓库编号', type: 2 })
   await expect(preparePrimaryBackupSchema(mock.config, mock.fetcher)).rejects.toThrow('类型或关联目标不一致')
   expect(mock.mutations).toHaveLength(0)
 })
@@ -70,6 +74,6 @@ it('adds the missing entity relationship tags field with both options and leaves
   const result = await preparePrimaryBackupSchema(mock.config, mock.fetcher)
   expect(mock.definitions.get('tbl_entities')!.find(field => field.field_name === '往来角色')).toMatchObject({ type: 4, property: { options: [{ name: '客户' }, { name: '供应商' }] } })
   expect(result.configuration.tables.entities.fields['往来角色']).toEqual(expect.any(String))
-  expect(result.createdFields).toHaveLength(21)
+  expect(result.createdFields).toHaveLength(19)
   expect(mock.mutations.every(write => write.path.endsWith('/fields'))).toBe(true)
 })

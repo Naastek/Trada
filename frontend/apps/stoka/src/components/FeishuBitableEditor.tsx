@@ -380,7 +380,13 @@ export function FeishuBitableEditor({
                     <HelpSelect
                       key={`order-${field.key}`}
                       label={field.title}
-                      value={mappingSelectValue(orderMapping[field.key], orderFieldNames)}
+                      value={mappingSelectValue(
+                        field.key === 'customer' && orderMapping.customer === '合同资料'
+                          && !orderFieldNames.includes('合同资料') && orderFieldNames.includes('合同')
+                          ? '合同'
+                          : orderMapping[field.key],
+                        orderFieldNames,
+                      )}
                       onChange={(value) => orderActions.selectField(field.key, value)}
                       options={fieldSelectOptions(field.key === 'arrivalDate' ? orderFieldNames.filter(name => name !== '出货日期') : orderFieldNames)}
                       emptyLabel="请选择飞书列"

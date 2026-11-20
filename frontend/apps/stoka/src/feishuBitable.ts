@@ -364,4 +364,5 @@ export const FOLIO_SYNC_FIELDS = {
 export function usesOrderFolioNumber(dimension: keyof typeof FOLIO_SYNC_FIELDS, field: string): boolean {
   const links = { customer: '合同资料', product: 'Folio 产品', warehouse: '发货仓' }
   return field === FOLIO_SYNC_FIELDS[dimension] || field === links[dimension]
+    || (dimension === 'customer' && field === '合同')
 }

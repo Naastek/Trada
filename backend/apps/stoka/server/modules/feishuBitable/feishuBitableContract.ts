@@ -95,6 +95,7 @@ export const ORDER_FOLIO_LINK_FIELDS = {
 
 export function isOrderFolioLink(dimension: keyof typeof ORDER_FOLIO_LINK_FIELDS, field: string): boolean {
   return field === ORDER_FOLIO_LINK_FIELDS[dimension]
+    || (dimension === 'customer' && field === '合同')
     || (dimension === 'warehouse' && field === 'Folio 发货仓')
 }
 
@@ -351,9 +352,13 @@ export function requiredOrderFieldLabels(mapping: OrderFieldMapping): string[] {
   return REQUIRED_ORDER_FIELD_KEYS.map((key) => mapping[key])
 }
 
-export function orderWarehouseField(configured: string, available: string[] | null): string {
-  if (available && isOrderFolioLink('warehouse', configured) && !available.includes(configured)) {
-    const renamed = configured === '发货仓' ? 'Folio 发货仓' : '发货仓'
+export function orderLinkField(
+  dimension: 'customer' | 'warehouse', configured: string, available: string[] | null,
+): string {
+  if (available && isOrderFolioLink(dimension, configured) && !available.includes(configured)) {
+    const standard = ORDER_FOLIO_LINK_FIELDS[dimension]
+    const alternate = dimension === 'customer' ? '合同' : 'Folio 发货仓'
+    const renamed = configured === standard ? alternate : standard
     if (available.includes(renamed)) return renamed
   }
   return configured
@@ -363,8 +368,9 @@ export function unmappedRequiredOrderFieldLabels(
   mapping: OrderFieldMapping,
   availableFieldNames: string[] | null,
 ): string[] {
-  const warehouse = orderWarehouseField(mapping.warehouse, availableFieldNames)
-  return unmappedRequiredFieldLabels({ ...mapping, warehouse }, REQUIRED_ORDER_FIELD_KEYS, DEFAULT_ORDER_FIELD_MAPPING, availableFieldNames)
+  const customer = orderLinkField('customer', mapping.customer, availableFieldNames)
+  const warehouse = orderLinkField('warehouse', mapping.warehouse, availableFieldNames)
+  return unmappedRequiredFieldLabels({ ...mapping, customer, warehouse }, REQUIRED_ORDER_FIELD_KEYS, DEFAULT_ORDER_FIELD_MAPPING, availableFieldNames)
 }
 
 export type FeishuBitableLocatorKind = 'empty' | 'wiki' | 'base' | 'token'

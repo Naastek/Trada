@@ -28,16 +28,17 @@ describe('Feishu order record identity', () => {
       [FOLIO_SYNC_FIELDS.warehouse]: numbers.warehouse,
     }
     const link = (table: string, id: string) => [{ table_id: table, record_ids: [id] }]
+    let contractLinkName: string = ORDER_FOLIO_LINK_FIELDS.customer
     Object.assign(original.fields, {
       [ORDER_FOLIO_LINK_FIELDS.customer]: link('contracts', 'contract-1'),
       [ORDER_FOLIO_LINK_FIELDS.product]: link('products', 'product-1'),
       [ORDER_FOLIO_LINK_FIELDS.warehouse]: link('locations', 'warehouse-1'),
     })
     const linkedFields = {
-      'contract-1': { 合同原编号: 'CON-1', 客户集团: link('groups', 'group-1') },
+      'contract-1': { 内部编号: 'C261120_001', 客户集团: link('groups', 'group-1') },
       'group-1': { Folio编号: numbers.customer, Folio状态: 'available' },
       'product-1': { Folio编号: numbers.product, Folio状态: 'available', 包装单位: '箱', 净重单位: 'g', 每包装净重: 16000 } as Record<string, unknown>,
-      'warehouse-1': { Folio编号: numbers.warehouse, Folio状态: 'available', 地点类型: '仓库' },
+      'warehouse-1': { Folio编号: numbers.warehouse, Folio状态: 'available', 地点类型: '仓库' } as Record<string, unknown>,
     }
     let includeFormulaColumns = true
     let records = [original, { ...original, recordId: secondId }]
@@ -65,7 +66,7 @@ describe('Feishu order record identity', () => {
           const fields = await base.listFields(token, tableId)
           return [
             ...fields,
-            field(ORDER_FOLIO_LINK_FIELDS.customer, 'contracts'),
+            { ...field(contractLinkName, 'contracts'), fieldId: 'contract-link' },
             field(ORDER_FOLIO_LINK_FIELDS.product, 'products'),
             field(ORDER_FOLIO_LINK_FIELDS.warehouse, 'locations'),
             ...(includeFormulaColumns ? Object.values(FOLIO_SYNC_FIELDS).map(fieldName => ({
@@ -136,9 +137,29 @@ describe('Feishu order record identity', () => {
     const linkedPreview = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
     expect(linkedPreview.body.rows).toEqual(preview.body.rows)
     await sync(2)
+    contractLinkName = '合同'
+    fields[contractLinkName] = fields[ORDER_FOLIO_LINK_FIELDS.customer]
+    delete fields[ORDER_FOLIO_LINK_FIELDS.customer]
+    const renamedPreview = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
+    expect(renamedPreview.body.rows).toEqual(linkedPreview.body.rows)
+    linkedFields['warehouse-1'].仓库编号 = 'different-warehouse'
+    const mismatched = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
+    expect(mismatched.body.issues).toEqual(Array(2).fill(
+      expect.objectContaining({ message: expect.stringContaining('仓库编号与 Folio 编号不一致') }),
+    ))
+    linkedFields['warehouse-1'].仓库编号 = numbers.warehouse
+    delete linkedFields['warehouse-1'].Folio编号
     await sync(2)
     expect((await saved()).rows).toEqual(created)
     await assertCoverage(2, 3.2)
+
+    linkedFields['contract-1'].内部编号 = ''
+    const missingNumber = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
+    expect(missingNumber.body).toMatchObject({ validCount: 0 })
+    expect(missingNumber.body.issues).toEqual(Array(2).fill(
+      expect.objectContaining({ message: expect.stringContaining('合同缺内部编号') }),
+    ))
+    linkedFields['contract-1'].内部编号 = 'C261120_001'
 
     linkedFields['contract-1'].客户集团 = [{ table_id: 'groups', record_ids: ['group-1', 'group-2'] }]
     const badContract = await agent.post('/api/feishu-bitable/sync').send({ table: 'orders' }).expect(200)

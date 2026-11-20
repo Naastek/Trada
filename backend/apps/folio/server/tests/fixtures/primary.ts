@@ -11,6 +11,7 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
   let omitListing = false
   let fail = false
   let loseCreateResponse = false
+  let warehouseCodeColumns = ['Folio编号']
   let onWrite: (() => void) | undefined
   const reply = (data: unknown) => new Response(JSON.stringify({ code: 0, data }), { status: 200, headers: { 'content-type': 'application/json' } })
   const fetcher: typeof fetch = async (input, init = {}) => {
@@ -35,11 +36,16 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
         fields = fields.filter(field => !['每包装净重', '净重单位'].includes(field.field_name))
         for (const field of fields) if (['原规格描述', '关联名称'].includes(field.field_name)) field.type = 20
       }
-      return reply({ items: [...fields, ...['Folio ID', 'Folio编号', 'Folio版本', 'Folio状态'].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
+      const codeColumns = kind === 'locations' ? warehouseCodeColumns : ['Folio编号']
+      const identityColumns = kind === 'locations' ? [] : ['Folio ID', 'Folio版本']
+      return reply({ items: [...fields, ...[...identityColumns, ...codeColumns, 'Folio状态'].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
     }
     if (method === 'GET' && id && !rows.some(row => row.record_id === id)) return new Response(JSON.stringify({ code: 1254043 }), { status: 400 })
     if (method === 'GET') return id ? reply({ record: rows.find(row => row.record_id === id) }) : reply({ items: omitListing ? [] : rows, has_more: false })
     const fields = JSON.parse(String(init.body)).fields as Record<string, unknown>
+    if (kind === 'locations' && ['Folio编号', '仓库编号'].some(name => Object.hasOwn(fields, name) && !warehouseCodeColumns.includes(name))) {
+      return new Response(JSON.stringify({ code: 1254044 }), { status: 400 })
+    }
     const record = method === 'PUT' ? rows.find(row => row.record_id === id)! : { record_id: `rec_${randomUUID()}`, fields: {} }
     if (kind === 'products' && productFormulas) {
       if (['产品全名', '关联名称', '规格名称', '原规格描述', '合同资料', '计量单位', '每包装净重', '净重单位'].some(name => Object.hasOwn(fields, name))) return new Response(JSON.stringify({ code: 1254060 }), { status: 400 })
@@ -53,5 +59,5 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
     if (method === 'POST' && loseCreateResponse) { loseCreateResponse = false; throw new Error('synthetic lost receipt') }
     return reply({ record })
   }
-  return { config, records, operations, fetcher, omitListings(value: boolean) { omitListing = value }, offline(value: boolean) { fail = value }, loseNextCreate() { loseCreateResponse = true }, duringNextWrite(action: () => void) { onWrite = action } }
+  return { config, records, operations, fetcher, setWarehouseCodeColumns(columns: string[]) { warehouseCodeColumns = columns }, omitListings(value: boolean) { omitListing = value }, offline(value: boolean) { fail = value }, loseNextCreate() { loseCreateResponse = true }, duringNextWrite(action: () => void) { onWrite = action } }
 }
