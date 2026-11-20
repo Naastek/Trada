@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { Field, FilterGrid, SelectField } from '@trada/ui/form'
@@ -20,7 +21,7 @@ function requestFilters(filters: Filters) {
     to: filters.to ? `${filters.to}T23:59:59.999+08:00` : '',
   }
 }
-export function FolioHistoryPage({ boot, onOpenRecord }: { boot: Bootstrap; onOpenRecord: (id: string) => void }) {
+export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: ReactNode; boot: Bootstrap; onOpenRecord: (id: string) => void }) {
   const [draft, setDraft] = useState(fromLocation)
   const [applied, setApplied] = useState(fromLocation)
   const [changes, setChanges] = useState<HistoryChange[]>([])
@@ -57,6 +58,7 @@ export function FolioHistoryPage({ boot, onOpenRecord }: { boot: Bootstrap; onOp
   }
   const change = (key: keyof Filters, value: string) => setDraft(previous => ({ ...previous, [key]: value }))
   return <Page title="修改记录">
+    {header}
     <form className="folio-activity-filters" onSubmit={event => { event.preventDefault(); apply(draft) }}>
       <FilterGrid>
         <Field label="搜索资料或字段" type="search" value={draft.q} onChange={value => change('q', value)} />

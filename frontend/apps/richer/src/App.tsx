@@ -1,4 +1,3 @@
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
@@ -15,7 +14,6 @@ import { notifySessionRevoked,useIdleSessionGuard } from "@trada/ui/sessionGuard
 import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { Page } from "@trada/ui/surfaces"
-import { FloatingToolbar } from "@trada/ui/floating"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
 import { BarChart3,BookOpenCheck,Building2,FileText,Gauge,LogOut,Plus,RefreshCw,Settings,ShieldCheck } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
@@ -380,10 +378,10 @@ export default function App() {
     );
   }
   if (!boot) return null;
-  const navigationItem = ({ view: key, label, icon: Icon }: (typeof nav)[number]) => (
+  const navigationItem = ({ view: key, label, icon: Icon }: (typeof nav)[number], mobile = false) => (
     <button
       aria-current={view === key ? "page" : undefined}
-      className={view === key ? "nav-item nav-item--active" : "nav-item"}
+      className={mobile ? `mobile-menu__item${view === key ? " mobile-menu__item--active" : ""}` : view === key ? "nav-item nav-item--active" : "nav-item"}
       key={key}
       type="button"
       onClick={() => {
@@ -397,12 +395,13 @@ export default function App() {
   );
   const navigationGroups = NAV_GROUPS.map((group) => {
     const items = nav.filter((item) => item.group === group);
-    return items.length ? <section className="richer-nav-group" key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(navigationItem)}</section> : null;
+    return items.length ? <section className="richer-nav-group" key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(item => navigationItem(item))}</section> : null;
   });
-  navigationGroups.push(<section className="richer-nav-group" key="drafts"><button className="nav-item" type="button" disabled={isReadOnlyPreviewActive()} onClick={() => { setDraftsOpen(true); setMenuOpen(false); }}><FileText size={17} /><span>{isReadOnlyPreviewActive() ? "私人草稿不可模拟" : "我的草稿"}</span></button></section>);
+  const draftsButton = (mobile = false) => <button className={mobile ? "mobile-menu__item" : "nav-item"} type="button" disabled={isReadOnlyPreviewActive()} onClick={() => { setDraftsOpen(true); setMenuOpen(false); }}><FileText size={17} /><span>{isReadOnlyPreviewActive() ? "私人草稿不可模拟" : "我的草稿"}</span></button>;
   const navigation = (
     <nav aria-label="Richer 主导航" className="nav-list richer-nav">
       {navigationGroups}
+      <section className="richer-nav-group">{draftsButton()}</section>
     </nav>
   );
   const title = NAV.find((item) => item.view === view)?.label ?? "Richer";
@@ -450,14 +449,19 @@ export default function App() {
     if (target.kind === "entities") openWorkflow({ kind: "ownEntityEdit", ownEntity: boot.ownEntities.find(row => row.id === target.id) });
   };
   const usesWorkspaceTabsPage = view === "globalLedger" || view === "masterData";
-  const pageActions = view === "settings" || (view === "business" && (boot.businessPortfoliosSupported || businessMapDealSelected)) ? undefined : (
+  const showDeletionNotices = !isReadOnlyPreviewActive();
+  const showWorkflowActions = view !== "settings" && !(view === "business" && (boot.businessPortfoliosSupported || businessMapDealSelected));
+  const pageActions = showDeletionNotices || showWorkflowActions ? (
     <PageActions>
-      <WorkflowActions view={view} boot={boot} onOpen={openWorkflow} />
-      <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>
-        刷新
-      </Button>
+      {showDeletionNotices ? <DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /> : null}
+      {showWorkflowActions ? (
+        <>
+          <WorkflowActions view={view} boot={boot} onOpen={openWorkflow} />
+          <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>
+        </>
+      ) : null}
     </PageActions>
-  );
+  ) : undefined;
   const viewNotices = <>
     {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}
     {draftResumeError ? <ErrorState message={draftResumeError} action={<Button onClick={() => { setDraftResumeError(""); setDraftsOpen(true); }}>查看我的草稿</Button>} /> : null}
@@ -504,17 +508,18 @@ export default function App() {
 </SidebarUserMenu>
       }
       mobile={{ productActions: <FeishuSettingsMobileAction />,
+        subtitle: `${boot.actor.displayName}（${roleLabel}）`,
         menuOpen,
         onToggleMenu: () => setMenuOpen((open) => !open),
         menu: (
-          <div className="richer-mobile-menu-content">
-            <ScrollArea className="richer-mobile-menu__nav-scroll-area" viewportClassName="richer-mobile-menu__nav" >
-              {navigationGroups}
-              {RICHER_APP_SWITCH_OPTIONS.map((option) => (
+          <>
+            {nav.map(item => navigationItem(item, true))}
+            {draftsButton(true)}
+            {RICHER_APP_SWITCH_OPTIONS.map((option) => (
                 <a
                   aria-current={option.current ? "page" : undefined}
                   aria-label={`${option.label} ${option.description}`}
-                  className="mobile-menu__item"
+                  className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"}
                   href={option.href}
                   key={option.key}
                   onClick={option.current ? (event) => event.preventDefault() : undefined}
@@ -523,19 +528,12 @@ export default function App() {
                   <strong>{option.description}</strong>
                 </a>
               ))}
-            </ScrollArea>
-            <div className="richer-mobile-menu__footer">
-              <div className="richer-mobile-menu__user">
-                <strong>{boot.actor.displayName}</strong>
-                <span>{roleLabel}</span>
-              </div>
-              <MobileMenuLogoutAction
+            <MobileMenuLogoutAction
                 disabled={loggingOut}
                 label={loggingOut ? "正在退出…" : "退出登录"}
                 onLogout={() => void logout()}
               />
-            </div>
-          </div>
+          </>
         ),
       }}
       nav={navigation}
@@ -553,7 +551,6 @@ export default function App() {
         </>
       }
     >
-      <FloatingToolbar bare label="资料变更通知"><DeletionNoticeCenter identityKey={isReadOnlyPreviewActive() ? null : boot.actor.authUserId} adapter={deletionNoticeAdapter} /></FloatingToolbar>
       {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
       <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={(draft) => {
         try { openWorkflow(selectionFromInputDraft(draft, boot)); setDraftsOpen(false); setDraftResumeError(""); }

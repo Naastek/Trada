@@ -4,7 +4,7 @@ import './logsPage.css'
 import type { OperationLogRow } from '../../types'
 import { fetchOperationLogActors, fetchOperationLogPage, requestErrorMessage, type OperationLogActor } from '../../api/client'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { Button, ChoiceSelectControl, DataTable, Page, Panel, Modal, type DataTableColumn } from '../../components/Primitives'
+import { TextAction, Button, ChoiceSelectControl, DataTable, Page, Panel, Modal, type DataTableColumn } from '../../components/Primitives'
 import { operationLogActionLabel, operationLogActorDisplay, operationLogChangeSummary, operationLogModuleLabel, operationLogObjectSummary, operationLogReason, operationLogTime, operationLogDetails } from '../../operationLogPresentation'
 
 function csvCell(value: unknown) {
@@ -113,7 +113,7 @@ export function LogsPage() {
     { key: 'action', title: '动作', width: 'status', render: (row) => <span className="operation-action-chip" title={String(row.action_type)}>{operationLogActionLabel(String(row.action_type))}</span> },
     { key: 'object', title: '对象', width: 'identity', render: (row) => <span className="operation-object-cell"><strong>{operationLogObjectSummary(row as unknown as OperationLogRow)}</strong><small>{String(row.object_id)}</small></span> },
     { key: 'change', title: '变更内容', width: 'wide-content', render: (row) => <span className="operation-reason-cell">{operationLogChangeSummary(row as unknown as OperationLogRow)}</span> },
-    { key: 'details', title: '详情', width: 'status', render: (row) => <Button onClick={() => setSelectedLog(row as unknown as OperationLogRow)}>查看详情</Button> },
+    { key: 'details', title: '详情', width: 'status', render: (row) => <TextAction onClick={() => setSelectedLog(row as unknown as OperationLogRow)}>详情</TextAction> },
     { key: 'reason', title: '原因', width: 'wide-content', render: (row) => <span className="operation-reason-cell">{operationLogReason((row as unknown as OperationLogRow).reason)}</span> },
   ] satisfies Array<DataTableColumn<Record<string, unknown>>>
 

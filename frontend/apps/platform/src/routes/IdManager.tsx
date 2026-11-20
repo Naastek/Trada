@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../api'
 import { mergePermissionSnapshot } from './businessPermissionAccess'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -122,7 +123,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
         setAccountsLoadFailed(false)
       } catch (requestError) {
         setAccountsLoadFailed(true)
-        setError(requestError instanceof Error ? requestError.message : '无法加载账号')
+        setError(requestErrorMessage(requestError, '无法加载账号'))
       } finally {
         setIsLoading(false)
       }
@@ -190,7 +191,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
           if (roleSnapshotGeneration.current.get(accountId) !== generations.get(accountId)) return []
           return [[accountId, result.status === 'fulfilled'
             ? { permissions: result.value }
-            : { error: result.reason instanceof Error ? result.reason.message : '角色读取失败' }]]
+            : { error: requestErrorMessage(result.reason, '角色读取失败') }]]
         })),
       }))
     }
@@ -303,7 +304,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
       setBulkRoleLabelDirtyKeys(new Set())
       setBulkRoleLabelMessage(`已保存 ${changes.length} 项显示备注`)
     } catch (requestError) {
-      setBulkRoleLabelMessage(requestError instanceof Error ? requestError.message : '显示备注保存失败')
+      setBulkRoleLabelMessage(requestErrorMessage(requestError, '显示备注保存失败'))
     } finally {
       setIsSavingBulkRoleLabels(false)
     }
@@ -452,7 +453,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
       setCreatedCredential({ credential: response.credential, copied: false })
       setCreateMessage('账号已创建。初始密码仅在这里显示，请立即复制并安全发送给用户。')
     } catch (requestError) {
-      setCreateMessage(requestError instanceof Error ? requestError.message : '账号创建失败')
+      setCreateMessage(requestErrorMessage(requestError, '账号创建失败'))
     } finally {
       setIsCreating(false)
     }
@@ -495,7 +496,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
         },
       }))
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : '临时密码生成失败')
+      setError(requestErrorMessage(requestError, '临时密码生成失败'))
     } finally {
       setResettingAccountId(null)
     }
@@ -696,17 +697,19 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
             <>
               <p className="summary-copy">创建时随机生成初始密码，首次登录须修改。</p>
               <form id="create-account-form" className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
-                <label>
+                <label className="passauth-field">
                   用户名
                   <input
+                    className="passauth-text-input"
                     autoComplete="username"
                     value={newUsername}
                     onChange={(event) => setNewUsername(event.target.value)}
                   />
                 </label>
-                <label>
+                <label className="passauth-field">
                   显示名
                   <input
+                    className="passauth-text-input"
                     autoComplete="name"
                     value={newDisplayName}
                     onChange={(event) => setNewDisplayName(event.target.value)}
@@ -752,7 +755,7 @@ function LoginRecordsPanel() {
         setRecords(response.records)
       } catch (error) {
         if (!isCurrent) return
-        setMessage(error instanceof Error ? error.message : '无法加载登录记录')
+        setMessage(requestErrorMessage(error, '无法加载登录记录'))
       } finally {
         if (isCurrent) {
           setIsLoading(false)
@@ -829,7 +832,7 @@ function SystemConnectionsPanel() {
         setConnections(response.connections)
       } catch (error) {
         if (!isCurrent) return
-        setMessage(error instanceof Error ? error.message : '无法加载系统连接状态')
+        setMessage(requestErrorMessage(error, '无法加载系统连接状态'))
       } finally {
         if (isCurrent) {
           setIsLoading(false)
@@ -978,6 +981,7 @@ function ModuleRoleLabelMatrix({
                       <label className="module-role-label-cell">
                         <span>{currentProjectRoleLabelText(account, project, roleLabelSnapshots)}</span>
                         <input
+                          className="passauth-text-input"
                           aria-label={`${account.username} 的 ${project.label} 显示备注`}
                           disabled={!supportsDisplayNote(project)}
                           maxLength={40}

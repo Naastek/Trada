@@ -44,7 +44,8 @@
   position: sticky;
   top: 0;
   z-index: calc(var(--trada-z-table-header) + 1);
-  padding-block: 8px;
+  padding-block-start: var(--page-padding-y);
+  margin-block-end: calc(var(--panel-gap) - var(--page-padding-y));
   margin-inline: var(--page-padding-x);
   background: var(--color-app-bg);
 }

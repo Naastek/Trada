@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import type { CapabilityEditorHandle } from './CapabilityPermissionEditor'
-import { getBusinessPermissions, getModuleAccessStatus, PassAuthApiError, setFormDeskCustomerPermissions, setFormDeskPagePermissions, setFormDeskRole, setStokaBusinessRole, setStokaCustomerScope, setStokaDefaultManagedCustomers, setStokaPagePermissions, setSealPagePermissions, setSealRole, setSealStatus, setRicherPagePermissions, setRicherRole, type CapabilityApp, type AccountWithGrants, type BusinessPermissions, type BusinessPermissionOverride, type FormDeskRole, type FormDeskBusinessPermissions, type ModuleAccessStatusResponse, type RicherBusinessPermissions, type RicherLocalStatus, type RicherRole, type SealBusinessPermissions, type SealLocalStatus, type StokaBusinessPermissions, type StokaLocalStatus, type StokaRole } from '../api'
+import { requestErrorMessage, getBusinessPermissions, getModuleAccessStatus, PassAuthApiError, setFormDeskCustomerPermissions, setFormDeskPagePermissions, setFormDeskRole, setStokaBusinessRole, setStokaCustomerScope, setStokaDefaultManagedCustomers, setStokaPagePermissions, setSealPagePermissions, setSealRole, setSealStatus, setRicherPagePermissions, setRicherRole, type CapabilityApp, type AccountWithGrants, type BusinessPermissions, type BusinessPermissionOverride, type FormDeskRole, type FormDeskBusinessPermissions, type ModuleAccessStatusResponse, type RicherBusinessPermissions, type RicherLocalStatus, type RicherRole, type SealBusinessPermissions, type SealLocalStatus, type StokaBusinessPermissions, type StokaLocalStatus, type StokaRole } from '../api'
 import { saveDirtyModulePermissions } from './modulePermissionSavePlan'
 import { useModulePermissionDraft } from './useModulePermissionDraft'
 import { MODULE_OPTIONS } from './accountPermissionModel'
@@ -201,7 +201,7 @@ export function useBusinessPermissionPanel({
     ])
 
     if (!response[savedModule].ok) {
-      throw new Error('修改请求已提交，但暂时无法核对该 App 的实际权限，请重新读取后确认。')
+      throw new PassAuthApiError(503, { message: '暂时无法核对该 App 的实际权限，请重新读取后确认。' }, false)
     }
     applyPermissionSnapshot(response, accessStatusResponse, savedModule)
     setModuleAccessMessage('')
@@ -217,7 +217,7 @@ export function useBusinessPermissionPanel({
       setPendingVerification(new Set(pendingVerificationRef.current))
       onMessage('已重新读取该 App 的实际权限')
     } catch (error) {
-      onMessage(error instanceof Error ? error.message : '无法读取该 App 的实际权限')
+      onMessage(requestErrorMessage(error, '无法读取该 App 的实际权限'))
     } finally {
       permissionSaveInFlightRef.current = false
       setIsReloadingPermissions(false)
@@ -248,7 +248,7 @@ export function useBusinessPermissionPanel({
     void Promise.all([getBusinessPermissions(account.id, key), getModuleAccessStatus(account.id, key)]).then(([response, status]) => {
       if (current) applyPermissionSnapshot(response, status, key, true)
     }).catch((error: unknown) => {
-      if (current) { for (const failed of key ? [key] : ['formdesk', 'stoka', 'seal', 'richer'] as const) failedReadsRef.current.add(failed); setFailedReads(new Set(failedReadsRef.current)); setModuleAccessMessage(error instanceof Error ? error.message : '业务权限暂不可用') }
+      if (current) { for (const failed of key ? [key] : ['formdesk', 'stoka', 'seal', 'richer'] as const) failedReadsRef.current.add(failed); setFailedReads(new Set(failedReadsRef.current)); setModuleAccessMessage(requestErrorMessage(error, '业务权限暂不可用')) }
     }).finally(() => { if (current) setIsLoading(false) })
     return () => { current = false }
   }, [account.id, account.status, selectedModule, applyPermissionSnapshot])
@@ -263,7 +263,7 @@ export function useBusinessPermissionPanel({
     void Promise.all([getBusinessPermissions(account.id, key), getModuleAccessStatus(account.id, key)]).then(([response, status]) => {
       if (current) applyPermissionSnapshot(response, status, key, true)
     }).catch((error: unknown) => {
-      if (current) { for (const failed of key ? [key] : ['formdesk', 'stoka', 'seal', 'richer'] as const) failedReadsRef.current.add(failed); setFailedReads(new Set(failedReadsRef.current)); setModuleAccessMessage(error instanceof Error ? error.message : '业务权限暂不可用') }
+      if (current) { for (const failed of key ? [key] : ['formdesk', 'stoka', 'seal', 'richer'] as const) failedReadsRef.current.add(failed); setFailedReads(new Set(failedReadsRef.current)); setModuleAccessMessage(requestErrorMessage(error, '业务权限暂不可用')) }
     })
     return () => { current = false }
   }, [account.id, applyPermissionSnapshot, moduleGrantFingerprint, selectedModule])
@@ -350,7 +350,7 @@ export function useBusinessPermissionPanel({
       return true
     } catch (error) {
       markPendingVerification('formdesk', error, completedWrite)
-      setFormDeskMessage(error instanceof Error ? error.message : 'FormDesk 权限更新失败')
+      setFormDeskMessage(requestErrorMessage(error, 'FormDesk 权限更新失败'))
       return false
     } finally {
       permissionSaveInFlightRef.current = false
@@ -436,7 +436,7 @@ export function useBusinessPermissionPanel({
       return true
     } catch (error) {
       markPendingVerification('stoka', error, completedWrite)
-      setStokaMessage(error instanceof Error ? error.message : 'Stoka 权限更新失败')
+      setStokaMessage(requestErrorMessage(error, 'Stoka 权限更新失败'))
       return false
     } finally {
       permissionSaveInFlightRef.current = false
@@ -513,7 +513,7 @@ export function useBusinessPermissionPanel({
       return true
     } catch (error) {
       markPendingVerification('seal', error, completedWrite)
-      setSealMessage(error instanceof Error ? error.message : 'Seal 权限更新失败')
+      setSealMessage(requestErrorMessage(error, 'Seal 权限更新失败'))
       return false
     } finally {
       permissionSaveInFlightRef.current = false
@@ -580,7 +580,7 @@ export function useBusinessPermissionPanel({
       return true
     } catch (error) {
       markPendingVerification('richer', error, completedWrite)
-      setRicherMessage(error instanceof Error ? error.message : '管理会计权限更新失败')
+      setRicherMessage(requestErrorMessage(error, '管理会计权限更新失败'))
       return false
     } finally {
       permissionSaveInFlightRef.current = false

@@ -1,4 +1,5 @@
-.calculator-new { width: 100%; }
+.app-shell--sidebar-collapsed .calculator-records .calculator-nav-empty { display: none; }
+.mobile-menu .calculator-nav-empty { color: var(--color-text-muted); }
 .calculator-nav-empty { padding: 8px 10px; color: var(--color-sidebar-muted); font-size: 12px; }
 .calculator-two-column { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--panel-gap); }
 .cost-list { display: grid; gap: 10px; }

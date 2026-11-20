@@ -1,3 +1,4 @@
+import { PageActions } from '@trada/ui/layout'
 import { FolioIntakePanel } from '../../components/FolioIntakePanel'
 import { WarehouseFeishuMappings } from './WarehouseFeishuMappings'
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
@@ -12,7 +13,7 @@ import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { FolioNumber } from '../../components/FolioNumber'
 import { FolioBindingDialog } from '../../components/FolioBindingDialog'
 import { goToFolioCreate } from '../../components/folioNavigation'
-import { patchJson, requestErrorStatus } from '../../api/client'
+import { requestErrorMessage, patchJson, requestErrorStatus } from '../../api/client'
 import './productManagement.css'
 
 type MasterDataSection = 'products' | 'warehouses'
@@ -76,7 +77,7 @@ function MasterDataPage({ data, reload, section, canManage = true }: { data: App
     if (section === 'products') replaceSearchParams({ productId: selectedProductId || null, productFamily: activeProductFamily === 'all' ? null : activeProductFamily, productSection: null })
   }, [activeProductFamily, section, selectedProductId])
 
-  const actions = canManage ? <TableActions><Button onClick={() => goToFolioCreate(section === 'products' ? 'products' : 'warehouses')}>去 Folio 新增</Button></TableActions> : undefined
+  const actions = canManage ? <PageActions><Button onClick={() => goToFolioCreate(section === 'products' ? 'products' : 'warehouses')}>去 Folio 新增</Button></PageActions> : undefined
   const pageContent = <Stack>
     <FolioIntakePanel resource={section} canConfigure={canManage} />
     <FolioBindingDialog existing={existing} sourceTable={bindingTable} open={Boolean(bindingTable)} onClose={() => { setBindingTable(null); setExisting(undefined); }} onSaved={reload} onBound={section === 'products' ? setSelectedProductId : undefined} />
@@ -90,7 +91,7 @@ function MasterDataPage({ data, reload, section, canManage = true }: { data: App
         <Panel title={selectedProduct.product_name}>
           <dl className="product-management-detail-grid"><div><dt>Folio 产品编号</dt><dd><FolioNumber table="products" sourceId={selectedProduct.id} kind="products" onAssociate={canManage ? () => associate('products', selectedProduct) : undefined} /></dd></div><div><dt>业务产品编号</dt><dd>{selectedProduct.product_code}</dd></div><div><dt>规格说明</dt><dd>{productSpecification(selectedProduct)}</dd></div><div><dt>每包装数值</dt><dd>{kg(productQuantityText(selectedProduct))}</dd></div><div><dt>计量单位</dt><dd>{selectedProduct.measure_unit || '待配置'}</dd></div><div><dt>包装单位</dt><dd>{productPackageUnit(selectedProduct)}</dd></div></dl>
         </Panel>
-        <Panel title="Stoka 业务资料" actions={canManage ? <TextAction disabled={selectedProduct.storage_state === 'pending'} onClick={() => setBusinessSettingsTarget({ kind: 'product', row: selectedProduct })}>编辑业务资料</TextAction> : undefined}><dl className="product-management-detail-grid"><div><dt>产品系列</dt><dd>{selectedProduct.product_family || '待配置'}</dd></div><div><dt>供应情况</dt><dd>{selectedProduct.storage_state === 'pending' ? <Badge value="待配置产品资料" /> : <SupplyBadge value={selectedProduct.status} />}</dd></div><div><dt>规格备注</dt><dd>{selectedProduct.specification_notes || '-'}</dd></div><div><dt>保质期</dt><dd>{selectedProduct.shelf_life_days ? `${selectedProduct.shelf_life_days} 天` : '-'}</dd></div><div><dt>最小生产量</dt><dd>{selectedProduct.min_production_qty ? `${selectedProduct.min_production_qty} 吨` : '-'}</dd></div><div><dt>包装单位/吨</dt><dd>{n(selectedProduct.box_weight_kg) > 0 ? boxRate(1000 / n(selectedProduct.box_weight_kg)) : '待配置'}</dd></div></dl></Panel>
+        <Panel title="Stoka 业务资料" actions={canManage ? <Button disabled={selectedProduct.storage_state === 'pending'} onClick={() => setBusinessSettingsTarget({ kind: 'product', row: selectedProduct })}>编辑业务资料</Button> : undefined}><dl className="product-management-detail-grid"><div><dt>产品系列</dt><dd>{selectedProduct.product_family || '待配置'}</dd></div><div><dt>供应情况</dt><dd>{selectedProduct.storage_state === 'pending' ? <Badge value="待配置产品资料" /> : <SupplyBadge value={selectedProduct.status} />}</dd></div><div><dt>规格备注</dt><dd>{selectedProduct.specification_notes || '-'}</dd></div><div><dt>保质期</dt><dd>{selectedProduct.shelf_life_days ? `${selectedProduct.shelf_life_days} 天` : '-'}</dd></div><div><dt>最小生产量</dt><dd>{selectedProduct.min_production_qty ? `${selectedProduct.min_production_qty} 吨` : '-'}</dd></div><div><dt>包装单位/吨</dt><dd>{n(selectedProduct.box_weight_kg) > 0 ? boxRate(1000 / n(selectedProduct.box_weight_kg)) : '待配置'}</dd></div></dl></Panel>
       </> : null}</div>
     </div> : null}
     {section === 'warehouses' ? <Panel title="仓库列表" actions={actions}><DataTable rows={data.warehouses as unknown as Record<string, unknown>[]} columns={[
@@ -155,7 +156,7 @@ function BusinessSettingsDialog({ target, open, onClose, onSaved }: { target: Bu
     } catch (reason) {
       setError(requestErrorStatus(reason) === 403
         ? '无权修改 Stoka 业务资料。请确认已开通 Stoka 资料维护权限。'
-        : reason instanceof Error ? reason.message : '业务资料保存失败')
+        : requestErrorMessage(reason, '业务资料保存失败'))
     } finally { setSaving(false) }
   }
 

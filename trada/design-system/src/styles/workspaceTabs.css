@@ -40,6 +40,10 @@
 }
 
 .trada-workspace-tabs__panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--panel-gap);
   min-width: 0;
 }
 

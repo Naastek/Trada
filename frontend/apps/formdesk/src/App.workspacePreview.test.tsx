@@ -281,8 +281,6 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(screen.queryByText('新单工具')).not.toBeInTheDocument()
     expect(screen.queryByText('制单工具 1.0')).not.toBeInTheDocument()
     expect(screen.queryByText('固定 4 行')).not.toBeInTheDocument()
-    expect(appStyles).toContain('--sidebar-width: 184px;')
-    expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
     expect(sharedShellStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
     expect(container.querySelector('.draft-info-panel .draft-document-grid .form-grid')).toHaveClass('form-grid--compact')
     expect(container.querySelector('.arrival-date-fields .date-input__field')).toHaveAttribute('aria-label', '到货日期')
@@ -363,9 +361,6 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     const expandButton = screen.getByRole('button', { name: '展开菜单' })
     expect(expandButton).toHaveClass('sidebar-collapse-button')
     expect(expandButton.querySelector('svg')).toHaveClass('lucide-chevron-right')
-    expect(appStyles).toContain('.app-shell--sidebar-collapsed .sidebar-top')
-    expect(appStyles).toContain('grid-template-columns: 1fr;')
-    expect(appStyles).toContain('justify-items: center;')
   })
 
   it('pins recognition card content to the start of a stretched draft column', () => {

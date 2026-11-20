@@ -65,7 +65,7 @@ describe('Folio catalog search and row activation', () => {
 
   it('leaves Enter on the nested action to the button rather than opening again from its row', () => {
     const { onOpen } = table()
-    const action = screen.getByRole('button', { name: '查看' })
+    const action = screen.getByRole('button', { name: '查看资料' })
     action.focus()
     fireEvent.keyDown(action, { key: 'Enter' })
     expect(onOpen).not.toHaveBeenCalled()

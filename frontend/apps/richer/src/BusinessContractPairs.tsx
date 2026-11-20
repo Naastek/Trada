@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { folioReferenceLabel } from './folioReferenceLabel';
 import { Plus } from "lucide-react";
@@ -138,7 +139,7 @@ async function downloadDocument(document: BusinessDocument) {
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   } catch (cause) {
-    notify(cause instanceof Error ? cause.message : "资料下载失败，请稍后重试。", "error");
+    notify(errorMessage(cause, "资料下载失败，请稍后重试。"), "error");
   }
 }
 

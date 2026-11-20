@@ -94,7 +94,7 @@ it('refreshes shared directories on focus while retaining business collections a
   expect(result.current.boot?.deals).toBe(initial.deals)
   vi.mocked(richerApi.products).mockRejectedValue(new Error('shared read failed'))
   await act(async () => { window.dispatchEvent(new Event('focus')) })
-  expect(result.current.commonDataError).toBe('shared read failed')
+  expect(result.current.commonDataError).toBe('共同资料刷新失败')
   expect(result.current.boot?.products).toEqual([{ id: 'new-product' }])
   expect(result.current.failure).toBeNull()
 })

@@ -372,7 +372,7 @@ test('DateInput and ChoiceSelect use the shared stable floating popover layer', 
     dialog = document.querySelector('[role="dialog"]'); assert.ok(dialog); assert.ok(document.body.contains(dialog) && !document.getElementById('root').contains(dialog))
     await render(h(ChoiceSelectControl, { ...props, disabled: true })); assert.equal(document.querySelector('[role="dialog"]'), null)
   })
-  for (const selector of ['.date-input-popover', '.choice-select-popover']) {
+  for (const selector of ['.date-input-popover__calendar', '.month-input-popover > .trada-floating-surface__viewport', '.choice-select-popover']) {
     const rule = parsedRule(foundationCss, selector)
     for (const property of ['z-index', 'position', 'box-shadow', 'animation', 'transform-origin']) assert.equal(rule[property], undefined)
   }
@@ -403,7 +403,9 @@ test('FileInput owns click, keyboard, drag, and paste while hiding native browse
     const unnamedPaste = new window.Event('paste', { bubbles: true, cancelable: true }); Object.defineProperty(unnamedPaste, 'clipboardData', { value: { items: [{ kind: 'file', getAsFile: () => unnamed }] } })
     await act(async () => zone.dispatchEvent(unnamedPaste)); assert.equal(selected[2].name, '粘贴的图片.jpg')
     await render(h(formExports.FileInput, { label: '附件', placeholder: '请选择文件', accept: 'image/*', error: '外部错误', onFileSelect: () => {} }))
-    assert.equal(document.querySelector('[role="alert"]').textContent, '外部错误')
+    const error = document.querySelector('.field__error[role="alert"]')
+    assert.equal(error.textContent, '外部错误')
+    assert.ok(error.closest('.field--invalid'))
     await act(async () => document.querySelector('[role="button"]').dispatchEvent(badDrop))
     assert.equal(document.querySelector('[role="alert"]').textContent, '文件格式不支持。')
     await render(h(formExports.FileInput, { label: '附件', placeholder: '请选择文件', file: image, onFileSelect: file => selected.push(file) }))

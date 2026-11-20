@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Archive, CheckCircle2, FilePenLine, RefreshCw } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
@@ -52,7 +53,7 @@ export function InputDraftList({
       setDrafts(next.filter((draft) => draft.status === 'editing' || draft.status === 'submitting' || draft.status === 'completed'))
     }).catch((cause) => {
       if (signal?.aborted) return
-      setError(cause instanceof Error ? cause.message : '草稿列表加载失败。')
+      setError(errorMessage(cause, '草稿列表加载失败。'))
     }).finally(() => { if (!signal?.aborted) setLoading(false) })
   }, [])
 
@@ -72,7 +73,7 @@ export function InputDraftList({
       await inputDraftApi.archive(draft.id, { expectedVersion: draft.version })
       setDrafts((current) => current.filter((item) => item.id !== draft.id))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '移除草稿失败。')
+      setError(errorMessage(cause, '移除草稿失败。'))
     } finally {
       setArchivingId((current) => current === draft.id ? null : current)
     }

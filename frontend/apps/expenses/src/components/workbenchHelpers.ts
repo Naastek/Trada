@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../errorMessage'
 import type { BatchItem } from '../api/client'
 import { formatAmount } from './workbenchPresentation'
 
@@ -5,7 +6,7 @@ import { formatAmount } from './workbenchPresentation'
 // backend/apps/expenses/server/ruleEngine.ts. They can be persisted on exception
 // items, but are never valid user-selectable expense categories.
 export const RESERVED_WORKBENCH_CATEGORY_NAMES = new Set(['待人工确认', '无法读取-待处理'])
-export function errorMessage(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
+export function errorMessage(value: unknown, fallback: string) { return requestErrorMessage(value, fallback) }
 export function itemDragId(id: string) { return `batch-item:${id}` }
 export function categoryDropId(category: string) { return `batch-category:${category}` }
 export function ordered(items: BatchItem[]) { return [...items].sort((a, b) => a.sort_order - b.sort_order) }

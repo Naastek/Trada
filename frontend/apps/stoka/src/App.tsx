@@ -497,7 +497,7 @@ function StokaWorkspace({
       await onPermissionDebugExit()
       dispatchToast('已回到默认账号。', 'success')
     } catch (error) {
-      dispatchToast(error instanceof Error ? error.message : '退出模拟失败。', 'error')
+      dispatchToast(requestErrorMessage(error, '退出模拟失败。'), 'error')
     } finally {
       setPermissionDebugExiting(false)
     }
@@ -758,8 +758,6 @@ function StokaWorkspace({
       brand={{ title: 'Stoka', subtitle: '供应链调度' }}
       appSwitchOptions={APP_SWITCH_OPTIONS}
       version={getAppReleaseVersion('stoka')}
-      collapsedModifier="app-shell--collapsed"
-      brandRowClassName="brand-row"
       mainClassName="main-area"
       nav={
         <nav className="nav-list" aria-label="主导航">
@@ -883,8 +881,10 @@ function StokaWorkspace({
       </FloatingToolbar>
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
         <Suspense fallback={<PageLoadingFallback />}>
-          {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}
-          {activeView !== 'products' && activeView !== 'warehouses' ? <FolioIntakePanel resource="all" canConfigure={false} /> : null}
+          <div className="stoka-common-data-notices">
+            {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}
+            {activeView !== 'products' && activeView !== 'warehouses' ? <FolioIntakePanel resource="all" canConfigure={false} /> : null}
+          </div>
           {renderActiveView()}
         </Suspense>
       </ContentRefreshTransition>

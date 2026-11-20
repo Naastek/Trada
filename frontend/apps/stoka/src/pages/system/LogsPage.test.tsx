@@ -126,7 +126,7 @@ describe('LogsPage', () => {
     expect(window.location.search).toContain('logPage=8')
     expect(window.location.hash).toBe('#anchor')
     expect(screen.getByRole('button', { name: '下一页' })).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: '查看详情' }))
+    await user.click(screen.getByRole('button', { name: '详情' }))
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveTextContent('飞书计划与订单')
     expect(dialog).toHaveTextContent('3 吨')

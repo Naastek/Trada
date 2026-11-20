@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ApiError, richerApi, RICHER_SESSION_EXPIRED_EVENT, type Bootstrap } from './api'
 
@@ -43,7 +44,7 @@ export function useBootstrapRefresh() {
       if (signal.aborted) return
       setBoot(previous => previous ? { ...previous, products, parties, ownEntities, customerGroups, categories } : previous)
       setCommonDataError('')
-    } catch (error) { if (!signal.aborted) setCommonDataError(error instanceof Error ? error.message : '共同资料刷新失败') }
+    } catch (error) { if (!signal.aborted) setCommonDataError(errorMessage(error, '共同资料刷新失败')) }
   })
   useEffect(() => {
     const controller = new AbortController()

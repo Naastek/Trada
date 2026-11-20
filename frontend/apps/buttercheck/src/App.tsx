@@ -10,7 +10,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, TextAction } from '@trada/ui/controls'
+import { Button } from '@trada/ui/controls'
 import { FileInput, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
@@ -38,7 +38,7 @@ function EvidenceImage({ evidence, generation, label, onReady, onPreview }: { ev
   useEffect(() => {
     const readyKey = `${evidence.fileId}:${evidence.id}`
     let active = true; let objectUrl = ''; setLoading(true); setError(''); onReadyRef.current(readyKey, false)
-    void protectedBlob(evidence.imageUrl, generation).then((blob) => { if (!active) return; objectUrl = URL.createObjectURL(blob); setUrl(objectUrl) }).catch((cause: unknown) => { if (active) { setError(cause instanceof Error ? cause.message : '截图加载失败'); onReadyRef.current(readyKey, false) } }).finally(() => { if (active) setLoading(false) })
+    void protectedBlob(evidence.imageUrl, generation).then((blob) => { if (!active) return; objectUrl = URL.createObjectURL(blob); setUrl(objectUrl) }).catch((cause: unknown) => { if (active) { setError(cause instanceof ApiError ? cause.message : '截图加载失败'); onReadyRef.current(readyKey, false) } }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [attempt, evidence.fileId, evidence.id, evidence.imageUrl, generation])
   if (loading) return <div className="butter-evidence butter-evidence--loading" role="status">正在加载原件截图…</div>
@@ -93,7 +93,7 @@ export default function App() {
         if (!active || !isSessionCurrent(generation)) return
         if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setAuthStatus(cause.status)
         else if (cause instanceof ApiError && cause.status === 409) setError('当前核对已在另一页面更新，请重新加载。')
-        else setError(cause instanceof Error ? cause.message : '为了黄油！加载失败')
+        else setError(cause instanceof ApiError ? cause.message : '为了黄油！加载失败')
       } finally {
         if (active && isSessionCurrent(generation)) setLoading(false)
       }
@@ -157,7 +157,7 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const batch = task?.batches.find((item) => item.id === batchId) ?? task?.batches[0]; const checks = task && batch ? task.checks.filter((item) => item.batchId === batch.id) : []
-  async function mutate(work: () => Promise<{ task: Task }>, message: string, onSuccess?: () => void) { if (busy) return; const generation = sessionGeneration.current; setBusy(true); const id = toast('正在保存核对结果…', 'loading'); try { const result = await work(); if (!isSessionCurrent(generation)) { if (id) toast.dismiss(id); return } applyTask(result.task, generation); setDialog(null); onSuccess?.(); if (id) toast.update(id, message, 'success') } catch (cause) { if (!isSessionCurrent(generation)) { if (id) toast.dismiss(id); return } if (id) toast.update(id, cause instanceof Error ? cause.message : '保存失败', 'error'); if (cause instanceof ApiError && cause.status === 409) void refreshTask().catch(() => undefined) } finally { if (isSessionCurrent(generation)) setBusy(false) } }
+  async function mutate(work: () => Promise<{ task: Task }>, message: string, onSuccess?: () => void) { if (busy) return; const generation = sessionGeneration.current; setBusy(true); const id = toast('正在保存核对结果…', 'loading'); try { const result = await work(); if (!isSessionCurrent(generation)) { if (id) toast.dismiss(id); return } applyTask(result.task, generation); setDialog(null); onSuccess?.(); if (id) toast.update(id, message, 'success') } catch (cause) { if (!isSessionCurrent(generation)) { if (id) toast.dismiss(id); return } if (id) toast.update(id, cause instanceof ApiError ? cause.message : '保存失败', 'error'); if (cause instanceof ApiError && cause.status === 409) void refreshTask().catch(() => undefined) } finally { if (isSessionCurrent(generation)) setBusy(false) } }
   async function uploadFiles(supersedes?: string) {
     if (pastedText.length > MAX_PASTED_TEXT_LENGTH) return
     const uploads = [...files, ...(pastedText.trim() ? [new File([pastedText.trim()], '粘贴文字.txt', { type: 'text/plain' })] : [])]
@@ -181,21 +181,20 @@ export default function App() {
       if (id) toast.update(id, supersedes ? '更正版已上传，正在重新核对' : '资料已上传，正在识别和提取证据', 'success')
     } catch (cause) {
       if (!isSessionCurrent(generation)) { if (id) toast.dismiss(id); return }
-      if (id) toast.update(id, cause instanceof Error ? cause.message : '上传失败，请重试。', 'error')
+      if (id) toast.update(id, cause instanceof ApiError ? cause.message : '上传失败，请重试。', 'error')
     } finally { if (isSessionCurrent(generation)) setBusy(false) }
   }
   async function restartCheck() {
     if (busy) return
     const generation = sessionGeneration.current
-    const backend = currentBackendGeneration()
     setBusy(true); setError('')
     try {
-      await buttercheckApi.clearSession(backend)
+      await buttercheckApi.clearSession(currentBackendGeneration())
       if (!isSessionCurrent(generation)) return
       clearCurrentCheck()
       setLoading(true); setBootstrapEpoch((current) => current + 1)
     } catch (cause) {
-      if (isSessionCurrent(generation)) setError(cause instanceof Error ? cause.message : '重新开始失败，请重试。')
+      if (isSessionCurrent(generation)) setError(cause instanceof ApiError && cause.status < 500 ? cause.message : '重新开始失败，请重试。')
     } finally { if (isSessionCurrent(generation)) setBusy(false) }
   }
   async function logout() {
@@ -215,7 +214,7 @@ export default function App() {
       notifySessionRevoked()
       window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`)
     } catch (cause) {
-      if (isSessionCurrent(generation)) setLogoutError(cause instanceof Error ? cause.message : '退出失败，请重试。')
+      if (isSessionCurrent(generation)) setLogoutError(cause instanceof ApiError ? cause.message : '退出失败，请重试。')
     } finally {
       if (isSessionCurrent(generation)) setLoggingOut(false)
     }
@@ -226,12 +225,12 @@ export default function App() {
   if (authStatus === 403) return <AccessDeniedScreen eyebrow="为了黄油！" heading="尚未开通为了黄油！" message="请联系平台管理员开通访问权限。" />
   if (!actor) return <FullscreenState><ErrorState message={error || '为了黄油！加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
   const hasMaterials = Boolean(task?.materials.length)
-  const nav = <nav aria-label="为了黄油！主导航" className="nav-list butter-nav"><button aria-current="page" className="nav-item nav-item--active" type="button"><ScanSearch size={16} />即时核对</button></nav>
-  return <AccountThemeProvider toastEventName="buttercheck:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Buttercheck', subtitle: '为了黄油！' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={nav} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
+  const navItem = (mobile = false) => <button aria-current="page" className={mobile ? 'mobile-menu__item mobile-menu__item--active' : 'nav-item nav-item--active'} type="button" title="即时核对"><ScanSearch size={16} /><span>即时核对</span></button>
+  return <AccountThemeProvider toastEventName="buttercheck:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Buttercheck', subtitle: '为了黄油！' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={<nav aria-label="为了黄油！主导航" className="nav-list butter-nav">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出并清除当前核对" onClick={() => void logout()} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: hasMaterials ? '当前资料' : '上传资料', menu: <>{nav}{APP_SWITCH_OPTIONS.map((option) => <a className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"} href={option.href} key={option.key} aria-current={option.current ? 'page' : undefined} onClick={option.current ? event => event.preventDefault() : undefined}>{option.label}<strong>{option.description}</strong></a>)}<p className="butter-exit-note">退出后清除当前核对</p><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} />{renderDialog()}</>}>
-    <Page title="为了黄油！" action={hasMaterials ? <PageActions><Button disabled={busy} icon={<Upload size={15} />} onClick={() => setDialog({ kind: 'upload' })}>补充资料</Button><Button disabled={busy} onClick={() => setDialog({ kind: 'restart' })}>重新开始</Button></PageActions> : undefined}>
-      {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: hasMaterials ? '当前资料' : '上传资料', menu: <>{navItem(true)}{APP_SWITCH_OPTIONS.map((option) => <a className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"} href={option.href} key={option.key} aria-current={option.current ? 'page' : undefined} onClick={option.current ? event => event.preventDefault() : undefined}>{option.label}<strong>{option.description}</strong></a>)}<p className="butter-exit-note">退出后清除当前核对</p><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} />{renderDialog()}</>}>
+    <Page title="为了黄油！" action={hasMaterials ? <PageActions><Button disabled={busy} icon={<Upload size={15} />} onClick={() => setDialog({ kind: 'upload' })}>补充资料</Button><Button disabled={busy} variant="danger" onClick={() => { setError(''); setDialog({ kind: 'restart' }) }}>重新开始</Button></PageActions> : undefined}>
+      {error && dialog?.kind !== 'restart' ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       {task && hasMaterials && backendGenerationValue ? <><AttachmentOverview task={task} busy={busy} onOpen={(material) => void openOriginal(material)} onRetry={(material) => void mutate(() => buttercheckApi.retry(task.id, task.revision, material.id, backendGenerationValue), '已重新开始处理资料')} /><Checks task={task} batch={batch} checks={checks} generation={backendGenerationValue} evidenceReady={evidenceReady} ready={(id, ok) => setEvidenceReady((current) => ({ ...current, [id]: ok }))} preview={(evidence, imageLabel) => void openEvidence(evidence, imageLabel)} associate={(source) => setDialog({ kind: 'associate', source })} busy={busy} setBatch={(id) => setBatchId(id)} /></> : <Panel title="上传核对资料">{renderUploadFields()}<PageActions><Button disabled={(!files.length && !pastedText.trim()) || busy} variant="primary" loading={busy} onClick={() => void uploadFiles()}>上传并识别</Button></PageActions></Panel>}
       {task ? <RecognitionProgress key={task.id} task={task} /> : null}
     </Page>
@@ -241,17 +240,24 @@ export default function App() {
     return <div className="butter-upload-fields"><FileInput accept="application/pdf,image/jpeg,image/png,text/plain,.pdf,.jpg,.jpeg,.png,.txt" files={files} formats={['PDF', 'JPG', 'PNG', 'TXT']} instruction="选择、拖拽或粘贴资料" label="核对资料" multiple placeholder="选择 PDF、图片或文本资料" onFilesSelect={setFiles} /><TextAreaField label="粘贴文字信息" rows={5} value={pastedText} highlight={pastedText.length > MAX_PASTED_TEXT_LENGTH} onChange={setPastedText} placeholder="可粘贴司机、车牌或其它随车文字信息" />{pastedText.length > MAX_PASTED_TEXT_LENGTH ? <p className="butter-check-warning" role="alert">粘贴文字不能超过 80,000 个字符。</p> : null}</div>
   }
 
+  function closeSupplement() {
+    if (busy) return
+    setFiles([])
+    setPastedText('')
+    setDialog(null)
+  }
+
   function renderDialog() {
     if (!dialog) return null
     if (dialog.kind === 'preview') return <Modal className="butter-preview-modal" title={dialog.imageLabel || '原件截图'} open onClose={() => setDialog(null)}>{dialog.textPreview !== undefined ? <ScrollArea viewportClassName="trada-pre-viewport"><pre className="butter-original-value">{dialog.textPreview}</pre></ScrollArea> : dialog.documentPreview ? <iframe className="butter-original-frame" title={dialog.imageLabel || '原件'} src={dialog.imageUrl} /> : <ScrollArea className="butter-page-preview-scroll-area" viewportClassName="butter-page-preview" ><img alt={dialog.imageLabel || '原件截图'} src={dialog.imageUrl} />{dialog.region ? <span aria-label="对应位置" className="butter-page-preview__region" style={{ left: `${dialog.region.x / dialog.region.pageWidth * 100}%`, top: `${dialog.region.y / dialog.region.pageHeight * 100}%`, width: `${dialog.region.width / dialog.region.pageWidth * 100}%`, height: `${dialog.region.height / dialog.region.pageHeight * 100}%` }} /> : null}</ScrollArea>}</Modal>
-    if (dialog.kind === 'restart') return <Modal title="重新开始核对" open onClose={() => setDialog(null)}><p>将清除本次所有附件和核对结果，且无法恢复。</p><ModalActions><Button disabled={busy} onClick={() => setDialog(null)}>取消</Button><Button disabled={busy} variant="danger" onClick={() => void restartCheck()}>清除并重新开始</Button></ModalActions></Modal>
-    if (dialog.kind === 'upload') return <Modal title="补充核对资料" open onClose={() => setDialog(null)}>{renderUploadFields()}<ModalActions><Button onClick={() => setDialog(null)}>取消</Button><Button disabled={(!files.length && !pastedText.trim()) || busy} variant="primary" loading={busy} onClick={() => void uploadFiles()}>上传并识别</Button></ModalActions></Modal>
+    if (dialog.kind === 'restart') return <Modal title="重新开始核对" open onClose={() => setDialog(null)}><p>将清除本次所有附件和核对结果，且无法恢复。</p>{error ? <ErrorState message={error} /> : null}<ModalActions><Button disabled={busy} onClick={() => setDialog(null)}>取消</Button><Button disabled={busy} variant="danger" onClick={() => void restartCheck()}>清除并重新开始</Button></ModalActions></Modal>
+    if (dialog.kind === 'upload') return <Modal title="补充核对资料" open onClose={closeSupplement}>{renderUploadFields()}<ModalActions><Button disabled={busy} onClick={closeSupplement}>取消</Button><Button disabled={(!files.length && !pastedText.trim()) || busy} variant="primary" loading={busy} onClick={() => void uploadFiles()}>上传并识别</Button></ModalActions></Modal>
     if (!task) return null
     if (dialog.kind === 'associate' && dialog.source) return <Association task={task} source={dialog.source} busy={busy} close={() => setDialog(null)} submit={(nextBatch, candidate) => void mutate(() => buttercheckApi.associate(task.id, task.revision, nextBatch, candidate.kind, candidate.fileId, candidate.rowId, currentBackendGeneration()), '资料关联已保存，正在重新核对')} />
     return null
   }
-  async function openOriginal(material: Material) { const generation = sessionGeneration.current; try { const blob = await protectedBlob(material.originalUrl, currentBackendGeneration()); if (!isSessionCurrent(generation)) return; if (material.textContent !== undefined || blob.type.startsWith('text/')) { const text = material.textContent ?? await blob.text(); if (isSessionCurrent(generation)) setDialog({ kind: 'preview', imageLabel: `文字原文：${material.name}`, textPreview: text }); return } const imageUrl = URL.createObjectURL(blob); if (!isSessionCurrent(generation)) { URL.revokeObjectURL(imageUrl); return } retainPreviewUrl(imageUrl); setDialog({ kind: 'preview', imageUrl, imageLabel: `原件：${material.name}`, documentPreview: !blob.type.startsWith('image/') }) } catch (cause) { if (isSessionCurrent(generation)) toast(cause instanceof Error ? cause.message : '原件加载失败，请重试。', 'error') } }
-  async function openEvidence(evidence: Evidence, label: string) { const generation = sessionGeneration.current; try { const blob = await protectedBlob(evidence.pageUrl, currentBackendGeneration()); if (!isSessionCurrent(generation)) return; const imageUrl = URL.createObjectURL(blob); if (!isSessionCurrent(generation)) { URL.revokeObjectURL(imageUrl); return } retainPreviewUrl(imageUrl); setDialog({ kind: 'preview', imageUrl, imageLabel: `${label}，第 ${evidence.page} 页`, region: evidence }) } catch (cause) { if (isSessionCurrent(generation)) toast(cause instanceof Error ? cause.message : '原件加载失败，请重试。', 'error') } }
+  async function openOriginal(material: Material) { const generation = sessionGeneration.current; try { const blob = await protectedBlob(material.originalUrl, currentBackendGeneration()); if (!isSessionCurrent(generation)) return; if (material.textContent !== undefined || blob.type.startsWith('text/')) { const text = material.textContent ?? await blob.text(); if (isSessionCurrent(generation)) setDialog({ kind: 'preview', imageLabel: `文字原文：${material.name}`, textPreview: text }); return } const imageUrl = URL.createObjectURL(blob); if (!isSessionCurrent(generation)) { URL.revokeObjectURL(imageUrl); return } retainPreviewUrl(imageUrl); setDialog({ kind: 'preview', imageUrl, imageLabel: `原件：${material.name}`, documentPreview: !blob.type.startsWith('image/') }) } catch (cause) { if (isSessionCurrent(generation)) toast(cause instanceof ApiError ? cause.message : '原件加载失败，请重试。', 'error') } }
+  async function openEvidence(evidence: Evidence, label: string) { const generation = sessionGeneration.current; try { const blob = await protectedBlob(evidence.pageUrl, currentBackendGeneration()); if (!isSessionCurrent(generation)) return; const imageUrl = URL.createObjectURL(blob); if (!isSessionCurrent(generation)) { URL.revokeObjectURL(imageUrl); return } retainPreviewUrl(imageUrl); setDialog({ kind: 'preview', imageUrl, imageLabel: `${label}，第 ${evidence.page} 页`, region: evidence }) } catch (cause) { if (isSessionCurrent(generation)) toast(cause instanceof ApiError ? cause.message : '原件加载失败，请重试。', 'error') } }
 }
 
 function Checks({ task, batch, checks, generation, evidenceReady, ready, preview, associate, busy, setBatch }: { task: Task; batch?: Batch; checks: Check[]; generation: number; evidenceReady: Record<string, boolean>; ready: (id: string, ok: boolean) => void; preview: (evidence: Evidence, label: string) => void; associate: (source: { fileId: string; rowId: string; kind: DocumentKind; batchId?: string }) => void; busy: boolean; setBatch: (id: string) => void }) {
@@ -282,7 +288,7 @@ function UnlinkedCandidates({ task, batch, check, generation, evidenceReady, rea
     const evidenceKey = evidence ? `${evidence.evidence.fileId}:${evidence.evidence.id}` : ''
     const screenshotReady = Boolean(evidence && evidenceReady[evidenceKey])
     const label = `候选资料：${material?.name || '当前资料'}，${check.label}`
-    return <article className="butter-candidate" key={`${candidate.fileId}-${candidate.rowId}`}><strong>{kindLabel(candidate.kind)}：{material?.name || '当前资料'}</strong><div className="butter-candidate-values"><span>送货单批次：{deliveryBatch?.raw || '未识别'}</span><span>送货单生产日期：{deliveryDate?.raw || '未识别'}</span><span>候选批次：原值 {candidateBatch?.raw || '未识别'}{candidateBatch && candidateBatch.raw !== candidateBatch.value ? `；当前识别值 ${candidateBatch.value || '未识别'}` : ''}</span><span>候选生产日期：原值 {candidateDate?.raw || '未识别'}{candidateDate && candidateDate.raw !== candidateDate.value ? `；当前识别值 ${candidateDate.value || '未识别'}` : ''}</span></div>{evidence ? <EvidenceImage key={`${task.revision}:${evidenceKey}`} evidence={evidence.evidence} generation={generation} label={label} onReady={ready} onPreview={preview} /> : <p className="butter-check-warning">候选资料没有可用的对应截图，暂不能关联。</p>}{evidence && !screenshotReady ? <p className="butter-check-warning">候选截图加载完成后才能关联。</p> : null}<TextAction disabled={busy || !screenshotReady} onClick={() => associate({ ...candidate, batchId: batch.id })}>关联此资料</TextAction></article>
+    return <article className="butter-candidate" key={`${candidate.fileId}-${candidate.rowId}`}><strong>{kindLabel(candidate.kind)}：{material?.name || '当前资料'}</strong><div className="butter-candidate-values"><span>送货单批次：{deliveryBatch?.raw || '未识别'}</span><span>送货单生产日期：{deliveryDate?.raw || '未识别'}</span><span>候选批次：原值 {candidateBatch?.raw || '未识别'}{candidateBatch && candidateBatch.raw !== candidateBatch.value ? `；当前识别值 ${candidateBatch.value || '未识别'}` : ''}</span><span>候选生产日期：原值 {candidateDate?.raw || '未识别'}{candidateDate && candidateDate.raw !== candidateDate.value ? `；当前识别值 ${candidateDate.value || '未识别'}` : ''}</span></div>{evidence ? <EvidenceImage key={`${task.revision}:${evidenceKey}`} evidence={evidence.evidence} generation={generation} label={label} onReady={ready} onPreview={preview} /> : <p className="butter-check-warning">候选资料没有可用的对应截图，暂不能关联。</p>}{evidence && !screenshotReady ? <p className="butter-check-warning">候选截图加载完成后才能关联。</p> : null}<Button disabled={busy || !screenshotReady} onClick={() => associate({ ...candidate, batchId: batch.id })}>关联此资料</Button></article>
   })}</div>
 }
 function Association({ task, source, busy, close, submit }: { task: Task; source: { fileId: string; rowId: string; kind: DocumentKind; batchId?: string }; busy: boolean; close: () => void; submit: (batchId: string, candidate: { fileId: string; rowId: string; kind: DocumentKind }) => void }) { const [batchId, setBatchId] = useState(source.batchId ?? task.batches[0]?.id ?? ''); return <Modal title="确认资料关联" open onClose={close}><p>人工关联不会消除原件中的号码冲突，保存后会重新计算核对结果。</p><SelectField label="关联批次" value={batchId} onChange={setBatchId} options={task.batches.map((batch) => ({ value: batch.id, label: `${batch.number} / ${batch.date}` }))} sortOptions={false} /><ModalActions><Button onClick={close}>取消</Button><Button disabled={busy || !batchId} variant="primary" onClick={() => submit(batchId, source)} loading={busy}>确认关联</Button></ModalActions></Modal> }

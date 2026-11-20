@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button } from '@trada/ui/controls'
 import { ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
-import { getCapabilities, setCapabilities, type AccountWithGrants, type CapabilityApp, type CapabilityResponse } from '../api'
+import { requestErrorMessage, getCapabilities, setCapabilities, type AccountWithGrants, type CapabilityApp, type CapabilityResponse } from '../api'
 
 export interface CapabilityEditorHandle { dirty: boolean; busy: boolean; save(): Promise<boolean>; discard(): boolean }
 const same = (a: string[], b: string[]) => [...a].sort().join('|') === [...b].sort().join('|')
@@ -33,7 +33,7 @@ export function CapabilityPermissionEditor({ account, app, label, active, onChan
       if (current !== generation.current) return
       setSnapshot(result); setDenied(result.permissions.deniedKeys); setPending(false); setConfirmation('')
     } catch (cause) {
-      if (current === generation.current) setError(cause instanceof Error ? cause.message : '权限读取失败')
+      if (current === generation.current) setError(requestErrorMessage(cause, '权限读取失败'))
     } finally { if (current === generation.current) { setBusy(false); inFlight.current = false } }
   }, [account.id, app])
   useEffect(() => () => { generation.current += 1; inFlight.current = false }, [])
@@ -55,7 +55,7 @@ export function CapabilityPermissionEditor({ account, app, label, active, onChan
       }
       setSnapshot(verified); setDenied(verified.permissions.deniedKeys); setConfirmation(''); setMessage('权限已保存并核对'); return true
     } catch (cause) {
-      if (current === generation.current) { setPending(true); setError(`${cause instanceof Error ? cause.message : '保存失败'}；请重新读取实际权限后再操作。`) }
+      if (current === generation.current) { setPending(true); setError(`${requestErrorMessage(cause, '保存失败')}；请重新读取实际权限后再操作。`) }
       return false
     } finally { if (current === generation.current) { inFlight.current = false; setBusy(false); setSaving(false) } }
   }, [account.id, account.username, app, confirmation, denied, dirty, locked, pending, snapshot])
@@ -72,7 +72,7 @@ export function CapabilityPermissionEditor({ account, app, label, active, onChan
     for (const item of state?.catalog ?? []) if (!state?.locked && item.requires?.some(key => !effective.has(key))) effective.delete(item.key)
   }
   return <section hidden={!active} className="permission-module-card" aria-label={`${label} 模块`}>
-    <h4>{label} 功能权限{dirty ? ' · 待保存' : ''}</h4>
+    <h4>{label} 功能权限{dirty ? '（待保存）' : ''}</h4>
     <p>{account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}</p>
     {busy ? <LoadingState message="正在读取或保存权限…" /> : null}
     {error ? <ErrorState message={error} /> : null}
@@ -90,7 +90,7 @@ export function CapabilityPermissionEditor({ account, app, label, active, onChan
         </Checkbox>)}
       </fieldset>)}</div>
       <div className="permission-save-row">
-        <input aria-label={`输入 ${account.username} 确认${label}`} placeholder={`输入 ${account.username} 确认`} value={confirmation} disabled={locked || busy || pending} onChange={event => setConfirmation(event.target.value)} />
+        <input className="passauth-text-input" aria-label={`输入 ${account.username} 确认${label}`} placeholder={`输入 ${account.username} 确认`} value={confirmation} disabled={locked || busy || pending} onChange={event => setConfirmation(event.target.value)} />
         <Button disabled={locked || busy || pending || !dirty || confirmation !== account.username} onClick={() => void save()}>保存{label}权限</Button>
         {dirty ? <Button disabled={busy || pending} onClick={discard}>放弃此 App 修改</Button> : null}
       </div>

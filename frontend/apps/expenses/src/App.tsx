@@ -1,3 +1,4 @@
+import { requestErrorMessage } from './errorMessage'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { feishuIntegrationHref, notifyFeishuIntegrationNavigation } from '../../../integrations/feishuIdentity/navigation'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
@@ -60,7 +61,7 @@ function initialActiveBatchId(): string | null {
 function writeViewToUrl(view: View, connectionId = '', batchId: string | null = null) {
   replaceSearchParams({ view, connection: (view === 'feishu-identities' || view === 'feishu') && connectionId ? connectionId : null, batch: view === 'workbench' && batchId ? batchId : null })
 }
-function errorMessage(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
+function errorMessage(value: unknown, fallback: string) { return requestErrorMessage(value, fallback) }
 function activeBatchStorageKey(authUserId: string) { return `${ACTIVE_BATCH_STORAGE_KEY}:${authUserId}` }
 function savedActiveBatchId(authUserId: string) { try { return window.localStorage.getItem(activeBatchStorageKey(authUserId)) } catch { return null } }
 
@@ -124,7 +125,7 @@ export default function App() {
       setState(nextState)
       setNeedsLogin(false)
       setAuthUserId(session.account.id)
-      setCurrentUserName(session.account.displayName?.trim() || session.account.username?.trim() || session.account.id)
+      setCurrentUserName(session.account.displayName?.trim() || session.account.username?.trim() || '当前用户')
       setIsPlatformAdmin(session.account.isPlatformAdmin === true)
       setActiveBatchId(initialBatchId ?? savedActiveBatchId(session.account.id))
       try { window.localStorage.removeItem(ACTIVE_BATCH_STORAGE_KEY) } catch { /* Legacy shared batch selections are intentionally ignored. */ }

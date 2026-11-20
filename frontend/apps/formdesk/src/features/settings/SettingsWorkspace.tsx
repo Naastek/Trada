@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { canManageSigningPreset, isAdminUser } from './settingsPermissions'
 import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
@@ -29,11 +30,13 @@ import { SigningPresetDocumentPreview } from './SigningPresetDocumentPreview'
 import { signingPresetOwnerLabel } from './signingPresetPreviewModel'
 import { useSettingsWorkspace } from './useSettingsWorkspace'
 export function SettingsWorkspace({
+  actions,
   activePanel, onNavigate,
   bootstrap,
   onBootstrapChange,
   onToast,
 }: {
+  actions?: ReactNode
   onNavigate?: (panel: SettingsPanel) => void
   activePanel: SettingsPanel
   bootstrap: BootstrapPayload
@@ -294,7 +297,7 @@ export function SettingsWorkspace({
     })
   }
   return (
-    <SettingsWorkspacePage title={settingsPanelLabels[activePanel]} panel={activePanel} user={bootstrap.currentUser} onNavigate={onNavigate}>
+    <SettingsWorkspacePage actions={actions} title={settingsPanelLabels[activePanel]} panel={activePanel} user={bootstrap.currentUser} onNavigate={onNavigate}>
       {folioCatalogError ? <ErrorState message={folioCatalogError} /> : null}
       {activePanel === 'customers' ? <FolioLegacyCustomerReview customers={visibleRecords('customers')} catalog={folioCatalog} disabled={previewReadOnly} onReviewed={isAdminUser(bootstrap.currentUser) && canWriteActivePanel ? record => { setFolioCatalog(null); onBootstrapChange({ ...bootstrap, masterData: { ...bootstrap.masterData, customers: bootstrap.masterData.customers.map(item => item.id === record.id ? record : item) } }); onToast('公司主体已确认，后续制单使用所选公司。', 'success') } : undefined} /> : null}
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>

@@ -1,9 +1,10 @@
+import { requestErrorMessage } from '../errorMessage'
 import { closestCenter, pointerWithin, type CollisionDetection } from '@dnd-kit/core'
 import { reclassifyItem, type Batch, type BatchAttachment, type BatchItem, type Exception, type ReclassifyItemResponse } from '../api/client'
 
 type ReclassifyRequest = (batchId: string, itemId: string, category: string) => Promise<ReclassifyItemResponse>
 export type WorkbenchBatchPayload = { batch: Batch; items: BatchItem[]; attachments?: BatchAttachment[]; exceptions: Exception[] }
-function errorMessage(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
+function errorMessage(value: unknown, fallback: string) { return requestErrorMessage(value, fallback) }
 
 export function movedBatchItems(items: BatchItem[], itemId: string, category: string) { return items.map((item) => item.id === itemId ? { ...item, classification_category: category, classification_status: item.classification_status === 'exception' ? 'confirmed' : item.classification_status } : item) }
 export function dragSelectionItems(items: BatchItem[], selectedItemIds: ReadonlySet<string>, draggedItemId: string) {

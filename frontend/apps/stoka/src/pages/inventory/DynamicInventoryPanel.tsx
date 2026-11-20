@@ -4,7 +4,7 @@ import { replaceSearchParams } from '@trada/shared/navigationState'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { HelpTip } from '@trada/ui/surfaces'
 import { Button, Field, FieldFrame, FilterGrid, Panel, PageActions, SelectField, Stack, TextAction, DataTable, SegmentedControl, type DataTableColumn } from '../../components/Primitives'
-import { requestErrorStatus, requestJson } from '../../api/client'
+import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { activeProducts, ton } from '../../utils/format'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
@@ -44,7 +44,7 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
     } catch (error) {
       const status = requestErrorStatus(error)
       const retain = status === null || status >= 500
-      if (generation.current === run && !abort.signal.aborted) setResult((previous) => ({ key: requestKey, data: retain && previous.key === requestKey ? previous.data : null, error: error instanceof Error ? error.message : '动态库存读取失败' }))
+      if (generation.current === run && !abort.signal.aborted) setResult((previous) => ({ key: requestKey, data: retain && previous.key === requestKey ? previous.data : null, error: requestErrorMessage(error, '动态库存读取失败') }))
     } finally {
       if (generation.current === run) setLoading(false)
     }

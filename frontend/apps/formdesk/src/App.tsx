@@ -728,7 +728,7 @@ export default function App() {
             permissionDebug={bootstrap.permissionDebug}
           />
         ) : null}
-        {activeView !== 'draft' ? <FloatingToolbar bare label="资料变更通知">{workspaceTools}</FloatingToolbar> : null}
+        {activeView !== 'draft' && !isSettingsPanel(activeView) ? <FloatingToolbar bare label="资料变更通知">{workspaceTools}</FloatingToolbar> : null}
         <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
           {activeView === 'draft' ? (
             <DraftWorkbench
@@ -747,6 +747,7 @@ export default function App() {
           ) : null}
           {isSettingsPanel(activeView) ? (
             <SettingsWorkspace
+              actions={workspaceTools}
               activePanel={activeView}
               onNavigate={handleNavigate}
               bootstrap={bootstrap}

@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../errorMessage'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useState } from 'react'
 import { Ban, CheckCircle2, Clock3, ExternalLink, FilePenLine, RefreshCw, XCircle } from 'lucide-react'
@@ -11,7 +12,7 @@ import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
 import { fetchFeishuInbox, type FeishuApprovalRecord } from '../api/client'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
 
-function errorMessage(error: unknown) { return error instanceof Error ? error.message : '审批进展加载失败' }
+function errorMessage(error: unknown) { return requestErrorMessage(error, '审批进展加载失败') }
 const APPROVAL_COLUMNS = [
   { key: 'amount', width: 'identity' },
   { key: 'status', width: 'status' },
@@ -77,7 +78,7 @@ export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onO
     { id: 'approved', label: '已通过', value: `${approvedCount} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, active: approvedCount > 0, priority: 4 },
     { id: 'visible-records', label: '可见审批', value: `${approvals.length} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, active: approvals.length > 0, priority: 5 },
   ]
-  if (!isPlatformAdmin) return <><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="本人审批" title="审批摘要" /><Panel title="报销审批" actions={refresh}>{content(approvals, '暂无报销审批。')}</Panel></>
+  if (!isPlatformAdmin) return <div className="stack"><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="本人审批" title="审批摘要" /><Panel title="报销审批" actions={refresh}>{content(approvals, '暂无报销审批。')}</Panel></div>
   const ownApprovals = approvals.filter((approval) => approval.isOwn)
   const otherApprovals = approvals.filter((approval) => !approval.isOwn)
   return <div className="stack">

@@ -269,7 +269,7 @@ describe('FullMatrixPage', () => {
     }
   })
 
-  it('keeps incoming stock green and boxed independently of every risk background', async () => {
+  it('uses inflow and outflow semantic colors independently of every risk background', async () => {
     const response = structuredClone(matrixResponse)
     Object.assign(response.rows[0].cells['2026-06-01'], { inboundQtyTon: '846.720', customerOrderQtyTon: '120.000' })
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
@@ -280,17 +280,20 @@ describe('FullMatrixPage', () => {
     style.textContent = appStyles + readFileSync(resolve(__dirname, './FullMatrixPage.css'), 'utf8')
     document.head.append(style)
     try {
+      // jsdom does not resolve variables in background shorthands. Check the
+      // matching rule declaration while exercising each rendered risk state.
+      const rules = Array.from(style.sheet!.cssRules).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
       for (const status of ['ok', 'risk', 'critical', 'missing', 'pending']) {
         card.className = `full-matrix-cell full-matrix-cell--${status}`
         const incoming = card.querySelector('.full-matrix-cell__row--in > .formula-value')!
         const outgoing = card.querySelector('.full-matrix-cell__row--out > .formula-value')!
         expect(incoming).toHaveTextContent('+ 846.72')
         expect(outgoing).toHaveTextContent('− 120')
-        expect(getComputedStyle(incoming).backgroundColor, status).toBe('rgb(212, 244, 228)')
-        expect(getComputedStyle(incoming).getPropertyValue('--matrix-flow-ink'), status).toBe('#13734e')
+        expect(rules.some(rule => incoming.matches(rule.selectorText) && rule.style.getPropertyValue('background') === 'var(--color-ok-soft)'), status).toBe(true)
+        expect(rules.some(rule => outgoing.matches(rule.selectorText) && rule.style.getPropertyValue('background') === 'var(--color-warning-soft)'), status).toBe(true)
+        expect(getComputedStyle(incoming).getPropertyValue('--matrix-flow-ink'), status).toBe('var(--color-ok)')
         expect(getComputedStyle(incoming.querySelector('.formula-value__content > span')!).color, status).toBe('var(--matrix-flow-ink)')
-        expect(getComputedStyle(outgoing).backgroundColor, status).toBe('rgb(255, 235, 206)')
-        expect(getComputedStyle(outgoing).getPropertyValue('--matrix-flow-ink'), status).toBe('#87420c')
+        expect(getComputedStyle(outgoing).getPropertyValue('--matrix-flow-ink'), status).toBe('var(--color-warning)')
         expect(getComputedStyle(incoming).borderTopWidth, status).toBe('0px')
       }
     } finally {

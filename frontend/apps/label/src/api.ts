@@ -9,7 +9,10 @@ function expire() { window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)) }
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${TRADA_API_BASE_PATHS.label}${path}`, { ...init, credentials: 'include', headers: { 'content-type': 'application/json', ...init.headers } })
   if (response.status === 401) expire()
-  if (!response.ok) { const body = await response.json().catch(() => null); throw new ApiError(body?.message || `请求失败（${response.status}）`, response.status) }
+  if (!response.ok) {
+    const body = response.status < 500 ? await response.json().catch(() => null) : null
+    throw new ApiError(typeof body?.message === 'string' ? body.message.trim() : '', response.status)
+  }
   return response.json() as Promise<T>
 }
 export const api = {

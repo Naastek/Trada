@@ -153,7 +153,7 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 - 新 App 必须使用共享 URL 导航模型并提供刷新回归测试。新增页面、Tab、侧栏记录或下钻时应扩展同一模型并补真实 DOM 断言；不得另起只存在于 React 内存的平行导航状态。运行中 App 的实现与测试覆盖由 manifest 驱动的 `trada/design-system/test/app-entrypoints.test.mjs` 护栏检查。
 - 同一动作只保留一个主要入口。重复备份入口、重复权限文本都应删除。
 - 顶部或侧栏的软件切换入口只显示软件名称和短动作，例如 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`Expenses / 报销`、`Richer / 管理会计`、`PassAuth / 账号`。
-- 桌面侧栏的软件切换浮层宽 `180px`，细指针桌面菜单项最小高度 `28px`、项间距 `2px`；窄屏或粗指针仍保持共享菜单的 `44px` 触达高度。
+- 桌面侧栏的软件切换浮层宽 `208px`，细指针桌面菜单项最小高度 `28px`、项间距 `2px`；窄屏或粗指针仍保持共享菜单的 `44px` 触达高度。
 - 删除、停用、恢复、重置密码等危险操作必须有明确文案和确认门槛。
 
 ## Shell 与侧边栏
@@ -171,7 +171,7 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 - 折叠侧栏宽度：`72px`。
 - 桌面端侧栏必须支持折叠，但默认不支持拖拽调节宽度。
 - 折叠控件必须放在侧栏品牌区同一行，使用 `PanelLeftClose` / `PanelLeftOpen` 或同语义图标，并提供 `aria-label` 或 `title`。
-- 折叠时只保留图标和必要的图标按钮；文字、软件切换详情、用户详情和子版本号隐藏。
+- 折叠时只保留图标和必要的图标按钮；软件切换图标保持可用，浮层在侧栏右侧打开。导航文字、用户详情和子版本号隐藏。
 - 桌面端侧栏固定在左侧，内容区使用 `grid-template-columns: var(--sidebar-width) minmax(0, 1fr)`。
 - 侧栏导航 active 状态必须使用共享 `.nav-item--active`（或兼容的 `.nav-item.active` / `.nav-item.is-active`）视觉；左侧高亮条、active 背景和文字色由 `@trada/ui/styles/shell.css` 统一控制，各应用不要本地重写。
 - `AppShell` 通过共享 `.sidebar-navigation` 容器统一占满剩余高度并承接导航滚动，版本号、软件切换和用户退出区域始终位于侧栏底部；此保证不依赖应用的导航 class，支持自定义导航及多个导航根节点，新 App 无须补写撑高或底部定位 CSS。应用可使用 `nav-list` 与业务分组 class，不得用父级高特异性选择器重写 `.nav-item` 的背景、文字色或 active 状态。
@@ -555,7 +555,7 @@ try {
 
 - 供应产品等多选列表使用内容自适应的紧凑行或选项，不给每个简单选项设置大面积卡片、固定大高度或多余描述；保留清晰选中态、焦点和可点击区域。
 - 面板内的保存/取消操作区与最后一组字段或选项至少间隔 `16px`，操作按钮之间至少 `8px`；同类表单保持一致，不能以压缩操作间距换取页面密度。业务内容自身维护分组容器间距，不覆盖共享 `Panel` / `Page` 样式。
-- **通用 Modal 表单间距（硬规则）**：编辑/确认 `Modal` 的字段区垂直节奏使用 `.modal-panel` 上的 `--modal-body-gap`（`16px`）。`Modal` 内所有 `Stack`（含嵌套、`stack--compact` 与 `onSubmit` 包装层下的子 stack）必须使用 `--modal-body-gap`，不得继续继承页面级 `--panel-gap`（12px）或 compact 14px；资料维护表单禁止再传 `Stack compact`。`Modal` 内 `FormGrid` 必须 `align-items: start`，行列间距均为 `--modal-body-gap`；禁止为对齐输入框底边而把只读 `DisplayField`、字段 hint 或说明行压进相邻列。只读元数据（如产品编号 + hint）必须独占一行或独立 stack 项，不得与可编辑字段同列底对齐。`ModalActions` 与最后一组字段/说明之间至少 `--modal-body-gap`，并可用顶部分隔线与字段区区分；按钮组内至少 `8px`。工作区可以紧凑（如 Folio 工具条、表格），但不得把页面/表格密度规则套用到 Modal 表单；Folio 新建/编辑弹窗与同类 WorkflowModal 遵循本节。护栏检查 `.modal-panel .stack`、`.modal-panel .form-grid`、`.modal-panel > .modal-actions`。
+- **通用 Modal 表单间距（硬规则）**：编辑/确认 `Modal` 的字段区垂直节奏使用 `.modal-panel` 上的 `--modal-body-gap`（`16px`）。`Modal` 内所有 `Stack`（含嵌套、`stack--compact` 与 `onSubmit` 包装层下的子 stack）必须使用 `--modal-body-gap`，不得继续继承页面级 `--panel-gap`（12px）或 compact 8px；资料维护表单禁止再传 `Stack compact`。`Modal` 内 `FormGrid` 必须 `align-items: start`，行列间距均为 `--modal-body-gap`；禁止为对齐输入框底边而把只读 `DisplayField`、字段 hint 或说明行压进相邻列。只读元数据（如产品编号 + hint）必须独占一行或独立 stack 项，不得与可编辑字段同列底对齐。`ModalActions` 与最后一组字段/说明之间至少 `--modal-body-gap`，并可用顶部分隔线与字段区区分；按钮组内至少 `8px`。工作区可以紧凑（如 Folio 工具条、表格），但不得把页面/表格密度规则套用到 Modal 表单；Folio 新建/编辑弹窗与同类 WorkflowModal 遵循本节。护栏检查 `.modal-panel .stack`、`.modal-panel .form-grid`、`.modal-panel > .modal-actions`。
 - 页面纵向节奏是强制布局契约，不再依赖调用方记得添加 `Stack`：`Page` 强制包裹内容流为 `.workspace-content`，并使用 `--page-content-gap`（默认继承 `--panel-gap`）统一所有直属状态、面板、分栏和分组之间的间距。应用不得用直属兄弟 margin 模拟页面段落间距，也不得移除这一内容流；`Stack` 只用于页面内部需要继续成组的嵌套内容。
 - 内容区 padding/rhythm 只从 foundation token 到共享组件：`.workspace` 使用 `--page-padding-*`，`.workspace-content` 使用 `--page-content-gap`，`.panel` 使用 `--panel-padding` / `--radius`，嵌套 `.stack` 使用 `--panel-gap`。应用不得 shadow `.workspace`、`.workspace-content`、`.workspace-header`、`.panel`、`.panel-heading`、`.stack`、`.main-content`、`.main-area`。
 - 单个数据卡片/面板的标题必须在卡片内部，通过共享 `Panel` 的 `title` 渲染到 `.panel-heading`。一个独立数据面板应该有内部标题；不得同时出现卡片外标题和卡片内标题。

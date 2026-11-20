@@ -142,8 +142,8 @@ export function CollapsiblePanel({
     <section className="panel collapsible-panel">
       <div className="panel-heading">
         <div className="panel-title-row">
-          <button className="collapse-title" type="button" onClick={() => setOpen((value) => !value)}>
-            {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          <button aria-expanded={open} className="collapse-title" type="button" onClick={() => setOpen((value) => !value)}>
+            {open ? <ChevronDown aria-hidden="true" size={16} /> : <ChevronRight aria-hidden="true" size={16} />}
             <span>{title}</span>
           </button>
           <PanelTitleHelp title={title} titleHint={titleHint} />

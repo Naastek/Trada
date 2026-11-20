@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, Check, ChevronDown, ChevronRight, RefreshCw, UserRound } from 'lucide-react'
@@ -97,11 +98,13 @@ function comparisonValue(value: unknown, task: taskApi.FolioTask, fieldName: str
 }
 
 export function FolioTasksPage({
+  header,
   boot,
   onCountsChange,
   onOpenRecord,
   onChanged,
 }: {
+  header?: ReactNode
   boot: Bootstrap
   onCountsChange: (counts: taskApi.TaskCounts) => void
   onOpenRecord: (id: string) => void
@@ -260,6 +263,7 @@ export function FolioTasksPage({
   }
 
   return <Page title="待处理事项">
+    {header}
     <div className="folio-tasks__heading">
       <div>{hasCounts ? <><strong>待处理 {counts.pending}</strong><span>{counts.unread ? `${counts.unread} 项未读` : '全部已读'}</span></> : <span>{loading ? '正在读取事项数量' : '事项数量未取得'}</span>}</div>
       <Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>

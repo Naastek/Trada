@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../errorMessage'
 import { Pencil, Plus, Save, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { replaceSearchParams } from '@trada/shared/navigationState'
@@ -19,7 +20,7 @@ function draftFor(item: ItemType): Draft {
 }
 
 function emptyDraft(defaultCategory: string): Draft { return { originalKey: null, key: '', defaultCategory, keywords: '', contextSensitive: false, note: '' } }
-function errorMessage(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
+function errorMessage(value: unknown, fallback: string) { return requestErrorMessage(value, fallback) }
 function sameDraft(left: Draft | null, right: Draft | null) {
   return Boolean(left && right) && left?.originalKey === right?.originalKey && left?.key === right?.key && left?.defaultCategory === right?.defaultCategory && left?.keywords === right?.keywords && left?.contextSensitive === right?.contextSensitive && left?.note === right?.note
 }

@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import { useEffect, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
@@ -17,7 +18,7 @@ export function DraftAttachmentPreview({ draftId, attachment }: { draftId?: stri
       if (controller.signal.aborted) return
       objectUrl = URL.createObjectURL(source)
       setPreview({ url: objectUrl, mime: contentType })
-    }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : '原件预览失败') })
+    }).catch(cause => { if (!controller.signal.aborted) setError(errorMessage(cause, '原件预览失败')) })
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [draftId, attachmentId, retry])
   return <section className="richer-input-preview" aria-label="对照原件">

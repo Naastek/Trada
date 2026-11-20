@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../errorMessage'
 import { useCallback, useEffect, useState } from 'react'
 import { fetchBatchExpenseTypes, fetchFeishuTargets, type Batch, type FeishuTarget } from '../api/client'
 
@@ -20,7 +21,7 @@ export function useWorkbenchFeishuTargets(batch?: Batch, readOnly = false) {
       if (!result || !Array.isArray(result.targets)) throw new Error('报销流程返回无效，请重试。')
       if (!controller.signal.aborted) setTargetResult({ key: targetKey, targets: result.targets })
     }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setTargetResult({ key: targetKey, error: cause instanceof Error ? cause.message : '报销流程加载失败，请重试。' })
+      if (!controller.signal.aborted) setTargetResult({ key: targetKey, error: requestErrorMessage(cause, '报销流程加载失败，请重试。') })
     })
     return () => controller.abort()
   }, [targetKey])
@@ -42,7 +43,7 @@ export function useWorkbenchFeishuTargets(batch?: Batch, readOnly = false) {
         const result = await fetchBatchExpenseTypes(batchId, controller.signal)
         if (!controller.signal.aborted) setExpenseTypes({ key: expenseTypesKey, labels: result.categoryOptions.map(({ label }) => label) })
       } catch (cause) {
-        if (!controller.signal.aborted) setExpenseTypes({ key: expenseTypesKey, labels: [], error: cause instanceof Error ? cause.message : '费用类型加载失败，请重试。' })
+        if (!controller.signal.aborted) setExpenseTypes({ key: expenseTypesKey, labels: [], error: requestErrorMessage(cause, '费用类型加载失败，请重试。') })
       }
     })()
     return () => controller.abort()

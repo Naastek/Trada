@@ -256,7 +256,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.match(uiShell, /import \{ FloatingPopover \} from '\.\/floating'/)
   assert.match(
     uiShell,
-    /<div className="sidebar-app-switch">[\s\S]*?<button className="sidebar-app-switch__summary"[\s\S]*?aria-haspopup="menu" aria-expanded=\{open\} aria-controls=\{open \? menuId : undefined\}[\s\S]*?className="sidebar-app-switch__label"[\s\S]*?ChevronDown[\s\S]*?<FloatingPopover open=\{open\} onClose=\{\(\) => setOpen\(false\)\} anchorRef=\{triggerRef\} placement="top-start"[\s\S]*?role="menu" label=\{label\} id=\{menuId\}[\s\S]*?className="sidebar-app-switch__menu">[\s\S]*?options\.map[\s\S]*?aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*?role="menuitem" href=\{option\.href\}[\s\S]*?\{option\.label\}[\s\S]*?\{option\.description\}/,
+    /<div className="sidebar-app-switch">[\s\S]*?<button className="sidebar-app-switch__summary"[\s\S]*?aria-haspopup="menu" aria-expanded=\{open\} aria-controls=\{open \? menuId : undefined\}[\s\S]*?className="sidebar-app-switch__label"[\s\S]*?ChevronDown[\s\S]*?<FloatingPopover open=\{open\} onClose=\{\(\) => setOpen\(false\)\} anchorRef=\{triggerRef\} placement=\{collapsed \? "right-end" : "top-start"\}[\s\S]*?role="menu" label=\{label\} id=\{menuId\}[\s\S]*?className="sidebar-app-switch__menu">[\s\S]*?options\.map[\s\S]*?aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*?role="menuitem" href=\{option\.href\}[\s\S]*?\{option\.label\}[\s\S]*?\{option\.description\}/,
   )
   assert.doesNotMatch(sharedSwitchTrigger, /FormDesk|Stoka|Document Desk|Supply Plan/)
 
@@ -276,8 +276,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.match(stokaApp, /brand=\{\{ title: 'Stoka'/)
   assert.match(stokaApp, /appSwitchOptions=\{APP_SWITCH_OPTIONS\}/)
   assert.match(stokaApp, /<AppShell[\s\S]*?collapsed=\{sidebarCollapsed\}/)
-  assert.match(stokaApp, /brandRowClassName="brand-row"/)
-  assert.match(stokaApp, /collapsedModifier="app-shell--collapsed"/)
+  assert.doesNotMatch(stokaApp, /collapsedModifier=/)
   assert.match(stokaApp, /mainClassName="main-area"/)
   assert.match(
     stokaApp,
@@ -296,7 +295,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   // so the structural assertion moves to the shared component and Seal is checked for correct adoption.
   assert.match(
     uiShell,
-    /\{nav\}[\s\S]*<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} appKey=[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} \/>[\s\S]*<div className="sidebar-end">[\s\S]*<div className="sidebar-footer">/,
+    /\{nav\}[\s\S]*<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} appKey=[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} collapsed=\{collapsed\} \/>[\s\S]*<div className="sidebar-end">[\s\S]*<div className="sidebar-footer">/,
   )
   assert.doesNotMatch(uiShell, /sidebar-end[\s\S]*SidebarReleaseVersion/)
   assert.match(sealApp, /<AppShell/)

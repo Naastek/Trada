@@ -1,3 +1,4 @@
+import { requestMessage } from './errorMessage'
 import { ApiError, RICHER_API_ROOT, RICHER_SESSION_EXPIRED_EVENT, fileToBase64, request } from './api'
 
 export const INPUT_DRAFT_FORM_KINDS = [
@@ -55,7 +56,7 @@ async function binary(path: string, disposition: 'preview' | 'download', signal?
   if (!response.ok) {
     if (response.status === 401) window.dispatchEvent(new Event(RICHER_SESSION_EXPIRED_EVENT))
     const body = await response.json().catch(() => null) as { message?: unknown } | null
-    throw new ApiError(typeof body?.message === 'string' ? body.message : `请求失败（${response.status}）`, response.status)
+    throw new ApiError(requestMessage(body?.message, disposition === 'preview' ? '附件预览失败' : '附件下载失败'), response.status)
   }
   const source = await response.blob()
   return { source, disposition, contentType: response.headers.get('content-type') ?? source.type }

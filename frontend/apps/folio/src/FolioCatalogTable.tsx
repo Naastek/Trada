@@ -2,7 +2,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { Eye, Pencil } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { TextAction } from '@trada/ui/controls'
+import { IconButton, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar } from '@trada/ui/table'
@@ -125,7 +125,7 @@ export function FolioCatalogTable({
                 ))}
                 <td>
                   <TableActions>
-                    <TextAction disabled={disabled} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={canEdit ? <Pencil size={14} /> : <Eye size={14} />}>{canEdit ? '编辑' : '查看'}</TextAction>
+                    {canEdit ? <TextAction disabled={disabled} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={<Pencil size={14} />}>编辑</TextAction> : !previewEditEntry ? <IconButton label="查看资料" disabled={disabled} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={<Eye size={14} />} /> : null}
                     {previewEditEntry ? <TextAction disabled title={previewEntryTitle} onClick={(event) => event.stopPropagation()} icon={<Pencil size={14} />}>编辑</TextAction> : null}
                   </TableActions>
                 </td>

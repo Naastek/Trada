@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
@@ -32,12 +32,16 @@ describe('Folio read-only preview entry preview', () => {
     expect(create).toHaveAttribute('title', expect.stringContaining('只读模拟'))
     expect(screen.getByRole('button', { name: '同步' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '编辑' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '查看' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '查看资料' })).not.toBeInTheDocument()
+    const row = screen.getByRole('row', { name: /华东集团/ })
+    row.focus()
+    fireEvent.keyDown(row, { key: 'Enter' })
+    expect(await screen.findByRole('dialog', { name: '查看往来集团' })).toBeInTheDocument()
   })
 
   it('does not advertise entries the target account lacks', async () => {
     mountAs({ canEdit: true, permissionKeys: ['records.view'] })
-    await screen.findByRole('button', { name: '查看' })
+    await screen.findByRole('button', { name: '查看资料' })
     expect(screen.queryByRole('button', { name: '新建往来集团' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '同步' })).not.toBeInTheDocument()

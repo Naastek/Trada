@@ -150,7 +150,7 @@ describe('Calculator', () => {
     expect(await screen.findByRole('button', { name: '八月业务测算' })).toHaveAttribute('aria-current', 'page')
 
     const removeButton = screen.getByRole('button', { name: '删除记录' })
-    expect(screen.queryByText('记录管理')).not.toBeInTheDocument()
+    expect(screen.getByText('记录管理')).toBeInTheDocument()
     expect(removeButton).toHaveClass('danger-button')
     fireEvent.click(removeButton)
     const confirmation = await screen.findByRole('dialog', { name: '删除盈利测算记录' })
@@ -175,6 +175,26 @@ describe('Calculator', () => {
     await userEvent.click(removeButton)
 
     expect(screen.queryByDisplayValue('运费')).not.toBeInTheDocument()
+  })
+  it.each([
+    ['采购付款时间', '自定义提前天数', '提前付款天数', '提前 15 天付款', 'purchaseTerms', 'prepaymentDays'],
+    ['销售回款时间', '自定义账期', '回款账期（天）', '账期 15 天', 'saleTerms', 'days'],
+  ])('keeps %s in custom mode for both preset and non-preset values', async (select, custom, field, preset, terms, days) => {
+    render(<App />)
+    const choice = await screen.findByRole('combobox', { name: `选择${select}` })
+    fireEvent.click(choice)
+    fireEvent.click(screen.getByRole('option', { name: custom }))
+    const input = screen.getByLabelText(field)
+    fireEvent.change(input, { target: { value: '15' } })
+    expect(input).toHaveValue('15')
+    fireEvent.change(input, { target: { value: '21' } })
+    await waitFor(() => {
+      const calculation = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/calculate')).at(-1)
+      expect(JSON.parse(String(calculation?.[1]?.body ?? '{}'))).toMatchObject({ [terms]: { [days]: 21 } })
+    })
+    fireEvent.click(choice)
+    fireEvent.click(screen.getByRole('option', { name: preset }))
+    expect(screen.queryByLabelText(field)).not.toBeInTheDocument()
   })
   it('shows financing-rate inputs only when money is occupied', async () => {
     render(<App />); await screen.findByText('测试用户')

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { Field, SelectField } from '@trada/ui/form'
-import { Page } from '@trada/ui/surfaces'
+import { Stack } from '@trada/ui/layout'
+import { Page, Panel } from '@trada/ui/surfaces'
 import { ErrorState } from '@trada/ui/states'
 import type { BootstrapPayload } from '../../shared/types'
 import { requestJson, requestErrorMessage, requestErrorStatus } from '../api/client'
@@ -44,18 +45,26 @@ export function PersonalPreferences({ bootstrap, onBootstrapChange }: { bootstra
     finally { setSaving(false) }
   }
   return <Page title="个人偏好">
-      <h3>按客户设置默认抬头</h3>
-      <p>保存仅影响以后新建或切换客户的单据，不修改当前草稿和历史单据。未配置时每次手选。</p>
-      <Field readOnly={saving} label="搜索客户 / 往来主体" value={query} onChange={setQuery} />
-      <SelectField showEmptyOption={false} disabled={saving || preferences.readOnly} ariaLabel="配置客户" label="配置客户" value={customerId} emptyLabel="请选择客户" options={customers.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={chooseCustomer} />
-      <SelectField showEmptyOption={false} disabled={saving || preferences.readOnly} ariaLabel="默认提货抬头" label="默认提货抬头" value={pickup} emptyLabel="每次手选" options={companies.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={value => { setPickup(value); setSaved(false) }} />
-      <SelectField showEmptyOption={false} disabled={saving || preferences.readOnly} ariaLabel="默认送货抬头" label="默认送货抬头" value={delivery} emptyLabel="每次手选" options={companies.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={value => { setDelivery(value); setSaved(false) }} />
-      {invalid ? <ErrorState message="默认抬头已隐藏、归档或失效，请恢复显示或重新选择；已有草稿不会改变。" /> : null}
-      {saved ? <p role="status">我的默认已保存，当前草稿保持原样。</p> : null}
-      {error ? <ErrorState message={error} /> : null}
-      <Button disabled={!customerId || saving || preferences.readOnly || invalid} onClick={() => void save()}>保存我的默认</Button>
-      <h3>我的资料显示</h3>
-      <p>取消勾选仅对我隐藏，其他用户不受影响；合同选单仍限原业务权限。</p>
-      <MasterDataPreferenceControls allOptions={displayOptions} />
-    </Page>
+    <Stack>
+      <Panel title="按客户设置默认抬头">
+        <Stack>
+          <p>保存仅影响以后新建或切换客户的单据，不修改当前草稿和历史单据。未配置时每次手选。</p>
+          <Field readOnly={saving} label="搜索客户 / 往来主体" value={query} onChange={setQuery} />
+          <SelectField showEmptyOption={false} disabled={saving || preferences.readOnly} ariaLabel="配置客户" label="配置客户" value={customerId} emptyLabel="请选择客户" options={customers.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={chooseCustomer} />
+          <SelectField showEmptyOption={false} disabled={saving || preferences.readOnly} ariaLabel="默认提货抬头" label="默认提货抬头" value={pickup} emptyLabel="每次手选" options={companies.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={value => { setPickup(value); setSaved(false) }} />
+          <SelectField showEmptyOption={false} disabled={saving || preferences.readOnly} ariaLabel="默认送货抬头" label="默认送货抬头" value={delivery} emptyLabel="每次手选" options={companies.map(row => ({ value: row.id, label: row.shortName || row.name }))} onChange={value => { setDelivery(value); setSaved(false) }} />
+          {invalid ? <ErrorState message="默认抬头已隐藏、归档或失效，请恢复显示或重新选择；已有草稿不会改变。" /> : null}
+          {saved ? <p role="status">我的默认已保存，当前草稿保持原样。</p> : null}
+          {error ? <ErrorState message={error} /> : null}
+          <Button disabled={!customerId || saving || preferences.readOnly || invalid} onClick={() => void save()}>保存我的默认</Button>
+        </Stack>
+      </Panel>
+      <Panel title="我的资料显示">
+        <Stack>
+          <p>取消勾选仅对我隐藏，其他用户不受影响；合同选单仍限原业务权限。</p>
+          <MasterDataPreferenceControls allOptions={displayOptions} />
+        </Stack>
+      </Panel>
+    </Stack>
+  </Page>
 }

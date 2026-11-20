@@ -332,6 +332,7 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
                 />
                 <div className="permission-save-row">
                   <input
+                    className="passauth-text-input"
                     aria-label={`输入 ${account.username} 确认 FormDesk`}
                     disabled={formDeskLocked || isSavingFormDesk}
                     placeholder={`输入 ${account.username} 确认`}
@@ -454,6 +455,7 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
                 />
                 <div className="permission-save-row">
                   <input
+                    className="passauth-text-input"
                     aria-label={`输入 ${account.username} 确认 Stoka`}
                     disabled={stokaLocked || isSavingStoka}
                     placeholder={`输入 ${account.username} 确认`}
@@ -556,6 +558,7 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
                 </p>
                 <div className="permission-save-row">
                   <input
+                    className="passauth-text-input"
                     aria-label={`输入 ${account.username} 确认 Seal`}
                     disabled={sealLocked || isSavingSeal}
                     placeholder={`输入 ${account.username} 确认`}
@@ -656,6 +659,7 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
                 </p>
                 <div className="permission-save-row">
                   <input
+                    className="passauth-text-input"
                     aria-label={`输入 ${account.username} 确认管理会计`}
                     disabled={richerLocked || isSavingRicher}
                     placeholder={`输入 ${account.username} 确认`}

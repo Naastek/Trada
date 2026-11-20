@@ -46,7 +46,7 @@ describe('Workbench', () => {
     }))
     const view = renderLoaded({ batch: draft, items, exceptions: [] }, { activeBatchId: draft.id })
     for (const [index, item] of items.entries()) {
-      const category = await screen.findByRole('region', { name: index ? '交通费 · 未分组 分类' : '交通费 分类' })
+      const category = await screen.findByRole('region', { name: index ? '交通费，未分组 分类' : '交通费 分类' })
       fireEvent.click(within(category).getByRole('checkbox', { name: `选择发票：${item.original_filename}` }))
       fireEvent.click(screen.getByRole('button', { name: '将已选发票新建为组' }))
       const group = await screen.findByRole('region', { name: `发票组 ${index + 1} 分类` })

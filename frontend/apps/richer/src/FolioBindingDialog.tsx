@@ -4,6 +4,7 @@ import { Field, SelectField } from "@trada/ui/form";
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect";
 import { Modal, ModalActions } from "@trada/ui/surfaces";
 import { ErrorState } from "@trada/ui/states";
+import { errorMessage } from "./errorMessage";
 import {
   ApiError,
   type Bootstrap,
@@ -47,9 +48,7 @@ function recordLabel(row: FolioCatalogRecord) {
 function folioError(reason: unknown, fallback: string) {
   return reason instanceof ApiError && reason.status === 403
     ? "无权使用 Folio 资料。请确认已开通 Folio 和 Richer 资料维护权限。"
-    : reason instanceof Error
-    ? reason.message
-    : fallback;
+    : errorMessage(reason, fallback);
 }
 
 export function FolioBindingDialog({

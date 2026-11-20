@@ -102,7 +102,7 @@ describe('downloadXlsx', () => {
     })
   })
 
-  it('throws a request error with a text body when the failed response is not JSON', async () => {
+  it('preserves a plain-text business message when the download fails', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => response('模板生成失败', 500, 'text/plain')),
@@ -114,6 +114,16 @@ describe('downloadXlsx', () => {
       message: '模板生成失败',
       status: 500,
     })
+  })
+  it('hides proxy markup and browser errors while preserving the HTTP status', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => response('<html>502 网关错误</html>', 502, 'text/html')))
+    const { downloadXlsx, requestErrorMessage } = await import('./client')
+
+    await expect(downloadXlsx('/api/customer-orders/template', 'orders.xlsx')).rejects.toMatchObject({
+      message: '下载失败',
+      status: 502,
+    })
+    expect(requestErrorMessage(new TypeError('Failed to fetch'), '趋势加载失败')).toBe('趋势加载失败')
   })
 })
 

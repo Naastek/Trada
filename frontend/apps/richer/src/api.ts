@@ -1,4 +1,5 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import { requestMessage } from './errorMessage'
 
 export type RicherRole = 'admin' | 'finance' | 'sales'
 export type PartyRole = 'customer' | 'supplier' | 'carrier'
@@ -99,9 +100,9 @@ function notifySessionExpired() {
 export const RICHER_API_ROOT = (import.meta.env.VITE_API_BASE_PATH?.trim() || TRADA_API_BASE_PATHS.richer).replace(/\/$/, '')
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null }
-function requiredRecord(value: unknown, label: string): Record<string, unknown> { if (!isRecord(value)) throw new ApiError(`Richer API 返回的 ${label} 格式无效`, 502); return value }
-function requiredArray<T>(value: unknown, label: string): T[] { if (!Array.isArray(value)) throw new ApiError(`Richer API 返回的 ${label} 格式无效`, 502); return value as T[] }
-function requiredValue<T>(value: unknown, label: string): T { if (value === undefined || value === null) throw new ApiError(`Richer API 返回的 ${label} 缺失`, 502); return value as T }
+function requiredRecord(value: unknown): Record<string, unknown> { if (!isRecord(value)) throw new ApiError('读取的数据不完整，请刷新后重试。', 502); return value }
+function requiredArray<T>(value: unknown): T[] { if (!Array.isArray(value)) throw new ApiError('读取的数据不完整，请刷新后重试。', 502); return value as T[] }
+function requiredValue<T>(value: unknown): T { if (value === undefined || value === null) throw new ApiError('读取的数据不完整，请刷新后重试。', 502); return value as T }
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
@@ -110,7 +111,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   if (!response.ok) {
     if (response.status === 401) notifySessionExpired()
     const body = await response.json().catch(() => null)
-    const message = isRecord(body) && typeof body.message === 'string' ? body.message : `请求失败（${response.status}）`
+    const message = requestMessage(isRecord(body) ? body.message : undefined)
     throw new ApiError(message, response.status)
   }
   if (response.status === 204) return undefined as T
@@ -125,7 +126,7 @@ export async function folioNoticeRequest<T>(path: string, init: RequestInit = {}
   if (!response.ok) {
     if (response.status === 401) notifySessionExpired()
     const body = await response.json().catch(() => null)
-    const message = isRecord(body) && typeof body.message === 'string' ? body.message : `请求失败（${response.status}）`
+    const message = requestMessage(isRecord(body) ? body.message : undefined)
     throw new ApiError(message, response.status)
   }
   if (response.status === 204) return undefined as T
@@ -135,8 +136,8 @@ export async function folioNoticeRequest<T>(path: string, init: RequestInit = {}
 function key(): string { return globalThis.crypto?.randomUUID?.() ?? `richer-${Date.now()}-${Math.random().toString(36).slice(2)}` }
 function idempotent(body: Record<string, unknown>, idempotencyKey = key()) { return { body: JSON.stringify({ ...body, idempotencyKey }), headers: { 'Idempotency-Key': idempotencyKey } } }
 
-function unwrap<T>(payload: unknown, field: string): T { return requiredValue<T>(requiredRecord(payload, '响应')[field], field) }
-function listEnvelope<T>(payload: unknown, field: string): T[] { return requiredArray<T>(unwrap(payload, field), field) }
+function unwrap<T>(payload: unknown, field: string): T { return requiredValue<T>(requiredRecord(payload)[field]) }
+function listEnvelope<T>(payload: unknown, field: string): T[] { return requiredArray<T>(unwrap(payload, field)) }
 
 export const MAX_RICHER_DOCUMENT_BYTES = 10 * 1024 * 1024
 
@@ -159,20 +160,20 @@ export const richerApi = {
     const abort = () => controller.abort()
     callerSignal?.addEventListener('abort', abort, { once: true })
     try {
-      const raw = requiredRecord(await request<unknown>('/bootstrap', { signal }), 'bootstrap')
+      const raw = requiredRecord(await request<unknown>('/bootstrap', { signal }))
       signal.throwIfAborted()
-      const actor = requiredValue<Actor>(raw.actor, 'actor')
-      const capabilities = requiredValue<Capabilities>(raw.capabilities, 'capabilities')
-      const contractRecognitionRaw = raw.contractRecognition == null ? null : requiredRecord(raw.contractRecognition, 'contractRecognition')
+      const actor = requiredValue<Actor>(raw.actor)
+      const capabilities = requiredValue<Capabilities>(raw.capabilities)
+      const contractRecognitionRaw = raw.contractRecognition == null ? null : requiredRecord(raw.contractRecognition)
       const contractRecognition = contractRecognitionRaw
-        ? { provider: requiredValue<'qwen'>(contractRecognitionRaw.provider, 'contractRecognition.provider'), model: requiredValue<string>(contractRecognitionRaw.model, 'contractRecognition.model') }
+        ? { provider: requiredValue<'qwen'>(contractRecognitionRaw.provider), model: requiredValue<string>(contractRecognitionRaw.model) }
         : null
       const [profiles, customerGroups, businessPortfolios, parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit] = await Promise.all([
         capabilities.assignDealOwners ? this.profiles(signal) : Promise.resolve([]), this.customerGroups(signal), Array.isArray(raw.businessPortfolios) ? Promise.resolve(raw.businessPortfolios as BusinessPortfolio[]) : this.businessPortfolios(signal).catch(error => { if (signal.aborted || error instanceof ApiError && error.status === 401) throw error; return [] }), this.parties(signal), this.categories(signal), this.ownEntities(signal), this.products(signal), this.deals(signal), this.legalContracts(signal), this.contractLinks(signal), this.otherCosts(signal), this.executions(signal), this.freightOrders(signal), this.settlementPeriods(signal), this.documents(signal), this.reporting({}, signal),
         capabilities.viewAudit ? this.audit(signal) : Promise.resolve([]),
       ])
       signal.throwIfAborted()
-      return { actor, capabilities: { ...capabilities, createBusinessPortfolios: capabilities.createBusinessPortfolios ?? false, manageBusinessPortfolios: capabilities.manageBusinessPortfolios ?? false }, contractRecognition, currencies: requiredArray<Currency>(raw.currencies, 'currencies'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), profiles, customerGroups, businessPortfolios, businessPortfoliosSupported: Array.isArray(raw.businessPortfolios), parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
+      return { actor, capabilities: { ...capabilities, createBusinessPortfolios: capabilities.createBusinessPortfolios ?? false, manageBusinessPortfolios: capabilities.manageBusinessPortfolios ?? false }, contractRecognition, currencies: requiredArray<Currency>(raw.currencies), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired), profiles, customerGroups, businessPortfolios, businessPortfoliosSupported: Array.isArray(raw.businessPortfolios), parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
     } catch (error) {
       controller.abort()
       throw error
@@ -246,7 +247,7 @@ export const richerApi = {
   uploadDocument: async (payload: { fileName: string; mimeType: string; base64: string; linkedType: LinkedType; linkedId: string; documentKind?: DocumentKind; replacesDocumentId?: string; changeReason?: string }) => unwrap<BusinessDocument>(await request<unknown>('/documents', { method: 'POST', body: JSON.stringify(payload) }), 'document'),
   downloadDocument: async (id: string) => {
     const response = await fetch(`${RICHER_API_ROOT}/documents/${encodeURIComponent(id)}/download`, { credentials: 'include' })
-    if (!response.ok) { if (response.status === 401) notifySessionExpired(); const body = await response.json().catch(() => null); throw new ApiError(isRecord(body) && typeof body.message === 'string' ? body.message : '文件下载失败', response.status) }
+    if (!response.ok) { if (response.status === 401) notifySessionExpired(); const body = await response.json().catch(() => null); throw new ApiError(requestMessage(isRecord(body) ? body.message : undefined, '文件下载失败'), response.status) }
     return response.blob()
   },
   reporting: async (filters: { customerGroupId?: string; customerPartyId?: string; productId?: string; month?: string } = {}, signal?: AbortSignal) => {
@@ -266,12 +267,12 @@ export const richerApi = {
   async refreshPassAuthSession(signal: AbortSignal) {
     const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { credentials: 'include', headers: { accept: 'application/json' }, signal })
     if (response.status === 401) { notifySessionExpired(); return }
-    if (!response.ok) throw new ApiError(`PassAuth 会话刷新失败（${response.status}）`, response.status)
+    if (!response.ok) throw new ApiError('登录状态刷新失败。', response.status)
     const body = await response.json()
     if (!isRecord(body) || !body.account) notifySessionExpired()
   },
   async logout() {
     const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, { method: 'POST', credentials: 'include' })
-    if (!response.ok) { const body = await response.json().catch(() => null); throw new ApiError(isRecord(body) && typeof body.message === 'string' ? body.message : 'PassAuth 退出失败', response.status) }
+    if (!response.ok) { const body = await response.json().catch(() => null); throw new ApiError(requestMessage(isRecord(body) ? body.message : undefined, '退出登录失败'), response.status) }
   },
 }

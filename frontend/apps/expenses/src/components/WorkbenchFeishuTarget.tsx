@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../errorMessage'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { SelectField } from '@trada/ui/form'
@@ -24,7 +25,7 @@ export function WorkbenchFeishuTarget({ batch, disabled, readOnly, state, onChan
     const batchId = batch?.id
     writing.current = true; setSaving(true); setSaveError('')
     try { await onChange(connectionId) }
-    catch (cause) { if (mounted.current && (!batchId || currentBatchId.current === batchId)) setSaveError(cause instanceof Error ? cause.message : '报销流程保存失败，请重试。') }
+    catch (cause) { if (mounted.current && (!batchId || currentBatchId.current === batchId)) setSaveError(requestErrorMessage(cause, '报销流程保存失败，请重试。')) }
     finally { writing.current = false; if (mounted.current) setSaving(false) }
   }
   const options = state.targets.filter((target) => target.enabled).map((target) => ({ value: target.connectionId, label: `${workflowTargetLabel(target)}${target.bound ? '' : '（待验证身份）'}` }))

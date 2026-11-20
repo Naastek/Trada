@@ -183,16 +183,15 @@ export function WorkbenchView({
                   onReject={setError}
                 />
                 {activeSourceFileName ? (
-                  <button
+                  <Button
                     aria-label="删除当前合同"
-                    className="inline-danger-button"
+                    variant="danger"
+                    icon={<Trash2 aria-hidden="true" size={13} />}
                     disabled={isSaving}
-                    type="button"
                     onClick={() => void deleteCurrentUpload('source-file')}
                   >
-                    <Trash2 size={13} />
-                    <span>删除当前合同</span>
-                  </button>
+                    删除当前合同
+                  </Button>
                 ) : null}
               </div>
               ) : null}
@@ -284,16 +283,15 @@ export function WorkbenchView({
                       <img alt="OA 审批截图预览" src={approvalProofUrl} />
                       <div className="proof-preview__meta">
                         <figcaption>{activeApprovalProofFileName}</figcaption>
-                        <button
+                        <Button
                           aria-label="删除 OA 审批截图"
-                          className="inline-danger-button"
+                          variant="danger"
+                          icon={<Trash2 aria-hidden="true" size={13} />}
                           disabled={isSaving}
-                          type="button"
                           onClick={() => void deleteCurrentUpload('approval-proof')}
                         >
-                          <Trash2 size={13} />
-                          <span>删除</span>
-                        </button>
+                          删除
+                        </Button>
                       </div>
                     </figure>
                   ) : (

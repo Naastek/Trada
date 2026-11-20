@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { requestErrorStatus, requestJson } from '../../api/client'
+import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeCustomers, activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
@@ -484,7 +484,7 @@ export function InventoryTimelinePage({
       if (requestId !== trendRequest.current) return
       const status = requestErrorStatus(error)
       if (status !== null && status < 500) { setTrend(null); setLastSyncedAt(null) }
-      const nextMessage = error instanceof Error ? error.message : '趋势加载失败'
+      const nextMessage = requestErrorMessage(error, '趋势加载失败')
       setMessage(nextMessage)
       setSyncError(nextMessage)
     } finally {

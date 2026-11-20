@@ -250,7 +250,7 @@ describe('Folio runtime', () => {
     expect(within(screen.getByRole('navigation', { name: '资料类别' })).queryByRole('button', { name: '联系人' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: '新建联系人' })).toHaveLength(1)
     expect(screen.queryByRole('button', { name: '新建undefined' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '查看' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看资料' })).not.toBeInTheDocument()
     fireEvent.keyDown(screen.getByText('张三').closest('tr')!, { key: 'Enter' })
     expect(await screen.findByRole('heading', { name: '张三' })).toBeInTheDocument()
   })
@@ -498,12 +498,13 @@ describe('Folio runtime', () => {
     expect(await screen.findByRole('dialog', { name: '放弃未保存修改' })).toBeInTheDocument()
   })
   it('shows the backend sync failure instead of a completed-success message', async () => {
-    const failed = { ...boot.sync, lastRun: { status: 'failed', finishedAt: '2026-09-13T00:00:00.000Z', error: '飞书连接失败' } }
+    const failed = { ...boot.sync, lastRun: { status: 'failed', finishedAt: '2026-09-13T00:00:00.000Z', error: '飞书连接失败：SQLSTATE 500' } }
     let bootstrapCount = 0
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(++bootstrapCount === 1 ? boot : { ...boot, sync: failed }) : String(url).includes('/sync/run') && init?.method === 'POST' ? json(failed) : json({ record }))
     renderFolio(); await screen.findByText('华东集团')
     fireEvent.click(screen.getByRole('button', { name: '同步' }))
-    expect(await screen.findByText('同步失败：飞书连接失败')).toBeInTheDocument()
+    expect(await screen.findByText('同步失败，请重试。')).toBeInTheDocument()
+    expect(screen.queryByText(/SQLSTATE/)).not.toBeInTheDocument()
   })
   it('keeps failed Feishu sync separate from a successful application projection without displaying the failed job time', async () => {
     const failed = { ...boot.sync, lastRun: { status: 'failed', finishedAt: '2026-09-13T01:42:00.000Z', error: '产品规格关联无效' } }
@@ -533,12 +534,11 @@ describe('Folio runtime', () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/trada/folio/api/projection', expect.anything())
     expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/trada/folio/api/projection/conflicts', expect.anything())
   })
-  it('keeps the shared sync bar at the application workspace top rather than inside the page content', async () => {
+  it('keeps the shared sync bar inside the page content', async () => {
     renderFolio()
-    const bar = await screen.findByRole('group', { name: '同步状态' })
-    expect(bar.closest('.workspace')).toBeNull()
-    expect(bar.parentElement).toHaveClass('app-shell__main-viewport')
-    expect(bar.parentElement?.parentElement).toHaveClass('main-content')
+    const bar = await screen.findByRole('group', { name: '同步和资料操作' })
+    expect(bar.parentElement).toHaveClass('workspace-content')
+    expect(bar).toContainElement(screen.getByRole('group', { name: '同步状态读数' }))
   })
   it('refreshes synced records and assigned codes from bootstrap without changing the URL', async () => {
     const syncedRecord = { ...record, code: 'GRP-009', fields: { ...record.fields, '集团名称': '同步后集团' }, version: 2 }
@@ -604,7 +604,7 @@ describe('Folio runtime', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '修改记录' }))
     expect(await screen.findByText(/版本 2，管理员（当前账号名称），快照记录时间：/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
-    expect(screen.getByText('u1')).toBeInTheDocument()
+    expect(screen.queryByText('u1')).not.toBeInTheDocument()
     expect(screen.getAllByText('集团名称').length).toBeGreaterThan(1)
     expect(screen.getAllByText('华东集团').length).toBeGreaterThan(1)
   })
@@ -755,13 +755,16 @@ describe('Folio runtime', () => {
   })
   it('keeps date, sync status, and primary actions on one compact toolbar without a banner', async () => {
     renderFolio()
-    const toolbar = await screen.findByRole('group', { name: '同步状态' })
+    const toolbar = await screen.findByRole('group', { name: '同步和资料操作' })
     expect(toolbar).toHaveClass('folio-workspace-toolbar')
     expect(toolbar.querySelector('.folio-workspace-toolbar__actions')).toContainElement(screen.getByRole('button', { name: '同步' }))
     expect(toolbar.querySelector('.folio-workspace-toolbar__actions')).toContainElement(screen.getByRole('button', { name: '新建往来集团' }))
+    const exportAction = screen.getByRole('button', { name: '导出共同资料' })
+    expect(toolbar).not.toContainElement(exportAction)
+    expect(exportAction.compareDocumentPosition(screen.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(document.querySelector('.folio-sync-status')).toBeNull()
     expect(document.querySelector('.workspace-header')).toBeNull()
-    expect(screen.queryByRole('button', { name: '查看' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看资料' })).not.toBeInTheDocument()
   })
   it('opens a record from the row and keeps identity cells on one truncated line', async () => {
     const group = { ...record, fields: { ...record.fields, 集团名称: '星双耀集团' } }
@@ -889,7 +892,7 @@ describe.each(['read-model-preview', 'read-model'] as const)('Folio %s mode', (m
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建往来集团' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    fireEvent.click(screen.getByRole('button', { name: '查看资料' }))
     const dialog = await screen.findByRole('dialog', { name: '查看往来集团' })
     expect(within(dialog).getByRole('textbox', { name: '集团名称' })).toBeDisabled()
     expect(within(dialog).queryByRole('button', { name: '保存资料' })).not.toBeInTheDocument()
@@ -897,7 +900,7 @@ describe.each(['read-model-preview', 'read-model'] as const)('Folio %s mode', (m
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
     fireEvent.click(within(screen.getByRole('navigation', { name: '资料类别' })).getByRole('button', { name: '主体' }))
     const entityRow = await screen.findByRole('row', { name: /验收主体/ })
-    fireEvent.click(within(entityRow).getByRole('button', { name: '查看' }))
+    fireEvent.click(within(entityRow).getByRole('button', { name: '查看资料' }))
     fireEvent.click(await screen.findByRole('button', { name: '新建联系人' }))
     expect(screen.getByRole('button', { name: '保存联系人' })).toBeEnabled()
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method && init.method !== 'GET')).toBe(false)

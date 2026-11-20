@@ -30,7 +30,7 @@ function notifyWorkspaceInvalid(status: number, message: string, generation?: nu
   if (status === 409 && Number.isInteger(generation) && generation! > 0 && (message === '当前核对页面已失效，请重新开始' || message === '当前核对页面尚未开始，请重新开始')) window.dispatchEvent(new CustomEvent(BUTTERCHECK_WORKSPACE_INVALID_EVENT, { detail: { generation } }))
 }
 function messageFrom(body: unknown, fallback: string) {
-  return typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string' ? body.message : fallback
+  return typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string' && body.message.trim() ? body.message : fallback
 }
 
 export type SessionSnapshot = { actor: Actor; tasks: Task[]; sessionGeneration: number }
@@ -49,7 +49,7 @@ async function request<T>(path: string, init: RequestInit = {}, generation?: num
   })
   if (!response.ok) {
     if (response.status === 401) notifyExpired()
-    const body = await response.json().catch(() => null)
+    const body = response.status < 500 ? await response.json().catch(() => null) : null
     const message = messageFrom(body, '操作未完成，请重试。')
     notifyWorkspaceInvalid(response.status, message, generation)
     throw new ApiError(message, response.status)
@@ -61,7 +61,7 @@ export async function protectedBlob(path: string, generation: number) {
   const response = await fetch(resolveResourceUrl(path), { credentials: 'include', headers: generationHeaders(generation) })
   if (!response.ok) {
     if (response.status === 401) notifyExpired()
-    const body = await response.json().catch(() => null)
+    const body = response.status < 500 ? await response.json().catch(() => null) : null
     const message = messageFrom(body, '证据加载失败，请重试。')
     notifyWorkspaceInvalid(response.status, message, generation)
     throw new ApiError(message, response.status)
@@ -98,7 +98,7 @@ export const buttercheckApi = {
   async clearSession(generation: number, { keepalive = false }: { keepalive?: boolean } = {}) {
     const response = await fetch(`${root}/session`, { method: 'DELETE', credentials: 'include', keepalive, headers: { accept: 'application/json', ...generationHeaders(generation) } })
     if (!response.ok) {
-      const body = await response.json().catch(() => null)
+      const body = response.status < 500 ? await response.json().catch(() => null) : null
       const message = messageFrom(body, '清除当前核对失败，请重试退出。')
       notifyWorkspaceInvalid(response.status, message, generation)
       throw new ApiError(message, response.status)
@@ -107,7 +107,7 @@ export const buttercheckApi = {
   async refreshPassAuthSession(signal: AbortSignal) {
     const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { credentials: 'include', headers: { accept: 'application/json' }, signal })
     if (response.status === 401) { notifyExpired(); return }
-    if (!response.ok) throw new ApiError(`PassAuth 会话刷新失败（${response.status}）`, response.status)
+    if (!response.ok) throw new ApiError('会话检查失败，请重试。', response.status)
     if (!(await response.json() as { account?: unknown }).account) notifyExpired()
   },
   async logout() {

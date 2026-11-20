@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import { Button } from '../../components/Primitives'
-import { notifyDataChanged, requestJson } from '../../api/client'
+import { requestErrorMessage, notifyDataChanged, requestJson } from '../../api/client'
 import type { ShipmentRow } from '../../types'
 import './shipmentDelay.css'
 
@@ -20,7 +20,7 @@ export function ShipmentDelayControl({ row, canEdit }: { row: ShipmentRow; canEd
       setSaved(days)
       notifyDataChanged(result.calculation.calculationRunId, 'shipment-delay')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '延迟保存失败，请重试')
+      setError(requestErrorMessage(cause, '延迟保存失败，请重试'))
     } finally { setSaving(false) }
   }
   if (!canEdit) return <span>{saved} 天</span>

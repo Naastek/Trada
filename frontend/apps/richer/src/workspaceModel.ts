@@ -1,4 +1,5 @@
 import { richerApi,type Bootstrap,type BusinessDocument,type BusinessHealth,type Currency,type Execution,type LegalContract,type OwnEntity,type Party,type Product,type SettlementPeriod,type TradeDeal } from "./api";
+import { errorMessage } from "./errorMessage";
 import { notify } from "./toast";
 
 export type View =
@@ -189,9 +190,7 @@ export function labelOfOwner(boot: Bootstrap, authUserId: string) {
   );
 }
 
-export function errorMessage(cause: unknown) {
-  return cause instanceof Error ? cause.message : "请求失败，请稍后重试。";
-}
+export { errorMessage };
 
 export async function downloadDocument(row: BusinessDocument) {
   try {
