@@ -201,7 +201,7 @@ describe('Feishu Bitable expired mapping pruning', () => {
         customerMapping: { 计划客户值: 'CUST-001' }, productMapping: { 计划产品值: 'SKU-001' }, warehouseMapping: { 计划仓库值: 'WH-001' },
       },
       orders: {
-        customer: '订单客户', product: '订单产品', outboundDate: '订单日期', warehouse: '订单仓库', quantity: '订单箱数', remark: '订单备注',
+        customer: '订单客户', product: '订单产品', arrivalDate: '订单日期', warehouse: '订单仓库', quantity: '订单箱数', remark: '订单备注',
         customerMapping: { 订单客户值: 'CUST-001' }, productMapping: { 订单产品值: 'SKU-001' }, warehouseMapping: { 订单仓库值: 'WH-001' },
       },
     }

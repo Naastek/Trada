@@ -128,7 +128,7 @@ async function seedBase(pool: Pool) {
     ('TABLE-DEMO-PLAN-B-SPLIT', 'TABLE-DEMO-PLAN-B', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-B', 36, 3000),
     ('TABLE-DEMO-PLAN-C-SPLIT', 'TABLE-DEMO-PLAN-C', 'TABLE-DEMO-CUSTOMER-B', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-C', 30, 1500)`)
   await pool.query(`insert into actual_pickups
-    (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id, created_by, remark) values
+    (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id, created_by, remark) values
     ('TABLE-DEMO-ORDER-A-D2', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', $1, 12, 750, 'posted', 'feishu_bitable', 'TABLE-DEMO-FEISHU-ORDER-A-D2', 'TABLE-DEMO-USER-ADMIN', 'TABLE-DEMO 飞书来源订单'),
     ('TABLE-DEMO-ORDER-A-D9', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', $2, 8, 500, 'posted', 'feishu_bitable', 'TABLE-DEMO-FEISHU-ORDER-A-D9', 'TABLE-DEMO-USER-ADMIN', 'TABLE-DEMO 飞书来源订单'),
     ('TABLE-DEMO-ORDER-B-D4', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-B', $3, 4.8, 400, 'posted', 'feishu_bitable', 'TABLE-DEMO-FEISHU-ORDER-B-D4', 'TABLE-DEMO-USER-ADMIN', 'TABLE-DEMO 飞书来源订单')`, [d(2), d(9), d(4)])

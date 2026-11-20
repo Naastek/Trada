@@ -399,7 +399,8 @@ export const actualPickups = pgTable(
     productId: text('product_id')
       .notNull()
       .references(() => products.id),
-    outboundDate: date('outbound_date').notNull(),
+    outboundDate: date('outbound_date'),
+    arrivalDate: date('arrival_date'),
     qtyTon: numeric('qty_ton', { precision: 12, scale: 3 }).notNull(),
     boxQty: integer('box_qty').notNull(),
     status: text('status').notNull().default('posted'),
@@ -412,10 +413,10 @@ export const actualPickups = pgTable(
     remark: text('remark'),
   },
   (table) => [
-    index('idx_actual_pickups_posted_product_wh_date').on(
+    index('idx_actual_pickups_posted_product_wh_arrival').on(
       table.productId,
       table.warehouseId,
-      table.outboundDate,
+      table.arrivalDate,
     ).where(sql`${table.status} = 'posted'`),
     index('idx_actual_pickups_feishu_record_id')
       .on(table.feishuRecordId)

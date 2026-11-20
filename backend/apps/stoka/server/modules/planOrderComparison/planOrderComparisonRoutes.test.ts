@@ -72,7 +72,7 @@ async function createTestApp() {
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
      values ('ORDER-PAST', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-07', 80, 8000, 'posted', 'manual'),
             ('ORDER-CANCELLED', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-08', 50, 5000, 'cancelled', 'manual'),
             ('ORDER-OTHER', 'CUST-2', 'WH-1', 'PROD-1', '2026-05-07', 999, 99900, 'posted', 'manual')`,
@@ -183,7 +183,7 @@ describe('Stoka plan-order comparison routes', () => {
         id: 'ORDER-PAST',
         customerId: 'CUST-1',
         customerName: '塔斯汀',
-        outboundDate: '2026-05-07',
+        arrivalDate: '2026-05-07',
         qtyTon: '80.000',
       },
     ])

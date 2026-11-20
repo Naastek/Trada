@@ -170,7 +170,7 @@ describe('calculation engine', () => {
           customerId: 'CUST-001',
           warehouseId: 'WH-001',
           productId: 'SKU-001',
-          outboundDate: '2026-06-10',
+          arrivalDate: '2026-06-10',
           quantityTon: 40,
         },
       ],
@@ -200,7 +200,7 @@ describe('calculation engine', () => {
       today: '2026-09-02',
       customerOrders: [{
         id: 'ORDER-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
-        outboundDate: '2026-09-02', quantityTon: 80,
+        arrivalDate: '2026-09-02', quantityTon: 80,
       }],
       demands: [{
         id: 'DEM-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
@@ -219,7 +219,7 @@ describe('calculation engine', () => {
       today: '2026-09-02',
       customerOrders: [{
         id: 'ORDER-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
-        outboundDate: '2026-09-02', quantityTon: 20,
+        arrivalDate: '2026-09-02', quantityTon: 20,
       }],
       demands: [{
         id: 'DEM-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
@@ -248,7 +248,7 @@ describe('calculation engine', () => {
           customerId: 'CUST-A',
           warehouseId: 'WH-001',
           productId: 'SKU-001',
-          outboundDate: '2026-06-09',
+          arrivalDate: '2026-06-09',
           quantityTon: 60,
         },
         {
@@ -256,7 +256,7 @@ describe('calculation engine', () => {
           customerId: 'CUST-Z',
           warehouseId: 'WH-001',
           productId: 'SKU-001',
-          outboundDate: '2026-06-05',
+          arrivalDate: '2026-06-05',
           quantityTon: 60,
         },
       ],
@@ -280,7 +280,7 @@ describe('calculation engine', () => {
           customerId: 'CUST-001',
           warehouseId: 'WH-001',
           productId: 'SKU-001',
-          outboundDate: '2026-06-08',
+          arrivalDate: '2026-06-08',
           quantityTon: 50,
         },
       ],

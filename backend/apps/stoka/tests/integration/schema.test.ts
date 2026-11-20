@@ -10,7 +10,6 @@ import journal from '../../drizzle/meta/_journal.json'
 const queryIndexNames = [
   'idx_calculation_runs_created_at_desc',
   'idx_customer_plans_active_start_window',
-  'idx_actual_pickups_posted_product_wh_date',
   'idx_shipments_active_available_date_product_wh',
   'idx_inventories_normal_product_wh',
 ]
@@ -702,6 +701,20 @@ describe('schema', () => {
       expect(schemaSql).toContain(`CREATE INDEX IF NOT EXISTS ${indexName}`)
       expect(migrationSql).toContain(`CREATE INDEX IF NOT EXISTS ${indexName}`)
     }
+  })
+
+  it('adds nullable order arrival dates without relabeling legacy outbound dates', async () => {
+    const migration = await readFile(new URL('../../drizzle/0060_order_arrival_date.sql', import.meta.url), 'utf8')
+    const database = newDb()
+    database.public.none(`
+      create table actual_pickups (id text primary key, product_id text, warehouse_id text, status text, outbound_date date not null);
+      create index idx_actual_pickups_posted_product_wh_date on actual_pickups (product_id, warehouse_id, outbound_date);
+      insert into actual_pickups (id, outbound_date) values ('old', '2026-09-10');
+    `)
+    for (const statement of splitMigration(migration)) database.public.none(statement)
+    database.public.none("insert into actual_pickups (id, arrival_date) values ('new', '2026-09-12')")
+    expect(database.public.many('select id, outbound_date is not null as has_outbound, arrival_date is not null as has_arrival from actual_pickups order by id'))
+      .toEqual([{ id: 'new', has_outbound: false, has_arrival: true }, { id: 'old', has_outbound: true, has_arrival: false }])
   })
 
   it('dedupes current inventory buckets before adding the unique current index', async () => {

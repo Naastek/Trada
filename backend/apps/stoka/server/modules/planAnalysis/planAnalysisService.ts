@@ -42,7 +42,7 @@ type OrderRow = {
   warehouse_id: string
   warehouse_code: string
   warehouse_name: string
-  outbound_date: unknown
+  arrival_date: unknown
   qty_ton: string
   source: string
   feishu_record_id: string
@@ -279,8 +279,8 @@ export async function getPlanAnalysis(
   const orderParams: unknown[] = [`${fromMonth}-01`, monthEnd(toMonth), sourceKeys.orders]
   const orderFilters = [
     "ap.status = 'posted'",
-    'ap.outbound_date >= $1',
-    'ap.outbound_date <= $2',
+    'ap.arrival_date >= $1',
+    'ap.arrival_date <= $2',
     'ap.source = $3',
     'ap.feishu_record_id is not null',
   ]
@@ -298,7 +298,7 @@ export async function getPlanAnalysis(
             ap.warehouse_id,
             warehouse.warehouse_code,
             warehouse.warehouse_name,
-            to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date,
+            to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date,
             ap.qty_ton,
             ap.source,
             ap.feishu_record_id
@@ -307,7 +307,7 @@ export async function getPlanAnalysis(
      join products product on product.id = ap.product_id
      join warehouses warehouse on warehouse.id = ap.warehouse_id
      where ${orderFilters.join(' and ')}
-     order by ap.outbound_date, ap.id
+     order by ap.arrival_date, ap.id
      limit ${sourceDetailLimit + 1}`,
     orderParams,
   )
@@ -318,8 +318,8 @@ export async function getPlanAnalysis(
   for (const order of orders.rows) {
     if (seenOrderIds.has(order.id)) continue
     seenOrderIds.add(order.id)
-    const outboundDate = dateOnly(order.outbound_date)
-    const month = outboundDate.slice(0, 7)
+    const arrivalDate = dateOnly(order.arrival_date)
+    const month = arrivalDate.slice(0, 7)
     const key = atomKey(month, order.customer_id, order.product_id, order.warehouse_id)
     let row = accumulators.get(key)
     if (!row) {
@@ -349,7 +349,7 @@ export async function getPlanAnalysis(
       orderId: order.id,
       sourceKey: order.source,
       sourceRecordId: order.feishu_record_id,
-      outboundDate,
+      arrivalDate,
       qtyTon: toFixedTon(qty),
     })
     sourceDetailCount += 1
@@ -404,7 +404,7 @@ export async function getPlanAnalysis(
     toMonth,
     asOfDate,
     planBasis: 'original_100_percent',
-    orderDateBasis: 'outbound_date',
+    orderDateBasis: 'arrival_date',
     accuracyFormula: 'max(0,1-sum(abs(order-plan))/sum(plan))*100',
     accuracyPeriodBasis: 'closed_months_only',
     rows,

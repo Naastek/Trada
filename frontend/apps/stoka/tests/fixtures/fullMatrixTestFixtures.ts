@@ -151,7 +151,7 @@ export function createFullMatrixFixtures() {
       id: 'PICK-FULL-MATRIX-DETAIL',
       customerId: 'CUST-001',
       customerName: '塔斯汀',
-      outboundDate: '2026-06-02',
+      arrivalDate: '2026-06-02',
       qtyTon: '50.000',
       boxQty: 50,
       status: 'posted',

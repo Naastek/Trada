@@ -41,7 +41,22 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
     const required = [{ name: idField, type: 1 }, { name: codeField, type: 1 }, { name: versionField, type: 2 }, { name: availabilityField, type: 1 }]
     const definitions = catalogFor(kind, repository.unifiedProducts).fields
     const types: Record<string, number[]> = { text: [1], number: [2], select: [3], multiSelect: [4], link: [18, 21], attachment: [17], date: [5] }
-    if (required.some(item => !fields.some(field => field.field_name === item.name && field.type === item.type)) || definitions.some(item => !fields.some(field => field.field_name === item.name && types[item.type].includes(field.type)))) throw new FeishuError('飞书备份表结构不完整，请核对备份字段配置')
+    const byName = new Map(fields.map(field => [field.field_name, field.type]))
+    const formulas = new Map<string, string>()
+    const aliases = new Map<string, string>()
+    const omitted = new Set<string>()
+    if (kind === 'products' && repository.unifiedProducts) {
+      if (byName.get('净含量单位') === 3) aliases.set('计量单位', '净含量单位')
+      if (byName.get('原规格描述') === 20) formulas.set('规格名称', '原规格描述')
+      if (byName.get('规格名称') === 20 && !formulas.has('规格名称')) formulas.set('规格名称', '规格名称')
+      if (!byName.has('每包装净重') && !byName.has('净重单位') && aliases.has('计量单位')) {
+        omitted.add('每包装净重')
+        omitted.add('净重单位')
+      }
+      if (!byName.has('产品全名') && byName.get('关联名称') === 20) formulas.set('产品全名', '关联名称')
+    }
+    if (required.some(item => byName.get(item.name) !== item.type) || definitions.some(item => !formulas.has(item.name) && !omitted.has(item.name) && !types[item.type].includes(byName.get(aliases.get(item.name) ?? item.name) ?? -1))) throw new FeishuError('飞书备份表结构不完整，请核对备份字段配置')
+    return { formulas, aliases, omitted }
   }
   async function backup() {
     const jobs = status().primary.deliveries.filter(job => job.target === 'backup')
@@ -50,8 +65,9 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
       if (!client) throw new FeishuError('飞书备份尚未完整配置')
       // Validate every destination before the first external mutation.
       const snapshots = new Map<FeishuKind, ExternalRecord[]>()
+      const schemas = new Map<FeishuKind, ReturnType<typeof assertSchema>>()
       for (const kind of deliveryKinds) {
-        assertSchema(kind, await client.listFields(kind))
+        schemas.set(kind, assertSchema(kind, await client.listFields(kind)))
         const rows = await client.listRecords(kind)
         if (rows.some(row => !row.record_id || !row.fields) || new Set(rows.map(row => row.record_id)).size !== rows.length) throw new FeishuError('飞书备份分页不完整')
         const identities = rows.flatMap(row => { const id = scalar(row.fields[idField]); return id ? [id] : [] })
@@ -78,23 +94,29 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
           const definitions = catalogFor(kind, repository.unifiedProducts).fields
           const values: Record<string, unknown> = record.fields
           const encoded: Record<string, unknown> = { [idField]: record.id, [codeField]: record.code, [versionField]: snapshotVersion, [availabilityField]: values['资料状态'] === '归档' ? 'archived' : record.availability }
+          const { formulas, aliases, omitted } = schemas.get(kind)!
+          if (omitted.size && values['每包装净重'] != null && !['g', 'kg', 'MT'].includes(String(values['计量单位']))) {
+            throw new FeishuError('飞书备份缺少独立净重字段')
+          }
           for (const field of definitions) {
+            if (formulas.has(field.name) || omitted.has(field.name)) continue
+            const column = aliases.get(field.name) ?? field.name
             const value = field.type === 'multiSelect' && values[field.name] == null ? [] : values[field.name]
-            if (field.type === 'link') encoded[field.name] = (value as string[]).map(id => {
+            if (field.type === 'link') encoded[column] = (value as string[]).map(id => {
               const parentJob = store!.jobs().find(item => item.recordId === id && item.target === 'backup')
               const parentReceipt = store!.receipt(id)
               if (!parentReceipt.externalId || parentJob?.state !== 'succeeded' || parentReceipt.version !== parentJob.version) throw new FeishuError('关联资料备份未完成，请先重试关联资料')
               return parentReceipt.externalId
             })
             else if (field.type === 'attachment') {
-              encoded[field.name] = []
+              encoded[column] = []
               for (const file of value as AttachmentValue[]) {
                 const local = store!.download(file.fileToken)
                 let token = local.remoteToken
                 if (!token) { token = (await client.uploadAttachment({ data: local.data, name: local.name, type: local.type })).fileToken; store!.bindFile(file.fileToken, token) }
-                ;(encoded[field.name] as unknown[]).push({ file_token: token })
+                ;(encoded[column] as unknown[]).push({ file_token: token })
               }
-            } else encoded[field.name] = value
+            } else encoded[column] = value
           }
           if (!prior && currentReceipt.createAttempted) throw new FeishuError('飞书新增结果待核对，已暂停重复创建')
           if (!prior) store!.markCreate(record.id, true)
@@ -106,8 +128,19 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
           const readback = await client.getRecord(kind, written.record_id)
           if (scalar(readback.fields[idField]) !== record.id || Number(readback.fields[versionField]) !== snapshotVersion || scalar(readback.fields[codeField]) !== encoded[codeField] || scalar(readback.fields[availabilityField]) !== encoded[availabilityField]) throw new FeishuError('飞书备份结果未通过核对')
           for (const field of definitions) {
-            const remote = readback.fields[field.name]
-            const expected = encoded[field.name]
+            if (omitted.has(field.name)) continue
+            const column = aliases.get(field.name) ?? field.name
+            const formula = formulas.get(field.name)
+            if (formula) {
+              const remote = readback.fields[formula]
+              // Bitable may wrap formula text in a typed result.
+              const result = remote && typeof remote === 'object' && !Array.isArray(remote) && 'value' in remote
+                ? remote.value : remote
+              if (scalar(result) !== values[field.name]) throw new FeishuError('飞书备份公式结果未通过核对')
+              continue
+            }
+            const remote = readback.fields[column]
+            const expected = encoded[column]
             const actual = field.type === 'link' ? externalLinks(remote) : field.type === 'attachment' ? (remote as Array<{ file_token: string }> ?? []).map(file => file.file_token).sort() : field.type === 'multiSelect' ? [...(remote as string[] ?? [])].sort() : field.type === 'number' ? remote == null ? null : Number(remote) : scalar(remote)
             const wanted = field.type === 'link' ? [...expected as string[]].sort() : field.type === 'attachment' ? (expected as Array<{ file_token: string }>).map(file => file.file_token).sort() : field.type === 'multiSelect' ? [...expected as string[]].sort() : expected
             if (!isDeepStrictEqual(actual, wanted)) throw new FeishuError('飞书备份字段未通过核对')

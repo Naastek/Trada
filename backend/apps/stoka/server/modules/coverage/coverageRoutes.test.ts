@@ -182,7 +182,7 @@ describe('Stoka coverage routes', () => {
   it('uses the current order-shortage alert when an order has no plan demand and available stock is insufficient', async () => {
     const { pool, server } = await createTestApp()
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
       values ('ORDER-ONLY', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-06', 25, 2500, 'posted', 'feishu')`)
     const source = await installCurrentFeishuTestSource(pool)
     // pg-mem does not apply the shared fixture's `id = any($2::text[])` update.

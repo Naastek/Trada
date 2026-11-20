@@ -207,7 +207,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             ap.warehouse_id as "warehouseId",
             w.warehouse_code as "warehouseCode",
             w.warehouse_name as "warehouseName",
-            to_char(ap.outbound_date, 'YYYY-MM-DD') as event_date,
+            to_char(ap.arrival_date, 'YYYY-MM-DD') as event_date,
             coalesce(sum(ap.qty_ton), 0) as qty
      from actual_pickups ap
      join products p on p.id = ap.product_id
@@ -216,11 +216,11 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
      where ap.status = 'posted' and ap.source = $3 and ap.feishu_record_id is not null
        and p.status = 'active'
        and w.status = 'active'
-       and ap.outbound_date >= $1
-       and ap.outbound_date <= $2
+       and ap.arrival_date >= $1
+       and ap.arrival_date <= $2
        ${orderFilterClause}
      group by ap.product_id, p.product_code, p.product_name,
-              ap.warehouse_id, w.warehouse_code, w.warehouse_name, ap.outbound_date`,
+              ap.warehouse_id, w.warehouse_code, w.warehouse_name, ap.arrival_date`,
     orderValues,
   )
 

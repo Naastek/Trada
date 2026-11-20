@@ -43,7 +43,7 @@ async function scopedPool(onBegin: (client: TransactionClient) => Promise<void>)
 async function insertOrder(pool: Queryable, id: string) {
   await pool.query(
     `insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, remark)
+      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, remark)
      values ($1, 'CUST-001', 'WH-001', 'SKU-001', '2026-05-08', 1.600, 100, 'posted', 'manual', '原始')`,
     [id],
   )
@@ -58,7 +58,7 @@ describe('customer-order transactional customer scope', () => {
 
     await agent.post('/api/customer-orders').send({
       id: 'ORDER-SCOPE-CREATE-RACE', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
-      outboundDate: '2026-05-08', qtyTon: '1.600',
+      arrivalDate: '2026-05-08', qtyTon: '1.600',
     }).expect(410)
 
     expect((await base.query("select 1 from actual_pickups where id = 'ORDER-SCOPE-CREATE-RACE'")).rowCount).toBe(0)

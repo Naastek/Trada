@@ -106,7 +106,7 @@ export type FullMatrixDetailOrder = {
   id: string
   customerId: string
   customerName: string
-  outboundDate: string
+  arrivalDate: string
   qtyTon: string
   boxQty: number
   status: string

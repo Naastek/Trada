@@ -15,7 +15,7 @@ function plan(overrides: Partial<CustomerPlanRow> = {}): CustomerPlanRow {
 
 function order(overrides: Partial<ActualPickupRow> = {}): ActualPickupRow {
   return {
-    id: 'O1', customerId: 'C1', productId: 'SKU1', warehouseId: 'W1', outboundDate: '2026-08-20',
+    id: 'O1', customerId: 'C1', productId: 'SKU1', warehouseId: 'W1', arrivalDate: '2026-08-20',
     status: 'posted', qtyTon: '92.000', ...overrides,
   } as ActualPickupRow
 }
@@ -24,10 +24,10 @@ describe('plan achievement from authorized, posted customer orders', () => {
   it('uses the entire original period, including boundary dates, without amplification or a 100% cap', () => {
     const subject = plan()
     const reader = createPlanAchievementReader([
-      order({ qtyTon: '50.000', outboundDate: '2026-08-01' }),
-      order({ id: 'O2', qtyTon: '65.000', outboundDate: '2026-08-31' }),
-      order({ id: 'next', qtyTon: '400.000', outboundDate: '2026-09-01' }),
-      order({ id: 'previous', qtyTon: '400.000', outboundDate: '2026-07-31' }),
+      order({ qtyTon: '50.000', arrivalDate: '2026-08-01' }),
+      order({ id: 'O2', qtyTon: '65.000', arrivalDate: '2026-08-31' }),
+      order({ id: 'next', qtyTon: '400.000', arrivalDate: '2026-09-01' }),
+      order({ id: 'previous', qtyTon: '400.000', arrivalDate: '2026-07-31' }),
     ], true)
     expect(reader.forSplit(subject, subject.splits[0])).toEqual({
       originalQtyTon: 100, orderedQtyTon: 115, ratePct: 115, reason: null,
@@ -95,14 +95,14 @@ describe('plan achievement from authorized, posted customer orders', () => {
 
   it('supports non-month and cross-year periods without treating missing dates as no call-off', () => {
     const subject = plan({ planStartDate: '2026-12-20', planEndDate: '2027-01-10' })
-    expect(createPlanAchievementReader([order({ outboundDate: '2027-01-01' })], true).forSplit(subject, subject.splits[0]).ratePct).toBe(92)
-    expect(createPlanAchievementReader([order({ outboundDate: '' })], true).forSplit(subject, subject.splits[0]).reason).toBe('missing_data')
+    expect(createPlanAchievementReader([order({ arrivalDate: '2027-01-01' })], true).forSplit(subject, subject.splits[0]).ratePct).toBe(92)
+    expect(createPlanAchievementReader([order({ arrivalDate: '' })], true).forSplit(subject, subject.splits[0]).reason).toBe('missing_data')
     expect(createPlanAchievementReader([], true).forSplit({ ...subject, planStartDate: '2026-02-30' }, subject.splits[0]).reason).toBe('missing_data')
   })
 
   it('includes registered future-dated orders, updates after source corrections and never mutates the source', () => {
     const subject = plan({ lifecycleStatus: 'in_progress' })
-    const orders = [order({ outboundDate: '2026-08-31' })]
+    const orders = [order({ arrivalDate: '2026-08-31' })]
     const before = JSON.stringify({ subject, orders })
     expect(createPlanAchievementReader(orders, true).forSplit(subject, subject.splits[0]).ratePct).toBe(92)
     expect(createPlanAchievementReader([order({ qtyTon: '50.000' })], true).forSplit(subject, subject.splits[0]).ratePct).toBe(50)

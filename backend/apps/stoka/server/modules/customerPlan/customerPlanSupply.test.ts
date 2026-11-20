@@ -340,8 +340,8 @@ describe('listPlanSupplyInputs bounded reads', () => {
       '2026-06-21', 'CUST-001', 'WH-001', 'SKU-001',
     ])
     expect(calls).toHaveLength(4)
-    expect(calls.some((call) => call.text.includes("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon"))).toBe(false)
-    expect(calls[3]?.text).toContain('ap.outbound_date >= cycles.plan_start_date')
-    expect(calls[3]?.text).toContain('ap.outbound_date <= cycles.plan_end_date')
+    expect(calls.some((call) => call.text.includes("to_char(max(arrival_date), 'YYYY-MM-DD') as horizon"))).toBe(false)
+    expect(calls[3]?.text).toContain('ap.arrival_date >= cycles.plan_start_date')
+    expect(calls[3]?.text).toContain('ap.arrival_date <= cycles.plan_end_date')
   })
 })

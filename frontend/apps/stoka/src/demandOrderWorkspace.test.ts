@@ -122,7 +122,7 @@ describe('demandOrderWorkspace', () => {
           customerId: 'CUST-001',
           warehouseId: 'WH-001',
           productId: 'SKU-001',
-          outboundDate: '2026-09-03',
+          arrivalDate: '2026-09-03',
           qtyTon: '12.000',
           boxQty: 120,
           status: 'posted',
@@ -142,7 +142,7 @@ describe('demandOrderWorkspace', () => {
           customerId: 'CUST-002',
           warehouseId: 'WH-001',
           productId: 'SKU-001',
-          outboundDate: '2026-09-03',
+          arrivalDate: '2026-09-03',
           qtyTon: '8.000',
           boxQty: 80,
           status: 'posted',
@@ -177,11 +177,11 @@ describe('demandOrderWorkspace', () => {
     expect(buildDemandOrderSummary(data, 'CUST-001', '2026-09-03')).toMatchObject({
       orderCount: 2, orderQtyTon: 24, riskCount: 2, riskShortageQtyTon: 4,
     })
-    data.actualPickups.push({ ...data.actualPickups[0], id: 'ORDER-NEXT-DAY', outboundDate: '2026-09-04' })
+    data.actualPickups.push({ ...data.actualPickups[0], id: 'ORDER-NEXT-DAY', arrivalDate: '2026-09-04' })
     expect(buildDemandOrderSummary(data, 'CUST-001', '2026-09-03').riskShortageQtyTon).toBe(8)
     data.actualPickups.push(
-      { ...data.actualPickups[0], id: 'ORDER-YESTERDAY', outboundDate: '2026-09-02' },
-      { ...data.actualPickups[0], id: 'ORDER-FAR-FUTURE', outboundDate: '2026-10-01' },
+      { ...data.actualPickups[0], id: 'ORDER-YESTERDAY', arrivalDate: '2026-09-02' },
+      { ...data.actualPickups[0], id: 'ORDER-FAR-FUTURE', arrivalDate: '2026-10-01' },
       { ...data.actualPickups[0], id: 'ORDER-CANCELLED', status: 'cancelled' },
     )
     expect(buildDemandOrderSummary(data, 'CUST-001', '2026-09-03')).toMatchObject({

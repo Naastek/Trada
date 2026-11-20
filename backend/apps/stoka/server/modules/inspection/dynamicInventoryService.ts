@@ -329,7 +329,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
     const orderInput = await listOrderCoverageInputs(client, { today: inputFrom })
     const scopedOrders = orderInput.orders.filter((order) => (
       order.productId === productId
-      && order.outboundDate <= to
+      && order.arrivalDate <= to
       && (customerIds.length === 0 || customerIds.includes(order.customerId))
     ))
     const orderDetailResult = scopedOrders.length
@@ -356,7 +356,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
     const orderQtyByWarehouseDate = new Map<string, Map<string, number>>()
     const orderEventsByWarehouseDate = new Map<string, Map<string, DynamicInventoryEvent[]>>()
     for (const order of scopedOrders) {
-      const date = order.outboundDate
+      const date = order.arrivalDate
       const qty = order.quantityTon
       const byDate = orderQtyByWarehouseDate.get(order.warehouseId) ?? new Map<string, number>()
       orderQtyByWarehouseDate.set(order.warehouseId, byDate)

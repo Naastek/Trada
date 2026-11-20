@@ -46,6 +46,7 @@ const emptyFor = (field: CatalogField): unknown => field.type === 'attachment' |
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/
 const isUnifiedProduct = (catalog: Catalog) => catalog.key === 'products' && catalog.nameField === '产品全名'
 const isGeneratedSkuName = (catalog: Catalog, field: CatalogField) => catalog.key === 'skus' && field.name === '规格名称'
+const isMassContent = (unit: unknown) => ['kg', 'g', 'MT'].includes(String(unit))
 const SKU_PACKAGING_FIELDS = new Set(['每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位'])
 function normalizedFields(catalog: Catalog, draft: Draft) {
   const errors: Record<string, string> = {}
@@ -491,25 +492,33 @@ function SkuEditorFields({ catalog, draft, records, catalogs, disabled, readonly
     const current = field(name)
     if (!current) return null
     rendered.add(name)
-    if (isGeneratedSkuName(catalog, current) || current.derived) { const generatedName = draft[current.name]; return <DisplayField key={name} label={current.name} value={typeof generatedName === 'string' ? generatedName : ''} emptyText="保存后自动生成" /> }
-    return <DynamicField catalogs={catalogs} disabled={disabled || readonlyFields.includes(current.name)} error={errors[current.name]} field={current} key={current.name} records={records} value={draft[current.name]} onChange={(value) => onChange(current.name, value)} onFiles={(files) => onFiles(current, files)} />
+    if (isGeneratedSkuName(catalog, current) || current.derived) { const generatedName = draft[current.name]; return <DisplayField key={name} label={isUnifiedProduct(catalog) && name === '规格名称' ? '原规格描述' : current.name} value={typeof generatedName === 'string' ? generatedName : ''} emptyText="保存后自动生成" /> }
+    return <DynamicField catalogs={catalogs} disabled={disabled || readonlyFields.includes(current.name)} error={errors[current.name]} field={current} label={isUnifiedProduct(catalog) && name === '计量单位' ? '净含量单位' : undefined} key={current.name} records={records} value={draft[current.name]} onChange={(value) => {
+      onChange(current.name, value)
+      if (!isUnifiedProduct(catalog) || (name !== '计量单位' && name !== '每包装净含量')) return
+      if (isMassContent(draft['计量单位']) || (name === '计量单位' && isMassContent(value))) {
+        onChange('每包装净重', null)
+        onChange('净重单位', null)
+      }
+    }} onFiles={(files) => onFiles(current, files)} />
   }
   return <>
     {input('产品名称')}
     {input('品牌')}
     {input('所属产品')}
-    {input(isUnifiedProduct(catalog) ? '产品全名' : '规格名称')}
+    {input('产品全名')}
     <div className="folio-sku-field-pair">{input('每包装净含量')}{input('计量单位')}</div>
     {input('包装单位')}
-    <div className="folio-sku-field-pair">{input('每包装净重')}{input('净重单位')}</div>
+    {input('规格名称')}
+    {(!isUnifiedProduct(catalog) || !isMassContent(draft['计量单位'])) && <div className="folio-sku-field-pair">{input('每包装净重')}{input('净重单位')}</div>}
     {input('资料状态')}
-    {catalog.fields.filter((item) => !rendered.has(item.name) && !(isUnifiedProduct(catalog) && item.name === '规格名称')).map((item) => input(item.name))}
+    {catalog.fields.filter((item) => !rendered.has(item.name) && !(isUnifiedProduct(catalog) && ['规格名称', '每包装净重', '净重单位'].includes(item.name))).map((item) => input(item.name))}
   </>
 }
 
-function DynamicField({ field, value, records, catalogs, disabled, error, onChange, onFiles }: { field: CatalogField; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; error?: string; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
+function DynamicField({ field, label = field.name, value, records, catalogs, disabled, error, onChange, onFiles }: { field: CatalogField; label?: string; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; error?: string; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
   const string = typeof value === 'string' ? value : ''
-  if (field.type === 'select') return <SelectField error={error} disabled={disabled} emptyLabel={field.required ? '请选择' : '未选择'} label={field.name} options={(field.options ?? []).map((item) => ({ value: item, label: item }))} required={field.required} sortOptions={false} value={string} onChange={onChange} />
+  if (field.type === 'select') return <SelectField error={error} disabled={disabled} emptyLabel={field.required ? '请选择' : '未选择'} label={label} options={(field.options ?? []).map((item) => ({ value: item, label: item }))} required={field.required} sortOptions={false} value={string} onChange={onChange} />
   if (field.type === 'multiSelect' || field.type === 'link') {
     const selectedValues = Array.isArray(value) ? value.map(String) : []
     const target = catalogs.find((item) => item.key === field.target)

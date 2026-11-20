@@ -17,7 +17,7 @@ function plan(id: string, start: string, end: string, qty: string, customerId = 
   }
 }
 function order(id: string, date: string, qty: string, status = 'posted'): ActualPickupRow {
-  return { id, customerId: 'C1', productId: 'SKU1', warehouseId: 'W1', outboundDate: date, qtyTon: qty, status, source: 'feishu_bitable', boxQty: Number(qty) * 100, createdBy: null, createdAt: '', cancelledBy: null, cancelledAt: null, remark: null }
+  return { id, customerId: 'C1', productId: 'SKU1', warehouseId: 'W1', arrivalDate: date, qtyTon: qty, status, source: 'feishu_bitable', boxQty: Number(qty) * 100, createdBy: null, createdAt: '', cancelledBy: null, cancelledAt: null, remark: null }
 }
 const data: AppData = {
   ...emptyData,

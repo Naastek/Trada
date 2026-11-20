@@ -63,8 +63,8 @@ export function createPlanAchievementReader(orders: ActualPickupRow[], canReadOr
     if (!split || !validDate(plan.planStartDate) || !validDate(plan.planEndDate)
       || plan.planStartDate > plan.planEndDate) return null
     const bucket = buckets.get(bucketKey(plan.customerId, plan.productId, split.warehouseId)) ?? []
-    if (bucket.some((order) => !validDate(order.outboundDate))) return null
-    return bucket.filter((order) => order.outboundDate >= plan.planStartDate && order.outboundDate <= plan.planEndDate)
+    if (bucket.some((order) => order.arrivalDate !== null && !validDate(order.arrivalDate))) return null
+    return bucket.filter((order) => order.arrivalDate !== null && order.arrivalDate >= plan.planStartDate && order.arrivalDate <= plan.planEndDate)
   }
 
   function summary(rows: readonly PlanWarehouse[]): PlanAchievement {

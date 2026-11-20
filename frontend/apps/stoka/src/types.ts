@@ -170,7 +170,7 @@ export type ActualPickupRow = {
   customerId: string
   warehouseId: string
   productId: string
-  outboundDate: string
+  arrivalDate: string | null
   qtyTon: string
   boxQty: number
   status: string
