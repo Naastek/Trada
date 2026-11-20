@@ -872,9 +872,6 @@ prepare_trada_maintenance() {
     echo 'Live Nginx site is required to build the bounded Trada maintenance gate.' >&2
     return 1
   }
-  # Preserve the privileged snapshot and expose only a private, deploy-user
-  # copy to the Node verifiers. The live Nginx file may be root-only.
-  (umask 077; sudo cat -- "$rollback_root/nginx.site" > "$nginx_readable_snapshot")
   if [[ -n "$folio_read_model_recovery_expected" ]]; then
     # The live site is already the verified maintenance gate. Reuse its exact
     # bytes; the normal generator rejects an existing reserved gate by design.
@@ -2003,6 +2000,13 @@ previous_label_enabled_state="$(sed -n '1p' "$rollback_root/label.state")"
 if sudo test -e "$nginx_site"; then
   sudo cp -p -- "$nginx_site" "$rollback_root/nginx.site"
   previous_nginx_present=1
+  (umask 077; sudo cat -- "$rollback_root/nginx.site" > "$nginx_readable_snapshot")
+  nginx_preflight_args=(--allow-managed-location-additions)
+  if [[ -n "$folio_read_model_recovery_expected" ]]; then
+    nginx_preflight_args+=(--allow-live-maintenance-gate)
+  fi
+  node "$release_root/trada/tooling/scripts/ops/verify-preserved-nginx-locations.mjs" \
+    "$nginx_readable_snapshot" "$release_root/docs/ops/nginx-trada-dual-app.conf" "${nginx_preflight_args[@]}"
 fi
 
 previous_stoka_container="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" ps -q app)"
