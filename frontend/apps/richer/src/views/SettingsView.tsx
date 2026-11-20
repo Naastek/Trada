@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { RefreshCw, SlidersHorizontal, Sparkles, LockKeyhole } from "lucide-react"
+import { RefreshCw, LockKeyhole } from "lucide-react"
 import { DynamicSummary } from "@trada/ui/dynamicSummary"
 import { Button } from "@trada/ui/controls"
 import { Field, SelectField } from "@trada/ui/form"
@@ -10,7 +10,6 @@ import { richerApi, type Bootstrap, type ApiSettingsStatus } from "../api"
 import { notify } from "../toast"
 import { settingsSummaryItems } from "../summaryItems"
 import { errorMessage, formatBusinessDate } from "../workspaceModel";
-import { Status } from "../components/WorkspacePrimitives";
 
 export function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => void }) {
   const canManageApiSettings = boot.capabilities.manageApiSettings;
@@ -100,21 +99,7 @@ export function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: ()
   return (
     <Stack>
     <DynamicSummary preferenceKey="settings" title="系统状态摘要" scopeLabel="AI 与经营分析" items={settingsSummaryItems(boot, status)} defaultVisibleCount={4} />
-    <div className="richer-settings-layout">
-      <aside aria-label="系统设置分类" className="richer-settings-categories" role="tablist" aria-orientation="vertical">
-        <button aria-controls="richer-settings-ai-panel" aria-selected="true" className="is-active" id="richer-settings-ai-tab" role="tab" type="button">
-          <Sparkles aria-hidden="true" size={17} />
-          <span>AI 与文档</span>
-        </button>
-        <button aria-disabled="true" disabled role="tab" type="button">
-          <SlidersHorizontal aria-hidden="true" size={17} />
-          <span>运行参数</span>
-          <Status>待启用</Status>
-        </button>
-      </aside>
-      <div className="richer-settings-detail">
       <Panel title="Qwen（千问）合同识别" titleHint="使用 Qwen 视觉模型识别合同和订单文件">
-        <div aria-labelledby="richer-settings-ai-tab" id="richer-settings-ai-panel" role="tabpanel">
           <div className="richer-settings-form">
             <div className="richer-settings-form__intro">
               <strong>配置</strong>
@@ -138,11 +123,8 @@ export function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: ()
               <Button disabled={saving || testing} variant="primary" onClick={() => void save()} loading={saving}>{"保存配置"}</Button>
             </div>
           </div>
-        </div>
       </Panel>
       {reportingMaintenance}
-      </div>
-    </div>
     </Stack>
   );
 }

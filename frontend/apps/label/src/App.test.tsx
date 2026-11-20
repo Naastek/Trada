@@ -133,6 +133,20 @@ async function openOutput() {
   return screen.findByRole('dialog', { name: '打印 / PDF' })
 }
 
+it('returns to the custom field option after adding a unique built-in field', async () => {
+  const template = makeTemplate()
+  await renderEditor({ ...template, fields: template.fields.filter(field => field.kind !== 'notes') })
+  const choice = screen.getByRole('combobox', { name: '选择添加字段' })
+  const add = screen.getByRole('button', { name: '添加字段' })
+  fireEvent.click(choice)
+  fireEvent.click(screen.getByRole('option', { name: '备注' }))
+  fireEvent.click(add)
+  expect(screen.getByRole('region', { name: '备注字段' })).toBeInTheDocument()
+  expect(add).toBeEnabled()
+  fireEvent.click(add)
+  expect(screen.getByRole('region', { name: '自定义输入框字段' })).toBeInTheDocument()
+})
+
 it('keeps the current navigation value in the URL while editing daily sample fields and saving the current template', async () => {
   vi.mocked(api.save).mockResolvedValue({ template: makeTemplate(), version: 1 })
   await renderEditor()

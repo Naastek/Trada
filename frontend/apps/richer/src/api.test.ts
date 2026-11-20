@@ -4,6 +4,17 @@ function json(body: unknown, status = 200) { return Promise.resolve(new Response
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules() })
 
 describe('Richer API adapter', () => {
+  it('keeps the HTTP status for callers and hides technical response details from users', async () => {
+    const fetch = vi.fn()
+      .mockImplementationOnce(() => json({ message: '查询失败：SQLSTATE 08006' }, 503))
+      .mockImplementationOnce(() => json({ message: '业务资料版本已更新，请刷新后重试' }, 409))
+    vi.stubGlobal('fetch', fetch)
+    const { richerApi } = await import('./api')
+
+    await expect(richerApi.parties()).rejects.toMatchObject({ status: 503, message: '请求失败，请稍后重试。' })
+    await expect(richerApi.parties()).rejects.toMatchObject({ status: 409, message: '业务资料版本已更新，请刷新后重试' })
+  })
+
   it('broadcasts a session-expired event when a business request returns 401', async () => {
     vi.stubGlobal('fetch', vi.fn(() => json({ message: '请先登录 PassAuth' }, 401)))
     const listener = vi.fn()

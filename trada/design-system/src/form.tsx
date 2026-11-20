@@ -316,7 +316,7 @@ export function DateInput({
         onClose={() => closeCalendar(false)}
         onKeyDown={handleCalendarKeyDown}
       >
-        <div onPointerDownCapture={() => { popoverPointerInteractionRef.current = true }}>
+        <div className="date-input-popover__calendar" onPointerDownCapture={() => { popoverPointerInteractionRef.current = true }}>
           <div className="date-input-popover__header">
           <button
             aria-keyshortcuts="PageUp"
@@ -892,7 +892,7 @@ export function FileInput({
   }
 
   return (
-    <div className={fieldStateClassName(false, ['file-input-field', className].filter(Boolean).join(' '))}>
+    <div className={fieldStateClassName(false, ['file-input-field', className].filter(Boolean).join(' '), Boolean(visibleError))}>
       <span>{label}</span>
       <div
         aria-disabled={disabled || undefined}
@@ -947,7 +947,7 @@ export function FileInput({
         }}
       />
       {!selectedText ? <span className="file-input-hint" id={statusId}>{placeholder}</span> : null}
-      {visibleError ? <span className="field-error" id={`${statusId}-error`} role="alert">{visibleError}</span> : null}
+      {visibleError ? <span className="field__error" id={`${statusId}-error`} role="alert">{visibleError}</span> : null}
     </div>
   )
 }

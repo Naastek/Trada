@@ -427,10 +427,10 @@ describe('PassAuth UI', () => {
     const categorySections = within(destinationGroup).getAllByRole('group')
     expect(categorySections.map((section) => section.getAttribute('aria-labelledby'))).toHaveLength(4)
     expect(categorySections.map((section) => section.textContent)).toEqual([
-      expect.stringMatching(/^效率工具Tools/),
-      expect.stringMatching(/^流程办理Workflows/),
-      expect.stringMatching(/^业务管理Management/),
-      expect.stringMatching(/^基础服务Foundation/),
+      expect.stringMatching(/^效率工具/),
+      expect.stringMatching(/^流程办理/),
+      expect.stringMatching(/^业务管理/),
+      expect.stringMatching(/^基础服务/),
     ])
     expect(within(categorySections[0]).getAllByRole('radio').map((radio) => radio.getAttribute('data-radio-value'))).toEqual([
       '/trada/formdesk/',

@@ -3,7 +3,7 @@ import { notifyFeishuIntegrationNavigation } from '../../../../integrations/feis
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { CheckboxField, DisplayField, Field, SelectField } from '@trada/ui/form'
-import { TableActions } from '@trada/ui/layout'
+import { PageActions, TableActions } from '@trada/ui/layout'
 import { EmptyState, LoadingState } from '@trada/ui/states'
 import { CollapsiblePanel, Panel, Section, useConfirmDialog } from '@trada/ui/surfaces'
 import { TableEmptyState } from '@trada/ui/table'
@@ -549,12 +549,12 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                     </div>
                   )}
                 </Panel> : <>
-                  <Section title={creatingFeishuConnection ? '新建飞书连接' : selectedFeishuConnection?.name ?? '飞书连接'} action={<TableActions>
+                  <Section title={creatingFeishuConnection ? '新建飞书连接' : selectedFeishuConnection?.name ?? '飞书连接'} action={<PageActions>
                     <Button disabled={isSaving} icon={<ArrowLeft size={14} />} onClick={() => void closeFeishuConnectionConfig()}>返回连接</Button>
                     {!creatingFeishuConnection ? editing
                       ? <Button disabled={isSaving} onClick={() => void cancelEditing()}>结束编辑</Button>
                       : <Button disabled={isSaving} icon={<Pencil size={14} />} onClick={() => setEditing(true)}>编辑配置</Button> : null}
-                  </TableActions>}>
+                  </PageActions>}>
                   <div className="feishu-connection-detail">
                   <CollapsiblePanel defaultOpen key={`base-${editing}`} title="基础连接" titleHint="填写企业自建应用信息并验证。密钥只会加密保存，不会回显。">
                   {editing ? <form className="feishu-connection-form" onSubmit={(event) => { event.preventDefault(); void saveCurrentFeishuConnection() }}>

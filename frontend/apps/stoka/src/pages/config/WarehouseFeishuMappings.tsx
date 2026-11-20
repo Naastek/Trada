@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { Button, ChoiceSelectControl, Panel, Stack } from '../../components/Primitives'
-import { requestJson, putJson } from '../../api/client'
+import { requestErrorMessage, requestJson, putJson } from '../../api/client'
 import { dispatchToast } from '../../components/toastEvents'
 
 type Mapping = { active: boolean; revision: string; selected: string[]; options: Array<{ value: string; warehouseId: string | null; present: boolean }> }
@@ -22,7 +22,7 @@ function MappingField({ warehouseId, source }: { warehouseId: string; source: ke
       if (controller.signal.aborted) return
       setMapping(value); setSelected(value.selected)
     }).catch(reason => {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '读取飞书仓库失败')
+      if (!controller.signal.aborted) setError(requestErrorMessage(reason, '读取飞书仓库失败'))
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [path, refresh])
@@ -33,7 +33,7 @@ function MappingField({ warehouseId, source }: { warehouseId: string; source: ke
       await putJson(path, { revision: mapping.revision, selected })
       dispatchToast(`${sources[source]}匹配已保存`, 'success')
       setRefresh(value => value + 1)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : '保存飞书匹配失败') }
+    } catch (reason) { setError(requestErrorMessage(reason, '保存飞书匹配失败')) }
     finally { setSaving(false) }
   }
   return <Stack>

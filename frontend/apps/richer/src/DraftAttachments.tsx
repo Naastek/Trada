@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Eye, FileWarning, LoaderCircle, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -88,7 +89,7 @@ export function DraftAttachments({
       setLocalAttachments((current) => current.map((candidate) => candidate.localId === item.localId ? { ...candidate, state: 'saved', attachment } : candidate))
       if (item.replacesAttachmentId) setReplacesAttachmentId('')
     }).catch((cause) => {
-      setLocalAttachments((current) => current.map((candidate) => candidate.localId === item.localId ? { ...candidate, state: 'failed', message: cause instanceof Error ? cause.message : '附件上传失败，请重试。' } : candidate))
+      setLocalAttachments((current) => current.map((candidate) => candidate.localId === item.localId ? { ...candidate, state: 'failed', message: errorMessage(cause, '附件上传失败，请重试。') } : candidate))
     })
   }
 
@@ -105,7 +106,7 @@ export function DraftAttachments({
     setRemovingId(attachmentId)
     setRemoveError(null)
     void removeAttachment(attachmentId).catch((cause) => {
-      setRemoveError(cause instanceof Error ? cause.message : '删除附件失败，请重试。')
+      setRemoveError(errorMessage(cause, '删除附件失败，请重试。'))
     }).finally(() => setRemovingId((current) => current === attachmentId ? null : current))
   }
 
@@ -122,7 +123,7 @@ export function DraftAttachments({
       link.click()
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    }).catch((cause) => setFileActionError(cause instanceof Error ? cause.message : '无法取得附件，请重试。'))
+    }).catch((cause) => setFileActionError(errorMessage(cause, '无法取得附件，请重试。')))
   }
 
   return (

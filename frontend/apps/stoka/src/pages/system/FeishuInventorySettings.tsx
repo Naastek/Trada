@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw, Save } from 'lucide-react'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { HelpTip } from '@trada/ui/surfaces'
-import { requestJson } from '../../api/client'
+import { requestErrorMessage, requestJson } from '../../api/client'
 import { SettingsEditorRow } from '../../components/SettingsEditorRow'
 import { Button, ChoiceSelectControl, DataTable, Field, FormActions, FormSummary, Modal, Panel, Stack } from '../../components/Primitives'
 import type { AppData } from '../../types'
@@ -34,10 +34,6 @@ function reconcileRulesWithInspection(rules: FeishuInventorySourceRules, inspect
     sheetProductMappings: Object.fromEntries(participatingSheets.map((sheet) => [sheet.sheetName, rules.sheetProductMappings[sheet.sheetName] ?? ''])),
     warehouseMappings: Object.fromEntries(sourceNames.map((source) => [source, rules.warehouseMappings[source] ?? null])),
   }
-}
-
-function issueMessage(error: unknown, fallback: string) {
-  return error instanceof Error && error.message ? error.message : fallback
 }
 
 function sourceSummary(settings: Settings) {
@@ -78,7 +74,7 @@ export function FeishuInventorySettings({ data, canManage, ownerId = '' }: { dat
       const next = await requestJson<Settings>('/api/feishu-inventory/settings')
       if (requestId === settingsRequestRef.current) setSettings(next)
     } catch (caught) {
-      if (requestId === settingsRequestRef.current) setError(issueMessage(caught, '读取库存与在途接入状态失败。'))
+      if (requestId === settingsRequestRef.current) setError(requestErrorMessage(caught, '读取库存与在途接入状态失败。'))
     } finally {
       if (requestId === settingsRequestRef.current) setLoading(false)
     }
@@ -126,7 +122,7 @@ function FeishuInventoryConnectionModal({ initialSettings: incomingSettings, onC
     try {
       onSaved(await requestJson<Settings>('/api/feishu-inventory/connection', { method: 'PUT', body: JSON.stringify({ sourceUrl: normalized, expectedRevision: initialSettings.revision }) }))
     } catch (caught) {
-      setError(issueMessage(caught, '保存库存与在途来源链接失败。'))
+      setError(requestErrorMessage(caught, '保存库存与在途来源链接失败。'))
     } finally { setSaving(false) }
   }
 
@@ -173,7 +169,7 @@ function FeishuInventoryRulesModal({ data, initialSettings: incomingSettings, on
       setInspection(next)
       setRules((current) => reconcileRulesWithInspection({ ...current, totalRowPolicy }, next))
     } catch (caught) {
-      if (requestId === requestRef.current) setError(issueMessage(caught, '读取来源表失败，请确认链接和访问权限。'))
+      if (requestId === requestRef.current) setError(requestErrorMessage(caught, '读取来源表失败，请确认链接和访问权限。'))
     } finally {
       if (requestId === requestRef.current) setInspecting(false)
     }
@@ -212,7 +208,7 @@ function FeishuInventoryRulesModal({ data, initialSettings: incomingSettings, on
     try {
       onSaved(await requestJson<Settings>('/api/feishu-inventory/settings', { method: 'PUT', body: JSON.stringify({ sourceUrl, rules: reconcileRulesWithInspection(rules, inspection!), expectedRevision: initialSettings.revision }) }))
     } catch (caught) {
-      setError(issueMessage(caught, '保存库存与在途读取规则失败。'))
+      setError(requestErrorMessage(caught, '保存库存与在途读取规则失败。'))
     } finally { setSaving(false) }
   }
 

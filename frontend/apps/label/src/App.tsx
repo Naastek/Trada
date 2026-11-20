@@ -46,6 +46,8 @@ export default function App() {
   const [printAuthorized, setPrintAuthorized] = useState(false)
   const printAuthorizationRef = useRef(false)
   const printAttempt = useRef(0), printSessionAllowed = useRef(false)
+  const [printRequestError, setPrintRequestError] = useState('')
+  const [logoutError, setLogoutError] = useState('')
   const [addKind, setAddKind] = useState<Kind>('custom'), [overflow, setOverflow] = useState(false)
   const [activeIndex, setActiveIndex] = useState(sampleIndexFromLocation), [outputOpen, setOutputOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
@@ -57,7 +59,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search)
     if (params.get('view') !== 'editor') { params.set('view', 'editor'); window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params}${window.location.hash}`) }
     let active = true
-    void api.bootstrap().then(async data => { if (!active) return; setAuthUserId(data.actor.authUserId); setActor(data.actor.displayName); setIsPlatformAdmin(data.actor.isPlatformAdmin === true); const saved = await api.template(); if (!active) return; if (saved.template) setTemplate({...saved.template, fields:saved.template.fields.map(f => f.kind === 'title' && f.label === '标题' ? {...f,label:'样品名称'} : f)}); setVersion(saved.version) }).catch((cause: unknown) => { if (!active) return; if (cause instanceof ApiError && [401,403].includes(cause.status)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : '加载失败') }).finally(() => { if (active) setLoading(false) })
+    void api.bootstrap().then(async data => { if (!active) return; setAuthUserId(data.actor.authUserId); setActor(data.actor.displayName); setIsPlatformAdmin(data.actor.isPlatformAdmin === true); const saved = await api.template(); if (!active) return; if (saved.template) setTemplate({...saved.template, fields:saved.template.fields.map(f => f.kind === 'title' && f.label === '标题' ? {...f,label:'样品名称'} : f)}); setVersion(saved.version) }).catch((cause: unknown) => { if (!active) return; if (cause instanceof ApiError && [401,403].includes(cause.status)) setAuthStatus(cause.status); else setError((cause instanceof ApiError && cause.message) || '加载失败') }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [])
   useEffect(() => {
@@ -66,7 +68,7 @@ export default function App() {
     if (!actor) return
     setCatalogBusy(true)
     void api.catalog().then(next => { if (request === sequence.value) { setCatalog(next); setCatalogError('') } })
-      .catch((error: unknown) => { if (request === sequence.value) setCatalogError(error instanceof Error ? error.message : '资料加载失败') })
+      .catch((error: unknown) => { if (request === sequence.value) setCatalogError((error instanceof ApiError && error.message) || '资料加载失败') })
       .finally(() => { if (request === sequence.value) setCatalogBusy(false) })
     return () => { sequence.value++ }
   }, [actor])
@@ -130,38 +132,45 @@ export default function App() {
   function closeOutput() {
     printAttempt.current += 1
     printAuthorizationRef.current = false
-    setPrintAuthorized(false); setPrinting(false); setOutputOpen(false)
+    setPrintAuthorized(false); setPrinting(false); setOutputOpen(false); setPrintRequestError('')
   }
   async function printLabels() {
     if (printError || printing || !printSessionAllowed.current) return
     const attempt = ++printAttempt.current
     const revision = editRevision.current
-    printAuthorizationRef.current = false; setPrintAuthorized(false); setPrinting(true); setError('')
+    printAuthorizationRef.current = false; setPrintAuthorized(false); setPrinting(true); setPrintRequestError('')
     try {
       const latest = await api.catalog()
       if (attempt !== printAttempt.current) return
       flushSync(() => setCatalog(latest))
-      if (!printSessionAllowed.current) throw new Error('登录已失效，请重新登录后打印。')
-      if (revision !== editRevision.current) throw new Error('内容已修改，请重新打印。')
+      if (!printSessionAllowed.current) { setPrintRequestError('登录已失效，请重新登录后打印。'); return }
+      if (revision !== editRevision.current) { setPrintRequestError('内容已修改，请重新打印。'); return }
       const invalid = printedFields.some(f => f.sourceId && !(f.kind === 'contact' ? latest.contacts : latest.entities).some(r => r.id === f.sourceId && r.version === f.sourceVersion))
-      if (invalid) throw new Error('Folio 资料已变化，请更新所选资料后打印。')
+      if (invalid) { setPrintRequestError('Folio 资料已变化，请更新所选资料后打印。'); return }
       await api.authorizePrint()
       if (!printSessionAllowed.current || attempt !== printAttempt.current || revision !== editRevision.current) return
       printAuthorizationRef.current = true
       flushSync(() => setPrintAuthorized(true))
       if (!printSessionAllowed.current || attempt !== printAttempt.current) return
       window.print()
-    } catch (cause) { if (attempt === printAttempt.current) setError(cause instanceof Error ? cause.message : '打印检查失败，请重试。') }
+    } catch (cause) { if (attempt === printAttempt.current) setPrintRequestError((cause instanceof ApiError && cause.message) || '打印检查失败，请重试。') }
     finally { if (attempt === printAttempt.current) { printAuthorizationRef.current = false; setPrintAuthorized(false); setPrinting(false) } }
   }
-  async function save() { const revision = editRevision.current; setBusy(true); setError(''); try { const result = await api.save(template, version); setVersion(result.version); if (revision === editRevision.current) setDirty(false); toast('标签内容已保存', 'success') } catch (e) { setError(e instanceof Error ? e.message : '保存失败') } finally { setBusy(false) } }
-  async function logout() { setLoggingOut(true); try { await api.logout(); notifySessionRevoked(); window.location.assign(loginHref) } catch(e) { setError(e instanceof Error ? e.message : '退出失败') } finally { setLoggingOut(false) } }
+  async function save() { const revision = editRevision.current; setBusy(true); setError(''); try { const result = await api.save(template, version); setVersion(result.version); if (revision === editRevision.current) setDirty(false); toast('标签内容已保存', 'success') } catch (e) { setError((e instanceof ApiError && e.message) || '保存失败') } finally { setBusy(false) } }
+  async function logout() {
+    if (loggingOut) return
+    setLoggingOut(true)
+    setLogoutError('')
+    try { await api.logout(); notifySessionRevoked(); window.location.assign(loginHref) }
+    catch { setLogoutError('退出失败，请重试。') }
+    finally { setLoggingOut(false) }
+  }
   async function refreshCatalog() {
     const sequence = catalogRequest.current
     const request = ++sequence.value
     setCatalogBusy(true)
     try { const next = await api.catalog(); if (request === sequence.value) { setCatalog(next); setCatalogError('') } }
-    catch(error) { if (request === sequence.value) setCatalogError(error instanceof Error ? error.message : '资料加载失败') }
+    catch(error) { if (request === sequence.value) setCatalogError((error instanceof ApiError && error.message) || '资料加载失败') }
     finally { if (request === sequence.value) setCatalogBusy(false) }
   }
   function move(index: number, direction: number) { const fields = [...current.fields]; [fields[index], fields[index + direction]] = [fields[index + direction], fields[index]]; changeCurrent({ ...current, fields }) }
@@ -170,17 +179,17 @@ export default function App() {
   if (authStatus === 403) return <AccessDeniedScreen eyebrow="样品标签" heading="尚未开通 Label" message="请联系平台管理员开通 Label 访问权限。" />
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="样品标签" module="label" />
   if (!actor) return <FullscreenState><ErrorState message={error || 'Label 加载失败'} action={<Button onClick={() => window.location.reload()}>重新加载</Button>} /></FullscreenState>
-  const nav = <button type="button" className="nav-item nav-item--active" aria-label="样品标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} /><span className={collapsed && !menuOpen ? 'sr-only' : undefined}>样品标签</span></button>
-  return <AccountThemeProvider toastEventName="label:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={nav} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
+  const navItem = (mobile = false) => <button type="button" className={mobile ? 'mobile-menu__item mobile-menu__item--active' : 'nav-item nav-item--active'} aria-label="样品标签" title="样品标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} /><span>样品标签</span></button>
+  return <AccountThemeProvider toastEventName="label:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={<nav aria-label="Label 主导航" className="nav-list">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{nav}
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{navItem(true)}
   {switches.map(option => <a key={option.key} className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"} href={option.href}
     aria-label={`${option.label} ${option.description}`} aria-current={option.current ? 'page' : undefined}
     onClick={option.current ? event => event.preventDefault() : undefined}>
     <span>{option.label}</span><strong>{option.description}</strong>
   </a>)}
-  <MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} />}>
-    <Page title="Label 画布编辑台" className="label-page" showTitle action={<PageActions><span>{dirty ? '未保存' : ''}</span><Button icon={<Save size={15} />} disabled={busy || saveDateError || !plan.valid} onClick={() => void save()} loading={busy}>保存</Button><Button icon={<Printer size={15} />} variant="primary" disabled={sessionExpired || printing} onClick={() => setOutputOpen(true)}>打印 / PDF</Button></PageActions>}>
+  <MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} /></>}>
+    <Page title="Label 画布编辑台" className="label-page" showTitle action={<PageActions>{dirty ? <span>未保存</span> : null}<Button icon={<Save size={15} />} disabled={busy || saveDateError || !plan.valid} onClick={() => void save()} loading={busy}>保存</Button><Button icon={<Printer size={15} />} variant="primary" disabled={sessionExpired || printing} onClick={() => setOutputOpen(true)}>打印 / PDF</Button></PageActions>}>
       {error && <ErrorState message={error} />}
       <section className="label-layout-toolbar" aria-label="A4 版式">
           <div className="label-layout-grid"><FormGrid onSubmit={e => e.preventDefault()}>
@@ -227,11 +236,11 @@ export default function App() {
               {['company','manufacturer','contact'].includes(field.kind) ? <SourceField label={field.label} value={field.value} sourceId={field.sourceId} onChange={value => updateField(field.id,{value,sourceId:undefined,sourceVersion:undefined})} options={(field.kind === 'contact' ? catalog.contacts.map(r => ({ value: r.id, label: `${catalog.entities.find(e => e.id === r.entityId)?.code?.trim() || '待补号'}，${r.name}${r.role ? `（${r.role}）` : ''} ${r.phone}，${catalog.entities.find(e => e.id === r.entityId)?.name ?? ''}` })) : catalog.entities.filter(r => field.kind !== 'company' || r.usage.includes('我方主体')).map(r => ({value:r.id,label:`${r.code?.trim() || '待补号'}，${r.name}`}))).concat(field.sourceId && !(field.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === field.sourceId) ? [{value:field.sourceId,label:`${field.value}（不可用）`}] : [])} onSelect={value => selectSource(field,value)} /> : field.kind === 'expiry' ? <><SelectField label="有效期方式" value={current.expiry.mode} sortOptions={false} options={[{value:'duration',label:'按保质期计算'},{value:'date',label:'直接填写到期日期'}]} onChange={mode => changeCurrent({...current,expiry:{...current.expiry,mode:mode as 'duration'|'date'}})} />{current.expiry.mode === 'date' ? <Field label="到期日期" type="date" value={current.expiry.date} onChange={date => changeCurrent({...current,expiry:{...current.expiry,date}})} /> : <><Field label="保质期" type="number" value={String(current.expiry.amount)} onChange={value => changeCurrent({...current,expiry:{...current.expiry,amount:Number(value)}})} /><SelectField label="保质期单位" value={current.expiry.unit} sortOptions={false} options={[{value:'days',label:'天'},{value:'months',label:'个月'},{value:'years',label:'年'}]} onChange={unit => changeCurrent({...current,expiry:{...current.expiry,unit:unit as Template['expiry']['unit']}})} /></>}</> : ['notes','custom'].includes(field.kind) ? <TextAreaField label={field.label} value={field.value} rows={1} maxLength={2000} onChange={value => updateField(field.id,{value})} /> : <Field label={field.label} value={field.value} type={field.kind === 'productionDate' ? 'date' : 'text'} maxLength={2000} onChange={value => updateField(field.id,{value})} />}
             </FormGrid>
             <FieldActions label={field.label} first={index === 0} last={index === current.fields.length - 1} onMove={direction => move(index,direction)} onRemove={() => changeCurrent({...current,fields:current.fields.filter(f => f.id !== field.id),expiry:field.kind === 'expiry' ? makeTemplate().expiry : current.expiry})} />
-            {['company','manufacturer','contact'].includes(field.kind) && field.sourceId ? (() => { const entityId = field.kind === 'contact' ? catalog.contacts.find(row => row.id === field.sourceId)?.entityId : field.sourceId; const entity = catalog.entities.find(row => row.id === entityId); return <span>{field.kind === 'contact' ? '所属主体 Folio 编号' : 'Folio 资料编号'}：{entity?.code?.trim() || (entity ? '待补号' : '资料读取失败')}{entity ? <> <ButtonLink href={`${folioOrigin}/trada/folio/?view=entities&record=${encodeURIComponent(entity.id)}`} target="_blank" rel="noopener noreferrer">在 Folio 管理</ButtonLink></> : null}</span> })() : null}
+            {['company','manufacturer','contact'].includes(field.kind) && field.sourceId ? (() => { const entityId = field.kind === 'contact' ? catalog.contacts.find(row => row.id === field.sourceId)?.entityId : field.sourceId; const entity = catalog.entities.find(row => row.id === entityId); return <span className="label-field-summary">{field.kind === 'contact' ? '所属主体 Folio 编号' : 'Folio 资料编号'}：{entity?.code?.trim() || (entity ? '待补号' : '资料读取失败')}{entity ? <> <ButtonLink href={`${folioOrigin}/trada/folio/?view=entities&record=${encodeURIComponent(entity.id)}`} target="_blank" rel="noopener noreferrer">在 Folio 管理</ButtonLink></> : null}</span> })() : null}
             {['company','manufacturer','contact'].includes(field.kind) && field.sourceId && (field.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === field.sourceId && r.version !== field.sourceVersion) && <Button onClick={() => selectSource(field,field.sourceId!)}>更新所选资料</Button>}
             {field.kind === 'expiry' && current.expiry.mode === 'duration' && <div className="label-field-summary">{fieldText(field,current)}</div>}
           </section>)}</div>
-        <div className="label-add"><SelectField label="添加字段" value={addKind} options={(Object.keys(kindNames) as Kind[]).filter(k => k === 'custom' || !current.fields.some(f => f.kind === k)).map(k => ({value:k,label:kindNames[k]}))} onChange={value => setAddKind(value as Kind)} /><Button icon={<Plus size={15} />} disabled={current.fields.length >= 40 || !addKind || (addKind !== 'custom' && current.fields.some(f => f.kind === addKind))} onClick={() => changeCurrent({...current,fields:[...current.fields,makeField(addKind)]})}>添加字段</Button></div>
+        <div className="label-add"><SelectField label="添加字段" value={addKind} options={(Object.keys(kindNames) as Kind[]).filter(k => k === 'custom' || !current.fields.some(f => f.kind === k)).map(k => ({value:k,label:kindNames[k]}))} onChange={value => setAddKind(value as Kind)} /><Button icon={<Plus size={15} />} disabled={current.fields.length >= 40 || !addKind || (addKind !== 'custom' && current.fields.some(f => f.kind === addKind))} onClick={() => { changeCurrent({...current,fields:[...current.fields,makeField(addKind)]}); setAddKind('custom') }}>添加字段</Button></div>
 
           {template.contentMode === 'different' && <section className="label-copy-section" aria-label="复制当前内容"><strong>复制当前内容</strong>
             <div className="label-batch"><Field label="新增份数" type="number" value={copyCount} onChange={setCopyCount} /><Button icon={<Copy size={14} />} disabled={!Number.isInteger(Number(copyCount)) || Number(copyCount) < 1 || allContents.length + Number(copyCount) > 50} onClick={() => addSample(true, Number(copyCount))}>批量复制当前样品</Button></div>
@@ -245,6 +254,7 @@ export default function App() {
           <p>系统打印请选择 A4、实际大小（100%），不叠加页边距，并关闭页眉页脚。选择“另存为 PDF”可保存文件。</p>
         </Panel>
         {printError && <ErrorState message={printError} />}
+        {printRequestError && <ErrorState message={printRequestError} />}
         <ModalActions><Button onClick={closeOutput}>返回编辑</Button><Button variant="primary" icon={<Printer size={15} />} disabled={Boolean(printError) || printing || sessionExpired} onClick={() => void printLabels()}>打印 / 另存 PDF</Button></ModalActions>
       </Modal>
       <Modal title="删除当前样品" open={removeOpen} onClose={() => setRemoveOpen(false)}><p>将移除样品 {activeIndex + 1} 的内容，其余样品保留。</p><ModalActions><Button onClick={() => setRemoveOpen(false)}>取消</Button><Button variant="danger" onClick={removeSample}>删除样品</Button></ModalActions></Modal>

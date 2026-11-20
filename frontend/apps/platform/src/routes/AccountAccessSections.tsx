@@ -5,7 +5,7 @@ import { Checkbox } from '@trada/ui/checkbox'
 import { Button } from '@trada/ui/controls'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { ErrorState, SuccessState } from '@trada/ui/states'
-import { getBusinessPermissions, getModuleAccessStatus, listAccounts, PassAuthApiError, setModuleGrant, type AccountWithGrants, type ModuleAccessStatusResponse } from '../api'
+import { requestErrorMessage, getBusinessPermissions, getModuleAccessStatus, listAccounts, PassAuthApiError, setModuleGrant, type AccountWithGrants, type ModuleAccessStatusResponse } from '../api'
 import { MODULE_OPTIONS } from './accountPermissionModel'
 
 type GrantDraft = Record<ModuleKey, boolean>
@@ -63,7 +63,7 @@ export function AccountAccessSections({
     void getModuleAccessStatus(account.id).then((value) => {
       if (current) setAccess(value)
     }).catch((error: unknown) => {
-      if (current) setMessage(error instanceof Error ? error.message : '进入状态暂不可用')
+      if (current) setMessage(requestErrorMessage(error, '进入状态暂不可用'))
     })
     return () => { current = false }
   }, [account.id])
@@ -127,7 +127,7 @@ export function AccountAccessSections({
             setPendingKey(key)
             setResults((current) => ({ ...current, [key]: '结果待核对' }))
           }
-          setMessage(error instanceof Error ? error.message : '开通状态保存失败')
+          setMessage(requestErrorMessage(error, '开通状态保存失败'))
           return false
         }
         try {
@@ -135,7 +135,7 @@ export function AccountAccessSections({
         } catch (error) {
           setPendingKey(key)
           setResults((current) => ({ ...current, [key]: '结果待核对' }))
-          setMessage(error instanceof Error ? error.message : '结果待核对')
+          setMessage(requestErrorMessage(error, '结果待核对'))
           return false
         }
       }
@@ -160,7 +160,7 @@ export function AccountAccessSections({
       await readBack(pendingKey, draft[pendingKey])
       setMessage('已重新核对开通状态')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '结果待核对')
+      setMessage(requestErrorMessage(error, '结果待核对'))
     } finally {
       saveInFlight.current = false
       setBusy(false)

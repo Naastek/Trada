@@ -135,7 +135,7 @@
   padding: 0 10px;
   border: 1px solid var(--color-border-medium);
   border-radius: 6px;
-  background: #fffefa;
+  background: var(--color-surface-control);
   color: var(--color-text);
   font: inherit;
   font-size: 12px;
@@ -353,7 +353,7 @@
   padding: 0 10px;
   border: 1px solid var(--color-border-medium);
   border-radius: 6px;
-  background: #fffefa;
+  background: var(--color-surface-control);
   color: var(--color-text);
   font: inherit;
 }
@@ -376,6 +376,16 @@
   color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 650;
+}
+
+.asset-dialog-form input {
+  width: 100%;
+  min-height: var(--trada-control-height);
+  padding: 7px 9px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: var(--color-surface-control);
+  color: var(--color-text);
 }
 
 .asset-dialog-actions {

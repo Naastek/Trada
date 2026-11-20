@@ -9,7 +9,7 @@ import { Button } from '@trada/ui/controls'
 import { groupAppSwitchOptions, type TradaAppKey } from '@trada/ui/appSwitch'
 import { RadioGroup } from '@trada/ui/radio'
 
-import { getCurrentAccount, login, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from '../api'
+import { requestErrorMessage, getCurrentAccount, login, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from '../api'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import {
   isPassAuthNextPath,
@@ -81,7 +81,7 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
       setSelectedDestination(loginDefaultAvailableDestinationPath(response.account, pickerNextPath))
       onCredentialsVerified(response.account)
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : '登录失败')
+      setError(requestErrorMessage(requestError, '登录失败'))
     } finally {
       setIsSubmitting(false)
     }
@@ -134,7 +134,7 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
 
       window.location.assign(loginDestinationLaunchUrl(selectedDestination))
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : '无法确认登录状态')
+      setError(requestErrorMessage(requestError, '无法确认登录状态'))
     } finally {
       setIsSubmitting(false)
     }
@@ -151,7 +151,7 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
       setSelectedDestination('')
       onSessionCleared()
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : '退出失败，请重试')
+      setError(requestErrorMessage(requestError, '退出失败，请重试'))
     } finally {
       setIsSubmitting(false)
     }
@@ -180,7 +180,6 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
                 key: group.key,
                 label: <>
                   <span className="login-destination-category-name">{group.label}</span>
-                  <span className="login-destination-category-english" lang="en">{group.englishLabel}</span>
                 </>,
                 values: group.options.map((destination) => destination.path),
               }))}
@@ -216,13 +215,14 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
       <form className="login-panel" onSubmit={(event) => void submit(event)}>
         <p className="eyebrow">TRADA</p>
         <h1>登录</h1>
-        <label>
+        <label className="passauth-field">
           用户名
-          <input autoComplete="username" name="username" />
+          <input className="passauth-text-input" autoComplete="username" name="username" />
         </label>
-        <label>
+        <label className="passauth-field">
           密码
           <input
+            className="passauth-text-input"
             autoComplete="current-password"
             name="password"
             type="password"

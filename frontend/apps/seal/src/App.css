@@ -3,27 +3,6 @@
 @import '@trada/ui/styles/components.css';
 @import '@trada/ui/styles/pendingCount.css';
 
-:root {
-  --color-app-bg: #e8e4db;
-  --color-surface: #fbf9f4;
-  --color-surface-subtle: #f5f1e8;
-  --color-surface-alt: #f3eee3;
-  --color-surface-muted: #ece8df;
-  --color-text: #1c2a25;
-  --color-heading: #1c2a25;
-  --color-text-secondary: #565f59;
-  --color-text-faint: #a89f92;
-  --color-border-panel: rgba(28, 42, 37, 0.1);
-  --color-border-medium: rgba(28, 42, 37, 0.16);
-  --color-divider: rgba(28, 42, 37, 0.1);
-  --shadow-panel: 0 18px 40px rgba(20, 31, 26, 0.1);
-  --sidebar-width: 184px;
-  --sidebar-collapsed-width: 72px;
-  font-family: var(--font-body);
-  color: var(--color-text);
-  background: var(--color-app-bg);
-}
-
 * {
   box-sizing: border-box;
 }
@@ -36,11 +15,6 @@ body,
 }
 
 button,
-input,
-textarea {
-  font: inherit;
-}
-
 button {
   cursor: pointer;
 }
@@ -56,13 +30,6 @@ button {
   box-shadow: var(--shadow-panel);
 }
 
-.sidebar-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .brand-block {
   display: grid;
   gap: 2px;
@@ -72,8 +39,7 @@ button {
   font-size: 18px;
 }
 
-.brand-block span,
-.sidebar-footer span {
+.brand-block span {
   font-size: 12px;
   color: var(--color-sidebar-muted);
 }
@@ -102,37 +68,13 @@ button {
 
 .feishu-draft-status--saved,
 .feishu-draft-status--restored {
-  background: color-mix(in srgb, var(--color-success, #2f7d4a) 8%, var(--color-surface));
-  border-color: color-mix(in srgb, var(--color-success, #2f7d4a) 28%, var(--color-border-panel));
-  color: var(--color-success, #2f7d4a);
+  background: color-mix(in srgb, var(--color-ok) 8%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-ok) 28%, var(--color-border-panel));
+  color: var(--color-ok);
 }
 
 .feishu-draft-status--error {
-  color: var(--color-danger, #a63d40);
-}
-
-.app-shell--sidebar-collapsed .brand-block,
-.app-shell--sidebar-collapsed .nav-item__label,
-.app-shell--sidebar-collapsed .sidebar-footer div {
-  display: none;
-}
-
-.sidebar-footer {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 8px;
-  border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 13%, transparent);
-}
-
-.sidebar-footer strong {
-  overflow: hidden;
-  color: var(--color-sidebar-text);
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--color-danger);
 }
 
 .eyebrow {
@@ -239,8 +181,8 @@ button {
 
 .feishu-batch-attachment__icon--已完成,
 .feishu-batch-attachment__icon--已归档 {
-  background: color-mix(in srgb, var(--color-success, #2f7d4a) 14%, var(--color-surface));
-  color: var(--color-success, #2f7d4a);
+  background: color-mix(in srgb, var(--color-ok) 14%, var(--color-surface));
+  color: var(--color-ok);
 }
 
 .feishu-batch-attachment__icon--编辑中 {
@@ -275,7 +217,7 @@ button {
 
 .feishu-batch-attachment__status--已完成,
 .feishu-batch-attachment__status--已归档 {
-  color: var(--color-success, #2f7d4a);
+  color: var(--color-ok);
 }
 
 .feishu-batch-attachment__status--编辑中 {
@@ -434,17 +376,6 @@ button {
 
 .side-panel-section:last-child {
   border-bottom: 0;
-}
-
-input,
-textarea {
-  width: 100%;
-  min-height: 34px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: #fffefa;
-  color: var(--color-text);
-  padding: 7px 9px;
 }
 
 textarea {

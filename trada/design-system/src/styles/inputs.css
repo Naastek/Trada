@@ -51,7 +51,8 @@
   min-width: 0;
 }
 
-.date-input-popover {
+.month-input-popover > .trada-floating-surface__viewport,
+.date-input-popover__calendar {
   display: grid;
   gap: 8px;
 }

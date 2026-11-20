@@ -261,13 +261,13 @@
 }
 
 .full-matrix-page .full-matrix-cell__flow--out {
-  --matrix-flow-ink: #87420c;
-  background: #ffebce;
+  --matrix-flow-ink: var(--color-warning);
+  background: var(--color-warning-soft);
   border-radius: 4px;
 }
 
 .full-matrix-page .full-matrix-cell__flow--in {
-  --matrix-flow-ink: #13734e;
+  --matrix-flow-ink: var(--color-ok);
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__row--in > .formula-value {
@@ -275,7 +275,7 @@
   width: 96px;
   max-width: calc(100% - 30px);
   flex: 0 0 auto;
-  background: #d4f4e4;
+  background: var(--color-ok-soft);
   border: 0;
   border-radius: 4px;
 }

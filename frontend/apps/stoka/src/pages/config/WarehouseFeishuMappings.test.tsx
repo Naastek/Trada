@@ -3,7 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WarehouseFeishuMappings } from './WarehouseFeishuMappings'
 import { requestJson, putJson } from '../../api/client'
-vi.mock('../../api/client', () => ({ requestJson: vi.fn(), putJson: vi.fn() }))
+vi.mock('../../api/client', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../api/client')>(),
+  requestJson: vi.fn(),
+  putJson: vi.fn(),
+}))
 vi.mock('../../components/toastEvents', () => ({ dispatchToast: vi.fn() }))
 const initial = { active: true, revision: 'r1', selected: [], options: [{ value: 'SHANGHAI', warehouseId: null, present: true }, { value: 'DALIAN', warehouseId: 'other', present: true }] }
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(requestJson).mockResolvedValue(initial); vi.mocked(putJson).mockResolvedValue({ saved: true }) })

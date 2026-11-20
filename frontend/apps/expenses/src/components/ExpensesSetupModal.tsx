@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../errorMessage'
 import { useEffect, useState } from 'react'
 import { CheckCircle2, ExternalLink, Link2, ShieldAlert } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
@@ -6,7 +7,7 @@ import { ErrorState, LoadingState } from '@trada/ui/states'
 import { fetchFeishuStatus, type ExpensesSetupStatus, type FeishuConnection } from '../api/client'
 
 function errorMessage(value: unknown, fallback: string) {
-  return value instanceof Error ? value.message : fallback
+  return requestErrorMessage(value, fallback)
 }
 
 export function ExpensesSetupModal({

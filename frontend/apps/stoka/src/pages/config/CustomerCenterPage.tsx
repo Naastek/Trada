@@ -1,3 +1,4 @@
+import { PageActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { HelpTip } from '@trada/ui/surfaces'
 import { FolioNumber } from '../../components/FolioNumber'
@@ -7,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { AppData, Product } from '../../types'
-import { putJson } from '../../api/client'
+import { requestErrorMessage, putJson } from '../../api/client'
 import { activeProducts } from '../../utils/format'
 import {
   Button,
@@ -275,7 +276,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
       await reload()
       setMessage('供应产品已更新')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '保存失败')
+      setMessage(requestErrorMessage(error, '保存失败'))
     } finally {
       setSavingAcceptedProducts(false)
     }
@@ -438,7 +439,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
         { value: 'supply-products', label: '供应产品' },
         { value: 'priorities', label: '供应优先级' },
       ]}
-      actions={canManage ? <TableActions><Button onClick={() => goToFolioCreate('customers')}>去 Folio 新增</Button></TableActions> : undefined}
+      actions={canManage ? <PageActions><Button onClick={() => goToFolioCreate('customers')}>去 Folio 新增</Button></PageActions> : undefined}
     >
       <Stack>
         <Message value={message} />

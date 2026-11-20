@@ -266,6 +266,25 @@ export class PassAuthApiError extends Error {
   }
 }
 
+const technicalErrorDetail = /(?:[<>]|error|exception|stack|sqlite|sqlstate|sql|node|errno|econn|enotfound|typeerror|referenceerror|http|undefined|null)/i
+
+// A slash inside a business value (for example PNG/JPEG) is not a filesystem path.
+const absolutePathDetail = /(?:^|[\s：:（(])(?:\/(?:[^/\s]+\/)*[^/\s]+|[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]+)/
+
+export function requestErrorMessage(error: unknown, fallback: string): string {
+  const message = error instanceof PassAuthApiError ? error.message.trim() : ''
+  if (
+    !message ||
+    message.length > 160 ||
+    technicalErrorDetail.test(message) ||
+    absolutePathDetail.test(message)
+  ) {
+    return fallback
+  }
+
+  return /[\u3400-\u9fff]/.test(message) ? message : fallback
+}
+
 export const SESSION_EXPIRED_EVENT = 'passauth:session-expired'
 
 function notifySessionExpired(path: string) {
@@ -454,7 +473,7 @@ export async function getBusinessPermissions(accountId: string, moduleKey?: keyo
     try { return [key, (await getBusinessPermissions(accountId, key))[key]] as const }
     catch (error) {
       if (error instanceof PassAuthApiError && error.status === 401) throw error
-      return [key, { ok: false, error: { status: 503, category: 'unavailable', message: error instanceof Error ? error.message : '该 App 权限暂不可用' } }] as const
+      return [key, { ok: false, error: { status: 503, category: 'unavailable', message: requestErrorMessage(error, '该 App 权限暂不可用') } }] as const
     }
   }))
   return Object.fromEntries(entries) as unknown as BusinessPermissions
@@ -483,7 +502,7 @@ export async function getModuleAccessStatus(accountId: string, moduleKey?: Modul
     try { return [key, (await getModuleAccessStatus(accountId, key))[key]] as const }
     catch (error) {
       if (error instanceof PassAuthApiError && error.status === 401) throw error
-      return [key, { moduleKey: key, readError: true, grantEnabled: false, profileLinked: false, localStatus: null, canOpen: false, blockingReason: error instanceof Error ? error.message : '状态读取失败' }] as const
+      return [key, { moduleKey: key, readError: true, grantEnabled: false, profileLinked: false, localStatus: null, canOpen: false, blockingReason: requestErrorMessage(error, '状态读取失败') }] as const
     }
   }))
   return Object.fromEntries(entries) as ModuleAccessStatusResponse

@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import { useId, useState } from "react";
 import { Button } from "@trada/ui/controls";
 import { DisplayField, Field, FormGrid, SelectField } from "@trada/ui/form";
@@ -51,7 +52,7 @@ export function MasterDataWorkflowModal({ boot, selection, onClose, onSaved }: P
         }
       } else throw new Error("共同资料请前往 Folio 管理。");
       onSaved("保存成功，已刷新服务端证据。");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "请求失败，请稍后重试。"); }
+    } catch (cause) { setError(errorMessage(cause, "请求失败，请稍后重试。")); }
     finally { setSaving(false); }
   };
 

@@ -8,6 +8,7 @@ import { ToastProvider } from '@trada/ui/toast'
 import { TOAST_EVENT } from './api'
 import '@trada/ui/motion.css'
 import '@trada/ui/styles.css'
+import '@trada/ui/toast.css'
 import './styles.css'
 
 const previewController = createBrowserPreviewController()

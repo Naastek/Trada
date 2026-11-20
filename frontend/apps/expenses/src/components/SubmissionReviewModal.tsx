@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../errorMessage'
 import { connectOptionLabel } from './connectOptionLabel'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import type { ReviewEvidenceField } from './InvoicePdfReview'
@@ -275,7 +276,7 @@ export function SubmissionReviewModal({
         return nextIds
       })
     } catch (cause) {
-      setLocalError(cause instanceof Error ? cause.message : '保存发票信息失败')
+      setLocalError(requestErrorMessage(cause, '保存发票信息失败'))
     } finally {
       setSaving(false)
     }
@@ -302,7 +303,7 @@ export function SubmissionReviewModal({
         return nextIds
       })
     } catch (cause) {
-      setLocalError(cause instanceof Error ? cause.message : '重新识别发票失败')
+      setLocalError(requestErrorMessage(cause, '重新识别发票失败'))
     } finally {
       setSaving(false)
     }

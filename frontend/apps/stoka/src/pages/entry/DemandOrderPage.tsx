@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, CalendarCheck, Check, ClipboardList, ReceiptText, Save } from 'lucide-react'
 import type { AppData, User } from '../../types'
-import { putJson } from '../../api/client'
+import { requestErrorMessage, putJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeCustomers, activeProducts, activeWarehouses, displayDate, todayLocalDate, ton } from '../../utils/format'
 import {
@@ -159,7 +159,7 @@ export function DemandOrderPage({
       onUserPreferencesChange?.(preferences)
       setMessage('默认客户已更新')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '默认客户保存失败')
+      setMessage(requestErrorMessage(error, '默认客户保存失败'))
     } finally {
       setSavingDefaultCustomer(false)
     }

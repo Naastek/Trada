@@ -73,15 +73,13 @@ describe('PassAuth UI', () => {
   })
 
   it('uses the unified sidebar width tokens for PassAuth', async () => {
-    expect(appStyles).toContain('--sidebar-width: 184px;')
-    expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
+    expect(sharedTokensStyles).toContain('--sidebar-width: 184px;')
+    expect(sharedTokensStyles).toContain('--sidebar-collapsed-width: 72px;')
     expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
   })
 
   it('imports shared Trada UI stylesheet layers before PassAuth overrides', () => {
-    expect(appStyles).toContain("@import '@trada/ui/styles/foundation.css';")
-    expect(appStyles).toContain("@import '@trada/ui/styles/shell.css';")
-    expect(appStyles).toContain("@import '@trada/ui/styles/components.css';")
+    expect(appStyles).toContain("@import '@trada/ui/styles.css';")
   })
 
   it('uses shared checkbox and semantic brand tokens for module status', () => {
@@ -113,7 +111,10 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: '折叠菜单' }))
 
     expect(container.querySelector('.passauth-layout--sidebar-collapsed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '切换软件' })).toHaveAttribute('title', '切换软件')
     expect(screen.getByRole('button', { name: '展开菜单' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '切换软件' }))
+    expect(await screen.findByRole('menuitem', { name: /Stoka/ })).toBeInTheDocument()
   })
 
   it('uses the fixed turquoise-green theme without account theme controls', async () => {

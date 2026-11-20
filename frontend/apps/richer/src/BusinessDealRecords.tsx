@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import { useEffect, useRef, useState } from "react";
 import { Download, Eye, Paperclip, Plus, RefreshCw } from "lucide-react";
 import { Button, TextAction } from "@trada/ui/controls";
@@ -87,7 +88,7 @@ function executionLabel(execution?: ExecutionLabelRow, dealCode?: string, allExe
 }
 
 function failureMessage(cause: unknown) {
-  return cause instanceof Error ? cause.message : "请求失败，请稍后重试。";
+  return errorMessage(cause, "请求失败，请稍后重试。");
 }
 
 function quantityUnit(boot: Bootstrap, executionId: string) {

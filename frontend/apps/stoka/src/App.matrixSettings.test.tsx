@@ -700,6 +700,7 @@ describe('App account management', () => {
 
     const expandButton = await screen.findByRole('button', { name: '展开导航' })
     expect(expandButton).toHaveClass('sidebar-collapse-button')
+    expect(expandButton.closest('.app-shell')).toHaveClass('app-shell--sidebar-collapsed')
     expect(expandButton.querySelector('svg')).toHaveClass('lucide-chevron-right')
     expect(appSource).toContain('<AppShell')
     expect(appSource).not.toContain('ChevronLeft')
@@ -714,10 +715,7 @@ describe('App account management', () => {
     expect(appStyles).toContain('.sidebar-collapse-button')
     expect(appStyles).toContain('width: 34px;')
     expect(appStyles).toContain('height: 34px;')
-    expect(appStyles).toContain('.app-shell--collapsed .brand-row')
-    expect(appStyles).toContain('grid-template-columns: 1fr;')
-    expect(appStyles).toContain('justify-items: center;')
-    expect(appStyles).toContain('place-self: center;')
+    expect(collapseButton.closest('.app-shell')).not.toHaveClass('app-shell--sidebar-collapsed')
   })
 
   it('falls back to full matrix when an old localStorage view is saved', async () => {

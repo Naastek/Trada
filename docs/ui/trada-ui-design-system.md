@@ -153,7 +153,7 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 - 新 App 必须使用共享 URL 导航模型并提供刷新回归测试。新增页面、Tab、侧栏记录或下钻时应扩展同一模型并补真实 DOM 断言；不得另起只存在于 React 内存的平行导航状态。运行中 App 的实现与测试覆盖由 manifest 驱动的 `trada/design-system/test/app-entrypoints.test.mjs` 护栏检查。
 - 同一动作只保留一个主要入口。重复备份入口、重复权限文本都应删除。
 - 顶部或侧栏的软件切换入口只显示软件名称和短动作，例如 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`Expenses / 报销`、`Richer / 管理会计`、`PassAuth / 账号`。
-- 桌面侧栏的软件切换浮层宽 `180px`，细指针桌面菜单项最小高度 `28px`、项间距 `2px`；窄屏或粗指针仍保持共享菜单的 `44px` 触达高度。
+- 桌面侧栏的软件切换浮层宽 `208px`，细指针桌面菜单项最小高度 `28px`、项间距 `2px`；窄屏或粗指针仍保持共享菜单的 `44px` 触达高度。
 - 删除、停用、恢复、重置密码等危险操作必须有明确文案和确认门槛。
 
 ## Shell 与侧边栏
@@ -171,10 +171,11 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 - 折叠侧栏宽度：`72px`。
 - 桌面端侧栏必须支持折叠，但默认不支持拖拽调节宽度。
 - 折叠控件必须放在侧栏品牌区同一行，使用 `PanelLeftClose` / `PanelLeftOpen` 或同语义图标，并提供 `aria-label` 或 `title`。
-- 折叠时只保留图标和必要的图标按钮；文字、软件切换详情、用户详情和子版本号隐藏。
+- 折叠时只保留图标和必要的图标按钮；软件切换图标保持可用，浮层在侧栏右侧打开。导航文字、用户详情和子版本号隐藏。
 - 桌面端侧栏固定在左侧，内容区使用 `grid-template-columns: var(--sidebar-width) minmax(0, 1fr)`。
 - 侧栏导航 active 状态必须使用共享 `.nav-item--active`（或兼容的 `.nav-item.active` / `.nav-item.is-active`）视觉；左侧高亮条、active 背景和文字色由 `@trada/ui/styles/shell.css` 统一控制，各应用不要本地重写。
 - `AppShell` 通过共享 `.sidebar-navigation` 容器统一占满剩余高度并承接导航滚动，版本号、软件切换和用户退出区域始终位于侧栏底部；此保证不依赖应用的导航 class，支持自定义导航及多个导航根节点，新 App 无须补写撑高或底部定位 CSS。应用可使用 `nav-list` 与业务分组 class，不得用父级高特异性选择器重写 `.nav-item` 的背景、文字色或 active 状态。
+- 折叠态的展开控件、导航图标、软件切换与账户触发控件沿侧栏中轴对齐。共享壳与 PassAuth 自有壳均使用共享 `AppSwitchMenu` 并传递折叠状态。保留可访问名称与键盘焦点，支持打开菜单、选择授权软件以及按 Escape 关闭并回到触发控件。核对加载应用样式后的实际位置与交互。
 - 同一侧栏内的业务分组必须使用一致的标题、间距和分隔语法；不得只为某个分组增加缩进、左侧竖线或标题强调，把静态分组伪装成可展开的树形父级。确需树形导航时必须先在 `@trada/ui` 定义共享组件、展开/收起交互和无障碍契约，再迁移所有适用调用方。
 - `AppShell` 的桌面 `footer` slot 使用统一的“用户信息 `div` + `IconButton` 动作”结构：姓名/角色留在左侧，退出等通用动作只显示共享图标按钮；错误与重试放在内容区状态或 overlay，不得把文字退出按钮和错误信息塞进用户信息列。折叠时由共享 shell 隐藏用户详情并保留必要图标按钮。
 - 侧栏在「切换软件」分隔线上方显示当前软件版本号，使用共享 `SidebarReleaseVersion`，折叠时隐藏。版本号为静态文字，悬停显示完整提交号和提交时间；运行中的 App 使用 `getAppReleaseVersion('<app-key>')`。登录页与切换器显示平台版本。构建自动生成版本身份，未提交修改标记“开发”；版本号不代表已部署。生成与归档方式见[版本追溯](../development.md#版本追溯)。
@@ -250,7 +251,8 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 - 桌面页面左右留白 `16–20px`、上下 `16px`，面板内边距 `14px`、区块间距 `12px`；`600px` 以下页面留白 `14px`。各应用默认继承共享值，避免另设同义高度或旧间距覆盖；紧凑表格保持可读字号，主要收紧单元格上下留白。
 - 文字按钮使用完整短句，默认不得断字或在 flex 工具栏中被压缩。搜索、筛选与动作按钮并排时，空间不足应让整个控件换行或纵向堆叠；禁止把中文动作压成逐字多行。确需多行的说明型大按钮必须由业务 class 显式声明，不得改变共享按钮默认值。
 - 页面保持表格优先和工具效率，但不能把区块、说明、表单和保存动作全部压在一起；页面内边距、面板内边距和面板间距只从 foundation token 读取：`--page-padding-x`、`--page-padding-y`、`--panel-gap`、`--panel-padding`、`--radius`。
-- 主内容区 spacing 单一来源：`AppShell` 的 `<main>` / `.main-content` / `.main-area` **只负责滚动，不加 padding**；页面内容间距由共享 `Page` 的 `.workspace` 消费上述 token。应用如需密度差异，只能在应用 `:root` 覆盖 token，不得重写 `.workspace`、`.workspace-header`、`.panel`、`.panel-heading`、`.stack`、`.main-content`、`.main-area` 等共享布局选择器。
+- 主内容区 spacing 单一来源：`AppShell` 的 `<main>` / `.main-content` / `.main-area` **只负责滚动，不加 padding**；页面内容间距由共享 `Page` 的 `.workspace` 消费上述 token。应用如需密度差异，只能在应用 `:root` 覆盖 token，不得重写 `.workspace`、`.workspace-content`、`.workspace-header`、`.trada-workspace-tabs__panel`、`.panel`、`.panel-heading`、`.stack`、`.main-content`、`.main-area` 等共享布局选择器。
+- 同一层页面外沿与相邻区块间距各由一个容器负责。共享 `Page` 负责外沿与直属内容流，`WorkspaceTabsPage` 负责页签与页签内容区的间距。嵌套布局负责自身内部的分组。检查页头、提示、工具条与首个面板在实际渲染中是否对齐，并核对错误提示等条件区块出现时的间距。
 - 权限抽屉、下钻抽屉和复杂配置表单应使用“摘要 -> 模块/分组 -> 明细 -> 保存动作”的垂直节奏；分组卡片、勾选列表、角色明细和确认保存行之间要保留可扫描的空白，不用说明文字堆密度。
 - 表格单元格仍保持中高密度，主要通过表格外的控制条、摘要卡、面板标题和抽屉分段增加呼吸感。
 - 信息密度优先服务于决策：紧凑不等于挤满。业务 KPI 卡只保留一个可解释的主数字及短标签；同一数值不得在卡内以大字和近义小字重复。计划、库存、仓库、客户等判断所必需的数量、名称和口径不得用省略号截断，空间不足时允许自然换行、横向滚动或进入可访问明细。
@@ -275,6 +277,7 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 - 同一页面内切换完整工作区内容，统一使用 `@trada/ui/workspaceTabs` 的 `WorkspaceTabsPage`；它组合共享 `Page`，不再额外嵌套页面壳层。Stoka 当前适用入口为“系统设置”的五类设置和“全盘透视”的三种视角。新增同类入口必须复用。
 - Tab 单行排列，内容区占满可用宽度；不足时仅 Tab 列表横向滚动，不挤压文字、不换成多行、不隐藏共享滚动条。选中项在切换或窗口变窄时自动进入可见范围，不改变页面纵向滚动位置。
 - Tab 栏相对 AppShell 的实际主 viewport 吸顶。窄屏页头占独立布局行，主 viewport 已位于页头下方，Tab 不再重复加页头高度；背景不透明，层级低于移动页头及所有弹窗。页面使用共享组件自带的 `overflow: clip` 几何，不能用 `overflow: hidden/auto` 制造阻断吸顶的中间滚动容器。
+- 主操作随可用宽度整项换行，并在正常滚动位置保持可达。若吸顶页签会遮挡需要操作的工具条，可将工具条放在页签之前。用实际权限、长状态与待处理数据，在桌面断点两侧及受影响的最窄布局检查，滚动前后均用鼠标和键盘验证操作可达。业务表格仍使用自身的可滚动区域。
 - 选中态使用共享主按钮样式，未选中态使用次按钮；保留可见焦点，窄屏触达高度至少 44px。列表必须提供可读名称及 `tablist/tab/tabpanel` 关联；Tab 键进入当前项，左右方向键循环切换，Home/End 跳到首尾，继续 Tab 进入内容或栏内操作。多个实例的 ID 不得冲突。
 - 业务页面只向组件传入权限过滤后的非空选项、有效选中值、切换回调和内容。URL 解析、权限回退、刷新定位及保留无关 query/hash 由页面负责；组件不读写 URL，不持有业务数据或权限。系统设置使用 `section`，全盘透视使用 `subview`。表单是否保留挂载由页面决定，关闭不再活跃的确认弹窗，避免隐藏分类继续显示弹窗。
 - 同步状态等辅助内容放在 `actions` 插槽，窄屏允许整块换行；客户、时间、计划口径、状态等只改变当前数据范围的筛选继续使用对应筛选控件，不赋予工作区 Tab 语义。
@@ -555,7 +558,7 @@ try {
 
 - 供应产品等多选列表使用内容自适应的紧凑行或选项，不给每个简单选项设置大面积卡片、固定大高度或多余描述；保留清晰选中态、焦点和可点击区域。
 - 面板内的保存/取消操作区与最后一组字段或选项至少间隔 `16px`，操作按钮之间至少 `8px`；同类表单保持一致，不能以压缩操作间距换取页面密度。业务内容自身维护分组容器间距，不覆盖共享 `Panel` / `Page` 样式。
-- **通用 Modal 表单间距（硬规则）**：编辑/确认 `Modal` 的字段区垂直节奏使用 `.modal-panel` 上的 `--modal-body-gap`（`16px`）。`Modal` 内所有 `Stack`（含嵌套、`stack--compact` 与 `onSubmit` 包装层下的子 stack）必须使用 `--modal-body-gap`，不得继续继承页面级 `--panel-gap`（12px）或 compact 14px；资料维护表单禁止再传 `Stack compact`。`Modal` 内 `FormGrid` 必须 `align-items: start`，行列间距均为 `--modal-body-gap`；禁止为对齐输入框底边而把只读 `DisplayField`、字段 hint 或说明行压进相邻列。只读元数据（如产品编号 + hint）必须独占一行或独立 stack 项，不得与可编辑字段同列底对齐。`ModalActions` 与最后一组字段/说明之间至少 `--modal-body-gap`，并可用顶部分隔线与字段区区分；按钮组内至少 `8px`。工作区可以紧凑（如 Folio 工具条、表格），但不得把页面/表格密度规则套用到 Modal 表单；Folio 新建/编辑弹窗与同类 WorkflowModal 遵循本节。护栏检查 `.modal-panel .stack`、`.modal-panel .form-grid`、`.modal-panel > .modal-actions`。
+- **通用 Modal 表单间距（硬规则）**：编辑/确认 `Modal` 的字段区垂直节奏使用 `.modal-panel` 上的 `--modal-body-gap`（`16px`）。`Modal` 内所有 `Stack`（含嵌套、`stack--compact` 与 `onSubmit` 包装层下的子 stack）必须使用 `--modal-body-gap`，不得继续继承页面级 `--panel-gap`（12px）或 compact 8px；资料维护表单禁止再传 `Stack compact`。`Modal` 内 `FormGrid` 必须 `align-items: start`，行列间距均为 `--modal-body-gap`；禁止为对齐输入框底边而把只读 `DisplayField`、字段 hint 或说明行压进相邻列。只读元数据（如产品编号 + hint）必须独占一行或独立 stack 项，不得与可编辑字段同列底对齐。`ModalActions` 与最后一组字段/说明之间至少 `--modal-body-gap`，并可用顶部分隔线与字段区区分；按钮组内至少 `8px`。工作区可以紧凑（如 Folio 工具条、表格），但不得把页面/表格密度规则套用到 Modal 表单；Folio 新建/编辑弹窗与同类 WorkflowModal 遵循本节。护栏检查 `.modal-panel .stack`、`.modal-panel .form-grid`、`.modal-panel > .modal-actions`。
 - 页面纵向节奏是强制布局契约，不再依赖调用方记得添加 `Stack`：`Page` 强制包裹内容流为 `.workspace-content`，并使用 `--page-content-gap`（默认继承 `--panel-gap`）统一所有直属状态、面板、分栏和分组之间的间距。应用不得用直属兄弟 margin 模拟页面段落间距，也不得移除这一内容流；`Stack` 只用于页面内部需要继续成组的嵌套内容。
 - 内容区 padding/rhythm 只从 foundation token 到共享组件：`.workspace` 使用 `--page-padding-*`，`.workspace-content` 使用 `--page-content-gap`，`.panel` 使用 `--panel-padding` / `--radius`，嵌套 `.stack` 使用 `--panel-gap`。应用不得 shadow `.workspace`、`.workspace-content`、`.workspace-header`、`.panel`、`.panel-heading`、`.stack`、`.main-content`、`.main-area`。
 - 单个数据卡片/面板的标题必须在卡片内部，通过共享 `Panel` 的 `title` 渲染到 `.panel-heading`。一个独立数据面板应该有内部标题；不得同时出现卡片外标题和卡片内标题。
@@ -817,6 +820,10 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 分类标题帮助定位软件，只显示中文：选择页桌面为左侧分类标题、右侧两列选项，窄屏标题上移；侧栏菜单使用低对比中文标题和轻分隔线，应用名及功能说明左右对齐。选项名称、说明与权限状态保持原语义，不加入演示账号或额外操作说明。
 
 共享准入：长期调用方为登录软件选择与账号业务角色选择；共同不变量是单选、禁用和键盘交互，不承载授权判断或角色业务规则。Owner 为 Design System；删除任一调用方不应改变另一调用方行为，若仅剩单一用途则重新评估共享归属。组件样例在 Stoka ComponentDemoPage。新增示例文案仅用于组件演示，不加入业务页面说明。
+
+### 布局回归
+
+现有受影响检查扫描应用 CSS 对共享页面外沿和内容流的间距覆写。使用 `node trada/design-system/test/browser/navigation-width.mjs` 运行加载实际应用 CSS 的 Chromium 样例，覆盖折叠导航和软件切换、Stoka 筛选条边距、Label 窄屏操作。浏览器依赖使用本仓库已有的 `TRADA_PLAYWRIGHT_MODULE` 配置。涉及特定权限、动态工具条或吸顶遮挡时，在真实页面按上述工作区页签规则复核。
 
 ### 本地全 App 滚动回归
 

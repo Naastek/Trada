@@ -235,7 +235,7 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
       await reload()
       setMessage(`「${label}」已更新`)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '保存失败')
+      setMessage(requestErrorMessage(error, '保存失败'))
     }
   }
 
@@ -382,7 +382,7 @@ export function BackupManagementPanels({
       setMessage('备份已创建')
     } catch (error) {
       if (ownerActiveRef.current) {
-        setMessage(error instanceof Error ? error.message : '备份失败')
+        setMessage(requestErrorMessage(error, '备份失败'))
       }
     } finally {
       finishWrite()
@@ -404,7 +404,7 @@ export function BackupManagementPanels({
       setMessage('备份已导入')
     } catch (error) {
       if (ownerActiveRef.current) {
-        setMessage(error instanceof Error ? error.message : '导入失败')
+        setMessage(requestErrorMessage(error, '导入失败'))
       }
     } finally {
       finishWrite()
@@ -423,7 +423,7 @@ export function BackupManagementPanels({
       await onRestoreCompleted()
     } catch (error) {
       if (ownerActiveRef.current) {
-        setMessage(error instanceof Error ? error.message : '恢复失败')
+        setMessage(requestErrorMessage(error, '恢复失败'))
       }
     } finally {
       finishWrite()
@@ -511,13 +511,14 @@ function BackupRestoreAction({ disabled, onRestore }: { disabled: boolean; onRes
       ],
       requiredText: '确认恢复',
       confirmLabel: '恢复备份',
+      confirmVariant: 'danger',
     })
     if (confirmed) await onRestore()
   }
 
   return (
     <>
-      <TextAction disabled={disabled} icon={<RotateCcw size={13} />} onClick={() => void requestRestore()}>恢复</TextAction>
+      <TextAction danger disabled={disabled} icon={<RotateCcw size={13} />} onClick={() => void requestRestore()}>恢复</TextAction>
       {confirmDialog}
     </>
   )

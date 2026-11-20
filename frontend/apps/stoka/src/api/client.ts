@@ -47,8 +47,23 @@ export function requestErrorStatus(error: unknown): number | null {
     : null
 }
 
+const technicalErrorDetail = /(?:[<>]|error|exception|stack|sqlite|sqlstate|sql|node|errno|econn|enotfound|typeerror|referenceerror|http|undefined|null)/i
+
+// A slash inside a business value (for example PNG/JPEG) is not a filesystem path.
+const absolutePathDetail = /(?:^|[\s：:（(])(?:\/(?:[^/\s]+\/)*[^/\s]+|[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]+)/
+
 export function requestErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback
+  const message = error instanceof Error ? error.message.trim() : ''
+  if (
+    !message ||
+    message.length > 160 ||
+    technicalErrorDetail.test(message) ||
+    absolutePathDetail.test(message)
+  ) {
+    return fallback
+  }
+
+  return /[\u3400-\u9fff]/.test(message) ? message : fallback
 }
 
 function isAbortError(error: unknown): boolean {
@@ -150,11 +165,14 @@ async function downloadError(response: Response): Promise<RequestError> {
     }
   }
 
-  if (!message) {
-    message = (await response.text().catch(() => '')).trim()
+  if (!message && contentType.includes('text/plain')) {
+    message = await response.text().catch(() => '')
   }
 
-  return createRequestError(message || '下载失败', response.status)
+  return createRequestError(
+    requestErrorMessage(new Error(message), '下载失败'),
+    response.status,
+  )
 }
 
 export async function downloadXlsx(url: string, filename: string): Promise<void> {

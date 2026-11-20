@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../errorMessage'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
@@ -13,7 +14,7 @@ const OPTIONS: Array<{ value: PdfExportField; label: string }> = [
   { value: 'amount', label: '金额' }, { value: 'filename', label: '文件名' }, { value: 'note', label: '备注' },
 ]
 function sameSettings(left: PdfExportSettings, right: PdfExportSettings) { return JSON.stringify(left) === JSON.stringify(right) }
-function message(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
+function message(value: unknown, fallback: string) { return requestErrorMessage(value, fallback) }
 
 export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const [draft, setDraft] = useState(DEFAULT_SETTINGS)

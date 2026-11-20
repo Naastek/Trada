@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@trada/ui/controls";
 import { DisplayField, Field, FormGrid, SelectField, TextAreaField } from "@trada/ui/form";
@@ -14,7 +15,6 @@ import type { Selection } from "./workflowTypes";
 
 type Props = { boot: Bootstrap; selection: Selection; onClose: () => void; onSaved: (message: string, tone?: "success" | "error") => void; onDraftPersisted: (id: string) => void };
 
-function errorMessage(cause: unknown) { return cause instanceof Error ? cause.message : "请求失败，请稍后重试。"; }
 function businessDate(value?: string) { return value && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : value || "—"; }
 function periodExecutions(boot: Bootstrap, selection: Selection) {
   if (!selection.period) return [];

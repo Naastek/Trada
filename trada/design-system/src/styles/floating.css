@@ -81,7 +81,7 @@
 }
 .trada-sync-status-readout > svg,
 .trada-sync-status-readout > img { flex: 0 0 auto; }
-.trada-sync-status-readout:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.trada-sync-status-readout:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 3px; }
 .trada-sync-status-readout[data-tone='danger'] { color: var(--color-danger); }
 .trada-sync-status-bar {
   display: flex;

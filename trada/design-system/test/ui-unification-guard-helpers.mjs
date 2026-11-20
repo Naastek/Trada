@@ -36,6 +36,8 @@ const migratedDialogRootClasses = [
 const sharedLayoutSpacingSelectors = [
   '.workspace',
   '.workspace-header',
+  '.workspace-content',
+  '.trada-workspace-tabs__panel',
   '.panel',
   '.panel-heading',
   '.stack',

@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../api'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useRef, useState } from "react"
 import { evaluatePassword } from "@trada/shared/passwordPolicy"
@@ -185,7 +186,7 @@ export function AccountDetailPanel({
       setSharedMessage('账号设置已保存')
       return true
     } catch (error) {
-      setSharedMessage(error instanceof Error ? error.message : '账号设置保存失败')
+      setSharedMessage(requestErrorMessage(error, '账号设置保存失败'))
       return false
     } finally {
       setIsSavingShared(false)
@@ -267,7 +268,7 @@ export function AccountDetailPanel({
       setRequirePasswordChange(true)
       setResetConfirmation('')
     } catch (error) {
-      setResetMessage(error instanceof Error ? error.message : '密码重置失败')
+      setResetMessage(requestErrorMessage(error, '密码重置失败'))
     } finally {
       setIsResetting(false)
     }
@@ -340,9 +341,10 @@ export function AccountDetailPanel({
             </dl>
 
             <div className="shared-profile-grid">
-              <label>
+              <label className="passauth-field">
                 显示名
                 <input
+                  className="passauth-text-input"
                   value={draftDisplayName}
                   onChange={(event) => setDraftDisplayName(event.target.value)}
                 />
@@ -365,9 +367,10 @@ export function AccountDetailPanel({
           </section>
 
           {requiresSharedConfirmation ? (
-            <label className="shared-confirm-field">
+            <label className="shared-confirm-field passauth-field">
               输入 {activeAccount.username} 确认账号设置变更
               <input
+                className="passauth-text-input"
                 value={sharedConfirmation}
                 onChange={(event) => setSharedConfirmation(event.target.value)}
               />
@@ -385,7 +388,7 @@ export function AccountDetailPanel({
               aria-pressed={permissionApp === key}
               variant={permissionApp === key ? 'primary' : 'secondary'}
               onClick={() => onPermissionAppChange(key)}>
-              <span>{label}</span><small>{activeAccount.isPlatformAdmin || activeAccount.grants.some(grant => grant.moduleKey === key && grant.enabled) ? '已开通' : '未开通'}{businessDirtyModules.has(key) ? ' · 待保存' : ''}</small>
+              <span>{label}</span><small>{activeAccount.isPlatformAdmin || activeAccount.grants.some(grant => grant.moduleKey === key && grant.enabled) ? '已开通' : '未开通'}{businessDirtyModules.has(key) ? '（待保存）' : ''}</small>
             </Button>)}
           </nav> : null}
           <div className="account-app-content">
@@ -445,9 +448,10 @@ export function AccountDetailPanel({
                 </Button>
               ) : (
                 <div className="confirm-stack">
-                  <label>
+                  <label className="passauth-field">
                     新密码
                     <input
+                      className="passauth-text-input"
                       type="password"
                       value={temporaryPassword}
                       onChange={(event) => setTemporaryPassword(event.target.value)}
@@ -462,9 +466,9 @@ export function AccountDetailPanel({
                   >
                     要求用户下次登录修改密码
                   </Checkbox>
-                  <label>
+                  <label className="passauth-field">
                     输入 {activeAccount.username} 确认
-                    <input value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
+                    <input className="passauth-text-input" value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
                   </label>
                   <Button
                     disabled={!canReset}

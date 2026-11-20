@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import { useRef, useState, type ReactNode } from 'react'
 import { DeleteContext } from './deleteContext'
 import { notify } from './toast'
@@ -10,7 +11,7 @@ import { deletionPlan, deleteLabels, type DeleteReference, type DeleteTarget } f
 
 const folioMasterDataKinds = new Set<DeleteTarget['kind']>(['entities', 'customerGroups', 'parties', 'products'])
 const deleteRecord = (target: DeleteTarget) => ({ contractLinks: richerApi.deleteContractLink, customerTitles: richerApi.deleteCustomerTitle, categories: richerApi.deleteCategory, portfolios: richerApi.deleteBusinessPortfolio, deals: richerApi.deleteDeal, contracts: richerApi.deleteLegalContract })[target.kind as 'contractLinks' | 'customerTitles' | 'categories' | 'portfolios' | 'deals' | 'contracts'](target.id)
-const messageOf = (error: unknown) => error instanceof Error ? error.message : '操作失败，请重试。'
+const messageOf = (error: unknown) => errorMessage(error, '操作失败，请重试。')
 
 export function DeleteResolutionProvider({ boot, children, onRefresh, onInspect, onBeforeOpen }: { boot: Bootstrap; children: ReactNode; onRefresh: () => Promise<Bootstrap | undefined>; onInspect: (reference: DeleteReference) => void; onBeforeOpen: () => void }) {
   const [path, setPath] = useState<DeleteTarget[]>([])

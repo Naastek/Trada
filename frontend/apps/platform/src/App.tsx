@@ -29,7 +29,7 @@ import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { ThemeSelector } from '@trada/ui/theme'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
-import { getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
+import { requestErrorMessage, getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { IdManager, PASSAUTH_DETAIL_NAVIGATION_EVENT } from './routes/IdManager'
@@ -135,12 +135,10 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
         <button className={`nav-item passauth-nav-item ${view === 'feishu' ? 'nav-item--active' : ''}`} type="button" onClick={() => onViewChange('feishu')}><Link2 aria-hidden="true" size={16} /><span className="passauth-nav-label">飞书集成</span></button>
       </ScrollArea>
 
-      {collapsed ? null : (
-        <div className="sidebar-switch-cluster">
-          <SidebarReleaseVersion version={PASSAUTH_RELEASE_VERSION} appKey="passauth" />
-          <AppSwitchMenu options={PLATFORM_SWITCH_OPTIONS} />
-        </div>
-      )}
+      <div className="sidebar-switch-cluster">
+        {collapsed ? null : <SidebarReleaseVersion version={PASSAUTH_RELEASE_VERSION} appKey="passauth" />}
+        <AppSwitchMenu options={PLATFORM_SWITCH_OPTIONS} collapsed={collapsed} />
+      </div>
 
       <div className="passauth-sidebar-end">
         <div className="passauth-sidebar-footer">
@@ -508,7 +506,7 @@ export function App() {
 
         setAccount(response.account)
       } catch (requestError) {
-        setError(requestError instanceof Error ? requestError.message : '无法加载 PassAuth 会话')
+        setError(requestErrorMessage(requestError, '无法加载 PassAuth 会话'))
       } finally {
         setIsLoading(false)
       }
@@ -527,7 +525,7 @@ export function App() {
       notifySessionRevoked()
       setAccount(null)
     } catch (requestError) {
-      const detail = requestError instanceof Error ? requestError.message : ''
+      const detail = requestErrorMessage(requestError, '')
       setLogoutError(detail ? `退出失败：${detail}。请重试。` : '退出失败，请重试。')
     } finally {
       logoutInFlightRef.current = false

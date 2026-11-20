@@ -16,7 +16,7 @@
 .label-modes { display:flex; gap:4px; margin-bottom:8px; }
 .label-modes > button { flex:1; white-space:nowrap; }
 .label-samples { display:grid; gap:6px; margin-bottom:8px; }
-.label-sample-actions { display:flex; gap:6px; }
+.label-sample-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .label-sample-actions > button { flex:1; }
 .label-field-columns { display:grid; grid-template-columns:110px minmax(0,1fr) var(--trada-control-height); gap:6px; padding:6px; background:var(--color-surface-muted); font-size:12px; font-weight:600; }
 .label-fields { display:grid; }
@@ -25,6 +25,7 @@
 .label-fields .form-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; min-width:0; }
 .label-field .icon-button { width:var(--trada-control-height); height:var(--trada-control-height); padding:0; }
 .label-field > .secondary-button, .label-field-summary { grid-column:2 / -1; font-size:12px; margin:0; }
+.label-field-summary { overflow-wrap:anywhere; }
 .label-field-menu { padding:6px; }
 .label-field-menu > .trada-floating-surface__viewport { display:grid; gap:4px; }
 .label-field-menu > .trada-floating-surface__viewport > button { justify-content:flex-start; }

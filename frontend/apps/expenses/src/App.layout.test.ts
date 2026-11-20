@@ -39,8 +39,8 @@ describe('Expenses workbench desktop layout', () => {
   })
 
   it('preserves special VAT identity together with queue and board selection states', () => {
-    expect(css).toMatch(/\.workbench-queue__row--special-vat\.workbench-queue__row--checked \{[^}]*background: #dcecf6;[^}]*0 0 0 1px var\(--color-brand\);/)
-    expect(css).toMatch(/\.workbench-item--special-vat\.workbench-item--selected, \.workbench-item--special-vat\.workbench-item--checked \{[^}]*background: #dcecf6;[^}]*0 0 0 1px var\(--color-brand\);/)
+    expect(css).toMatch(/\.workbench-queue__row--special-vat\.workbench-queue__row--checked \{[^}]*background: var\(--color-brand-soft\);[^}]*0 0 0 1px var\(--color-brand\);/)
+    expect(css).toMatch(/\.workbench-item--special-vat\.workbench-item--selected, \.workbench-item--special-vat\.workbench-item--checked \{[^}]*background: var\(--color-brand-soft\);[^}]*0 0 0 1px var\(--color-brand\);/)
   })
 
   it('keeps the review toolbar and category tabs inside narrow workspaces', () => {

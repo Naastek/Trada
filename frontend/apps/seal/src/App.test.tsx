@@ -734,17 +734,20 @@ describe('Seal workspace', () => {
     expect(pdfWorkspaceSource).toContain('className="pdf-empty-state"')
   })
 
-  it('removes the desktop app switcher from focus order while the sidebar is collapsed', async () => {
+  it('keeps the desktop software switch keyboard-accessible when the sidebar is collapsed', async () => {
     const user = userEvent.setup()
-    const { container } = render(<App />)
+    render(<App />)
 
     await screen.findByRole('heading', { name: '工作台' })
-    expect(container.querySelector('.sidebar-app-switch')).toBeInTheDocument()
-
     await user.click(screen.getByRole('button', { name: '收起导航' }))
 
-    expect(container.querySelector('.sidebar-app-switch')).not.toBeInTheDocument()
+    const trigger = screen.getByRole('button', { name: '切换软件' })
     expect(screen.queryByText('切换软件')).not.toBeInTheDocument()
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('menu', { name: '切换软件' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveFocus()
   })
 
   it('uses shared confirmation and z-index layers and splits the heavy PDF vendor path', () => {

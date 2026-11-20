@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { goToFolioCreate, type StokaFolioBindingTable as SourceTable } from "./folioNavigation";
 
-import { postJson, requestErrorStatus, requestJson } from "../api/client";
+import { postJson, requestErrorMessage, requestErrorStatus, requestJson } from "../api/client";
 import {
   Button,
   FormActions,
@@ -82,9 +82,7 @@ export function FolioBindingDialog({
         setError(
           requestErrorStatus(reason) === 403
             ? "无权使用 Folio 资料。请确认已开通 Folio 和 Stoka 资料维护权限。"
-            : reason instanceof Error
-            ? reason.message
-            : "Folio 资料目录加载失败",
+            : requestErrorMessage(reason, "Folio 资料目录加载失败"),
         ); });
     return () => { active = false; };
   }, [open, sourceTable, refresh]);
@@ -135,9 +133,7 @@ export function FolioBindingDialog({
       setError(
         completedId ? "已关联，列表刷新失败，请重试刷新。" : requestErrorStatus(reason) === 403
           ? "无权配置业务资料。请确认已开通 Folio 和 Stoka 资料维护权限。"
-          : reason instanceof Error
-          ? reason.message
-          : "业务资料配置失败",
+          : requestErrorMessage(reason, "业务资料配置失败"),
       );
     } finally {
       setSaving(false);

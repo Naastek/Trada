@@ -16,12 +16,13 @@ export interface WorkspaceTabsPageProps<Value extends string> {
   value: Value
   onChange: (value: Value) => void
   actions?: ReactNode
+  beforeTabs?: ReactNode
   children: ReactNode
 }
 
 /** Callers own URL validation, permissions and panel lifetimes. */
 export function WorkspaceTabsPage<Value extends string>({
-  title, label, options, value, onChange, actions, children,
+  title, label, options, value, onChange, actions, beforeTabs, children,
 }: WorkspaceTabsPageProps<Value>) {
   const id = useId()
   const listRef = useRef<HTMLDivElement>(null)
@@ -47,6 +48,7 @@ export function WorkspaceTabsPage<Value extends string>({
 
   return (
     <Page title={title} className="trada-workspace-tabs-page">
+      {beforeTabs}
       <div className="trada-workspace-tabs__bar" role="toolbar" aria-label={`${label}切换`}>
         <ScrollArea className="trada-workspace-tabs__scroll" ref={listRef} viewportClassName="trada-workspace-tabs__list" viewportProps={{ role: 'tablist', 'aria-label': label, 'aria-orientation': 'horizontal' }}>
           {options.map((option, index) => (

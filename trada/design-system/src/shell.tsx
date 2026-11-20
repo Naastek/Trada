@@ -102,7 +102,7 @@ export function SidebarCollapseButton({
   )
 }
 
-/** Sidebar 软件切换菜单：FormDesk / Stoka / PassAuth 跳转。两个 app 共用一致的折叠菜单结构。 */
+/** Shared desktop software switch for expanded and collapsed sidebars. */
 export function AppSwitchMenu({
   options,
   collapsed = false,
@@ -117,11 +117,11 @@ export function AppSwitchMenu({
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const menuId = useId()
   useEffect(() => { if (collapsed) setOpen(false) }, [collapsed])
-  if (collapsed) return null
   const groups = groupAppSwitchOptions(options)
   return (
     <div className="sidebar-app-switch">
       <button className="sidebar-app-switch__summary" type="button" ref={triggerRef}
+        data-collapsed={collapsed || undefined} aria-label={label} title={collapsed ? label : undefined}
         aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
         onClick={(event) => { setKeyboardOpen(event.detail === 0); setOpen((value) => !value) }}
         onKeyDown={(event) => {
@@ -129,10 +129,12 @@ export function AppSwitchMenu({
           event.preventDefault(); setKeyboardOpen(true); setOpen(true)
         }}>
         <span aria-hidden="true" className="sidebar-app-switch__icon"><ArrowLeftRight size={15} /></span>
-        <span className="sidebar-app-switch__label">{label}</span>
-        <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
+        {collapsed ? null : <>
+          <span className="sidebar-app-switch__label">{label}</span>
+          <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
+        </>}
       </button>
-      <FloatingPopover open={open} onClose={() => setOpen(false)} anchorRef={triggerRef} placement="top-start"
+      <FloatingPopover open={open} onClose={() => setOpen(false)} anchorRef={triggerRef} placement={collapsed ? "right-end" : "top-start"}
         width={208} role="menu" label={label} id={menuId} initialFocus={keyboardOpen} exclusiveGroup="app-switch"
         className="sidebar-app-switch__menu">
         {groups.map((group) => (
@@ -260,7 +262,7 @@ export function AppShell({
   mobile,
   overlay,
   statusBanner,
-  collapsedModifier = 'app-shell--sidebar-collapsed',
+  collapsedModifier,
   mainClassName = 'main-content',
   brandRowClassName = 'sidebar-top',
   brandHiddenWhenCollapsed = false,
@@ -285,7 +287,7 @@ export function AppShell({
   overlay?: ReactNode
   /** Persistent session/preview state, above app content in desktop and mobile layouts. */
   statusBanner?: ReactNode
-  /** Some apps historically used `app-shell--collapsed`; default matches the shared shell.css. */
+  /** Additional app-local class for collapsed sidebars. */
   collapsedModifier?: string
   /** Main content class. Defaults to `main-content`; FormDesk keeps `main-area`. */
   mainClassName?: string
@@ -303,8 +305,11 @@ export function AppShell({
     open: mobile.menuOpen,
     onClose: mobile.onToggleMenu,
   })
+  const shellClassName = collapsed
+    ? ['app-shell', 'app-shell--sidebar-collapsed', collapsedModifier].filter(Boolean).join(' ')
+    : 'app-shell'
   return (
-    <div className={collapsed ? `app-shell ${collapsedModifier}` : 'app-shell'}>
+    <div className={shellClassName}>
       <header className="mobile-header" ref={mobileHeaderRef}>
         <div className="mobile-header__brand">
           <strong>{mobileTitle}</strong>
@@ -341,12 +346,10 @@ export function AppShell({
           />
         </div>
         <ScrollArea className="sidebar-navigation" viewportClassName="sidebar-navigation__viewport">{nav}</ScrollArea>
-        {collapsed ? null : (
-          <div className="sidebar-switch-cluster">
-            <SidebarReleaseVersion version={version} appKey={appSwitchOptions.find((option) => option.current)?.key} />
-            <AppSwitchMenu options={appSwitchOptions} />
-          </div>
-        )}
+        <div className="sidebar-switch-cluster">
+          {collapsed ? null : <SidebarReleaseVersion version={version} appKey={appSwitchOptions.find((option) => option.current)?.key} />}
+          <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} />
+        </div>
         <div className="sidebar-end">
           <div className="sidebar-footer">{footer}</div>
         </div>

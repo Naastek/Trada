@@ -189,7 +189,7 @@ export function DraftWorkbench({
                             <FieldFrame messageId={`vehicle-receiving-${vehicleIndex}`} description={feedback.description ? <span role="status">{feedback.description}</span> : undefined} error={feedback.error}>
                               <input aria-label={`第${vehicleIndex}车送达仓`} aria-invalid={Boolean(feedback.error) || undefined} aria-describedby={[feedback.description ? `vehicle-receiving-${vehicleIndex}-description` : '', feedback.error ? `vehicle-receiving-${vehicleIndex}-error` : ''].filter(Boolean).join(' ') || undefined} placeholder="送达仓" readOnly={isReadOnly} value={primary.receiverWarehouseName || primary.destinationName || ''} onChange={event => updateVehicleFields(primaryIndex, 'receiverWarehouseName', event.target.value)} />
                             </FieldFrame>
-                            {feedback.candidates.length > 1 ? <SelectField showEmptyOption={false} label="确认收货仓库" ariaLabel={`第${vehicleIndex}车确认收货仓库`} value={primary.receiverWarehouseId || ''} options={feedback.candidates.map(row => ({ value: row.id, label: `${row.warehouseName} · ${row.receiverAddress || '地址待补'}` }))} onChange={value => updateVehicleFields(primaryIndex, 'receiverWarehouseId', value)} disabled={isReadOnly} /> : null}
+                            {feedback.candidates.length > 1 ? <SelectField showEmptyOption={false} label="确认收货仓库" ariaLabel={`第${vehicleIndex}车确认收货仓库`} value={primary.receiverWarehouseId || ''} options={feedback.candidates.map(row => ({ value: row.id, label: `${row.warehouseName}（${row.receiverAddress || '地址待补'}）` }))} onChange={value => updateVehicleFields(primaryIndex, 'receiverWarehouseId', value)} disabled={isReadOnly} /> : null}
                           </>
                         })()}
                         <input aria-label={`第${vehicleIndex}车收货人`} placeholder="收货人" readOnly={isReadOnly} value={primary.receiverName ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverName', event.target.value)} />
@@ -506,7 +506,7 @@ export function DraftWorkbench({
                   const feedback = receivingFeedback(bootstrap, draft.customerId, draft, legacyGroupCustomer, recognitionAttempted)
                   return <>
                     <TextField label="收货仓" value={draft.receiverWarehouseName || draft.destinationName} onChange={value => updateDraft('receiverWarehouseName', value)} description={feedback.description ? <span role="status">{feedback.description}</span> : undefined} error={feedback.error} highlight={hasMissingField('收货仓')} readOnly={isReadOnly} />
-                    {feedback.candidates.length > 1 ? <SelectField showEmptyOption={false} label="确认收货仓库" ariaLabel="确认收货仓库" value={draft.receiverWarehouseId || ''} options={feedback.candidates.map(row => ({ value: row.id, label: `${row.warehouseName} · ${row.receiverAddress || '地址待补'}` }))} onChange={value => updateDraft('receiverWarehouseId', value)} disabled={isReadOnly} /> : null}
+                    {feedback.candidates.length > 1 ? <SelectField showEmptyOption={false} label="确认收货仓库" ariaLabel="确认收货仓库" value={draft.receiverWarehouseId || ''} options={feedback.candidates.map(row => ({ value: row.id, label: `${row.warehouseName}（${row.receiverAddress || '地址待补'}）` }))} onChange={value => updateDraft('receiverWarehouseId', value)} disabled={isReadOnly} /> : null}
                   </>
                 })()}
                 <TextField label="收货人" value={draft.receiverName} onChange={(value) => updateDraft('receiverName', value)} highlight={hasMissingField('收货人')} readOnly={isReadOnly} />

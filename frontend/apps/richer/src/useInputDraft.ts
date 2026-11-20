@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { ApiError } from './api'
@@ -150,7 +151,7 @@ export function useInputDraft(options: UseInputDraftOptions) {
       return response.draft
     } catch (cause) {
       if (!isCurrent(requestContext) || (cause instanceof DOMException && cause.name === 'AbortError')) throw cause
-      const message = cause instanceof Error ? cause.message : '草稿保存失败'
+      const message = errorMessage(cause, '草稿保存失败')
       setError(message)
       setSaveState(isVersionConflict(cause) ? 'conflict' : 'failed')
       throw cause
@@ -196,7 +197,7 @@ export function useInputDraft(options: UseInputDraftOptions) {
       return response.attachment
     }).catch((cause) => {
       if (isCurrent(requestContext) && !(cause instanceof DOMException && cause.name === 'AbortError')) {
-        setError(cause instanceof Error ? cause.message : '附件上传失败')
+        setError(errorMessage(cause, '附件上传失败'))
         setSaveState(isVersionConflict(cause) ? 'conflict' : 'failed')
       }
       throw cause
@@ -256,7 +257,7 @@ export function useInputDraft(options: UseInputDraftOptions) {
         if (!isCurrent(requestContext) || (cause instanceof DOMException && cause.name === 'AbortError')) throw cause
         const deterministic = cause instanceof ApiError && cause.status < 500
         if (deterministic) submissionRef.current = null
-        setError(cause instanceof Error ? cause.message : '提交结果暂时无法确认，请重试提交')
+        setError(errorMessage(cause, '提交结果暂时无法确认，请重试提交'))
         setSaveState(isVersionConflict(cause) ? 'conflict' : 'failed')
         throw cause
       }
@@ -301,7 +302,7 @@ export function useInputDraft(options: UseInputDraftOptions) {
     }).catch((cause) => {
       if (controller.signal.aborted || contextRef.current !== contextKey) return
       loadingRef.current = false
-      setError(cause instanceof Error ? cause.message : '草稿加载失败')
+      setError(errorMessage(cause, '草稿加载失败'))
       setSaveState('failed')
     })
     return () => controller.abort()

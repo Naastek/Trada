@@ -16,7 +16,11 @@ function notifySessionExpired() {
 }
 async function request<T>(path: string, init: RequestInit = {}) {
   const response = await fetch(`${root}${path}`, { ...init, credentials: 'include', headers: { 'content-type': 'application/json', ...init.headers } })
-  if (!response.ok) { if (response.status === 401) notifySessionExpired(); const body = await response.json().catch(() => null) as { message?: string } | null; throw new ApiError(body?.message || `请求失败（${response.status}）`, response.status) }
+  if (!response.ok) {
+    if (response.status === 401) notifySessionExpired()
+    const body = response.status < 500 ? await response.json().catch(() => null) : null
+    throw new ApiError(typeof body?.message === 'string' ? body.message.trim() : '', response.status)
+  }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
 export const calculatorApi = {
@@ -28,12 +32,12 @@ export const calculatorApi = {
   async refreshPassAuthSession(signal: AbortSignal) {
     const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { credentials: 'include', headers: { accept: 'application/json' }, signal })
     if (response.status === 401) { notifySessionExpired(); return }
-    if (!response.ok) throw new ApiError(`PassAuth 会话刷新失败（${response.status}）`, response.status)
+    if (!response.ok) throw new ApiError('会话检查失败，请重试。', response.status)
     const body = await response.json() as { account?: unknown }
     if (!body.account) notifySessionExpired()
   },
   async logout() {
     const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, { method: 'POST', credentials: 'include' })
-    if (!response.ok) { const body = await response.json().catch(() => null) as { message?: string } | null; throw new ApiError(body?.message || '退出登录失败', response.status) }
+    if (!response.ok) throw new ApiError('退出失败，请重试。', response.status)
   },
 }

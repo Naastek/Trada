@@ -6,23 +6,6 @@
 @import '@trada/ui/styles/workspaceTabs.css';
 
 :root {
-  --color-app-bg: #e8e4db;
-  --color-surface: #fbf9f4;
-  --color-surface-alt: #f3eee3;
-  --color-surface-control: #fffefa;
-  --color-surface-muted: #ece8df;
-  --color-surface-raised: rgba(251, 249, 244, 0.94);
-  --color-surface-active: #f1ece1;
-  --color-panel: rgba(251, 249, 244, 0.88);
-  --color-text: #1c2a25;
-  --color-heading: #1c2a25;
-  --color-text-secondary: #565f59;
-  --color-text-faint: #a89f92;
-  --color-border-subtle: rgba(28, 42, 37, 0.1);
-  --color-border-panel: rgba(28, 42, 37, 0.1);
-  --color-border-medium: rgba(28, 42, 37, 0.16);
-  --color-divider: rgba(28, 42, 37, 0.1);
-  --color-danger: #8b2f2f;
   --color-danger-strong: #9f2f2f;
   --color-danger-border: rgba(177, 36, 36, 0.72);
   --color-danger-surface: #fff1ee;
@@ -31,13 +14,7 @@
   --color-optional-surface: #eef8ff;
   --color-warning-text: #4b341b;
   --color-warning-border: rgba(117, 77, 36, 0.2);
-  --color-warning-surface: #fff7e6;
-  --shadow-panel: 0 24px 60px rgba(20, 31, 26, 0.12);
-  --shadow-floating: 0 18px 42px rgba(27, 38, 33, 0.18);
-  --shadow-soft: 0 8px 20px rgba(27, 38, 33, 0.08);
   --control-height: var(--trada-control-height);
-  --sidebar-width: 184px;
-  --sidebar-collapsed-width: 72px;
   --font-serif: var(--font-display);
   color: var(--color-text);
   background: var(--color-app-bg);
@@ -317,35 +294,6 @@ button {
   font-size: 13px;
 }
 
-.app-shell--sidebar-collapsed .sidebar {
-  align-items: center;
-  padding-inline: 12px;
-}
-
-.sidebar-top {
-  width: 100%;
-  min-height: 34px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-}
-
-.app-shell--sidebar-collapsed .sidebar-top {
-  grid-template-columns: 1fr;
-  justify-items: center;
-}
-
-.sidebar-top > .sidebar-collapse-button {
-  grid-column: 2;
-  grid-row: 1;
-}
-
-.app-shell--sidebar-collapsed .sidebar-collapse-button {
-  grid-column: 1;
-  place-self: center;
-}
-
 .nav-list {
   width: 100%;
   display: grid;
@@ -365,25 +313,6 @@ button {
   height: 1px;
   margin: 8px 0;
   background: color-mix(in srgb, var(--color-sidebar-text) 13%, transparent);
-}
-
-.sidebar-app-switch {
-  margin-top: auto;
-}
-
-.app-shell--sidebar-collapsed .brand-block,
-.app-shell--sidebar-collapsed .sidebar-app-switch,
-.app-shell--sidebar-collapsed .sidebar-footer div {
-  display: none;
-}
-
-.app-shell--sidebar-collapsed .nav-item__label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
 }
 
 .sidebar-account-nav + .sidebar-footer {

@@ -80,7 +80,7 @@ describe('PassAuth UI', () => {
     const original = fetchMock.getMockImplementation()!
     let fail = false
     fetchMock.mockImplementation(async (input, init) => {
-      if (fail && String(input).includes('/auth-user-operator/business-permissions')) throw new Error('权限重新读取失败')
+      if (fail && String(input).includes('/auth-user-operator/business-permissions')) throw new TypeError('Failed to fetch')
       return original(input, init)
     })
     const user = userEvent.setup()
@@ -93,7 +93,7 @@ describe('PassAuth UI', () => {
     await user.click(within(nav).getByRole('button', { name: /Folio/ }))
     fail = true
     await user.click(within(nav).getByRole('button', { name: /FormDesk/ }))
-    await screen.findAllByText('权限重新读取失败')
+    await screen.findAllByText('业务权限暂不可用')
     const checkbox = screen.getByRole('checkbox', { name: /Customer B/i })
     expect(checkbox).toBeChecked()
     expect(checkbox).toBeDisabled()
@@ -109,12 +109,12 @@ describe('PassAuth UI', () => {
     const fetchMock = mockFetchForAdmin()
     const original = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (input, init) => {
-      if (String(input).endsWith('/auth-user-operator/business-permissions')) throw new Error('业务权限连接失败')
+      if (String(input).endsWith('/auth-user-operator/business-permissions')) throw new TypeError('Failed to fetch')
       return original(input, init)
     })
     window.history.replaceState(null, '', '/?view=permissions&account=auth-user-operator&section=business&permissionApp=formdesk')
     render(<App />)
-    const errors = await screen.findAllByText('业务权限连接失败')
+    const errors = await screen.findAllByText('业务权限暂不可用')
     expect(errors.find(element => element.closest('.business-permission-section') && !element.closest('[hidden]'))).toBeVisible()
   })
 
@@ -333,7 +333,7 @@ describe('PassAuth UI', () => {
     await user.type(within(formDeskModule).getByLabelText(/输入 operator 确认 FormDesk/i), 'operator')
     await user.click(within(formDeskModule).getByRole('button', { name: /保存 FormDesk/i }))
 
-    expect(await within(formDeskModule).findByText('FormDesk override proxy failed')).toBeInTheDocument()
+    expect(await within(formDeskModule).findByText('FormDesk 权限更新失败')).toBeInTheDocument()
     expect(within(formDeskModule).queryByText('FormDesk 权限已保存')).not.toBeInTheDocument()
   })
 

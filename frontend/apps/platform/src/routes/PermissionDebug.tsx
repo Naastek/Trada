@@ -7,7 +7,7 @@ import { SelectField } from '@trada/ui/form'
 import { Page } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 
-import {
+import { requestErrorMessage,
   getBusinessPermissions,
   getModuleAccessStatus,
   listAccounts,
@@ -196,7 +196,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
         })
       } catch (error) {
         if (!isCurrent) return
-        setErrorMessage(error instanceof Error ? error.message : '无法加载账号列表')
+        setErrorMessage(requestErrorMessage(error, '无法加载账号列表'))
       } finally {
         if (isCurrent) {
           setIsLoadingAccounts(false)
@@ -243,7 +243,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
         setPermissions(permissionsResponse)
       } catch (error) {
         if (!isCurrent) return
-        setErrorMessage(error instanceof Error ? error.message : '无法加载权限检查视角')
+        setErrorMessage(requestErrorMessage(error, '无法加载权限检查视角'))
       } finally {
         if (isCurrent) {
           setIsLoadingPermissions(false)

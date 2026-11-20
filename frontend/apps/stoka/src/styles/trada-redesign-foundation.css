@@ -1,35 +1,6 @@
 /* Stoka-only visual redesign layer. Keep this last in App.css. */
 
 :root {
-
-  --color-app-bg: #e8e4db;
-  --color-surface: #fbf9f4;
-  --color-surface-subtle: #f5f0e7;
-  --color-surface-alt: #f3eee3;
-  --color-surface-control: #fffefa;
-  --color-surface-muted: #ece8df;
-  --color-surface-raised: rgba(251, 249, 244, 0.94);
-  --color-surface-active: #f1ece1;
-  --color-panel: #fbf9f4;
-
-  --color-text: #1c2a25;
-  --color-text-primary: #1c2a25;
-  --color-heading: #1c2a25;
-  --color-text-secondary: #565f59;
-  --color-text-faint: #a89f92;
-
-  --color-border: rgba(28, 42, 37, 0.1);
-  --color-border-subtle: rgba(28, 42, 37, 0.08);
-  --color-border-panel: rgba(28, 42, 37, 0.1);
-  --color-border-medium: rgba(28, 42, 37, 0.16);
-  --color-divider: rgba(28, 42, 37, 0.1);
-
-  --color-ok-soft: #eaf3ec;
-  --color-warning-soft: #fdf6ea;
-  --color-warning-surface: #fff9ef;
-  --color-danger: #a5402f;
-  --color-danger-soft: #f8ebe6;
-
   --coverage-covered-bg: #eaf3ec;
   --coverage-covered-fg: #1f7d5a;
   --coverage-covered-soft-bg: #f2f8f2;
@@ -52,10 +23,6 @@
   --trend-series-balance: var(--color-ok);
   --trend-series-inbound: var(--color-ok);
 
-  --shadow-panel: 0 24px 60px rgba(20, 31, 26, 0.14);
-  --shadow-floating: 0 30px 80px rgba(20, 31, 26, 0.22);
-  --shadow-soft: 0 8px 20px rgba(20, 31, 26, 0.08);
-  --shadow-hairline: 0 1px 0 rgba(20, 31, 26, 0.03);
   --trada-z-tooltip: var(--trada-z-popover);
   --stoka-panel-bg: rgba(251, 249, 244, 0.92);
   --stoka-panel-bg-solid: #fbf9f4;
@@ -63,9 +30,6 @@
   --stoka-matrix-line: rgba(28, 42, 37, 0.13);
   --stoka-matrix-line-strong: rgba(28, 42, 37, 0.18);
   --stoka-row-hover: #f6f2e9;
-  --radius: 8px;
-  --radius-sm: 6px;
-
 
   color: var(--color-text);
   background: var(--color-app-bg);

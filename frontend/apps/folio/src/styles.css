@@ -1,20 +1,24 @@
 @import './FolioTasksPage.css';
 .folio-nav { display: grid; gap: 4px; }
 .folio-nav .nav-item { width: 100%; cursor: pointer; }
-.folio-workspace-toolbar {
+.trada-floating-toolbar.folio-workspace-toolbar {
+  position: static;
+  z-index: auto;
+  margin: 0;
   width: 100%;
   justify-content: space-between;
   flex-wrap: nowrap;
   gap: 8px 16px;
 }
-.folio-workspace-toolbar__actions {
+.folio-workspace-toolbar__actions,
+.folio-workspace-toolbar__secondary-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  flex-wrap: nowrap;
   margin-left: auto;
 }
+.folio-workspace-toolbar__secondary-actions { flex-wrap: wrap; }
 .folio-table-wrap { border: 1px solid var(--color-border, #d9d9d9); border-radius: 8px; }
 .folio-contacts__toolbar { display: flex; align-items: end; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .folio-contacts__table { width: 100%; }
@@ -72,6 +76,7 @@
 }
 .folio-sort:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 .folio-readonly { margin: 0 0 12px; color: var(--color-text-muted, #666); }
+.trada-workspace-tabs__panel > .folio-readonly { margin-bottom: 0; }
 .folio-editor { width: min(820px, calc(100vw - 32px)); }
 .folio-sku-field-pair { display: flex; align-items: flex-start; gap: 16px; flex: 1 1 100%; min-width: min(320px, 100%); max-width: 100%; }
 .folio-sku-field-pair > .field:first-child { flex: 1 1 200px; min-width: 0; }
@@ -86,7 +91,7 @@
 .folio-projection__conflicts { margin-top: 8px; }
 .folio-conflict { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px; border-bottom: 1px solid var(--color-border, #ddd); }
 .folio-conflict > span:last-child { display: flex; gap: 6px; flex-wrap: wrap; }
-.folio-embedded { height: 100dvh; min-height: 0; overflow: hidden; background: var(--color-canvas, #fff); }
+.folio-embedded { height: 100dvh; min-height: 0; overflow: hidden; background: var(--color-app-bg); }
 .folio-history { min-width: 0; }
 .folio-history__list { margin: 8px 0; padding: 0; list-style: none; }
 .folio-history__list > li { padding: 10px 0; border-top: 1px solid var(--color-border, #ddd); }
@@ -105,9 +110,11 @@
 .folio-history__table th, .folio-history__table td { padding: 7px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-border, #ddd); white-space: pre-wrap; overflow-wrap: anywhere; }
 .folio-history__table th { font-weight: 600; }
 .folio-history__table th:first-child { width: 25%; }
-@media (max-width: 640px) {
-  .folio-workspace-toolbar,
-  .folio-workspace-toolbar__actions,
+@media (max-width: 1023px) {
+  .trada-floating-toolbar.folio-workspace-toolbar,
+  .folio-workspace-toolbar__actions { flex-wrap: wrap; }
+}
+@media (max-width: 760px) {
   .folio-table-toolbar { flex-wrap: wrap; }
   .folio-workspace-toolbar__actions .primary-button,
   .folio-workspace-toolbar__actions .secondary-button { flex: 1; }

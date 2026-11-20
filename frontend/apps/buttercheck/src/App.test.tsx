@@ -136,6 +136,17 @@ describe('为了黄油！单工作台', () => {
     expect(screen.queryByText('截图不可用')).not.toBeInTheDocument()
   })
 
+  it('discards unsubmitted supplemental text when the dialog is canceled', async () => {
+    render(<App />)
+    const supplement = await screen.findByRole('button', { name: '补充资料' })
+    fireEvent.click(supplement)
+    fireEvent.change(screen.getByLabelText('粘贴文字信息'), { target: { value: '待提交示例' } })
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(supplement)
+    expect(screen.getByLabelText('粘贴文字信息')).toHaveValue('')
+    expect(screen.getByRole('button', { name: '上传并识别' })).toBeDisabled()
+  })
+
   it('keeps prior material when restart session clearing fails', async () => {
     clearFails = true
     render(<App />)
@@ -143,7 +154,7 @@ describe('为了黄油！单工作台', () => {
     fireEvent.click(screen.getByRole('button', { name: '重新开始' }))
     await screen.findByText('将清除本次所有附件和核对结果，且无法恢复。')
     fireEvent.click(screen.getByRole('button', { name: '清除并重新开始' }))
-    await screen.findByText('清除当前核对失败，请重试退出。')
+    await within(screen.getByRole('dialog', { name: '重新开始核对' })).findByText('重新开始失败，请重试。')
     expect(screen.getByText('华东 2 月送货单.pdf')).toBeInTheDocument()
   })
 

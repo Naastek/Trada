@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
@@ -71,7 +72,7 @@ export function ContributionDashboard({ boot, onOpenDeal }: { boot: Bootstrap; o
     void contributionApi.report(filters).then(report => {
       if (id === requestId.current) setResult(report)
     }).catch(cause => {
-      if (id === requestId.current) setError(cause instanceof Error ? cause.message : '经营贡献加载失败')
+      if (id === requestId.current) setError(errorMessage(cause, '经营贡献加载失败'))
     }).finally(() => {
       if (id === requestId.current) setLoading(false)
     })

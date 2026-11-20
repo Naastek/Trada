@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Button } from '@trada/ui/controls'
 import { evaluatePassword } from '@trada/shared/passwordPolicy'
 
-import { changeOwnPassword } from '../api'
+import { requestErrorMessage, changeOwnPassword } from '../api'
 import { ToastMessage } from './Toast'
 import { PasswordStrength } from './PasswordStrength'
 
@@ -37,7 +37,7 @@ export function ChangeOwnPasswordPanel({
       setMessage('密码修改成功，请重新登录')
       onPasswordChanged?.()
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '密码修改失败')
+      setMessage(requestErrorMessage(error, '密码修改失败'))
     } finally {
       setIsSaving(false)
     }
@@ -55,9 +55,10 @@ export function ChangeOwnPasswordPanel({
         {username ? (
           <input autoComplete="username" hidden name="username" readOnly type="text" value={username} />
         ) : null}
-        <label>
+        <label className="passauth-field">
           当前密码
           <input
+            className="passauth-text-input"
             autoComplete="current-password"
             id="own-current-password"
             name="currentPassword"
@@ -66,9 +67,10 @@ export function ChangeOwnPasswordPanel({
             onChange={(event) => setCurrentPassword(event.target.value)}
           />
         </label>
-        <label>
+        <label className="passauth-field">
           新密码
           <input
+            className="passauth-text-input"
             autoComplete="new-password"
             id="own-new-password"
             name="newPassword"

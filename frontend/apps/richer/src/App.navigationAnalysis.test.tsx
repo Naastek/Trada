@@ -265,7 +265,8 @@ describe('Richer management accounting workspace', () => {
     expect(ledgerSummary).toHaveTextContent('已登记订单1 笔')
     expect(screen.getByText('采购合同 v1 / 销售合同 v1')).toBeInTheDocument()
     expect(screen.queryByText('vnull')).not.toBeInTheDocument()
-    const brand = screen.getAllByText('Richer', { selector: 'strong' })[0].parentElement
+    const brand = screen.getAllByText('Richer', { selector: 'strong' })
+      .find(element => element.closest('.sidebar'))?.parentElement
     expect(brand).toHaveTextContent('Richer')
     expect(brand).toHaveTextContent('管理会计')
     for (const path of Object.keys(responses).filter((path) => path !== `${API}/settings/api` && path !== `${API}/customer-titles` && path !== `${API}/folio-intake`)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
@@ -348,7 +349,8 @@ describe('Richer management accounting workspace', () => {
     await waitFor(() => expect(container.querySelector('.sidebar-user-menu__role')).toHaveTextContent(new RegExp(`^${label}$`)))
     expect(container.querySelector('.sidebar-user-menu__identity')).not.toHaveTextContent(/范围|权限 key|角色键/)
     fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
-    expect(container.querySelector('.richer-mobile-menu__user span')).toHaveTextContent(new RegExp(`^${label}$`))
+    expect(container.querySelector('.mobile-header__brand')).toHaveTextContent(`（${label}）`)
+    expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByText(label)).not.toBeInTheDocument()
   })
   it('shows one shared logout error with a retry action on mobile', async () => {
     const fetch = mockApi({}, 201, 503); render(<App />)
@@ -393,7 +395,6 @@ describe('Richer management accounting workspace', () => {
     await screen.findByText('预估经营毛利')
     fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
     expect(await screen.findByText('Qwen（千问）合同识别')).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'AI 与文档' })).toHaveAttribute('aria-selected', 'true')
     const settingsSummary = screen.getByRole('group', { name: '系统状态摘要' })
     expect(settingsSummary).toHaveTextContent('合同识别不可用')
     expect(settingsSummary).toHaveTextContent('视觉输入可用')
@@ -424,11 +425,13 @@ describe('Richer management accounting workspace', () => {
     render(<App />); expect(await screen.findByRole('group', { name: '经营摘要' })).toHaveTextContent('11,999,999,999,980,014.48 CNY')
     expect(screen.getAllByText('2026-08-02').length).toBeGreaterThan(0); expect(screen.queryByText('2026-08-02T16:00:00.000Z')).not.toBeInTheDocument()
   })
-  it('opens a single-column, accessible mobile drawer with compact account actions', async () => {
+  it('uses shared mobile navigation items without repeating account identity', async () => {
     mockApi(); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const drawer = screen.getByRole('navigation', { name: '手机导航' }); expect(drawer).toHaveClass('mobile-menu')
-    const content = drawer.querySelector('.richer-mobile-menu-content'); expect(content).not.toBeNull(); expect(content?.querySelector('nav')).toBeNull()
-    expect(content?.querySelector('.richer-mobile-menu__nav')).not.toBeNull(); expect(content?.textContent).toContain('经营分析'); expect(content?.textContent).toContain('经营看板'); expect(content?.textContent).toContain('业务中心'); expect(content?.textContent).toContain('业务地图'); expect(content?.textContent).toContain('全局台账'); expect(content?.textContent).toContain('资料与治理'); expect(content?.textContent).toContain('林可'); expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
+    for (const label of ['经营看板', '业务地图', '全局台账', '退出登录']) {
+      expect(within(drawer).getByRole('button', { name: label })).toHaveClass('mobile-menu__item')
+    }
+    expect(within(drawer).queryByText('林可')).not.toBeInTheDocument()
     const appSwitchLinks = within(drawer).getAllByRole('link')
     expect(appSwitchLinks.map((link) => link.getAttribute('href'))).toEqual(appSwitchOptionsFor('richer').map((option) => option.href))
     for (const option of appSwitchOptionsFor('richer')) expect(within(drawer).getByRole('link', { name: `${option.label} ${option.description}` })).toBeInTheDocument()

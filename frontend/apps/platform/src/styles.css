@@ -1,31 +1,7 @@
-@import '@trada/ui/styles/foundation.css';
-@import '@trada/ui/styles/shell.css';
-@import '@trada/ui/styles/components.css';
+@import '@trada/ui/styles.css';
 
 :root {
-  color-scheme: light;
-  --color-app-bg: #e8e4db;
-  --color-surface: #fbf9f4;
-  --color-surface-alt: #f3eee3;
-  --color-text: #1c2a25;
-  --color-heading: #1c2a25;
-  --color-text-secondary: #565f59;
-  --color-text-faint: #a89f92;
-  --color-border-panel: rgba(28, 42, 37, 0.1);
-  --color-border-medium: rgba(28, 42, 37, 0.16);
-  --sidebar-bg: var(--color-sidebar-bg);
-  --sidebar-text: var(--color-sidebar-text);
-  --sidebar-muted: var(--color-sidebar-muted);
-  --sidebar-hover: var(--color-sidebar-hover);
-  --sidebar-width: 184px;
-  --sidebar-collapsed-width: 72px;
   --space-inline: 14px;
-  background: var(--color-app-bg);
-  color: var(--color-text);
-  font-family: var(--font-body);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  font-variant-numeric: tabular-nums;
 }
 
 * {
@@ -37,17 +13,12 @@ body {
   background: var(--color-app-bg);
 }
 
-button,
-input {
-  font: inherit;
-}
-
 button {
   cursor: pointer;
 }
 
 button:disabled,
-input:disabled {
+.passauth-text-input:disabled {
   cursor: not-allowed;
   opacity: 0.58;
 }
@@ -82,23 +53,20 @@ h3 {
   letter-spacing: 0;
 }
 
-input {
+.passauth-text-input {
   min-height: var(--trada-control-height);
-  border: 1px solid #c9d0cb;
+  border: 1px solid var(--color-border-control);
   border-radius: 6px;
-  background: #ffffff;
-  color: #17201c;
-}
-
-input {
+  background: var(--color-surface-control);
+  color: var(--color-text);
   width: 100%;
   padding: 5px 9px;
 }
 
-label {
+.passauth-field {
   display: grid;
   gap: 5px;
-  color: #44504a;
+  color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 650;
 }
@@ -140,14 +108,6 @@ label {
   color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 600;
-  line-height: 1.3;
-}
-
-.login-destination-category-english {
-  color: var(--color-text-muted);
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0.03em;
   line-height: 1.3;
 }
 
@@ -216,9 +176,9 @@ label {
 .login-panel,
 .message-panel {
   width: min(420px, 100%);
-  border: 1px solid #cfd6d1;
+  border: 1px solid var(--color-border-medium);
   border-radius: var(--radius);
-  background: #ffffff;
+  background: var(--color-surface-control);
   padding: var(--panel-padding);
 }
 
@@ -246,7 +206,7 @@ label {
 
 .login-version {
   margin: 0;
-  color: #607069;
+  color: var(--color-text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
@@ -271,7 +231,7 @@ label {
 .password-strength {
   display: grid;
   gap: 7px;
-  color: #48564f;
+  color: var(--color-text-secondary);
   font-size: 12px;
 }
 
@@ -286,23 +246,23 @@ label {
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: #e4e9e6;
+  background: var(--color-border);
 }
 
 .password-strength-meter > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: #a63f32;
+  background: var(--color-danger);
   transition: width 120ms ease, background-color 120ms ease;
 }
 
 .password-strength-meter--3 > span {
-  background: #b57b1d;
+  background: var(--color-warning);
 }
 
 .password-strength-meter--4 > span {
-  background: #23724e;
+  background: var(--color-ok);
 }
 
 .password-requirement-list {
@@ -315,11 +275,11 @@ label {
 }
 
 .password-requirement-list .is-met {
-  color: #23724e;
+  color: var(--color-ok);
 }
 
 .password-requirement-list .is-missing {
-  color: #8f2e24;
+  color: var(--color-danger);
 }
 
 .module-launcher-grid {
@@ -333,17 +293,17 @@ label {
   display: grid;
   gap: 4px;
   min-height: 76px;
-  border: 1px solid #cfd8d2;
+  border: 1px solid var(--color-border-medium);
   border-radius: 8px;
-  background: #fbfcfb;
-  color: #17201c;
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
   padding: 12px;
   text-decoration: none;
 }
 
 .module-launcher-link:hover {
-  border-color: #8fb3a2;
-  background: #f4faf6;
+  border-color: var(--color-border-medium);
+  background: var(--color-brand-soft);
 }
 
 .passauth-layout {
@@ -357,16 +317,19 @@ label {
   grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
 }
 
-.passauth-sidebar {
+.passauth-sidebar-scroll-area {
   position: sticky;
   top: 0;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--color-sidebar-bg);
+}
+
+.passauth-sidebar {
   display: flex;
   flex-direction: column;
   gap: var(--panel-gap);
-  height: 100vh;
-  overflow: hidden;
-  background: var(--sidebar-bg);
-  color: var(--sidebar-text);
+  color: var(--color-sidebar-text);
   padding: 14px 12px;
 }
 
@@ -396,14 +359,14 @@ label {
 }
 
 .passauth-sidebar-brand strong {
-  color: var(--sidebar-text);
+  color: var(--color-sidebar-text);
   font-family: var(--font-body);
   font-size: 21px;
   line-height: 1.2;
 }
 
 .passauth-sidebar-brand span {
-  color: var(--sidebar-muted);
+  color: var(--color-sidebar-muted);
   font-size: 12px;
   font-weight: 700;
 }
@@ -422,9 +385,9 @@ label {
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid rgba(247, 244, 236, 0.14);
+  border: 1px solid color-mix(in srgb, var(--color-sidebar-text) 14%, transparent);
   border-radius: 8px;
-  background: rgba(247, 244, 236, 0.08);
+  background: var(--color-sidebar-hover);
   padding: 10px;
 }
 
@@ -442,7 +405,7 @@ label {
 }
 
 .passauth-sidebar-account span {
-  color: var(--sidebar-muted);
+  color: var(--color-sidebar-muted);
   font-size: 12px;
 }
 
@@ -461,8 +424,6 @@ label {
 }
 
 .passauth-layout--sidebar-collapsed .passauth-sidebar-brand,
-.passauth-layout--sidebar-collapsed .sidebar-switch-cluster,
-.passauth-layout--sidebar-collapsed .sidebar-app-switch,
 .passauth-layout--sidebar-collapsed .sidebar-user-menu__identity,
 .passauth-layout--sidebar-collapsed .sidebar-user-menu__chevron {
   display: none;
@@ -496,7 +457,7 @@ label {
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  border-top: 1px solid rgba(247, 244, 236, 0.14);
+  border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 14%, transparent);
   padding-top: 12px;
 }
 
@@ -514,19 +475,19 @@ label {
 }
 
 .passauth-sidebar-footer strong {
-  color: var(--sidebar-text);
+  color: var(--color-sidebar-text);
   font-size: 13px;
 }
 
 .passauth-sidebar-footer span {
-  color: var(--sidebar-muted);
+  color: var(--color-sidebar-muted);
   font-size: 12px;
 }
 
 .passauth-sidebar .icon-button {
-  border-color: rgba(247, 244, 236, 0.18);
-  background: rgba(247, 244, 236, 0.08);
-  color: var(--sidebar-text);
+  border-color: color-mix(in srgb, var(--color-sidebar-text) 18%, transparent);
+  background: var(--color-sidebar-hover);
+  color: var(--color-sidebar-text);
 }
 
 .passauth-main {
@@ -535,7 +496,7 @@ label {
 
 .passauth-layout { height: 100dvh; min-height: 0; overflow: hidden; }
 .passauth-main-scroll-area { min-height: 0; }
-.passauth-sidebar-nav-scroll-area { flex: 1; min-height: 0; width: 100%; }
+.passauth-sidebar-nav-scroll-area { flex: 1 0 auto; width: 100%; }
 .checkbox-grid-scroll-area { border: 0; padding: 0; margin: 0; }
 
 .account-dashboard,
@@ -573,17 +534,17 @@ label {
   align-items: center;
   justify-content: space-between;
   min-height: 34px;
-  border: 1px solid #e2e7e2;
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: #fbfcfb;
+  background: var(--color-surface-subtle);
   padding: 6px 9px;
-  color: #17201c;
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 700;
 }
 
 .module-launcher-link span {
-  color: #607069;
+  color: var(--color-text-muted);
   font-size: 12px;
   font-weight: 750;
 }
@@ -597,7 +558,7 @@ label {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  border-bottom: 1px solid #d8ddd8;
+  border-bottom: 1px solid var(--color-border-medium);
   padding-bottom: 16px;
 }
 
@@ -611,7 +572,7 @@ label {
 
 .eyebrow {
   margin-bottom: 4px;
-  color: #5a6961;
+  color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 750;
   letter-spacing: 0;
@@ -623,7 +584,7 @@ label {
 .loading-state,
 .empty-state {
   margin-bottom: 0;
-  color: #5c6761;
+  color: var(--color-text-muted);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -633,12 +594,39 @@ label {
   align-items: center;
   gap: 6px;
   min-height: 28px;
-  border: 1px solid #aac8b9;
+  border: 1px solid var(--color-border-medium);
   border-radius: 6px;
-  background: #edf8f1;
-  color: #1f5b3d;
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
   padding: 5px 8px;
   font-size: 12px;
   font-weight: 750;
   white-space: nowrap;
+}
+
+.passauth-layout--sidebar-collapsed .sidebar-switch-cluster,
+.passauth-layout--sidebar-collapsed .passauth-sidebar-end {
+  width: 100%;
+}
+
+.passauth-layout--sidebar-collapsed .sidebar-app-switch__summary,
+.passauth-layout--sidebar-collapsed .sidebar-user-menu__trigger {
+  justify-content: center;
+}
+
+.passauth-layout--sidebar-collapsed .sidebar-app-switch__summary {
+  grid-template-columns: auto;
+}
+
+.passauth-layout--sidebar-collapsed .sidebar-app-switch__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.passauth-layout--sidebar-collapsed .sidebar-app-switch__chevron {
+  display: none;
 }

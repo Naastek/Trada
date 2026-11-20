@@ -47,7 +47,7 @@ export function SidebarUserMenu({ identity, userIdentity, children, productActio
       width={224} role="menu" label="用户菜单" id={menuId} initialFocus exclusiveGroup="sidebar-user"
       className="sidebar-user-menu__popover">
       <div role="presentation" onClick={(event) => {
-        if ((event.target as HTMLElement).closest('button:not(:disabled)')) setOpen(false)
+        if ((event.target as Element).closest('button:not(:disabled, .theme-selector__retry)')) setOpen(false)
       }}>
         <ThemeSelector withinMenu onSelect={() => { setOpen(false); triggerRef.current?.focus({ preventScroll: true }) }} />
         {preview?.onOpenPreview ? <SidebarUserMenuAction disabled={preview.previewBusy} icon={<Eye aria-hidden="true" size={16} />} label="只读模拟用户" onClick={preview.onOpenPreview} /> : null}

@@ -1,7 +1,9 @@
+import { requestErrorMessage } from '../errorMessage'
+import { TableActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Building2, ExternalLink, Eye, KeyRound, Link2, Pencil, Plus, Save, Search, ShieldCheck, Trash2, UsersRound, Workflow, X } from 'lucide-react'
-import { Button } from '@trada/ui/controls'
+import { TextAction, Button } from '@trada/ui/controls'
 import { Field, FormGrid, SelectField } from '@trada/ui/form'
 import { CollapsiblePanel, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
@@ -36,7 +38,7 @@ function editableDraft(source: FeishuConnection | import('../api/client').Feishu
 }
 const MASKED_APP_SECRET = '••••••••••••'
 const UNSUPPORTED_NATIVE_ACCOUNT_MESSAGE = '飞书创建审批实例 API 不支持原生“收款账户（account）”控件。请先在飞书审批定义中改用多行文本控件“报销款收款账户”，再重新读取、保存并校验审批定义。'
-function message(error: unknown) { return error instanceof Error ? error.message : '操作失败' }
+function message(error: unknown) { return requestErrorMessage(error, '操作失败') }
 function draftSignature(value: ReturnType<typeof emptyDraft>) { return JSON.stringify(value) }
 function hasMeaningfulDraft(value: ReturnType<typeof emptyDraft>) {
   return [value.name, value.approvalName, value.appId, value.appSecret, value.verificationToken, value.tenantKey, value.approvalCode, value.approvalDefinitionId, ...Object.values(value.fields), ...Object.values(value.categoryOptions)].some((entry) => entry.trim())
@@ -349,7 +351,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
             <td><code>{entry.appId || '未填写'}</code></td>
             <td>{'unsaved' in entry && entry.unsaved ? <span className="feishu-status-chip">草稿</span> : <span className={entry.enabled ? 'feishu-status-chip feishu-status-chip--success' : 'feishu-status-chip'}>{entry.enabled ? '已启用' : '已停用'}</span>}</td>
             <td>{entry.updatedAt ? new Date(entry.updatedAt).toLocaleString('zh-CN') : '-'}</td>
-            <td><div className="feishu-connections__actions"><Button icon={<Eye size={14} />} onClick={() => void selectConnection(entry.id)}>查看配置</Button>{'unsaved' in entry && entry.unsaved && entry.updatedAt ? <Button icon={<Trash2 size={14} />} variant="danger" onClick={() => void deleteDraft(entry.id, entry.name)}>删除草稿</Button> : null}{'unsaved' in entry && entry.unsaved ? null : <Button icon={<UsersRound size={14} />} onClick={() => onOpenIdentityMappings?.(entry.id)}>账号绑定管理</Button>}</div></td>
+            <td><TableActions><TextAction icon={<Eye size={14} />} onClick={() => void selectConnection(entry.id)}>打开配置</TextAction>{'unsaved' in entry && entry.unsaved && entry.updatedAt ? <TextAction icon={<Trash2 size={14} />} danger onClick={() => void deleteDraft(entry.id, entry.name)}>删除草稿</TextAction> : null}{'unsaved' in entry && entry.unsaved ? null : <TextAction icon={<UsersRound size={14} />} onClick={() => onOpenIdentityMappings?.(entry.id)}>账号绑定管理</TextAction>}</TableActions></td>
           </tr>)}</tbody>
         </table></ScrollArea> : <EmptyState message="还没有飞书主体。点击“新增飞书主体”开始配置。" />}
       </section>

@@ -2,7 +2,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { FloatingPopover } from '@trada/ui/floating'
-import { requestJson } from '../api/client'
+import { requestErrorMessage, requestJson } from '../api/client'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../planModel'
 import type { Customer, Product, WarehouseRow } from '../types'
 import { displayDate, displayDateRange, todayLocalDate, ton } from '../utils/format'
@@ -316,7 +316,7 @@ export function PlanOrderComparisonPanel({
       .catch((caught: unknown) => {
         if (!cancelled) {
           setComparison(null)
-          setError(caught instanceof Error ? caught.message : '计划订单对比读取失败')
+          setError(requestErrorMessage(caught, '计划订单对比读取失败'))
         }
       })
       .finally(() => {
