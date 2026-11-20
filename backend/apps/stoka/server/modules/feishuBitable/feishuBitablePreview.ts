@@ -1,3 +1,4 @@
+import { loadFolioNumbers } from './feishuBitableFolio.js'
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 import { parseFeishuBitableLocator, parseFieldMapping, type MappingIssue } from './feishuBitableContract.js'
@@ -37,6 +38,7 @@ export async function previewFeishuBitable(pool: Queryable, runtime: FeishuBitab
   if (!appToken) badRequest('请先保存飞书多维表格链接')
   const mapping = parseFieldMapping(settings.field_mapping_json)
   const selected = mapping[table]
+  const folio = await loadFolioNumbers(resolved.readFolioCatalog, selected)
   if (!selected.quantity?.trim()) badRequest('请先手动选择并保存箱数列，再预览换算')
   const records = await client.listRecords(appToken, tableId)
   const recordById = new Map(records.map(record => [record.recordId, record]))
@@ -54,7 +56,7 @@ export async function previewFeishuBitable(pool: Queryable, runtime: FeishuBitab
     if (!fields && settings.plan_source_state_json) badRequest('请恢复计划净重映射后再预览')
     const mapped = await mapPlanRecords(pool, records, mapping.plans, fields
       ? { fields, source: planSourceForTable(settings, appToken, tableId).key,
-        getProduct: id => client.getRecord!(appToken, fields.productTable, id) } : undefined)
+        getProduct: id => client.getRecord!(appToken, fields.productTable, id) } : undefined, folio)
     issues = mapped.issues
     for (const draft of mapped.drafts) {
       rows.push({ recordId: draft.recordId, ...source(draft.recordId), customerId: draft.customerId,
@@ -64,7 +66,7 @@ export async function previewFeishuBitable(pool: Queryable, runtime: FeishuBitab
         packageWeightKg: draft.packageWeightKg, planStartDate: draft.planStartDate, planEndDate: draft.planEndDate })
     }
   } else {
-    const mapped = await mapOrderRecords(pool, records, mapping.orders)
+    const mapped = await mapOrderRecords(pool, records, mapping.orders, folio)
     issues = mapped.issues
     for (const draft of mapped.drafts) {
       rows.push({ recordId: draft.recordId, ...source(draft.recordId), customerId: draft.customerId,

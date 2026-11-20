@@ -1,3 +1,4 @@
+import { loadFolioNumbers } from './feishuBitableFolio.js'
 import { HttpError, badRequest } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
@@ -316,6 +317,10 @@ export async function syncFeishuBitable(
     }
     const planSourceKey = planSource?.key ?? feishuBitableSourceKey(configured.appToken, configured.planTableId, configured.mapping.plans)
     const orderSourceKey = feishuBitableSourceKey(configured.appToken, configured.orderTableId, configured.mapping.orders)
+    const folio = await loadFolioNumbers(resolved.readFolioCatalog,
+      ...(['plans', 'orders'] as const)
+        .filter(table => (table === 'plans' ? syncPlans : syncOrders) && !blockedTables.has(table))
+        .map(table => configured.mapping[table]))
     let planDrafts: Awaited<ReturnType<typeof mapPlanRecords>>['drafts'] = []
     let orderDrafts: Awaited<ReturnType<typeof mapOrderRecords>>['drafts'] = []
 
@@ -331,7 +336,7 @@ export async function syncFeishuBitable(
       }
       const mapped = await mapPlanRecords(pool, records, configured.mapping.plans, weightFields && planSource
         ? { fields: weightFields, source: planSource.key, getProduct: id => client.getRecord!(appToken, weightFields!.productTable, id) }
-        : undefined)
+        : undefined, folio)
       planDrafts = mapped.drafts
       issues.push(...mapped.issues)
       for (const draft of planDrafts) {
@@ -345,7 +350,7 @@ export async function syncFeishuBitable(
       const records = recordsByTable.get(configured.orderTableId)!
       ordersRead = records.length
       for (const record of records) seenOrderIds.add(record.recordId)
-      const mapped = await mapOrderRecords(pool, records, configured.mapping.orders)
+      const mapped = await mapOrderRecords(pool, records, configured.mapping.orders, folio)
       orderDrafts = mapped.drafts
       issues.push(...mapped.issues)
       for (const draft of orderDrafts) {

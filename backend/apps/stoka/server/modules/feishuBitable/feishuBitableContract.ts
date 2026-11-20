@@ -81,6 +81,12 @@ export const DEFAULT_ORDER_FIELD_MAPPING: Record<OrderFieldKey, string> = {
   remark: '备注',
 }
 
+export const FOLIO_SYNC_FIELDS = {
+  customer: '同步客户集团编号',
+  product: '同步 Folio 产品编号',
+  warehouse: '同步发货仓编号',
+} as const
+
 export type ProductMapping = Record<string, string>
 export type CustomerMapping = Record<string, string>
 export type WarehouseMapping = Record<string, string>

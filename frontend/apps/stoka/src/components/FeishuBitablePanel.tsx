@@ -11,6 +11,7 @@ import { subscribeFeishuSyncStatus } from '../feishuSyncEvents'
 import { Button, FormActions, Modal, Panel, Stack } from './Primitives'
 import {
   constrainMappingToFieldNames,
+  FOLIO_SYNC_FIELDS,
   fallbackUnconfiguredStatus,
   fieldNamesForTable,
   fieldOptionsForTable,
@@ -337,6 +338,7 @@ export function FeishuBitablePanel({
   ), [mappingDetection, orderMapping.product, orderTableId])
 
   const discoveredProductOptions = useMemo(() => {
+    if (planMapping.product === FOLIO_SYNC_FIELDS.product) return []
     const selectedField = planMapping.product?.trim()
     const options = selectedField ? fieldOptionsForTable(status, planTableId, selectedField) : []
     const fromMapping = Object.keys(planProductMapping)
@@ -344,6 +346,7 @@ export function FeishuBitablePanel({
   }, [planMapping.product, status, planTableId, planProductMapping, detectedPlanSourceProducts])
 
   const discoveredPlanCustomerOptions = useMemo(() => {
+    if (planMapping.customer === FOLIO_SYNC_FIELDS.customer) return []
     const selectedField = planMapping.customer?.trim()
     const options = selectedField ? fieldOptionsForTable(status, planTableId, selectedField) : []
     const fromMapping = Object.keys(planCustomerMapping)
@@ -358,6 +361,7 @@ export function FeishuBitablePanel({
   }, [planMapping.customer, status, planTableId, planCustomerMapping])
 
   const discoveredOrderCustomerOptions = useMemo(() => {
+    if (orderMapping.customer === FOLIO_SYNC_FIELDS.customer) return []
     const selectedField = orderMapping.customer?.trim()
     const options = selectedField ? fieldOptionsForTable(status, orderTableId, selectedField) : []
     const fromMapping = Object.keys(orderCustomerMapping)
@@ -372,6 +376,7 @@ export function FeishuBitablePanel({
   }, [orderMapping.customer, status, orderTableId, orderCustomerMapping])
 
   const discoveredOrderProductOptions = useMemo(() => {
+    if (orderMapping.product === FOLIO_SYNC_FIELDS.product) return []
     const selectedField = orderMapping.product?.trim()
     const options = selectedField ? fieldOptionsForTable(status, orderTableId, selectedField) : []
     const fromMapping = Object.keys(orderProductMapping)
@@ -379,6 +384,7 @@ export function FeishuBitablePanel({
   }, [orderMapping.product, status, orderTableId, orderProductMapping, detectedOrderSourceProducts])
 
   const discoveredPlanWarehouseOptions = useMemo(() => {
+    if (planMapping.warehouse === FOLIO_SYNC_FIELDS.warehouse) return []
     const field = planMapping.warehouse?.trim()
     return Array.from(new Set([
       ...(field ? fieldOptionsForTable(status, planTableId, field) : []),
@@ -386,6 +392,7 @@ export function FeishuBitablePanel({
     ])).filter(Boolean)
   }, [planMapping.warehouse, planTableId, planWarehouseMapping, status])
   const discoveredOrderWarehouseOptions = useMemo(() => {
+    if (orderMapping.warehouse === FOLIO_SYNC_FIELDS.warehouse) return []
     const field = orderMapping.warehouse?.trim()
     return Array.from(new Set([
       ...(field ? fieldOptionsForTable(status, orderTableId, field) : []),
@@ -553,9 +560,9 @@ export function FeishuBitablePanel({
             plans: {
               ...constrainMappingToFieldNames(planMapping, planFieldNames, PLAN_MAPPING_FIELDS),
               ...Object.fromEntries(PLAN_WEIGHT_FIELDS.flatMap(({ key }) => planMapping[key] ? [[key, planMapping[key]]] : [])),
-              productMapping: { ...planProductMapping },
-              customerMapping: { ...planCustomerMapping },
-              warehouseMapping: { ...planWarehouseMapping },
+              productMapping: planMapping.product === FOLIO_SYNC_FIELDS.product ? {} : { ...planProductMapping },
+              customerMapping: planMapping.customer === FOLIO_SYNC_FIELDS.customer ? {} : { ...planCustomerMapping },
+              warehouseMapping: planMapping.warehouse === FOLIO_SYNC_FIELDS.warehouse ? {} : { ...planWarehouseMapping },
             },
             orders: status?.mapping.orders ?? {},
           },
@@ -567,9 +574,9 @@ export function FeishuBitablePanel({
             plans: status?.mapping.plans ?? {},
             orders: {
               ...constrainMappingToFieldNames(orderMapping, orderFieldNames, ORDER_MAPPING_FIELDS),
-              productMapping: { ...orderProductMapping },
-              customerMapping: { ...orderCustomerMapping },
-              warehouseMapping: { ...orderWarehouseMapping },
+              productMapping: orderMapping.product === FOLIO_SYNC_FIELDS.product ? {} : { ...orderProductMapping },
+              customerMapping: orderMapping.customer === FOLIO_SYNC_FIELDS.customer ? {} : { ...orderCustomerMapping },
+              warehouseMapping: orderMapping.warehouse === FOLIO_SYNC_FIELDS.warehouse ? {} : { ...orderWarehouseMapping },
             },
           },
           orderTableId,
