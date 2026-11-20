@@ -111,6 +111,7 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: '折叠菜单' }))
 
     expect(container.querySelector('.passauth-layout--sidebar-collapsed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '切换软件' })).toHaveAttribute('title', '切换软件')
     expect(screen.getByRole('button', { name: '展开菜单' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '切换软件' }))
     expect(await screen.findByRole('menuitem', { name: /Stoka/ })).toBeInTheDocument()
