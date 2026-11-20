@@ -7,6 +7,8 @@ import test from 'node:test'
 
 import { createAppMaintenanceNginx, maintenanceApps } from './create-app-maintenance-nginx.mjs'
 
+import { maintenanceContentType, maintenanceResponse } from './trada-maintenance-page.mjs'
+
 const generator = new URL('./create-app-maintenance-nginx.mjs', import.meta.url)
 const verifier = new URL('./verify-preserved-nginx-locations.mjs', import.meta.url)
 const template = await readFile(new URL('../../../../docs/ops/nginx-trada-dual-app.conf', import.meta.url), 'utf8')
@@ -25,7 +27,12 @@ function appLocations(app) {
 
 function removeGate(source, apps) {
   return (Array.isArray(apps) ? apps : [apps]).reduce(
-    (candidate, app) => candidate.replaceAll(`\n    # TRADA_APP_MAINTENANCE_GATE:${app}\n    return 503;\n`, ''), source,
+    (candidate, app) => {
+      const marker = `\n    # TRADA_APP_MAINTENANCE_GATE:${app}\n    `
+      return candidate
+        .replaceAll(`${marker}default_type ${maintenanceContentType};\n    ${maintenanceResponse};\n`, '')
+        .replaceAll(`${marker}return 503;\n`, '')
+    }, source,
   )
 }
 
@@ -45,7 +52,7 @@ test('gates every existing Expenses location, including the exact App root, with
   const candidate = createAppMaintenanceNginx(template, ['expenses', 'calculator'])
   assert.equal((candidate.match(/TRADA_APP_MAINTENANCE_GATE:expenses/g) ?? []).length, 6)
   assert.equal((candidate.match(/TRADA_APP_MAINTENANCE_GATE:calculator/g) ?? []).length, 6)
-  assert.match(candidate, /location = \/trada\/expenses \{\n    # TRADA_APP_MAINTENANCE_GATE:expenses\n    return 503;/)
+  assert.match(candidate, /location = \/trada\/expenses \{\n    # TRADA_APP_MAINTENANCE_GATE:expenses\n    default_type "text\/html; charset=utf-8";\n    return 503 "<!doctype html>/)
   assert.match(candidate, /location \/trada\/expenses\/api\/ \{\n    # TRADA_APP_MAINTENANCE_GATE:expenses\n    return 503;/)
   assert.doesNotMatch(candidate, /TRADA_APP_MAINTENANCE_GATE:seal/)
   assert.ok(candidate.includes('location /trada/seal/api/ {\n        proxy_pass http://127.0.0.1:8792/api/;'))

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
+import { maintenanceContentType, maintenanceResponse } from './trada-maintenance-page.mjs'
 
 // Keep this list explicit so this standalone script can be staged on a server
 // without requiring a repository checkout. Repository tests keep it aligned
@@ -132,10 +133,14 @@ export function createAppMaintenanceNginx(source, requestedApps) {
     if (!selectedBlocks.some(({ kind }) => kind === 'exact') || !selectedBlocks.some(({ kind }) => kind === 'prefix')) {
       throw new Error(`live Nginx config must contain exact and prefix locations for /trada/${app}`)
     }
-    for (const { block } of selectedBlocks) edits.push({ app, openEnd: block.openEnd })
+    for (const { block, kind } of selectedBlocks) {
+      const page = kind === 'exact' || kind === 'prefix'
+      const response = page ? `default_type ${maintenanceContentType};\n    ${maintenanceResponse}` : 'return 503'
+      edits.push({ app, openEnd: block.openEnd, response })
+    }
   }
   return edits.sort((left, right) => right.openEnd - left.openEnd).reduce(
-    (candidate, { app, openEnd }) => candidate.slice(0, openEnd) + `\n    # TRADA_APP_MAINTENANCE_GATE:${app}\n    return 503;\n` + candidate.slice(openEnd),
+    (candidate, { app, openEnd, response }) => candidate.slice(0, openEnd) + `\n    # TRADA_APP_MAINTENANCE_GATE:${app}\n    ${response};\n` + candidate.slice(openEnd),
     source,
   )
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createFeishuClient, FeishuError, FOLIO_KINDS, type FeishuConfig, type FeishuKind } from './feishuClient.js'
+import { createFeishuClient, FeishuError, FOLIO_KINDS, type FeishuConfig, type FeishuBackupConfig, type FeishuKind } from './feishuClient.js'
 
 const API_ORIGIN = 'https://open.feishu.cn'
 const AUTH_PATH = '/open-apis/auth/v3/tenant_access_token/internal'
@@ -32,8 +32,15 @@ export function createFeishuReadTransport(destination: Destination, fetcher: typ
   }
 }
 
-export function feishuSourceIdentity(config: Destination) {
-  return createHash('sha256').update(JSON.stringify([config.appToken, ...FOLIO_KINDS.map(kind => [kind, config.tables[kind].tableId])])).digest('hex')
+export function feishuSourceIdentity(config: Pick<FeishuBackupConfig, 'appToken' | 'tables' | 'retiredSkuTableId'>) {
+  const tables = FOLIO_KINDS.map(kind => {
+    // The installed fence binds to the original source fingerprint. The retired ID
+    // remains an identity input only and cannot be reached by the backup client.
+    const id = config.tables[kind]?.tableId ?? (kind === 'skus' ? config.retiredSkuTableId : undefined)
+    if (!id) throw new FeishuError('飞书来源身份配置不完整')
+    return [kind, id]
+  })
+  return createHash('sha256').update(JSON.stringify([config.appToken, ...tables])).digest('hex')
 }
 
 export function createFeishuReadClient(config: FeishuConfig, fetcher: typeof fetch = fetch) {

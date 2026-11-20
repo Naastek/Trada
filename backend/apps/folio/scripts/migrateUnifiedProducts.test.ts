@@ -1,13 +1,17 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { dirname, join } from 'node:path'
+import { backup, DatabaseSync } from 'node:sqlite'
 import request from 'supertest'
 import { expect, it } from 'vitest'
 
 import { createConsumerRoutes } from '../server/consumerRoutes.js'
 import { createApp } from '../server/createApp.js'
 import { prepareProjectionService } from '../server/projectionService.js'
+import { loadFeishuConfig } from '../server/feishuClient.js'
+import { feishuSourceIdentity } from '../server/feishuReadClient.js'
+import { createPrimaryRuntime } from '../server/primaryRuntime.js'
+import { primaryBackupFixture } from '../server/tests/fixtures/primary.js'
 import { createRepository } from '../server/repository.js'
 import { createSourceSnapshotRoutes } from '../server/sourceSnapshotRoutes.js'
 import { createVersionRoutes } from '../server/versionRoutes.js'
@@ -16,7 +20,7 @@ import { applyUnifiedProducts, planUnifiedProducts, prepareUnifiedProductManaged
 const config = { formdesk: { baseUrl: 'http://127.0.0.1:8791', token: 'isolated-formdesk-token' } }
 
 async function withCatalog(run: (path: string) => Promise<void>) {
-  const directory = mkdtempSync(join(tmpdir(), 'folio-unified-product-'))
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'folio-unified-product-')))
   try {
     await run(join(directory, 'folio.sqlite'))
   } finally {
@@ -133,4 +137,56 @@ it('rejects a second legacy specification for the same product before changing t
   } finally {
     db.close()
   }
+}))
+
+
+it('starts and reopens a recovered unified catalog without the retired Feishu table', () => withCatalog(async path => {
+  const initial = createRepository(path, { primary: true })
+  const product = initial.createRecord({ kind: 'products', fields: { 产品名称: '测试产品', 资料状态: '正常' }, actorAuthUserId: 'test' })
+  const sku = initial.createRecord({ kind: 'skus', fields: { 所属产品: [product.id], 每包装净含量: 16, 计量单位: 'kg', 包装单位: '箱', 资料状态: '正常' }, actorAuthUserId: 'test' })
+  prepareProjectionService(path, initial, null).close()
+  const history = initial.listRecordRevisions('skus', sku.id)
+  initial.close()
+
+  const root = dirname(path)
+  const sqlitePath = join(root, 'recovered.sqlite')
+  const db = new DatabaseSync(path)
+  try {
+    applyUnifiedProducts(db, planUnifiedProducts(db).hash)
+    await backup(db, sqlitePath)
+  } finally { db.close() }
+
+  const fixture = primaryBackupFixture(true)
+  const { skus, ...tables } = fixture.config.tables
+  const configPath = join(root, 'feishu.json')
+  const { appId, appSecret, appToken } = fixture.config
+  writeFileSync(configPath, JSON.stringify({ appToken, tables, retiredSkuTableId: skus.tableId }))
+  const env = { FOLIO_FEISHU_CONFIG_PATH: configPath, FOLIO_FEISHU_APP_ID: appId, FOLIO_FEISHU_APP_SECRET: appSecret }
+  expect(() => loadFeishuConfig(env)).toThrow('飞书返回的数据格式不正确')
+  const backupConfig = loadFeishuConfig(env, 'primary')!
+  expect(backupConfig.tables).not.toHaveProperty('skus')
+  const sourceIdentity = feishuSourceIdentity(fixture.config)
+  expect(feishuSourceIdentity(backupConfig)).toBe(sourceIdentity)
+  expect(feishuSourceIdentity({ ...backupConfig, retiredSkuTableId: 'tbl_other' })).not.toBe(sourceIdentity)
+
+  const commit = 'a'.repeat(40)
+  const journalPath = join(root, 'journal.json')
+  const startup = { commit, releasePath: root, journalPath, sqlitePath, sourceIdentity, probeToken: 'synthetic-test-probe-token-'.repeat(2) }
+  writeFileSync(join(root, '.trada-release.json'), JSON.stringify({ source: { commit, dirty: false } }))
+  writeFileSync(journalPath, JSON.stringify({
+    ...startup, schemaVersion: 1, runtimeMode: 'primary', phase: 'active', backupDigest: 'b'.repeat(64),
+    history: [{ phase: 'prepared' }, { phase: 'initializing' }, { phase: 'validating' }, { phase: 'active' }],
+  }), { mode: 0o600 })
+
+  const runtime = createPrimaryRuntime({ sqlitePath, startup, config: backupConfig, projectionConfig: null,
+    paused: true, intervalMs: 60_000, auth: {}, fetcher: fixture.fetcher })
+  try {
+    await runtime.service.run()
+    expect(fixture.operations.some(operation => operation.includes('/tables/tbl_skus/'))).toBe(false)
+    expect(fixture.records.get('products')).toEqual([expect.objectContaining({ fields: expect.objectContaining({
+      'Folio ID': product.id, 规格名称: '16 kg/箱', 每包装净重: 16, 净重单位: 'kg',
+    }) })])
+    expect(runtime.repository.getRecord('products', product.id).legacySkuRecordIds).toEqual([sku.id])
+    expect(runtime.repository.listRecordRevisions('skus', sku.id)).toEqual(history)
+  } finally { await runtime.stop() }
 }))

@@ -6,6 +6,10 @@ export const FOLIO_KINDS = ['groups', 'entities', 'products', 'skus', 'locations
 export type FeishuKind = typeof FOLIO_KINDS[number]
 export interface FeishuTableConfig { tableId: string; codeFieldId: string; fields: Record<string, string> }
 export interface FeishuConfig { appId: string; appSecret: string; appToken: string; tables: Record<FeishuKind, FeishuTableConfig> }
+export type FeishuBackupConfig = Omit<FeishuConfig, 'tables'> & {
+  tables: Omit<FeishuConfig['tables'], 'skus'> & Partial<Pick<FeishuConfig['tables'], 'skus'>>
+  retiredSkuTableId?: string
+}
 export interface ExternalRecord { record_id: string; fields: Record<string, unknown>; last_modified_by?: { id?: string }; last_modified_time?: number }
 export interface ExternalField { field_id: string; field_name: string; type: number; property?: { multiple?: boolean; table_id?: string; options?: Array<{ name: string; id?: string; color?: number }> } }
 export interface FeishuFieldInput { field_name: string; type: number; property?: ExternalField['property'] }
@@ -36,16 +40,23 @@ function optionalUserIdentifier(value: unknown) {
   const trimmed = value.trim()
   return /^[A-Za-z0-9_-]{3,160}$/.test(trimmed) ? trimmed : ''
 }
-export function loadFeishuConfig(env: NodeJS.ProcessEnv): FeishuConfig | null {
+export function loadFeishuConfig(env: NodeJS.ProcessEnv): FeishuConfig | null
+export function loadFeishuConfig(env: NodeJS.ProcessEnv, mode: 'primary'): FeishuBackupConfig | null
+export function loadFeishuConfig(env: NodeJS.ProcessEnv, mode?: 'primary'): FeishuBackupConfig | null {
   if (env.NODE_ENV === 'production') {
     if (!env.FOLIO_FEISHU_CONFIG_PATH || !isAbsolute(env.FOLIO_FEISHU_CONFIG_PATH) || !/^cli_[A-Za-z0-9]{8,}$/.test(env.FOLIO_FEISHU_APP_ID?.trim() ?? '') || !env.FOLIO_FEISHU_APP_SECRET || env.FOLIO_FEISHU_APP_SECRET.trim().length < 24 || /example|placeholder|change.?me|synthetic|default/i.test(env.FOLIO_FEISHU_APP_SECRET)) throw new FeishuError('生产环境需要有效的飞书应用和绝对配置路径')
   }
   if (!env.FOLIO_FEISHU_CONFIG_PATH && !env.FOLIO_FEISHU_APP_ID && !env.FOLIO_FEISHU_APP_SECRET) return null
   if (!env.FOLIO_FEISHU_CONFIG_PATH || !env.FOLIO_FEISHU_APP_ID?.trim() || !env.FOLIO_FEISHU_APP_SECRET?.trim()) throw new FeishuError('飞书连接配置不完整')
   const raw = object(JSON.parse(readFileSync(env.FOLIO_FEISHU_CONFIG_PATH, 'utf8')))
-  const tables = {} as FeishuConfig['tables']
+  const tables = {} as FeishuBackupConfig['tables']
   const rawTables = object(raw.tables)
+  const retiredSkuTableId = mode === 'primary' && Object.hasOwn(raw, 'retiredSkuTableId')
+    ? identifier(raw.retiredSkuTableId, 'tbl')
+    : undefined
+  if (retiredSkuTableId && Object.hasOwn(rawTables, 'skus')) throw new FeishuError('飞书旧规格表配置冲突')
   for (const kind of FOLIO_KINDS) {
+    if (kind === 'skus' && retiredSkuTableId) continue
     const table = object(rawTables[kind]); const fields: Record<string, string> = {}
     for (const [name, id] of Object.entries(object(table.fields))) {
       if (!name.trim() || ['__proto__', 'constructor', 'prototype'].includes(name)) throw new FeishuError('飞书字段配置不正确')
@@ -53,10 +64,10 @@ export function loadFeishuConfig(env: NodeJS.ProcessEnv): FeishuConfig | null {
     }
     tables[kind] = { tableId: identifier(table.tableId, 'tbl'), codeFieldId: identifier(table.codeFieldId, 'fld'), fields }
   }
-  return { appId: env.FOLIO_FEISHU_APP_ID.trim(), appSecret: env.FOLIO_FEISHU_APP_SECRET.trim(), appToken: identifier(raw.appToken, ''), tables }
+  return { appId: env.FOLIO_FEISHU_APP_ID.trim(), appSecret: env.FOLIO_FEISHU_APP_SECRET.trim(), appToken: identifier(raw.appToken, ''), tables, ...(retiredSkuTableId ? { retiredSkuTableId } : {}) }
 }
 
-export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch = fetch) {
+export function createFeishuClient<Config extends FeishuBackupConfig>(config: Config, fetcher: typeof fetch = fetch) {
   let token = ''; let expiresAt = 0
   async function tenantToken() {
     if (token && Date.now() < expiresAt) return token
@@ -84,7 +95,11 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
   }
   const tablesPath = `bitable/v1/apps/${encodeURIComponent(config.appToken)}/tables`
   const tableIdPath = (tableId: string) => `${tablesPath}/${encodeURIComponent(identifier(tableId, 'tbl'))}`
-  const tablePath = (kind: FeishuKind) => tableIdPath(config.tables[kind].tableId)
+  const tablePath = (kind: FeishuKind) => {
+    const table = config.tables[kind]
+    if (!table) throw new FeishuError('飞书资料表已退役')
+    return tableIdPath(table.tableId)
+  }
   const getRecord = async (kind: FeishuKind, id: string) => object((await request(`${tablePath(kind)}/records/${encodeURIComponent(id)}`)).record) as unknown as ExternalRecord
   async function listAll<T>(path: string, pageSize = 500): Promise<T[]> {
     const result: T[] = []; const seen = new Set<string>(); let page = ''
@@ -193,4 +208,4 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
     },
   }
 }
-export type FeishuClient = ReturnType<typeof createFeishuClient>
+export type FeishuClient = ReturnType<typeof createFeishuClient<FeishuConfig>>

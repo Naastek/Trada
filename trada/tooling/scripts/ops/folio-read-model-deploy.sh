@@ -175,8 +175,17 @@ folio_read_model_prepare() {
   folio_read_model_source="$(sudo bash -c 'set -euo pipefail
     set -a; source "$1"; set +a
     cd "$2"
-    node --input-type=module -e '\''import {loadFeishuConfig} from "./backend/apps/folio/dist-server/server/feishuClient.js"; import {createFeishuReadClient} from "./backend/apps/folio/dist-server/server/feishuReadClient.js"; const c=loadFeishuConfig(process.env); if(!c)throw Error("Folio source missing"); console.log(createFeishuReadClient(c).sourceIdentity)'\''
-  ' bash "$folio_env_file" "$release_root")"
+    node --input-type=module -e '\''
+      import {existsSync, readFileSync} from "node:fs";
+      import {loadFeishuConfig} from "./backend/apps/folio/dist-server/server/feishuClient.js";
+      import {feishuSourceIdentity} from "./backend/apps/folio/dist-server/server/feishuReadClient.js";
+      const journal = existsSync(process.argv[1]) ? JSON.parse(readFileSync(process.argv[1], "utf8")) : null;
+      const mode = journal?.runtimeMode === "primary" && journal.primaryBackupInitialized === true ? "primary" : undefined;
+      const config = loadFeishuConfig(process.env, mode);
+      if (!config) throw Error("Folio source missing");
+      console.log(feishuSourceIdentity(config));
+    '\'' "$3"
+  ' bash "$folio_env_file" "$release_root" "$folio_read_model_journal")"
   [[ "$folio_read_model_source" =~ ^[0-9a-f]{64}$ ]] || return 1
   local backup_digest
   backup_digest="$(sudo node --input-type=module -e 'import {readFileSync} from "node:fs"; import {createHash} from "node:crypto"; console.log(createHash("sha256").update(readFileSync(process.argv[1])).digest("hex"))' "$quiesced_backup_root/backup-manifest.json")"

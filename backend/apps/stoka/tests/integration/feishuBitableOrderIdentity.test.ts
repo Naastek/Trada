@@ -2,7 +2,7 @@
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../../server/createApp'
-import { FOLIO_SYNC_FIELDS } from '../../server/modules/feishuBitable/feishuBitableContract'
+import { FOLIO_SYNC_FIELDS, ORDER_FOLIO_LINK_FIELDS } from '../../server/modules/feishuBitable/feishuBitableContract'
 import { listOrderCoverageOrders } from '../../server/modules/actualPickup/actualPickupService'
 import {
   createMockFeishuBitableClient,
@@ -27,6 +27,19 @@ describe('Feishu order record identity', () => {
       [FOLIO_SYNC_FIELDS.product]: numbers.product,
       [FOLIO_SYNC_FIELDS.warehouse]: numbers.warehouse,
     }
+    const link = (table: string, id: string) => [{ table_id: table, record_ids: [id] }]
+    Object.assign(original.fields, {
+      [ORDER_FOLIO_LINK_FIELDS.customer]: link('contracts', 'contract-1'),
+      [ORDER_FOLIO_LINK_FIELDS.product]: link('products', 'product-1'),
+      [ORDER_FOLIO_LINK_FIELDS.warehouse]: link('locations', 'warehouse-1'),
+    })
+    const linkedFields = {
+      'contract-1': { 合同原编号: 'CON-1', 客户集团: link('groups', 'group-1') },
+      'group-1': { Folio编号: numbers.customer, Folio状态: 'available' },
+      'product-1': { Folio编号: numbers.product, Folio状态: 'available', 包装单位: '箱', 净重单位: 'g', 每包装净重: 16000 },
+      'warehouse-1': { Folio编号: numbers.warehouse, Folio状态: 'available', 地点类型: '仓库' },
+    }
+    let includeFormulaColumns = true
     let records = [original, { ...original, recordId: secondId }]
     const pool = await createTestPool(true)
     const app = await createListeningTestServer(createApp({
@@ -45,10 +58,23 @@ describe('Feishu order record identity', () => {
       }), client: {
         ...base,
         async listFields(token, tableId) {
+          const field = (fieldName: string, target: string) => ({
+            fieldId: fieldName, fieldName, type: '18', table_id: target,
+          })
+          if (tableId === 'contracts') return [field('客户集团', 'groups')]
           const fields = await base.listFields(token, tableId)
-          return [...fields, ...Object.values(FOLIO_SYNC_FIELDS).map((fieldName, index) => ({
-            fieldId: `fld-number-${index}`, fieldName, type: 'formula' as const,
-          }))]
+          return [
+            ...fields,
+            field(ORDER_FOLIO_LINK_FIELDS.customer, 'contracts'),
+            field(ORDER_FOLIO_LINK_FIELDS.product, 'products'),
+            field(ORDER_FOLIO_LINK_FIELDS.warehouse, 'locations'),
+            ...(includeFormulaColumns ? Object.values(FOLIO_SYNC_FIELDS).map(fieldName => ({
+              fieldId: fieldName, fieldName, type: '20',
+            })) : []),
+          ]
+        },
+        async getRecord(_token, _table, id) {
+          return { recordId: id, fields: linkedFields[id as keyof typeof linkedFields] }
         },
         async listRecords(_token, tableId) {
           expect(tableId).toBe(MOCK_ORDER_TABLE_ID)
@@ -99,6 +125,36 @@ describe('Feishu order record identity', () => {
       expect.objectContaining({ recordId: original.recordId, message: expect.stringContaining('缺少 Folio 编号') }),
     ])
     expect((await saved()).rows).toEqual(created)
+
+    includeFormulaColumns = false
+    const { fields } = original
+    for (const name of Object.values(FOLIO_SYNC_FIELDS)) delete fields[name]
+    records = [original, { ...original, recordId: secondId }]
+    await agent.put('/api/feishu-bitable/settings').send({
+      mapping: { ...MOCK_FIELD_MAPPING, orders: { ...MOCK_FIELD_MAPPING.orders, ...ORDER_FOLIO_LINK_FIELDS } },
+    }).expect(200)
+    const linkedPreview = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
+    expect(linkedPreview.body.rows).toEqual(preview.body.rows)
+    await sync(2)
+    await sync(2)
+    expect((await saved()).rows).toEqual(created)
+    await assertCoverage(2, 3.2)
+
+    linkedFields['contract-1'].客户集团 = [{ table_id: 'groups', record_ids: ['group-1', 'group-2'] }]
+    const badContract = await agent.post('/api/feishu-bitable/sync').send({ table: 'orders' }).expect(200)
+    expect(badContract.body.summary.mappingIssues).toEqual(Array(2).fill(
+      expect.objectContaining({ message: expect.stringContaining('「客户集团」必须关联唯一一条记录') }),
+    ))
+    expect((await saved()).rows).toEqual(created)
+    linkedFields['contract-1'].客户集团 = link('groups', 'group-1')
+
+    linkedFields['product-1'].每包装净重 = 20000
+    const badWeight = await agent.post('/api/feishu-bitable/sync').send({ table: 'orders' }).expect(200)
+    expect(badWeight.body.summary.mappingIssues).toEqual(Array(2).fill(
+      expect.objectContaining({ message: expect.stringContaining('每箱净重与 Stoka 产品配置不一致') }),
+    ))
+    expect((await saved()).rows).toEqual(created)
+    linkedFields['product-1'].每包装净重 = 16000
 
     records = [original, { ...original, recordId: secondId, fields: { ...original.fields, [MOCK_FIELD_MAPPING.orders.quantity]: 200 } }]
     await sync(2)

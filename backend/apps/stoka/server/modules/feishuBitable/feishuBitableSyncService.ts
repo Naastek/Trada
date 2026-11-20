@@ -24,7 +24,7 @@ import {
 } from './feishuBitableContract.js'
 import { discoverTable } from './feishuBitableDiscovery.js'
 import type { FeishuBitableClient } from './feishuBitableClient.js'
-import { assertArchivedPlanUnchanged, feishuNumber, mapOrderRecords, mapPlanRecords, resolvePlanWeightFields, samePlanSourceValues } from './feishuBitableMapping.js'
+import { assertArchivedPlanUnchanged, feishuNumber, mapOrderRecords, mapPlanRecords, resolveOrderLinks, resolvePlanWeightFields, samePlanSourceValues } from './feishuBitableMapping.js'
 import {
   type FeishuBitableRuntime,
   credentialsConfigured,
@@ -349,8 +349,13 @@ export async function syncFeishuBitable(
     if (syncOrders && configured.orderTableId && !blockedTables.has('orders')) {
       const records = recordsByTable.get(configured.orderTableId)!
       ordersRead = records.length
-      for (const record of records) seenOrderIds.add(record.recordId)
-      const mapped = await mapOrderRecords(pool, records, configured.mapping.orders, folio)
+      for (const record of records) {
+        if (seenOrderIds.has(record.recordId)) issues.push({ table: 'orders', recordId: record.recordId, message: '飞书订单记录 ID 重复' })
+        seenOrderIds.add(record.recordId)
+      }
+      const readLink = await resolveOrderLinks(client, appToken, configured.orderTableId, configured.mapping.orders,
+        discovered.find(table => table.tableId === configured.orderTableId)?.fields)
+      const mapped = await mapOrderRecords(pool, records, configured.mapping.orders, folio, readLink)
       orderDrafts = mapped.drafts
       issues.push(...mapped.issues)
       for (const draft of orderDrafts) {

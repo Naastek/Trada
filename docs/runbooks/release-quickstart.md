@@ -58,7 +58,7 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 | Folio primary 升级与恢复 | 按[运行与恢复](folio-primary-cutover.md)保留现有 journal 模式；首次切换入口已退役 |
 | 上次 read-model 发布失败 | `--folio-read-model --recover-failed-commit <失败 SHA>` |
 
-完整发布和 read-model 发布都会进入维护门，全部 Trada 应用短时返回 503。
+完整发布和 read-model 发布都会进入维护门，Trada 公网入口短时返回 503，并由 Nginx 显示中文维护页。单应用发布在目标应用的页面入口显示同一维护页。用户可以重新加载当前页面，恢复时间未确定时省略。
 
 ## 常见错误与下一步
 

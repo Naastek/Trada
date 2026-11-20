@@ -1,5 +1,5 @@
 import { HttpError } from '../../shared/errors.js'
-import { FOLIO_SYNC_FIELDS, type OrderFieldMapping, type PlanFieldMapping } from './feishuBitableContract.js'
+import { usesFolioNumber, type OrderFieldMapping, type PlanFieldMapping } from './feishuBitableContract.js'
 
 const resources = {
   customer: { table: 'customers', kinds: ['groups'] },
@@ -16,7 +16,7 @@ export async function loadFolioNumbers(
   ...mappings: Array<PlanFieldMapping | OrderFieldMapping>
 ): Promise<FolioNumberResolver | undefined> {
   const dimensions = Object.keys(resources) as Dimension[]
-  if (!mappings.some(mapping => dimensions.some(dimension => mapping[dimension] === FOLIO_SYNC_FIELDS[dimension]))) return
+  if (!mappings.some(mapping => dimensions.some(dimension => usesFolioNumber(dimension, mapping[dimension], 'outboundDate' in mapping)))) return
   if (!readCatalog) throw new HttpError(503, 'Folio 目录连接尚未配置')
   const catalog = await readCatalog()
   if (!Array.isArray(catalog.records) || !Array.isArray(catalog.mappings)) throw new HttpError(503, 'Folio 目录响应无效')

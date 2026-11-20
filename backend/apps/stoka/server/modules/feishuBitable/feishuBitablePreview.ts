@@ -2,7 +2,7 @@ import { loadFolioNumbers } from './feishuBitableFolio.js'
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 import { parseFeishuBitableLocator, parseFieldMapping, type MappingIssue } from './feishuBitableContract.js'
-import { mapOrderRecords, mapPlanRecords, resolvePlanWeightFields, unwrapFeishuText } from './feishuBitableMapping.js'
+import { mapOrderRecords, mapPlanRecords, resolvePlanWeightFields, resolveOrderLinks, unwrapFeishuText } from './feishuBitableMapping.js'
 import { credentialsConfigured, loadSettingsRow, planSourceForTable, resolveFeishuBitableClient, runtimeWithStoredCredentials, type FeishuBitableRuntime } from './feishuBitableSettings.js'
 
 export type FeishuPreviewRow = {
@@ -66,7 +66,8 @@ export async function previewFeishuBitable(pool: Queryable, runtime: FeishuBitab
         packageWeightKg: draft.packageWeightKg, planStartDate: draft.planStartDate, planEndDate: draft.planEndDate })
     }
   } else {
-    const mapped = await mapOrderRecords(pool, records, mapping.orders, folio)
+    const readLink = await resolveOrderLinks(client, appToken, tableId, mapping.orders)
+    const mapped = await mapOrderRecords(pool, records, mapping.orders, folio, readLink)
     issues = mapped.issues
     for (const draft of mapped.drafts) {
       rows.push({ recordId: draft.recordId, ...source(draft.recordId), customerId: draft.customerId,
