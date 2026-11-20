@@ -160,7 +160,7 @@ describe('full matrix inspection', () => {
 
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       id: 'PICK-FULL-MATRIX-BUFFER', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
-      outboundDate: '2026-06-01', qtyTon: 50,
+      arrivalDate: '2026-06-01', qtyTon: 50,
     })
 
     const response = await agent
@@ -209,7 +209,7 @@ describe('full matrix inspection', () => {
 
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       id: 'PICK-FULL-MATRIX-DETAIL', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
-      outboundDate: '2026-06-02', qtyTon: 50, remark: '门店补货',
+      arrivalDate: '2026-06-02', qtyTon: 50, remark: '门店补货',
     })
     await pool.query('update shipment_schedule_snapshots set is_current = false')
     await insertCurrentWeeklyShipmentFixture(pool, {
@@ -243,7 +243,7 @@ describe('full matrix inspection', () => {
         id: 'PICK-FULL-MATRIX-DETAIL',
         customerId: 'CUST-001',
         customerName: '塔斯汀',
-        outboundDate: '2026-06-02',
+        arrivalDate: '2026-06-02',
         qtyTon: '50.000',
         remark: '门店补货',
       }),

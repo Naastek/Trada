@@ -183,12 +183,12 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const orderRows = eligibleOrders.length
     ? await pool.query<SkuTrendOrderContributorRow>(
         `select ap.id, ap.customer_id, ap.warehouse_id, ap.product_id, c.customer_name,
-                to_char(ap.outbound_date, 'YYYY-MM-DD') as date, ap.qty_ton,
+                to_char(ap.arrival_date, 'YYYY-MM-DD') as date, ap.qty_ton,
                 ap.box_qty, ap.status, ap.source, ap.remark, ap.created_at
          from actual_pickups ap
          join customers c on c.id = ap.customer_id
          where ap.id in (${eligibleOrders.map((_, index) => `$${index + 1}`).join(', ')})
-         order by ap.outbound_date, c.customer_name, ap.created_at, ap.id`,
+         order by ap.arrival_date, c.customer_name, ap.created_at, ap.id`,
         eligibleOrders.map((order) => order.id),
       )
     : { rows: [] as SkuTrendOrderContributorRow[] }
@@ -198,7 +198,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     customerName: string
     qtyTon: string
     boxQty: number
-    outboundDate: string
+    arrivalDate: string
     status: string
     source: string
     remark: string | null
@@ -217,7 +217,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
       customerName: row.customer_name,
       qtyTon: toFixedTon(toNumber(row.qty_ton)),
       boxQty: Number(row.box_qty ?? 0),
-      outboundDate: date,
+      arrivalDate: date,
       status: row.status,
       source: row.source,
       remark: row.remark,

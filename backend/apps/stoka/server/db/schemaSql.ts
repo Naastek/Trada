@@ -229,7 +229,8 @@ CREATE TABLE IF NOT EXISTS actual_pickups (
   customer_id text NOT NULL REFERENCES customers(id),
   warehouse_id text NOT NULL REFERENCES warehouses(id),
   product_id text NOT NULL REFERENCES products(id),
-  outbound_date date NOT NULL,
+  outbound_date date,
+  arrival_date date,
   qty_ton numeric(12,3) NOT NULL,
   box_qty integer NOT NULL,
   status text NOT NULL DEFAULT 'posted',
@@ -651,8 +652,8 @@ CREATE INDEX IF NOT EXISTS idx_customer_plans_feishu_record_id
   ON customer_plans (feishu_record_id)
   WHERE feishu_record_id IS NOT NULL;
 
-CREATE INDEX IF NOT EXISTS idx_actual_pickups_posted_product_wh_date
-  ON actual_pickups (product_id, warehouse_id, outbound_date)
+CREATE INDEX IF NOT EXISTS idx_actual_pickups_posted_product_wh_arrival
+  ON actual_pickups (product_id, warehouse_id, arrival_date)
   WHERE status = 'posted';
 
 CREATE INDEX IF NOT EXISTS idx_actual_pickups_feishu_record_id

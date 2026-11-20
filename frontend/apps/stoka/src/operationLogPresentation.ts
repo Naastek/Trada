@@ -125,6 +125,7 @@ const safeFields = [
   { label: '可用日期', keys: ['availableDate', 'available_date'] },
   { label: '计划数量', keys: ['totalQtyTon', 'total_qty_ton'] },
   { label: '数量', keys: ['quantityTon', 'quantity_ton', 'qtyTon', 'qty_ton'] },
+  { label: '到货日期', keys: ['arrivalDate', 'arrival_date'] },
   { label: '出货日期', keys: ['outboundDate', 'outbound_date'] },
   { label: '包装数量', keys: ['boxQty', 'box_qty'] },
   { label: '计划包装数量', keys: ['totalBoxQty', 'total_box_qty'] },

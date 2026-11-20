@@ -372,7 +372,7 @@ export async function loadPersonalCoverageData(pool: Queryable, options: LoadCov
   projection.inputs.invalidCustomerOrders.forEach((row) => addAlert({
     alert_type: 'master_data_invalid', risk_level: 'P1',
     customer_id: row.customer_id, warehouse_id: row.warehouse_id, product_id: row.product_id,
-    affected_qty_ton: row.qty_ton, affected_date: row.outbound_date,
+    affected_qty_ton: row.qty_ton, affected_date: row.arrival_date,
     reason: row.invalid_reason, suggested_action: '修正客户订单仓库或客户供应产品后系统会自动刷新计算',
     customer_name: customerName(row.customer_id), warehouse_name: warehouseName(row.warehouse_id), product_name: productName(row.product_id),
   }))

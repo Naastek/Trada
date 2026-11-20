@@ -35,7 +35,7 @@ async function seedScopedOperationLogObjects(pool: Queryable) {
   )
   await pool.query(
     `insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty)
+      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty)
      values
       ('ORDER-LOG-IN', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-10', 1.6, 100),
       ('ORDER-LOG-OUT', 'CUST-002', 'WH-001', 'SKU-002', '2026-06-10', 1.6, 100)`,
@@ -82,7 +82,7 @@ describe('operations api', () => {
     )
     await pool.query(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty)
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty)
        values ('PLAN-FILTER-1', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-10', 1.6, 100)`,
     )
     await pool.query(

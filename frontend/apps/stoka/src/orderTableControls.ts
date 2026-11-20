@@ -33,7 +33,7 @@ export type OrderTableFilters = {
   productIds: string[]
   statuses: string[]
   coverage: string[]
-  outboundDate: DateColumnFilter | null
+  arrivalDate: DateColumnFilter | null
   qtyTon: NumberColumnFilter | null
   boxQty: NumberColumnFilter | null
 }
@@ -53,7 +53,7 @@ export const emptyOrderTableFilters: OrderTableFilters = {
   productIds: [],
   statuses: [],
   coverage: [],
-  outboundDate: null,
+  arrivalDate: null,
   qtyTon: null,
   boxQty: null,
 }
@@ -93,7 +93,7 @@ export function isOrderTableFilterActive(filters: OrderTableFilters) {
     || filters.productIds.length
     || filters.statuses.length
     || filters.coverage.length
-    || isDateFilterActive(filters.outboundDate)
+    || isDateFilterActive(filters.arrivalDate)
     || isNumberFilterActive(filters.qtyTon)
     || isNumberFilterActive(filters.boxQty),
   )
@@ -110,7 +110,7 @@ export function filterAndSortOrderRows<T extends OrderTableRow>(
     if (!matchSelectedIds(row.productId, filters.productIds)) return false
     if (!matchSelectedIds(orderRowStatus(row), filters.statuses)) return false
     if (!matchSelectedIds(orderRowCoverage(row), filters.coverage)) return false
-    if (!matchDateFilter(row.outboundDate, filters.outboundDate)) return false
+    if (!matchDateFilter(row.arrivalDate ?? '', filters.arrivalDate)) return false
     if (!matchNumberFilter(row.qtyTon, filters.qtyTon)) return false
     if (!matchNumberFilter(row.boxQty, filters.boxQty)) return false
     return matchTextQuery(filters.query, [
@@ -120,7 +120,7 @@ export function filterAndSortOrderRows<T extends OrderTableRow>(
       row.remark,
       row.statusLabel,
       row.coverageLabel,
-      row.outboundDate,
+      row.arrivalDate,
     ])
   })
 
@@ -133,7 +133,7 @@ function compareOrderRows(left: OrderTableRow, right: OrderTableRow, sort: reado
     let compared = 0
     let missingLast = false
     switch (item.field) {
-      case 'date': compared = left.outboundDate.localeCompare(right.outboundDate); break
+      case 'date': compared = (left.arrivalDate ?? '').localeCompare(right.arrivalDate ?? ''); break
       case 'customer': compared = left.customerName.localeCompare(right.customerName, 'zh-Hans-CN'); break
       case 'warehouse': compared = left.warehouseName.localeCompare(right.warehouseName, 'zh-Hans-CN'); break
       case 'product': compared = left.productName.localeCompare(right.productName, 'zh-Hans-CN'); break
@@ -164,7 +164,7 @@ export function orderCoverageSummary(rows: readonly ActualPickupRow[]) {
   const groups = new Map<string, number>()
   for (const row of rows) {
     if (orderRowCoverage(row) !== 'risk') continue
-    const key = [row.customerId, row.warehouseId, row.productId, row.outboundDate].join(':')
+    const key = [row.customerId, row.warehouseId, row.productId, row.arrivalDate].join(':')
     groups.set(key, Math.max(groups.get(key) ?? 0, Number(row.coverageShortageQtyTon ?? 0)))
   }
   return {
@@ -207,7 +207,7 @@ export function readOrderTableState(search?: string): { filters: OrderTableFilte
       productIds: parseIdList(params.get('orderPr')),
       statuses: parseIdList(params.get('orderSt')).filter((value) => orderStatusValues.has(value)),
       coverage: parseIdList(params.get('orderCov')).filter((value) => orderCoverageValues.has(value)),
-      outboundDate: validDateFilter(parseDateFilter(params.get('orderDate'))),
+      arrivalDate: validDateFilter(parseDateFilter(params.get('orderDate'))),
       qtyTon: validNumberFilter(parseNumberFilter(params.get('orderQty'))),
       boxQty: validNumberFilter(parseNumberFilter(params.get('orderBoxes'))),
     },
@@ -223,7 +223,7 @@ export function orderTableStateUpdates(filters: OrderTableFilters, sort: readonl
     orderPr: serializeIdList(filters.productIds),
     orderSt: serializeIdList(filters.statuses),
     orderCov: serializeIdList(filters.coverage),
-    orderDate: serializeDateFilter(filters.outboundDate),
+    orderDate: serializeDateFilter(filters.arrivalDate),
     orderQty: serializeNumberFilter(filters.qtyTon),
     orderBoxes: serializeNumberFilter(filters.boxQty),
     orderSort: serializeSortStack(sort, defaultOrderTableSorts),

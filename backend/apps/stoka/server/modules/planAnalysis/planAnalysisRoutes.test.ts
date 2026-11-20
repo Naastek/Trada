@@ -109,7 +109,7 @@ async function createTestApp(role: Role = 'planner', denyOrders = false) {
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
      values ('O1', 'C1', 'W1', 'P1', '2026-05-02', 100, 10000, 'posted', $1, 'REC-O1'),
             ('O2', 'C1', 'W1', 'P1', '2026-05-20', 50, 5000, 'posted', $1, 'REC-O2'),
             ('UNPLANNED', 'C1', 'W1', 'P2', '2026-05-10', 20, 2000, 'posted', $1, 'REC-O3'),
@@ -129,7 +129,7 @@ describe('plan analysis API', () => {
 
     expect(response.body).toMatchObject({
       planBasis: 'original_100_percent',
-      orderDateBasis: 'outbound_date',
+      orderDateBasis: 'arrival_date',
       accuracyFormula: 'max(0,1-sum(abs(order-plan))/sum(plan))*100',
     })
     expect(response.body.rows).toHaveLength(2)

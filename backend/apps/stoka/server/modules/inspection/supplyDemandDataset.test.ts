@@ -70,7 +70,7 @@ async function createTestPool() {
     values ('INV-1', 'WH-1', 'PROD-1', 100, '2026-06-15',
       'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', '2026-06-15T08:00:00Z', 'normal')`)
   await pool.query(`insert into actual_pickups
-    (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+    (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
     values
       ('ORDER-PRE', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-15', 10, 1000, 'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-PRE'),
       ('ORDER-IN', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-17', 20, 2000, 'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-IN'),
@@ -170,7 +170,7 @@ describe('loadSupplyDemandDataset', () => {
     expect(sql.find((text) => text.includes("to_char(i.balance_date, 'YYYY-MM-DD') as balance_date")))
       .toContain("to_char(i.balance_date, 'YYYY-MM-DD') as balance_date")
     expect(sql.find((text) => text.includes('from actual_pickups ap')))
-      .toContain("to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date")
+      .toContain("to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date")
     expect(sql.find((text) => text.includes('from customer_plan_splits s')))
       .toContain("to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date")
     expect(sql.find((text) => text.includes('from customer_plan_splits s')))
@@ -348,7 +348,7 @@ describe('loadSupplyDemandDataset', () => {
   it('grades each period by the observed distance to the first future negative daily balance', async () => {
     const pool = await createTestPool()
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
       values ('ORDER-FUTURE-STOCKOUT', 'CUST-1', 'WH-1', 'PROD-1', '2026-07-17', 200, 20000,
         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-FUTURE-STOCKOUT')`)
     const forecastPeriods: SupplyDemandPeriod[] = [

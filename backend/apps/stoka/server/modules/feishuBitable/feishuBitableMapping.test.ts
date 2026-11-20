@@ -23,7 +23,7 @@ const planMapping = {
 }
 
 const orderMapping = {
-  customer: '客户', product: '产品', outboundDate: '出货日期', warehouse: '大仓', quantity: '箱数', remark: '备注',
+  customer: '客户', product: '产品', arrivalDate: '到货日期', warehouse: '大仓', quantity: '箱数', remark: '备注',
   customerMapping: { 飞书客户: 'CUST-001' },
   productMapping: { 飞书产品: 'PROD-001' },
   warehouseMapping: { 飞书大仓: 'WH-001' },
@@ -63,7 +63,7 @@ describe('Feishu Bitable box-count mapping', () => {
     const productMapping = { [values[0]!]: 'PROD-001', [values[1]!]: 'PROD-002' }
     const records = values.map((value, index) => ({
       recordId: `rec-${index}`,
-      fields: { 客户: '飞书客户', [field]: [{ text: value }], 月份: '2026-10', 出货日期: '2026-10-12', 大仓: '飞书大仓', 箱数: 100 },
+      fields: { 客户: '飞书客户', [field]: [{ text: value }], 月份: '2026-10', 到货日期: '2026-10-12', 大仓: '飞书大仓', 箱数: 100 },
     }))
     const multiple = { recordId: 'rec-multiple', fields: { ...records[0]!.fields, [field]: values } }
 
@@ -84,7 +84,7 @@ describe('Feishu Bitable box-count mapping', () => {
   it('requires explicit customer, product, and warehouse mappings', async () => {
     const result = await mapOrderRecords(mappingPool(), [{
       recordId: 'rec-unmapped',
-      fields: { 客户: '飞书客户', 产品: '飞书产品', 大仓: '飞书大仓', 出货日期: '2026-10-12', 箱数: 100 },
+      fields: { 客户: '飞书客户', 产品: '飞书产品', 大仓: '飞书大仓', 到货日期: '2026-10-12', 箱数: 100 },
     }], { ...orderMapping, customerMapping: {} })
 
     expect(result.drafts).toEqual([])
@@ -92,7 +92,7 @@ describe('Feishu Bitable box-count mapping', () => {
   })
 
   it('fails closed when box count cannot truthfully become tonnage', async () => {
-    const base = { 客户: '飞书客户', 产品: '飞书产品', 大仓: '飞书大仓', 出货日期: '2026-10-12', 箱数: 100 }
+    const base = { 客户: '飞书客户', 产品: '飞书产品', 大仓: '飞书大仓', 到货日期: '2026-10-12', 箱数: 100 }
     const nonBox = await mapOrderRecords(mappingPool({ package_unit: '桶' }), [{ recordId: 'rec-barrel', fields: base }], orderMapping)
     expect(nonBox.issues[0]?.message).toContain('当前飞书只支持以箱数同步')
 

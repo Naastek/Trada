@@ -24,7 +24,7 @@ describe('retired local plan and order mutations', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-09-10',
+      arrivalDate: '2026-09-10',
       boxQty: 100,
       source: 'manual',
     })

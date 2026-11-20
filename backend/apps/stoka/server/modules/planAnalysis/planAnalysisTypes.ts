@@ -29,7 +29,7 @@ export type PlanAnalysisOrderDetail = {
   orderId: string
   sourceKey: string
   sourceRecordId: string
-  outboundDate: string
+  arrivalDate: string
   qtyTon: string
 }
 
@@ -62,7 +62,7 @@ export type PlanAnalysisResponse = {
   toMonth: string
   asOfDate: string
   planBasis: 'original_100_percent'
-  orderDateBasis: 'outbound_date'
+  orderDateBasis: 'arrival_date'
   accuracyFormula: 'max(0,1-sum(abs(order-plan))/sum(plan))*100'
   accuracyPeriodBasis: 'closed_months_only'
   rows: PlanAnalysisRow[]

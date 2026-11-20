@@ -163,7 +163,7 @@ describe('warehouse inventory overview', () => {
     })
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       id: 'ORDER-OVERVIEW-TODAY', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
-      outboundDate: '2026-09-02', qtyTon: 80,
+      arrivalDate: '2026-09-02', qtyTon: 80,
     })
     for (const [id, start, end, quantity] of [
       ['PLAN-OVERVIEW-FUTURE', '2026-09-03', '2026-09-03', 50],
@@ -221,7 +221,7 @@ describe('warehouse inventory overview', () => {
     })
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       id: 'ORDER-OVERVIEW-TODAY-ARRIVAL', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
-      outboundDate: '2026-09-06', qtyTon: 110,
+      arrivalDate: '2026-09-06', qtyTon: 110,
     })
     await pool.query('update shipment_schedule_snapshots set is_current = false')
     await insertCurrentWeeklyShipmentFixture(pool, {
@@ -348,7 +348,7 @@ describe('warehouse inventory overview', () => {
     })
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       id: 'ORDER-OVERVIEW-ISO', customerId: 'CUST-OVERVIEW-ISO-ORDER', warehouseId: 'WH-001', productId: 'SKU-002',
-      outboundDate: '2026-09-08', qtyTon: 80,
+      arrivalDate: '2026-09-08', qtyTon: 80,
     })
 
     await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-ISO-EMPTY', ['INV-OVERVIEW-ISO-EARLY', 'INV-OVERVIEW-ISO-LATE'])

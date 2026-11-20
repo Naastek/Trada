@@ -40,7 +40,7 @@ export type CustomerOrderInput = {
   productId: string
   productFamily?: string
   acceptedProductIds?: string[]
-  outboundDate: string
+  arrivalDate: string
   quantityTon: number
 }
 

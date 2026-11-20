@@ -6,7 +6,7 @@ import { loadCurrentFeishuSourceKeys } from '../../server/modules/feishuBitable/
 it('marks explicitly selected legacy fixtures as current Feishu records', async () => {
   const pool = await createTestPool()
   await pool.query(`insert into actual_pickups
-    (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status)
+    (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status)
     values ('ORDER-FIXTURE-MARK', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-05', 20, 20, 'posted')`)
   const source = await installCurrentFeishuTestSource(pool)
   await markPlanOrderFixturesAsCurrentFeishu(pool, source, { orderIds: ['ORDER-FIXTURE-MARK'] })

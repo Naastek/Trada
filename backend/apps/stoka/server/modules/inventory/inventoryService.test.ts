@@ -21,7 +21,7 @@ async function createTestPool() {
       ('PROD-ALLOCATED', 'P002', '分配量产品', '测试', '10kg/箱', 0.01, 'active'),
       ('PROD-NONE', 'P003', '无消耗产品', '测试', '10kg/箱', 0.01, 'active')`)
   await pool.query(`insert into actual_pickups
-    (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+    (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
     values ('ORDER-1', 'CUST-1', 'WH-1', 'PROD-ACTUAL', '2026-06-14', 30, 3000, 'posted', 'test')`)
   await pool.query(`insert into calculation_runs (id) values ('RUN-1')`)
   await pool.query(`insert into allocations
@@ -37,7 +37,7 @@ async function createTestPool() {
   const sources = await loadCurrentFeishuSourceKeys(pool)
   await pool.query("update actual_pickups set source = $1, feishu_record_id = 'current-record' where id = 'ORDER-1'", [sources.orders])
   await pool.query(`insert into actual_pickups
-    (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+    (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
     values ('LEGACY-ORDER', 'CUST-1', 'WH-1', 'PROD-ACTUAL', '2026-06-14', 900, 90000, 'posted', 'manual')`)
   return pool
 }
@@ -76,7 +76,7 @@ describe('getConsumptionRateDetails', () => {
     const sources = await loadCurrentFeishuSourceKeys(pool)
     await pool.query(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
        values ('ORDER-SHANGHAI-MIDNIGHT', 'CUST-1', 'WH-1', 'PROD-ACTUAL', '2026-06-16', 12, 1200,
          'posted', $1, 'current-record-midnight')`,
       [sources.orders],

@@ -11,6 +11,8 @@ import {
   FOLIO_SYNC_FIELDS,
   PLAN_WEIGHT_FIELDS,
   ORDER_FOLIO_LINK_FIELDS,
+  isOrderFolioLink,
+  orderWarehouseField,
   usesFolioNumber,
   type FeishuBitableField,
   type FeishuBitableRecord,
@@ -52,7 +54,7 @@ export type MappedOrderDraft = {
   customerId: string
   warehouseId: string
   productId: string
-  outboundDate: string
+  arrivalDate: string | null
   qtyTon?: string
   boxQty?: number
   packageUnit: string
@@ -174,7 +176,7 @@ function matchSource<T extends MasterIdentity>(
   folio?: FolioNumberResolver,
   allowArchived = false,
 ): T {
-  if (!usesFolioNumber(dimension, mapping[dimension], 'outboundDate' in mapping)) {
+  if (!usesFolioNumber(dimension, mapping[dimension], 'arrivalDate' in mapping)) {
     return matchExplicitMapping(value, mapping[`${dimension}Mapping`], rows, label)
   }
   if (!folio) throw new Error('Folio 目录连接尚未配置')
@@ -395,14 +397,18 @@ export async function resolveOrderLinks(
   fields?: FeishuBitableField[],
 ): Promise<OrderLinkReader> {
   const dimensions = Object.keys(ORDER_FOLIO_LINK_FIELDS) as OrderDimension[]
-  const linkedDimensions = dimensions.filter(dimension => mapping[dimension] === ORDER_FOLIO_LINK_FIELDS[dimension])
+  const linkedDimensions = dimensions.filter(dimension => isOrderFolioLink(dimension, mapping[dimension]))
   if (!linkedDimensions.length) {
     return async (record, dimension) => ({ value: orderSourceText(record, mapping, dimension) })
   }
 
   const orderFields = fields ?? await client.listFields(app, table)
+  const labels = {
+    ...mapping,
+    warehouse: orderWarehouseField(mapping.warehouse, orderFields.map(field => field.fieldName)),
+  }
   const targets = new Map(linkedDimensions.map(dimension => [
-    dimension, orderLinkedTable(orderFields, mapping[dimension], table),
+    dimension, orderLinkedTable(orderFields, labels[dimension], table),
   ]))
   const contractTable = targets.get('customer')
   const groupTable = contractTable
@@ -426,7 +432,7 @@ export async function resolveOrderLinks(
   }
 
   return async (record, dimension) => {
-    const label = mapping[dimension]
+    const label = labels[dimension]
     const target = targets.get(dimension)
     if (!target) return { value: orderSourceText(record, mapping, dimension) }
 
@@ -439,7 +445,7 @@ export async function resolveOrderLinks(
       badRequest(`「${label}」关联的 Folio 资料不可用`)
     }
     if (dimension === 'warehouse' && unwrapSingleFeishuValue(fieldValue(linked.fields, '地点类型'), '地点类型') !== '仓库') {
-      badRequest('Folio 发货仓必须关联仓库地点')
+      badRequest('发货仓必须关联仓库地点')
     }
     const code = unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio编号'), 'Folio编号')
     if (!code) badRequest(`「${label}」关联的资料缺少 Folio 编号`)
@@ -479,7 +485,7 @@ export async function mapOrderRecords(
     try {
       const readValue = async (dimension: OrderDimension): Promise<OrderSourceValue> => {
         if (readLink) return readLink(record, dimension)
-        if (mapping[dimension] === ORDER_FOLIO_LINK_FIELDS[dimension]) badRequest('订单关联读取尚未配置')
+        if (isOrderFolioLink(dimension, mapping[dimension])) badRequest('订单关联读取尚未配置')
         return { value: orderSourceText(record, mapping, dimension) }
       }
       const customer = matchSource(
@@ -496,8 +502,9 @@ export async function mapOrderRecords(
         'warehouse', mapping, warehouses, '港口大仓', folio,
       )
       if (usesFolioNumber('warehouse', mapping.warehouse, true)) await assertWarehouseActive(pool, warehouse.id)
-      const outboundDate = parseFeishuDate(fieldValue(record.fields, mapping.outboundDate))
-      if (!outboundDate) throw new Error('出货日期无效')
+      const rawDate = fieldValue(record.fields, mapping.arrivalDate)
+      const arrivalDate = parseFeishuDate(rawDate)
+      if (!arrivalDate && rawDate != null && rawDate !== '') throw new Error('到货日期无效')
       if (productSource.packageWeightKg && Number(productSource.packageWeightKg) !== Number(product.box_weight_kg)) {
         badRequest('Folio 所选规格的每箱净重与 Stoka 产品配置不一致')
       }
@@ -508,7 +515,7 @@ export async function mapOrderRecords(
         customerId: customer.id,
         warehouseId: warehouse.id,
         productId: product.id,
-        outboundDate,
+        arrivalDate,
         qtyTon: quantity.qtyTon,
         boxQty: quantity.boxQty,
         packageUnit: productPackageUnit(product),

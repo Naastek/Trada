@@ -79,7 +79,7 @@ describe('original plan baseline', () => {
     await setHistoricalPlanReserveFixture(pool, 'PLAN-BASELINE-LEGACY', 120)
     await createCurrentFeishuOrderFixture(pool, undefined, await installCurrentFeishuTestSource(pool), {
       id: 'ORDER-BASELINE-TAKEOVER', customerId: 'CUST-001', productId: 'SKU-001',
-      warehouseId: 'WH-001', outboundDate: addDays(start, 4), qtyTon: '1.600',
+      warehouseId: 'WH-001', arrivalDate: addDays(start, 4), qtyTon: '1.600',
     })
     const rows = await listCustomerPlans(pool, { customerId: 'CUST-001' })
     const historical = rows.find((row) => row.id === 'PLAN-BASELINE-LEGACY')!
@@ -115,7 +115,7 @@ describe('original plan baseline', () => {
     })
     await createCurrentFeishuOrderFixture(pool, undefined, await installCurrentFeishuTestSource(pool), {
       id: 'ORDER-UNEQUAL-WH', customerId: 'CUST-001', productId: 'SKU-001',
-      warehouseId: 'WH-001', outboundDate: addDays(start, 4), qtyTon: '40.000',
+      warehouseId: 'WH-001', arrivalDate: addDays(start, 4), qtyTon: '40.000',
     })
     const row = (await listCustomerPlans(pool, { planIds: ['PLAN-UNEQUAL-WH'] }))[0]
     expect(row.lifecycleStatus).toBe('in_progress')

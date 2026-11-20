@@ -486,7 +486,7 @@ describe('Stoka Feishu Bitable connector', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-09-10',
+      arrivalDate: '2026-09-10',
       qtyTon: 1.6,
       remark: '手工订单',
     })

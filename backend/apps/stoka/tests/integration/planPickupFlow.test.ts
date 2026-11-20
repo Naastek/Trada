@@ -58,19 +58,19 @@ describe('customer plan and customer order flow', () => {
 
     const order = await createCustomerOrder(pool, 'USER-ADMIN', {
       id: 'ORDER-12KG-EXACT', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-12KG-EXACT',
-      outboundDate: '2026-06-20', qtyTon: '0.012',
+      arrivalDate: '2026-06-20', qtyTon: '0.012',
     })
     expect(order).toMatchObject({ qtyTon: '0.012', boxQty: 1 })
 
     const explicit = await createCustomerOrder(pool, 'USER-ADMIN', {
       id: 'ORDER-12KG-BOX', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-12KG-EXACT',
-      outboundDate: '2026-06-21', boxQty: 1,
+      arrivalDate: '2026-06-21', boxQty: 1,
     })
     expect(explicit).toMatchObject({ qtyTon: '0.012', boxQty: 1 })
 
     await expect(createCustomerOrder(pool, 'USER-ADMIN', {
       id: 'ORDER-12KG-MISMATCH', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-12KG-EXACT',
-      outboundDate: '2026-06-22', qtyTon: '0.024', boxQty: 1,
+      arrivalDate: '2026-06-22', qtyTon: '0.024', boxQty: 1,
     })).rejects.toMatchObject({ status: 400, message: '订单吨数与箱数不一致' })
   })
 
@@ -104,7 +104,7 @@ describe('customer plan and customer order flow', () => {
 
     const order = await createCustomerOrder(pool, 'USER-ADMIN', {
       id: 'ORDER-16-5KG-TON-ONLY', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-16-5KG-PLAN',
-      outboundDate: '2026-06-21', qtyTon: '0.017',
+      arrivalDate: '2026-06-21', qtyTon: '0.017',
     })
     expect(order).toMatchObject({ qtyTon: '0.017', boxQty: 1 })
 
@@ -325,7 +325,7 @@ describe('customer plan and customer order flow', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-06-10',
+      arrivalDate: '2026-06-10',
       qtyTon: '16.000',
     })
 
@@ -346,7 +346,7 @@ describe('customer plan and customer order flow', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-06-10',
+      arrivalDate: '2026-06-10',
       qtyTon: '8.000',
     })
 
@@ -354,13 +354,13 @@ describe('customer plan and customer order flow', () => {
         customerId: 'CUST-001',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
-        outboundDate: '2026-06-12',
+        arrivalDate: '2026-06-12',
         qtyTon: '16.000',
       })
 
     expect(updated).toMatchObject({
       id: 'ORDER-EDITABLE',
-      outboundDate: '2026-06-12',
+      arrivalDate: '2026-06-12',
       qtyTon: '16.000',
     })
 
@@ -368,7 +368,7 @@ describe('customer plan and customer order flow', () => {
       expectedPackageUnit: '桶', expectedPackageWeightKg: '16.000',
     })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('产品包装规格已变更') })
 
-    await agent.patch('/api/customer-orders/ORDER-EDITABLE').send({ outboundDate: '2026-06-13' }).expect(410)
+    await agent.patch('/api/customer-orders/ORDER-EDITABLE').send({ arrivalDate: '2026-06-13' }).expect(410)
     await agent.delete('/api/customer-orders/ORDER-EDITABLE').expect(410)
     const listed = await agent.get('/api/customer-orders').expect(200)
     expect(listed.body.rows.some((row: { id: string }) => row.id === 'ORDER-EDITABLE')).toBe(true)
@@ -388,7 +388,7 @@ describe('customer plan and customer order flow', () => {
         customerId: 'CUST-001',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
-        outboundDate: id === 'ORDER-BULK-1' ? '2026-06-10' : id === 'ORDER-BULK-2' ? '2026-06-11' : '2026-06-12',
+        arrivalDate: id === 'ORDER-BULK-1' ? '2026-06-10' : id === 'ORDER-BULK-2' ? '2026-06-11' : '2026-06-12',
         qtyTon: '8.000',
       })
     }
@@ -414,7 +414,7 @@ describe('customer plan and customer order flow', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-06-10',
+      arrivalDate: '2026-06-10',
       qtyTon: '34359738.368',
     })).rejects.toMatchObject({ status: 400, message: '订单箱数不能超过 2147483647' })
   })
@@ -428,7 +428,7 @@ describe('customer plan and customer order flow', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2000-01-01',
+      arrivalDate: '2000-01-01',
       qtyTon: '8.000',
     })
 
@@ -456,7 +456,7 @@ describe('customer plan and customer order flow', () => {
         customerId: 'CUST-001',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
-        outboundDate: '2026-06-10',
+        arrivalDate: '2026-06-10',
         qtyTon: '16.000',
       })
       .expect(410)
@@ -477,7 +477,7 @@ describe('customer plan and customer order flow', () => {
         customerId: 'CUST-001',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
-        outboundDate: '2026-06-10',
+        arrivalDate: '2026-06-10',
         qtyTon: '24.000',
       })
       .expect(410)
@@ -506,7 +506,7 @@ describe('customer plan and customer order flow', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-06-01',
+      arrivalDate: '2026-06-01',
       qtyTon: '8.000',
     })
     await pool.query('delete from inventory_snapshots where product_id = $1', ['SKU-001'])

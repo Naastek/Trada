@@ -16,6 +16,17 @@ import {
 } from './feishuBitableContract.js'
 
 describe('Feishu Bitable box-count contract', () => {
+  it('switches the old standard order date and recognizes the same warehouse link across its rename', () => {
+    const mapping = parseFieldMapping({
+      orders: { outboundDate: '出货日期', warehouse: 'Folio 发货仓', customer: '合同资料', product: 'Folio 产品', quantity: '订购箱数' },
+    }).orders
+    expect(mapping).toMatchObject({ arrivalDate: '到货日期', warehouse: '发货仓' })
+    const fields = ['合同资料', 'Folio 产品', '到货日期', '订购箱数']
+    expect(unmappedRequiredOrderFieldLabels(mapping, [...fields, 'Folio 发货仓'])).toEqual([])
+    expect(unmappedRequiredOrderFieldLabels(mapping, [...fields, '发货仓'])).toEqual([])
+    expect(unmappedRequiredOrderFieldLabels(mapping, [...fields.filter(name => name !== '到货日期'), '出货日期', '发货仓'])).toEqual(['到货日期'])
+  })
+
   it('binds synchronized rows to the configured app, table and mapping without exposing the app token', () => {
     const mapping = { customer: '客户', productMapping: { 产品甲: 'SKU-1' } }
     const source = feishuBitableSourceKey('bascn-private-app-token', 'tbl-plans', mapping)
@@ -66,7 +77,7 @@ describe('Feishu Bitable box-count contract', () => {
 
   it('has one required box-count field for each table and no ton or unit aliases', () => {
     expect(Object.keys(DEFAULT_PLAN_FIELD_MAPPING)).toEqual(['customer', 'product', 'planDate', 'warehouse', 'quantity'])
-    expect(Object.keys(DEFAULT_ORDER_FIELD_MAPPING)).toEqual(['customer', 'warehouse', 'product', 'outboundDate', 'quantity', 'remark'])
+    expect(Object.keys(DEFAULT_ORDER_FIELD_MAPPING)).toEqual(['customer', 'warehouse', 'product', 'arrivalDate', 'quantity', 'remark'])
     expect(DEFAULT_PLAN_FIELD_MAPPING.quantity).toContain('箱')
     expect(DEFAULT_ORDER_FIELD_MAPPING.quantity).toContain('箱')
   })
@@ -84,7 +95,7 @@ describe('Feishu Bitable box-count contract', () => {
     expect(mapping.orders).not.toHaveProperty('qtyTon')
     expect(mapping.orders).not.toHaveProperty('unitMapping')
     const kilograms = parseFieldMapping({ orders: {
-      customer: '客户', product: '产品', warehouse: '大仓', outboundDate: '出货日期', quantity: '数量', unit: '千克', unitMapping: { 千克: 'kilogram' },
+      customer: '客户', product: '产品', warehouse: '大仓', arrivalDate: '到货日期', quantity: '数量', unit: '千克', unitMapping: { 千克: 'kilogram' },
     } }).orders
     expect(kilograms.quantity).toBe('')
     expect(unmappedRequiredOrderFieldLabels(kilograms, null)).toEqual(['数量（箱）'])
@@ -92,11 +103,11 @@ describe('Feishu Bitable box-count contract', () => {
 
   it('requires the selected box-count column before a table is complete', () => {
     const plan = parseFieldMapping({ plans: { customer: '客户', product: '产品', planDate: '月份', warehouse: '大仓' } }).plans
-    const order = parseFieldMapping({ orders: { customer: '客户', product: '产品', outboundDate: '出货日期', warehouse: '大仓' } }).orders
+    const order = parseFieldMapping({ orders: { customer: '客户', product: '产品', arrivalDate: '到货日期', warehouse: '大仓' } }).orders
 
     expect(unmappedRequiredPlanFieldLabels({ ...plan, customer: '客户', product: '产品', planDate: '月份', warehouse: '大仓' }, null)).toEqual(['数量（箱）'])
-    expect(unmappedRequiredOrderFieldLabels({ ...order, customer: '客户', product: '产品', outboundDate: '出货日期', warehouse: '大仓' }, null)).toEqual(['数量（箱）'])
+    expect(unmappedRequiredOrderFieldLabels({ ...order, customer: '客户', product: '产品', arrivalDate: '到货日期', warehouse: '大仓' }, null)).toEqual(['数量（箱）'])
     expect(requiredPlanFieldLabels({ ...plan, quantity: '计划箱数' })).toEqual(['客户', '产品', '月份', '大仓', '计划箱数'])
-    expect(requiredOrderFieldLabels({ ...order, quantity: '订单箱数' })).toEqual(['客户', '大仓', '产品', '出货日期', '订单箱数'])
+    expect(requiredOrderFieldLabels({ ...order, quantity: '订单箱数' })).toEqual(['客户', '大仓', '产品', '到货日期', '订单箱数'])
   })
 })

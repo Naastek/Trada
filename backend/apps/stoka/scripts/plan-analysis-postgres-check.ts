@@ -38,7 +38,7 @@ try {
     values ('PLAN','C1','P1','2026-09-30','2026-10-01',0.02,2,$1,'active','TEST-PLAN')`, [planSource])
   await pool.query(`insert into customer_plan_splits (id,plan_id,customer_id,warehouse_id,product_id,split_qty_ton,split_box_qty)
     values ('SPLIT','PLAN','C1','W1','P1',0.02,2)`)
-  await pool.query(`insert into actual_pickups (id,customer_id,warehouse_id,product_id,outbound_date,qty_ton,box_qty,status,source,feishu_record_id)
+  await pool.query(`insert into actual_pickups (id,customer_id,warehouse_id,product_id,arrival_date,qty_ton,box_qty,status,source,feishu_record_id)
     values ('ORDER','C1','W1','P1','2026-10-01',0.01,1,'posted',$1,'TEST-ORDER')`, [orderSource])
   const analysis = await withPlanAnalysisReadSnapshot(pool, (client) => getPlanAnalysis(client,
     { fromMonth: '2026-09', toMonth: '2026-10' },

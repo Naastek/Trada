@@ -344,7 +344,7 @@ describe('coverage redesigned read model', () => {
       "select count(*)::text as count from customer_plans where status = 'active'",
     )
     const futureOrders = await pool.query<{ count: string }>(
-      "select count(*)::text as count from actual_pickups where status = 'posted' and outbound_date >= '2026-06-05'",
+      "select count(*)::text as count from actual_pickups where status = 'posted' and arrival_date >= '2026-06-05'",
     )
     const overview = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
 

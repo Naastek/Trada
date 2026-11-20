@@ -116,7 +116,7 @@ export const ORDER_MAPPING_FIELDS = [
   { key: 'customer', title: '客户', required: true, help: '' },
   { key: 'warehouse', title: '港口大仓', required: true, help: '' },
   { key: 'product', title: '产品', required: true, help: '' },
-  { key: 'outboundDate', title: '出货日期', required: true, help: '' },
+  { key: 'arrivalDate', title: '到货日期', required: true, help: '日期留空的订单仍可同步，补填后才参与按日期计算。' },
   { key: 'quantity', title: '数量（箱）', required: true, help: '按产品管理中的每箱净重自动换算吨数' },
   { key: 'remark', title: '备注', required: false, help: '' },
 ] as const
@@ -362,6 +362,6 @@ export const FOLIO_SYNC_FIELDS = {
 
 
 export function usesOrderFolioNumber(dimension: keyof typeof FOLIO_SYNC_FIELDS, field: string): boolean {
-  const links = { customer: '合同资料', product: 'Folio 产品', warehouse: 'Folio 发货仓' }
+  const links = { customer: '合同资料', product: 'Folio 产品', warehouse: '发货仓' }
   return field === FOLIO_SYNC_FIELDS[dimension] || field === links[dimension]
 }

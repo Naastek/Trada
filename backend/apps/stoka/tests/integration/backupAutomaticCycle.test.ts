@@ -605,7 +605,7 @@ describe('backup api', () => {
     delete payload.tables.actual_pickups
     await pool.query(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
        values ('PICKUP-OPTIONAL-STALE', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-01', 1, 10, 'posted', 'manual')`,
     )
 

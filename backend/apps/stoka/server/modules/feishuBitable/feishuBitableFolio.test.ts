@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { FOLIO_SYNC_FIELDS } from './feishuBitableContract.js'
 import { loadFolioNumbers } from './feishuBitableFolio.js'
 
-const mapping = { ...FOLIO_SYNC_FIELDS, outboundDate: '日期', quantity: '箱数', remark: '备注' }
+const mapping = { ...FOLIO_SYNC_FIELDS, arrivalDate: '日期', quantity: '箱数', remark: '备注' }
 const records = [
   { id: 'one', code: 'FOL-L-000061', kind: 'locations', availability: 'available', fields: { 仓库名称: '同名仓' } },
   { id: 'two', code: 'FOL-L-000062', kind: 'locations', availability: 'available', fields: { 仓库名称: '同名仓' } },
