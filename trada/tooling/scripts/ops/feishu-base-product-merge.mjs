@@ -78,9 +78,6 @@ export const UNIFIED_PLAN_NET_WEIGHT_EXPRESSION =
 export const LEGACY_PLAN_NET_WEIGHT_EXPRESSION =
   'IF(AND([Folio 产品].COUNTA()=1,[Folio 产品].[Folio状态].ARRAYJOIN("")="available",[Folio 产品].[产品规格].COUNTA()=1,[Folio 产品].[产品规格].[Folio状态].ARRAYJOIN("")="available",[Folio 产品].[产品规格].[包装单位].ARRAYJOIN("")="箱",[Folio 产品].[产品规格].[净重单位].ARRAYJOIN("")="kg",[Folio 产品].[产品规格].[每包装净重].SUM()>0),[Folio 产品].[产品规格].[每包装净重].SUM(),"")'
 
-export const SYNC_PRODUCT_EXPRESSION =
-  'IF(AND([Folio 产品].COUNTA()=1,[Folio 产品].[Folio状态].ARRAYJOIN("")="available"),[Folio 产品].[产品名称].ARRAYJOIN(""),"")'
-
 export const SYNC_PRODUCT_CODE_EXPRESSION =
   'IF(AND([Folio 产品].COUNTA()=1,[Folio 产品].[Folio状态].ARRAYJOIN("")="available"),[Folio 产品].[Folio编号].ARRAYJOIN(""),"")'
 
@@ -570,7 +567,7 @@ export function buildMigrationOperations(liveState, baseline, options = {}) {
     })
   }
 
-  // 6. Ensure `Stoka｜订单履约明细` has `Folio 产品` link + `同步产品` + `同步产品编号` + `Folio 参考净重（kg/箱）`.
+  // 6. Ensure order product links, Folio numbers and reference weights.
   const orderLinkProductField = fieldByName(liveOrdersTable.fields, 'Folio 产品')
   if (!orderLinkProductField) {
     operations.push({
@@ -591,11 +588,8 @@ export function buildMigrationOperations(liveState, baseline, options = {}) {
   }
 
   const missingOrderFormulas = []
-  if (!fieldByName(liveOrdersTable.fields, '同步产品')) {
-    missingOrderFormulas.push({ name: '同步产品', type: 'formula', expression: SYNC_PRODUCT_EXPRESSION })
-  }
-  if (!fieldByName(liveOrdersTable.fields, '同步产品编号')) {
-    missingOrderFormulas.push({ name: '同步产品编号', type: 'formula', expression: SYNC_PRODUCT_CODE_EXPRESSION })
+  if (!fieldByName(liveOrdersTable.fields, '同步 Folio 产品编号')) {
+    missingOrderFormulas.push({ name: '同步 Folio 产品编号', type: 'formula', expression: SYNC_PRODUCT_CODE_EXPRESSION })
   }
   if (!fieldByName(liveOrdersTable.fields, 'Folio 参考净重（kg/箱）')) {
     missingOrderFormulas.push({ name: 'Folio 参考净重（kg/箱）', type: 'formula', expression: UNIFIED_PLAN_NET_WEIGHT_EXPRESSION })
@@ -814,7 +808,7 @@ export function verifyMigratedBase(liveState, baseline, options = {}) {
   if (!orderLinkField || orderLinkTarget !== TRADA_TABLES.products) {
     errors.push('Stoka｜订单履约明细缺少指向 Folio｜产品 的「Folio 产品」关联列')
   }
-  for (const name of ['同步产品', '同步产品编号', 'Folio 参考净重（kg/箱）']) {
+  for (const name of ['同步 Folio 产品编号', 'Folio 参考净重（kg/箱）']) {
     if (!fieldByName(ordersTable.fields, name)) {
       errors.push(`Stoka｜订单履约明细缺少「${name}」公式列`)
     }
