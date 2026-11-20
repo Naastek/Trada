@@ -452,7 +452,7 @@ export default function App() {
       {!readonlyPreview && readModelMode && boot.actor.isPlatformAdmin && projection?.lastRun?.status === 'failed' ? <Button disabled={retryingProjection || refreshingMasterData || boot.sync.running || saving || uploading} onClick={() => void retryProjection()} loading={retryingProjection}>重试应用同步</Button> : null}
   </div> : null
   const workspace = view === 'locations'
-    ? <WorkspaceTabsPage title="资料中心" label="仓库集团" options={warehouseTabs} value={activeWarehouseGroup} onChange={group => void chooseWarehouseGroup(group)}>{syncReadout}{secondaryActions}{workspaceContent}</WorkspaceTabsPage>
+    ? <WorkspaceTabsPage title="资料中心" label="仓库集团" beforeTabs={syncReadout} options={warehouseTabs} value={activeWarehouseGroup} onChange={group => void chooseWarehouseGroup(group)}>{secondaryActions}{workspaceContent}</WorkspaceTabsPage>
     : <Page className={embedded ? 'folio-embedded__page' : undefined} title="资料中心">{syncReadout}{secondaryActions}{workspaceContent}</Page>
   const openActivityRecord = (id: string) => {
     const record = boot.records.find(item => item.id === id)

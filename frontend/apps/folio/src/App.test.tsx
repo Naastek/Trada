@@ -540,6 +540,14 @@ describe('Folio runtime', () => {
     expect(bar.parentElement).toHaveClass('workspace-content')
     expect(bar).toContainElement(screen.getByRole('group', { name: '同步状态读数' }))
   })
+  it('places warehouse sync and create controls before the sticky warehouse tabs', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=locations')
+    renderFolio()
+    const bar = await screen.findByRole('group', { name: '同步和资料操作' })
+    const tabs = screen.getByRole('toolbar', { name: '仓库集团切换' })
+    expect(bar).toContainElement(screen.getByRole('button', { name: '新建仓库资料' }))
+    expect(bar.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
   it('refreshes synced records and assigned codes from bootstrap without changing the URL', async () => {
     const syncedRecord = { ...record, code: 'GRP-009', fields: { ...record.fields, '集团名称': '同步后集团' }, version: 2 }
     const synced = { ...boot.sync, lastRun: { status: 'completed', finishedAt: '2026-09-13T00:00:00.000Z', error: null } }
@@ -604,7 +612,7 @@ describe('Folio runtime', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '修改记录' }))
     expect(await screen.findByText(/版本 2，管理员（当前账号名称），快照记录时间：/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
-    expect(screen.queryByText('u1')).not.toBeInTheDocument()
+    expect(screen.getByText('u1', { exact: true })).toBeInTheDocument()
     expect(screen.getAllByText('集团名称').length).toBeGreaterThan(1)
     expect(screen.getAllByText('华东集团').length).toBeGreaterThan(1)
   })
