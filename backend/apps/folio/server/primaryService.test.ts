@@ -209,9 +209,10 @@ it('writes products before other backup rows', async () => {
   } finally { await service.stop(); repository.close() }
 })
 
-it('backs up parent links and attachments while keeping contacts in Folio', async () => {
+it.each(['全名', '主体全名'])('backs up a linked entity using the Feishu name field %s', async nameColumn => {
   const repository = createRepository(':memory:', { primary: true })
   const fixture = primaryBackupFixture()
+  fixture.setEntityNameColumn(nameColumn)
   const service = createPrimaryService(repository, createFeishuClient(fixture.config, fixture.fetcher))
   try {
     const file = repository.primary!.upload({ data: Buffer.from('%PDF-1.7\nfixture'), name: '资质.pdf', type: 'application/pdf', actorAuthUserId: 'admin' })
@@ -224,6 +225,7 @@ it('backs up parent links and attachments while keeping contacts in Folio', asyn
     expect(repository.primary!.download(file.fileToken).data.toString()).toContain('%PDF-')
     fixture.offline(false)
     await service.run()
+    expect(fixture.records.get('entities')![0]?.fields).toHaveProperty(nameColumn, '主体')
     expect(fixture.records.get('entities')![0].fields['营业执照']).toEqual([expect.objectContaining({ file_token: expect.stringMatching(/^remote_/) })])
     expect(fixture.records.get('entities')![0].fields['所属集团']).toEqual([fixture.records.get('groups')![0].record_id])
     expect(repository.getContact(contact.id)).toEqual(contact)
