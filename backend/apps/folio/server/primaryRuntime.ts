@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { verifyPrimaryStartup, assertPrimaryPermit, type ReadModelStartupInput } from './readModelPermit.js'
 import { createApp, type CreateAppOptions } from './createApp.js'
 import { createRepository } from './repository.js'
-import { createFeishuClient, type FeishuBackupConfig } from './feishuClient.js'
+import { AUTO_NUMBER_KINDS, createFeishuClient, type FeishuBackupConfig } from './feishuClient.js'
 import { createPrimaryService } from './primaryService.js'
 import { prepareProjectionService, type ProjectionConfig } from './projectionService.js'
 import { createConsumerRoutes } from './consumerRoutes.js'
@@ -20,7 +20,7 @@ export function createPrimaryRuntime(options: {
   const assertRuntime = () => { if (primaryPermit) assertPrimaryPermit(primaryPermit, { sqlitePath: options.sqlitePath }) }
   const requireInitialBackup = options.startup ? JSON.parse(readFileSync(options.startup.journalPath, 'utf8')).primaryBackupInitialized !== true : true
   const fetcher: typeof fetch = (input, init) => { assertRuntime(); return (options.fetcher ?? fetch)(input, init) }
-  const autoNumberKinds = (['products', 'locations'] as const).filter(kind => options.config?.tables[kind].autoNumber)
+  const autoNumberKinds = AUTO_NUMBER_KINDS.filter(kind => options.config?.tables[kind].autoNumber)
   const repository = createRepository(options.sqlitePath, { primary: true, primaryPermit, autoNumberKinds })
   let projection: ReturnType<typeof prepareProjectionService> | undefined
   try {

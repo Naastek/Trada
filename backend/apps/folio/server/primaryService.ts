@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { catalogFor, type AttachmentValue } from './catalog.js'
 import { externalLinks, textCell } from './feishuCodec.js'
-import { FeishuError, FOLIO_KINDS, type AutoNumberKind, type FeishuKind, type ExternalField, type ExternalRecord, type createFeishuClient, type FeishuBackupConfig } from './feishuClient.js'
+import { FEISHU_AUTO_NUMBER_PREFIXES, LEGACY_AUTO_NUMBER_PREFIXES, FeishuError, FOLIO_KINDS, matchesAutoNumber, type AutoNumberKind, type FeishuKind, type ExternalField, type ExternalRecord, type createFeishuClient, type FeishuBackupConfig } from './feishuClient.js'
 import { locationCode } from './primaryStore.js'
 import type { Repository } from './repository.js'
 import type { ProjectionStatus, ProjectionSummary } from './projectionService.js'
@@ -59,7 +59,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
     if (writesVersion) required.push({ name: versionField, type: 2 })
     const existingLocationCodeFields = locationCodeFields.filter(name => byName.has(name))
     const codeColumns = kind === 'locations' && existingLocationCodeFields.length ? existingLocationCodeFields : [codeField]
-    const autoKind: AutoNumberKind | null = (kind === 'products' || kind === 'locations') && store!.usesAutoNumber(kind) ? kind : null
+    const autoKind: AutoNumberKind | null = kind !== 'skus' && store!.usesAutoNumber(kind) ? kind : null
     const autoConfig = autoKind ? client?.config.tables[autoKind].autoNumber : undefined
     const autoColumn = autoConfig && fields.find(field => field.field_id === autoConfig.fieldId && field.type === 1005)?.field_name
     if (autoKind && (!autoConfig || !autoColumn)) throw new FeishuError('飞书原生自动编号字段与备份配置不一致')
@@ -81,7 +81,8 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
         omitted.add('每包装净重')
         omitted.add('净重单位')
       }
-      if (!byName.has('产品全名') && byName.get('关联名称') === 20) formulas.set('产品全名', '关联名称')
+      if (byName.get('产品全名') === 20) formulas.set('产品全名', '产品全名')
+      else if (!byName.has('产品全名') && byName.get('关联名称') === 20) formulas.set('产品全名', '关联名称')
     }
     if (required.some(item => byName.get(item.name) !== item.type) || definitions.some(item => !formulas.has(item.name) && !omitted.has(item.name) && !types[item.type].includes(byName.get(aliases.get(item.name) ?? item.name) ?? -1))) throw new FeishuError('飞书备份表结构不完整，请核对备份字段配置')
     return { formulas, aliases, omitted, codeColumns, writesId, writesVersion, unifiedStatus, writesAvailability, automaticNumber }
@@ -130,20 +131,24 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
             throw new FeishuError('正式编号与飞书备份收据指向不同记录')
           }
           const prior = marked ?? bound
-          const readAutoNumber = (row: ExternalRecord) => {
-            const code = scalar(row.fields[automaticNumber!.column])
-            const pattern = warehouse ? /^FL-\d{6,}$/ : /^FP-\d{6,}$/
-            const expected = record.code && (automaticNumber!.approvedChanges[record.code] ?? record.code.replace(/^FOL-P-/, 'FP-'))
-            if (typeof code !== 'string' || !pattern.test(code) || (expected && code !== expected)) {
+          const prefix = automaticNumber && FEISHU_AUTO_NUMBER_PREFIXES[automaticNumber.kind]
+          const legacyPrefix = automaticNumber && LEGACY_AUTO_NUMBER_PREFIXES[automaticNumber.kind]
+          const legacyCode = record.code && legacyPrefix && matchesAutoNumber(legacyPrefix, record.code) ? record.code : null
+          const readAutoNumber = (row: ExternalRecord, column: string, prefix: string, expected: string | null) => {
+            const code = scalar(row.fields[column])
+            if (typeof code !== 'string' || !matchesAutoNumber(prefix, code) || (expected && code !== expected)) {
               throw new FeishuError('飞书自动编号与已核对的资料编号不一致')
             }
             return code
           }
-          if (automaticNumber) {
+          const expectedNumber = automaticNumber && legacyCode && legacyPrefix
+            ? automaticNumber.approvedChanges[legacyCode] ?? `${prefix}${legacyCode.slice(legacyPrefix.length)}`
+            : record.code
+          if (automaticNumber && prefix) {
             if (prior) {
-              readAutoNumber(prior)
-              if (record.code?.startsWith('FOL-P-') && scalar(prior.fields[codeField]) !== record.code) {
-                throw new FeishuError('产品原编号与飞书原行不一致')
+              readAutoNumber(prior, automaticNumber.column, prefix, expectedNumber)
+              if (legacyCode && (automaticNumber.column === codeField || scalar(prior.fields[codeField]) !== legacyCode)) {
+                throw new FeishuError('资料原编号与飞书原行不一致')
               }
             } else if (receipt.externalId || record.code) throw new FeishuError('已编号资料缺少原飞书记录')
           }
@@ -208,7 +213,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
             || (writesVersion && Number(readback.fields[versionField]) !== snapshotVersion)
             || (writesAvailability && scalar(readback.fields[availabilityField]) !== encoded[availabilityField])
             || (!automaticNumber && codeColumns.some(column => scalar(readback.fields[column]) !== record.code))) throw new FeishuError('飞书备份结果未通过核对')
-          const issued = automaticNumber ? readAutoNumber(readback) : null
+          const issued = automaticNumber && prefix ? readAutoNumber(readback, automaticNumber.column, prefix, expectedNumber) : null
           for (const field of definitions) {
             if (omitted.has(field.name)) continue
             const column = aliases.get(field.name) ?? field.name

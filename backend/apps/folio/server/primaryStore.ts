@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { RecordKind } from './catalog.js'
 import { HttpError } from './httpError.js'
-import type { AutoNumberKind } from './feishuClient.js'
+import { LEGACY_AUTO_NUMBER_PREFIXES, type AutoNumberKind } from './feishuClient.js'
 
 export const locationCode = (code: string) => code.replace(/^FOL-L-(\d{6,})$/, 'FL-$1')
 
@@ -55,8 +55,9 @@ export function createPrimaryStore(db: DatabaseSync, autoNumberKinds: readonly A
     jobs,
     autoNumberKinds,
     usesAutoNumber,
-    previousProductCode(id: string) {
-      const row = db.prepare("select code from folio_record_revisions where record_id=? and code glob 'FOL-P-*' order by version desc limit 1").get(id)
+    previousAutoNumberCode(id: string, kind: 'groups' | 'products') {
+      const row = db.prepare('select code from folio_record_revisions where record_id=? and code glob ? order by version desc limit 1')
+        .get(id, `${LEGACY_AUTO_NUMBER_PREFIXES[kind]}-*`)
       return typeof row?.code === 'string' ? row.code : null
     },
     adoptAutoNumber(kind: AutoNumberKind, id: string, externalId: string, expected: string | null, number: string) {

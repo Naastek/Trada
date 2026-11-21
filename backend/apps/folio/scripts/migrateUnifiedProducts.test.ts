@@ -140,7 +140,7 @@ it('rejects a second legacy specification for the same product before changing t
 }))
 
 
-it.each([false, true])('backs up a recovered unified catalog without the retired Feishu table (formula fields: %s)', productFormulas => withCatalog(async path => {
+it.each([null, '关联名称', '产品全名'])('backs up a recovered unified catalog without the retired Feishu table (name formula: %s)', fullNameColumn => withCatalog(async path => {
   const initial = createRepository(path, { primary: true })
   const product = initial.createRecord({ kind: 'products', fields: { 产品名称: '测试产品', 资料状态: '正常' }, actorAuthUserId: 'test' })
   const sku = initial.createRecord({ kind: 'skus', fields: { 所属产品: [product.id], 每包装净含量: 16, 计量单位: 'kg', 包装单位: '箱', 资料状态: '正常' }, actorAuthUserId: 'test' })
@@ -156,7 +156,8 @@ it.each([false, true])('backs up a recovered unified catalog without the retired
     await backup(db, sqlitePath)
   } finally { db.close() }
 
-  const fixture = primaryBackupFixture(true, productFormulas)
+  const fixture = primaryBackupFixture(true, Boolean(fullNameColumn))
+  if (fullNameColumn) fixture.setProductFullNameColumn(fullNameColumn)
   const { skus, ...tables } = fixture.config.tables
   const configPath = join(root, 'feishu.json')
   const { appId, appSecret, appToken } = fixture.config
@@ -185,7 +186,7 @@ it.each([false, true])('backs up a recovered unified catalog without the retired
     expect(fixture.operations.some(operation => operation.includes('/tables/tbl_skus/'))).toBe(false)
     expect(fixture.records.get('products')).toEqual([expect.objectContaining({ fields: expect.objectContaining({
       'Folio ID': product.id, Folio编号: product.code,
-      ...(productFormulas ? { 净含量单位: 'kg', 原规格描述: { type: 1, value: [{ text: '16 kg/箱' }] }, 关联名称: { type: 1, value: [{ text: '测试产品 16KG/箱' }] } } : { 每包装净重: 16, 净重单位: 'kg', 规格名称: '16 kg/箱', 产品全名: '测试产品 16KG/箱' }),
+      ...(fullNameColumn ? { 净含量单位: 'kg', 原规格描述: { type: 1, value: [{ text: '16 kg/箱' }] }, [fullNameColumn]: { type: 1, value: [{ text: '测试产品 16KG/箱' }] } } : { 每包装净重: 16, 净重单位: 'kg', 规格名称: '16 kg/箱', 产品全名: '测试产品 16KG/箱' }),
     }) })])
     expect(runtime.service.status().primary.deliveries.find(job => job.recordId === product.id && job.target === 'backup')?.state).toBe('succeeded')
     expect(runtime.repository.getRecord('products', product.id).legacySkuRecordIds).toEqual([sku.id])

@@ -7,7 +7,7 @@ const resources = {
   warehouse: { table: 'warehouses', kinds: ['locations'] },
 }
 type Dimension = keyof typeof resources
-type CatalogRecord = { id: string; code: string; kind: string; availability: string; previousProductCode?: string }
+type CatalogRecord = { id: string; code: string; kind: string; availability: string; previousProductCode?: string; previousGroupCode?: string }
 type CatalogMapping = { recordId: string; sourceTable: string; sourceRecordId: string }
 export type FolioNumberResolver = (dimension: Dimension, number: string, allowArchived?: boolean) => string
 
@@ -27,6 +27,7 @@ export async function loadFolioNumbers(
     if (typeof record?.code !== 'string' || !record.code) continue
     const codes = new Set([record.code])
     if (record.kind === 'products' && record.previousProductCode) codes.add(record.previousProductCode)
+    if (record.kind === 'groups' && record.previousGroupCode) codes.add(record.previousGroupCode)
     for (const code of codes) {
       const records = recordsByCode.get(code) ?? []
       records.push(record)
