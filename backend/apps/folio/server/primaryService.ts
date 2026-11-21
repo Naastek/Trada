@@ -68,6 +68,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
     const formulas = new Map<string, string>()
     const aliases = new Map<string, string>()
     const omitted = new Set<string>()
+    if (kind === 'entities' && !byName.has('全名') && byName.get('主体全名') === 1) aliases.set('全名', '主体全名')
     if (kind === 'locations') {
       if (!byName.has('所在地区')) omitted.add('所在地区')
       if (byName.has('地点名称')) aliases.set('仓库名称', '地点名称')

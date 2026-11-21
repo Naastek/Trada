@@ -15,6 +15,7 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
   const unifiedStatusKinds = new Set<string>()
   let warehouseCodeColumns = ['Folio编号']
   let warehouseNameColumn = '仓库名称'
+  let entityNameColumn = '全名'
   const native = new Map<string, { name: string; next: number; prefix: string }>()
   let onWrite: (() => void) | undefined
   const reply = (data: unknown) => new Response(JSON.stringify({ code: 0, data }), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -41,6 +42,7 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
         for (const field of fields) if (['原规格描述', '关联名称'].includes(field.field_name)) field.type = 20
       }
       if (kind === 'locations') fields.find(field => field.field_name === '仓库名称')!.field_name = warehouseNameColumn
+      if (kind === 'entities') fields.find(field => field.field_name === '全名')!.field_name = entityNameColumn
       const codeColumns = kind === 'locations' ? warehouseCodeColumns : ['Folio编号']
       const identityColumns = kind === 'locations' || numberOnlyKinds.has(kind) ? [] : ['Folio ID', 'Folio版本']
       if (unifiedStatusKinds.has(kind)) fields = fields.map(field => field.field_name === '资料状态'
@@ -87,5 +89,5 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
     config.tables[kind].autoNumber = { fieldId: 'fld_native', approvedChanges }
     return name
   }
-  return { config, records, operations, fetcher, useAutoNumbers, useNumberOnly(kind: string) { numberOnlyKinds.add(kind) }, useUnifiedStatus(kind: string) { unifiedStatusKinds.add(kind) }, setWarehouseCodeColumns(columns: string[]) { warehouseCodeColumns = columns }, setWarehouseNameColumn(name: string) { warehouseNameColumn = name }, omitListings(value: boolean) { omitListing = value }, offline(value: boolean) { fail = value }, loseNextCreate() { loseCreateResponse = true }, duringNextWrite(action: () => void) { onWrite = action } }
+  return { config, records, operations, fetcher, useAutoNumbers, useNumberOnly(kind: string) { numberOnlyKinds.add(kind) }, useUnifiedStatus(kind: string) { unifiedStatusKinds.add(kind) }, setWarehouseCodeColumns(columns: string[]) { warehouseCodeColumns = columns }, setWarehouseNameColumn(name: string) { warehouseNameColumn = name }, setEntityNameColumn(name: string) { entityNameColumn = name }, omitListings(value: boolean) { omitListing = value }, offline(value: boolean) { fail = value }, loseNextCreate() { loseCreateResponse = true }, duringNextWrite(action: () => void) { onWrite = action } }
 }
