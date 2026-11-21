@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { catalogFor, normalizeFields } from '../../catalog.js'
-import { FOLIO_KINDS, type FeishuConfig, type ExternalRecord } from '../../feishuClient.js'
+import { FOLIO_KINDS, type AutoNumberKind, type FeishuConfig, type ExternalRecord } from '../../feishuClient.js'
 
 /** Synthetic Feishu HTTP, shared by offline acceptance and transport regressions. */
 export function primaryBackupFixture(unifiedProducts = false, productFormulas = false) {
@@ -15,6 +15,7 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
   const unifiedStatusKinds = new Set<string>()
   let warehouseCodeColumns = ['Folio编号']
   let warehouseNameColumn = '仓库名称'
+  const native = new Map<string, { name: string; next: number; prefix: string }>()
   let onWrite: (() => void) | undefined
   const reply = (data: unknown) => new Response(JSON.stringify({ code: 0, data }), { status: 200, headers: { 'content-type': 'application/json' } })
   const fetcher: typeof fetch = async (input, init = {}) => {
@@ -44,6 +45,8 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
       const identityColumns = kind === 'locations' || numberOnlyKinds.has(kind) ? [] : ['Folio ID', 'Folio版本']
       if (unifiedStatusKinds.has(kind)) fields = fields.map(field => field.field_name === '资料状态'
         ? { ...field, property: { options: [{ name: '使用中' }, { name: '停用' }] } } : field)
+      const counter = native.get(kind)
+      if (counter) fields.push({ field_id: 'fld_native', field_name: counter.name, type: 1005 })
       return reply({ items: [...fields, ...[...identityColumns, ...codeColumns, ...(kind === 'locations' || unifiedStatusKinds.has(kind) ? [] : ['Folio状态'])].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
     }
     if (method === 'GET' && id && !rows.some(row => row.record_id === id)) return new Response(JSON.stringify({ code: 1254043 }), { status: 400 })
@@ -59,6 +62,13 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
       return new Response(JSON.stringify({ code: 1254044 }), { status: 400 })
     }
     const record = method === 'PUT' ? rows.find(row => row.record_id === id)! : { record_id: `rec_${randomUUID()}`, fields: {} }
+    const counter = native.get(kind)
+    if (counter) {
+      if (Object.hasOwn(fields, counter.name) || Object.hasOwn(fields, 'Folio编号') || Object.hasOwn(fields, '地点编号')) {
+        return new Response(JSON.stringify({ code: 1254060 }), { status: 400 })
+      }
+      if (method === 'POST') record.fields[counter.name] = `${counter.prefix}-${String(counter.next++).padStart(6, '0')}`
+    }
     if (kind === 'products' && productFormulas) {
       if (['产品全名', '关联名称', '规格名称', '原规格描述', '合同资料', '计量单位', '每包装净重', '净重单位'].some(name => Object.hasOwn(fields, name))) return new Response(JSON.stringify({ code: 1254060 }), { status: 400 })
       const calculated = normalizeFields('products', Object.fromEntries(catalogFor('products', true).fields.filter(field => !field.derived).map(field => [field.name, fields[field.name === '计量单位' ? '净含量单位' : field.name]])), true)
@@ -71,5 +81,11 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
     if (method === 'POST' && loseCreateResponse) { loseCreateResponse = false; throw new Error('synthetic lost receipt') }
     return reply({ record })
   }
-  return { config, records, operations, fetcher, useNumberOnly(kind: string) { numberOnlyKinds.add(kind) }, useUnifiedStatus(kind: string) { unifiedStatusKinds.add(kind) }, setWarehouseCodeColumns(columns: string[]) { warehouseCodeColumns = columns }, setWarehouseNameColumn(name: string) { warehouseNameColumn = name }, omitListings(value: boolean) { omitListing = value }, offline(value: boolean) { fail = value }, loseNextCreate() { loseCreateResponse = true }, duringNextWrite(action: () => void) { onWrite = action } }
+  function useAutoNumbers(kind: AutoNumberKind, next: number, approvedChanges: Record<string, string> = {}) {
+    const name = kind === 'products' ? '产品自动编号' : '地点自动编号'
+    native.set(kind, { name, next, prefix: kind === 'products' ? 'FP' : 'FL' })
+    config.tables[kind].autoNumber = { fieldId: 'fld_native', approvedChanges }
+    return name
+  }
+  return { config, records, operations, fetcher, useAutoNumbers, useNumberOnly(kind: string) { numberOnlyKinds.add(kind) }, useUnifiedStatus(kind: string) { unifiedStatusKinds.add(kind) }, setWarehouseCodeColumns(columns: string[]) { warehouseCodeColumns = columns }, setWarehouseNameColumn(name: string) { warehouseNameColumn = name }, omitListings(value: boolean) { omitListing = value }, offline(value: boolean) { fail = value }, loseNextCreate() { loseCreateResponse = true }, duringNextWrite(action: () => void) { onWrite = action } }
 }

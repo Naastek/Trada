@@ -5,6 +5,7 @@ import { assertReadModelPermit, type ReadModelStartupPermit } from './readModelP
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { createPrimaryStore, type PrimaryStore } from './primaryStore.js'
+import type { AutoNumberKind } from './feishuClient.js'
 import { assertPrimaryPermit } from './readModelPermit.js'
 
 import { getCatalog, normalizeFields, type AttachmentValue, type CatalogFields, type RecordKind } from './catalog.js'
@@ -196,7 +197,7 @@ function changedFields(before: Partial<CatalogFields>, after: Partial<CatalogFie
   return result
 }
 
-export function createRepository(sqlitePath: string, options: { readModel?: 'isolated'; primary?: boolean; primaryPermit?: ReadModelStartupPermit } | { readModel: 'production'; permit: ReadModelStartupPermit; primary?: never; primaryPermit?: never } = {}): Repository {
+export function createRepository(sqlitePath: string, options: { readModel?: 'isolated'; primary?: boolean; primaryPermit?: ReadModelStartupPermit; autoNumberKinds?: readonly AutoNumberKind[] } | { readModel: 'production'; permit: ReadModelStartupPermit; primary?: never; primaryPermit?: never; autoNumberKinds?: never } = {}): Repository {
   if (options.readModel !== undefined && options.readModel !== 'isolated' && options.readModel !== 'production') throw new Error('Unknown read-model mode')
   if (options.readModel === 'isolated' && ['production', 'staging'].includes(process.env.NODE_ENV ?? '')) throw new Error('隔离读取模型禁止在生产或预发环境启用')
   if (options.readModel === 'production') assertReadModelPermit(options.permit, { sqlitePath }); if (options.primaryPermit) assertPrimaryPermit(options.primaryPermit, { sqlitePath }); else if (options.primary && ['production', 'staging'].includes(process.env.NODE_ENV ?? '')) throw new Error('Primary startup permit required')
@@ -331,7 +332,7 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
     db.exec(outerTransaction ? 'savepoint repository_write' : 'begin immediate'); transactionDepth += 1
     try { const value = callback(); db.exec(outerTransaction ? 'release repository_write' : 'commit'); return value } catch (error) { try { db.exec(outerTransaction ? 'rollback to repository_write; release repository_write' : 'rollback') } catch { /* Original transaction error remains authoritative. */ } throw error } finally { transactionDepth -= 1 }
   }
-  const primary = options.primary ? createPrimaryStore(db) : undefined
+  const primary = options.primary ? createPrimaryStore(db, options.autoNumberKinds) : undefined
   const readModel = options.readModel ? createReadModelStore(db, transactional) : undefined
   const withReadModelState = <T extends { id: string; availability: Availability }>(record: T): T => {
     const state = readModel?.getState(record.id)
@@ -600,7 +601,7 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
       return { changes, ...(all.length > changes.length && last ? { nextCursor: Buffer.from(json({ detectedAt: last.detectedAt, id: last.id })).toString('base64url') } : {}) }
     },
     findRecordByExternalId: (kind, externalId) => { const row = db.prepare('select * from folio_records where kind=? and external_id=?').get(kind, externalId) as DbRow | undefined; return row ? withReadModelState(parseRecord(row)) : null },
-    createRecord(input) { input = { ...input, fields: lifecycleFields(input.fields) }; if (unifiedProducts && input.kind === 'skus') throw new HttpError(404, '产品规格仅保留历史记录'); if (input.kind === 'skus' || unifiedProducts && input.kind === 'products') input = { ...input, fields: normalizeFields(input.kind, input.fields, unifiedProducts) }; return transactional(() => { const timestamp = now(); const id = randomUUID(); const code = primary ? primary.nextCode(input.kind) : cleanOptionalCode(input.code); ensureRelations(input.kind, input.fields); assertAttachments(input.actorAuthUserId, input.fields); db.prepare("insert into folio_records(id,kind,code,external_id,fields_json,version,sync_status,availability,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)").run(id, input.kind, code, null, json(input.fields), 1, 'pending', 'available', timestamp, timestamp); revision(id, 1, input.fields, null, 'local-create', input.actorAuthUserId); history({ recordId: id, kind: input.kind, version: 1, action: 'created', origin: 'folio', actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName ?? null, beforeFields: {}, afterFields: input.fields, evidence: 'local', exact: true, detectedAt: timestamp, occurredAt: timestamp }); audit(input.actorAuthUserId, 'create_record', id, { kind: input.kind }); return presentRecord(requireRecord(input.kind, id)) }) },
+    createRecord(input) { input = { ...input, fields: lifecycleFields(input.fields) }; if (unifiedProducts && input.kind === 'skus') throw new HttpError(404, '产品规格仅保留历史记录'); if (input.kind === 'skus' || unifiedProducts && input.kind === 'products') input = { ...input, fields: normalizeFields(input.kind, input.fields, unifiedProducts) }; return transactional(() => { const timestamp = now(); const id = randomUUID(); const code = !primary ? cleanOptionalCode(input.code) : primary.usesAutoNumber(input.kind) ? null : primary.nextCode(input.kind); ensureRelations(input.kind, input.fields); assertAttachments(input.actorAuthUserId, input.fields); db.prepare("insert into folio_records(id,kind,code,external_id,fields_json,version,sync_status,availability,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)").run(id, input.kind, code, null, json(input.fields), 1, 'pending', 'available', timestamp, timestamp); revision(id, 1, input.fields, null, 'local-create', input.actorAuthUserId); history({ recordId: id, kind: input.kind, version: 1, action: 'created', origin: 'folio', actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName ?? null, beforeFields: {}, afterFields: input.fields, evidence: 'local', exact: true, detectedAt: timestamp, occurredAt: timestamp }); audit(input.actorAuthUserId, 'create_record', id, { kind: input.kind }); return presentRecord(requireRecord(input.kind, id)) }) },
     assignCode(kind, id, expectedVersion, actorAuthUserId) {
       if (!primary) throw new HttpError(409, '请在 Folio 正式资料模式中补号')
       assertVersion(expectedVersion)
@@ -608,6 +609,7 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
         const row = requireRecord(kind, id); const old = parseRecord(row)
         if (old.code?.trim()) return presentRecord(row)
         if (old.version !== expectedVersion) throw new HttpError(409, '资料已变化，请刷新后重新核对')
+        if (primary.usesAutoNumber(kind)) throw new HttpError(409, '编号由飞书自动生成，请查看备份状态')
         const code = primary.nextCode(kind)
         const changed = db.prepare("update folio_records set code=?,version=version+1,updated_at=? where id=? and kind=? and version=? and (code is null or trim(code)='')").run(code, now(), id, kind, expectedVersion)
         if (changed.changes !== 1) throw new HttpError(409, '资料已变化，请刷新后重新核对')
