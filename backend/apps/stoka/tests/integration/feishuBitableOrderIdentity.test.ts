@@ -20,7 +20,7 @@ describe('Feishu order record identity', () => {
     const base = createMockFeishuBitableClient()
     const original = (await base.listRecords(MOCK_BITABLE_APP_TOKEN, MOCK_ORDER_TABLE_ID))[0]
     const secondId = `${MOCK_ORDER_RECORD_ID}-second`
-    const numbers = { customer: 'group-number', product: 'product-number', warehouse: 'warehouse-number' }
+    const numbers = { customer: 'group-number', product: 'product-number', warehouse: 'FOL-L-000061' }
     original.fields = {
       ...original.fields,
       [FOLIO_SYNC_FIELDS.customer]: numbers.customer,
@@ -38,7 +38,7 @@ describe('Feishu order record identity', () => {
       'contract-1': { 内部编号: 'C261120_001', 客户集团: link('groups', 'group-1') },
       'group-1': { Folio编号: numbers.customer, Folio状态: 'available' },
       'product-1': { Folio编号: numbers.product, Folio状态: 'available', 包装单位: '箱', 净重单位: 'g', 每包装净重: 16000 } as Record<string, unknown>,
-      'warehouse-1': { Folio编号: numbers.warehouse, Folio状态: 'available', 地点类型: '仓库' } as Record<string, unknown>,
+      'warehouse-1': { Folio编号: numbers.warehouse, 资料状态: ['使用中'], 地点类型: ['发货仓库'] } as Record<string, unknown>,
     }
     let includeFormulaColumns = true
     let records = [original, { ...original, recordId: secondId }]
@@ -49,7 +49,7 @@ describe('Feishu order record identity', () => {
         records: [
           { id: 'g', code: numbers.customer, kind: 'groups', availability: 'available' },
           { id: 'p', code: numbers.product, kind: 'products', availability: 'available' },
-          { id: 'w', code: numbers.warehouse, kind: 'locations', availability: 'available' },
+          { id: 'w', code: 'FL-000061', kind: 'locations', availability: 'available' },
         ],
         mappings: [
           { recordId: 'g', sourceTable: 'customers', sourceRecordId: 'CUST-001' },
@@ -142,13 +142,36 @@ describe('Feishu order record identity', () => {
     delete fields[ORDER_FOLIO_LINK_FIELDS.customer]
     const renamedPreview = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
     expect(renamedPreview.body.rows).toEqual(linkedPreview.body.rows)
+    linkedFields['warehouse-1'].Folio状态 = 'available'
+    linkedFields['warehouse-1'].资料状态 = []
+    const legacyPreview = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
+    expect(legacyPreview.body.rows).toEqual(linkedPreview.body.rows)
+    linkedFields['warehouse-1'].资料状态 = ['停用']
+    const inactive = await agent.post('/api/feishu-bitable/sync').send({ table: 'orders' }).expect(200)
+    expect(inactive.body.summary.mappingIssues).toEqual(Array(2).fill(
+      expect.objectContaining({ message: expect.stringContaining('关联的 Folio 资料不可用') }),
+    ))
+    expect((await saved()).rows).toEqual(created)
+    delete linkedFields['warehouse-1'].Folio状态
+    linkedFields['warehouse-1'].资料状态 = ['使用中']
+    linkedFields['warehouse-1'].地点类型 = ['收货地点']
+    const receivingLocation = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
+    expect(receivingLocation.body).toMatchObject({ validCount: 0 })
+    expect(receivingLocation.body.issues).toEqual(Array(2).fill(
+      expect.objectContaining({ message: expect.stringContaining('必须关联「发货仓库」类型') }),
+    ))
+    linkedFields['warehouse-1'].地点类型 = ['发货仓库']
     linkedFields['warehouse-1'].仓库编号 = 'different-warehouse'
     const mismatched = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
     expect(mismatched.body.issues).toEqual(Array(2).fill(
-      expect.objectContaining({ message: expect.stringContaining('仓库编号与 Folio 编号不一致') }),
+      expect.objectContaining({ message: expect.stringContaining('地点编号与其他编号列不一致') }),
     ))
-    linkedFields['warehouse-1'].仓库编号 = numbers.warehouse
+    linkedFields['warehouse-1'].仓库编号 = 'FL-000061'
+    await sync(2)
+    expect((await saved()).rows).toEqual(created)
     delete linkedFields['warehouse-1'].Folio编号
+    delete linkedFields['warehouse-1'].仓库编号
+    linkedFields['warehouse-1'].地点编号 = 'FL-000061'
     await sync(2)
     expect((await saved()).rows).toEqual(created)
     await assertCoverage(2, 3.2)

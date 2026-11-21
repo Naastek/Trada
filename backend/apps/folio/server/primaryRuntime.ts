@@ -23,6 +23,7 @@ export function createPrimaryRuntime(options: {
   const repository = createRepository(options.sqlitePath, { primary: true, primaryPermit })
   let projection: ReturnType<typeof prepareProjectionService> | undefined
   try {
+    repository.primary!.migrateLocationCodes()
     projection = prepareProjectionService(options.sqlitePath, repository, options.projectionConfig, fetcher)
     const ownedProjection = projection
     const client = options.config ? createFeishuClient(options.config, fetcher) : null

@@ -5,7 +5,7 @@ import { loadFolioNumbers } from './feishuBitableFolio.js'
 const mapping = { ...FOLIO_SYNC_FIELDS, arrivalDate: '日期', quantity: '箱数', remark: '备注' }
 const records = [
   { id: 'one', code: 'FOL-L-000061', kind: 'locations', availability: 'available', fields: { 仓库名称: '同名仓' } },
-  { id: 'two', code: 'FOL-L-000062', kind: 'locations', availability: 'available', fields: { 仓库名称: '同名仓' } },
+  { id: 'two', code: 'FL-000062', kind: 'locations', availability: 'available', fields: { 仓库名称: '同名仓' } },
   { id: 'dc', code: 'FOL-L-000063', kind: 'locations', availability: 'available' },
   { id: 'archived', code: 'FOL-L-000064', kind: 'locations', availability: 'archived' },
   { id: 'group', code: 'group-number', kind: 'groups', availability: 'available' },
@@ -23,6 +23,8 @@ describe('Folio number resolution', () => {
     const resolve = await loadFolioNumbers(async () => ({ records, mappings }), mapping)
     expect(resolve?.('warehouse', 'FOL-L-000061')).toBe('existing-warehouse-1')
     expect(resolve?.('warehouse', 'FOL-L-000062')).toBe('existing-warehouse-2')
+    expect(resolve?.('warehouse', 'FL-000061')).toBe('existing-warehouse-1')
+    expect(resolve?.('warehouse', 'FL-000062')).toBe('existing-warehouse-2')
     expect(resolve?.('customer', 'group-number')).toBe('existing-customer')
     expect(resolve?.('product', 'product-number')).toBe('existing-sku')
     const renamed = await loadFolioNumbers(async () => ({
@@ -33,7 +35,7 @@ describe('Folio number resolution', () => {
   })
 
   it('rejects unresolved, archived, ambiguous and wrong-kind numbers', async () => {
-    const resolve = (await loadFolioNumbers(async () => ({ records: [...records, records[1]], mappings }), mapping))!
+    const resolve = (await loadFolioNumbers(async () => ({ records: [...records, { ...records[1], id: 'conflict', code: 'FOL-L-000062' }], mappings }), mapping))!
     for (const input of ['', 'SHANGHAI', 'FOL-L-000062', 'FOL-L-000063', 'FOL-L-000064', 'group-number']) {
       expect(() => resolve('warehouse', input)).toThrow()
     }

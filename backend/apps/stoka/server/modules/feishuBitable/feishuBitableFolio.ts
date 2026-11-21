@@ -11,6 +11,8 @@ type CatalogRecord = { id: string; code: string; kind: string; availability: str
 type CatalogMapping = { recordId: string; sourceTable: string; sourceRecordId: string }
 export type FolioNumberResolver = (dimension: Dimension, number: string, allowArchived?: boolean) => string
 
+export const warehouseNumber = (code: string) => code.replace(/^FOL-L-(\d{6,})$/, 'FL-$1')
+
 export async function loadFolioNumbers(
   readCatalog: (() => Promise<Record<string, unknown>>) | undefined,
   ...mappings: Array<PlanFieldMapping | OrderFieldMapping>
@@ -30,7 +32,11 @@ export async function loadFolioNumbers(
   const sourceMappings = catalog.mappings as CatalogMapping[]
   return (dimension, number, allowArchived = false) => {
     if (!number) throw new Error('缺少 Folio 编号')
-    const records = recordsByCode.get(number) ?? []
+    const code = dimension === 'warehouse' ? warehouseNumber(number) : number
+    const legacy = dimension === 'warehouse' ? /^FL-(\d{6,})$/.exec(code) : null
+    const records = legacy
+      ? [...(recordsByCode.get(code) ?? []), ...(recordsByCode.get(`FOL-L-${legacy[1]}`) ?? [])]
+      : recordsByCode.get(code) ?? []
     const resource = resources[dimension]
     const record = records[0]
     if (records.length !== 1 || !resource.kinds.includes(String(record?.kind))) {
