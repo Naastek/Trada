@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { FolioNumberResolver } from './feishuBitableFolio.js'
+import { warehouseNumber, type FolioNumberResolver } from './feishuBitableFolio.js'
 import { assertWarehouseActive } from '../masterData/warehouseMasterDataService.js'
 import type { FeishuBitableClient } from './feishuBitableClient.js'
 import { dateOnly, parseDateOnly } from '../../shared/dates.js'
@@ -447,17 +447,24 @@ export async function resolveOrderLinks(
       if (!unwrapSingleFeishuValue(fieldValue(linked.fields, '内部编号'), '内部编号')) badRequest('合同缺内部编号')
       linked = await readLink(linked, '客户集团', groupTable)
     }
-    if (unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio状态'), 'Folio状态') !== 'available') {
+    const statusField = dimension === 'warehouse' ? '资料状态' : 'Folio状态'
+    const rawStatus = fieldValue(linked.fields, statusField)
+    const status = Array.isArray(rawStatus) && rawStatus.length === 0 ? '' : unwrapSingleFeishuValue(rawStatus, statusField)
+    // Accept old rows during the backup rollout only when the old field explicitly says they are available.
+    const available = dimension !== 'warehouse' ? status === 'available' :
+      status === '使用中' || (['', '正常'].includes(status) &&
+        unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio状态'), 'Folio状态') === 'available')
+    if (!available) {
       badRequest(`「${label}」关联的 Folio 资料不可用`)
     }
-    if (dimension === 'warehouse' && unwrapSingleFeishuValue(fieldValue(linked.fields, '地点类型'), '地点类型') !== '仓库') {
-      badRequest('发货仓必须关联仓库地点')
+    if (dimension === 'warehouse' && unwrapSingleFeishuValue(fieldValue(linked.fields, '地点类型'), '地点类型') !== '发货仓库') {
+      badRequest('发货仓必须关联「发货仓库」类型的地点')
     }
     const legacyCode = unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio编号'), 'Folio编号')
     const warehouseCode = dimension === 'warehouse'
       ? unwrapSingleFeishuValue(fieldValue(linked.fields, '仓库编号'), '仓库编号')
       : ''
-    if (warehouseCode && legacyCode && warehouseCode !== legacyCode) {
+    if (warehouseCode && legacyCode && warehouseNumber(warehouseCode) !== warehouseNumber(legacyCode)) {
       badRequest('发货仓的仓库编号与 Folio 编号不一致')
     }
     const code = warehouseCode || legacyCode

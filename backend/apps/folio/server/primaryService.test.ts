@@ -35,6 +35,7 @@ it('recovers warehouse creation and rejects a conflicting number using only the 
   const repository = createRepository(':memory:', { primary: true })
   const fixture = primaryBackupFixture()
   fixture.setWarehouseCodeColumns(['仓库编号'])
+  fixture.setWarehouseNameColumn('地点名称')
   const client = createFeishuClient(fixture.config, fixture.fetcher)
   let service = createPrimaryService(repository, client)
   try {
@@ -43,7 +44,10 @@ it('recovers warehouse creation and rejects a conflicting number using only the 
     fixture.loseNextCreate()
     await service.run()
     const original = remote[0].record_id
-    expect(remote[0].fields).toHaveProperty('仓库编号', warehouse.code)
+    expect(remote[0].fields).toMatchObject({ 仓库编号: warehouse.code, 资料状态: '使用中' })
+    expect(remote[0].fields).not.toHaveProperty('Folio状态')
+    expect(remote[0].fields).toHaveProperty('地点名称', '样本仓')
+    expect(remote[0].fields).not.toHaveProperty('仓库名称')
     expect(remote[0].fields).not.toHaveProperty('Folio ID')
     expect(remote[0].fields).not.toHaveProperty('Folio版本')
 
@@ -64,7 +68,7 @@ it('recovers warehouse creation and rejects a conflicting number using only the 
     await service.run()
     expect(service.status().primary.deliveries.find(job => job.target === 'backup')).toMatchObject({ version: 2, state: 'pending' })
     await service.run()
-    expect(remote[0].fields['仓库名称']).toBe('新名称')
+    expect(remote[0].fields['地点名称']).toBe('新名称')
     expect(repository.primary!.receipt(warehouse.id).version).toBe(2)
 
     remote[0].fields['仓库编号'] = '飞书误改编号'
@@ -79,6 +83,15 @@ it('recovers warehouse creation and rejects a conflicting number using only the 
     expect(remote[0].record_id).not.toBe(original)
     expect(remote[0].fields['仓库编号']).toBe(warehouse.code)
     expect(repository.primary!.receipt(warehouse.id)).toMatchObject({ externalId: remote[0].record_id, version: 2 })
+    repository.updateRecord({
+      kind: 'locations', id: warehouse.id, expectedVersion: 2,
+      fields: normalizeFields('locations', { 仓库名称: '新名称', 资料状态: '停用' }),
+      actorAuthUserId: 'admin', confirmDeactivate: true,
+    })
+    await service.run()
+    expect(remote[0].fields['资料状态']).toBe('停用')
+    expect(repository.getRecord('locations', warehouse.id).availability).toBe('archived')
+    expect(repository.primary!.receipt(warehouse.id)).toMatchObject({ externalId: remote[0].record_id, version: 3 })
   } finally { await service.stop(); repository.close() }
 })
 
@@ -133,6 +146,22 @@ it('recovers an uncertain create by stable ID and leaves a newer edit pending un
     expect(fixture.records.get('products')).toHaveLength(1)
     expect(fixture.records.get('products')![0].fields).toMatchObject({ 产品名称: '版本二', Folio版本: 2 })
     expect(repository.getRecord('products', record.id)).toMatchObject({ version: 2, syncStatus: 'pending' })
+  } finally { await service.stop(); repository.close() }
+})
+
+it('writes products before other backup rows', async () => {
+  const repository = createRepository(':memory:', { primary: true })
+  const fixture = primaryBackupFixture()
+  const service = createPrimaryService(repository, createFeishuClient(fixture.config, fixture.fetcher))
+  try {
+    const group = repository.createRecord({ kind: 'groups', fields: normalizeFields('groups', { 集团名称: '样本集团' }), actorAuthUserId: 'admin' })
+    const product = repository.createRecord({ kind: 'products', fields: normalizeFields('products', { 产品名称: '样本产品' }), actorAuthUserId: 'admin' })
+    await service.run()
+    const writes = fixture.operations.filter(operation => /^POST .*\/tables\/tbl_/.test(operation))
+    expect(writes.map(operation => operation.match(/tbl_(\w+)/)?.[1])).toEqual(['products', 'groups'])
+    for (const record of [group, product]) {
+      expect(repository.primary!.receipt(record.id).version).toBe(record.version)
+    }
   } finally { await service.stop(); repository.close() }
 })
 
