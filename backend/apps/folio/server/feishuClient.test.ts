@@ -28,6 +28,24 @@ describe('Feishu client response safety', () => {
       expect(loaded).not.toHaveProperty('backupContacts')
     } finally { rmSync(directory, { recursive: true, force: true }) }
   })
+  it('validates the source and destination number ranges for an entity reassignment', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'folio-feishu-number-'))
+    try {
+      const path = join(directory, 'config.json')
+      const env = { FOLIO_FEISHU_CONFIG_PATH: path, FOLIO_FEISHU_APP_ID: config.appId, FOLIO_FEISHU_APP_SECRET: config.appSecret }
+      const write = (previous: string, current: string) => writeFileSync(path, JSON.stringify({
+        appToken: config.appToken, tables: { ...config.tables, entities: {
+          ...config.tables.entities, autoNumber: { fieldId: 'fld_entity_number', approvedChanges: { [previous]: current } },
+        } },
+      }))
+      write('FOL-E-000001', 'FE-000016')
+      expect(loadFeishuConfig(env, 'primary')?.tables.entities.autoNumber?.approvedChanges).toEqual({ 'FOL-E-000001': 'FE-000016' })
+      write('FOL-E-000001', 'FG-000016')
+      expect(() => loadFeishuConfig(env, 'primary')).toThrow('换号配置无效')
+      write('FOL-G-000001', 'FE-000016')
+      expect(() => loadFeishuConfig(env, 'primary')).toThrow('换号配置无效')
+    } finally { rmSync(directory, { recursive: true, force: true }) }
+  })
   it('rejects a broken later page rather than returning a partial snapshot', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(token())

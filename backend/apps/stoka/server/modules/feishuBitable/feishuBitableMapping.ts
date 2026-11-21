@@ -464,7 +464,9 @@ export async function resolveOrderLinks(
     if (dimension === 'warehouse' && unwrapSingleFeishuValue(fieldValue(linked.fields, '地点类型'), '地点类型') !== '发货仓库') {
       badRequest('发货仓必须关联「发货仓库」类型的地点')
     }
-    const codeFields = dimension === 'warehouse' ? ['地点编号', '地点自动编号', '仓库编号', 'Folio编号'] : ['Folio编号', '产品自动编号']
+    const codeFields = dimension === 'warehouse'
+      ? ['地点编号', '地点自动编号', '仓库编号', 'Folio编号']
+      : dimension === 'customer' ? ['Folio编号', '集团自动编号'] : ['Folio编号', '产品自动编号']
     const codes = codeFields.map(name => unwrapSingleFeishuValue(fieldValue(linked.fields, name), name)).filter(Boolean)
     const [code] = codes
     if (dimension === 'warehouse' && codes.some(value => warehouseNumber(value) !== warehouseNumber(code))) {

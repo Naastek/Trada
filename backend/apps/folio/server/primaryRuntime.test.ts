@@ -219,7 +219,7 @@ it('adopts native numbers by the original Feishu row and dispatches new records 
     for (const item of existing) {
       expect(runtime.repository.getRecord('products', item.id)).toMatchObject({ code: item.next, version: item.version })
       expect(runtime.repository.primary!.receipt(item.id).externalId).toBe(item.externalId)
-      expect(runtime.repository.primary!.previousProductCode(item.id)).toBe(item.code)
+      expect(runtime.repository.primary!.previousAutoNumberCode(item.id, 'products')).toBe(item.code)
     }
     expect(productRows[3].fields[productColumn]).toBe('FP-000009')
     expect(locationRows[0].fields[locationColumn]).toBe('FL-000069')
@@ -238,6 +238,54 @@ it('adopts native numbers by the original Feishu row and dispatches new records 
     expect(runtime.repository.getRecord('locations', unknown.id).code).toBeNull()
     expect(runtime.service.status().primary.deliveries.find(job => job.recordId === unknown.id && job.target === 'backup'))
       .toMatchObject({ state: 'failed', error: '飞书新增结果待核对，已暂停重复创建' })
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    await runtime.stop()
+  }
+})
+
+it('adopts group and entity numbers only on verified original rows, then writes with the legacy columns removed', async () => {
+  const fixture = primaryBackupFixture()
+  const groupColumn = fixture.useAutoNumbers('groups', 6)
+  const entityColumn = fixture.useAutoNumbers('entities', 21, { 'FOL-E-000001': 'FE-000016' })
+  fixture.useNumberOnly('groups')
+  fixture.useNumberOnly('entities')
+  fixture.setEntityNameColumn('主体全名')
+  const groupRows = fixture.records.get('groups')!
+  const entityRows = fixture.records.get('entities')!
+  groupRows.push({ record_id: 'rec_group', fields: { Folio编号: 'FOL-G-000001', [groupColumn]: 'FG-000001' } })
+  entityRows.push({ record_id: 'rec_entity', fields: { Folio编号: 'FOL-E-000002', [entityColumn]: 'FE-000016' } })
+  const auth = { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true } }
+  const runtime = createPrimaryRuntime({ sqlitePath: ':memory:', config: fixture.config, projectionConfig: null,
+    fetcher: fixture.fetcher, paused: false, intervalMs: 60_000, auth })
+  const server = runtime.app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const api = request(server)
+    const group = runtime.repository.upsertSyncRecord({ kind: 'groups', code: 'FOL-G-000001', externalId: 'rec_group',
+      fields: normalizeFields('groups', { 集团名称: '已有集团' }), actorAuthUserId: 'admin' })
+    const entity = runtime.repository.upsertSyncRecord({ kind: 'entities', code: 'FOL-E-000001', externalId: 'rec_entity',
+      fields: normalizeFields('entities', { 全名: '已有主体', 所属集团: [group.id] }), actorAuthUserId: 'admin' })
+    const created = (await api.post('/api/records/entities').set('x-folio-request-id', randomUUID())
+      .send({ fields: { 全名: '新增主体', 所属集团: [group.id] } }).expect(201)).body.record
+    expect(created.code).toBeNull()
+    await runtime.service.run()
+    expect(runtime.repository.getRecord('groups', group.id)).toMatchObject({ code: 'FG-000001', version: group.version })
+    expect(runtime.repository.primary!.previousAutoNumberCode(group.id, 'groups')).toBe('FOL-G-000001')
+    expect(runtime.repository.getRecord('entities', entity.id).code).toBe('FOL-E-000001')
+    expect(runtime.service.status().primary.deliveries.find(job => job.target === 'backup' && job.recordId === entity.id)?.state).toBe('failed')
+    expect(fixture.operations).not.toContain('PUT /open-apis/bitable/v1/apps/synthetic_base/tables/tbl_entities/records/rec_entity')
+    expect(runtime.repository.getRecord('entities', created.id).code).toBe('FE-000021')
+
+    entityRows[0].fields.Folio编号 = 'FOL-E-000001'
+    await runtime.service.run()
+    expect(runtime.repository.getRecord('entities', entity.id)).toMatchObject({ code: 'FE-000016', version: entity.version })
+    fixture.renameNativeNumber('groups', 'Folio编号')
+    fixture.renameNativeNumber('entities', 'Folio编号')
+    await runtime.service.run()
+    expect(entityRows).toHaveLength(2)
+    expect(entityRows[0]).toMatchObject({ record_id: 'rec_entity', fields: { Folio编号: 'FE-000016', 所属集团: ['rec_group'] } })
+    expect(runtime.service.status().primary.deliveries.filter(job => job.target === 'backup').every(job => job.state === 'succeeded')).toBe(true)
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
     await runtime.stop()

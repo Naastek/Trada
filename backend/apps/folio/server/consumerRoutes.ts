@@ -57,7 +57,9 @@ export function createConsumerRoutes(repository: Repository, service: Registrati
         kind: record.kind,
         code: record.code,
         ...(app === 'stoka' && record.kind === 'products' && record.code?.startsWith('FP-') && repository.primary?.usesAutoNumber('products')
-          ? { previousProductCode: repository.primary.previousProductCode(record.id) } : {}),
+          ? { previousProductCode: repository.primary.previousAutoNumberCode(record.id, 'products') } : {}),
+        ...(app === 'stoka' && record.kind === 'groups' && record.code?.startsWith('FG-') && repository.primary?.usesAutoNumber('groups')
+          ? { previousGroupCode: repository.primary.previousAutoNumberCode(record.id, 'groups') } : {}),
         version: record.version,
         ...(repository.unifiedProducts && record.kind === 'products' ? { legacySkuRecordIds: record.legacySkuRecordIds ?? [] } : {}),
         availability: (record as { availability?: string }).availability ?? 'available',

@@ -47,6 +47,13 @@ describe('Folio number resolution', () => {
     expect(resolve('product', 'FP-000006')).toBe('other-sku')
   })
 
+  it('keeps the same customer binding while plans and contracts switch to the native group number', async () => {
+    const group = { ...records[4], code: 'FG-000001', previousGroupCode: 'FOL-G-000001' }
+    const resolve = (await loadFolioNumbers(async () => ({ records: [group], mappings: [mappings[2]] }), mapping))!
+    expect(resolve('customer', 'FOL-G-000001')).toBe('existing-customer')
+    expect(resolve('customer', 'FG-000001')).toBe('existing-customer')
+  })
+
   it('rejects unresolved, archived, ambiguous and wrong-kind numbers', async () => {
     const resolve = (await loadFolioNumbers(async () => ({ records: [...records, { ...records[1], id: 'conflict', code: 'FOL-L-000062' }], mappings }), mapping))!
     for (const input of ['', 'SHANGHAI', 'FOL-L-000062', 'FOL-L-000063', 'FOL-L-000064', 'group-number']) {

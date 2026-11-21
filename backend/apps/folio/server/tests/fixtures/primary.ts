@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { catalogFor, normalizeFields } from '../../catalog.js'
-import { FOLIO_KINDS, type AutoNumberKind, type FeishuConfig, type ExternalRecord } from '../../feishuClient.js'
+import { FEISHU_AUTO_NUMBER_PREFIXES, FOLIO_KINDS, type AutoNumberKind, type FeishuConfig, type ExternalRecord } from '../../feishuClient.js'
 
 /** Synthetic Feishu HTTP, shared by offline acceptance and transport regressions. */
 export function primaryBackupFixture(unifiedProducts = false, productFormulas = false) {
@@ -16,6 +16,7 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
   let warehouseCodeColumns = ['Folio编号']
   let warehouseNameColumn = '仓库名称'
   let entityNameColumn = '全名'
+  let productFullNameColumn = '关联名称'
   const native = new Map<string, { name: string; next: number; prefix: string }>()
   let onWrite: (() => void) | undefined
   const reply = (data: unknown) => new Response(JSON.stringify({ code: 0, data }), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -35,11 +36,11 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
       const types: Record<string, number> = { text: 1, number: 2, select: 3, multiSelect: 4, link: 18, attachment: 17, date: 5 }
       let fields = definitions.map((field, index) => ({ field_id: `fld_${String(index).padStart(3, '0')}`, field_name: field.name, type: types[field.type] }))
       if (kind === 'products' && productFormulas) {
-        fields.find(field => field.field_name === '产品全名')!.field_name = '关联名称'
+        fields.find(field => field.field_name === '产品全名')!.field_name = productFullNameColumn
         fields.find(field => field.field_name === '规格名称')!.field_name = '原规格描述'
         fields.find(field => field.field_name === '计量单位')!.field_name = '净含量单位'
         fields = fields.filter(field => !['每包装净重', '净重单位'].includes(field.field_name))
-        for (const field of fields) if (['原规格描述', '关联名称'].includes(field.field_name)) field.type = 20
+        for (const field of fields) if (['原规格描述', productFullNameColumn].includes(field.field_name)) field.type = 20
       }
       if (kind === 'locations') fields.find(field => field.field_name === '仓库名称')!.field_name = warehouseNameColumn
       if (kind === 'entities') fields.find(field => field.field_name === '全名')!.field_name = entityNameColumn
@@ -49,7 +50,9 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
         ? { ...field, property: { options: [{ name: '使用中' }, { name: '停用' }] } } : field)
       const counter = native.get(kind)
       if (counter) fields.push({ field_id: 'fld_native', field_name: counter.name, type: 1005 })
-      return reply({ items: [...fields, ...[...identityColumns, ...codeColumns, ...(kind === 'locations' || unifiedStatusKinds.has(kind) ? [] : ['Folio状态'])].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
+      const metadata = [...identityColumns, ...codeColumns, ...(kind === 'locations' || unifiedStatusKinds.has(kind) ? [] : ['Folio状态'])]
+        .filter(name => name !== counter?.name)
+      return reply({ items: [...fields, ...metadata.map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
     }
     if (method === 'GET' && id && !rows.some(row => row.record_id === id)) return new Response(JSON.stringify({ code: 1254043 }), { status: 400 })
     if (method === 'GET') return id ? reply({ record: rows.find(row => row.record_id === id) }) : reply({ items: omitListing ? [] : rows, has_more: false })
@@ -75,7 +78,7 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
       if (['产品全名', '关联名称', '规格名称', '原规格描述', '合同资料', '计量单位', '每包装净重', '净重单位'].some(name => Object.hasOwn(fields, name))) return new Response(JSON.stringify({ code: 1254060 }), { status: 400 })
       const calculated = normalizeFields('products', Object.fromEntries(catalogFor('products', true).fields.filter(field => !field.derived).map(field => [field.name, fields[field.name === '计量单位' ? '净含量单位' : field.name]])), true)
       record.fields['原规格描述'] = { type: 1, value: [{ text: calculated['规格名称'] }] }
-      record.fields['关联名称'] = { type: 1, value: [{ text: calculated['产品全名'] }] }
+      record.fields[productFullNameColumn] = { type: 1, value: [{ text: calculated['产品全名'] }] }
     }
     record.fields = { ...record.fields, ...fields }
     if (method === 'POST') rows.push(record)
@@ -84,10 +87,18 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
     return reply({ record })
   }
   function useAutoNumbers(kind: AutoNumberKind, next: number, approvedChanges: Record<string, string> = {}) {
-    const name = kind === 'products' ? '产品自动编号' : '地点自动编号'
-    native.set(kind, { name, next, prefix: kind === 'products' ? 'FP' : 'FL' })
+    const name = { groups: '集团自动编号', entities: '主体自动编号', products: '产品自动编号', locations: '地点自动编号' }[kind]
+    native.set(kind, { name, next, prefix: FEISHU_AUTO_NUMBER_PREFIXES[kind] })
     config.tables[kind].autoNumber = { fieldId: 'fld_native', approvedChanges }
     return name
   }
-  return { config, records, operations, fetcher, useAutoNumbers, useNumberOnly(kind: string) { numberOnlyKinds.add(kind) }, useUnifiedStatus(kind: string) { unifiedStatusKinds.add(kind) }, setWarehouseCodeColumns(columns: string[]) { warehouseCodeColumns = columns }, setWarehouseNameColumn(name: string) { warehouseNameColumn = name }, setEntityNameColumn(name: string) { entityNameColumn = name }, omitListings(value: boolean) { omitListing = value }, offline(value: boolean) { fail = value }, loseNextCreate() { loseCreateResponse = true }, duringNextWrite(action: () => void) { onWrite = action } }
+  function renameNativeNumber(kind: AutoNumberKind, name: string) {
+    const counter = native.get(kind)!
+    for (const row of records.get(kind)!) {
+      row.fields[name] = row.fields[counter.name]
+      delete row.fields[counter.name]
+    }
+    counter.name = name
+  }
+  return { config, records, operations, fetcher, useAutoNumbers, renameNativeNumber, useNumberOnly(kind: string) { numberOnlyKinds.add(kind) }, useUnifiedStatus(kind: string) { unifiedStatusKinds.add(kind) }, setWarehouseCodeColumns(columns: string[]) { warehouseCodeColumns = columns }, setWarehouseNameColumn(name: string) { warehouseNameColumn = name }, setEntityNameColumn(name: string) { entityNameColumn = name }, setProductFullNameColumn(name: string) { productFullNameColumn = name }, omitListings(value: boolean) { omitListing = value }, offline(value: boolean) { fail = value }, loseNextCreate() { loseCreateResponse = true }, duringNextWrite(action: () => void) { onWrite = action } }
 }

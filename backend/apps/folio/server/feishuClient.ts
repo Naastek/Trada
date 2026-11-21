@@ -4,7 +4,11 @@ import { isAbsolute } from 'node:path'
 const API_ORIGIN = 'https://open.feishu.cn/open-apis/'
 export const FOLIO_KINDS = ['groups', 'entities', 'products', 'skus', 'locations'] as const
 export type FeishuKind = typeof FOLIO_KINDS[number]
-export type AutoNumberKind = 'products' | 'locations'
+export const FEISHU_AUTO_NUMBER_PREFIXES = { groups: 'FG', entities: 'FE', products: 'FP', locations: 'FL' } as const
+export type AutoNumberKind = keyof typeof FEISHU_AUTO_NUMBER_PREFIXES
+export const AUTO_NUMBER_KINDS = Object.keys(FEISHU_AUTO_NUMBER_PREFIXES) as AutoNumberKind[]
+export const LEGACY_AUTO_NUMBER_PREFIXES = { groups: 'FOL-G', entities: 'FOL-E', products: 'FOL-P', locations: null } as const
+export const matchesAutoNumber = (prefix: string, value: string) => new RegExp(`^${prefix}-\\d{6,}$`).test(value)
 export type AutoNumberConfig = { fieldId: string; approvedChanges: Record<string, string> }
 export interface FeishuTableConfig { tableId: string; codeFieldId: string; fields: Record<string, string>; autoNumber?: AutoNumberConfig }
 export interface FeishuConfig { appId: string; appSecret: string; appToken: string; tables: Record<FeishuKind, FeishuTableConfig> }
@@ -66,11 +70,13 @@ export function loadFeishuConfig(env: NodeJS.ProcessEnv, mode?: 'primary'): Feis
     }
     let autoNumber: AutoNumberConfig | undefined
     if (mode === 'primary' && table.autoNumber !== undefined) {
-      if (kind !== 'products' && kind !== 'locations') throw new FeishuError('飞书自动编号仅适用于产品和地点')
+      if (kind === 'skus') throw new FeishuError('飞书旧规格不支持自动编号')
       const options = object(table.autoNumber)
       const approvedChanges: Record<string, string> = {}
+      const legacyPrefix = LEGACY_AUTO_NUMBER_PREFIXES[kind]
       for (const [old, next] of Object.entries(object(options.approvedChanges ?? {}))) {
-        if (kind !== 'products' || !/^FOL-P-\d{6,}$/.test(old) || typeof next !== 'string' || !/^FP-\d{6,}$/.test(next)) {
+        if (!legacyPrefix || !matchesAutoNumber(legacyPrefix, old)
+          || typeof next !== 'string' || !matchesAutoNumber(FEISHU_AUTO_NUMBER_PREFIXES[kind], next)) {
           throw new FeishuError('飞书自动编号换号配置无效')
         }
         approvedChanges[old] = next
