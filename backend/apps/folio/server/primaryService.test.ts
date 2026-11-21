@@ -95,6 +95,50 @@ it('recovers warehouse creation and rejects a conflicting number using only the 
   } finally { await service.stop(); repository.close() }
 })
 
+it.each([
+  ['groups', '集团名称'],
+  ['entities', '全名'],
+  ['products', '产品名称'],
+] as const)('keeps %s backup receipts after removing Feishu identity and version columns', async (kind, nameField) => {
+  const repository = createRepository(':memory:', { primary: true })
+  const fixture = primaryBackupFixture()
+  const service = createPrimaryService(repository, createFeishuClient(fixture.config, fixture.fetcher))
+  try {
+    const create = (name: string) => repository.createRecord({
+      kind, fields: normalizeFields(kind, { [nameField]: name }), actorAuthUserId: 'admin',
+    })
+    const record = create('现有资料')
+    await service.run()
+    const remote = fixture.records.get(kind)!
+    const original = remote[0].record_id
+    fixture.useNumberOnly(kind)
+    delete remote[0].fields['Folio ID']
+    delete remote[0].fields.Folio版本
+    await service.run()
+    expect(remote).toHaveLength(1)
+    expect(remote[0]).toMatchObject({ record_id: original, fields: { Folio编号: record.code } })
+    expect(repository.primary!.receipt(record.id)).toMatchObject({ externalId: original, version: record.version })
+
+    const next = create('新资料')
+    fixture.loseNextCreate()
+    await service.run()
+    const created = remote[1].record_id
+    await service.run()
+    expect(remote).toHaveLength(2)
+    expect(repository.primary!.receipt(next.id)).toMatchObject({ externalId: created, version: next.version })
+
+    remote[0].fields.Folio编号 = '错误编号'
+    await service.run()
+    expect(remote[0].fields.Folio编号).toBe('错误编号')
+    expect(service.status().primary.deliveries.find(job => job.recordId === record.id && job.target === 'backup')?.state).toBe('failed')
+
+    remote.push({ record_id: 'rec_conflicting', fields: { Folio编号: record.code } })
+    await service.run()
+    expect(remote[2].fields).toEqual({ Folio编号: record.code })
+    expect(repository.primary!.receipt(record.id).externalId).toBe(original)
+  } finally { await service.stop(); repository.close() }
+})
+
 it('writes only Folio values, repairs changed/deleted copies, and never imports remote-only rows', async () => {
   const repository = createRepository(':memory:', { primary: true })
   const fixture = primaryBackupFixture()
