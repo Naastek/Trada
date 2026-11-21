@@ -81,7 +81,10 @@ it('renumbers existing locations in place and continues issuing FL numbers throu
 
 it('backs up linked records through HTTP with only the Folio number in Feishu', async () => {
   const fixture = primaryBackupFixture()
-  for (const kind of ['groups', 'entities', 'products']) fixture.useNumberOnly(kind)
+  for (const kind of ['groups', 'entities', 'products']) {
+    fixture.useNumberOnly(kind)
+    fixture.useUnifiedStatus(kind)
+  }
   const runtime = createPrimaryRuntime({
     sqlitePath: ':memory:', config: fixture.config, projectionConfig: null, fetcher: fixture.fetcher,
     paused: false, intervalMs: 60_000,
@@ -96,15 +99,15 @@ it('backs up linked records through HTTP with only the Folio number in Feishu', 
     await api.post('/api/records/entities').set('x-folio-request-id', randomUUID())
       .send({ fields: { 全名: '验收主体', 所属集团: [group.body.record.id] } }).expect(201)
     const product = await api.post('/api/records/products').set('x-folio-request-id', randomUUID())
-      .send({ fields: { 产品名称: '验收产品' } }).expect(201)
+      .send({ fields: { 产品名称: '验收产品', 资料状态: '归档' } }).expect(201)
     const result = await api.post('/api/sync/run').expect(200)
     const jobs = result.body.primary.deliveries.filter((job: { target: string }) => job.target === 'backup')
     expect(jobs).toHaveLength(3)
     expect(jobs.map((job: { state: string }) => job.state)).toEqual(['succeeded', 'succeeded', 'succeeded'])
     const remoteGroup = fixture.records.get('groups')![0]
-    expect(remoteGroup.fields.Folio编号).toBe(group.body.record.code)
+    expect(remoteGroup.fields).toMatchObject({ Folio编号: group.body.record.code, 资料状态: '使用中' })
     expect(fixture.records.get('entities')![0].fields.所属集团).toEqual([remoteGroup.record_id])
-    expect(fixture.records.get('products')![0].fields.Folio编号).toBe(product.body.record.code)
+    expect(fixture.records.get('products')![0].fields).toMatchObject({ Folio编号: product.body.record.code, 资料状态: '停用' })
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
     await runtime.stop()

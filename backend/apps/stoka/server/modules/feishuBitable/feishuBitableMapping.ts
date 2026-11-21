@@ -447,13 +447,11 @@ export async function resolveOrderLinks(
       if (!unwrapSingleFeishuValue(fieldValue(linked.fields, '内部编号'), '内部编号')) badRequest('合同缺内部编号')
       linked = await readLink(linked, '客户集团', groupTable)
     }
-    const statusField = dimension === 'warehouse' ? '资料状态' : 'Folio状态'
-    const rawStatus = fieldValue(linked.fields, statusField)
-    const status = Array.isArray(rawStatus) && rawStatus.length === 0 ? '' : unwrapSingleFeishuValue(rawStatus, statusField)
-    // Accept old rows during the backup rollout only when the old field explicitly says they are available.
-    const available = dimension !== 'warehouse' ? status === 'available' :
-      status === '使用中' || (['', '正常'].includes(status) &&
-        unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio状态'), 'Folio状态') === 'available')
+    const rawStatus = fieldValue(linked.fields, '资料状态')
+    const status = Array.isArray(rawStatus) && rawStatus.length === 0 ? '' : unwrapSingleFeishuValue(rawStatus, '资料状态')
+    // During rollout, old blank/normal statuses still require explicit legacy availability.
+    const available = status === '使用中' || (['', '正常'].includes(status) &&
+      unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio状态'), 'Folio状态') === 'available')
     if (!available) {
       badRequest(`「${label}」关联的 Folio 资料不可用`)
     }

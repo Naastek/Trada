@@ -12,6 +12,7 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
   let fail = false
   let loseCreateResponse = false
   const numberOnlyKinds = new Set<string>()
+  const unifiedStatusKinds = new Set<string>()
   let warehouseCodeColumns = ['Folio编号']
   let warehouseNameColumn = '仓库名称'
   let onWrite: (() => void) | undefined
@@ -41,11 +42,16 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
       if (kind === 'locations') fields.find(field => field.field_name === '仓库名称')!.field_name = warehouseNameColumn
       const codeColumns = kind === 'locations' ? warehouseCodeColumns : ['Folio编号']
       const identityColumns = kind === 'locations' || numberOnlyKinds.has(kind) ? [] : ['Folio ID', 'Folio版本']
-      return reply({ items: [...fields, ...[...identityColumns, ...codeColumns, ...(kind === 'locations' ? [] : ['Folio状态'])].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
+      if (unifiedStatusKinds.has(kind)) fields = fields.map(field => field.field_name === '资料状态'
+        ? { ...field, property: { options: [{ name: '使用中' }, { name: '停用' }] } } : field)
+      return reply({ items: [...fields, ...[...identityColumns, ...codeColumns, ...(kind === 'locations' || unifiedStatusKinds.has(kind) ? [] : ['Folio状态'])].map((name, index) => ({ field_id: `fld_meta${index}`, field_name: name, type: name === 'Folio版本' ? 2 : 1 }))], has_more: false })
     }
     if (method === 'GET' && id && !rows.some(row => row.record_id === id)) return new Response(JSON.stringify({ code: 1254043 }), { status: 400 })
     if (method === 'GET') return id ? reply({ record: rows.find(row => row.record_id === id) }) : reply({ items: omitListing ? [] : rows, has_more: false })
     const fields = JSON.parse(String(init.body)).fields as Record<string, unknown>
+    if (unifiedStatusKinds.has(kind) && Object.hasOwn(fields, 'Folio状态')) {
+      return new Response(JSON.stringify({ code: 1254044 }), { status: 400 })
+    }
     if (numberOnlyKinds.has(kind) && ['Folio ID', 'Folio版本'].some(name => Object.hasOwn(fields, name))) {
       return new Response(JSON.stringify({ code: 1254044 }), { status: 400 })
     }
@@ -65,5 +71,5 @@ export function primaryBackupFixture(unifiedProducts = false, productFormulas = 
     if (method === 'POST' && loseCreateResponse) { loseCreateResponse = false; throw new Error('synthetic lost receipt') }
     return reply({ record })
   }
-  return { config, records, operations, fetcher, useNumberOnly(kind: string) { numberOnlyKinds.add(kind) }, setWarehouseCodeColumns(columns: string[]) { warehouseCodeColumns = columns }, setWarehouseNameColumn(name: string) { warehouseNameColumn = name }, omitListings(value: boolean) { omitListing = value }, offline(value: boolean) { fail = value }, loseNextCreate() { loseCreateResponse = true }, duringNextWrite(action: () => void) { onWrite = action } }
+  return { config, records, operations, fetcher, useNumberOnly(kind: string) { numberOnlyKinds.add(kind) }, useUnifiedStatus(kind: string) { unifiedStatusKinds.add(kind) }, setWarehouseCodeColumns(columns: string[]) { warehouseCodeColumns = columns }, setWarehouseNameColumn(name: string) { warehouseNameColumn = name }, omitListings(value: boolean) { omitListing = value }, offline(value: boolean) { fail = value }, loseNextCreate() { loseCreateResponse = true }, duringNextWrite(action: () => void) { onWrite = action } }
 }

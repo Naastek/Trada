@@ -43,11 +43,16 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
     } catch { for (const job of jobs) store!.finish(job.recordId, 'projection', job.version, 'failed', '应用同步失败，请重试'); return { status: 'failed', errors: 1, conflicts: 0 } }
   }
   function assertSchema(kind: FeishuKind, fields: ExternalField[]) {
-    const required = kind === 'locations' ? [] : [{ name: availabilityField, type: 1 }]
+    const required: Array<{ name: string; type: number }> = []
     const definitions = catalogFor(kind, repository.unifiedProducts).fields
     const types: Record<string, number[]> = { text: [1], number: [2], select: [3], multiSelect: [4], link: [18, 21], attachment: [17], date: [5] }
     const byName = new Map(fields.map(field => [field.field_name, field.type]))
     const supportsCodeIdentity = kind === 'groups' || kind === 'entities' || kind === 'products'
+    const statusOptions = fields.find(field => field.field_name === lifecycleField)?.property?.options
+    const unifiedStatus = kind === 'locations' || (supportsCodeIdentity && ['使用中', '停用'].every(name =>
+      statusOptions?.some(option => option.name === name)))
+    const writesAvailability = kind !== 'locations' && (!unifiedStatus || byName.has(availabilityField))
+    if (writesAvailability) required.push({ name: availabilityField, type: 1 })
     const writesId = kind !== 'locations' && (!supportsCodeIdentity || byName.has(idField))
     const writesVersion = kind !== 'locations' && (!supportsCodeIdentity || byName.has(versionField))
     if (writesId) required.push({ name: idField, type: 1 })
@@ -73,7 +78,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
       if (!byName.has('产品全名') && byName.get('关联名称') === 20) formulas.set('产品全名', '关联名称')
     }
     if (required.some(item => byName.get(item.name) !== item.type) || definitions.some(item => !formulas.has(item.name) && !omitted.has(item.name) && !types[item.type].includes(byName.get(aliases.get(item.name) ?? item.name) ?? -1))) throw new FeishuError('飞书备份表结构不完整，请核对备份字段配置')
-    return { formulas, aliases, omitted, codeColumns, writesId, writesVersion }
+    return { formulas, aliases, omitted, codeColumns, writesId, writesVersion, unifiedStatus, writesAvailability }
   }
   async function backup() {
     const jobs = status().primary.deliveries.filter(job => job.target === 'backup')
@@ -103,7 +108,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
           const snapshotVersion = record.version
           const receipt = store!.receipt(record.id, record.externalId)
           const rows = snapshots.get(kind)!
-          const { formulas, aliases, omitted, codeColumns, writesId, writesVersion } = schemas.get(kind)!
+          const { formulas, aliases, omitted, codeColumns, writesId, writesVersion, unifiedStatus, writesAvailability } = schemas.get(kind)!
           const warehouse = kind === 'locations'
           const codeIdentity = warehouse ? warehouseIdentity : scalar
           if (!writesId && !record.code) throw new FeishuError('资料缺少正式编号')
@@ -133,7 +138,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
           const values: Record<string, unknown> = record.fields
           const archived = values[lifecycleField] === '归档' || record.availability === 'archived'
           const encoded: Record<string, unknown> = {}
-          if (!warehouse) encoded[availabilityField] = archived ? 'archived' : 'available'
+          if (writesAvailability) encoded[availabilityField] = archived ? 'archived' : 'available'
           if (writesId) encoded[idField] = record.id
           if (writesVersion) encoded[versionField] = snapshotVersion
           if (warehouse && omitted.has('所在地区') && values['所在地区']) throw new FeishuError('飞书仓库表缺少所在地区字段')
@@ -144,7 +149,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
           for (const field of definitions) {
             if (formulas.has(field.name) || omitted.has(field.name)) continue
             const column = aliases.get(field.name) ?? field.name
-            const value = warehouse && field.name === lifecycleField
+            const value = unifiedStatus && field.name === lifecycleField
               ? (archived ? '停用' : '使用中')
               : field.type === 'multiSelect' && values[field.name] == null ? [] : values[field.name]
             if (field.type === 'link') encoded[column] = (value as string[]).map(id => {
@@ -174,7 +179,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
           const readback = await client.getRecord(kind, written.record_id)
           if ((writesId && scalar(readback.fields[idField]) !== record.id)
             || (writesVersion && Number(readback.fields[versionField]) !== snapshotVersion)
-            || (!warehouse && scalar(readback.fields[availabilityField]) !== encoded[availabilityField])
+            || (writesAvailability && scalar(readback.fields[availabilityField]) !== encoded[availabilityField])
             || codeColumns.some(column => scalar(readback.fields[column]) !== record.code)) throw new FeishuError('飞书备份结果未通过核对')
           for (const field of definitions) {
             if (omitted.has(field.name)) continue

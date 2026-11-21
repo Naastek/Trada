@@ -142,6 +142,16 @@ describe('Feishu order record identity', () => {
     delete fields[ORDER_FOLIO_LINK_FIELDS.customer]
     const renamedPreview = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
     expect(renamedPreview.body.rows).toEqual(linkedPreview.body.rows)
+    for (const key of ['group-1', 'product-1'] as const) {
+      Object.assign(linkedFields[key], { 资料状态: ['使用中'] })
+      delete (linkedFields[key] as Record<string, unknown>).Folio状态
+    }
+    const statusPreview = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
+    expect(statusPreview.body.rows).toEqual(linkedPreview.body.rows)
+    Object.assign(linkedFields['product-1'], { 资料状态: ['停用'], Folio状态: 'available' })
+    const inactiveProduct = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
+    expect(inactiveProduct.body.validCount).toBe(0)
+    Object.assign(linkedFields['product-1'], { 资料状态: ['使用中'] })
     linkedFields['warehouse-1'].Folio状态 = 'available'
     linkedFields['warehouse-1'].资料状态 = []
     const legacyPreview = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
