@@ -45,7 +45,7 @@ test('HTTP server with only the internal location retains a valid maintenance ga
 
 test('Nginx serves the approved preview with embedded styles and favicon', async () => {
  const { readFile } = await import('node:fs/promises')
- const preview = new URL('../../../../docs/previews/trada-maintenance/', import.meta.url)
+ const preview = new URL('../../../../docs/prototypes/trada-maintenance/', import.meta.url)
  const [html, css, favicon] = await Promise.all([
   readFile(new URL('index.html', preview), 'utf8'),
   readFile(new URL('style.css', preview), 'utf8'),
