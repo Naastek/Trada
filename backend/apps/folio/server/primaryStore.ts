@@ -2,14 +2,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { RecordKind } from './catalog.js'
 import { HttpError } from './httpError.js'
+import type { AutoNumberKind } from './feishuClient.js'
 
 export const locationCode = (code: string) => code.replace(/^FOL-L-(\d{6,})$/, 'FL-$1')
-
-function requestResult(json: unknown): unknown {
-  const result = JSON.parse(String(json))
-  if (result?.kind === 'locations' && typeof result.code === 'string') result.code = locationCode(result.code)
-  return result
-}
 
 export type DeliveryTarget = 'backup' | 'projection'
 export type DeliveryJob = { recordId: string; kind: string; version: number; target: DeliveryTarget; state: 'pending' | 'succeeded' | 'failed'; error: string | null; finishedAt: string | null }
@@ -17,7 +12,16 @@ type Row = Record<string, unknown>
 
 /** The queue is updated by the same SQLite transaction as the record/revision.
  * Backup receipts never change business versions, availability or sync_status. */
-export function createPrimaryStore(db: DatabaseSync) {
+export function createPrimaryStore(db: DatabaseSync, autoNumberKinds: readonly AutoNumberKind[] = []) {
+  const usesAutoNumber = (kind: RecordKind) => autoNumberKinds.some(item => item === kind)
+  function requestResult(json: unknown): unknown {
+    const result = JSON.parse(String(json))
+    if (usesAutoNumber(result?.kind) && typeof result.id === 'string') {
+      const current = db.prepare('select code from folio_records where id=? and kind=?').get(result.id, result.kind)
+      if (current) result.code = current.code
+    } else if (result?.kind === 'locations' && typeof result.code === 'string') result.code = locationCode(result.code)
+    return result
+  }
   db.exec(`
     create table if not exists folio_primary_settings (id integer primary key check(id=1));
     insert or ignore into folio_primary_settings values(1);
@@ -49,6 +53,18 @@ export function createPrimaryStore(db: DatabaseSync) {
   const jobs = (): DeliveryJob[] => (db.prepare('select * from folio_primary_deliveries where kind not in (\'contacts\', \'memberships\') order by rowid').all() as Row[]).map(row => ({ recordId: String(row.record_id), kind: String(row.kind), version: Number(row.version), target: row.target as DeliveryTarget, state: row.state as DeliveryJob['state'], error: row.error === null ? null : String(row.error), finishedAt: row.finished_at === null ? null : String(row.finished_at) }))
   return {
     jobs,
+    autoNumberKinds,
+    usesAutoNumber,
+    previousProductCode(id: string) {
+      const row = db.prepare("select code from folio_record_revisions where record_id=? and code glob 'FOL-P-*' order by version desc limit 1").get(id)
+      return typeof row?.code === 'string' ? row.code : null
+    },
+    adoptAutoNumber(kind: AutoNumberKind, id: string, externalId: string, expected: string | null, number: string) {
+      const receipt = db.prepare('select external_id from folio_primary_receipts where record_id=?').get(id)
+      if (!usesAutoNumber(kind) || receipt?.external_id !== externalId) throw new Error('飞书编号缺少原行回执')
+      const changed = db.prepare('update folio_records set code=? where id=? and kind=? and code is ?').run(number, id, kind, expected)
+      if (changed.changes !== 1) throw new Error('资料编号已变化')
+    },
     migrateLocationCodes() {
       // Preserve revisions and business versions. Only the current code and its backup delivery change.
       db.exec('begin immediate')

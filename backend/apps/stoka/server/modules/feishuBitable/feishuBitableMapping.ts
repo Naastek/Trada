@@ -239,8 +239,11 @@ export async function resolvePlanWeightFields(
   const productFieldNames = Object.fromEntries(Object.entries(types).map(([key, allowed]) => {
     const replacement = key === 'folioWeight' ? '每包装净含量' : key === 'folioWeightUnit' ? '净含量单位' : undefined
     const matchesType = (type: string) => (allowed as readonly string[]).includes(type)
-    const field = productFields.find(item => item.fieldName === replacement && matchesType(item.type))
-      ?? productFields.find(item => item.fieldId === mapping[key as keyof typeof types] && matchesType(item.type))
+    const configured = productFields.find(item => item.fieldId === mapping[key as keyof typeof types] && matchesType(item.type))
+    const nativeCode = key === 'folioCode' && (!configured || ['Folio编号', 'Folio编号（旧文本）'].includes(configured.fieldName))
+      ? productFields.find(item => ['产品自动编号', 'Folio编号'].includes(item.fieldName) && item.type === '1005')
+      : undefined
+    const field = nativeCode ?? productFields.find(item => item.fieldName === replacement && matchesType(item.type)) ?? configured
     if (!field) badRequest(`关联产品字段缺失或类型不符（${key}）`)
     return [key, field.fieldName]
   })) as Record<keyof typeof types, string>
@@ -339,7 +342,10 @@ export async function mapPlanRecords(
           productRecords.set(productRecordId, related)
         }
         const code = unwrapSingleFeishuValue(related.fields[fields.folioCode], 'Folio 编号')
-        if (!code || (mapping.product === FOLIO_SYNC_FIELDS.product ? productText !== code : product.code !== code && mapping.productMapping?.[code] !== product.id)) badRequest('关联 Folio 编号与已匹配的 Stoka SKU 不一致')
+        const linkedProductMatches = mapping.product === FOLIO_SYNC_FIELDS.product
+          ? code === productText || folio?.('product', code, true) === product.id
+          : product.code === code || mapping.productMapping?.[code] === product.id
+        if (!code || !linkedProductMatches) badRequest('关联 Folio 编号与已匹配的 Stoka SKU 不一致')
         const status = unwrapSingleFeishuValue(related.fields[fields.folioStatus], '产品状态')
         if (!['使用中', '正常', 'available', '归档', 'archived', '停用', 'inactive'].includes(status)) badRequest('关联产品状态无效')
         const weight = productWeightFromMeasure(
@@ -458,7 +464,7 @@ export async function resolveOrderLinks(
     if (dimension === 'warehouse' && unwrapSingleFeishuValue(fieldValue(linked.fields, '地点类型'), '地点类型') !== '发货仓库') {
       badRequest('发货仓必须关联「发货仓库」类型的地点')
     }
-    const codeFields = dimension === 'warehouse' ? ['地点编号', '仓库编号', 'Folio编号'] : ['Folio编号']
+    const codeFields = dimension === 'warehouse' ? ['地点编号', '地点自动编号', '仓库编号', 'Folio编号'] : ['Folio编号', '产品自动编号']
     const codes = codeFields.map(name => unwrapSingleFeishuValue(fieldValue(linked.fields, name), name)).filter(Boolean)
     const [code] = codes
     if (dimension === 'warehouse' && codes.some(value => warehouseNumber(value) !== warehouseNumber(code))) {

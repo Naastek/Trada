@@ -34,6 +34,19 @@ describe('Folio number resolution', () => {
     expect(renamed?.('warehouse', 'FOL-L-000061')).toBe('existing-warehouse-1')
   })
 
+  it('uses the original product binding when reassigned suffixes overlap', async () => {
+    const products = [
+      { ...records[5], code: 'FP-000008', previousProductCode: 'FOL-P-000006' },
+      { ...records[5], id: 'other-product', code: 'FP-000006', previousProductCode: 'FOL-P-000007' },
+    ]
+    const resolve = (await loadFolioNumbers(async () => ({ records: products, mappings: [
+      mappings[3], { recordId: 'other-product', sourceTable: 'products', sourceRecordId: 'other-sku' },
+    ] }), mapping))!
+    expect(resolve('product', 'FP-000008')).toBe('existing-sku')
+    expect(resolve('product', 'FOL-P-000006')).toBe('existing-sku')
+    expect(resolve('product', 'FP-000006')).toBe('other-sku')
+  })
+
   it('rejects unresolved, archived, ambiguous and wrong-kind numbers', async () => {
     const resolve = (await loadFolioNumbers(async () => ({ records: [...records, { ...records[1], id: 'conflict', code: 'FOL-L-000062' }], mappings }), mapping))!
     for (const input of ['', 'SHANGHAI', 'FOL-L-000062', 'FOL-L-000063', 'FOL-L-000064', 'group-number']) {

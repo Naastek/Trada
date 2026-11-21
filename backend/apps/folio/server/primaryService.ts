@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { catalogFor, type AttachmentValue } from './catalog.js'
 import { externalLinks, textCell } from './feishuCodec.js'
-import { FeishuError, FOLIO_KINDS, type FeishuKind, type ExternalField, type ExternalRecord, type createFeishuClient, type FeishuBackupConfig } from './feishuClient.js'
+import { FeishuError, FOLIO_KINDS, type AutoNumberKind, type FeishuKind, type ExternalField, type ExternalRecord, type createFeishuClient, type FeishuBackupConfig } from './feishuClient.js'
 import { locationCode } from './primaryStore.js'
 import type { Repository } from './repository.js'
 import type { ProjectionStatus, ProjectionSummary } from './projectionService.js'
@@ -15,7 +15,7 @@ const lifecycleField = '资料状态'
 type Projection = { run(): Promise<ProjectionSummary>; status(): ProjectionStatus }
 const scalar = (value: unknown) => value === undefined || value === null ? null : textCell(value)
 
-/** Outbound only. Remote reads verify backup receipts; they never update master data. */
+/** Folio owns business fields. Configured automatic numbers are assigned by Feishu. */
 export function createPrimaryService(repository: Repository, client: ReturnType<typeof createFeishuClient<FeishuBackupConfig>> | null, projection?: Projection, automatic?: { run(): Promise<{ errors: number; error: string }> }) {
   const store = repository.primary
   if (!store || repository.readModel) throw new Error('Folio 正式资料服务要求独立的正式资料库')
@@ -59,7 +59,12 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
     if (writesVersion) required.push({ name: versionField, type: 2 })
     const existingLocationCodeFields = locationCodeFields.filter(name => byName.has(name))
     const codeColumns = kind === 'locations' && existingLocationCodeFields.length ? existingLocationCodeFields : [codeField]
-    required.push(...codeColumns.map(name => ({ name, type: 1 })))
+    const autoKind: AutoNumberKind | null = (kind === 'products' || kind === 'locations') && store!.usesAutoNumber(kind) ? kind : null
+    const autoConfig = autoKind ? client?.config.tables[autoKind].autoNumber : undefined
+    const autoColumn = autoConfig && fields.find(field => field.field_id === autoConfig.fieldId && field.type === 1005)?.field_name
+    if (autoKind && (!autoConfig || !autoColumn)) throw new FeishuError('飞书原生自动编号字段与备份配置不一致')
+    const automaticNumber = autoKind && autoColumn && autoConfig ? { kind: autoKind, column: autoColumn, approvedChanges: autoConfig.approvedChanges } : null
+    if (!automaticNumber) required.push(...codeColumns.map(name => ({ name, type: 1 })))
     const formulas = new Map<string, string>()
     const aliases = new Map<string, string>()
     const omitted = new Set<string>()
@@ -78,7 +83,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
       if (!byName.has('产品全名') && byName.get('关联名称') === 20) formulas.set('产品全名', '关联名称')
     }
     if (required.some(item => byName.get(item.name) !== item.type) || definitions.some(item => !formulas.has(item.name) && !omitted.has(item.name) && !types[item.type].includes(byName.get(aliases.get(item.name) ?? item.name) ?? -1))) throw new FeishuError('飞书备份表结构不完整，请核对备份字段配置')
-    return { formulas, aliases, omitted, codeColumns, writesId, writesVersion, unifiedStatus, writesAvailability }
+    return { formulas, aliases, omitted, codeColumns, writesId, writesVersion, unifiedStatus, writesAvailability, automaticNumber }
   }
   async function backup() {
     const jobs = status().primary.deliveries.filter(job => job.target === 'backup')
@@ -97,7 +102,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
         schemas.set(kind, schema)
         const rows = await client.listRecords(kind)
         if (rows.some(row => !row.record_id || !row.fields) || new Set(rows.map(row => row.record_id)).size !== rows.length) throw new FeishuError('飞书备份分页不完整')
-        const identityColumn = schema.writesId ? idField : schema.codeColumns[0]
+        const identityColumn = schema.automaticNumber?.column ?? (schema.writesId ? idField : schema.codeColumns[0])
         const identities = rows.flatMap(row => { const id = kind === 'locations' ? warehouseIdentity(row.fields[identityColumn]) : scalar(row.fields[identityColumn]); return id ? [id] : [] })
         if (new Set(identities).size !== identities.length) throw new FeishuError('飞书存在重复的 Folio 备份身份，请核对')
         snapshots.set(kind, rows)
@@ -108,26 +113,43 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
           const snapshotVersion = record.version
           const receipt = store!.receipt(record.id, record.externalId)
           const rows = snapshots.get(kind)!
-          const { formulas, aliases, omitted, codeColumns, writesId, writesVersion, unifiedStatus, writesAvailability } = schemas.get(kind)!
+          const { formulas, aliases, omitted, codeColumns, writesId, writesVersion, unifiedStatus, writesAvailability, automaticNumber } = schemas.get(kind)!
           const warehouse = kind === 'locations'
           const codeIdentity = warehouse ? warehouseIdentity : scalar
-          if (!writesId && !record.code) throw new FeishuError('资料缺少正式编号')
-          const marked = rows.find(row => writesId
+          if (!automaticNumber && !writesId && !record.code) throw new FeishuError('资料缺少正式编号')
+          const marked = automaticNumber ? undefined : rows.find(row => writesId
             ? scalar(row.fields[idField]) === record.id
             : codeIdentity(row.fields[codeColumns[0]]) === record.code)
           let bound = rows.find(row => row.record_id === receipt.externalId)
           if (!bound && receipt.externalId && (!writesId || !marked)) {
             bound = await client.getRecordIfExists(kind, receipt.externalId) ?? undefined
-            if (!bound && !marked) store!.remoteDeleted(record.id)
+            if (!bound && !marked && !automaticNumber) store!.remoteDeleted(record.id)
           }
           if (!writesId && bound && marked && bound.record_id !== marked.record_id) {
             throw new FeishuError('正式编号与飞书备份收据指向不同记录')
           }
           const prior = marked ?? bound
+          const readAutoNumber = (row: ExternalRecord) => {
+            const code = scalar(row.fields[automaticNumber!.column])
+            const pattern = warehouse ? /^FL-\d{6,}$/ : /^FP-\d{6,}$/
+            const expected = record.code && (automaticNumber!.approvedChanges[record.code] ?? record.code.replace(/^FOL-P-/, 'FP-'))
+            if (typeof code !== 'string' || !pattern.test(code) || (expected && code !== expected)) {
+              throw new FeishuError('飞书自动编号与已核对的资料编号不一致')
+            }
+            return code
+          }
+          if (automaticNumber) {
+            if (prior) {
+              readAutoNumber(prior)
+              if (record.code?.startsWith('FOL-P-') && scalar(prior.fields[codeField]) !== record.code) {
+                throw new FeishuError('产品原编号与飞书原行不一致')
+              }
+            } else if (receipt.externalId || record.code) throw new FeishuError('已编号资料缺少原飞书记录')
+          }
           if (prior && scalar(prior.fields[idField]) !== null && scalar(prior.fields[idField]) !== record.id) throw new FeishuError('备份记录已属于其他 Folio 资料')
-          if (!writesId && prior) {
+          if ((!writesId || automaticNumber) && prior) {
             const codes = codeColumns.map(column => codeIdentity(prior.fields[column])).filter(Boolean)
-            if (!codes.length || codes.some(code => code !== record.code)) {
+            if (!automaticNumber && (!codes.length || codes.some(code => code !== record.code))) {
               throw new FeishuError('飞书资料编号与正式编号不一致')
             }
             const owner = store!.backupOwner(prior.record_id)
@@ -142,7 +164,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
           if (writesId) encoded[idField] = record.id
           if (writesVersion) encoded[versionField] = snapshotVersion
           if (warehouse && omitted.has('所在地区') && values['所在地区']) throw new FeishuError('飞书仓库表缺少所在地区字段')
-          for (const column of codeColumns) encoded[column] = record.code
+          if (!automaticNumber) for (const column of codeColumns) encoded[column] = record.code
           if (omitted.has('每包装净重') && values['每包装净重'] != null && !['g', 'kg', 'MT'].includes(String(values['计量单位']))) {
             throw new FeishuError('飞书备份缺少独立净重字段')
           }
@@ -173,14 +195,19 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
           let written: ExternalRecord
           try { written = prior ? await client.updateRecord(kind, prior.record_id, encoded) : await client.createRecord(kind, encoded, currentReceipt.operationId) }
           catch (error) { if (!prior && error instanceof FeishuError && !error.uncertain) store!.markCreate(record.id, false); throw error }
-          if (!writesId && prior && written.record_id !== prior.record_id) throw new FeishuError('飞书写回记录与目标不一致')
-          // Persist identity before readback. A missing response is recovered by the official code or stable marker on the next run.
+          if ((!writesId || automaticNumber) && prior && written.record_id !== prior.record_id) throw new FeishuError('飞书写回记录与目标不一致')
+          if (automaticNumber) {
+            const owner = store!.backupOwner(written.record_id)
+            if (owner && owner !== record.id) throw new FeishuError('飞书备份记录已绑定其他资料')
+          }
+          // Persist a known identity before readback; an unknown create stays paused for reconciliation.
           store!.bind(record.id, written.record_id, 0)
           const readback = await client.getRecord(kind, written.record_id)
           if ((writesId && scalar(readback.fields[idField]) !== record.id)
             || (writesVersion && Number(readback.fields[versionField]) !== snapshotVersion)
             || (writesAvailability && scalar(readback.fields[availabilityField]) !== encoded[availabilityField])
-            || codeColumns.some(column => scalar(readback.fields[column]) !== record.code)) throw new FeishuError('飞书备份结果未通过核对')
+            || (!automaticNumber && codeColumns.some(column => scalar(readback.fields[column]) !== record.code))) throw new FeishuError('飞书备份结果未通过核对')
+          const issued = automaticNumber ? readAutoNumber(readback) : null
           for (const field of definitions) {
             if (omitted.has(field.name)) continue
             const column = aliases.get(field.name) ?? field.name
@@ -199,6 +226,7 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
             const wanted = field.type === 'link' ? [...expected as string[]].sort() : field.type === 'attachment' ? (expected as Array<{ file_token: string }>).map(file => file.file_token).sort() : field.type === 'multiSelect' ? [...expected as string[]].sort() : expected
             if (!isDeepStrictEqual(actual, wanted)) throw new FeishuError('飞书备份字段未通过核对')
           }
+          if (automaticNumber && issued && issued !== record.code) store!.adoptAutoNumber(automaticNumber.kind, record.id, written.record_id, record.code, issued)
           store!.bind(record.id, written.record_id, snapshotVersion)
           store!.finish(record.id, 'backup', snapshotVersion, 'succeeded')
         } catch (error) { store!.finish(job.recordId, 'backup', job.version, 'failed', error instanceof FeishuError && error.message === '飞书新增结果待核对，已暂停重复创建' ? error.message : '飞书备份未完成，请核对配置并重试') }

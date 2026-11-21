@@ -184,3 +184,62 @@ it('keeps primary writes behind the Folio grant and rejects readonly preview wri
     await runtime.stop(); rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('adopts native numbers by the original Feishu row and dispatches new records without a local number', async () => {
+  const fixture = primaryBackupFixture()
+  const changes = { 'FOL-P-000006': 'FP-000008', 'FOL-P-000007': 'FP-000006', 'FOL-P-000008': 'FP-000007' }
+  const productColumn = fixture.useAutoNumbers('products', 9, changes)
+  const locationColumn = fixture.useAutoNumbers('locations', 69)
+  fixture.useNumberOnly('products')
+  const productRows = fixture.records.get('products')!
+  const locationRows = fixture.records.get('locations')!
+  const auth = { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true } }
+  const runtime = createPrimaryRuntime({ sqlitePath: ':memory:', config: fixture.config, projectionConfig: null,
+    fetcher: fixture.fetcher, paused: false, intervalMs: 60_000, auth })
+  const server = runtime.app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const existing = Object.entries(changes).map(([old, next], index) => {
+      const externalId = `rec_existing${index}`
+      productRows.push({ record_id: externalId, fields: { Folio编号: old, [productColumn]: next } })
+      const local = runtime.repository.upsertSyncRecord({ kind: 'products', code: old, externalId,
+        fields: normalizeFields('products', { 产品名称: `样品${index}` }), actorAuthUserId: 'admin' })
+      return { ...local, next }
+    })
+    const key = randomUUID()
+    const api = request(server)
+    const create = () => api.post('/api/records/locations').set('x-folio-request-id', key).send({ fields: { 仓库名称: '新建地点' } })
+    const location = (await create().expect(201)).body.record
+    expect(location.code).toBeNull()
+    await api.post(`/api/records/locations/${location.id}/assign-code`).send({ version: 1 }).expect(409)
+    const product = (await api.post('/api/records/products').set('x-folio-request-id', randomUUID())
+      .send({ fields: { 产品名称: '新建产品' } }).expect(201)).body.record
+    expect(product.code).toBeNull()
+    await runtime.service.run()
+    for (const item of existing) {
+      expect(runtime.repository.getRecord('products', item.id)).toMatchObject({ code: item.next, version: item.version })
+      expect(runtime.repository.primary!.receipt(item.id).externalId).toBe(item.externalId)
+      expect(runtime.repository.primary!.previousProductCode(item.id)).toBe(item.code)
+    }
+    expect(productRows[3].fields[productColumn]).toBe('FP-000009')
+    expect(locationRows[0].fields[locationColumn]).toBe('FL-000069')
+    expect((await create().expect(201)).body.record).toMatchObject({ id: location.id, code: 'FL-000069', version: 1 })
+    expect((await api.get(`/api/requests/${key}`).expect(200)).body.result.code).toBe('FL-000069')
+
+    productRows.shift()
+    await runtime.service.run()
+    expect(productRows).toHaveLength(3)
+    expect(runtime.repository.primary!.receipt(existing[0].id).externalId).toBe(existing[0].externalId)
+    const unknown = runtime.repository.createRecord({ kind: 'locations', fields: normalizeFields('locations', { 仓库名称: '回执超时地点' }), actorAuthUserId: 'admin' })
+    fixture.loseNextCreate()
+    await runtime.service.run()
+    await runtime.service.run()
+    expect(locationRows.map(row => row.fields[locationColumn])).toEqual(['FL-000069', 'FL-000070'])
+    expect(runtime.repository.getRecord('locations', unknown.id).code).toBeNull()
+    expect(runtime.service.status().primary.deliveries.find(job => job.recordId === unknown.id && job.target === 'backup'))
+      .toMatchObject({ state: 'failed', error: '飞书新增结果待核对，已暂停重复创建' })
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    await runtime.stop()
+  }
+})

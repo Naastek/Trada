@@ -20,7 +20,8 @@ export function createPrimaryRuntime(options: {
   const assertRuntime = () => { if (primaryPermit) assertPrimaryPermit(primaryPermit, { sqlitePath: options.sqlitePath }) }
   const requireInitialBackup = options.startup ? JSON.parse(readFileSync(options.startup.journalPath, 'utf8')).primaryBackupInitialized !== true : true
   const fetcher: typeof fetch = (input, init) => { assertRuntime(); return (options.fetcher ?? fetch)(input, init) }
-  const repository = createRepository(options.sqlitePath, { primary: true, primaryPermit })
+  const autoNumberKinds = (['products', 'locations'] as const).filter(kind => options.config?.tables[kind].autoNumber)
+  const repository = createRepository(options.sqlitePath, { primary: true, primaryPermit, autoNumberKinds })
   let projection: ReturnType<typeof prepareProjectionService> | undefined
   try {
     repository.primary!.migrateLocationCodes()
