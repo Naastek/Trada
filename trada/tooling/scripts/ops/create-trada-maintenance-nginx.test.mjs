@@ -42,3 +42,20 @@ test('HTTP server with only the internal location retains a valid maintenance ga
  assert.match(candidate, /proxy_pass/)
  assert.match(candidate, /TRADA_MAINTENANCE_UNIVERSAL_GATE/)
 })
+
+test('Nginx serves the approved preview with embedded styles and favicon', async () => {
+ const { readFile } = await import('node:fs/promises')
+ const preview = new URL('../../../../docs/previews/trada-maintenance/', import.meta.url)
+ const [html, css, favicon] = await Promise.all([
+  readFile(new URL('index.html', preview), 'utf8'),
+  readFile(new URL('style.css', preview), 'utf8'),
+  readFile(new URL('favicon.svg', preview)),
+ ])
+ const candidate = createTradaMaintenanceNginx(config(internal))
+ const response = candidate.match(/return 503 ("(?:\\.|[^"\\])*");/u)
+ assert.ok(response)
+ assert.equal(JSON.parse(response[1]), html.trimEnd()
+  .replace('href="favicon.svg"', `href="data:image/svg+xml;base64,${favicon.toString('base64')}"`)
+  .replace('<link rel="stylesheet" href="style.css" />', `<style>\n${css.trimEnd()}\n</style>`)
+  .replace(/\n\s*/g, ' '))
+})
