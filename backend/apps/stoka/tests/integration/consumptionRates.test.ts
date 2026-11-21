@@ -18,7 +18,7 @@ describe('inventory consumption rates', () => {
     )
     await pool.query(
       `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status)
        values ('PICK-CONSUMPTION-ACTUAL', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-05', '20.000', 20, 'posted')`,
     )
     await pool.query(
@@ -61,7 +61,7 @@ describe('inventory consumption rates', () => {
     await pool.query("insert into calculation_runs (id) values ('RUN-CONSUMPTION-BOUNDARY')")
     await pool.query(
       `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status)
        values
         ('PICK-BEFORE', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-07', 100, 100, 'posted'),
         ('PICK-FIRST', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-08', 10, 10, 'posted'),

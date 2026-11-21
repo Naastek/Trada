@@ -50,7 +50,7 @@ it('does not fabricate version snapshots when ordinary updates touch legacy plan
 
 it('keeps order references on a normal update and audits an explicit warehouse change', async () => {
   const pool = await createTestPool(true)
-  const order = await createCustomerOrder(pool, 'USER-ADMIN', { id: 'QA-ORDER-PIN', customerId: 'CUST-001', productId: 'SKU-001', warehouseId: 'WH-001', outboundDate: '2026-09-20', boxQty: 1 })
+  const order = await createCustomerOrder(pool, 'USER-ADMIN', { id: 'QA-ORDER-PIN', customerId: 'CUST-001', productId: 'SKU-001', warehouseId: 'WH-001', arrivalDate: '2026-09-20', boxQty: 1 })
   const before = await snapshot(pool, 'actual_pickups', order.id)
   await pool.query("update customers set customer_name='QA 更新客户' where id='CUST-001'")
   await updateCustomerOrder(pool, 'USER-ADMIN', order.id, { customerId: 'CUST-001', productId: 'SKU-001', warehouseId: 'WH-001', boxQty: 2 })

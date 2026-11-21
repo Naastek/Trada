@@ -30,7 +30,7 @@ type PlanOrderComparisonOrderDetail = {
   id: string
   customerId: string
   customerName: string
-  outboundDate: string
+  arrivalDate: string
   qtyTon: string
 }
 
@@ -397,10 +397,10 @@ export function PlanOrderComparisonPanel({
             rows={activeDetailRow.cell.orders as unknown as Record<string, unknown>[]}
             columns={[
               {
-                key: 'outboundDate',
+                key: 'arrivalDate',
                 title: '提货日期',
                 width: 'date',
-                render: (row) => displayDate(String((row as unknown as PlanOrderComparisonOrderDetail).outboundDate)),
+                render: (row) => displayDate(String((row as unknown as PlanOrderComparisonOrderDetail).arrivalDate)),
               },
               {
                 key: 'customer',

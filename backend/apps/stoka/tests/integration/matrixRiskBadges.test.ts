@@ -41,9 +41,9 @@ describe('matrix risk badge authorization and independent scope', () => {
     await pool.query(`update customer_plans set status = 'cancelled'`)
     await pool.query(`update actual_pickups set status = 'cancelled'`)
     await pool.query(`update inventories set balance_date = '2026-09-06'`)
-    await pool.query(`update actual_pickups set status = 'posted', outbound_date = '2026-09-07', qty_ton = 120, box_qty = 12000 where id = 'PROJECTION-ORDER-NEXT'`)
-    await pool.query(`update actual_pickups set status = 'posted', outbound_date = '2026-09-11', qty_ton = 10, box_qty = 1000 where id = 'PROJECTION-ORDER-BASE'`)
-    await pool.query(`update actual_pickups set status = 'posted', outbound_date = '2026-09-21', qty_ton = 50, box_qty = 5000 where id = 'PROJECTION-ORDER-OLD'`)
+    await pool.query(`update actual_pickups set status = 'posted', arrival_date = '2026-09-07', qty_ton = 120, box_qty = 12000 where id = 'PROJECTION-ORDER-NEXT'`)
+    await pool.query(`update actual_pickups set status = 'posted', arrival_date = '2026-09-11', qty_ton = 10, box_qty = 1000 where id = 'PROJECTION-ORDER-BASE'`)
+    await pool.query(`update actual_pickups set status = 'posted', arrival_date = '2026-09-21', qty_ton = 50, box_qty = 5000 where id = 'PROJECTION-ORDER-OLD'`)
     // Weekly source dates remain Sunday; the existing delay moves the expected
     // warehouse arrival into Wednesday/Monday without weakening source checks.
     await pool.query(`update shipment_schedule_lines set available_date = '2026-09-06', delay_days = 3, quantity_ton = 20 where id = 'PROJECTION-ARRIVAL-NEXT'`)
@@ -66,7 +66,7 @@ describe('matrix risk badge authorization and independent scope', () => {
     // Several warning weeks before one future shortage refer to that same
     // episode, rather than inflating either warning category by card count.
     await pool.query(`update actual_pickups set status = 'cancelled'`)
-    await pool.query(`update actual_pickups set status = 'posted', outbound_date = '2026-10-05', qty_ton = 200, box_qty = 20000 where id = 'PROJECTION-ORDER-NEXT'`)
+    await pool.query(`update actual_pickups set status = 'posted', arrival_date = '2026-10-05', qty_ton = 200, box_qty = 20000 where id = 'PROJECTION-ORDER-NEXT'`)
     const upcoming = await getMatrixRiskBadges(pool, { planModel: 'daily_linear' }, '2026-09-07')
     expect(upcoming.counts).toEqual({ missing: 1, plan_risk: 0, critical: 1, risk: 1 })
     expect(upcoming.firstTargets.risk?.periodKey).toBe('2026-09-07')

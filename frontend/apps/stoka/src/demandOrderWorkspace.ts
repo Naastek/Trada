@@ -125,9 +125,9 @@ export function buildDemandOrderSummary(data: AppData, customerId: string, today
   const orderRows = planRowsForCustomerScope(data.actualPickups, customerId)
   const currentWeekStart = startOfIsoWeek(today)
   const currentWeekEnd = addDays(currentWeekStart, 6)
-  const activeOrders = orderRows.filter((row) => !row.isExpired && row.status === 'posted' && row.outboundDate >= today)
+  const activeOrders = orderRows.filter((row) => !row.isExpired && row.status === 'posted' && row.arrivalDate !== null && row.arrivalDate >= today)
   const riskWindowEnd = addDays(today, 13)
-  const nearTermOrders = activeOrders.filter((row) => row.outboundDate <= riskWindowEnd)
+  const nearTermOrders = activeOrders.filter((row) => row.arrivalDate !== null && row.arrivalDate <= riskWindowEnd)
   const hasKnownCoverage = (row: ActualPickupRow) => row.coverageKnown === true && row.coverageShortageQtyTon !== null
     && row.coverageShortageQtyTon !== undefined
     && row.coverageShortageQtyTon.trim() !== ''
@@ -139,10 +139,10 @@ export function buildDemandOrderSummary(data: AppData, customerId: string, today
   // each distinct order. Sum that group fact once, but keep every order/count.
   const shortageByGroup = new Map<string, number>()
   for (const row of riskRows) {
-    const key = JSON.stringify([row.customerId, row.warehouseId, row.productId, row.outboundDate])
+    const key = JSON.stringify([row.customerId, row.warehouseId, row.productId, row.arrivalDate])
     shortageByGroup.set(key, n(row.coverageShortageQtyTon ?? 0))
   }
-  const weekRows = activeOrders.filter((row) => row.outboundDate >= currentWeekStart && row.outboundDate <= currentWeekEnd)
+  const weekRows = activeOrders.filter((row) => row.arrivalDate !== null && row.arrivalDate >= currentWeekStart && row.arrivalDate !== null && row.arrivalDate <= currentWeekEnd)
 
   return {
     currentPlanCount: currentPlanRows.length,

@@ -46,6 +46,7 @@ const emptyFor = (field: CatalogField): unknown => field.type === 'attachment' |
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/
 const isUnifiedProduct = (catalog: Catalog) => catalog.key === 'products' && catalog.nameField === '产品全名'
 const isGeneratedSkuName = (catalog: Catalog, field: CatalogField) => catalog.key === 'skus' && field.name === '规格名称'
+const isMassContent = (unit: unknown) => ['kg', 'g', 'MT'].includes(String(unit))
 const SKU_PACKAGING_FIELDS = new Set(['每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位'])
 function normalizedFields(catalog: Catalog, draft: Draft) {
   const errors: Record<string, string> = {}
@@ -104,6 +105,15 @@ function recordName(record: FolioRecord, catalog?: Catalog) {
 }
 function recordOptionLabel(record: FolioRecord, catalog: Catalog | undefined, catalogs: Catalog[], records: FolioRecord[]) {
   const name = recordName(record, catalog)
+  if (record.kind === 'locations') {
+    const groupCatalog = catalogs.find(item => item.key === 'groups')
+    const groupIds = record.fields['所属集团']
+    const groupNames = Array.isArray(groupIds) ? groupIds.flatMap(id => {
+      const group = records.find(item => item.kind === 'groups' && item.id === id)
+      return group ? [recordName(group, groupCatalog)] : []
+    }) : []
+    return [groupNames.join('、'), name, record.code ?? '待编号'].filter(Boolean).join(' · ')
+  }
   if (catalog?.key !== 'skus') return name
   const productField = catalog.fields.find((field) => field.type === 'link' && field.target === 'products')
   const linkedProducts = productField ? record.fields[productField.name] : null
@@ -432,7 +442,7 @@ export default function App() {
       <summary>补充资料</summary>
       <div className="folio-entity-create__fields">{catalog.fields.filter(field => !['全名', '简称', '主体用途', '往来角色'].includes(field.name)).map(renderEditorField)}</div>
     </details>
-  </div> : catalog.key === 'entities' ? <EntityEditorFields fields={catalog.fields} renderField={renderEditorField} /> : catalog.fields.map(renderEditorField)}</FormGrid>{selected?.kind === 'entities' && hasCapability('contacts.view') ? <EntityContacts key={selected.id} entity={selected} initialContactId={legacyContactId} actor={boot.actor} onDirtyChange={setContactsDirty} onBusyChange={setContactBusy} onSaved={() => toast('联系人已保存', 'success')} /> : null}{conflictRecord && selected && conflictRecord.id === selected.id && conflictRecord.kind === selected.kind ? <Stack><p className="inline-error">资料已被其他操作更新，当前填写内容已保留。</p>{catalog.fields.filter(field => JSON.stringify(conflictRecord.fields[field.name]) !== JSON.stringify(draft[field.name])).map(field => <DisplayField key={field.name} label={`最新${field.name}`} value={fieldText(conflictRecord.fields[field.name])} />)}<Button onClick={() => { if (conflictRecord.id !== selected.id || conflictRecord.kind !== selected.kind) return; setSelected(conflictRecord); setConflictRecord(null); setError(''); setDirty(true) }}>以最新版本为基础保存当前填写</Button></Stack> : null}{selected?.readonlyFields.length ? <p>{selected.readonlyFields.includes('所属产品') ? '该规格已被应用使用，调整所属产品请新增规格。' : ''}{selected.readonlyFields.some((field) => SKU_PACKAGING_FIELDS.has(field)) ? isUnifiedProduct(catalog) ? '该产品已用于 Stoka，调整包装请新增产品。' : '该规格已用于 Stoka，调整包装请新增规格。' : ''}</p> : null}{selected ? <><FolioHistory key={`history:${selected.id}:${selected.version}`} record={selected} catalog={catalog} catalogs={boot.catalogs} records={boot.records} actor={boot.actor} /><FolioVersions key={`versions:${selected.id}:${selected.version}`} record={selected} catalog={catalog} catalogs={boot.catalogs} records={boot.records} actor={boot.actor} /></> : null}</Stack><ModalActions align="end">{hasCapability('system.manage') && boot.actor.isPlatformAdmin && primaryMode && selected && !selected.code?.trim() ? <Button disabled={saving || uploading} onClick={() => void assignCode()}>补齐资料编号</Button> : null}{canCreateMasterData && selected?.kind === 'products' && !isUnifiedProduct(catalog) ? <Button disabled={saving || uploading} onClick={() => { const target = boot.catalogs.find(item => item.key === 'skus'); if (target) { const parentId = selected.id; beginCreate(target); setDraft(current => ({ ...current, 所属产品: [parentId] })) } }}>新增产品规格</Button> : null}{canCreateMasterData && selected?.kind === 'skus' ? <Button disabled={saving || uploading} onClick={() => { setSelected(null); setDirty(true); updateLocation('skus') }}>以此新建规格</Button> : null}{!canEditMasterData ? <Button disabled={saving || uploading} onClick={() => void abandon()}>关闭</Button> : <><Button type="submit" form={editorFormId} disabled={uploading || contactsDirty || contactBusy || Boolean(conflictRecord || duplicateEntity)} loading={saving} loadingLabel="正在保存…" icon={<Save size={15} />} variant="primary">保存资料</Button><Button disabled={saving || uploading} onClick={() => void abandon()}>取消</Button></>}</ModalActions></Modal>
+  </div> : catalog.key === 'entities' ? <EntityEditorFields fields={catalog.fields} renderField={renderEditorField} /> : catalog.fields.map(renderEditorField)}</FormGrid>{selected?.kind === 'entities' && hasCapability('contacts.view') ? <EntityContacts key={selected.id} entity={selected} initialContactId={legacyContactId} actor={boot.actor} onDirtyChange={setContactsDirty} onBusyChange={setContactBusy} onSaved={() => toast('联系人已保存', 'success')} /> : null}{conflictRecord && selected && conflictRecord.id === selected.id && conflictRecord.kind === selected.kind ? <Stack><p className="inline-error">资料已被其他操作更新，当前填写内容已保留。</p>{catalog.fields.filter(field => JSON.stringify(conflictRecord.fields[field.name]) !== JSON.stringify(draft[field.name])).map(field => <DisplayField key={field.name} label={`最新${field.name}`} value={fieldText(conflictRecord.fields[field.name])} />)}<Button onClick={() => { if (conflictRecord.id !== selected.id || conflictRecord.kind !== selected.kind) return; setSelected(conflictRecord); setConflictRecord(null); setError(''); setDirty(true) }}>以最新版本为基础保存当前填写</Button></Stack> : null}{selected?.readonlyFields.length ? <p>{selected.readonlyFields.includes('所属产品') ? '该规格已被应用使用，调整所属产品请新增规格。' : ''}{selected.readonlyFields.some((field) => SKU_PACKAGING_FIELDS.has(field)) ? isUnifiedProduct(catalog) ? '该产品已用于 Stoka，调整包装请新增产品。' : '该规格已用于 Stoka，调整包装请新增规格。' : ''}</p> : null}{selected ? <><FolioHistory key={`history:${selected.id}:${selected.version}`} record={selected} catalog={catalog} catalogs={boot.catalogs} records={boot.records} actor={boot.actor} /><FolioVersions key={`versions:${selected.id}:${selected.version}`} record={selected} catalog={catalog} catalogs={boot.catalogs} records={boot.records} actor={boot.actor} /></> : null}</Stack><ModalActions align="end">{hasCapability('system.manage') && boot.actor.isPlatformAdmin && primaryMode && selected && !selected.code?.trim() && !boot.autoNumberKinds?.includes(selected.kind) ? <Button disabled={saving || uploading} onClick={() => void assignCode()}>补齐资料编号</Button> : null}{canCreateMasterData && selected?.kind === 'products' && !isUnifiedProduct(catalog) ? <Button disabled={saving || uploading} onClick={() => { const target = boot.catalogs.find(item => item.key === 'skus'); if (target) { const parentId = selected.id; beginCreate(target); setDraft(current => ({ ...current, 所属产品: [parentId] })) } }}>新增产品规格</Button> : null}{canCreateMasterData && selected?.kind === 'skus' ? <Button disabled={saving || uploading} onClick={() => { setSelected(null); setDirty(true); updateLocation('skus') }}>以此新建规格</Button> : null}{!canEditMasterData ? <Button disabled={saving || uploading} onClick={() => void abandon()}>关闭</Button> : <><Button type="submit" form={editorFormId} disabled={uploading || contactsDirty || contactBusy || Boolean(conflictRecord || duplicateEntity)} loading={saving} loadingLabel="正在保存…" icon={<Save size={15} />} variant="primary">保存资料</Button><Button disabled={saving || uploading} onClick={() => void abandon()}>取消</Button></>}</ModalActions></Modal>
   const uncertainModal = canEditMasterData && uncertain ? <Modal open title="核对新增结果" onClose={() => setUncertain(null)}><p>确认所选飞书记录就是这条资料，并采用其当前内容。</p>{uncertain.candidates.map((candidate) => { const targetCatalog = boot.catalogs.find((entry) => entry.key === uncertain.record.kind); const differences = targetCatalog?.fields.filter((field) => JSON.stringify(uncertain.record.fields[field.name]) !== JSON.stringify(candidate.fields[field.name])).map((field) => `${field.name}：${fieldText(uncertain.record.fields[field.name])} → ${fieldText(candidate.fields[field.name])}`) ?? []; return <section className="folio-uncertain-candidate" key={candidate.externalId}><strong>{candidate.code ?? '待编号'} {String(candidate.fields[targetCatalog?.nameField ?? ''] ?? '未命名资料')}</strong><p>{differences.length ? differences.join('；') : '未发现字段差异。'}</p><Button onClick={() => void resolveUncertain(candidate.externalId)}>确认关联此记录</Button></section> })}</Modal> : null
   const syncReadout = <FloatingToolbar bare align="start" className="folio-workspace-toolbar" label="同步和资料操作">
     {primaryMode ? <PrimaryDeliveryStatus jobs={boot.sync.primary?.deliveries ?? []} detailsSuspended={editorOpen || Boolean(uncertain)} /> : <FeishuSyncReadout detailsSuspended={editorOpen || Boolean(uncertain)} projection={projection} sync={boot.sync} />}
@@ -491,25 +501,33 @@ function SkuEditorFields({ catalog, draft, records, catalogs, disabled, readonly
     const current = field(name)
     if (!current) return null
     rendered.add(name)
-    if (isGeneratedSkuName(catalog, current) || current.derived) { const generatedName = draft[current.name]; return <DisplayField key={name} label={current.name} value={typeof generatedName === 'string' ? generatedName : ''} emptyText="保存后自动生成" /> }
-    return <DynamicField catalogs={catalogs} disabled={disabled || readonlyFields.includes(current.name)} error={errors[current.name]} field={current} key={current.name} records={records} value={draft[current.name]} onChange={(value) => onChange(current.name, value)} onFiles={(files) => onFiles(current, files)} />
+    if (isGeneratedSkuName(catalog, current) || current.derived) { const generatedName = draft[current.name]; return <DisplayField key={name} label={isUnifiedProduct(catalog) && name === '规格名称' ? '原规格描述' : current.name} value={typeof generatedName === 'string' ? generatedName : ''} emptyText="保存后自动生成" /> }
+    return <DynamicField catalogs={catalogs} disabled={disabled || readonlyFields.includes(current.name)} error={errors[current.name]} field={current} label={isUnifiedProduct(catalog) && name === '计量单位' ? '净含量单位' : undefined} key={current.name} records={records} value={draft[current.name]} onChange={(value) => {
+      onChange(current.name, value)
+      if (!isUnifiedProduct(catalog) || (name !== '计量单位' && name !== '每包装净含量')) return
+      if (isMassContent(draft['计量单位']) || (name === '计量单位' && isMassContent(value))) {
+        onChange('每包装净重', null)
+        onChange('净重单位', null)
+      }
+    }} onFiles={(files) => onFiles(current, files)} />
   }
   return <>
     {input('产品名称')}
     {input('品牌')}
     {input('所属产品')}
-    {input(isUnifiedProduct(catalog) ? '产品全名' : '规格名称')}
+    {input('产品全名')}
     <div className="folio-sku-field-pair">{input('每包装净含量')}{input('计量单位')}</div>
     {input('包装单位')}
-    <div className="folio-sku-field-pair">{input('每包装净重')}{input('净重单位')}</div>
+    {input('规格名称')}
+    {(!isUnifiedProduct(catalog) || !isMassContent(draft['计量单位'])) && <div className="folio-sku-field-pair">{input('每包装净重')}{input('净重单位')}</div>}
     {input('资料状态')}
-    {catalog.fields.filter((item) => !rendered.has(item.name) && !(isUnifiedProduct(catalog) && item.name === '规格名称')).map((item) => input(item.name))}
+    {catalog.fields.filter((item) => !rendered.has(item.name) && !(isUnifiedProduct(catalog) && ['规格名称', '每包装净重', '净重单位'].includes(item.name))).map((item) => input(item.name))}
   </>
 }
 
-function DynamicField({ field, value, records, catalogs, disabled, error, onChange, onFiles }: { field: CatalogField; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; error?: string; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
+function DynamicField({ field, label = field.name, value, records, catalogs, disabled, error, onChange, onFiles }: { field: CatalogField; label?: string; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; error?: string; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
   const string = typeof value === 'string' ? value : ''
-  if (field.type === 'select') return <SelectField error={error} disabled={disabled} emptyLabel={field.required ? '请选择' : '未选择'} label={field.name} options={(field.options ?? []).map((item) => ({ value: item, label: item }))} required={field.required} sortOptions={false} value={string} onChange={onChange} />
+  if (field.type === 'select') return <SelectField error={error} disabled={disabled} emptyLabel={field.required ? '请选择' : '未选择'} label={label} options={(field.options ?? []).map((item) => ({ value: item, label: item }))} required={field.required} sortOptions={false} value={string} onChange={onChange} />
   if (field.type === 'multiSelect' || field.type === 'link') {
     const selectedValues = Array.isArray(value) ? value.map(String) : []
     const target = catalogs.find((item) => item.key === field.target)

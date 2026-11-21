@@ -7,30 +7,40 @@ const resources = {
   warehouse: { table: 'warehouses', kinds: ['locations'] },
 }
 type Dimension = keyof typeof resources
-type CatalogRecord = { id: string; code: string; kind: string; availability: string }
+type CatalogRecord = { id: string; code: string; kind: string; availability: string; previousProductCode?: string }
 type CatalogMapping = { recordId: string; sourceTable: string; sourceRecordId: string }
 export type FolioNumberResolver = (dimension: Dimension, number: string, allowArchived?: boolean) => string
+
+export const warehouseNumber = (code: string) => code.replace(/^FOL-L-(\d{6,})$/, 'FL-$1')
 
 export async function loadFolioNumbers(
   readCatalog: (() => Promise<Record<string, unknown>>) | undefined,
   ...mappings: Array<PlanFieldMapping | OrderFieldMapping>
 ): Promise<FolioNumberResolver | undefined> {
   const dimensions = Object.keys(resources) as Dimension[]
-  if (!mappings.some(mapping => dimensions.some(dimension => usesFolioNumber(dimension, mapping[dimension], 'outboundDate' in mapping)))) return
+  if (!mappings.some(mapping => dimensions.some(dimension => usesFolioNumber(dimension, mapping[dimension], 'arrivalDate' in mapping)))) return
   if (!readCatalog) throw new HttpError(503, 'Folio 目录连接尚未配置')
   const catalog = await readCatalog()
   if (!Array.isArray(catalog.records) || !Array.isArray(catalog.mappings)) throw new HttpError(503, 'Folio 目录响应无效')
   const recordsByCode = new Map<string, CatalogRecord[]>()
   for (const record of catalog.records as CatalogRecord[]) {
     if (typeof record?.code !== 'string' || !record.code) continue
-    const records = recordsByCode.get(record.code) ?? []
-    records.push(record)
-    recordsByCode.set(record.code, records)
+    const codes = new Set([record.code])
+    if (record.kind === 'products' && record.previousProductCode) codes.add(record.previousProductCode)
+    for (const code of codes) {
+      const records = recordsByCode.get(code) ?? []
+      records.push(record)
+      recordsByCode.set(code, records)
+    }
   }
   const sourceMappings = catalog.mappings as CatalogMapping[]
   return (dimension, number, allowArchived = false) => {
     if (!number) throw new Error('缺少 Folio 编号')
-    const records = recordsByCode.get(number) ?? []
+    const code = dimension === 'warehouse' ? warehouseNumber(number) : number
+    const legacy = dimension === 'warehouse' ? /^FL-(\d{6,})$/.exec(code) : null
+    const records = legacy
+      ? [...(recordsByCode.get(code) ?? []), ...(recordsByCode.get(`FOL-L-${legacy[1]}`) ?? [])]
+      : recordsByCode.get(code) ?? []
     const resource = resources[dimension]
     const record = records[0]
     if (records.length !== 1 || !resource.kinds.includes(String(record?.kind))) {

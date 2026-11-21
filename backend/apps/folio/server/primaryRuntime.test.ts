@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -7,6 +8,111 @@ import request from 'supertest'
 import { expect, it } from 'vitest'
 import { createPrimaryRuntime } from './primaryRuntime.js'
 import { createApp } from './createApp.js'
+import { createRepository } from './repository.js'
+import { normalizeFields } from './catalog.js'
+import { primaryBackupFixture } from './tests/fixtures/primary.js'
+
+it('renumbers existing locations in place and continues issuing FL numbers through HTTP', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'folio-location-numbering-'))
+  const sqlitePath = join(dir, 'test.sqlite')
+  const fixture = primaryBackupFixture()
+  fixture.setWarehouseCodeColumns(['地点编号'])
+  fixture.setWarehouseNameColumn('地点名称')
+  const old = createRepository(sqlitePath, { primary: true })
+  const fields = normalizeFields('locations', { 仓库名称: '同名仓' })
+  const first = old.upsertSyncRecord({ kind: 'locations', fields, code: 'FOL-L-000001', externalId: 'rec_original', actorAuthUserId: 'admin' })
+  const second = old.upsertSyncRecord({ kind: 'locations', fields, code: 'FOL-L-000002', actorAuthUserId: 'admin' })
+  const revisions = old.listRecordRevisions('locations', first.id)
+  old.primary!.receipt(first.id, 'rec_original')
+  old.primary!.finish(first.id, 'backup', first.version, 'succeeded')
+  old.primary!.finish(first.id, 'projection', first.version, 'succeeded')
+  const key = randomUUID()
+  old.primary!.execute('admin', key, { old: true }, () => first)
+  old.close()
+  const db = new DatabaseSync(sqlitePath)
+  db.exec("insert into folio_primary_sequences values ('locations', 7)")
+  db.close()
+
+  const remote = fixture.records.get('locations')!
+  remote.push(
+    { record_id: 'rec_original', fields: { 地点编号: first.code } },
+    { record_id: 'rec_without_receipt', fields: { 地点编号: second.code } },
+  )
+  const options = { sqlitePath, config: fixture.config, projectionConfig: null, fetcher: fixture.fetcher, paused: false, intervalMs: 60_000,
+    auth: { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true } } }
+  let runtime = createPrimaryRuntime(options)
+  const server = runtime.app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    expect(runtime.repository.getRecord('locations', first.id)).toMatchObject({ code: 'FL-000001', version: first.version, fields })
+    expect(runtime.repository.listRecordRevisions('locations', first.id)).toEqual(revisions)
+    expect(runtime.repository.primary!.jobs().filter(job => job.recordId === first.id)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ target: 'backup', state: 'pending' }),
+      expect.objectContaining({ target: 'projection', state: 'succeeded' }),
+    ]))
+    const previous = await request(server).get(`/api/requests/${key}`).expect(200)
+    expect(previous.body.result).toMatchObject({ id: first.id, code: 'FL-000001' })
+
+    remote.push({ record_id: 'rec_conflict', fields: { 地点编号: 'FL-000001' } })
+    await runtime.service.run()
+    expect(remote[0].fields.地点编号).toBe(first.code)
+    expect(runtime.repository.primary!.jobs().find(job => job.target === 'backup')?.state).toBe('failed')
+    remote.pop()
+    await runtime.service.run()
+    expect(remote.map(row => [row.record_id, row.fields.地点编号, row.fields.地点名称])).toEqual([
+      ['rec_original', 'FL-000001', '同名仓'],
+      ['rec_without_receipt', 'FL-000002', '同名仓'],
+    ])
+    const added = await request(server).post('/api/records/locations').set('x-folio-request-id', randomUUID())
+      .send({ fields: { 仓库名称: '新建地点' } }).expect(201)
+    expect(added.body.record.code).toBe('FL-000008')
+    await runtime.service.run()
+    expect(remote[2].fields.地点编号).toBe('FL-000008')
+    await runtime.stop()
+    runtime = createPrimaryRuntime(options)
+    expect(runtime.repository.primary!.jobs().find(job => job.recordId === first.id && job.target === 'backup')?.state).toBe('succeeded')
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    await runtime.stop()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+
+it('backs up linked records through HTTP with only the Folio number in Feishu', async () => {
+  const fixture = primaryBackupFixture()
+  for (const kind of ['groups', 'entities', 'products']) {
+    fixture.useNumberOnly(kind)
+    fixture.useUnifiedStatus(kind)
+  }
+  const runtime = createPrimaryRuntime({
+    sqlitePath: ':memory:', config: fixture.config, projectionConfig: null, fetcher: fixture.fetcher,
+    paused: false, intervalMs: 60_000,
+    auth: { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true } },
+  })
+  const server = runtime.app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const api = request(server)
+    const group = await api.post('/api/records/groups').set('x-folio-request-id', randomUUID())
+      .send({ fields: { 集团名称: '验收集团' } }).expect(201)
+    await api.post('/api/records/entities').set('x-folio-request-id', randomUUID())
+      .send({ fields: { 全名: '验收主体', 所属集团: [group.body.record.id] } }).expect(201)
+    const product = await api.post('/api/records/products').set('x-folio-request-id', randomUUID())
+      .send({ fields: { 产品名称: '验收产品', 资料状态: '归档' } }).expect(201)
+    const result = await api.post('/api/sync/run').expect(200)
+    const jobs = result.body.primary.deliveries.filter((job: { target: string }) => job.target === 'backup')
+    expect(jobs).toHaveLength(3)
+    expect(jobs.map((job: { state: string }) => job.state)).toEqual(['succeeded', 'succeeded', 'succeeded'])
+    const remoteGroup = fixture.records.get('groups')![0]
+    expect(remoteGroup.fields).toMatchObject({ Folio编号: group.body.record.code, 资料状态: '使用中' })
+    expect(fixture.records.get('entities')![0].fields.所属集团).toEqual([remoteGroup.record_id])
+    expect(fixture.records.get('products')![0].fields).toMatchObject({ Folio编号: product.body.record.code, 资料状态: '停用' })
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    await runtime.stop()
+  }
+})
 
 it('saves offline once across response loss, rejects stale edits and reverse writes, and enforces editor permission', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'folio-primary-http-'))
@@ -76,5 +182,64 @@ it('keeps primary writes behind the Folio grant and rejects readonly preview wri
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
     await runtime.stop(); rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('adopts native numbers by the original Feishu row and dispatches new records without a local number', async () => {
+  const fixture = primaryBackupFixture()
+  const changes = { 'FOL-P-000006': 'FP-000008', 'FOL-P-000007': 'FP-000006', 'FOL-P-000008': 'FP-000007' }
+  const productColumn = fixture.useAutoNumbers('products', 9, changes)
+  const locationColumn = fixture.useAutoNumbers('locations', 69)
+  fixture.useNumberOnly('products')
+  const productRows = fixture.records.get('products')!
+  const locationRows = fixture.records.get('locations')!
+  const auth = { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true } }
+  const runtime = createPrimaryRuntime({ sqlitePath: ':memory:', config: fixture.config, projectionConfig: null,
+    fetcher: fixture.fetcher, paused: false, intervalMs: 60_000, auth })
+  const server = runtime.app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const existing = Object.entries(changes).map(([old, next], index) => {
+      const externalId = `rec_existing${index}`
+      productRows.push({ record_id: externalId, fields: { Folio编号: old, [productColumn]: next } })
+      const local = runtime.repository.upsertSyncRecord({ kind: 'products', code: old, externalId,
+        fields: normalizeFields('products', { 产品名称: `样品${index}` }), actorAuthUserId: 'admin' })
+      return { ...local, next }
+    })
+    const key = randomUUID()
+    const api = request(server)
+    const create = () => api.post('/api/records/locations').set('x-folio-request-id', key).send({ fields: { 仓库名称: '新建地点' } })
+    const location = (await create().expect(201)).body.record
+    expect(location.code).toBeNull()
+    await api.post(`/api/records/locations/${location.id}/assign-code`).send({ version: 1 }).expect(409)
+    const product = (await api.post('/api/records/products').set('x-folio-request-id', randomUUID())
+      .send({ fields: { 产品名称: '新建产品' } }).expect(201)).body.record
+    expect(product.code).toBeNull()
+    await runtime.service.run()
+    for (const item of existing) {
+      expect(runtime.repository.getRecord('products', item.id)).toMatchObject({ code: item.next, version: item.version })
+      expect(runtime.repository.primary!.receipt(item.id).externalId).toBe(item.externalId)
+      expect(runtime.repository.primary!.previousProductCode(item.id)).toBe(item.code)
+    }
+    expect(productRows[3].fields[productColumn]).toBe('FP-000009')
+    expect(locationRows[0].fields[locationColumn]).toBe('FL-000069')
+    expect((await create().expect(201)).body.record).toMatchObject({ id: location.id, code: 'FL-000069', version: 1 })
+    expect((await api.get(`/api/requests/${key}`).expect(200)).body.result.code).toBe('FL-000069')
+
+    productRows.shift()
+    await runtime.service.run()
+    expect(productRows).toHaveLength(3)
+    expect(runtime.repository.primary!.receipt(existing[0].id).externalId).toBe(existing[0].externalId)
+    const unknown = runtime.repository.createRecord({ kind: 'locations', fields: normalizeFields('locations', { 仓库名称: '回执超时地点' }), actorAuthUserId: 'admin' })
+    fixture.loseNextCreate()
+    await runtime.service.run()
+    await runtime.service.run()
+    expect(locationRows.map(row => row.fields[locationColumn])).toEqual(['FL-000069', 'FL-000070'])
+    expect(runtime.repository.getRecord('locations', unknown.id).code).toBeNull()
+    expect(runtime.service.status().primary.deliveries.find(job => job.recordId === unknown.id && job.target === 'backup'))
+      .toMatchObject({ state: 'failed', error: '飞书新增结果待核对，已暂停重复创建' })
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    await runtime.stop()
   }
 })

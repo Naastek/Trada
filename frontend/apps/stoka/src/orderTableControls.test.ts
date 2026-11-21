@@ -14,7 +14,7 @@ function row(overrides: Partial<ActualPickupRow> = {}) {
     customerId: 'CUST-001',
     warehouseId: 'WH-001',
     productId: 'SKU-001',
-    outboundDate: '2026-05-05',
+    arrivalDate: '2026-05-05',
     qtyTon: '12.000',
     boxQty: 120,
     status: 'posted',
@@ -38,11 +38,11 @@ function row(overrides: Partial<ActualPickupRow> = {}) {
 
 describe('order table controls', () => {
   it('keeps the workspace supplied customer/date order until the user picks a sort', () => {
-    const first = row({ id: 'ORDER-PRIORITY', customerId: 'CUST-002', outboundDate: '2026-05-06' })
-    const second = row({ id: 'ORDER-SECOND', customerId: 'CUST-001', outboundDate: '2026-05-05' })
+    const first = row({ id: 'ORDER-PRIORITY', customerId: 'CUST-002', arrivalDate: '2026-05-06' })
+    const second = row({ id: 'ORDER-SECOND', customerId: 'CUST-001', arrivalDate: '2026-05-05' })
 
     expect(filterAndSortOrderRows([first, second], {
-      filters: { query: '', customerIds: [], warehouseIds: [], productIds: [], statuses: [], coverage: [], outboundDate: null, qtyTon: null, boxQty: null },
+      filters: { query: '', customerIds: [], warehouseIds: [], productIds: [], statuses: [], coverage: [], arrivalDate: null, qtyTon: null, boxQty: null },
       sort: [],
     }).map((order) => order.id)).toEqual(['ORDER-PRIORITY', 'ORDER-SECOND'])
   })
@@ -54,7 +54,7 @@ describe('order table controls', () => {
     ]
 
     expect(filterAndSortOrderRows(orders, {
-      filters: { query: '天津', customerIds: [], warehouseIds: [], productIds: [], statuses: [], coverage: [], outboundDate: null, qtyTon: null, boxQty: null },
+      filters: { query: '天津', customerIds: [], warehouseIds: [], productIds: [], statuses: [], coverage: [], arrivalDate: null, qtyTon: null, boxQty: null },
       sort: [{ field: 'qty', direction: 'desc' }],
     }).map((order) => order.id)).toEqual(['ORDER-TJ'])
   })
@@ -75,7 +75,7 @@ describe('order table controls', () => {
 
     expect(orderRowCoverage(unknown)).toBe('unknown')
     expect(filterAndSortOrderRows([unknown, known], {
-      filters: { query: '', customerIds: [], warehouseIds: [], productIds: [], statuses: [], coverage: [], outboundDate: null, qtyTon: null, boxQty: null },
+      filters: { query: '', customerIds: [], warehouseIds: [], productIds: [], statuses: [], coverage: [], arrivalDate: null, qtyTon: null, boxQty: null },
       sort: [{ field: 'qty', direction: 'desc' }],
     }).map((order) => order.id)).toEqual(['ORDER-KNOWN', 'ORDER-UNKNOWN'])
     expect(numericOrderTotals([unknown, known])).toEqual({ qtyTon: 10, qtyMissingCount: 1, boxQty: 100, boxMissingCount: 1 })
@@ -85,7 +85,7 @@ describe('order table controls', () => {
   it('restores only valid order-table query state from the URL', () => {
     expect(readOrderTableState('?orderCu=CUST-001&orderWh=WH-001&orderSt=posted,bad&orderCov=unknown,invalid&orderQty=gte:10&orderSort=qty.desc,qty.asc,date.asc')).toEqual({
       filters: {
-        query: '', customerIds: ['CUST-001'], warehouseIds: ['WH-001'], productIds: [], statuses: ['posted'], coverage: ['unknown'], outboundDate: null,
+        query: '', customerIds: ['CUST-001'], warehouseIds: ['WH-001'], productIds: [], statuses: ['posted'], coverage: ['unknown'], arrivalDate: null,
         qtyTon: { op: 'gte', value: '10' }, boxQty: null,
       },
       sort: [{ field: 'qty', direction: 'desc' }, { field: 'date', direction: 'asc' }],
@@ -94,7 +94,7 @@ describe('order table controls', () => {
 
   it('drops malformed date and number query filters', () => {
     expect(readOrderTableState('?orderDate=2026-13-40:&orderQty=gte:not-a-number&orderBoxes=between:1:nope').filters).toMatchObject({
-      outboundDate: null,
+      arrivalDate: null,
       qtyTon: null,
       boxQty: null,
     })

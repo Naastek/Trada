@@ -19,13 +19,13 @@ function result<T extends QueryResultRow>(rows: T[]): QueryResult<T> {
   return { rows, rowCount: rows.length, command: 'SELECT', oid: 0, fields: [] }
 }
 
-function pickupRow(shortage: string | null, outboundDate = '2099-01-10', status = 'posted') {
+function pickupRow(shortage: string | null, arrivalDate = '2099-01-10', status = 'posted') {
   return {
     id: 'ORDER-001',
     customer_id: 'CUSTOMER-001',
     warehouse_id: 'WAREHOUSE-001',
     product_id: 'PRODUCT-001',
-    outbound_date: outboundDate,
+    arrival_date: arrivalDate,
     qty_ton: '8.000',
     box_qty: 500,
     status,
@@ -45,7 +45,7 @@ function poolFor(options: {
   auditedRunDate?: string | null
   shortage: string | null
   leadDays?: number
-  outboundDate?: string
+  arrivalDate?: string
   status?: string
 }): Queryable {
   return {
@@ -77,7 +77,7 @@ function poolFor(options: {
           : []) as QueryResult<T>
       }
       if (text.includes('from actual_pickups ap')) {
-        return result([pickupRow(options.shortage, options.outboundDate, options.status)]) as QueryResult<T>
+        return result([pickupRow(options.shortage, options.arrivalDate, options.status)]) as QueryResult<T>
       }
       if (text.includes('from parameters where key = $1')) {
         return result([{ value_json: options.leadDays ?? 14 }]) as QueryResult<T>
@@ -159,7 +159,7 @@ describe('listActualPickups coverage contract', () => {
       run: { id: 'RUN-CURRENT', summary_json: { planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, runDate: '2099-01-01' } },
       shortage: null,
       leadDays: 7,
-      outboundDate: '2099-01-08',
+      arrivalDate: '2099-01-08',
     }), {})
     expect(boundaryRows[0]).toMatchObject({
       coverageKnown: true,
@@ -167,12 +167,12 @@ describe('listActualPickups coverage contract', () => {
       hasCoverageRisk: false,
     })
 
-    for (const outboundDate of ['2099-01-09', '2099-01-15']) {
+    for (const arrivalDate of ['2099-01-09', '2099-01-15']) {
       const rows = await listActualPickups(poolFor({
         run: { id: 'RUN-CURRENT', summary_json: { planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, runDate: '2099-01-01' } },
         shortage: '3.500',
         leadDays: 7,
-        outboundDate,
+        arrivalDate,
       }), {})
 
       expect(rows[0]).toMatchObject({
@@ -191,7 +191,7 @@ describe('listActualPickups coverage contract', () => {
         summary_json: { planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, runDate: '2026-06-01' },
       },
       shortage: '3.500',
-      outboundDate: '2026-06-05',
+      arrivalDate: '2026-06-05',
     }), {})
 
     expect(rows[0]).toMatchObject({
@@ -210,7 +210,7 @@ describe('listActualPickups coverage contract', () => {
       },
       auditedRunDate: '2026-06-01',
       shortage: null,
-      outboundDate: '2026-06-05',
+      arrivalDate: '2026-06-05',
     }), {})
 
     expect(rows[0]).toMatchObject({
@@ -228,7 +228,7 @@ describe('listActualPickups coverage contract', () => {
         summary_json: { planCalculationSemantics: PLAN_CALCULATION_SEMANTICS },
       },
       shortage: '3.500',
-      outboundDate: '2099-01-05',
+      arrivalDate: '2099-01-05',
     }), {})
 
     expect(rows[0]).toMatchObject({
@@ -251,7 +251,7 @@ describe('listOrderCoverageInputs bounded reads', () => {
         if (text.includes('from actual_pickups ap')) {
           return result([{
             id: 'ORDER-001', customer_id: 'CUST-001', warehouse_id: 'WAREHOUSE-001',
-            product_id: 'PRODUCT-001', outbound_date: '2099-01-10', qty_ton: '8.000',
+            product_id: 'PRODUCT-001', arrival_date: '2099-01-10', qty_ton: '8.000',
           }]) as QueryResult<T>
         }
         throw new Error(`Unexpected query: ${text}`)
@@ -268,9 +268,9 @@ describe('listOrderCoverageInputs bounded reads', () => {
 
     expect(input.orders).toHaveLength(1)
     expect(input).not.toHaveProperty('horizons')
-    expect(calls[1]?.text).toContain("to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date")
+    expect(calls[1]?.text).toContain("to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date")
     expect(calls[1]?.text).toContain('ap.source = $2')
-    expect(calls[1]?.text).toContain('ap.outbound_date <= $3')
+    expect(calls[1]?.text).toContain('ap.arrival_date <= $3')
     expect(calls[1]?.text).toContain('ap.customer_id in ($4)')
     expect(calls[1]?.text).toContain('ap.warehouse_id in ($5)')
     expect(calls[1]?.text).toContain('ap.product_id in ($6)')
@@ -278,6 +278,6 @@ describe('listOrderCoverageInputs bounded reads', () => {
       '2099-01-01', currentOrderSource, '2099-01-31', 'CUST-001', 'WAREHOUSE-001', 'PRODUCT-001',
     ])
     expect(calls).toHaveLength(2)
-    expect(calls.some((call) => call.text.includes("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon"))).toBe(false)
+    expect(calls.some((call) => call.text.includes("to_char(max(arrival_date), 'YYYY-MM-DD') as horizon"))).toBe(false)
   })
 })

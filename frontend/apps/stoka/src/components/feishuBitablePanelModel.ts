@@ -16,7 +16,7 @@ export type BitablePreviewRow = {
   packageWeightKg?: string
   planStartDate?: string
   planEndDate?: string
-  outboundDate?: string
+  arrivalDate?: string | null
 }
 
 export type BitablePreview = {

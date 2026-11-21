@@ -166,7 +166,7 @@ async function runCalculationWithoutPersonalView(pool: Queryable, options: RunCa
             invalid.warehouse_id,
             invalid.product_id,
             invalid.qty_ton,
-            dateOnly(invalid.outbound_date),
+            dateOnly(invalid.arrival_date),
             invalid.invalid_reason,
             '修正客户订单仓库或客户供应产品后系统会自动刷新计算',
           ],

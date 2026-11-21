@@ -55,14 +55,14 @@ export const ORDER_FIELD_KEYS = [
   'customer',
   'warehouse',
   'product',
-  'outboundDate',
+  'arrivalDate',
   'quantity',
   'remark',
 ] as const
 export type OrderFieldKey = (typeof ORDER_FIELD_KEYS)[number]
 
 export const REQUIRED_PLAN_FIELD_KEYS = ['customer', 'product', 'planDate', 'warehouse', 'quantity'] as const
-export const REQUIRED_ORDER_FIELD_KEYS = ['customer', 'warehouse', 'product', 'outboundDate', 'quantity'] as const
+export const REQUIRED_ORDER_FIELD_KEYS = ['customer', 'warehouse', 'product', 'arrivalDate', 'quantity'] as const
 
 export const DEFAULT_PLAN_FIELD_MAPPING: Record<PlanFieldKey, string> = {
   customer: '客户',
@@ -76,7 +76,7 @@ export const DEFAULT_ORDER_FIELD_MAPPING: Record<OrderFieldKey, string> = {
   customer: '客户',
   warehouse: '港口大仓',
   product: '产品',
-  outboundDate: '出货日期',
+  arrivalDate: '到货日期',
   quantity: '数量（箱）',
   remark: '备注',
 }
@@ -90,8 +90,14 @@ export const FOLIO_SYNC_FIELDS = {
 export const ORDER_FOLIO_LINK_FIELDS = {
   customer: '合同资料',
   product: 'Folio 产品',
-  warehouse: 'Folio 发货仓',
+  warehouse: '发货仓',
 } as const
+
+export function isOrderFolioLink(dimension: keyof typeof ORDER_FOLIO_LINK_FIELDS, field: string): boolean {
+  return field === ORDER_FOLIO_LINK_FIELDS[dimension]
+    || (dimension === 'customer' && field === '合同')
+    || (dimension === 'warehouse' && field === 'Folio 发货仓')
+}
 
 export function usesFolioNumber(
   dimension: keyof typeof FOLIO_SYNC_FIELDS,
@@ -99,7 +105,7 @@ export function usesFolioNumber(
   allowOrderLinks = false,
 ): boolean {
   return field === FOLIO_SYNC_FIELDS[dimension]
-    || (allowOrderLinks && field === ORDER_FOLIO_LINK_FIELDS[dimension])
+    || (allowOrderLinks && isOrderFolioLink(dimension, field))
 }
 
 export type ProductMapping = Record<string, string>
@@ -302,6 +308,12 @@ export function parseFieldMapping(value: unknown): BitableFieldMapping {
     } as PlanFieldMapping,
     orders: {
       ...mappingFromUnknown(ordersObj, ORDER_FIELD_KEYS),
+      ...(ordersObj.warehouse === 'Folio 发货仓' ? { warehouse: '发货仓' } : {}),
+      ...(normalizeFieldLabel(ordersObj.arrivalDate) === '出货日期' ? { arrivalDate: '' } : {}),
+      // Switch the old standard mapping to the separate arrival field.
+      ...(ordersObj.arrivalDate === undefined && ordersObj.outboundDate === '出货日期'
+        ? { arrivalDate: '到货日期' }
+        : {}),
       ...(hasRetiredQuantityConfiguration(ordersObj) ? { quantity: '' } : {}),
       productMapping: productMappingFromUnknown(ordersObj.productMapping),
       customerMapping: customerMappingFromUnknown(ordersObj.customerMapping),
@@ -340,11 +352,25 @@ export function requiredOrderFieldLabels(mapping: OrderFieldMapping): string[] {
   return REQUIRED_ORDER_FIELD_KEYS.map((key) => mapping[key])
 }
 
+export function orderLinkField(
+  dimension: 'customer' | 'warehouse', configured: string, available: string[] | null,
+): string {
+  if (available && isOrderFolioLink(dimension, configured) && !available.includes(configured)) {
+    const standard = ORDER_FOLIO_LINK_FIELDS[dimension]
+    const alternate = dimension === 'customer' ? '合同' : 'Folio 发货仓'
+    const renamed = configured === standard ? alternate : standard
+    if (available.includes(renamed)) return renamed
+  }
+  return configured
+}
+
 export function unmappedRequiredOrderFieldLabels(
   mapping: OrderFieldMapping,
   availableFieldNames: string[] | null,
 ): string[] {
-  return unmappedRequiredFieldLabels(mapping, REQUIRED_ORDER_FIELD_KEYS, DEFAULT_ORDER_FIELD_MAPPING, availableFieldNames)
+  const customer = orderLinkField('customer', mapping.customer, availableFieldNames)
+  const warehouse = orderLinkField('warehouse', mapping.warehouse, availableFieldNames)
+  return unmappedRequiredFieldLabels({ ...mapping, customer, warehouse }, REQUIRED_ORDER_FIELD_KEYS, DEFAULT_ORDER_FIELD_MAPPING, availableFieldNames)
 }
 
 export type FeishuBitableLocatorKind = 'empty' | 'wiki' | 'base' | 'token'

@@ -35,7 +35,7 @@ type TrendCustomerOrderContributor = {
   customerId: string
   customerName: string
   qtyTon: string
-  outboundDate?: string
+  arrivalDate?: string
   status?: string
 }
 
@@ -832,7 +832,7 @@ export function InventoryTimelinePage({
                     <strong>减少项</strong>
                     <ul>
                       {selectedPointInfo.customerOrders.map((order) => (
-                        <li key={order.id ?? `${order.customerId}-${order.outboundDate ?? selectedPointInfo.date}`}>
+                        <li key={order.id ?? `${order.customerId}-${order.arrivalDate ?? selectedPointInfo.date}`}>
                           <span>{order.customerName}</span>
                           <b>{fixedTon(order.qtyTon)} 吨</b>
                         </li>

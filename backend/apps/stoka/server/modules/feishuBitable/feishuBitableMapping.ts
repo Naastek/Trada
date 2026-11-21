@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { FolioNumberResolver } from './feishuBitableFolio.js'
+import { warehouseNumber, type FolioNumberResolver } from './feishuBitableFolio.js'
 import { assertWarehouseActive } from '../masterData/warehouseMasterDataService.js'
 import type { FeishuBitableClient } from './feishuBitableClient.js'
 import { dateOnly, parseDateOnly } from '../../shared/dates.js'
@@ -11,6 +11,8 @@ import {
   FOLIO_SYNC_FIELDS,
   PLAN_WEIGHT_FIELDS,
   ORDER_FOLIO_LINK_FIELDS,
+  isOrderFolioLink,
+  orderLinkField,
   usesFolioNumber,
   type FeishuBitableField,
   type FeishuBitableRecord,
@@ -52,7 +54,7 @@ export type MappedOrderDraft = {
   customerId: string
   warehouseId: string
   productId: string
-  outboundDate: string
+  arrivalDate: string | null
   qtyTon?: string
   boxQty?: number
   packageUnit: string
@@ -174,7 +176,7 @@ function matchSource<T extends MasterIdentity>(
   folio?: FolioNumberResolver,
   allowArchived = false,
 ): T {
-  if (!usesFolioNumber(dimension, mapping[dimension], 'outboundDate' in mapping)) {
+  if (!usesFolioNumber(dimension, mapping[dimension], 'arrivalDate' in mapping)) {
     return matchExplicitMapping(value, mapping[`${dimension}Mapping`], rows, label)
   }
   if (!folio) throw new Error('Folio 目录连接尚未配置')
@@ -235,7 +237,13 @@ export async function resolvePlanWeightFields(
   const productFields = await client.listFields(app, link.table_id)
   const types = { folioCode: ['1', '1005'], folioStatus: ['1', '3', '20'], folioPackage: ['1', '3'], folioWeightUnit: ['1', '3'], folioWeight: ['2'] } as const
   const productFieldNames = Object.fromEntries(Object.entries(types).map(([key, allowed]) => {
-    const field = productFields.find(item => item.fieldId === mapping[key as keyof typeof types] && (allowed as readonly string[]).includes(item.type))
+    const replacement = key === 'folioWeight' ? '每包装净含量' : key === 'folioWeightUnit' ? '净含量单位' : undefined
+    const matchesType = (type: string) => (allowed as readonly string[]).includes(type)
+    const configured = productFields.find(item => item.fieldId === mapping[key as keyof typeof types] && matchesType(item.type))
+    const nativeCode = key === 'folioCode' && (!configured || ['Folio编号', 'Folio编号（旧文本）'].includes(configured.fieldName))
+      ? productFields.find(item => ['产品自动编号', 'Folio编号'].includes(item.fieldName) && item.type === '1005')
+      : undefined
+    const field = nativeCode ?? productFields.find(item => item.fieldName === replacement && matchesType(item.type)) ?? configured
     if (!field) badRequest(`关联产品字段缺失或类型不符（${key}）`)
     return [key, field.fieldName]
   })) as Record<keyof typeof types, string>
@@ -334,14 +342,18 @@ export async function mapPlanRecords(
           productRecords.set(productRecordId, related)
         }
         const code = unwrapSingleFeishuValue(related.fields[fields.folioCode], 'Folio 编号')
-        if (!code || (mapping.product === FOLIO_SYNC_FIELDS.product ? productText !== code : product.code !== code && mapping.productMapping?.[code] !== product.id)) badRequest('关联 Folio 编号与已匹配的 Stoka SKU 不一致')
+        const linkedProductMatches = mapping.product === FOLIO_SYNC_FIELDS.product
+          ? code === productText || folio?.('product', code, true) === product.id
+          : product.code === code || mapping.productMapping?.[code] === product.id
+        if (!code || !linkedProductMatches) badRequest('关联 Folio 编号与已匹配的 Stoka SKU 不一致')
         const status = unwrapSingleFeishuValue(related.fields[fields.folioStatus], '产品状态')
-        if (!['正常', 'available', '归档', 'archived', '停用', 'inactive'].includes(status)) badRequest('关联产品状态无效')
-        const weight = feishuNumber(related.fields[fields.folioWeight])
-        if (unwrapSingleFeishuValue(related.fields[fields.folioPackage], '包装单位') !== '箱'
-          || unwrapSingleFeishuValue(related.fields[fields.folioWeightUnit], '净重单位').toLowerCase() !== 'kg'
-          || weight === null || weight <= 0) badRequest('关联产品须配置有效的箱装 kg 净重')
-        product = { ...product, package_unit: '箱', box_weight_kg: String(weight) }
+        if (!['使用中', '正常', 'available', '归档', 'archived', '停用', 'inactive'].includes(status)) badRequest('关联产品状态无效')
+        const weight = productWeightFromMeasure(
+          unwrapSingleFeishuValue(related.fields[fields.folioWeight], fields.folioWeight),
+          unwrapSingleFeishuValue(related.fields[fields.folioWeightUnit], fields.folioWeightUnit),
+        )
+        if (unwrapSingleFeishuValue(related.fields[fields.folioPackage], '包装单位') !== '箱' || !weight) badRequest('关联产品须配置可换算为千克的箱装净含量')
+        product = { ...product, package_unit: '箱', box_weight_kg: weight }
         weightUpdate = { archived: ['归档', 'archived', '停用', 'inactive'].includes(status) || product.status !== 'active' || product.availability === 'archived',
           previous: feishuNumber(record.fields[fields.weight]) }
       }
@@ -395,14 +407,20 @@ export async function resolveOrderLinks(
   fields?: FeishuBitableField[],
 ): Promise<OrderLinkReader> {
   const dimensions = Object.keys(ORDER_FOLIO_LINK_FIELDS) as OrderDimension[]
-  const linkedDimensions = dimensions.filter(dimension => mapping[dimension] === ORDER_FOLIO_LINK_FIELDS[dimension])
+  const linkedDimensions = dimensions.filter(dimension => isOrderFolioLink(dimension, mapping[dimension]))
   if (!linkedDimensions.length) {
     return async (record, dimension) => ({ value: orderSourceText(record, mapping, dimension) })
   }
 
   const orderFields = fields ?? await client.listFields(app, table)
+  const fieldNames = orderFields.map(field => field.fieldName)
+  const labels = {
+    ...mapping,
+    customer: orderLinkField('customer', mapping.customer, fieldNames),
+    warehouse: orderLinkField('warehouse', mapping.warehouse, fieldNames),
+  }
   const targets = new Map(linkedDimensions.map(dimension => [
-    dimension, orderLinkedTable(orderFields, mapping[dimension], table),
+    dimension, orderLinkedTable(orderFields, labels[dimension], table),
   ]))
   const contractTable = targets.get('customer')
   const groupTable = contractTable
@@ -426,27 +444,39 @@ export async function resolveOrderLinks(
   }
 
   return async (record, dimension) => {
-    const label = mapping[dimension]
+    const label = labels[dimension]
     const target = targets.get(dimension)
     if (!target) return { value: orderSourceText(record, mapping, dimension) }
 
     let linked = await readLink(record, label, target)
     if (dimension === 'customer' && groupTable) {
-      if (!unwrapSingleFeishuValue(fieldValue(linked.fields, '合同原编号'), '合同原编号')) badRequest('合同缺编号')
+      if (!unwrapSingleFeishuValue(fieldValue(linked.fields, '内部编号'), '内部编号')) badRequest('合同缺内部编号')
       linked = await readLink(linked, '客户集团', groupTable)
     }
-    if (unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio状态'), 'Folio状态') !== 'available') {
+    const rawStatus = fieldValue(linked.fields, '资料状态')
+    const status = Array.isArray(rawStatus) && rawStatus.length === 0 ? '' : unwrapSingleFeishuValue(rawStatus, '资料状态')
+    // During rollout, old blank/normal statuses still require explicit legacy availability.
+    const available = status === '使用中' || (['', '正常'].includes(status) &&
+      unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio状态'), 'Folio状态') === 'available')
+    if (!available) {
       badRequest(`「${label}」关联的 Folio 资料不可用`)
     }
-    if (dimension === 'warehouse' && unwrapSingleFeishuValue(fieldValue(linked.fields, '地点类型'), '地点类型') !== '仓库') {
-      badRequest('Folio 发货仓必须关联仓库地点')
+    if (dimension === 'warehouse' && unwrapSingleFeishuValue(fieldValue(linked.fields, '地点类型'), '地点类型') !== '发货仓库') {
+      badRequest('发货仓必须关联「发货仓库」类型的地点')
     }
-    const code = unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio编号'), 'Folio编号')
+    const codeFields = dimension === 'warehouse' ? ['地点编号', '地点自动编号', '仓库编号', 'Folio编号'] : ['Folio编号', '产品自动编号']
+    const codes = codeFields.map(name => unwrapSingleFeishuValue(fieldValue(linked.fields, name), name)).filter(Boolean)
+    const [code] = codes
+    if (dimension === 'warehouse' && codes.some(value => warehouseNumber(value) !== warehouseNumber(code))) {
+      badRequest('发货仓的地点编号与其他编号列不一致')
+    }
     if (!code) badRequest(`「${label}」关联的资料缺少 Folio 编号`)
     if (dimension !== 'product') return { value: code }
     const packageUnit = unwrapSingleFeishuValue(fieldValue(linked.fields, '包装单位'), '包装单位')
-    const weightUnit = unwrapSingleFeishuValue(fieldValue(linked.fields, '净重单位'), '净重单位')
-    const weight = unwrapSingleFeishuValue(fieldValue(linked.fields, '每包装净重'), '每包装净重')
+    const unitField = Object.hasOwn(linked.fields, '净含量单位') ? '净含量单位' : '净重单位'
+    const amountField = unitField === '净含量单位' ? '每包装净含量' : '每包装净重'
+    const weightUnit = unwrapSingleFeishuValue(fieldValue(linked.fields, unitField), unitField)
+    const weight = unwrapSingleFeishuValue(fieldValue(linked.fields, amountField), amountField)
     if (packageUnit !== '箱') badRequest('订单订购箱数要求 Folio 产品的包装单位为箱')
     const packageWeightKg = productWeightFromMeasure(weight, weightUnit)
     if (!packageWeightKg) badRequest('Folio 产品的每包装净重无法换算为千克')
@@ -479,7 +509,7 @@ export async function mapOrderRecords(
     try {
       const readValue = async (dimension: OrderDimension): Promise<OrderSourceValue> => {
         if (readLink) return readLink(record, dimension)
-        if (mapping[dimension] === ORDER_FOLIO_LINK_FIELDS[dimension]) badRequest('订单关联读取尚未配置')
+        if (isOrderFolioLink(dimension, mapping[dimension])) badRequest('订单关联读取尚未配置')
         return { value: orderSourceText(record, mapping, dimension) }
       }
       const customer = matchSource(
@@ -496,8 +526,9 @@ export async function mapOrderRecords(
         'warehouse', mapping, warehouses, '港口大仓', folio,
       )
       if (usesFolioNumber('warehouse', mapping.warehouse, true)) await assertWarehouseActive(pool, warehouse.id)
-      const outboundDate = parseFeishuDate(fieldValue(record.fields, mapping.outboundDate))
-      if (!outboundDate) throw new Error('出货日期无效')
+      const rawDate = fieldValue(record.fields, mapping.arrivalDate)
+      const arrivalDate = parseFeishuDate(rawDate)
+      if (!arrivalDate && rawDate != null && rawDate !== '') throw new Error('到货日期无效')
       if (productSource.packageWeightKg && Number(productSource.packageWeightKg) !== Number(product.box_weight_kg)) {
         badRequest('Folio 所选规格的每箱净重与 Stoka 产品配置不一致')
       }
@@ -508,7 +539,7 @@ export async function mapOrderRecords(
         customerId: customer.id,
         warehouseId: warehouse.id,
         productId: product.id,
-        outboundDate,
+        arrivalDate,
         qtyTon: quantity.qtyTon,
         boxQty: quantity.boxQty,
         packageUnit: productPackageUnit(product),

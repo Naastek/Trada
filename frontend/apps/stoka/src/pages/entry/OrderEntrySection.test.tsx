@@ -7,7 +7,7 @@ import { OrderEntrySection } from './OrderEntrySection'
 
 const order: ActualPickupRow = {
   id: 'ORDER-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
-  outboundDate: '2026-09-08', qtyTon: '12.000', boxQty: 120, status: 'posted', source: 'feishu',
+  arrivalDate: '2026-09-08', qtyTon: '12.000', boxQty: 120, status: 'posted', source: 'feishu',
   coverageKnown: true, hasCoverageRisk: true, coverageShortageQtyTon: '10.000',
   createdBy: null, createdAt: '2026-09-01T00:00:00.000Z', cancelledBy: null, cancelledAt: null, remark: null,
 }
@@ -75,7 +75,7 @@ describe('OrderEntrySection', () => {
     const blobs: Blob[] = []
     vi.stubGlobal('URL', { createObjectURL: vi.fn((blob: Blob) => { blobs.push(blob); return 'blob:orders' }), revokeObjectURL: vi.fn() })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
-    render(<OrderEntrySection data={{ ...data, actualPickups: [order, { ...order, id: 'other', outboundDate: '2026-09-10' }] }} reload={async () => undefined} customerId="__all_customers__" />)
+    render(<OrderEntrySection data={{ ...data, actualPickups: [order, { ...order, id: 'other', arrivalDate: '2026-09-10' }] }} reload={async () => undefined} customerId="__all_customers__" />)
     await user.type(screen.getByRole('searchbox', { name: '搜索客户订单' }), '2026/09/08')
     await user.click(screen.getByRole('button', { name: '导出 CSV' }))
     const csv = await new Promise<string>((resolve) => {

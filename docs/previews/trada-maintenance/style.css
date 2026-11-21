@@ -1,10 +1,178 @@
-* { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #e8e4db; color: #1c2a25; font: 16px/1.6 system-ui, sans-serif; }
-main { width: min(100%, 420px); padding: clamp(24px, 7vw, 40px); background: #fbf9f4; border: 1px solid rgba(28, 42, 37, .16); border-radius: 12px; }
-.brand { display: inline-block; padding: 4px 12px; border-radius: 7px; background: #15241f; color: #f1f5ec; font-weight: 700; }
-h1 { margin: 24px 0 8px; font-size: 28px; line-height: 1.25; }
-p { margin: 0 0 24px; color: #565f59; }
-a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 7px; color: #f7f7ef; background: #1c4a3f; font-weight: 600; text-decoration: none; }
-a:hover { background: #15241f; }
-a:focus-visible { outline: 2px solid #1c4a3f; outline-offset: 3px; }
+:root {
+  --color-brand: #1c4a3f;
+  --color-brand-strong: #15241f;
+  --color-brand-contrast: #f7f7ef;
+  --color-app-bg: #e8e4db;
+  --color-text: #1c2a25;
+  --color-heading: #1c2a25;
+  --radius-sm: 6px;
+  --trada-control-height: 40px;
+  --font-display: "Newsreader", "Noto Serif SC", "Songti SC", "STSong", serif;
+  --font-body: "Hanken Grotesk", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
 
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--color-app-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.maintenance-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  justify-items: center;
+  padding: 40px 24px clamp(56px, 11vh, 104px);
+}
+
+.maintenance-content {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  display: block;
+}
+
+.brand-name {
+  display: inline-block;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-indent: 0.02em;
+  color: var(--color-brand-strong);
+  transform: translateY(0.5px);
+}
+
+.accent-rule {
+  width: 40px;
+  height: 2px;
+  margin-top: 26px;
+  border-radius: 999px;
+  background: var(--color-brand);
+  opacity: 0.38;
+}
+
+h1 {
+  margin: 22px 0 0;
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  text-indent: 0.04em;
+  color: var(--color-heading);
+}
+
+.reload-button {
+  margin-top: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--trada-control-height);
+  padding: 0 20px 0 18px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 140ms ease, transform 100ms ease;
+}
+
+.reload-button:hover {
+  background: var(--color-brand-strong);
+}
+
+.reload-button:active {
+  transform: translateY(1px);
+}
+
+.reload-button:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 3px;
+}
+
+.reload-icon {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  display: block;
+}
+
+.reload-button span {
+  display: inline-block;
+  line-height: 1;
+  transform: translateY(-0.5px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reload-button {
+    transition: none;
+  }
+
+  .reload-button:active {
+    transform: none;
+  }
+}
+
+@media (max-width: 1023px), (pointer: coarse) {
+  :root {
+    --trada-control-height: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  .maintenance-page {
+    padding: 32px 20px clamp(48px, 9vh, 84px);
+  }
+
+  .accent-rule {
+    margin-top: 22px;
+  }
+
+  h1 {
+    margin-top: 18px;
+    font-size: 28px;
+  }
+
+  .reload-button {
+    margin-top: 28px;
+    padding: 0 22px 0 20px;
+  }
+}

@@ -49,7 +49,7 @@ vi.mock('../api/client', () => ({
                   id: 'ORDER-001',
                   customerId: params.get('customerId') ?? 'CUST-1',
                   customerName: params.has('customerId') ? '塔斯汀' : '正新鸡排',
-                  outboundDate: '2026-06-05',
+                  arrivalDate: '2026-06-05',
                   qtyTon: '12.000',
                 },
               ],

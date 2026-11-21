@@ -72,7 +72,7 @@ export function createMockFeishuBitableClient(): FeishuBitableClient {
             [DEFAULT_ORDER_FIELD_MAPPING.customer]: '塔斯汀',
             [DEFAULT_ORDER_FIELD_MAPPING.warehouse]: '上海仓',
             [DEFAULT_ORDER_FIELD_MAPPING.product]: '土维艺起酥油',
-            [DEFAULT_ORDER_FIELD_MAPPING.outboundDate]: '2026-09-10',
+            [DEFAULT_ORDER_FIELD_MAPPING.arrivalDate]: '2026-09-10',
             [DEFAULT_ORDER_FIELD_MAPPING.quantity]: 100,
             [DEFAULT_ORDER_FIELD_MAPPING.remark]: '本地 Mock 订单，不是真实飞书数据',
           },

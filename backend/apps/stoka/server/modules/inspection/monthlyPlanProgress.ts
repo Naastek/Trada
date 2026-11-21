@@ -85,16 +85,16 @@ export async function planProgressForPeriods(
       }
     }
     const orders = sources.orders ? (await client.query<{
-      product_id: string; warehouse_id: string; customer_id: string; outbound_date: unknown; qty: string
+      product_id: string; warehouse_id: string; customer_id: string; arrival_date: unknown; qty: string
     }>(`select product_id, warehouse_id, customer_id,
-          to_char(outbound_date, 'YYYY-MM-DD') as outbound_date, sum(qty_ton) as qty
+          to_char(arrival_date, 'YYYY-MM-DD') as arrival_date, sum(qty_ton) as qty
        from actual_pickups
        where status = 'posted' and source = $3 and feishu_record_id is not null
-         and outbound_date >= $1 and outbound_date <= $2
-       group by product_id, warehouse_id, customer_id, outbound_date`, [earliest, latest, sources.orders])).rows : []
+         and arrival_date >= $1 and arrival_date <= $2
+       group by product_id, warehouse_id, customer_id, arrival_date`, [earliest, latest, sources.orders])).rows : []
     for (const order of orders) {
       if (input.customerIds.length && !input.customerIds.includes(order.customer_id)) continue
-      const orderDate = dateOnly(order.outbound_date)
+      const orderDate = dateOnly(order.arrival_date)
       const period = periods.find(candidate => orderDate >= candidate.start && orderDate <= candidate.end)
       if (period) entry(`${order.product_id}::${order.warehouse_id}`, period.key).orderQtyTon += Number(order.qty)
     }

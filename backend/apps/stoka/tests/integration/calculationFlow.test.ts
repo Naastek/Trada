@@ -91,7 +91,7 @@ describe('calculation flow', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-06-02',
+      arrivalDate: '2026-06-02',
       qtyTon: 24,
       boxQty: 1500,
     })
@@ -837,14 +837,14 @@ describe('calculation flow', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-04-30',
+      arrivalDate: '2026-04-30',
       qtyTon: 480,
     })
     await createFeishuOrder(pool, {
       customerId: 'CUST-001',
       warehouseId: 'WH-003',
       productId: 'SKU-001',
-      outboundDate: '2026-04-30',
+      arrivalDate: '2026-04-30',
       qtyTon: 8,
     })
     await createFeishuPlan(pool, {

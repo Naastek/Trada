@@ -61,7 +61,7 @@ async function createTestPool() {
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
      values ('ORDER-1', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-15', 20, 2000, 'posted', 'manual'),
             ('ORDER-1B', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-15', 2, 200, 'posted', 'manual'),
             ('ORDER-2', 'CUST-2', 'WH-1', 'PROD-1', '2026-06-16', 5, 500, 'posted', 'manual')`,
@@ -126,7 +126,7 @@ describe('getDynamicInventory', () => {
     await pool.query("update customer_plans set plan_start_date = '2026-09-01', plan_end_date = '2026-09-30' where id = 'PLAN-1'")
     await pool.query('delete from actual_pickups')
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
       values ('ORDER-HORIZON', 'CUST-1', 'WH-1', 'PROD-1', '2026-09-30', 30, 3000, 'posted', 'manual')`)
     await markCurrentPlanOrder(pool, { orderIds: ['ORDER-HORIZON'] })
     for (const planModel of ['daily_linear', 'iso_week_linear'] as const) {
@@ -140,7 +140,7 @@ describe('getDynamicInventory', () => {
   it('does not let an order outside the plan cycle reduce its remaining quantity', async () => {
     const pool = await createTestPool()
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
       values ('ORDER-NEXT-CYCLE', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-17', 20, 2000, 'posted', 'manual')`)
     await markCurrentPlanOrder(pool, { orderIds: ['ORDER-NEXT-CYCLE'] })
     const result = await getDynamicInventory(pool, {
@@ -155,7 +155,7 @@ describe('getDynamicInventory', () => {
     // pg-mem returns DATE at UTC midnight. node-postgres in TZ=Asia/Shanghai
     // instead produces the previous UTC day at 16:00. Only native DATE fields
     // are adapted here; SQL-formatted text and actual timestamps stay untouched.
-    const dateFields = new Set(['balance_date', 'snapshot_date', 'inbound_date', 'outbound_date', 'plan_start_date', 'plan_end_date', 'horizon'])
+    const dateFields = new Set(['balance_date', 'snapshot_date', 'inbound_date', 'arrival_date', 'plan_start_date', 'plan_end_date', 'horizon'])
     const shanghaiDriver: Queryable = {
       query: async (sql, values) => {
         const result = await pool.query(sql, values)
@@ -254,7 +254,7 @@ describe('getDynamicInventory', () => {
     await pool.query("update inventories set balance_date = '2026-06-20' where id = 'INV-2'")
     await pool.query(
       `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
        values ('ORDER-BASELINE', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-21', 9, 900, 'posted', 'manual')`,
     )
     await pool.query(
@@ -378,7 +378,7 @@ describe('getDynamicInventory', () => {
     await pool.query("update shipment_schedule_snapshots set snapshot_date = '2026-09-06' where id = 'SNAPSHOT-1'")
     await pool.query(
       `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
        values ('ORDER-ROLL', 'CUST-1', 'WH-1', 'PROD-1', '2026-09-04', 20, 2000, 'posted', 'manual')`,
     )
     await pool.query(

@@ -115,7 +115,7 @@ describe('legacy inventory, arrival and template routes are retired', () => {
     const sources = await loadCurrentFeishuSourceKeys(pool)
     await pool.query(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
        values ('ORDER-SHANGHAI-MIDNIGHT', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-16', 12, 1200,
          'posted', $1, 'current-record-midnight')`,
       [sources.orders],

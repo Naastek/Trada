@@ -2,6 +2,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { RecordKind } from './catalog.js'
 import { HttpError } from './httpError.js'
+import type { AutoNumberKind } from './feishuClient.js'
+
+export const locationCode = (code: string) => code.replace(/^FOL-L-(\d{6,})$/, 'FL-$1')
 
 export type DeliveryTarget = 'backup' | 'projection'
 export type DeliveryJob = { recordId: string; kind: string; version: number; target: DeliveryTarget; state: 'pending' | 'succeeded' | 'failed'; error: string | null; finishedAt: string | null }
@@ -9,7 +12,16 @@ type Row = Record<string, unknown>
 
 /** The queue is updated by the same SQLite transaction as the record/revision.
  * Backup receipts never change business versions, availability or sync_status. */
-export function createPrimaryStore(db: DatabaseSync) {
+export function createPrimaryStore(db: DatabaseSync, autoNumberKinds: readonly AutoNumberKind[] = []) {
+  const usesAutoNumber = (kind: RecordKind) => autoNumberKinds.some(item => item === kind)
+  function requestResult(json: unknown): unknown {
+    const result = JSON.parse(String(json))
+    if (usesAutoNumber(result?.kind) && typeof result.id === 'string') {
+      const current = db.prepare('select code from folio_records where id=? and kind=?').get(result.id, result.kind)
+      if (current) result.code = current.code
+    } else if (result?.kind === 'locations' && typeof result.code === 'string') result.code = locationCode(result.code)
+    return result
+  }
   db.exec(`
     create table if not exists folio_primary_settings (id integer primary key check(id=1));
     insert or ignore into folio_primary_settings values(1);
@@ -41,12 +53,43 @@ export function createPrimaryStore(db: DatabaseSync) {
   const jobs = (): DeliveryJob[] => (db.prepare('select * from folio_primary_deliveries where kind not in (\'contacts\', \'memberships\') order by rowid').all() as Row[]).map(row => ({ recordId: String(row.record_id), kind: String(row.kind), version: Number(row.version), target: row.target as DeliveryTarget, state: row.state as DeliveryJob['state'], error: row.error === null ? null : String(row.error), finishedAt: row.finished_at === null ? null : String(row.finished_at) }))
   return {
     jobs,
+    autoNumberKinds,
+    usesAutoNumber,
+    previousProductCode(id: string) {
+      const row = db.prepare("select code from folio_record_revisions where record_id=? and code glob 'FOL-P-*' order by version desc limit 1").get(id)
+      return typeof row?.code === 'string' ? row.code : null
+    },
+    adoptAutoNumber(kind: AutoNumberKind, id: string, externalId: string, expected: string | null, number: string) {
+      const receipt = db.prepare('select external_id from folio_primary_receipts where record_id=?').get(id)
+      if (!usesAutoNumber(kind) || receipt?.external_id !== externalId) throw new Error('飞书编号缺少原行回执')
+      const changed = db.prepare('update folio_records set code=? where id=? and kind=? and code is ?').run(number, id, kind, expected)
+      if (changed.changes !== 1) throw new Error('资料编号已变化')
+    },
+    migrateLocationCodes() {
+      // Preserve revisions and business versions. Only the current code and its backup delivery change.
+      db.exec('begin immediate')
+      try {
+        const rows = db.prepare("select id,code from folio_records where kind='locations' and code glob 'FOL-L-*'").all() as Array<{ id: string; code: string }>
+        const update = db.prepare('update folio_records set code=? where id=?')
+        const requeue = db.prepare("update folio_primary_deliveries set state='pending',error=null,finished_at=null where record_id=? and target='backup'")
+        for (const row of rows) {
+          const code = locationCode(row.code)
+          if (code === row.code) continue
+          update.run(code, row.id)
+          requeue.run(row.id)
+        }
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+    },
     nextCode(kind: RecordKind) {
-      const prefix: Record<RecordKind, string> = { groups: 'G', entities: 'E', products: 'P', skus: 'S', locations: 'L', memberships: 'M' }
+      const prefix: Record<RecordKind, string> = { groups: 'FOL-G', entities: 'FOL-E', products: 'FOL-P', skus: 'FOL-S', locations: 'FL', memberships: 'FOL-M' }
       let code: string
       do {
         const row = db.prepare('insert into folio_primary_sequences values(?,1) on conflict(kind) do update set value=value+1 returning value').get(kind) as Row
-        code = `FOL-${prefix[kind]}-${String(row.value).padStart(6, '0')}`
+        code = `${prefix[kind]}-${String(row.value).padStart(6, '0')}`
       } while (db.prepare('select 1 from folio_records where code=?').get(code))
       return code
     },
@@ -57,6 +100,10 @@ export function createPrimaryStore(db: DatabaseSync) {
       db.prepare('insert or ignore into folio_primary_receipts(record_id,external_id,operation_id) values(?,?,?)').run(id, fallback, randomUUID())
       const row = db.prepare('select * from folio_primary_receipts where record_id=?').get(id) as Row
       return { externalId: row.external_id === null ? null : String(row.external_id), operationId: String(row.operation_id), version: Number(row.version), createAttempted: Boolean(row.create_attempted) }
+    },
+    backupOwner(externalId: string): string | undefined {
+      const row = db.prepare('select record_id from folio_primary_receipts where external_id=? limit 1').get(externalId) as Row | undefined
+      return row ? String(row.record_id) : undefined
     },
     markCreate(id: string, attempted: boolean) { db.prepare('update folio_primary_receipts set create_attempted=? where record_id=?').run(attempted ? 1 : 0, id) },
     bind(id: string, externalId: string, version: number) {
@@ -69,7 +116,7 @@ export function createPrimaryStore(db: DatabaseSync) {
       if (!/^[A-Za-z0-9_-]{16,100}$/.test(key)) throw new HttpError(400, '保存标识无效')
       const row = db.prepare('select result_json from folio_primary_requests where actor=? and request_key=?').get(actor, key) as Row | undefined
       if (!row) throw new HttpError(404, '尚未找到这次保存结果')
-      return JSON.parse(String(row.result_json)) as unknown
+      return requestResult(row.result_json)
     },
     execute<T>(actor: string, key: string | undefined, payload: unknown, action: () => T): T {
       if (!key || !/^[A-Za-z0-9_-]{16,100}$/.test(key)) throw new HttpError(400, '请刷新页面后重新保存')
@@ -80,7 +127,7 @@ export function createPrimaryStore(db: DatabaseSync) {
         if (prior) {
           if (prior.hash !== hash) throw new HttpError(409, '本次保存内容已改变，请重新发起保存')
           db.exec('release primary_request')
-          return JSON.parse(String(prior.result_json)) as T
+          return requestResult(prior.result_json) as T
         }
         const result = action()
         db.prepare('insert into folio_primary_requests values(?,?,?,?)').run(actor, key, hash, JSON.stringify(result))

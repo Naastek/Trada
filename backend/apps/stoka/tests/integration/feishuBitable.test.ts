@@ -53,13 +53,13 @@ describe('Stoka Feishu Bitable connector', () => {
     const productRecord = 'recFolioProduct'
     const fieldNames = { netWeight: '每箱净重（kg）', productLink: 'Folio 产品',
       folioCode: 'Folio编号', folioStatus: '资料状态', folioPackage: '包装单位',
-      folioWeightUnit: '净重单位', folioWeight: '每包装净重' }
+      folioWeightUnit: '净含量单位', folioWeight: '每包装净含量' }
     const productFields = [
       { fieldId: 'folioCode', fieldName: fieldNames.folioCode, type: '1' },
       { fieldId: 'folioStatus', fieldName: fieldNames.folioStatus, type: '3' },
       { fieldId: 'folioPackage', fieldName: fieldNames.folioPackage, type: '3' },
-      { fieldId: 'folioWeightUnit', fieldName: fieldNames.folioWeightUnit, type: '3' },
-      { fieldId: 'folioWeight', fieldName: fieldNames.folioWeight, type: '2' },
+      { fieldId: 'contentUnit', fieldName: fieldNames.folioWeightUnit, type: '3' },
+      { fieldId: 'contentAmount', fieldName: fieldNames.folioWeight, type: '2' },
     ]
     const [original] = await mock.listRecords(MOCK_BITABLE_APP_TOKEN, MOCK_PLAN_TABLE_ID)
     const records = ['2025-01', '2026-11', '2029-01'].map((month, index) => ({
@@ -68,7 +68,7 @@ describe('Stoka Feishu Bitable connector', () => {
         [fieldNames.productLink]: [{ record_ids: [productRecord] }], [fieldNames.netWeight]: 16 },
     }))
     let weight = '18.125'
-    let lifecycle = '正常'
+    let lifecycle = '使用中'
     let failRecord: string | undefined
     const writes: string[] = []
     const client: FeishuBitableClient = {
@@ -486,7 +486,7 @@ describe('Stoka Feishu Bitable connector', () => {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
-      outboundDate: '2026-09-10',
+      arrivalDate: '2026-09-10',
       qtyTon: 1.6,
       remark: '手工订单',
     })

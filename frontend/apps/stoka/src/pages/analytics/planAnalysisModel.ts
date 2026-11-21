@@ -32,7 +32,7 @@ export type PlanAnalysisRow = {
   status: string
   baseline: { mode: 'frozen_month_start' | 'latest_plan_fallback'; frozenAt: string | null; warning: string | null }
   planDetails: Array<{ planId: string; splitId: string; planStartDate: string; planEndDate: string; qtyTon: string }>
-  orderDetails: Array<{ orderId: string; outboundDate: string; qtyTon: string }>
+  orderDetails: Array<{ orderId: string; arrivalDate: string; qtyTon: string }>
 }
 export type PlanAnalysisResponse = { fromMonth: string; toMonth: string; asOfDate: string; rows: PlanAnalysisRow[] }
 export type PlanAnalysisPayload = Omit<PlanAnalysisResponse, 'rows'> & { rows: Array<Omit<PlanAnalysisRow, 'key' | 'planQtyTon' | 'orderQtyTon' | 'varianceQtyTon' | 'absoluteErrorQtyTon'> & { planQtyTon: string; orderQtyTon: string; varianceQtyTon: string; absoluteErrorQtyTon: string }> }

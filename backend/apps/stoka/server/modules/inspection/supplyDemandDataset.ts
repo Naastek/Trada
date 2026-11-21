@@ -383,7 +383,7 @@ export async function loadSupplyDemandDataset(
     warehouseIds: warehouses.rows.map((warehouse) => warehouse.id),
   })
   const visibleOrders = orderInput.orders.filter((order) => (
-    order.outboundDate <= query.to
+    order.arrivalDate <= query.to
     && productById.has(order.productId)
     && warehouseById.has(order.warehouseId)
     && customerAllowed(order.customerId, customerScope)
@@ -400,9 +400,9 @@ export async function loadSupplyDemandDataset(
     : { rows: [] as Array<{ id: string; customer_name: string }> }
   const customerNameById = new Map(customerRows.rows.map((customer) => [customer.id, customer.customer_name]))
   for (const order of visibleOrders) {
-    const index = dateIndex.get(order.outboundDate)
+    const index = dateIndex.get(order.arrivalDate)
     const row = ensureRow(order.productId, order.warehouseId)
-    if (index === undefined || !row || order.outboundDate < eventStartForRow(row, businessDate)) continue
+    if (index === undefined || !row || order.arrivalDate < eventStartForRow(row, businessDate)) continue
     row.dailyOrders[index] += order.quantityTon
     row.hasRecord = true
     const customerName = customerNameById.get(order.customerId) ?? order.customerId
@@ -410,15 +410,15 @@ export async function loadSupplyDemandDataset(
       id: order.id,
       kind: 'order',
       rowKey: row.rowKey,
-      date: order.outboundDate,
+      date: order.arrivalDate,
       label: `客户订单 ${order.id}`,
       customerId: order.customerId,
       customerName,
       qtyTon: roundTon(order.quantityTon),
-      contributions: [{ date: order.outboundDate, qtyTon: roundTon(order.quantityTon) }],
+      contributions: [{ date: order.arrivalDate, qtyTon: roundTon(order.quantityTon) }],
       facts: [
         { label: '客户', value: customerName },
-        { label: '出货日期', value: order.outboundDate },
+        { label: '到货日期', value: order.arrivalDate },
         { label: '订单状态', value: 'posted' },
       ],
     })

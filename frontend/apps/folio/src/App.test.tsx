@@ -39,26 +39,26 @@ describe('Folio runtime', () => {
 
     expect(await screen.findByRole('tab', { name: '华东集团', selected: true })).toBeInTheDocument()
     const panel = within(screen.getByRole('tabpanel'))
-    expect(panel.getByText('东区仓库')).toBeInTheDocument()
-    expect(panel.queryByText('西区仓库')).not.toBeInTheDocument()
-    expect(panel.queryByText('旧仓库')).not.toBeInTheDocument()
+    expect(panel.getByText('华东集团 · 东区仓库 · GRP-001')).toBeInTheDocument()
+    expect(panel.queryByText('华西集团 · 西区仓库 · GRP-001')).not.toBeInTheDocument()
+    expect(panel.queryByText('旧仓库 · GRP-001')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: '华西集团' }))
-    expect(await panel.findByText('西区仓库')).toBeInTheDocument()
-    expect(panel.queryByText('东区仓库')).not.toBeInTheDocument()
+    expect(await panel.findByText('华西集团 · 西区仓库 · GRP-001')).toBeInTheDocument()
+    expect(panel.queryByText('华东集团 · 东区仓库 · GRP-001')).not.toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).get('group')).toBe(west.id)
 
     fireEvent.click(screen.getByRole('tab', { name: '空白集团' }))
     await screen.findByRole('tab', { name: '空白集团', selected: true })
-    expect(panel.queryByText('西区仓库')).not.toBeInTheDocument()
+    expect(panel.queryByText('华西集团 · 西区仓库 · GRP-001')).not.toBeInTheDocument()
 
     act(() => window.history.back())
     await screen.findByRole('tab', { name: '华西集团', selected: true })
-    expect(panel.getByText('西区仓库')).toBeInTheDocument()
+    expect(panel.getByText('华西集团 · 西区仓库 · GRP-001')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: '全部仓库' }))
-    expect(await panel.findByText('旧仓库')).toBeInTheDocument()
-    expect(panel.getByText('东区仓库')).toBeInTheDocument()
+    expect(await panel.findByText('旧仓库 · GRP-001')).toBeInTheDocument()
+    expect(panel.getByText('华东集团 · 东区仓库 · GRP-001')).toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).has('group')).toBe(false)
   })
 

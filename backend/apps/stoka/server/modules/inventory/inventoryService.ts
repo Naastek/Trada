@@ -252,8 +252,8 @@ export async function getConsumptionRateDetails(
       and p.source = $${sourceParam} and p.feishu_record_id is not null
       and p.warehouse_id = r.warehouse_id
       and p.product_id = r.product_id
-      and p.outbound_date >= $${startDateParam}
-      and p.outbound_date <= $${asOfDateParam}
+      and p.arrival_date >= $${startDateParam}
+      and p.arrival_date <= $${asOfDateParam}
      group by r.warehouse_id, r.product_id`,
     queryParams,
   )

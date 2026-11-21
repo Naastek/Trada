@@ -4,7 +4,9 @@ import { isAbsolute } from 'node:path'
 const API_ORIGIN = 'https://open.feishu.cn/open-apis/'
 export const FOLIO_KINDS = ['groups', 'entities', 'products', 'skus', 'locations'] as const
 export type FeishuKind = typeof FOLIO_KINDS[number]
-export interface FeishuTableConfig { tableId: string; codeFieldId: string; fields: Record<string, string> }
+export type AutoNumberKind = 'products' | 'locations'
+export type AutoNumberConfig = { fieldId: string; approvedChanges: Record<string, string> }
+export interface FeishuTableConfig { tableId: string; codeFieldId: string; fields: Record<string, string>; autoNumber?: AutoNumberConfig }
 export interface FeishuConfig { appId: string; appSecret: string; appToken: string; tables: Record<FeishuKind, FeishuTableConfig> }
 export type FeishuBackupConfig = Omit<FeishuConfig, 'tables'> & {
   tables: Omit<FeishuConfig['tables'], 'skus'> & Partial<Pick<FeishuConfig['tables'], 'skus'>>
@@ -62,7 +64,20 @@ export function loadFeishuConfig(env: NodeJS.ProcessEnv, mode?: 'primary'): Feis
       if (!name.trim() || ['__proto__', 'constructor', 'prototype'].includes(name)) throw new FeishuError('飞书字段配置不正确')
       fields[name] = identifier(id, 'fld')
     }
-    tables[kind] = { tableId: identifier(table.tableId, 'tbl'), codeFieldId: identifier(table.codeFieldId, 'fld'), fields }
+    let autoNumber: AutoNumberConfig | undefined
+    if (mode === 'primary' && table.autoNumber !== undefined) {
+      if (kind !== 'products' && kind !== 'locations') throw new FeishuError('飞书自动编号仅适用于产品和地点')
+      const options = object(table.autoNumber)
+      const approvedChanges: Record<string, string> = {}
+      for (const [old, next] of Object.entries(object(options.approvedChanges ?? {}))) {
+        if (kind !== 'products' || !/^FOL-P-\d{6,}$/.test(old) || typeof next !== 'string' || !/^FP-\d{6,}$/.test(next)) {
+          throw new FeishuError('飞书自动编号换号配置无效')
+        }
+        approvedChanges[old] = next
+      }
+      autoNumber = { fieldId: identifier(options.fieldId, 'fld'), approvedChanges }
+    }
+    tables[kind] = { tableId: identifier(table.tableId, 'tbl'), codeFieldId: identifier(table.codeFieldId, 'fld'), fields, ...(autoNumber ? { autoNumber } : {}) }
   }
   return { appId: env.FOLIO_FEISHU_APP_ID.trim(), appSecret: env.FOLIO_FEISHU_APP_SECRET.trim(), appToken: identifier(raw.appToken, ''), tables, ...(retiredSkuTableId ? { retiredSkuTableId } : {}) }
 }

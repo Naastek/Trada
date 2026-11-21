@@ -23,7 +23,7 @@ function csvCell(value: string) {
 }
 
 function downloadOrders(rows: OrderRow[]) {
-  const headings = ['客户', '港口大仓', 'SKU', '规格', '规格数量', '出货日期', '订单量（吨）']
+  const headings = ['客户', '港口大仓', 'SKU', '规格', '规格数量', '到货日期', '订单量（吨）']
   const body = rows.map((row) => [row.customer, row.warehouse, row.product, row.specification, row.packageQuantity, row.date, row.quantity]
     .map(csvCell).join(',')).join('\n')
   const blob = new Blob([`\ufeff${headings.map(csvCell).join(',')}\n${body}`], { type: 'text/csv;charset=utf-8' })
@@ -62,7 +62,7 @@ export function OrderEntrySection({ data, customerId }: {
       specification: !product ? '待确认' : hasWeight ? `${kg(weightKg)} kg/${packageUnit}` : product.specification?.trim() || '待配置',
       packageQuantity: !product ? '待确认' : !hasWeight ? '待配置' : hasQuantity
         ? `${packageQuantity.toLocaleString('zh-CN', { maximumFractionDigits: 6 })} ${packageUnit}` : '待确认',
-      date: displayDate(order.outboundDate),
+      date: order.arrivalDate ? displayDate(order.arrivalDate) : '待填写',
       quantity: ton(order.qtyTon),
     }
   }).sort((left, right) => right.date.localeCompare(left.date)), [customerId, data])
@@ -73,7 +73,7 @@ export function OrderEntrySection({ data, customerId }: {
       && (!keyword || [row.customer, row.warehouse, row.product, row.date].join(' ').toLocaleLowerCase('zh-CN').includes(keyword)))
   }, [productIds, query, rows])
   const columns: Array<DataTableColumn<Record<string, unknown>>> = [
-    { key: 'date', title: '出货日期', width: 'date', render: (row) => String(row.date) },
+    { key: 'date', title: '到货日期', width: 'date', render: (row) => String(row.date) },
     { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer) },
     { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => String(row.warehouse) },
     { key: 'product', title: 'SKU', width: 'identity', filterActive: productIds.length > 0, filterControl: <TableFilterSelect label="筛选 SKU" value={productIds} onChange={setProductIds} options={productOptions} allLabel="全部 SKU" allowMultiSelect />, render: (row) => String(row.product) },

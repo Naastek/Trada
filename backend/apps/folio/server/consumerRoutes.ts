@@ -56,6 +56,8 @@ export function createConsumerRoutes(repository: Repository, service: Registrati
         id: record.id,
         kind: record.kind,
         code: record.code,
+        ...(app === 'stoka' && record.kind === 'products' && record.code?.startsWith('FP-') && repository.primary?.usesAutoNumber('products')
+          ? { previousProductCode: repository.primary.previousProductCode(record.id) } : {}),
         version: record.version,
         ...(repository.unifiedProducts && record.kind === 'products' ? { legacySkuRecordIds: record.legacySkuRecordIds ?? [] } : {}),
         availability: (record as { availability?: string }).availability ?? 'available',

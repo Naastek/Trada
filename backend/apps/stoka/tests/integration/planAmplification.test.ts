@@ -50,7 +50,7 @@ describe('shared per-plan amplification', () => {
     await createCustomerPlan(pool, undefined, { ...cycle, id: 'PLAN-SIBLING-A' })
     await createCustomerPlan(pool, undefined, { ...cycle, id: 'PLAN-SIBLING-B' })
     await createCustomerOrder(pool, undefined, { id: 'ORDER-SIBLING', customerId: 'CUST-001',
-      productId: 'SKU-SIBLING-10KG', warehouseId: 'WH-001', outboundDate: addDays(today(), 4), boxQty: 100 })
+      productId: 'SKU-SIBLING-10KG', warehouseId: 'WH-001', arrivalDate: addDays(today(), 4), boxQty: 100 })
 
     const all = await listCustomerPlans(pool, { productId: 'SKU-SIBLING-10KG' })
     const single = await listCustomerPlans(pool, { planIds: ['PLAN-SIBLING-A'] })
@@ -83,7 +83,7 @@ describe('shared per-plan amplification', () => {
     })
     await createCustomerOrder(pool, undefined, {
       id: 'ORDER-AMP-PREVIEW-HORIZON', customerId: 'CUST-001', productId: 'SKU-AMP-PREVIEW-10KG', warehouseId: 'WH-001',
-      outboundDate: today(), boxQty: 23,
+      arrivalDate: today(), boxQty: 23,
     })
     const state = async () => (await pool.query(`select
       (select amplification_pct from customer_plans where id = 'PLAN-AMP-PREVIEW') as amplification_pct,
@@ -174,7 +174,7 @@ describe('shared per-plan amplification', () => {
       totalQtyTon: '16.000', splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }] }
     await createCustomerPlan(pool, undefined, { ...payload, id: 'PLAN-AMP-A', feishuRecordId: 'rec-amp-a' })
     await createCustomerPlan(pool, undefined, { ...payload, id: 'PLAN-AMP-B', feishuRecordId: 'rec-amp-b' })
-    await createCustomerOrder(pool, undefined, { customerId: 'CUST-001', productId: 'SKU-001', warehouseId: 'WH-001', outboundDate: addDays(today(), 4), qtyTon: '1.600' })
+    await createCustomerOrder(pool, undefined, { customerId: 'CUST-001', productId: 'SKU-001', warehouseId: 'WH-001', arrivalDate: addDays(today(), 4), qtyTon: '1.600' })
     const before = (await pool.query('select count(*)::int as count from calculation_runs')).rows[0].count
     const saved = await admin.post('/api/plan-amplifications/publish').send({ expectedVersion: 0, items: [
       { planId: 'PLAN-AMP-A', amplificationPct: '150.00', expectedRevision: 0 },

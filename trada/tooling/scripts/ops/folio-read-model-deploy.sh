@@ -21,6 +21,10 @@ folio_read_model_preflight() {
     [[ ( "$folio_read_model_requested" == 1 || -f "$release_root/.trada-tools-only" ) ]] || return 1
     folio_read_model_recovery_expected="$(cat "$release_root/.trada-folio-read-model-recovery")"
     [[ "$folio_read_model_recovery_expected" =~ ^[a-f0-9]{40}$ ]] || return 1
+    if [[ ! -f "$release_root/.trada-tools-only" && "$confirmed_release_head" == "$folio_read_model_recovery_expected" ]]; then
+      echo 'Recovery requires a candidate commit distinct from the failed release.' >&2
+      return 1
+    fi
     sudo test -s "$folio_read_model_journal" || return 1
     local recovery_state
     recovery_state="$(sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" inspect-recovery --journal "$folio_read_model_journal")" || return 1
