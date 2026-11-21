@@ -460,14 +460,12 @@ export async function resolveOrderLinks(
     if (dimension === 'warehouse' && unwrapSingleFeishuValue(fieldValue(linked.fields, '地点类型'), '地点类型') !== '发货仓库') {
       badRequest('发货仓必须关联「发货仓库」类型的地点')
     }
-    const legacyCode = unwrapSingleFeishuValue(fieldValue(linked.fields, 'Folio编号'), 'Folio编号')
-    const warehouseCode = dimension === 'warehouse'
-      ? unwrapSingleFeishuValue(fieldValue(linked.fields, '仓库编号'), '仓库编号')
-      : ''
-    if (warehouseCode && legacyCode && warehouseNumber(warehouseCode) !== warehouseNumber(legacyCode)) {
-      badRequest('发货仓的仓库编号与 Folio 编号不一致')
+    const codeFields = dimension === 'warehouse' ? ['地点编号', '仓库编号', 'Folio编号'] : ['Folio编号']
+    const codes = codeFields.map(name => unwrapSingleFeishuValue(fieldValue(linked.fields, name), name)).filter(Boolean)
+    const [code] = codes
+    if (dimension === 'warehouse' && codes.some(value => warehouseNumber(value) !== warehouseNumber(code))) {
+      badRequest('发货仓的地点编号与其他编号列不一致')
     }
-    const code = warehouseCode || legacyCode
     if (!code) badRequest(`「${label}」关联的资料缺少 Folio 编号`)
     if (dimension !== 'product') return { value: code }
     const packageUnit = unwrapSingleFeishuValue(fieldValue(linked.fields, '包装单位'), '包装单位')

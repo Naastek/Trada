@@ -16,7 +16,7 @@ it('renumbers existing locations in place and continues issuing FL numbers throu
   const dir = mkdtempSync(join(tmpdir(), 'folio-location-numbering-'))
   const sqlitePath = join(dir, 'test.sqlite')
   const fixture = primaryBackupFixture()
-  fixture.setWarehouseCodeColumns(['仓库编号', 'Folio编号'])
+  fixture.setWarehouseCodeColumns(['地点编号'])
   fixture.setWarehouseNameColumn('地点名称')
   const old = createRepository(sqlitePath, { primary: true })
   const fields = normalizeFields('locations', { 仓库名称: '同名仓' })
@@ -35,8 +35,8 @@ it('renumbers existing locations in place and continues issuing FL numbers throu
 
   const remote = fixture.records.get('locations')!
   remote.push(
-    { record_id: 'rec_original', fields: { 仓库编号: first.code, Folio编号: 'FL-000001' } },
-    { record_id: 'rec_without_receipt', fields: { 仓库编号: second.code, Folio编号: second.code } },
+    { record_id: 'rec_original', fields: { 地点编号: first.code } },
+    { record_id: 'rec_without_receipt', fields: { 地点编号: second.code } },
   )
   const options = { sqlitePath, config: fixture.config, projectionConfig: null, fetcher: fixture.fetcher, paused: false, intervalMs: 60_000,
     auth: { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true } } }
@@ -53,21 +53,21 @@ it('renumbers existing locations in place and continues issuing FL numbers throu
     const previous = await request(server).get(`/api/requests/${key}`).expect(200)
     expect(previous.body.result).toMatchObject({ id: first.id, code: 'FL-000001' })
 
-    remote.push({ record_id: 'rec_conflict', fields: { 仓库编号: 'FL-000001' } })
+    remote.push({ record_id: 'rec_conflict', fields: { 地点编号: 'FL-000001' } })
     await runtime.service.run()
-    expect(remote[0].fields.仓库编号).toBe(first.code)
+    expect(remote[0].fields.地点编号).toBe(first.code)
     expect(runtime.repository.primary!.jobs().find(job => job.target === 'backup')?.state).toBe('failed')
     remote.pop()
     await runtime.service.run()
-    expect(remote.map(row => [row.record_id, row.fields.仓库编号, row.fields.Folio编号, row.fields.地点名称])).toEqual([
-      ['rec_original', 'FL-000001', 'FL-000001', '同名仓'],
-      ['rec_without_receipt', 'FL-000002', 'FL-000002', '同名仓'],
+    expect(remote.map(row => [row.record_id, row.fields.地点编号, row.fields.地点名称])).toEqual([
+      ['rec_original', 'FL-000001', '同名仓'],
+      ['rec_without_receipt', 'FL-000002', '同名仓'],
     ])
     const added = await request(server).post('/api/records/locations').set('x-folio-request-id', randomUUID())
       .send({ fields: { 仓库名称: '新建地点' } }).expect(201)
     expect(added.body.record.code).toBe('FL-000008')
     await runtime.service.run()
-    expect(remote[2].fields.仓库编号).toBe('FL-000008')
+    expect(remote[2].fields.地点编号).toBe('FL-000008')
     await runtime.stop()
     runtime = createPrimaryRuntime(options)
     expect(runtime.repository.primary!.jobs().find(job => job.recordId === first.id && job.target === 'backup')?.state).toBe('succeeded')

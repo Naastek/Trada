@@ -8,7 +8,7 @@ import type { ProjectionStatus, ProjectionSummary } from './projectionService.js
 
 const idField = 'Folio ID'
 const codeField = 'Folio编号'
-const warehouseCodeField = '仓库编号'
+const locationCodeFields = ['地点编号', '仓库编号', codeField]
 const versionField = 'Folio版本'
 const availabilityField = 'Folio状态'
 const lifecycleField = '资料状态'
@@ -49,9 +49,8 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
     const definitions = catalogFor(kind, repository.unifiedProducts).fields
     const types: Record<string, number[]> = { text: [1], number: [2], select: [3], multiSelect: [4], link: [18, 21], attachment: [17], date: [5] }
     const byName = new Map(fields.map(field => [field.field_name, field.type]))
-    const codeColumns = kind === 'locations' && byName.has(warehouseCodeField)
-      ? [warehouseCodeField, ...(byName.has(codeField) ? [codeField] : [])]
-      : [codeField]
+    const existingLocationCodeFields = locationCodeFields.filter(name => byName.has(name))
+    const codeColumns = kind === 'locations' && existingLocationCodeFields.length ? existingLocationCodeFields : [codeField]
     required.push(...codeColumns.map(name => ({ name, type: 1 })))
     const formulas = new Map<string, string>()
     const aliases = new Map<string, string>()

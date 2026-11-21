@@ -164,12 +164,14 @@ describe('Feishu order record identity', () => {
     linkedFields['warehouse-1'].仓库编号 = 'different-warehouse'
     const mismatched = await agent.post('/api/feishu-bitable/preview').send({ table: 'orders' }).expect(200)
     expect(mismatched.body.issues).toEqual(Array(2).fill(
-      expect.objectContaining({ message: expect.stringContaining('仓库编号与 Folio 编号不一致') }),
+      expect.objectContaining({ message: expect.stringContaining('地点编号与其他编号列不一致') }),
     ))
     linkedFields['warehouse-1'].仓库编号 = 'FL-000061'
     await sync(2)
     expect((await saved()).rows).toEqual(created)
     delete linkedFields['warehouse-1'].Folio编号
+    delete linkedFields['warehouse-1'].仓库编号
+    linkedFields['warehouse-1'].地点编号 = 'FL-000061'
     await sync(2)
     expect((await saved()).rows).toEqual(created)
     await assertCoverage(2, 3.2)
