@@ -341,7 +341,7 @@ export async function mapPlanRecords(
         const code = unwrapSingleFeishuValue(related.fields[fields.folioCode], 'Folio 编号')
         if (!code || (mapping.product === FOLIO_SYNC_FIELDS.product ? productText !== code : product.code !== code && mapping.productMapping?.[code] !== product.id)) badRequest('关联 Folio 编号与已匹配的 Stoka SKU 不一致')
         const status = unwrapSingleFeishuValue(related.fields[fields.folioStatus], '产品状态')
-        if (!['正常', 'available', '归档', 'archived', '停用', 'inactive'].includes(status)) badRequest('关联产品状态无效')
+        if (!['使用中', '正常', 'available', '归档', 'archived', '停用', 'inactive'].includes(status)) badRequest('关联产品状态无效')
         const weight = productWeightFromMeasure(
           unwrapSingleFeishuValue(related.fields[fields.folioWeight], fields.folioWeight),
           unwrapSingleFeishuValue(related.fields[fields.folioWeightUnit], fields.folioWeightUnit),

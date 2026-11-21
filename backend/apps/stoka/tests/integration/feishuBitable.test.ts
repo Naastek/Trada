@@ -68,7 +68,7 @@ describe('Stoka Feishu Bitable connector', () => {
         [fieldNames.productLink]: [{ record_ids: [productRecord] }], [fieldNames.netWeight]: 16 },
     }))
     let weight = '18.125'
-    let lifecycle = '正常'
+    let lifecycle = '使用中'
     let failRecord: string | undefined
     const writes: string[] = []
     const client: FeishuBitableClient = {
