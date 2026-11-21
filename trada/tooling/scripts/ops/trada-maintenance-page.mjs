@@ -215,4 +215,11 @@ h1 {
 </html>`
 
 export const maintenanceContentType = '"text/html; charset=utf-8"'
-export const maintenanceResponse = 'return 503 ' + JSON.stringify(page.replace(/\n\s*/g, ' '))
+// Nginx versions with a 4 KiB config token buffer must fit the quoted body.
+const compactPage = page.replace(/\n\s*/g, ' ')
+  .replace(/<style>.*?<\/style>/, (style) => style.replace(/\s*([{}:;,])\s*/g, '$1').replace(/;}/g, '}'))
+  .replace(/>\s+</g, '><')
+const quotedPage = JSON.stringify(compactPage)
+if (Buffer.byteLength(quotedPage) >= 4096) throw new Error('Trada maintenance HTML exceeds the Nginx config token limit')
+
+export const maintenanceResponse = 'return 503 ' + quotedPage
