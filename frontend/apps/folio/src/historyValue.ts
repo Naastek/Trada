@@ -1,4 +1,4 @@
-import type { Catalog, FolioRecord } from './api'
+import type { Catalog, FolioRecord, HistoryChange } from './api'
 import { locationStatusLabel } from './folioTable'
 
 export function valueText(value: unknown, known: boolean, fieldName: string, catalog: Catalog, catalogs: Catalog[], records: FolioRecord[]): string {
@@ -21,4 +21,18 @@ export function valueText(value: unknown, known: boolean, fieldName: string, cat
   if (typeof value === 'string' || typeof value === 'number') return String(value)
   if (typeof value === 'boolean') return value ? '是' : '否'
   return '内容待核对'
+}
+
+export const historyModules = new Map([
+  ['groups', '往来集团'], ['entities', '主体'], ['products', '产品'], ['locations', '地点'],
+])
+
+export function historyModule(change: HistoryChange, records: FolioRecord[]) {
+  const kind = change.record.kind === 'skus' ? 'products' : change.record.kind
+  if (historyModules.has(kind)) return kind
+  const matches = new Set(records
+    .filter(record => record.id === change.record.id || record.legacySkuRecordIds?.includes(change.record.id))
+    .map(record => record.kind)
+    .filter(key => historyModules.has(key)))
+  return matches.size === 1 ? [...matches][0] : ''
 }

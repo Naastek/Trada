@@ -788,6 +788,22 @@ for (const full of [false, true]) {
   })
 }
 
+for (const matches of [true, false]) {
+  test(`scoped Folio backend gate ${matches ? 'accepts' : 'rejects'} the planned journal binding`, async () => {
+    const fixture = await createFixture()
+    try {
+      const journal = await installPersistentFolioFence(fixture)
+      const plan = { mode: 'app', apps: ['folio'], backendApps: ['folio'], frontendApps: [],
+        expectedBackends: { folio: { readModelFence: { journalPath: matches ? journal : journal + '.other', journalBinding: { phase: 'active' } } } } }
+      await writeFile(path.join(fixture.releaseRoot, 'trada/tooling/scripts/ops/frontend-release-artifacts.mjs'),
+        `if(process.argv[2]!=='plan') process.exit(93); console.log(${JSON.stringify(JSON.stringify(plan))})`)
+      const result = runFixture(fixture)
+      assert.equal(result.status, matches ? 0 : 1, result.stderr)
+      assert.equal(result.stdout.includes('backend-path-reached'), matches)
+    } finally { await rm(fixture.root, { recursive: true, force: true }) }
+  })
+}
+
 test('production controller keeps journal validation before frontend and backend gate before backend execution', async () => {
   const source = await readFile(new URL('./deploy-production-remote.sh', import.meta.url), 'utf8')
   const preflight = source.indexOf('\nfolio_read_model_preflight\n')

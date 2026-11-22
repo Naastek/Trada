@@ -54,14 +54,17 @@ folio_read_model_preflight() {
   fi
 }
 
-# Unrelated scoped Apps keep the existing Folio fence. Folio backend and full
-# releases still require explicit read-model handling.
+# A scoped release may update Folio only through the active-fence binding
+# recorded by the backend planner. Full releases still require explicit handling.
 folio_read_model_require_backend_mode() {
   if sudo test -e "$folio_read_model_journal" || sudo test -L "$folio_read_model_journal"; then
-    # A scoped release that leaves Folio untouched cannot invalidate its bound
-    # release directory or startup fence. Pending recovery was checked above.
     if [[ ! -f "$release_root/.trada-force-full" && -f "$rollback_root/frontend-plan.json" ]] &&
-      node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1]));process.exit(p.mode==="app"&&!p.backendApps.includes("folio")?0:1)' "$rollback_root/frontend-plan.json"; then
+      node -e '
+        const p=JSON.parse(require("fs").readFileSync(process.argv[1]));
+        const fence=p.expectedBackends?.folio?.readModelFence;
+        process.exit(p.mode==="app" && (!p.backendApps.includes("folio") ||
+          (fence?.journalPath===process.argv[2] && fence.journalBinding.phase==="active")) ? 0 : 1)
+      ' "$rollback_root/frontend-plan.json" "$folio_read_model_journal"; then
       return 0
     fi
     [[ "$folio_read_model_requested" == 1 ]] || {

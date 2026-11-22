@@ -64,7 +64,7 @@ export function decodeExternalFields(kind: RecordKind, record: ExternalRecord, r
       else throw new FeishuError('飞书日期字段格式已变化')
     } else fields[definition.name] = value === undefined ? null : textCell(value)
   }
-  const normalized = normalizeFields(kind, fields)
+  const normalized = normalizeFields(kind, fields, undefined, true)
   // Retain the absent-field shape of old entity snapshots; reading or replaying
   // history must not invent an empty tag field and create a new record version.
   if (kind === 'entities' && !Object.hasOwn(record.fields, '往来角色')) delete normalized['往来角色']

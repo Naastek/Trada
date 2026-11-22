@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { prepare, advance, recovery } from './folio-read-model-cutover.mjs'
+import { prepare, advance, recovery, rebindScopedRelease, restoreScopedRelease, prepareNext, readJournal } from './folio-read-model-cutover.mjs'
 import { captureBackend, verifyBackendEntries, readBackends } from './app-release-runtime.mjs'
 import { recoveryCompatibility } from './folio-runtime-fence.mjs'
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -33,7 +33,7 @@ function fixture(t, mode = 'read-model') {
   if(args[0]==='cat')return live.env
   if(args[0]==='bash')return live.source
   if(args[0]==='readlink')return live.cwd
-  if(args[0]==='systemctl')return {FragmentPath:unit,DropInPaths:live.drop,WorkingDirectory:root,ActiveState:live.active,MainPID:'101',ExecStart:'{ path=/usr/bin/npm ; argv[]=/usr/bin/npm --workspace ./backend/apps/folio run start ; }'}[args.find(x=>x.startsWith('--property=')).slice(11)]
+  if(args[0]==='systemctl')return {FragmentPath:unit,DropInPaths:live.drop,WorkingDirectory:live.cwd,ActiveState:live.active,MainPID:'101',ExecStart:'{ path=/usr/bin/npm ; argv[]=/usr/bin/npm --workspace ./backend/apps/folio run start ; }'}[args.find(x=>x.startsWith('--property=')).slice(11)]
   throw new Error('Unexpected fixture command')
  }
  const options={fenceUid:process.getuid()}
@@ -131,4 +131,46 @@ test('primary runtime fence is captured and verified using its durable mode', t 
  verifyBackendEntries({folio:captured},f.deploy,f.run,f.options)
  f.save(f.env,fs.readFileSync(f.env,'utf8').replace('FOLIO_RUNTIME_MODE=primary','FOLIO_RUNTIME_MODE=read-model'))
  assert.throws(()=>f.capture(),/runtime environment drift/)
+})
+
+test('scoped Folio release binds the actual startup directory and can restore the original fence', t => {
+ const f=fixture(t,'primary')
+ const original=f.capture()
+ const previous=original.readModelFence.journalBinding
+ const next=path.join(f.deploy,'releases','scoped')
+ const commit='c'.repeat(40)
+ const snapshot=path.join(f.root,'previous-journal.json')
+ const backup=path.join(f.deploy,'backups','scoped','backup-manifest.json')
+ f.save(snapshot,fs.readFileSync(f.journal))
+ f.save(backup,'verified scoped backup')
+ for(const file of ['package.json','package-lock.json','backend/apps/folio/package.json','backend/apps/folio/dist-server/server/index.js','trada/tooling/scripts/ops/folio-read-model-cutover.mjs']) {
+  f.save(path.join(next,file),fs.readFileSync(path.join(f.root,file)))
+ }
+ f.save(path.join(next,'.trada-release.json'),JSON.stringify({source:{commit,dirty:false}}))
+ const start=(directory)=>execFileSync(process.execPath,[f.installed,'assert-start','--journal',f.journal,'--mode','primary','--database',f.config.sqlitePath,'--source',f.live.source],{cwd:directory,stdio:'pipe'})
+ assert.throws(()=>start(next), /Actual release identity mismatch/)
+ assert.throws(()=>rebindScopedRelease(f.journal,{...previous,commit:'d'.repeat(40)},next,hash(fs.readFileSync(backup))),/Invalid scoped/)
+ rebindScopedRelease(f.journal,previous,next,hash(fs.readFileSync(backup)))
+ assert.throws(()=>start(f.root), /Actual release identity mismatch/)
+ assert.doesNotThrow(()=>start(next))
+ f.save(f.unit,fs.readFileSync(f.unit,'utf8').replace(f.root,next))
+ f.live.cwd=next
+ const scoped=captureBackend(next,'folio',commit,f.config,f.run,f.options)
+ assert.equal(scoped.readModelFence.journalBinding.releasePath,next)
+ verifyBackendEntries({folio:scoped},f.deploy,f.run,f.options)
+ const full=path.join(f.deploy,'releases','full')
+ const fullCommit='e'.repeat(40)
+ f.save(path.join(full,'.trada-release.json'),JSON.stringify({source:{commit:fullCommit,dirty:false}}))
+ const afterScoped=path.join(f.root,'full-upgrade-journal.json')
+ f.save(afterScoped,fs.readFileSync(f.journal))
+ prepareNext(afterScoped,{...previous,previousRelease:f.root,releasePath:full,commit:fullCommit},commit)
+ assert.equal(readJournal(afterScoped).previousRelease,f.root)
+ assert.equal(readJournal(afterScoped).scopedBackup,undefined)
+ restoreScopedRelease(f.journal,snapshot,next)
+ assert.deepEqual(readJournal(f.journal),readJournal(snapshot))
+ assert.throws(()=>start(next), /Actual release identity mismatch/)
+ assert.doesNotThrow(()=>start(f.root))
+ f.save(f.unit,fs.readFileSync(f.unit,'utf8').replace(next,f.root))
+ f.live.cwd=f.root
+ verifyBackendEntries({folio:original},f.deploy,f.run,f.options)
 })

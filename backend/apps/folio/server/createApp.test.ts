@@ -39,6 +39,14 @@ describe('Folio HTTP 边界', () => {
     await request(server).put(`/api/records/groups/${created.body.record.id}`).send({ version: created.body.record.version, fields: { '集团名称': '合成集团二号', '集团类型': null, '简称': null, '资料状态': '正常' } }).expect(200)
     await request(server).put(`/api/records/groups/${created.body.record.id}`).send({ version: created.body.record.version, fields: { '集团名称': '过期写入', '集团类型': null, '简称': null, '资料状态': '正常' } }).expect(409)
   })
+  it('preserves an existing archive when an older editor submits an empty status', async () => {
+    const created = await request(server).post('/api/records/groups')
+      .send({ fields: { 集团名称: '旧停用集团', 资料状态: '停用' } }).expect(201)
+    const { id, version } = created.body.record
+    const edited = await request(server).put(`/api/records/groups/${id}`)
+      .send({ version, fields: { 集团名称: '旧停用集团改名', 资料状态: null } }).expect(200)
+    expect(edited.body.record).toMatchObject({ id, availability: 'archived', fields: { 资料状态: '归档' } })
+  })
   it('keeps contacts versioned and gives Label only active entity and contact fields with a separate token', async () => {
     const entity = repository.createRecord({ kind: 'entities', fields: { 全名: '样品主体甲', 简称: null, 主体用途: ['我方主体'], 所属集团: [], 税号: 'private-tax', 登记地址: 'private-address', 营业执照: [], 其他资质: [], 资料状态: '正常' }, actorAuthUserId: 'admin' })
     const labelServer = await startServer(createApp(repository, { labelToken: 'local-label-service-token' }))

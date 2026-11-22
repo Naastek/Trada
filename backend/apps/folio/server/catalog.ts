@@ -25,7 +25,7 @@ const link = (name: string, target: RecordKind, required = false, single = false
 const attachment = (name: string): CatalogField => ({ name, type: 'attachment' })
 
 export const CATALOGS: readonly Catalog[] = [
-  { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [text('集团名称', true), select('集团类型', ['集团', '品牌']), text('简称'), multiSelect('往来角色', ['客户', '供应商']), select('资料状态', status)] },
+  { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [text('集团名称', true), text('简称'), multiSelect('往来角色', ['客户', '供应商']), select('资料状态', status)] },
   { key: 'entities', label: '主体', nameField: '全名', fields: [text('全名', true), text('简称'), multiSelect('主体用途', ['我方主体', '往来主体']), multiSelect('往来角色', ['客户', '供应商']), link('所属集团', 'groups', false, true), text('税号'), text('登记地址'), attachment('营业执照'), attachment('其他资质'), select('资料状态', status)] },
   { key: 'products', label: '产品', nameField: '产品名称', fields: [text('产品名称', true), text('品牌'), select('资料状态', status)] },
   // 规格名称由包装事实生成；它不是另一个可编辑或同步冲突来源。
@@ -62,14 +62,18 @@ function plainObject(value: unknown): value is Record<string, unknown> { return 
 function nonBlank(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 }
 function validDate(value: string) { if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const date = new Date(`${value}T00:00:00.000Z`); return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value }
 
-export function normalizeFields(kind: RecordKind, input: unknown, unifiedProducts?: boolean): CatalogFields {
+export function normalizeFields(kind: RecordKind, input: unknown, unifiedProducts?: boolean, preserveEmptyStatus = false): CatalogFields {
   if (!plainObject(input)) throw new HttpError(400, 'fields 必须是对象')
   const catalog = catalogFor(kind, unifiedProducts); const allowed = new Map(catalog.fields.map((field) => [field.name, field])); const normalized: CatalogFields = {}
   const hasPackaging = kind === 'skus' || catalog === unifiedProductCatalog
-  for (const name of Object.keys(input)) if (!allowed.has(name)) throw new HttpError(400, `不支持字段：${name}`)
+  for (const name of Object.keys(input)) if (!allowed.has(name) && !(kind === 'groups' && name === '集团类型')) throw new HttpError(400, `不支持字段：${name}`)
   for (const field of catalog.fields) {
     const source = field.name === '资料状态' ? normalizeLifecycleStatus(input[field.name]) : input[field.name]
     if (field.derived) continue
+    if (field.name === '资料状态' && (source == null || typeof source === 'string' && !source.trim())) {
+      normalized[field.name] = preserveEmptyStatus || kind === 'skus' || kind === 'memberships' ? null : '正常'
+      continue
+    }
     if (source === undefined || source === null) {
       if (field.required) throw new HttpError(400, `${field.name}为必填项`)
       normalized[field.name] = field.type === 'link' || field.type === 'multiSelect' || field.type === 'attachment' ? [] : null

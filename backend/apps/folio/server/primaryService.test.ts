@@ -139,16 +139,24 @@ it.each([
   } finally { await service.stop(); repository.close() }
 })
 
-it('writes only Folio values, repairs changed/deleted copies, and never imports remote-only rows', async () => {
+it.each([false, true])('backs up with or without a legacy group type column (%s)', async (legacyColumn) => {
   const repository = createRepository(':memory:', { primary: true })
   const fixture = primaryBackupFixture()
-  const service = createPrimaryService(repository, createFeishuClient(fixture.config, fixture.fetcher))
+  const fetcher: typeof fetch = async (input, init) => {
+    const response = await fixture.fetcher(input, init)
+    if (!legacyColumn || !String(input).includes('/tables/tbl_groups/fields')) return response
+    const body = await response.json()
+    body.data.items.push({ field_id: 'fld_legacy_group_type', field_name: '集团类型', type: 3 })
+    return Response.json(body)
+  }
+  const service = createPrimaryService(repository, createFeishuClient(fixture.config, fetcher))
   try {
     const record = repository.createRecord({ kind: 'groups', fields: normalizeFields('groups', { 集团名称: '正式客户', 往来角色: ['客户'], 资料状态: '正常' }), actorAuthUserId: 'admin' })
     await service.run()
     const remote = fixture.records.get('groups')!
     expect(remote).toHaveLength(1)
     expect(remote[0].fields).toMatchObject({ 'Folio ID': record.id, Folio编号: record.code, Folio版本: 1, 集团名称: '正式客户' })
+    expect(remote[0].fields).not.toHaveProperty('集团类型')
     fixture.omitListings(true)
     remote[0].fields['集团名称'] = '飞书误改'
     await service.run()

@@ -6,9 +6,10 @@ import {
 import { Ellipsis, Pin } from 'lucide-react'
 import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
+import { Button } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar } from '@trada/ui/table'
-import type { Catalog, FolioRecord } from './api'
+import type { Catalog, CatalogField, FolioRecord } from './api'
 import {
   FOLIO_STATUS_FILTER_OPTIONS,
   catalogColumnField,
@@ -48,6 +49,9 @@ export function FolioTruncatedText({ value }: { value: string }) {
 
 type CatalogRowEditor = {
   record: FolioRecord | null
+  activeField?: string
+  activeValue?: unknown
+  draftUnit?: unknown
   renderCell: (key: string) => ReactNode
   actions: ReactNode
 }
@@ -72,6 +76,9 @@ export type FolioCatalogTableProps = {
   rowEditor?: CatalogRowEditor
   frozenColumns?: readonly string[]
   onToggleFrozen?: (key: string) => void
+  onStageSelect?: (records: readonly FolioRecord[], field: CatalogField, value: string) => void
+  pendingDraftIds?: readonly string[]
+  parkedUnits?: Record<string, unknown>
   onEditCell?: (record: FolioRecord, field: string) => void
   renderCell: (record: FolioRecord, columnKey: string) => ReactNode
 }
@@ -133,28 +140,70 @@ export function FolioCatalogTable({
   toolbarActions,
   rowEditor,
   onEditCell,
+  onStageSelect,
+  pendingDraftIds,
+  parkedUnits,
   frozenColumns: frozen,
   onToggleFrozen,
   renderCell,
 }: FolioCatalogTableProps) {
-  const allColumns = useMemo(() => folioTableColumns(catalog), [catalog])
-  const dataColumns = useMemo(() => allColumns.filter(column => column.key !== 'actions'), [allColumns])
-  const hasActions = Boolean(rowEditor)
-  const columns = hasActions ? allColumns : dataColumns
+  const columns = useMemo(() => folioTableColumns(catalog).filter(column => column.key !== 'actions'), [catalog])
   const tableRef = useRef<HTMLTableElement>(null)
+  const controlsRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const viewport = tableRef.current?.closest<HTMLElement>('.folio-table-wrap')
+    const shell = viewport?.closest<HTMLElement>('.app-shell__main-viewport, .folio-embedded__viewport')
+    if (!viewport) return
+    const fitHeight = () => {
+      const bottom = shell?.getBoundingClientRect().bottom ?? window.innerHeight
+      const top = viewport.getBoundingClientRect().top + (shell?.scrollTop ?? window.scrollY)
+      viewport.style.setProperty('--trada-table-viewport-max-height', `${Math.max(144, Math.floor(bottom - top - 12))}px`)
+    }
+    fitHeight()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fitHeight)
+    for (const element of [shell, controlsRef.current, viewport.parentElement?.parentElement]) {
+      if (element) observer?.observe(element)
+    }
+    window.addEventListener('resize', fitHeight)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', fitHeight)
+    }
+  }, [])
+  const [naturalWidths, setNaturalWidths] = useState<Record<string, number>>({})
+  const [manualWidths, setManualWidths] = useState<Record<string, number>>({})
+  const resize = useRef<{ key: string; pointerId: number; x: number; width: number } | null>(null)
+
+  // Capture intrinsic widths before distributing any spare viewport width.
+  // Keeping those bases stable makes entering and leaving edit mode layout-neutral.
+  useLayoutEffect(() => {
+    const header = tableRef.current?.tHead?.rows[0]
+    if (!header || !columns.length) return
+    const measured = Object.fromEntries(columns.map(({ key }, index) => [key, header.cells[index].getBoundingClientRect().width]))
+    if (Object.values(measured).some(width => width <= 0)) return
+    setNaturalWidths(current => columns.every(({ key }) => key in current) ? current : { ...measured, ...current })
+  }, [columns])
+
+  const hasWidths = columns.every(({ key }) => naturalWidths[key] > 0)
+  const baseWidth = (key: string) => manualWidths[key] ?? naturalWidths[key]
+  const tableWidth = columns.reduce((sum, { key }) => sum + baseWidth(key), 0)
+  const automatic = columns.filter(({ key }) => manualWidths[key] === undefined)
+  const flexible = automatic.length ? automatic : columns.slice(-1)
+  const resizeColumn = (key: string, width: number) => {
+    setManualWidths(current => ({ ...current, [key]: Math.max(80, Math.round(width)) }))
+  }
   const [sticky, setSticky] = useState<{ offsets: Record<string, number>; width: number }>({ offsets: {}, width: 0 })
 
   useLayoutEffect(() => {
     const header = tableRef.current?.tHead?.rows[0]
     const viewport = tableRef.current?.closest('.folio-table-wrap')
-    const actions = hasActions ? header?.cells[dataColumns.length] : undefined
     if (!header || !viewport) return
     const measure = () => {
       const offsets: Record<string, number> = {}
       let width = 0
       // Keep a strip of the scrollable columns visible even with multiple frozen columns.
-      const available = viewport.clientWidth - (actions?.getBoundingClientRect().width ?? 0) - 48
-      dataColumns.forEach(({ key }, index) => {
+      const available = viewport.clientWidth - 96
+      columns.forEach(({ key }, index) => {
         if (!frozen?.includes(key)) return
         const cellWidth = header.cells[index].getBoundingClientRect().width
         if (width + cellWidth > available) return
@@ -170,7 +219,54 @@ export function FolioCatalogTable({
     observer.observe(viewport)
     Array.from(header.cells).forEach(cell => observer.observe(cell))
     return () => observer.disconnect()
-  }, [dataColumns, frozen, hasActions])
+  }, [columns, frozen])
+
+  useLayoutEffect(() => {
+    const table = tableRef.current
+    const viewport = table?.closest('.folio-table-wrap')
+    const actions = table?.querySelector<HTMLElement>('.folio-row-action-overlay')
+    const overlay = table?.querySelector<HTMLElement>('.folio-cell-editor-overlay')
+    const actionCell = actions?.parentElement
+    if (!actions || !actionCell || !viewport) return
+    const fit = () => {
+      const bounds = viewport.getBoundingClientRect()
+      const end = bounds.left + viewport.clientLeft + viewport.clientWidth - 8
+      const start = bounds.left + viewport.clientLeft + 8
+      const actionWidth = actions.offsetWidth
+      let actionLeft = Math.max(start, end - actionWidth)
+      if (overlay?.parentElement) {
+        const cell = overlay.parentElement.getBoundingClientRect()
+        const frozenStart = Math.min(end - 72, start + (overlay.parentElement.classList.contains('folio-frozen-cell') ? 0 : sticky.width))
+        const visibleStart = Math.max(cell.left + 12, frozenStart)
+        const visibleEnd = Math.min(cell.right - 4, end)
+        if (cell.right > frozenStart && cell.left < end) {
+          const editorWidth = Math.max(72, visibleEnd - visibleStart)
+          let editorLeft = Math.max(frozenStart, Math.min(visibleStart, end - editorWidth))
+          // Where the editor needs the right edge, put this row's actions just to its left.
+          if (editorLeft + editorWidth > actionLeft - 6 && actionLeft - editorLeft < 78) {
+            editorLeft = Math.max(editorLeft, Math.min(end - editorWidth, start + actionWidth + 6))
+            actionLeft = Math.max(start, editorLeft - actionWidth - 6)
+          }
+          const editorRight = actionLeft > editorLeft ? Math.min(editorLeft + editorWidth, actionLeft - 6) : editorLeft + editorWidth
+          overlay.style.left = `${editorLeft - cell.left}px`
+          overlay.style.width = `${editorRight - editorLeft}px`
+        } else {
+          overlay.style.left = '12px'
+          overlay.style.width = ''
+        }
+      }
+      actions.style.left = `${actionLeft - actionCell.getBoundingClientRect().left}px`
+    }
+    fit()
+    viewport.addEventListener('scroll', fit, { passive: true })
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
+    observer?.observe(viewport)
+    observer?.observe(actions)
+    return () => {
+      viewport.removeEventListener('scroll', fit)
+      observer?.disconnect()
+    }
+  }, [Boolean(rowEditor), rowEditor?.record?.id, rowEditor?.activeField, manualWidths, sticky.width])
 
   function frozenCell(key: string) {
     const offset = sticky.offsets[key]
@@ -179,6 +275,8 @@ export function FolioCatalogTable({
 
   const [filters, setFilters] = useState<Record<string, string[]>>({})
   const [groupBy, setGroupBy] = useState('')
+  const [checkedRows, setCheckedRows] = useState<string[]>([])
+  const [assignment, setAssignment] = useState({ key: '', value: '' })
   const edited = rowEditor?.record
   const dimensions = (CATALOG_DIMENSIONS[catalog.key] ?? []).flatMap(name =>
     catalog.fields.filter(field => field.name === name))
@@ -212,6 +310,27 @@ export function FolioCatalogTable({
       groups.set(key, group)
     }
   }
+  const orderedGroups = [...groups].sort(([, left], [, right]) => compareLocaleStrings(left.label, right.label))
+  const displayedRows = groupBy ? orderedGroups.flatMap(([, group]) => group.records) : visibleRows
+  const checkedVisibleRows = displayedRows.filter(record => checkedRows.includes(record.id))
+  const bulkEnabled = Boolean(onStageSelect) && !disabled && (!rowEditor || Boolean(edited))
+  const singleSelectColumns = columns.filter(({ key }) => {
+    const field = catalogColumnField(catalog, key)
+    return field?.type === 'select' && !field.derived && Boolean(field.options?.length)
+  })
+  const sourceColumn = singleSelectColumns.find(({ key }) => catalogColumnField(catalog, key)?.name === rowEditor?.activeField)
+  const sourceField = sourceColumn && catalogColumnField(catalog, sourceColumn.key)
+  const sourceValue = rowEditor?.activeValue
+  const sourceIndex = displayedRows.findIndex(record => record.id === edited?.id)
+  const fillTargets = sourceColumn && sourceIndex >= 0 ? checkedVisibleRows.filter(record =>
+    displayedRows.indexOf(record) > sourceIndex && editableField(record, sourceColumn.key)) : []
+  const canFill = bulkEnabled && edited && sourceColumn && editableField(edited, sourceColumn.key) && fillTargets.length > 0 && typeof sourceValue === 'string' && sourceField?.options?.includes(sourceValue)
+  const assignColumn = singleSelectColumns.find(({ key }) => key === assignment.key)
+  const assignField = assignColumn && catalogColumnField(catalog, assignColumn.key)
+  const assignTargets = assignColumn ? checkedVisibleRows.filter(record => editableField(record, assignColumn.key)) : []
+  function fillDown() {
+    if (canFill && sourceField && typeof sourceValue === 'string') onStageSelect?.(fillTargets, sourceField, sourceValue)
+  }
   const visibleEmptyKind = emptyKind ?? (visibleRows.length ? null : 'filtered')
   function headerLabel(key: string) {
     if (catalog.key === 'locations' && key === catalog.nameField) return '地点名称'
@@ -227,49 +346,68 @@ export function FolioCatalogTable({
   function editableField(record: FolioRecord, key: string) {
     const field = catalogColumnField(catalog, key)
     if (!field || field.derived || record.readonlyFields?.includes(field.name)) return
-    if ((field.name === '每包装净重' || field.name === '净重单位') && usesDerivedNetWeight(catalog, record.fields['计量单位'])) return
+    if ((field.name === '每包装净重' || field.name === '净重单位') && usesDerivedNetWeight(catalog, edited?.id === record.id ? rowEditor?.draftUnit : parkedUnits && Object.hasOwn(parkedUnits, record.id) ? parkedUnits[record.id] : record.fields['计量单位'])) return
     return field
   }
 
-  function renderEditingRow(key: string) {
-    return <tr key={key} className="folio-row-edit" aria-label={`${catalog.label}行编辑`}>
-      {dataColumns.map(column => <td key={column.key} {...frozenCell(column.key)}>
-        {edited && editableField(edited, column.key) ? <div className="folio-cell-size-reference" aria-hidden="true">{renderCell(edited, column.key)}</div> : null}
-        {rowEditor?.renderCell(column.key)}
-      </td>)}
-      <td className="folio-actions-cell">{rowEditor?.actions}</td>
+  function renderNewRecord() {
+    return <tr key="new-record" className="folio-row-edit" aria-label={`${catalog.label}行编辑`}>
+      {columns.map((column, index) => {
+        const frozenProps = frozenCell(column.key)
+        return <td key={column.key} {...frozenProps} className={`folio-data-cell ${frozenProps.className ?? ''}`}>
+          {rowEditor?.renderCell(column.key)}
+          {index === columns.length - 1 ? <div className="folio-row-action-overlay">{rowEditor?.actions}</div> : null}
+        </td>
+      })}
     </tr>
   }
 
   function renderRecord(record: FolioRecord) {
-    if (edited?.id === record.id) return renderEditingRow(record.id)
+    const editing = edited?.id === record.id
+    const pending = pendingDraftIds?.includes(record.id)
+    const selectable = Boolean(onStageSelect) && singleSelectColumns.some(({ key }) => editableField(record, key))
     const code = record.code?.trim() || '待编号'
-    const locked = disabled || hasActions
-    return <tr className="folio-table__row" key={record.id}>
-      {dataColumns.map(column => {
+    return <tr className={editing ? 'folio-table__row folio-row-edit' : 'folio-table__row'}
+      aria-label={editing ? `${catalog.label}行编辑` : undefined} key={record.id}>
+      {columns.map((column, index) => {
         const field = onEditCell && editableField(record, column.key)
-        return <td key={column.key} {...frozenCell(column.key)}>
+        const active = Boolean(editing && field && rowEditor?.activeField === field.name)
+        const frozenProps = frozenCell(column.key)
+        return <td key={column.key} {...frozenProps} className={`folio-data-cell ${frozenProps.className ?? ''}`}>
           {column.key === 'code'
-            ? <button className="folio-cell-action folio-code-action" type="button" disabled={locked}
-                aria-label={`查看资料 · ${code}`} title="打开完整资料详情" onClick={() => onOpen(record)}>{code}</button>
+            ? <div className="folio-row-identity">
+                {selectable && visibleRows.some(row => row.id === record.id) ? <input type="checkbox"
+                  aria-label={`选择资料 · ${code}`} disabled={!bulkEnabled} checked={checkedRows.includes(record.id)}
+                  onChange={event => {
+                    const checked = event.currentTarget.checked
+                    setCheckedRows(current => checked ? [...current, record.id] : current.filter(id => id !== record.id))
+                  }} /> : null}
+                <button className="folio-cell-action folio-code-action" type="button" disabled={disabled || Boolean(rowEditor)}
+                  aria-label={`查看资料 · ${code}`} title="打开完整资料详情" onClick={() => onOpen(record)}>{code}</button>
+                {pending ? <span className="folio-pending-draft" title="点击任一可编辑格继续">草稿</span> : null}
+              </div>
             : onEditCell && field
-              ? <button className="folio-cell-action" type="button" disabled={locked}
+              ? <button className="folio-cell-action" type="button" disabled={disabled || Boolean(rowEditor && !edited)}
+                  style={active ? { visibility: 'hidden' } : undefined}
                   aria-label={`编辑${headerLabel(column.key)} · ${record.code ?? String(record.fields[catalog.nameField])}`}
                   onClick={() => onEditCell(record, field.name)}>{renderCell(record, column.key)}</button>
               : renderCell(record, column.key)}
+          {active ? <div className="folio-cell-editor-overlay">{rowEditor?.renderCell(column.key)}</div> : null}
+          {editing && index === columns.length - 1 ? <div className="folio-row-action-overlay">{rowEditor?.actions}</div> : null}
         </td>
       })}
-      {hasActions ? <td className="folio-actions-cell" /> : null}
     </tr>
   }
 
   return (
     <>
-      <TableToolbar actions={toolbarActions} label={`筛选${catalog.label}`} summary={`当前 ${visibleRows.length} 条`}
+      <div ref={controlsRef} className="folio-catalog-controls">
+      <TableToolbar className="folio-catalog-toolbar" actions={toolbarActions} label={`筛选${catalog.label}`} summary={`当前 ${visibleRows.length} 条`}
         onReset={query || statusScope !== 'active' || scoped || activeFilters.length ? () => {
           setFilters({})
           onResetFilters()
         } : undefined}>
+        <span className="folio-filter-caption">筛选</span>
         <ChoiceSelectControl
           label="资料状态"
           ariaLabel="筛选资料状态"
@@ -297,21 +435,53 @@ export function FolioCatalogTable({
             }))} />
         })}
         {catalog.key in CATALOG_DIMENSIONS ? <ChoiceSelectControl
-          label="分组" ariaLabel="分组" allLabel="不分组" sortOptions={false}
+          label="分组" ariaLabel="分组" allLabel="分组" showEmptyOption={false} sortOptions={false}
           selectedValues={groupBy ? [groupBy] : []}
-          options={[...dimensions.map(field => field.name), '资料状态'].map(value => ({
+          options={[{ value: 'none', label: '不分组' }, ...[...dimensions.map(field => field.name), '资料状态'].map(value => ({
             value, label: `按${headerLabel(value)}分组`,
-          }))}
-          onSelectedValuesChange={values => setGroupBy(values[0] ?? '')}
+          }))]}
+          onSelectedValuesChange={values => setGroupBy(values[0] === 'none' ? '' : values[0] ?? '')}
         /> : null}
         <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder={catalog.key === 'locations' ? '搜索地点名称、集团或编号' : '搜索名称、简称或编号'} size="compact" value={query} onValueChange={onQueryChange} />
       </TableToolbar>
-      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" viewportProps={{ style: { '--folio-frozen-width': `${sticky.width}px` } as CSSProperties }}>
-        <table className={hasActions ? "folio-table folio-table--editing" : "folio-table"} ref={tableRef}>
-          <DataTableColumnGroup columns={columns} />
+      {onStageSelect && checkedVisibleRows.length > 0 ? <div className="folio-batch-controls" role="group" aria-label="给选中行填值">
+        <span>已选 {checkedVisibleRows.length} 行</span>
+        <Button disabled={!canFill} title="选中要填充的行，再点击上方的单选格。快捷键 Ctrl+D"
+          onClick={fillDown}>向下填充</Button>
+        <ChoiceSelectControl label="赋值字段" ariaLabel="统一赋值字段" selectedValues={assignment.key ? [assignment.key] : []}
+          options={singleSelectColumns.filter(({ key }) => checkedVisibleRows.some(record => editableField(record, key)))
+            .map(({ key }) => ({ value: key, label: headerLabel(key) }))}
+          allLabel="选择字段" disabled={!bulkEnabled}
+          onSelectedValuesChange={values => setAssignment({ key: values[0] ?? '', value: '' })} />
+        {assignField ? <ChoiceSelectControl label="赋值选项" ariaLabel="统一赋值选项"
+          selectedValues={assignment.value ? [assignment.value] : []}
+          options={(assignField.options ?? []).map(value => ({ value, label: value }))}
+          allLabel="选择值" disabled={!bulkEnabled}
+          onSelectedValuesChange={values => setAssignment(current => ({ ...current, value: values[0] ?? '' }))} /> : null}
+        <Button disabled={!bulkEnabled || !assignment.value || !assignTargets.length} onClick={() => {
+          if (assignField) onStageSelect(assignTargets, assignField, assignment.value)
+        }}>统一赋值到草稿</Button>
+      </div> : null}
+      </div>
+      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" viewportProps={{ tabIndex: -1, style: { '--folio-frozen-width': `${sticky.width}px` } as CSSProperties }}>
+        <table className="folio-table folio-catalog-table" ref={tableRef} onKeyDown={event => {
+          if (canFill && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
+            event.preventDefault()
+            fillDown()
+          }
+        }}
+          style={hasWidths ? { tableLayout: 'fixed', width: `max(100%, ${tableWidth}px)` } : undefined}>
+          {hasWidths ? <colgroup>{columns.map(({ key }) => {
+            const grows = flexible.some(column => column.key === key)
+            // Leave one data column automatic so it absorbs subpixel rounding.
+            const width = key === flexible.at(-1)?.key ? undefined : grows
+              ? `calc(${baseWidth(key)}px + max(0px, 100cqi - ${tableWidth}px) / ${flexible.length})`
+              : baseWidth(key)
+            return <col key={key} style={{ width }} />
+          })}</colgroup> : <DataTableColumnGroup columns={columns} />}
           <thead>
             <tr>
-              {dataColumns.map((column) => (
+              {columns.map((column) => (
                 <th key={column.key} {...frozenCell(column.key)} aria-sort={sort?.field === column.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
                   <div className="folio-column-heading">
                     <button className="folio-sort" type="button" onClick={() => onSort(column.key)}>
@@ -330,21 +500,44 @@ export function FolioCatalogTable({
                       </Popover>
                     </MenuTrigger>
                   </div>
+                  {hasWidths ? <span className="folio-column-resize" role="separator" aria-orientation="vertical"
+                    aria-label={`调整${headerLabel(column.key)}列宽`} tabIndex={0}
+                    onPointerDown={event => {
+                      if (event.button !== 0) return
+                      event.preventDefault()
+                      const width = event.currentTarget.closest('th')?.getBoundingClientRect().width
+                      if (!width) return
+                      resize.current = { key: column.key, pointerId: event.pointerId, x: event.clientX, width }
+                      event.currentTarget.setPointerCapture(event.pointerId)
+                    }}
+                    onPointerMove={event => {
+                      const drag = resize.current
+                      if (drag?.key === column.key && drag.pointerId === event.pointerId) {
+                        resizeColumn(column.key, drag.width + event.clientX - drag.x)
+                      }
+                    }}
+                    onLostPointerCapture={() => { resize.current = null }}
+                    onKeyDown={event => {
+                      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
+                      const width = event.currentTarget.closest('th')?.getBoundingClientRect().width
+                      if (!width) return
+                      event.preventDefault()
+                      resizeColumn(column.key, width + (event.key === 'ArrowRight' ? 16 : -16))
+                    }} /> : null}
                 </th>
               ))}
-              {hasActions ? <th className="folio-actions-cell" aria-label="操作" /> : null}
             </tr>
           </thead>
           <tbody>
             {[
-              ...(rowEditor && !edited ? [renderEditingRow('new-record')] : []),
+              ...(rowEditor && !edited ? [renderNewRecord()] : []),
               ...(detachedEditor ? [
                 <tr key="detached-editor" className="folio-draft-notice">
                   <td colSpan={columns.length}><span className="folio-group-heading" role="status">当前筛选外的草稿已置顶保留</span></td>
                 </tr>,
-                renderEditingRow(edited.id),
+                renderRecord(edited),
               ] : []),
-              ...(groupBy ? [...groups].sort(([, left], [, right]) => compareLocaleStrings(left.label, right.label))
+              ...(groupBy ? orderedGroups
                 .flatMap(([key, group]) => [
                   <tr key={`group:${key}`} className="folio-table__group">
                     <th colSpan={columns.length}><span className="folio-group-heading" title={group.label}>{group.label} · {group.records.length} 条</span></th>

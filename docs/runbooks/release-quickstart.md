@@ -65,7 +65,7 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 | 错误 | 原因 | 处理 |
 |---|---|---|
 | `shared-runtime-changed` / `configuration-or-root-dependency-changed` | 改了共享包或根配置 | 计划直接选择完整安装器，无需额外审批 |
-| `Folio is persistently fenced` | 后端发布遇到生产 read-model journal | 按计划显式处理 read-model；失败态用 `--recover-failed-commit`。正常 `active` 保护记录允许经过校验的纯前端发布 |
+| `Folio is persistently fenced` | 后端发布缺少已验证的保护记录绑定，或完整发布未声明 read-model 处理 | 核对运行目录及保护记录。完整发布使用 `--folio-read-model`，失败态按 `--recover-failed-commit` 恢复 |
 | `deployment-tools-update-required` | 同一提交混合工具和业务改动 | 计划直接选择同一 SHA 的完整发布，不再分两次 |
 | `migration-review-required` | 改了迁移 / seed | 说明影响并取得一次确认后使用 `--confirm-risky-change`，无需回执 |
 | `deploy.lock` / 维护门未释放 | 有发布进行中或中断 | 先跑 `deploy:status`，核对 journal 和证据，不要手工删锁 |

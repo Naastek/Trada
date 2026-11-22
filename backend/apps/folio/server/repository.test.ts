@@ -11,7 +11,7 @@ describe('Folio SQLite repository', () => {
   let directory = ''; let database = ''; let repository: Repository
   beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'folio-repository-')); database = join(directory, 'folio.sqlite'); repository = createRepository(database) })
   afterEach(async () => { repository.close(); await rm(directory, { recursive: true, force: true }) })
-  const group = (name = '合成集团') => ({ '集团名称': name, '集团类型': null, '简称': null, '资料状态': null })
+  const group = (name = '合成集团') => ({ '集团名称': name, '简称': null, '资料状态': null })
 
   it('兼容旧状态且归档恢复不改变身份和历史引用', () => {
     const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '兼容资料', 资料状态: '使用中' }, actorAuthUserId: 'admin' })

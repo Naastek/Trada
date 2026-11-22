@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createHash } from 'node:crypto'
-import { lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { lstatSync, readFileSync, realpathSync, writeFileSync, fsyncSync, openSync, closeSync } from 'node:fs'
 import path from 'node:path'
-import { readJournal, assertStart } from './folio-read-model-cutover.mjs'
+import { readJournal, assertStart, releaseIdentity, rebindScopedRelease, restoreScopedRelease, installFence } from './folio-read-model-cutover.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const check = (ok, label) => { if (!ok) throw new Error(`Folio runtime fence: ${label}`) }
@@ -38,7 +38,7 @@ export function captureFolioFence(root, commit, config, unitContents, property, 
   check(dropText === `[Service]\nEnvironmentFile=${runtimeEnv}\nExecStartPre=/usr/bin/node ${installedGuard} assert-start --journal ${journalFile} --mode ${mode} --database ${config.sqlitePath} --source ${journal.sourceIdentity}\n`, 'drop-in directives drift')
   const deployRoot = path.dirname(path.dirname(root))
   check(path.dirname(root) === path.join(deployRoot, 'releases') && path.dirname(journal.previousRelease) === path.dirname(root) && journal.previousRelease !== root, 'release relationship drift')
-  const backupManifest = path.join(deployRoot, 'backups', path.basename(root) + '-quiesced', 'backup-manifest.json')
+  const backupManifest = path.join(deployRoot, 'backups', path.basename(root) + (journal.scopedBackup ? '' : '-quiesced'), 'backup-manifest.json')
   check(journal.backupDigest === hash(readFileSync(backupManifest)), 'backup binding drift')
   assertStart(journalFile, { mode, releasePath: root, commit, sqlitePath: config.sqlitePath, sourceIdentity: journal.sourceIdentity })
   for (const line of ['User=ubuntu', 'Group=ubuntu', 'UMask=0077', 'Environment=NODE_ENV=production', 'Environment=HOST=127.0.0.1', 'Environment=PORT=8797', 'Environment=PLATFORM_AUTH_MODE=required', 'Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176', 'Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session', 'NoNewPrivileges=true', 'PrivateTmp=true', 'ProtectSystem=full', `WorkingDirectory=${root}`, 'ExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start']) directive(unitContents, line)
@@ -63,15 +63,76 @@ export function configuredSourceIdentity(root, envFile, run, primaryBackupInitia
     ' "$3"
   `, 'fence-source', envFile, root, String(primaryBackupInitialized)])
 }
+function scopedBinding(action, planFile, candidate, run) {
+  const plan = JSON.parse(readFileSync(planFile, 'utf8'))
+  const entry = plan.expectedBackends?.folio
+  const fence = entry?.readModelFence
+  check(plan.mode === 'app' && plan.backendApps.includes('folio') && fence, 'missing planned Folio fence')
+  const { journalPath, guardPath, runtimeEnvPath, dropInPaths, journalBinding } = fence
+  const state = path.dirname(journalPath)
+  const deployRoot = path.dirname(path.dirname(entry.root))
+  const id = path.basename(candidate)
+  check(candidate === path.join(deployRoot, 'releases', id)
+    && planFile === path.join(deployRoot, 'rollbacks', id, 'frontend-plan.json'), 'invalid scoped release paths')
+  check(journalPath === path.join(state, 'pending.json') && guardPath === path.join(state, 'guard.mjs')
+    && runtimeEnvPath === path.join(state, 'runtime.env')
+    && dropInPaths.length === 1 && dropInPaths[0] === path.join(entry.config.unitDir, 'trada-folio.service.d/90-read-model-fence.conf'), 'invalid scoped fence paths')
+  const snapshot = path.join(path.dirname(planFile), 'folio-journal.previous.json')
+  const property = name => run('systemctl', ['show', 'trada-folio.service', `--property=${name}`, '--value'])
+  check(property('MainPID') === '0' && ['inactive', 'failed'].includes(property('ActiveState')), 'Folio must be stopped')
+  const installOptions = { journal: journalPath, guard: guardPath, dropIn: dropInPaths[0], runtimeEnv: runtimeEnvPath,
+    database: entry.config.sqlitePath, source: journalBinding.sourceIdentity }
+  if (action === 'rebind') {
+    const unit = path.join(entry.config.unitDir, 'trada-folio.service')
+    const source = (root, initialized) => configuredSourceIdentity(root, entry.config.envFile, run, initialized)
+    const actual = captureFolioFence(entry.root, entry.commit, entry.config, regular(unit, 0), property, {
+      readSourceIdentity: initialized => {
+        const original = source(entry.root, initialized)
+        check(source(candidate, initialized) === original, 'candidate changes configured source')
+        return original
+      },
+    })
+    check(JSON.stringify(actual) === JSON.stringify(fence), 'planned fence changed')
+    const backupBytes = readFileSync(path.join(deployRoot, 'backups', id, 'backup-manifest.json'))
+    const backup = JSON.parse(backupBytes)
+    check(backup.operation === `app-deploy:${id}` && backup.artifacts?.folio, 'Folio quiesced backup missing')
+    writeFileSync(snapshot, regular(journalPath, 0), { flag: 'wx', mode: 0o600 })
+    for (const file of [snapshot, path.dirname(snapshot)]) {
+      const fd = openSync(file, 'r')
+      try { fsyncSync(fd) } finally { closeSync(fd) }
+    }
+    rebindScopedRelease(journalPath, journalBinding, candidate, hash(backupBytes))
+    installFence(installOptions)
+  } else {
+    regular(snapshot, 0)
+    const previous = readJournal(snapshot)
+    check(previous.commit === entry.commit && previous.releasePath === entry.root
+      && releaseIdentity(entry.root).commit === entry.commit, 'snapshot does not match planned backend')
+    const previousGuard = path.join(entry.root, 'trada/tooling/scripts/ops/folio-read-model-cutover.mjs')
+    check(hash(readFileSync(previousGuard)) === fence.guardHash, 'previous guard changed')
+    restoreScopedRelease(journalPath, snapshot, candidate)
+    run('node', [previousGuard, 'install-fence', '--journal', journalPath, '--guard', guardPath,
+      '--drop-in', dropInPaths[0], '--runtime-env', runtimeEnvPath, '--database', installOptions.database, '--source', installOptions.source])
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const [mode, root, commit, configuration, ...extra] = process.argv.slice(2)
-    check(mode === 'capture' && !extra.length && process.getuid() === 0 && /^[0-9a-f]{40}$/.test(commit), 'invalid privileged capture')
-    const config = JSON.parse(configuration)
-    check([root, config.unitDir, config.envFile, config.sqlitePath].every(value => typeof value === 'string' && path.isAbsolute(value) && !/[\s%"\\]/.test(value)), 'invalid capture path')
     const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 10000, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-    const property = name => run('systemctl', ['show', 'trada-folio.service', `--property=${name}`, '--value'])
-    const unitContents = regular(path.join(config.unitDir, 'trada-folio.service'), 0)
-    console.log(JSON.stringify(captureFolioFence(root, commit, config, unitContents, property, { readSourceIdentity: (primaryBackupInitialized) => configuredSourceIdentity(root, config.envFile, run, primaryBackupInitialized) })))
-  } catch { console.error('Folio privileged runtime fence verification failed'); process.exitCode = 1 }
+    if (['rebind', 'restore'].includes(mode) && !configuration && process.getuid() === 0) {
+      scopedBinding(mode, root, commit, run)
+    } else {
+      check(mode === 'capture' && !extra.length && process.getuid() === 0 && /^[0-9a-f]{40}$/.test(commit), 'invalid privileged capture')
+      const config = JSON.parse(configuration)
+      check([root, config.unitDir, config.envFile, config.sqlitePath].every(value => typeof value === 'string' && path.isAbsolute(value) && !/[\s%"\\]/.test(value)), 'invalid capture path')
+      const property = name => run('systemctl', ['show', 'trada-folio.service', `--property=${name}`, '--value'])
+      const unitContents = regular(path.join(config.unitDir, 'trada-folio.service'), 0)
+      console.log(JSON.stringify(captureFolioFence(root, commit, config, unitContents, property, { readSourceIdentity: (primaryBackupInitialized) => configuredSourceIdentity(root, config.envFile, run, primaryBackupInitialized) })))
+    }
+  } catch (error) {
+    console.error(process.argv[2] === 'capture' ? 'Folio privileged runtime fence verification failed'
+      : error.message.startsWith('Folio runtime fence:') ? error.message : 'Folio privileged runtime fence operation failed')
+    process.exitCode = 1
+  }
 }

@@ -14,6 +14,18 @@ describe('Folio catalog normalization', () => {
   it('keeps optional blank text as null rather than an invented change', () => {
     expect(normalizeFields('groups', { '集团名称': 'QA 集团', '集团类型': null, '简称': '  ', '资料状态': null })['简称']).toBeNull()
   })
+  it.each([
+    ['groups', { 集团名称: 'QA 集团', 集团类型: '集团' }],
+    ['entities', { 全名: 'QA 主体' }],
+    ['products', { 产品名称: 'QA 产品' }],
+    ['locations', { 仓库名称: 'QA 地点' }],
+  ] as const)('defaults %s to normal and preserves explicit and legacy archives', (kind, fields) => {
+    for (const [stored, expected] of [[undefined, '正常'], [null, '正常'], ['', '正常'], ['使用中', '正常'], ['归档', '归档'], ['停用', '归档']]) {
+      const normalized = normalizeFields(kind, { ...fields, 资料状态: stored }, true)
+      expect(normalized['资料状态']).toBe(expected)
+      expect(normalized).not.toHaveProperty('集团类型')
+    }
+  })
   it('allows an unassigned group and keeps retired relationships out of daily catalogs', () => {
     expect(CATALOGS.map((catalog) => catalog.key)).not.toContain('memberships')
     expect(normalizeFields('entities', { 全名: 'QA 主体', 所属集团: [] })['所属集团']).toEqual([])

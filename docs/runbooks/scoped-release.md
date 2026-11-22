@@ -45,7 +45,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 | 显式 `--full` | 完整 |
 | 上次切换留下 `frontend-pending`、`app-pending` 或 `stoka-retirement-pending.json` | 拒绝所有发布模式，先恢复 |
 
-Folio 持久保护记录经校验且处于 `active` 时，经过源码范围校验的纯前端发布可以继续；不修改保护记录、后端服务或数据库。未完成的保护记录恢复仍在前端构建和切换之前阻断。不含 Folio 后端的局部发布也可继续，保留 Folio 的原运行目录、服务和 fence；涉及 Folio 后端或完整发布仍要求显式 `--folio-read-model` 处理。
+Folio 持久保护记录经校验且处于 `active` 时，纯前端和其他应用的局部发布可继续使用原保护记录。Folio 后端局部发布在停服并验证 SQLite 备份后更新目录、提交和备份摘要绑定，启动后检查受鉴权的就绪探针与实际运行目录。符合自动回滚条件时，先恢复旧保护记录和系统服务配置，再启动旧版。未完成的保护记录恢复会阻断构建和切换，完整发布仍使用 `--folio-read-model`。
 
 验证只覆盖实际影响。发布器继续执行目标备份、维护、身份、健康、构建文件哈希与匿名门禁验证，保护正在运行的数据。纯文档或测试不构成发布；无需上线时不要调用部署命令。
 

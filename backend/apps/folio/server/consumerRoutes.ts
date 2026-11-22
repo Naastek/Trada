@@ -8,7 +8,7 @@ import { projectionFields, type BaselineInput, type ProjectionConfig } from './p
 import type { Repository } from './repository.js'
 
 export type ConsumerApp = BaselineInput['sourceSystem']
-export const consumerCatalogFields = ['集团名称', '集团类型', '简称', '往来角色', '全名', '主体用途', '所属集团', '税号', '登记地址', '产品名称', '产品全名', '品牌', '所属产品', '规格名称', '每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位', '仓库名称', '所在地区', '详细地址', '联系人', '联系电话', '资料状态'] as const
+export const consumerCatalogFields = ['集团名称', '简称', '往来角色', '全名', '主体用途', '所属集团', '税号', '登记地址', '产品名称', '产品全名', '品牌', '所属产品', '规格名称', '每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位', '仓库名称', '所在地区', '详细地址', '联系人', '联系电话', '资料状态'] as const
 interface RegistrationService {
   reviewCustomer(input: CustomerIdentityReview): void
   registerBaseline(input: BaselineInput): { created: boolean }

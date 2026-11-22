@@ -73,7 +73,7 @@ function expectedManagedFields(config: FeishuConfig, kind: FeishuKind) {
     expected.set(fieldId, { name: field.name, types })
   }
   expected.set(table.codeFieldId, { name: '编号', types: [1005] })
-  if (Object.keys(table.fields).some((name) => !getCatalog(kind).fields.some((field) => field.name === name))) return null
+  if (Object.keys(table.fields).some((name) => !(kind === 'groups' && name === '集团类型') && !getCatalog(kind).fields.some((field) => field.name === name))) return null
   return expected
 }
 
@@ -95,8 +95,14 @@ export function convertDeletionSnapshot(config: FeishuConfig, kind: FeishuKind, 
     const live = byId.get(id)
     if (!live || live.field_name !== expected.name || !expected.types.includes(live.type)) return fail('Folio 受管字段的名称或类型已变化，需人工核对')
   }
+  const retiredGroupTypeId = kind === 'groups' ? config.tables.groups.fields['集团类型'] : undefined
+  const retiredGroupType = retiredGroupTypeId ? byId.get(retiredGroupTypeId) : undefined
+  if (retiredGroupTypeId && (managed.has(retiredGroupTypeId) || retiredGroupType && (retiredGroupType.field_name !== '集团类型' || retiredGroupType.type !== 3))) {
+    return fail('飞书已退役字段的映射不一致，需人工核对')
+  }
   const result: Record<string, unknown> = Object.create(null) as Record<string, unknown>
   for (const snapshot of beforeValue) {
+    if (snapshot.fieldId === retiredGroupTypeId) continue
     const live = byId.get(snapshot.fieldId)
     if (!live) return fail('删除快照引用的飞书字段已不存在，需人工核对')
     if (managed.has(snapshot.fieldId) || READ_ONLY_TYPES.has(live.type)) continue

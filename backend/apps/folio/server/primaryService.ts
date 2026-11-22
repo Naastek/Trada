@@ -177,8 +177,8 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
           for (const field of definitions) {
             if (formulas.has(field.name) || omitted.has(field.name)) continue
             const column = aliases.get(field.name) ?? field.name
-            const value = unifiedStatus && field.name === lifecycleField
-              ? (archived ? '停用' : '使用中')
+            const value = field.name === lifecycleField
+              ? (unifiedStatus ? (archived ? '停用' : '使用中') : (archived ? '归档' : '正常'))
               : field.type === 'multiSelect' && values[field.name] == null ? [] : values[field.name]
             if (field.type === 'link') encoded[column] = (value as string[]).map(id => {
               const parentJob = store!.jobs().find(item => item.recordId === id && item.target === 'backup')

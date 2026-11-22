@@ -86,6 +86,7 @@ try_app_release() {
   app_has_stoka=0
   app_mutation=0
   app_schema_change=0
+  app_folio_fence=0
   app_maintenance=0
   app_backend_keys=()
   app_frontend_keys=()
@@ -117,6 +118,9 @@ try_app_release() {
       exit 1
     fi
   done
+  if node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1]));process.exit(p.expectedBackends?.folio?.readModelFence && p.backendApps.includes("folio") ? 0 : 1)' "$app_plan"; then
+    app_folio_fence=1
+  fi
   app_runtime_commit="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).runtimeCommit' "$app_plan")"
   if [[ -f "$app_state" ]]; then cp -- "$app_state" "$rollback_root/app-source.previous.json"; fi
   for ((i=0; i<${#app_backend_keys[@]}; i++)); do
@@ -259,6 +263,10 @@ APP_PREBUILT_REQUEST
   mv -- "$deployment_backup_stage" "$deployment_backup_root"
   node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" fsync-directory --directory "$deployment_backups_root"
   checkpoint app-backup
+  if [[ "$app_folio_fence" == 1 ]]; then
+    app_guarded sudo node "$release_root/trada/tooling/scripts/ops/folio-runtime-fence.mjs" rebind "$app_plan" "$release_root"
+    checkpoint app-folio-binding
+  fi
   for ((i=0; i<${#app_backend_keys[@]}; i++)); do
     app="${app_backend_keys[$i]}"
     case "$app" in
@@ -281,6 +289,9 @@ APP_PREBUILT_REQUEST
         ;;
     esac
     app_guarded app_backend_health "$app"
+    if [[ "$app" == folio && "$app_folio_fence" == 1 ]]; then
+      app_guarded sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-probe.mjs" wait "$folio_env_file" 180
+    fi
     app_runtime_config "$app" "$rollback_root/backend-config.json"
     node "$app_helper" backend-record "$rollback_root/app-backends.json" "$release_root" "$app" "$confirmed_release_head" "$rollback_root/backend-config.json"
     checkpoint "app-backend-$app"
@@ -390,7 +401,10 @@ app_exit() {
         *)
           local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck
         [[ "$app" != label ]] || service=trada-label
-          sudo systemctl stop "$service" || rollback_status=1
+          sudo systemctl stop "$service" || { rollback_status=1; continue; }
+          if [[ "$app" == folio && "${app_folio_fence:-0}" == 1 ]] && sudo test -e "$rollback_root/folio-journal.previous.json"; then
+            sudo node "$release_root/trada/tooling/scripts/ops/folio-runtime-fence.mjs" restore "$app_plan" "$release_root" || { rollback_status=1; continue; }
+          fi
           sudo cp -p -- "$rollback_root/$app.service" "$systemd_unit_dir/.$app.app-restore-$release_id" || rollback_status=1
           sudo mv -f -- "$systemd_unit_dir/.$app.app-restore-$release_id" "$systemd_unit_dir/$service.service" || rollback_status=1
           sudo systemctl daemon-reload || rollback_status=1

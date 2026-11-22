@@ -68,11 +68,42 @@ export function prepareNext(file, binding, expectedCommit) {
     if (release.commit !== binding.commit || binding.commit === j.commit || release.root === j.releasePath || !hex.test(binding.backupDigest)) throw new Error('Upgrade requires distinct verified candidate and backup digest')
     const previousBinding = { commit: j.commit, releasePath: j.releasePath, sourceIdentity: j.sourceIdentity, sqlitePath: j.sqlitePath, backupDigest: j.backupDigest }
     j.previousBindings = [...(j.previousBindings ?? []), previousBinding]
-    j.previousRelease = j.releasePath; j.releasePath = release.root; j.commit = binding.commit; j.backupDigest = binding.backupDigest
+    j.previousRelease = j.scopedBackup ? canonicalPath(binding.previousRelease) : j.releasePath
+    delete j.scopedBackup
+    j.releasePath = release.root; j.commit = binding.commit; j.backupDigest = binding.backupDigest
     j.phase = 'prepared'; j.history.push({ phase: 'prepared', at: new Date().toISOString(), previousBinding })
     persist(file, j); return j
   })
 }
+// The scoped controller has stopped Folio and durably recorded its rollback
+// state. Keep the active mode and source identity while changing the code binding.
+export function rebindScopedRelease(file, previous, candidate, backupDigest) {
+  return locked(file, () => {
+    const j = readJournal(file)
+    const release = releaseIdentity(candidate)
+    if (j.phase !== 'active' || j.commit !== previous.commit || j.releasePath !== previous.releasePath
+      || release.commit === j.commit || release.root !== candidate
+      || path.dirname(candidate) !== path.dirname(j.releasePath)
+      || candidate === j.releasePath || !hex.test(backupDigest)) throw new Error('Invalid scoped Folio binding')
+    persist(file, { ...j, previousRelease: j.releasePath, releasePath: release.root, commit: release.commit, backupDigest, scopedBackup: true })
+  })
+}
+
+export function restoreScopedRelease(file, snapshot, candidate) {
+  return locked(file, () => {
+    const current = readJournal(file)
+    const previous = readJournal(snapshot)
+    if (previous.phase !== 'active' || current.phase !== 'active'
+      || previous.sourceIdentity !== current.sourceIdentity || previous.sqlitePath !== current.sqlitePath
+      || previous.runtimeMode !== current.runtimeMode) throw new Error('Invalid scoped Folio rollback state')
+    if (JSON.stringify(current) === JSON.stringify(previous)) return
+    const release = releaseIdentity(candidate)
+    if (!current.scopedBackup || current.releasePath !== release.root || current.commit !== release.commit
+      || current.previousRelease !== previous.releasePath) throw new Error('Scoped Folio rollback candidate mismatch')
+    persist(file, previous)
+  })
+}
+
 export function prepareFailedCommit(file, binding, expectedCommit) {
   return locked(file, () => {
     const j = readJournal(file)

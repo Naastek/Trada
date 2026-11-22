@@ -159,11 +159,11 @@ it.each([false, { stoka: { baseUrl: 'http://127.0.0.1:1', token } }])('reports m
   expect(sent.body.primary.deliveries.find((job: { recordId: string; target: string }) => job.recordId === entity.id && job.target === 'projection')?.state).toBe('failed')
 })
 
-it('backfills available legacy records with an empty status using the existing FormDesk catalog eligibility', async () => {
+it('keeps available records eligible for FormDesk when an older client submits an empty status', async () => {
   const f = await fixture()
   const entity = await f.create('entities', customerFields)
   const edited = await request(f.server).put(`/api/records/entities/${entity.id}`).send({ version: 1, fields: { ...entity.fields, 资料状态: null } }).expect(200)
-  expect(edited.body.record).toMatchObject({ availability: 'available', fields: { 资料状态: null } })
+  expect(edited.body.record).toMatchObject({ availability: 'available', fields: { 资料状态: '正常' } })
   await f.sync()
   expect(f.formdesk.findFolioBindingSource('customers', entity.id)).toBeTruthy()
 })

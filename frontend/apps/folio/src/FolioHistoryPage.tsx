@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
 import { folioApi, type Bootstrap, type HistoryChange } from './api'
 import { FolioChangeList } from './FolioChangeList'
+import { historyModule, historyModules } from './historyValue'
 
 type Filters = { q: string; kind: string; actor: string; source: string; from: string; to: string }
 const empty: Filters = { q: '', kind: '', actor: '', source: '', from: '', to: '' }
@@ -16,7 +17,7 @@ function fromLocation(): Filters {
 }
 function requestFilters(filters: Filters) {
   return {
-    q: filters.q.trim(), kind: filters.kind, actor: filters.actor.trim(), source: filters.source,
+    q: filters.q.trim(), actor: filters.actor.trim(), source: filters.source,
     from: filters.from ? `${filters.from}T00:00:00+08:00` : '',
     to: filters.to ? `${filters.to}T23:59:59.999+08:00` : '',
   }
@@ -35,14 +36,22 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
     inFlight.current = true; setLoading(true); setError('')
     if (!next) { setChanges([]); setCursor(undefined) }
     try {
-      const result = await folioApi.allHistory({ ...requestFilters(filters), ...(next ? { cursor: next } : {}) })
-      if (requestId.current !== id) return
-      if (!Array.isArray(result.changes)) throw new Error('Invalid history response')
-      setChanges(previous => next ? [...new Map([...previous, ...result.changes].map(change => [change.id, change])).values()] : result.changes)
-      setCursor(result.nextCursor)
+      let page = next
+      let nextCursor: string | undefined
+      let matching: HistoryChange[]
+      do {
+        const result = await folioApi.allHistory({ ...requestFilters(filters), ...(page ? { cursor: page } : {}) })
+        if (requestId.current !== id) return
+        if (!Array.isArray(result.changes)) throw new Error('Invalid history response')
+        matching = filters.kind ? result.changes.filter(change => (historyModule(change, boot.records) || 'unknown') === filters.kind) : result.changes
+        nextCursor = result.nextCursor === page ? undefined : result.nextCursor
+        page = nextCursor
+      } while (!matching.length && page)
+      setChanges(previous => next ? [...new Map([...previous, ...matching].map(change => [change.id, change])).values()] : matching)
+      setCursor(nextCursor)
     } catch { if (requestId.current === id) setError('修改记录加载失败，请重试。') }
     finally { if (requestId.current === id) { setLoading(false); inFlight.current = false } }
-  }, [])
+  }, [boot.records])
   useEffect(() => { void load(applied); const sequence = requestId; return () => { sequence.current++ } }, [applied, load])
   useEffect(() => {
     const restore = () => { const filters = fromLocation(); setDraft(filters); setApplied(filters) }
@@ -59,16 +68,16 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
   const change = (key: keyof Filters, value: string) => setDraft(previous => ({ ...previous, [key]: value }))
   return <Page title="修改记录">
     {header}
-    <form className="folio-activity-filters" onSubmit={event => { event.preventDefault(); apply(draft) }}>
+    <form className="folio-activity-filters folio-history-filters" onSubmit={event => { event.preventDefault(); apply(draft) }}>
       <FilterGrid>
         <Field label="搜索资料或字段" type="search" value={draft.q} onChange={value => change('q', value)} />
-        <SelectField emptyLabel="全部类别" label="资料类别" value={draft.kind} onChange={value => change('kind', value)} options={[{ value: '', label: '全部类别' }, ...boot.catalogs.map(item => ({ value: item.key, label: item.label }))]} />
+        <SelectField emptyLabel="全部模块" label="资料模块" value={draft.kind} onChange={value => change('kind', value)} options={[{ value: '', label: '全部模块' }, ...Array.from(historyModules, ([value, label]) => ({ value, label })), { value: 'unknown', label: '模块未记录' }]} />
         <Field label="操作者" value={draft.actor} onChange={value => change('actor', value)} />
         <SelectField emptyLabel="全部来源" label="修改来源" value={draft.source} onChange={value => change('source', value)} options={[{ value: '', label: '全部来源' }, { value: 'folio', label: 'Folio' }, { value: 'feishu', label: '飞书' }, { value: 'application', label: '业务应用' }, { value: 'system', label: '系统' }]} />
         <Field label="记录开始日期" type="date" value={draft.from} onChange={value => change('from', value)} />
         <Field label="记录结束日期" type="date" value={draft.to} onChange={value => change('to', value)} />
+        <div className="folio-activity-actions"><Button type="submit" disabled={loading}>筛选</Button><Button disabled={loading} onClick={() => { setDraft(empty); apply(empty) }}>重置</Button><Button disabled={loading} onClick={() => void load(applied)}>刷新</Button></div>
       </FilterGrid>
-      <div className="folio-activity-actions"><Button type="submit" disabled={loading}>筛选</Button><Button disabled={loading} onClick={() => { setDraft(empty); apply(empty) }}>重置</Button><Button disabled={loading} onClick={() => void load(applied)}>刷新</Button></div>
     </form>
     {error ? <ErrorState message={error} action={<Button onClick={() => void load(applied)}>重试</Button>} /> : null}
     {loading ? <LoadingState message="正在加载修改记录" /> : null}

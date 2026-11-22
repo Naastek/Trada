@@ -9,7 +9,7 @@ import type { FeishuReadSnapshot } from './feishuSnapshot.js'
 import type { ReadModelPublishContext, ReadModelStore } from './readModelStore.js'
 
 const snapshot = (): FeishuReadSnapshot => ({ status: 'unpublished', tables: Object.fromEntries(FOLIO_KINDS.map((kind) => [kind, { fields: [], records: [] }])) as unknown as FeishuReadSnapshot['tables'] })
-const fields = (name = '合成集团') => ({ 集团名称: name, 集团类型: null, 简称: null, 资料状态: null })
+const fields = (name = '合成集团') => ({ 集团名称: name, 简称: null, 资料状态: null })
 
 describe('isolated Folio read-model publication storage', () => {
   let directory: string; let path: string; let repository: Repository; let store: ReadModelStore

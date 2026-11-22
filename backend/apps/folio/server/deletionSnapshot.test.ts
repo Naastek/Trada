@@ -21,6 +21,12 @@ describe('deletion snapshot conversion', () => {
     expect(converted).toEqual({ beforeFields: { '删除前备注': '删除前备注', 数量: 12.5, 单选: 'A', 多选: ['A', 'B'], 日期: 1_726_000_000_000, 已确认: true, 电话: '+86 13800000000', 链接: { text: '官网', link: 'https://example.test' } }, restoreBlockReason: null })
   })
 
+  it.each([true, false])('skips the retired group type in historical snapshots (column present: %s)', (present) => {
+    const live = present ? fields : fields.filter(field => field.field_id !== 'fld_group_type')
+    expect(convertDeletionSnapshot(config, 'groups', [snapshot('fld_group_type', '集团')], live))
+      .toEqual({ beforeFields: {}, restoreBlockReason: null })
+  })
+
   it('does not pretend an event without a field snapshot can restore extra fields', () => {
     expect(convertDeletionSnapshot(config, 'groups', null, fields)).toEqual({ beforeFields: null, restoreBlockReason: null })
   })

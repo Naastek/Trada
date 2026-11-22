@@ -151,9 +151,13 @@ describe('Folio runtime', () => {
     expect(screen.queryByRole('button', { name: /新增客户|新增供应商/ })).not.toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button', { name: /^编辑集团名称 · / }))
     const dialog = await screen.findByRole('row', { name: '往来集团行编辑' })
+    expect(within(dialog).queryByRole('combobox', { name: '选择标签' })).not.toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText('集团名称'), { target: { value: '切换格后保留' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^编辑标签 · / }))
+    expect(within(dialog).queryByRole('textbox', { name: '集团名称' })).not.toBeInTheDocument()
     expect(within(dialog).getByRole('combobox', { name: '选择标签' })).toHaveTextContent('已选 2 项')
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(saved?.['往来角色']).toEqual(['客户', '供应商']))
+    await waitFor(() => expect(saved).toMatchObject({ 集团名称: '切换格后保留', 往来角色: ['客户', '供应商'] }))
   })
   it('discards a late conflict lookup after switching from record A to record B', async () => {
     window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
@@ -245,22 +249,6 @@ describe('Folio runtime', () => {
       expect(button?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     }
     expect(mobileNavigation?.querySelector('[aria-current="page"]')).toHaveClass('mobile-menu__item--active')
-  })
-  it('exports the five Folio master-data catalogs with stable IDs and codes', async () => {
-    if (!URL.createObjectURL) Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => '' })
-    if (!URL.revokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => undefined })
-    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:folio-master-data')
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
-
-    renderFolio()
-    await screen.findByRole('heading', { name: '资料中心' })
-    fireEvent.click(screen.getByRole('button', { name: '导出共同资料' }))
-
-    const payload = JSON.parse(await (createObjectURL.mock.calls[0][0] as Blob).text())
-    expect(payload.exportedBy).toEqual({ authUserId: 'u1', displayName: '管理员' })
-    expect(payload.masterData.catalogs.map((item: { key: string }) => item.key)).toEqual(['groups', 'entities', 'products', 'skus', 'locations'])
-    expect(payload.masterData.records).toEqual([expect.objectContaining({ id: 'group-1', code: 'GRP-001', kind: 'groups' })])
-    expect(payload).not.toHaveProperty('contacts')
   })
   it('marks the current mobile software and preserves the workspace URL when it is clicked', async () => {
     window.history.replaceState(null, '', '/trada/folio/?view=entities&source=stoka#list')
@@ -412,8 +400,107 @@ describe('Folio runtime', () => {
     expect(screen.getByText('华东新集团')).toBeInTheDocument()
     expect(screen.getByText('供应商 · 1 条')).toBeInTheDocument()
     fireEvent.click(group)
-    fireEvent.click(await screen.findByRole('button', { name: '不分组' }))
+    fireEvent.click(await screen.findByRole('option', { name: '不分组' }))
     expect(screen.queryByText('供应商 · 1 条')).toBeNull()
+  })
+
+  it.each([
+    ['groups', '集团名称', '集团名称'],
+    ['entities', '全名', '全名'],
+    ['products', '产品名称', '产品名称'],
+    ['locations', '仓库名称', '地点名称'],
+  ])('switches rows in %s, restoring changed drafts and leaving untouched rows alone', async (kind, field, label) => {
+    const current = boot.catalogs.find(item => item.key === kind)!
+    const catalogs = boot.catalogs.map(item => item.key === kind && !item.fields.some(value => value.name === field)
+      ? { ...current, fields: [{ name: field, type: 'text' }] } : item)
+    const samples = [1, 2, 3].map(n => ({ ...record, id: String(n), kind, code: `QA-${n}`, fields: { [field]: `样例${n}`, 资料状态: '正常' } }))
+    window.history.replaceState(null, '', '/trada/folio/?view=' + kind)
+    vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap')
+      ? json({ ...boot, catalogs, records: samples }) : json({}))
+    renderFolio()
+    const cell = (n: number) => screen.getByRole('button', { name: `编辑${label} · QA-${n}` })
+    fireEvent.click(await screen.findByRole('button', { name: `编辑${label} · QA-1` }))
+    fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value: '第一行草稿' } })
+    fireEvent.click(cell(2))
+    expect(screen.getByRole('textbox', { name: label })).toHaveValue('样例2')
+    fireEvent.click(cell(3))
+    expect(screen.getAllByText('草稿')).toHaveLength(1)
+    fireEvent.click(cell(1))
+    expect(screen.getByRole('textbox', { name: label })).toHaveValue('第一行草稿')
+    expect(screen.getByRole('textbox', { name: label })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(await screen.findByRole('button', { name: '放弃修改' }))
+    await waitFor(() => expect(cell(1)).toHaveTextContent('样例1'))
+    expect(screen.queryByText('草稿')).not.toBeInTheDocument()
+  })
+
+  it('fills checked visible rows in displayed order and keeps the failed row draft after another row saves', async () => {
+    const names = ['验收源', '验收成功', '验收失败', '筛选外', '验收只读', '验收未选']
+    const samples = names.map((name, index) => ({
+      ...record, id: String(index), code: `QA-${index}`,
+      fields: { 集团名称: name, 资料状态: '正常', 往来角色: ['客户'] },
+      readonlyFields: index === 4 ? ['资料状态'] : [],
+    }))
+    const writes: string[] = []
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const path = String(url)
+      if (path.endsWith('/bootstrap')) return json({ ...boot, records: samples })
+      if (path.endsWith('/impact')) return json({ references: [] })
+      if (init?.method === 'PUT') {
+        const id = path.split('/').at(-1)!
+        writes.push(id)
+        return id === '2' ? json({ message: '验收拒绝' }, 400)
+          : json({ record: { ...samples[Number(id)], fields: JSON.parse(String(init.body)).fields, version: 2 } })
+      }
+      return json({})
+    })
+    renderFolio()
+    const cell = (id: number) => screen.getByRole('button', { name: `编辑资料状态 · QA-${id}` })
+    const row = (id: number) => within(screen.getByText(`QA-${id}`, { exact: true }).closest('tr')!)
+    for (const id of [1, 2, 3]) fireEvent.click(await screen.findByRole('checkbox', { name: `选择资料 · QA-${id}` }))
+    expect(screen.queryByRole('checkbox', { name: '选择资料 · QA-4' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '验收' } })
+    fireEvent.click(screen.getByRole('combobox', { name: '分组' }))
+    fireEvent.click(await screen.findByRole('option', { name: '按标签分组' }))
+    fireEvent.click(cell(0))
+    const status = screen.getByRole('combobox', { name: '选择资料状态' })
+    fireEvent.click(status)
+    fireEvent.click(await screen.findByRole('option', { name: '归档' }))
+    fireEvent.keyDown(status, { key: 'd', ctrlKey: true })
+    expect(writes).toEqual([])
+    for (const id of [1, 2]) expect(row(id).getByText('草稿')).toBeInTheDocument()
+    expect(row(5).queryByText('草稿')).not.toBeInTheDocument()
+    fireEvent.click(cell(1))
+    expect(screen.getByRole('combobox', { name: '选择资料状态' })).toHaveTextContent('归档')
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: '选择资料状态' })).not.toBeInTheDocument())
+    fireEvent.click(cell(2))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('验收拒绝')).toBeInTheDocument()
+    fireEvent.click(cell(5))
+    fireEvent.click(cell(2))
+    expect(screen.getByRole('combobox', { name: '选择资料状态' })).toHaveTextContent('归档')
+    expect(screen.getByText('验收拒绝')).toBeInTheDocument()
+    expect(writes).toEqual(['1', '2'])
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
+    expect(row(3).queryByText('草稿')).not.toBeInTheDocument()
+  })
+
+  it('assigns a single-select option only to the checked row draft', async () => {
+    const other = { ...record, id: 'group-2', code: 'GRP-002' }
+    vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap')
+      ? json({ ...boot, records: [record, other] }) : json({}))
+    renderFolio()
+    fireEvent.click(await screen.findByRole('checkbox', { name: '选择资料 · GRP-002' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '统一赋值字段' }))
+    fireEvent.click(await screen.findByRole('option', { name: '资料状态' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '统一赋值选项' }))
+    fireEvent.click(await screen.findByRole('option', { name: '归档' }))
+    fireEvent.click(screen.getByRole('button', { name: '统一赋值到草稿' }))
+    expect(screen.getAllByText('草稿')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '编辑资料状态 · GRP-002' }))
+    expect(screen.getByRole('combobox', { name: '选择资料状态' })).toHaveTextContent('归档')
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
   })
 
   it('creates a group at the top of the table even when the filter excludes it', async () => {
@@ -469,7 +556,7 @@ describe('Folio runtime', () => {
   it('uses the shared file control and uploads selected attachments', async () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : String(url).includes('/attachments') ? json({ attachment: { fileToken: 'file-1', name: 'license.pdf' } }) : json({ record }))
     renderFolio(); await screen.findByText('华东集团')
-    fireEvent.click(screen.getByRole('button', { name: /^编辑集团名称 · / }))
+    fireEvent.click(screen.getByRole('button', { name: /^编辑营业执照 · / }))
     fireEvent.click(screen.getByRole('button', { name: '营业执照附件，0 个' }))
     const input = within(await screen.findByRole('dialog', { name: '营业执照' })).getByLabelText('营业执照')
     fireEvent.change(input, { target: { files: [new File(['ok'], 'license.pdf', { type: 'application/pdf' })] } })
@@ -520,6 +607,7 @@ describe('Folio runtime', () => {
   it.each([
     ['正常', '正常'],
     ['使用中', '正常'],
+    [null, '正常'],
     ['归档', '归档'],
     ['停用', '归档'],
   ])('shows location status %s as %s in the list, row editor and detail', async (stored, label) => {
@@ -665,6 +753,7 @@ describe('Folio runtime', () => {
     fireEvent.click(within(savedRow).getByRole('button', { name: /^编辑地点名称 · / }))
     const editing = within(screen.getByRole('row', { name: '地点行编辑' }))
     expect(editing.getByLabelText('地点名称')).toHaveFocus()
+    fireEvent.click(editing.getByRole('button', { name: /^编辑详细地址 · / }))
     fireEvent.change(editing.getByLabelText('详细地址'), { target: { value: '新地址' } })
     await act(async () => window.dispatchEvent(new Event('focus')))
     expect(reads).toBe(0)
@@ -1029,9 +1118,7 @@ describe('Folio runtime', () => {
     expect(toolbar).toHaveClass('folio-workspace-toolbar')
     expect(toolbar.querySelector('.folio-workspace-toolbar__actions')).toContainElement(screen.getByRole('button', { name: '同步' }))
     expect(screen.getByRole('group', { name: '筛选往来集团' })).toContainElement(screen.getByRole('button', { name: '新增往来集团' }))
-    const exportAction = screen.getByRole('button', { name: '导出共同资料' })
-    expect(toolbar).not.toContainElement(exportAction)
-    expect(exportAction.compareDocumentPosition(screen.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '导出共同资料' })).not.toBeInTheDocument()
     expect(document.querySelector('.folio-sync-status')).toBeNull()
     expect(document.querySelector('.workspace-header')).toBeNull()
     expect(screen.getByRole('button', { name: /^查看资料 · / })).toBeInTheDocument()

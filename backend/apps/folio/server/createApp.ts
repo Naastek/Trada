@@ -167,7 +167,23 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.json({ record })
     } catch (error) { next(error) }
   })
-  app.put('/api/records/:kind/:id', async (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); const recordKind = editableKind(String(request.params.kind)); const record = repository.updateRecord({ kind: recordKind, id: String(request.params.id), fields: normalizeFields(recordKind, request.body?.fields, unifiedProducts), expectedVersion: version(request.body?.version), actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName, confirmDeactivate: request.body?.confirmDeactivate === true }); const projection = await propagateChanges(); response.json({ record, projection }) } catch (error) { next(error) } })
+  app.put('/api/records/:kind/:id', async (request, response, next) => {
+    try {
+      const actor = requireEditor(request as AuthenticatedRequest)
+      const recordKind = editableKind(String(request.params.kind))
+      const id = String(request.params.id)
+      const expectedVersion = version(request.body?.version)
+      const fields = normalizeFields(recordKind, request.body?.fields, unifiedProducts, true)
+      if (fields['资料状态'] === null) {
+        const current = repository.getRecord(recordKind, id)
+        if (current.availability === 'archived') fields['资料状态'] = '归档'
+        else if (recordKind !== 'skus') fields['资料状态'] = '正常'
+      }
+      const record = repository.updateRecord({ kind: recordKind, id, fields, expectedVersion, actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName, confirmDeactivate: request.body?.confirmDeactivate === true })
+      const projection = await propagateChanges()
+      response.json({ record, projection })
+    } catch (error) { next(error) }
+  })
   app.get('/api/source', (request, response, next) => { try { requireActor(request as AuthenticatedRequest); const appKey = typeof request.query.app === 'string' ? request.query.app.trim() : ''; const table = typeof request.query.table === 'string' ? request.query.table.trim() : ''; const sourceId = typeof request.query.id === 'string' ? request.query.id.trim() : ''; const requestedKind = typeof request.query.kind === 'string' ? kind(request.query.kind) : undefined; const sourceKind = unifiedProducts && table === 'products' && requestedKind === 'skus' ? 'products' : requestedKind; if (!appKey || !table || !sourceId) throw new HttpError(400, 'app、table、id 均为必填项'); const record = repository.findRecordBySource(appKey, table, sourceId, sourceKind); if (!record) throw new HttpError(404, '来源尚未映射到共同资料'); response.json({ record, managedFields: options.projection?.getManagedFields(appKey, table, sourceId) ?? [] }) } catch (error) { next(error) } })
   const recoveryFor = (request: AuthenticatedRequest) => {
     const actor = requireEditor(request)
