@@ -1,6 +1,6 @@
 # 备份维护与保留
 
-状态：现行维护契约。共享主机维护工具于 2026-09-29 安装并完成当时范围的真实日备份验证；飞书身份独立库的 v4 安装状态以主机 `--installed` 检查及实际执行回执为准，不能仅凭覆盖声明推断。本文记录可公开的规则；服务器位置、脚本哈希、权限、锁、回滚副本和执行回执保存在[共享服务器信息目录](../../docs/runbooks/online-dual-app-runbook.md)的 `docs/shared-backup-maintenance.md`。
+状态：现行维护契约。共享主机维护工具于 2026-09-29 安装并完成当时范围的真实日备份验证；现行 v4 生产者的安装状态以主机 `--installed` 检查及实际执行回执为准，不能仅凭覆盖声明推断。本文记录可公开的规则；服务器位置、脚本哈希、权限、锁、回滚副本和执行回执保存在[共享服务器信息目录](../../docs/runbooks/online-dual-app-runbook.md)的 `docs/shared-backup-maintenance.md`。
 
 ## Expenses 的备份范围
 
@@ -44,15 +44,17 @@ SQLite 使用在线备份 API。只读核验已有 SQLite 快照时使用 immuta
 
 ## 每日覆盖
 
-既有 Trada 每日备份 `policy_version=3` 包含：
+现行 Trada 每日备份使用 `policy_version=4`，覆盖：
 
 - SQLite：PassAuth、FormDesk、Seal、Expenses、Calculator、Folio、Label、Buttercheck 权限库。
 - PostgreSQL：Stoka、Richer 的一致性逻辑备份。
-- 附件：Seal 文件、Expenses 上传文件、Richer 附件及附件清单。
+- 附件：Seal 文件、Richer 附件及附件清单。Expenses 保留 SQLite 文字数据，元数据标记 `expenses_attachments=excluded`。
+
+历史 v3 和早期 v4 集合可能包含 Expenses 上传附件。对旧混合集合按[上述文字备份范围](#expenses-的备份范围)核验和处理。
 
 Buttercheck 只持久化权限覆盖与权限审计（`buttercheck-permissions.sqlite`），任务和材料仍只存在于会话内存、退出或重启即清除。详见[后端说明](../../backend/apps/buttercheck/README.md)。
 
-候选 `policy_version=4` 延续上述范围，并以 `feishu_identity_state` 明确飞书身份库状态：
+现行 v4 同时以 `feishu_identity_state` 明确飞书身份库状态：
 
 | 状态 | 身份库与首次初始化痕迹 | v4 每日集合 |
 |---|---|---|
