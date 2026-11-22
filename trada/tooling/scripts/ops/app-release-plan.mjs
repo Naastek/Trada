@@ -144,7 +144,7 @@ function orderedApps(apps, selected) {
  * `blocked` is deliberately distinct from `full`: callers must make the
  * explicit full-release decision after handling the stated safety condition.
  */
-export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, relocatedMigrationPaths = [] } = {}) {
+export function planAppRelease(baselineValue, candidateValue, manifestValue, { dependencyContext, relocatedMigrationPaths = [], verifiedNginxAdditions = false } = {}) {
   let baseline
   let candidate
   let apps
@@ -169,7 +169,9 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     if (!blockers.has(reason)) blockers.set(reason, new Set())
     for (const key of appKeys) blockers.get(reason).add(key)
   }
-  if (baseline.nginxHash !== candidate.nginxHash) addBlocker('nginx-config-changed')
+  if (baseline.nginxHash !== candidate.nginxHash) {
+    addBlocker(verifiedNginxAdditions ? 'nginx-managed-locations-added' : 'nginx-config-changed')
+  }
   const dependencyPaths = paths.some(sourcePath => sourcePath === 'package.json' || sourcePath === 'package-lock.json' || sourcePath.endsWith('/package.json'))
   let dependencyImpact = null
   // Root build and lifecycle commands determine the production artifacts, so
@@ -312,7 +314,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   // installed by the App overlay executor. Verification remains affected-only.
   const fullReasons = new Set(['shared-runtime-changed', 'configuration-or-root-dependency-changed',
     'passauth-backend-changed', 'shared-ui-selector-typography-changed', 'unknown-path-changed',
-    'owned-runtime-input-review-required', 'migration-review-required'])
+    'owned-runtime-input-review-required', 'migration-review-required', 'nginx-managed-locations-added'])
   const remaining = [...blockers.keys()].filter(reason => !fullReasons.has(reason))
   if (remaining.length) return blocked(orderedApps(apps, touched), remaining)
   if (blockers.size) return plan('full', orderedApps(apps, touched), [...reasons, ...blockers.keys()], {
