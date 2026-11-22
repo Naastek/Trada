@@ -79,6 +79,17 @@ describe('Richer contract recognition route', () => {
     expect(await repository.listLegalContracts(sales)).toEqual([])
   })
 
+  it('resolves the recognized sales party outside the business group', async () => {
+    const customer = await repository.createParty({ name: '其他集团客户', roles: ['customer'] }, admin)
+    const recognized = recognitionResult()
+    recognized.fields.counterpartyName = { value: customer.name, sourceText: customer.name, confidence: 'high' }
+    const response = await request(await httpServers.listen(appFor(sales, { recognize: async () => recognized })))
+      .post('/api/contract-recognitions')
+      .send({ dealId, direction: 'sale', contractText: '销售合同，卖方集团交易主体，买方其他集团客户' })
+      .expect(200)
+    expect(response.body.recognition.matches).toMatchObject({ partyId: customer.id, partyMatchStatus: 'matched' })
+  })
+
   it('accepts an explicit addendum type instead of inferring it from the filename', async () => {
     const recognize = vi.fn(async () => recognitionResult())
     const response = await request(await httpServers.listen(appFor(sales, { recognize }))).post('/api/contract-recognitions').send({

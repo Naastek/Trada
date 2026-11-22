@@ -164,9 +164,8 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
               directCosts: []
             }
           })()
-      if (input.direction === 'sale' && deal.customerGroupId) {
-        if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [commercial.partyId, deal.customerGroupId])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
-      } else if (input.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
+      if (input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
+      if (input.direction === 'sale' && !input.ownEntityId) await this.requirePartyRole(client, commercial.partyId, 'customer')
       const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
       const contractStructure = input.contractStructure
       if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
@@ -214,9 +213,7 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
       const commercial = await this.contractCommercial(client, input, row.direction, currentContract)
       const productIds = await this.contractProductIds(client, input.productIds, deal, currentContract)
-      if (row.direction === 'sale' && deal.customerGroupId) {
-        if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [commercial.partyId, deal.customerGroupId])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
-      } else if (row.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
+      if (row.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
       const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
       if (row.contract_structure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
       const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
@@ -261,9 +258,7 @@ export async function repo_reviseLegalContract(this: PostgresRicherBusinessRepos
       const commercial = await this.contractCommercial(client, input, row.direction, currentContract)
       const deal = (await loadDeals(client, actor, currentContract.dealId))[0]!
       const productIds = await this.contractProductIds(client, input.productIds, deal, currentContract)
-      if (row.direction === 'sale' && deal.customerGroupId) {
-        if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [commercial.partyId, deal.customerGroupId])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
-      } else if (row.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
+      if (row.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
       const comparable = (value: typeof commercial | LegalContract) =>
         JSON.stringify({
           ownEntityId: value.ownEntityId,
@@ -346,7 +341,7 @@ export async function repo_activateLegalContract(this: PostgresRicherBusinessRep
       if (row.status !== 'draft' && row.status !== 'archived') throw new HttpError(409, '只有草稿或已停用合同可以启用')
       if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
       if (row.direction === 'sale' && !deal.customer_group_id) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
-      if (row.direction === 'sale' && deal.customer_group_id && !(await client.query("select 1 from parties p join party_roles pr on pr.party_id=p.id where p.id=$1 and p.customer_group_id=$2 and p.status='active' and pr.role='customer'", [row.party_id, deal.customer_group_id])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
+      if (row.direction === 'sale') await this.requirePartyRole(client, row.party_id, 'customer')
       const commercialTermsComplete = Boolean(row.currency && row.quantity && row.quantity_unit && (row.pricing_mode === 'unit_price' ? row.unit_price !== null : row.total_amount !== null) && row.tax_basis && row.tax_rate !== null && row.price_basis && row.payment_days !== null && row.execution_start_date && row.execution_end_date)
       if (row.contract_structure === 'complete' && !commercialTermsComplete) throw new HttpError(409, '完整合同商业条款尚未完整，不能完成录入')
       if (!(await client.query('select 1 from contract_document_heads where contract_id=$1', [id])).rowCount) throw new HttpError(409, '启用前必须上传合同主件')

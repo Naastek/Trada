@@ -263,15 +263,15 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, contractId: saleContract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(409, { message: '历史业务必须先补绑客户集团，才能创建应收结算' })
   })
 
-  it('exposes guarded active-business editing and preserves the customer-bound contract identity', async () => {
+  it('allows cross-group sales contracts while guarding business group changes', async () => {
     const { deal, customer, common, businessPortfolio } = await createDeal()
     const otherGroup = await repository.createCustomerGroup({ name: '其他集团' }, admin)
     const otherCustomer = await repository.createParty({ name: '其他客户', customerGroupId: otherGroup.id, roles: ['customer'] }, admin)
     await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ customerGroupId: otherGroup.id }).expect(400)
     await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(403)
-    await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: otherCustomer.id, contractNumber: 'SO-WRONG', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(400, { message: '销售合同往来单位必须属于业务客户集团' })
+    await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: otherCustomer.id, contractNumber: 'SO-OTHER-GROUP', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(201)
     const salesContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-EDIT', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(201)).body.legalContract
-    await request(appFor(sales)).post(`/api/legal-contracts/${salesContract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '错误客户', contractNumber: salesContract.contractNumber, partyId: otherCustomer.id, fileName: 'wrong-customer.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-wrong').toString('base64') }).expect(400, { message: '销售合同往来单位必须属于业务客户集团' })
+    await request(appFor(sales)).post(`/api/legal-contracts/${salesContract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '更正签约主体', contractNumber: salesContract.contractNumber, partyId: otherCustomer.id, fileName: 'wrong-customer.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-revision').toString('base64') }).expect(201)
     await request(appFor(finance)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(400)
     await profiles.provision({ authUserId: otherSales.authUserId, displayName: otherSales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin })
     const reassigned = await request(appFor(finance)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(200)
