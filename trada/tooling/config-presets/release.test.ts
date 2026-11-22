@@ -9,7 +9,7 @@ import { createTradaReleasePlugin, renderReleaseLauncher, copyLauncherTypography
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
 
-test('copied selector resolves every typography import and font without another App or external host', async () => {
+test('selector bundles foundation rules and resolves fonts through public selector paths', async () => {
   const output = await mkdtemp(join(tmpdir(), 'trada-selector-fonts-'))
   try {
     await cp(join(repoRoot, 'frontend/apps/platform/static/styles.css'), join(output, 'styles.css'))
@@ -17,24 +17,16 @@ test('copied selector resolves every typography import and font without another 
     const css = await readFile(join(output, 'styles.css'), 'utf8')
     assert.match(css, /@import "\.\/foundation.css"/)
     const foundation = await readFile(join(output, 'foundation.css'), 'utf8')
-    assert.equal(foundation, await readFile(join(repoRoot, 'trada/design-system/src/styles/foundation.css'), 'utf8'))
-    assert.match(foundation, /@import "\.\/typography.css"/)
-    // The compatibility entry must ship its complete local dependency graph.
-    const visited = new Set<string>()
-    async function verifyImports(file: string): Promise<void> {
-      if (visited.has(file)) return
-      visited.add(file)
-      const content = await readFile(join(output, file), 'utf8')
-      assert.equal(content, await readFile(join(repoRoot, 'trada/design-system/src/styles', file), 'utf8'))
-      for (const [, dependency] of content.matchAll(/@import\s+["']([^"']+)["'];/g)) {
-        await verifyImports(join(file, '..', dependency))
-      }
+    assert.deepEqual([...foundation.matchAll(/@import\s+["']([^"']+)["'];/g)].map(([, file]) => file), ['./typography.css'])
+    let previous = foundation.indexOf('@import "./typography.css";')
+    for (const file of ['tokens.css', 'base.css', 'authentication.css', 'inputs.css']) {
+      const source = await readFile(join(repoRoot, 'trada/design-system/src/styles', file), 'utf8')
+      const position = foundation.indexOf(source)
+      assert.ok(position > previous, `Missing or out of order: ${file}`)
+      previous = position
     }
-    await verifyImports('foundation.css')
-    for (const file of ['tokens.css', 'base.css', 'authentication.css', 'inputs.css']) assert.ok(visited.has(file))
-    const tokens = await readFile(join(output, 'tokens.css'), 'utf8')
-    assert.match(tokens, /--trada-ref-green-700: #1c4a3f/)
-    assert.match(tokens, /--color-brand: var\(--trada-ref-green-700\)/)
+    assert.match(foundation, /--trada-ref-green-700: #1c4a3f/)
+    assert.match(foundation, /--color-brand: var\(--trada-ref-green-700\)/)
     assert.doesNotMatch(css, /@trada|packages\/ui|https?:/)
     const typography = await readFile(join(output, 'typography.css'), 'utf8')
     const imports = [...typography.matchAll(/@import "(.+)";/g)]

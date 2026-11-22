@@ -1,6 +1,6 @@
 # 发布 Quickstart
 
-本页是提交、推送和生产发布的单页操作卡。规则来源仍是 [AGENTS.md](../../AGENTS.md)；范围与回滚细节见 [按范围发布与中断恢复](scoped-release.md)，效率问题见 AI 开发效率审计。
+本页是提交、推送和生产发布的单页操作卡。规则来源仍是 [AGENTS.md](../../AGENTS.md)；范围与回滚细节见 [按范围发布与中断恢复](scoped-release.md)。
 
 ## 仅整理文档并推送
 

@@ -447,11 +447,13 @@ printf 'node:%s\n' "$*" >> "$state/log"
 if [[ "\${TRADA_TEST_REAL_REVIEW_GATE:-}" == 1 ]]; then
   case "\${1:-}" in
     *frontend-release-artifacts.mjs)
-      if [[ "\${2:-}" == plan ]]; then
+      if [[ "\${2:-}" == plan || "\${2:-}" == plan-full ]]; then
+        candidate_root="$4"
+        [[ "\${2:-}" != plan-full ]] || candidate_root="$5"
         /usr/bin/python3 -c 'import fcntl,sys; f=open(sys.argv[1],"r");
 try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
 except BlockingIOError: sys.exit(0)
-sys.exit("deployment flock was not held")' "$4/../../deploy.lock"
+sys.exit("deployment flock was not held")' "$candidate_root/../../deploy.lock"
         printf 'flock:contender-blocked\n' >> "$state/log"
         exec "${process.execPath}" "$@"
       fi

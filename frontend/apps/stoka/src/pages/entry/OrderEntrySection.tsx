@@ -1,4 +1,8 @@
 import { useMemo, useState } from 'react'
+import {
+  columnFilteringFeature, createFilteredRowModel, createSortedRowModel, filterFn_includesString,
+  rowSortingFeature, tableFeatures, useTable, type ColumnDef,
+} from '@tanstack/react-table'
 import { Download } from 'lucide-react'
 import type { AppData, User } from '../../types'
 import { Button, DataTable, PageActions, Panel, SearchField, TableFilterSelect, type DataTableColumn } from '../../components/Primitives'
@@ -16,6 +20,23 @@ type OrderRow = {
   quantity: string
   productId: string
 }
+
+const orderFeatures = tableFeatures({
+  columnFilteringFeature,
+  rowSortingFeature,
+  filteredRowModel: createFilteredRowModel(),
+  sortedRowModel: createSortedRowModel(),
+})
+
+const orderModelColumns: ColumnDef<typeof orderFeatures, OrderRow>[] = [
+  { accessorKey: 'date', sortFn: (left, right) => left.original.date.localeCompare(right.original.date) },
+  { accessorKey: 'productId', filterFn: (row, _field, ids: string[]) => ids.includes(row.original.productId) },
+  {
+    id: 'search',
+    accessorFn: row => [row.customer, row.warehouse, row.product, row.date].join(' '),
+    filterFn: filterFn_includesString,
+  },
+]
 
 function csvCell(value: string) {
   const safeValue = /^[\s]*[=+@-]|^[\t\r\n]/.test(value) ? `'${value}` : value
@@ -65,13 +86,33 @@ export function OrderEntrySection({ data, customerId }: {
       date: order.arrivalDate ? displayDate(order.arrivalDate) : '待填写',
       quantity: ton(order.qtyTon),
     }
-  }).sort((left, right) => right.date.localeCompare(left.date)), [customerId, data])
-  const productOptions = useMemo(() => [...new Map(rows.map((row) => [row.productId, row.product])).entries()].map(([value, label]) => ({ value, label })), [rows])
-  const visibleRows = useMemo(() => {
-    const keyword = query.trim().toLocaleLowerCase('zh-CN')
-    return rows.filter((row) => (!productIds.length || productIds.includes(row.productId))
-      && (!keyword || [row.customer, row.warehouse, row.product, row.date].join(' ').toLocaleLowerCase('zh-CN').includes(keyword)))
-  }, [productIds, query, rows])
+  }), [customerId, data])
+  const productOptions = useMemo(() => {
+    // In the newest-first list, the first occurrence sets the option's position
+    // and the last supplies its snapshot label. Rank only the distinct SKUs.
+    const comparePosition = (left: number, right: number) =>
+      rows[right].date.localeCompare(rows[left].date) || left - right
+    const positions = new Map<string, { first: number; last: number }>()
+    rows.forEach((row, index) => {
+      const position = positions.get(row.productId)
+      if (!position) positions.set(row.productId, { first: index, last: index })
+      else if (comparePosition(index, position.first) < 0) position.first = index
+      else if (comparePosition(index, position.last) > 0) position.last = index
+    })
+    return [...positions.values()]
+      .sort((left, right) => comparePosition(left.first, right.first))
+      .map(({ last }) => ({ value: rows[last].productId, label: rows[last].product }))
+  }, [rows])
+  const columnFilters = useMemo(() => [
+    ...(query.trim() ? [{ id: 'search', value: query.trim() }] : []),
+    ...(productIds.length ? [{ id: 'productId', value: productIds }] : []),
+  ], [productIds, query])
+  const table = useTable({
+    features: orderFeatures, columns: orderModelColumns, data: rows, getRowId: row => row.id,
+    initialState: { sorting: [{ id: 'date', desc: true }] },
+    state: { columnFilters },
+  })
+  const visibleRows = table.getRowModel().rows.map(row => row.original)
   const columns: Array<DataTableColumn<Record<string, unknown>>> = [
     { key: 'date', title: '到货日期', width: 'date', render: (row) => String(row.date) },
     { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer) },
@@ -84,7 +125,7 @@ export function OrderEntrySection({ data, customerId }: {
   return (
     <div id={ORDER_TABLE_PANEL_ID}>
       <Panel title="客户订单记录" actions={<PageActions><SearchField ariaLabel="搜索客户订单" placeholder="搜索客户 / SKU / 港口大仓" size="compact" value={query} onValueChange={setQuery} /><Button icon={<Download size={15} />} disabled={!visibleRows.length} onClick={() => downloadOrders(visibleRows)}>导出 CSV</Button></PageActions>}>
-        <DataTable ariaLabel="客户订单记录表" rows={visibleRows as unknown as Record<string, unknown>[]} columns={columns} empty="当前筛选下没有飞书订单。" />
+        <DataTable ariaLabel="客户订单记录表" rows={visibleRows} columns={columns} empty="当前筛选下没有飞书订单。" />
       </Panel>
     </div>
   )

@@ -420,22 +420,29 @@ export function useWorkflowModalState({
   </fieldset>;
   const customerPartyOptions = prependFrozen([
     ...parties
-    .filter((row) => row.customerGroupId === selectedContractDeal?.customerGroupId && row.roles.includes("customer") && (row.status === "active" || row.id === selection.contract?.partyId))
+    .filter((row) => row.roles.includes("customer") && (row.status === "active" || row.id === selection.contract?.partyId))
     .map((row) => ({ value: row.id, label: row.taxId ? `${row.name}，${row.taxId}` : row.name })),
   ], 'parties', form.contractPartyId);
+  const contractCustomer = parties.find((row) => row.id === form.contractPartyId);
+  const contractCustomerGroup = contractCustomer?.customerGroupId
+    ? customerGroups.find((group) => group.id === contractCustomer.customerGroupId)?.name ?? contractCustomer.customerGroupName ?? '集团资料不可见'
+    : contractCustomer ? '主体未关联集团' : form.contractPartyId ? '主体资料不可见' : '选择客户往来主体后带入';
+  const contractCustomerGroupHint = contractCustomer && selectedContractDeal?.customerGroupId && contractCustomer.customerGroupId !== selectedContractDeal.customerGroupId
+    ? '该主体不属于业务集团，合同可以录入，订单登记和应收结算仍要求主体属于业务集团。'
+    : undefined;
   const chooseOwnEntity = (value: string) => {
     const selected = folioOptionSelection(value);
     if (!selected) { set("ownEntityId")(value); return; }
     void bindFolioDirect("own_entities", selected, {}, async (sourceId) => { setOwnEntities(await richerApi.ownEntities()); set("ownEntityId")(sourceId); });
   };
-  const chooseParty = (value: string, roles: Party["roles"], customerGroupId?: string) => {
+  const chooseParty = (value: string, roles: Party["roles"]) => {
     const selected = folioOptionSelection(value);
     if (!selected) { set("contractPartyId")(value); return; }
-    void bindFolioDirect("parties", selected, { roles, ...(customerGroupId ? { customerGroupId } : {}) }, async (sourceId) => {
+    void bindFolioDirect("parties", selected, { roles }, async (sourceId) => {
       const refreshed = await richerApi.parties();
       const party = refreshed.find((row) => row.id === sourceId);
-      if (!party || roles.some((role) => !party.roles.includes(role)) || (customerGroupId && party.customerGroupId !== customerGroupId)) {
-        throw new ApiError("该 Folio 资料已接入的往来主体不符合当前业务角色或往来集团，请先核对 Richer 业务资料。", 409);
+      if (!party || roles.some((role) => !party.roles.includes(role))) {
+        throw new ApiError("该 Folio 资料已接入的往来主体不符合当前业务角色，请先核对 Richer 业务资料。", 409);
       }
       setParties(refreshed);
       set("contractPartyId")(sourceId);
@@ -775,5 +782,5 @@ export function useWorkflowModalState({
       <Button disabled={!newQuantityUnit.trim()} onClick={() => { set("quantityUnit")(newQuantityUnit.trim()); setAddingQuantityUnit(false); setNewQuantityUnit(""); }}>使用此单位</Button>
     </div>
   ) : null;
-    return { addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseOwnEntity, chooseParty, clearFolioBinding, confirm, confirmDialog, confirmRecognizedIdentity, contractCommercialPayload, contractDocumentTypes, contractFiles, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, currentDraftAttachments, customerGroupOptions, customerGroups, customerPartyOptions, dealOptions, draftEnabled, draftFolioReferences, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, form, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onClose, onSaved, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeDeal, required, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setForm, setNewCategory, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, setShowContractValidation, sharedContractDealId, submitWorkflowDraft, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, validatedContractProductIds };
+    return { addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseOwnEntity, chooseParty, clearFolioBinding, confirm, confirmDialog, confirmRecognizedIdentity, contractCommercialPayload, contractDocumentTypes, contractFiles, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, draftEnabled, draftFolioReferences, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, form, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onClose, onSaved, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeDeal, required, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setForm, setNewCategory, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, setShowContractValidation, sharedContractDealId, submitWorkflowDraft, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, validatedContractProductIds };
 }

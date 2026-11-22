@@ -173,6 +173,7 @@ export function ContractsView({
       if (unboundRows.length) relationshipGroups.push({ key: "relationship:unbound", label: "尚未建立背靠背关系", rows: unboundRows });
       return relationshipGroups;
     }
+    const partiesById = new Map(boot.parties.map((party) => [party.id, party]));
     const grouped = new Map<string, ContractLedgerGroup>();
     for (const contract of rows) {
       const deal = dealsById.get(contract.dealId);
@@ -189,7 +190,12 @@ export function ContractsView({
         }
         continue;
       }
-      const identity = groupBy === "customer"
+      const party = partiesById.get(contract.partyId);
+      const identity = groupBy === "customer" && contract.direction === "sale"
+        ? party?.customerGroupId
+          ? { key: party.customerGroupId, label: party.customerGroupName ?? "集团资料不可见" }
+          : { key: "sale-without-group", label: "主体未关联集团" }
+        : groupBy === "customer"
         ? { key: deal?.customerGroupId ?? deal?.customerPartyId ?? "unbound", label: deal?.customerGroupName ?? deal?.customerName ?? "未绑定客户" }
         : { key: contract.ownEntityId, label: labelOfOwnEntity(boot.ownEntities, contract.ownEntityId) };
       const key = `${groupBy}:${identity.key}`;
@@ -198,7 +204,7 @@ export function ContractsView({
       else grouped.set(key, { key, label: identity.label, rows: [contract] });
     }
     return [...grouped.values()].sort((left, right) => left.label.localeCompare(right.label, "zh-CN"));
-  }, [boot.deals, boot.ownEntities, boot.products, groupBy, rows, scopedContracts, scopedLinks]);
+  }, [boot.deals, boot.ownEntities, boot.parties, boot.products, groupBy, rows, scopedContracts, scopedLinks]);
   const ledgerEntries = useMemo<ContractLedgerEntry[]>(() => groupBy === "none"
     ? rows.map((contract) => ({ kind: "contract" as const, key: contract.id, contract }))
     : groups.flatMap((group) => [

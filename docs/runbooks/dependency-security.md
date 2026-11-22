@@ -1,6 +1,6 @@
 # Dependency security status
 
-Last verified: 2026-08-13.
+当前依赖状态以锁文件和当次审计结果为准。
 
 ## Production dependency gate
 
@@ -16,7 +16,11 @@ development tool: production services and Seal's `assets:recompress` maintenance
 command run compiled JavaScript. `trada/tooling/scripts/check-boundaries.test.mjs` guards both
 the dependency classification and the compiled Seal command.
 
-## Compatible security updates
+## 历史核查记录
+
+以下版本与公告结论记录于 2026-08-13。
+
+### Compatible security updates
 
 The 2026-08-13 review updated the lockfile within compatible ranges, including
 `concurrently` 10.0.4, `shell-quote` 1.9.0, `brace-expansion` 1.1.18/2.1.4/5.0.9,
@@ -45,7 +49,7 @@ leave the old lock entry in place, while a global uuid override produces an
 Stoka build, and the production audit green whenever either package changes. Do
 not remove the root ExcelJS anchor while leaving the scoped override behind.
 
-## Remaining development-only advisory
+### Remaining development-only advisory
 
 The full development audit currently reports one dependency chain as four Moderate entries:
 

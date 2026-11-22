@@ -53,8 +53,11 @@ test('invalid inventories, symlinks and actual Nginx changes remain protected',(
   assert.equal(planAppRelease({},inventory({}),manifest).mode,'blocked')
   const [before,after]=changed('unknown/link');after.files['unknown/link']=`120000:${'2'.repeat(40)}`
   assert.equal(planAppRelease(before,after,manifest).mode,'blocked')
-  after.files={};before.files={};after.nginxHash=`sha256:${'1'.repeat(64)}`
+  after.files={'README.md': `100644:${'2'.repeat(40)}`};before.files=after.files;after.nginxHash=`sha256:${'1'.repeat(64)}`
   assert.equal(planAppRelease(before,after,manifest).mode,'blocked')
+  const verified = planAppRelease(before,after,manifest,{verifiedNginxAdditions:true})
+  assert.equal(verified.mode,'full')
+  assert.deepEqual(verified.reasons,['nginx-managed-locations-added'])
 })
 
 test('workspace compiler and bundler configuration use the scoped build executor',()=>{

@@ -4,7 +4,7 @@ Trada 是 npm workspaces monorepo，包含 PassAuth 和 9 个业务 App，共用
 
 应用身份、生命周期、源码根、后端端口和公开路径以 [App manifest](trada/foundation/shared/src/app-manifest.json) 为准。未知工作区路径统一返回 404。
 
-当前代码以仓库当前提交为准；历史状态核对记录从 git 历史追溯。线上版本仍须独立核对。
+当前代码以仓库当前提交为准。已入库的历史记录可从[历史资料索引](docs/history.md)查阅，线上版本以实际发布状态为准。
 
 ## 应用组成
 
@@ -23,7 +23,7 @@ Trada 是 npm workspaces monorepo，包含 PassAuth 和 9 个业务 App，共用
 
 普通账号通过 PassAuth `module_grants` 显式开通业务 App，新账号默认不开通。平台管理员可访问全部 App，并在各 App 内按管理员生效；账号、会话和强制改密门禁仍然适用。FormDesk、Stoka、Seal、Richer 保留本地业务 profile；Expenses、Calculator、Folio、Buttercheck、Label 从 PassAuth 派生身份，不创建本地 profile。这五个 App 的用户功能权限由各 App 自有表保存，PassAuth 提供独立编辑入口；未设置覆盖时保留原有能力。
 
-共同资料已确定在 Folio 新增、编辑，业务 App 取用，飞书只接收单向备份。primary 装配支持本地验收及受持久许可约束的正式切换；原 read-model 历史保留，正式切换须核对资料、附件和映射并走专用发布入口。联系人与各 App 本地业务职责保留。详见 [正式资料与单向备份契约](docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。
+共同资料已确定在 Folio 新增、编辑，业务 App 取用，飞书只接收单向备份。生产采用 primary 模式，升级与恢复沿用现有许可、台账和备份绑定。旧 read-model 历史继续保留。参见[正式运行与恢复](docs/runbooks/folio-primary-cutover.md)。联系人与各 App 本地业务职责保留。详见 [正式资料与单向备份契约](docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。
 
 ## 文档导航
 
@@ -41,7 +41,7 @@ Trada 是 npm workspaces monorepo，包含 PassAuth 和 9 个业务 App，共用
 | 生产运维与备份 | [运维入口](docs/runbooks/online-dual-app-runbook.md)、[备份维护](docs/runbooks/backup-maintenance.md) |
 | UI 文档 | [UI 文档索引](docs/ui/README.md) |
 
-全部文档在根 `docs/` 下，索引见 [docs/README.md](docs/README.md)。计划、审计和执行报告不进仓库，历史靠 git 追溯。
+[文档索引](docs/README.md)汇集当前开发、业务和运维入口，也可按主题查找[已有历史资料](docs/history.md)。
 
 ## 本地开发
 

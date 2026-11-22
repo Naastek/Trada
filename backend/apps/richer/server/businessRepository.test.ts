@@ -235,7 +235,7 @@ describe('Richer business invariants', () => {
     }, salesA)).rejects.toMatchObject({ status: 409, message: '已归档业务不能新增合同' })
   })
 
-  it('locks the customer-derived identity, permits only safe active-business edits, and keeps sale contracts on that customer', async () => {
+  it('locks the business customer identity while allowing independent sale contract parties', async () => {
     const { repository, supplier, customer, customerTitle, ownEntity, product } = await fixture()
     const replacementCustomer = await repository.createParty({ name: '另一客户', roles: ['customer'] }, admin)
     const replacementProduct = await repository.createProduct({ name: '替换品名', categoryId: product.categoryId }, admin)
@@ -257,9 +257,9 @@ describe('Richer business invariants', () => {
     await expect(repository.updateDeal(deal.id, { ownerAuthUserId: salesB.authUserId }, salesA)).rejects.toMatchObject({ status: 403 })
     await expect(repository.updateDeal(deal.id, { productId: replacementProduct.id }, salesA)).resolves.toMatchObject({ productId: replacementProduct.id, category: '品类' })
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY' as const, quantity: '1.000', quantityUnit: '吨', taxBasis: 'tax_inclusive' as const, taxRate: '13', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', unitPrice: '2', priceBasis: 'delivered' as const }
-    await expect(repository.createLegalContract({ ...common, direction: 'sale', partyId: replacementCustomer.id, customerTitleId: customerTitle.id, contractNumber: 'SO-WRONG' }, salesA)).rejects.toMatchObject({ status: 400 })
+    await expect(repository.createLegalContract({ ...common, direction: 'sale', partyId: replacementCustomer.id, customerTitleId: customerTitle.id, contractNumber: 'SO-OTHER-GROUP' }, salesA)).resolves.toMatchObject({ partyId: replacementCustomer.id })
     const sale = await repository.createLegalContract({ ...common, direction: 'sale', partyId: customer.id, customerTitleId: customerTitle.id, contractNumber: 'SO-RIGHT' }, salesA)
-    await expect(repository.reviseLegalContract(sale.id, { amendmentType: 'content_update', changeReason: '错误客户', contractNumber: sale.contractNumber, partyId: replacementCustomer.id }, salesA, { fileName: 'sale-v2.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'sale-v2', storageKey: 'sale-v2' })).rejects.toMatchObject({ status: 400 })
+    await expect(repository.reviseLegalContract(sale.id, { amendmentType: 'content_update', changeReason: '更正签约主体', contractNumber: sale.contractNumber, partyId: replacementCustomer.id }, salesA, { fileName: 'sale-v2.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'sale-v2', storageKey: 'sale-v2' })).resolves.toMatchObject({ partyId: replacementCustomer.id, currentRevision: 2 })
     await expect(repository.updateDeal(deal.id, { productId: product.id }, admin)).rejects.toMatchObject({ status: 409 })
     await expect(repository.updateDeal(deal.id, { ownerAuthUserId: salesB.authUserId }, admin)).resolves.toMatchObject({ ownerAuthUserId: salesB.authUserId })
     expect(supplier.id).toBeTruthy()
@@ -307,7 +307,7 @@ describe('Richer business invariants', () => {
     expect(atomic).toMatchObject({ customerGroupId: null, customerGroupName: null, businessPortfolioId: null, productId: product.id, ownerAuthUserId: salesA.authUserId })
   })
 
-  it('blocks downstream sales activation, orders, and receivable settlement until a historical deal is bound', async () => {
+  it('keeps historical deal binding requirements for activation, orders and receivables', async () => {
     const { repository, customerGroup, createDeal, createEffectiveContract } = await fixture()
     const mismatchCustomer = await repository.createParty({ name: '历史错绑客户', roles: ['customer'] }, admin)
     const deal = await createDeal('LEGACY-DOWNSTREAM', salesA.authUserId)
@@ -326,7 +326,7 @@ describe('Richer business invariants', () => {
     await expect(repository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)).rejects.toMatchObject({ status: 409, message: '历史业务必须先补绑客户集团，才能创建应收结算' })
     await expect(repository.updateDeal(deal.id, { businessPortfolioId }, admin)).resolves.toMatchObject({ customerGroupId: customerGroup.id, businessPortfolioId })
     draftSale.partyId = mismatchCustomer.id
-    await expect(repository.activateLegalContract(draftSale.id, admin)).rejects.toMatchObject({ status: 400, message: '销售合同往来单位必须属于业务客户集团' })
+    await expect(repository.activateLegalContract(draftSale.id, admin)).resolves.toMatchObject({ status: 'effective', partyId: mismatchCustomer.id })
     sale.partyId = mismatchCustomer.id
     await expect(repository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: 'legacy-mismatch-order' }, salesA)).rejects.toMatchObject({ status: 400, message: '销售合同往来单位必须属于业务客户集团' })
     await expect(repository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)).rejects.toMatchObject({ status: 400, message: '销售合同往来单位必须属于业务客户集团' })
@@ -690,7 +690,7 @@ describe('Richer business invariants', () => {
     await expect(repository.updateParty(customer.id, { name: customer.name, customerGroupId: customer.customerGroupId!, roles: ['customer', 'supplier'], status: 'inactive' }, admin)).rejects.toMatchObject({ status: 409 })
   })
 
-  it('groups multiple customer parties and limits sale contracts to the deal customer group', async () => {
+  it('saves sale contracts by party identity across groups and with a historical ungrouped customer', async () => {
     const { repository, customerGroup, customer, ownEntity, product } = await fixture()
     const second = await repository.createParty({ name: '下游广州公司', taxId: '91440000CUSTOMER', customerGroupId: customerGroup.id, roles: ['customer'] }, admin)
     expect(await repository.listParties(admin)).toEqual(expect.arrayContaining([
@@ -701,9 +701,16 @@ describe('Richer business invariants', () => {
     const otherCustomer = await repository.createParty({ name: '其他集团公司', customerGroupId: otherGroup.id, roles: ['customer'] }, admin)
     const deal = await createTestDeal(repository, { productId: product.id, customerGroupId: customerGroup.id, ownerAuthUserId: salesA.authUserId }, admin)
     const common = { dealId: deal.id, direction: 'sale' as const, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, contractNumber: 'SO-GROUP', currency: 'CNY' as const, quantity: '1.000', quantityUnit: '吨', unitPrice: '2', taxBasis: 'tax_inclusive' as const, taxRate: '13', priceBasis: 'delivered' as const, paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
-    await expect(repository.createLegalContract({ ...common, partyId: otherCustomer.id }, salesA)).rejects.toMatchObject({ status: 400, message: '销售合同往来单位必须属于业务客户集团' })
-    const contract = await repository.createLegalContract({ ...common, partyId: second.id }, salesA)
-    expect(contract).toMatchObject({ partyId: second.id, customerTitleId: null })
+    const contract = await repository.createLegalContract({ ...common, partyId: otherCustomer.id }, salesA)
+    expect(contract).toMatchObject({ partyId: otherCustomer.id, customerTitleId: null })
+    const historical = await repository.createParty({ name: '历史客户', roles: ['customer'] }, admin)
+    repository.parties.set(historical.id, { ...historical, customerGroupId: null, customerGroupName: null })
+    await expect(repository.updateDraftLegalContract(contract.id, { ...common, partyId: historical.id }, salesA)).resolves.toMatchObject({ partyId: historical.id })
+    await expect(repository.updateDraftLegalContract(contract.id, { ...common, partyId: second.id }, salesA)).resolves.toMatchObject({ partyId: second.id })
+    expect(await repository.listLegalContracts(salesA, deal.id)).toEqual([
+      expect.objectContaining({ id: contract.id, partyId: second.id, revisions: [expect.objectContaining({ partyId: second.id })] }),
+    ])
+    expect(await repository.getDeal(deal.id, salesA)).toMatchObject({ customerGroupId: customerGroup.id })
     await expect(repository.updateParty(second.id, { name: second.name, taxId: second.taxId ?? undefined, customerGroupId: otherGroup.id, roles: ['customer'], status: 'active' }, admin)).rejects.toMatchObject({ status: 409, message: '该往来单位已有销售合同，不能更换客户集团' })
   })
 

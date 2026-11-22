@@ -7879,11 +7879,11 @@
             {
               "table": "orders",
               "key": "date",
-              "label": "出货日期",
+              "label": "到货日期",
               "semantic": "businessDate",
               "source": "frontend/apps/stoka/src/pages/entry/OrderEntrySection.tsx",
-              "sourceSha256": "4c3dedf9f88228a9ba6b36d3ebf405c9e2aed40a96d9901da4471aaa659bfeff",
-              "line": 76,
+              "sourceSha256": "bedd7a8a01de75bd82e868f0781e9df05643ff11646940ae96b38bc51ed348f2",
+              "line": 117,
               "kind": "keyTitle"
             },
             {
@@ -7892,8 +7892,8 @@
               "label": "客户",
               "semantic": "identity",
               "source": "frontend/apps/stoka/src/pages/entry/OrderEntrySection.tsx",
-              "sourceSha256": "4c3dedf9f88228a9ba6b36d3ebf405c9e2aed40a96d9901da4471aaa659bfeff",
-              "line": 77,
+              "sourceSha256": "bedd7a8a01de75bd82e868f0781e9df05643ff11646940ae96b38bc51ed348f2",
+              "line": 118,
               "kind": "keyTitle"
             },
             {
@@ -7902,8 +7902,8 @@
               "label": "港口大仓",
               "semantic": "location",
               "source": "frontend/apps/stoka/src/pages/entry/OrderEntrySection.tsx",
-              "sourceSha256": "4c3dedf9f88228a9ba6b36d3ebf405c9e2aed40a96d9901da4471aaa659bfeff",
-              "line": 78,
+              "sourceSha256": "bedd7a8a01de75bd82e868f0781e9df05643ff11646940ae96b38bc51ed348f2",
+              "line": 119,
               "kind": "keyTitle"
             },
             {
@@ -7912,8 +7912,8 @@
               "label": "SKU",
               "semantic": "identity",
               "source": "frontend/apps/stoka/src/pages/entry/OrderEntrySection.tsx",
-              "sourceSha256": "4c3dedf9f88228a9ba6b36d3ebf405c9e2aed40a96d9901da4471aaa659bfeff",
-              "line": 79,
+              "sourceSha256": "bedd7a8a01de75bd82e868f0781e9df05643ff11646940ae96b38bc51ed348f2",
+              "line": 120,
               "kind": "keyTitle"
             },
             {
@@ -7922,8 +7922,8 @@
               "label": "规格",
               "semantic": "unit",
               "source": "frontend/apps/stoka/src/pages/entry/OrderEntrySection.tsx",
-              "sourceSha256": "4c3dedf9f88228a9ba6b36d3ebf405c9e2aed40a96d9901da4471aaa659bfeff",
-              "line": 80,
+              "sourceSha256": "bedd7a8a01de75bd82e868f0781e9df05643ff11646940ae96b38bc51ed348f2",
+              "line": 121,
               "kind": "keyTitle"
             },
             {
@@ -7932,8 +7932,8 @@
               "label": "规格数量",
               "semantic": "quantity",
               "source": "frontend/apps/stoka/src/pages/entry/OrderEntrySection.tsx",
-              "sourceSha256": "4c3dedf9f88228a9ba6b36d3ebf405c9e2aed40a96d9901da4471aaa659bfeff",
-              "line": 81,
+              "sourceSha256": "bedd7a8a01de75bd82e868f0781e9df05643ff11646940ae96b38bc51ed348f2",
+              "line": 122,
               "kind": "keyTitle"
             },
             {
@@ -7942,8 +7942,8 @@
               "label": "订单量（吨）",
               "semantic": "quantity",
               "source": "frontend/apps/stoka/src/pages/entry/OrderEntrySection.tsx",
-              "sourceSha256": "4c3dedf9f88228a9ba6b36d3ebf405c9e2aed40a96d9901da4471aaa659bfeff",
-              "line": 82,
+              "sourceSha256": "bedd7a8a01de75bd82e868f0781e9df05643ff11646940ae96b38bc51ed348f2",
+              "line": 123,
               "kind": "keyTitle"
             },
             {
@@ -14899,7 +14899,7 @@
             "frontendSource": "frontend/apps/folio/src/folioTable.ts",
             "frontendSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
             "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
-            "labelSha256": "d5cf4c22c7f24afea6c0858a5de2fcec7b9de7f86bc2c3b710456316ef28dd7d"
+            "labelSha256": "84ca60429b689777728fc43b76edb54eb74ff7f1dcacc09d5b3ec778b837cb55"
           }
         },
         {
@@ -15986,7 +15986,7 @@
             "frontendSource": "frontend/apps/folio/src/folioTable.ts",
             "frontendSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
             "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
-            "labelSha256": "d5cf4c22c7f24afea6c0858a5de2fcec7b9de7f86bc2c3b710456316ef28dd7d"
+            "labelSha256": "84ca60429b689777728fc43b76edb54eb74ff7f1dcacc09d5b3ec778b837cb55"
           }
         }
       ],

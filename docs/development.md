@@ -12,7 +12,7 @@
 4. `trada/design-system/README.md`：`@trada/ui` 的包边界、公开入口和维护方式。
 5. `docs/checklists/`：Review 与回归执行清单，不定义新规则。
 
-计划、审计和执行报告不进仓库；需要追溯时看 git 历史。
+计划、审计和执行报告按 [AGENTS.md](../AGENTS.md) 的约定存放。已入库的记录可查[历史资料索引](history.md)，变更过程从 Git 追溯。
 
 ## 标准工作流
 

@@ -149,14 +149,14 @@ Commit、push 和生产部署是独立动作；commit 不会触发或授权生�
 npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 ```
 
-该 launcher 在读取私有部署环境或发起网络操作前校验传入值与完整当前 `HEAD` 完全一致；发布会归档确认提交、校验 launcher/controller 字节，并在传输前再次校验 `HEAD`。这避免误发布，并使发布版本可复现、可审计。下文的备份、锁、回滚、schema 预检和健康检查仍是必要前提，不能由提交或 CI 成功替代。
+该 launcher 在读取私有部署环境或发起网络操作前校验传入值与完整当前 `HEAD` 完全一致；发布会归档确认提交、校验 launcher/controller 字节，并在传输前再次校验 `HEAD`。这避免误发布，并使发布版本可复现、可审计。备份、锁、回滚、schema 预检和健康检查见下文。发布前先按[发布快速入门](release-quickstart.md)核对状态与范围。
 
-`.github/workflows/verify.yml` 仅在推送到 GitHub 后为 PR 执行最小权限的 `verify:affected`（精确 PR base），永不部署生产。须另行在 GitHub 配置分支保护，才会成为强制合并门禁。
+仓库的验证工作流及触发条件见[验证与交付](../../README.md#验证与交付)。
 
 `trada/tooling/scripts/ops/deploy-production.sh` requires `TRADA_PUBLIC_ORIGIN` in that private
 deployment env. Set it to the HTTPS origin only (for example
 `https://example.invalid`, without `/trada`). After the remote deployment and
-loopback edge checks finish, the script checks the selector and all seven shells
+loopback edge checks finish, the script checks the selector and every enabled app shell
 through this origin with normal TLS validation; it never uses `-k` for public
 checks. Certificate, connection, or non-200 responses make deployment fail.
 
@@ -233,7 +233,7 @@ body and removes it virtually before comparing the complete live tree;
 ACME, `/internal/passauth`, and every non-Trada/shared-server location remain
 byte-for-byte/structurally preserved. Each maintenance response repeats the edge
 security headers because Nginx does not merge `add_header` directives. The gate
-stays active while all seven web
+stays active while the web
 roots and APIs switch and while local backend health checks run. Only after the
 new stack is internally healthy does one atomic Nginx install expose the final
 routes, followed by edge/public checks. The release-scoped Stoka image is promoted

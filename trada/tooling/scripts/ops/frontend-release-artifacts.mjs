@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { validateInventory } from './frontend-release-plan.mjs'
 import { isMigrationOrSeedPath, isRelocatedSource, planAppRelease } from './app-release-plan.mjs'
+import { verifyManagedNginxRelease } from './verify-preserved-nginx-locations.mjs'
 import { loadReleaseDependencyContext, captureReleaseDependencySources, validateReleaseDependencySources } from './release-dependency-context.mjs'
 import { applyToolingState, retainedToolingRoots } from './tooling-release-state.mjs'
 import { assertRuntimeConfig, captureBackend, verifyBackendEntries, readBackends, rewriteBackendUnit } from './app-release-runtime.mjs'
@@ -117,7 +118,7 @@ export function readEffectiveSourceState(runtimeRoot, stateFile, ...rootPairs) {
   return {baseline,runtime,frontends,overlay,roots,checkedBackends}
 }
 
-function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs) {
+function sourcePlan(nginxSite, runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs) {
   const candidate = validateInventory(readJson(path.join(candidateRoot, '.trada-source.json')))
   const candidateIdentity = readJson(path.join(candidateRoot, '.trada-release.json'))
   if (candidate.commit !== expectedCommit || candidateIdentity.source?.commit !== expectedCommit || candidateIdentity.source?.dirty !== false) throw new Error('Candidate source identity does not match confirmed commit')
@@ -133,7 +134,12 @@ function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...ro
     try { if (readJson(path.join(directory,'.trada-source.json')).commit === baseline.commit) baselineRoots.push(directory) } catch { /* Not a retained source tree. */ }
   }
   const dependencyContext = loadReleaseDependencyContext(baseline,candidate,manifest,{baselineRoots,candidateRoot,baselineSources:overlay?.dependencySources})
-  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext,
+  const verifiedNginxAdditions = Boolean(nginxSite && baseline.nginxHash !== candidate.nginxHash)
+  if (verifiedNginxAdditions) {
+    verifyManagedNginxRelease(execFileSync('sudo', ['cat', '--', nginxSite]),
+      readFileSync(path.join(candidateRoot, 'docs/ops/nginx-trada-dual-app.conf')), baseline.nginxHash, candidate.nginxHash)
+  }
+  const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext, verifiedNginxAdditions,
     relocatedMigrationPaths:relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, candidate, manifest)})
   let backends = {}
   if (plan.mode === 'app' || Object.keys(overlay?.backends ?? {}).length) {
@@ -148,7 +154,7 @@ function sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...ro
 }
 
 export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs) {
-  return sourcePlan(runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs)
+  return sourcePlan(null, runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs)
 }
 
 export function artifactInventory(root, { ignoreBackupMarker = false } = {}) {
@@ -292,6 +298,7 @@ function main(args) {
     console.log(JSON.stringify(state.baseline))
   } else if (command === 'verify-candidate') verifyCandidateFiles(values[0], readJson(path.join(values[0], '.trada-source.json')))
   else if (command === 'plan') console.log(JSON.stringify(selectPlan(...values)))
+  else if (command === 'plan-full') console.log(JSON.stringify(sourcePlan(...values)))
   else if (command === 'result-scope') assertAppScope(parseReleaseResult(readFileSync(values[0], 'utf8'), values[1]), values[2])
   else if (command === 'scope') assertAppScope(readJson(values[0]), readFileSync(values[1], 'utf8').trim())
   else if (command === 'inspect-pending') console.log(JSON.stringify(inspectPending(values[0]), null, 2))

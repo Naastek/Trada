@@ -10,7 +10,7 @@ try_frontend_release() {
   if [[ -f "$release_root/.trada-force-full" ]]; then
     [[ ! -e "$release_root/.trada-app-scope" ]] || { echo 'Explicit App scope cannot be widened to a full release.' >&2; exit 1; }
     if [[ -z "${folio_read_model_recovery_expected:-}" ]]; then
-      node "$helper" plan "$previous_active_release" "$release_root" "$state" "$confirmed_release_head" \
+      node "$helper" plan-full "$nginx_site" "$previous_active_release" "$release_root" "$state" "$confirmed_release_head" \
         passauth "$passauth_web_root" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" folio "$folio_web_root" buttercheck "$buttercheck_web_root" label "$label_web_root" > "$rollback_root/frontend-plan.json"
       node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1])); if (["blocked","tooling"].includes(p.mode)) { console.error("Full release stopped by source scope gate: " + p.reasons.join(", ")); process.exit(1) }' "$rollback_root/frontend-plan.json"
       if [[ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).requiresConfirmation === true' "$rollback_root/frontend-plan.json")" == true ]]; then

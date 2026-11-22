@@ -5,6 +5,7 @@ import {dirname, join, resolve} from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { isMigrationOrSeedPath, isRelocatedSource, planAppRelease } from './app-release-plan.mjs'
+import { verifyManagedNginxRelease } from './verify-preserved-nginx-locations.mjs'
 import { createInventory, validateInventory } from './frontend-release-plan.mjs'
 import { loadGitReleaseDependencyContext } from './release-dependency-context.mjs'
 import { resolveReleaseMetadata } from '../release/resolve-release-metadata.mjs'
@@ -196,7 +197,13 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
       const dependencyContext = loadGitReleaseDependencyContext(REPO_ROOT,baselineInventory,candidateInventory,manifest)
       changed = [...new Set([...Object.keys(baselineInventory.files),...Object.keys(candidateInventory.files)])].filter(file=>baselineInventory.files[file]!==candidateInventory.files[file]).sort()
       const relocated = relocatedMigrationPaths(baselineInventory.commit, head, changed, manifest)
-      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,relocatedMigrationPaths: relocated})
+      let verifiedNginxAdditions = false
+      if (!baseline && baselineInventory.nginxHash !== candidateInventory.nginxHash && deployEnv.TRADA_DEPLOY_NGINX_BASELINE) {
+        verifyManagedNginxRelease(readFileSync(deployEnv.TRADA_DEPLOY_NGINX_BASELINE), readFileSync(nginxConfig),
+          baselineInventory.nginxHash, candidateInventory.nginxHash)
+        verifiedNginxAdditions = true
+      }
+      plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,relocatedMigrationPaths: relocated,verifiedNginxAdditions})
     } else if (command === 'plan') {
       plan = {mode:'blocked',apps:[],reasons:[production.sourceError || 'production-effective-source-unavailable']}
     }
