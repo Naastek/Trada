@@ -50,6 +50,47 @@ const appManifest = JSON.parse(await readFile(
 ))
 const runtimeEnabledManifestApps = appManifest.apps.filter((app) => app.runtimeEnabled)
 
+test('offline launch handles only entry navigations and preserves online responses', async () => {
+  const worker = await readFile(new URL('./service-worker.js', import.meta.url), 'utf8')
+  const listeners = new Map()
+  const origin = 'https://trada.example'
+  const maintenance = new globalThis.Response('maintenance', { status: 503 })
+  let online = true
+  vm.runInNewContext(worker, {
+    self: { location: { origin }, addEventListener: (name, listener) => listeners.set(name, listener) },
+    Response: globalThis.Response,
+    URL,
+    fetch: async () => {
+      if (!online) throw new TypeError('Network request failed')
+      return maintenance
+    },
+  })
+
+  function navigate(path, overrides = {}) {
+    let response
+    listeners.get('fetch')({
+      request: { url: new URL(path, origin).href, method: 'GET', mode: 'navigate', ...overrides },
+      respondWith: value => { response = value },
+    })
+    return response
+  }
+
+  assert.equal(await navigate('/trada/'), maintenance)
+  online = false
+  for (const path of ['/trada/', '/trada/login?next=/trada/']) {
+    const response = await navigate(path)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const page = await response.text()
+    assert.match(page, /请重新联网/)
+    assert.match(page, /href="\/trada\/">重新连接/)
+  }
+  assert.equal(navigate('/trada/passauth/api/auth/me'), undefined)
+  assert.equal(navigate('/trada/formdesk/'), undefined)
+  assert.equal(navigate('/trada/login', { method: 'POST' }), undefined)
+  assert.equal(navigate('/trada/', { mode: 'cors' }), undefined)
+  assert.equal(navigate('https://other.example/trada/'), undefined)
+})
+
 test('root launcher routes active or invalid previews to the shared recovery UI before ordinary session checks', async () => {
   for (const preview of [{ context: { id: 'synthetic' }, invalid: false }, { context: null, invalid: true }]) {
     const navigations = [], requests = []

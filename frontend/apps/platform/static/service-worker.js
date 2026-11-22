@@ -1,0 +1,49 @@
+/* global self, Response, URL, fetch */
+
+// Keep the fallback in the installed worker so it updates with the worker.
+// No authenticated page, API response, or business asset enters Cache Storage.
+const offlinePage = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trada｜请重新联网</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #15241f; background: #f1f5ec; }
+    body { min-height: 100dvh; display: grid; place-items: center; margin: 0; }
+    main { max-width: 28rem; padding: 1.5rem; }
+    h1 { font-size: 1.5rem; margin-block: 0.5rem; }
+    p { line-height: 1.6; margin: 0 0 1.25rem; }
+    a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 1rem; border-radius: 0.5rem; color: #f1f5ec; background: #15241f; }
+    a:focus-visible { outline: 2px solid #15241f; outline-offset: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <strong>Trada</strong>
+    <h1>请重新联网</h1>
+    <p>暂时无法连接 Trada。查看业务资料和办理业务需要联网。</p>
+    <a href="/trada/">重新连接</a>
+  </main>
+</body>
+</html>`
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim())
+})
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event
+  if (request.method !== 'GET' || request.mode !== 'navigate') return
+
+  const url = new URL(request.url)
+  if (url.origin !== self.location.origin || !['/trada/', '/trada/login'].includes(url.pathname)) return
+
+  event.respondWith(fetch(request, { cache: 'no-store' }).catch(() => new Response(offlinePage, {
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'",
+    },
+  })))
+})
