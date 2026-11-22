@@ -14,6 +14,7 @@ import {
   FOLIO_STATUS_FILTER_OPTIONS,
   compareLocaleStrings,
   folioTableColumns,
+  locationStatusLabel,
   matchesSearchQuery,
   matchesStatusScope,
   parseStatusScope,
@@ -160,7 +161,10 @@ export function FolioCatalogTable({
           allLabel="全部状态"
           sortOptions={false}
           selectedValues={statusScope === 'all' ? [] : [statusScope]}
-          options={[...FOLIO_STATUS_FILTER_OPTIONS]}
+          options={FOLIO_STATUS_FILTER_OPTIONS.map(option => ({
+            value: option.value,
+            label: catalog.key === 'locations' ? locationStatusLabel(option.label) ?? option.label : option.label,
+          }))}
           onSelectedValuesChange={(values) => onStatusScopeChange(parseStatusScope(values))}
         />
         <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder={catalog.key === 'locations' ? '搜索地点名称、集团或编号' : '搜索名称、简称或编号'} size="compact" value={query} onValueChange={onQueryChange} />

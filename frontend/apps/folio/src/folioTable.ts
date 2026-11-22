@@ -24,6 +24,13 @@ export function canonicalFolioStatus(value: unknown) {
   return value === '使用中' ? '正常' : value === '停用' ? '归档' : value
 }
 
+export function locationStatusLabel(value: unknown) {
+  const status = canonicalFolioStatus(value)
+  if (status === '正常') return '使用中'
+  if (status === '归档') return '停用'
+  return undefined
+}
+
 export function matchesStatusScope(fields: Record<string, unknown>, scope: FolioStatusScope, availability?: string) {
   if (scope === 'all') return true
   const archived = availability === 'archived' || canonicalFolioStatus(fields['资料状态']) === '归档'

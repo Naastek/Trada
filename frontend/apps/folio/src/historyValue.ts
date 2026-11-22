@@ -1,8 +1,13 @@
 import type { Catalog, FolioRecord } from './api'
+import { locationStatusLabel } from './folioTable'
 
 export function valueText(value: unknown, known: boolean, fieldName: string, catalog: Catalog, catalogs: Catalog[], records: FolioRecord[]): string {
   if (!known) return '未取得'
   if (value === null || value === '' || Array.isArray(value) && value.length === 0) return '空'
+  if (catalog.key === 'locations' && fieldName === '资料状态') {
+    const label = locationStatusLabel(value)
+    if (label) return label
+  }
   const field = catalog.fields.find(item => item.name === fieldName)
   if (Array.isArray(value)) {
     if (field?.type === 'link') return value.map(id => {
