@@ -509,6 +509,11 @@ export async function mapOrderRecords(
 
   for (const record of records) {
     try {
+      const rawQuantity = fieldValue(record.fields, mapping.quantity)
+      // Blank quantities are pending entry. Do not resolve links or create a fulfillment row yet.
+      if (Array.isArray(rawQuantity) && rawQuantity.length === 0) continue
+      const boxQty = unwrapSingleFeishuValue(rawQuantity, '箱数')
+      if (!boxQty) continue
       const readValue = async (dimension: OrderDimension): Promise<OrderSourceValue> => {
         if (readLink) return readLink(record, dimension)
         if (isOrderFolioLink(dimension, mapping[dimension])) badRequest('订单关联读取尚未配置')
@@ -534,7 +539,7 @@ export async function mapOrderRecords(
       if (productSource.packageWeightKg && Number(productSource.packageWeightKg) !== Number(product.box_weight_kg)) {
         badRequest('Folio 所选规格的每箱净重与 Stoka 产品配置不一致')
       }
-      const quantity = resolveBoxQuantity(fieldValue(record.fields, mapping.quantity), product, '订单总量')
+      const quantity = resolveBoxQuantity(boxQty, product, '订单总量')
       const remark = unwrapFeishuText(fieldValue(record.fields, mapping.remark))
       drafts.push({
         recordId: record.recordId,
