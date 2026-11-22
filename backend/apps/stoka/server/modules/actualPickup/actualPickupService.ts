@@ -45,6 +45,17 @@ type ActualPickupRow = {
   coverage_shortage_qty_ton?: string | null
 }
 
+// PostgreSQL DATE is a calendar day. Return it before pg can decode it as local midnight.
+function pickupColumns(prefix = '') {
+  const columns = [
+    'id', 'customer_id', 'warehouse_id', 'product_id', 'qty_ton', 'box_qty',
+    'status', 'source', 'feishu_record_id', 'created_by', 'created_at',
+    'cancelled_by', 'cancelled_at', 'remark',
+  ]
+  return `${columns.map(column => prefix + column).join(', ')},
+    to_char(${prefix}arrival_date, 'YYYY-MM-DD') as arrival_date`
+}
+
 type ResolvedPickupInput = {
   customerId: string
   productId: string
@@ -187,7 +198,7 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
       `insert into actual_pickups
         (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id, created_by, remark)
        values ($1, $2, $3, $4, $5, $6, $7, 'posted', $8, $9, $10, $11)
-       returning *`,
+       returning ${pickupColumns()}`,
       [
         id,
         resolved.customerId,
@@ -246,7 +257,7 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
     }
   }
   const result = await pool.query<ActualPickupRow>(
-    `select ap.*, alert.coverage_shortage_qty_ton
+    `select ${pickupColumns('ap.')}, alert.coverage_shortage_qty_ton
      from actual_pickups ap
      left join (
        select customer_id, warehouse_id, product_id, affected_date,
@@ -372,7 +383,7 @@ export async function updateCustomerOrder(
 ) {
   return withTransaction(pool, async (client) => {
     const currentResult = await client.query<ActualPickupRow>(
-      "select * from actual_pickups where id = $1 and status <> 'deleted' for update",
+      `select ${pickupColumns()} from actual_pickups ap where id = $1 and status <> 'deleted' for update`,
       [id],
     )
     const current = currentResult.rows[0]
@@ -409,7 +420,7 @@ export async function updateCustomerOrder(
            source = $9,
            feishu_record_id = $10
        where id = $1
-       returning *`,
+       returning ${pickupColumns()}`,
       [
         id,
         resolved.customerId,
@@ -440,7 +451,7 @@ export async function updateCustomerOrder(
 export async function deleteCustomerOrder(pool: Queryable, userId: string | undefined, id: string) {
   return withTransaction(pool, async (client) => {
     const currentResult = await client.query<ActualPickupRow>(
-      "select * from actual_pickups where id = $1 and status <> 'deleted' for update",
+      `select ${pickupColumns()} from actual_pickups ap where id = $1 and status <> 'deleted' for update`,
       [id],
     )
     const current = currentResult.rows[0]
@@ -451,7 +462,7 @@ export async function deleteCustomerOrder(pool: Queryable, userId: string | unde
            cancelled_by = $2,
            cancelled_at = now()
        where id = $1
-       returning *`,
+       returning ${pickupColumns()}`,
       [id, userId ?? null],
     )
     const deleted = row.rows[0]
@@ -478,7 +489,7 @@ export async function deleteCustomerOrders(pool: Queryable, userId: string | und
 }
 
 export async function cancelActualPickup(pool: Queryable, userId: string | undefined, id: string) {
-  const row = await pool.query<ActualPickupRow>('select * from actual_pickups where id = $1', [id])
+  const row = await pool.query<ActualPickupRow>(`select ${pickupColumns()} from actual_pickups ap where id = $1`, [id])
   const current = row.rows[0]
   if (!current) notFound('客户订单不存在')
   await pool.query(

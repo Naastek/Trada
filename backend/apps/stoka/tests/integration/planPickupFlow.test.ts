@@ -368,10 +368,17 @@ describe('customer plan and customer order flow', () => {
       expectedPackageUnit: '桶', expectedPackageWeightKg: '16.000',
     })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('产品包装规格已变更') })
 
+    await expect(updateCustomerOrder(pool, 'USER-ADMIN', 'ORDER-EDITABLE', {
+      remark: '仅更新备注',
+    })).resolves.toMatchObject({ arrivalDate: '2026-06-12' })
+
     await agent.patch('/api/customer-orders/ORDER-EDITABLE').send({ arrivalDate: '2026-06-13' }).expect(410)
     await agent.delete('/api/customer-orders/ORDER-EDITABLE').expect(410)
     const listed = await agent.get('/api/customer-orders').expect(200)
-    expect(listed.body.rows.some((row: { id: string }) => row.id === 'ORDER-EDITABLE')).toBe(true)
+    expect(listed.body.rows).toContainEqual(expect.objectContaining({
+      id: 'ORDER-EDITABLE',
+      arrivalDate: '2026-06-12',
+    }))
     const retained = await pool.query<{ status: string }>(
       "select status from actual_pickups where id = 'ORDER-EDITABLE'",
     )
