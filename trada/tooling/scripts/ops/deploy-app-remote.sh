@@ -249,8 +249,13 @@ APP_PREBUILT_REQUEST
   backend_scope="$(IFS=,; echo "${app_backend_keys[*]}")"
   frontend_scope="$(IFS=,; echo ${app_frontend_keys[*]+"${app_frontend_keys[*]}"})"; frontend_scope="${frontend_scope:--}"
   manifest_args=(app-manifest --directory "$deployment_backup_stage" --operation "app-deploy:$release_id" --apps "$backend_scope")
-  [[ -z "$richer_backup" ]] || manifest_args+=(--richer-backup "$richer_backup")
-  app_guarded node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
+  if [[ -n "$richer_backup" ]]; then
+    manifest_args+=(--richer-backup "$richer_backup")
+    # The Richer backup directory is root-only, as in a full deployment.
+    app_guarded sudo node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
+  else
+    app_guarded node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
+  fi
   mv -- "$deployment_backup_stage" "$deployment_backup_root"
   node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" fsync-directory --directory "$deployment_backups_root"
   checkpoint app-backup
