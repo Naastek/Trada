@@ -70,23 +70,63 @@ describe('OrderEntrySection', () => {
     expect(within(table).queryByText(/\d+ 箱/)).not.toBeInTheDocument()
   })
 
-  it('exports the displayed specification and package quantity for filtered orders', async () => {
+  it('keeps identically named SKU options in their original order even when an arrival date is missing', async () => {
+    const user = userEvent.setup()
+    const products = [data.products[0], { ...data.products[0], id: 'second-sku' }]
+    const orders = [order, { ...order, id: 'undated', productId: 'second-sku', arrivalDate: null }]
+    render(<OrderEntrySection data={{ ...data, products, actualPickups: orders }} reload={async () => undefined} customerId={order.customerId} />)
+    const table = within(screen.getByRole('table', { name: '客户订单记录表' }))
+    await user.click(table.getByRole('button', { name: 'SKU筛选' }))
+    const options = screen.getAllByRole('option', { name: '起酥油' })
+    expect(options).toHaveLength(2)
+    await user.click(options[0])
+    expect(table.getByText('待填写')).toBeInTheDocument()
+    expect(table.queryByText('2026/09/08')).toBeNull()
+  })
+
+  it('exports exactly the displayed posted orders after customer, keyword and multiple SKU filters', async () => {
     const user = userEvent.setup()
     const blobs: Blob[] = []
     vi.stubGlobal('URL', { createObjectURL: vi.fn((blob: Blob) => { blobs.push(blob); return 'blob:orders' }), revokeObjectURL: vi.fn() })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
-    render(<OrderEntrySection data={{ ...data, actualPickups: [order, { ...order, id: 'other', arrivalDate: '2026-09-10' }] }} reload={async () => undefined} customerId="__all_customers__" />)
-    await user.type(screen.getByRole('searchbox', { name: '搜索客户订单' }), '2026/09/08')
-    await user.click(screen.getByRole('button', { name: '导出 CSV' }))
+    const products = [...data.products, ...['豆油', '菜油'].map(name => ({
+      ...data.products[0], id: name, product_name: name,
+    }))]
+    const orders: ActualPickupRow[] = [
+      order, { ...order, id: 'later', arrivalDate: '2026-09-10', productId: '豆油' },
+      { ...order, id: 'third-sku', productId: '菜油' },
+      { ...order, id: 'other-customer', customerId: 'CUST-002', arrivalDate: '2026-09-12' },
+      { ...order, id: 'cancelled', status: 'cancelled', arrivalDate: '2026-09-13' },
+      { ...order, id: 'snapshot', arrivalDate: '2026-09-14', folioSnapshot: { customerName: '原客户', warehouseName: '原仓', productName: '历史起酥油' } },
+    ]
+    render(<OrderEntrySection data={{ ...data, products, actualPickups: orders }} reload={async () => undefined} customerId={order.customerId} />)
+    const table = within(screen.getByRole('table', { name: '客户订单记录表' }))
+    expect(table.getByText('历史起酥油')).toBeInTheDocument()
+    expect(table.queryByText('2026/09/12')).not.toBeInTheDocument()
+    expect(table.queryByText('2026/09/13')).not.toBeInTheDocument()
+
+    await user.click(table.getByRole('button', { name: 'SKU筛选' }))
+    await user.click(screen.getByRole('button', { name: '启用筛选 SKU多选' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择筛选 SKU 起酥油' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择筛选 SKU 豆油' }))
+    const search = screen.getByRole('searchbox', { name: '搜索客户订单' })
+    await user.type(search, '  甲客户 上海仓 ')
+    const dates = table.getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[0].textContent)
+    expect(dates).toEqual(['2026/09/10', '2026/09/08'])
+    const download = screen.getByRole('button', { name: '导出 CSV' })
+    await user.click(download)
     const csv = await new Promise<string>((resolve) => {
       const reader = new FileReader()
       reader.onload = () => resolve(String(reader.result))
       reader.readAsText(blobs[0])
     })
-    expect(csv).toContain('"规格","规格数量"')
-    expect(csv).toContain('"10 kg/箱","1,200 箱"')
-    expect(csv).toContain('2026/09/08')
-    expect(csv).not.toContain('2026/09/10')
+    expect(csv.trim().split('\n')).toEqual([
+      '"客户","港口大仓","SKU","规格","规格数量","到货日期","订单量（吨）"',
+      '"甲客户","上海仓","豆油","10 kg/箱","1,200 箱","2026/09/10","12"',
+      '"甲客户","上海仓","起酥油","10 kg/箱","1,200 箱","2026/09/08","12"',
+    ])
+    await user.type(search, '不存在')
+    expect(table.getByText('当前筛选下没有飞书订单。')).toBeInTheDocument()
+    expect(download).toBeDisabled()
   })
-
 })

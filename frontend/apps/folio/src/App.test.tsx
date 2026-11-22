@@ -62,6 +62,54 @@ describe('Folio runtime', () => {
     expect(new URLSearchParams(window.location.search).has('group')).toBe(false)
   })
 
+  it('restores scoped location filters, numeric sort and the same-name record opened by keyboard', async () => {
+    const location = (id: string, code: string, name: string, groups: string[] = [record.id]) => ({
+      ...record, id, code, kind: 'locations', fields: { 仓库名称: name, 所属集团: groups, 资料状态: '正常' },
+    })
+    const second = location('loc-two', 'FL-2', '南库')
+    const locations = [
+      location('loc-ten', 'FL-10', '南库'), second, location('loc-north', 'FL-3', '北库'),
+      { ...location('loc-archived', 'FL-1', '南库'), availability: 'archived' },
+      location('loc-other', 'FL-4', '南库', []),
+    ]
+    window.history.replaceState(null, '', '/trada/folio/?view=locations&group=group-1')
+    vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap')
+      ? json({ ...boot, records: [record, ...locations] })
+      : json({ record: second }))
+    const first = renderFolio()
+    const codes = () => within(screen.getByRole('table')).getAllByRole('row').slice(1)
+      .map(row => within(row).getAllByRole('cell')[0].textContent)
+    fireEvent.change(await screen.findByRole('searchbox', { name: '搜索地点' }), { target: { value: '南库' } })
+    fireEvent.click(screen.getByRole('combobox', { name: '筛选资料状态' }))
+    fireEvent.click(await screen.findByRole('option', { name: '正常' }))
+    fireEvent.click(screen.getByRole('button', { name: '编号' }))
+    expect(codes()).toEqual(['FL-2', 'FL-10'])
+    fireEvent.click(screen.getByRole('button', { name: /编号 ↑/ }))
+    expect(codes()).toEqual(['FL-10', 'FL-2'])
+    expect(screen.getByText('当前 2 条')).toBeInTheDocument()
+
+    const listUrl = window.location.href
+    const target = screen.getByRole('row', { name: /FL-2/ })
+    fireEvent.keyDown(target, { key: 'Enter' })
+    await screen.findByRole('dialog', { name: '编辑地点' })
+    expect(new URLSearchParams(window.location.search).get('record')).toBe(second.id)
+    first.unmount()
+    renderFolio()
+    await screen.findByRole('dialog', { name: '编辑地点' })
+    act(() => window.history.back())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(window.location.href).toBe(listUrl)
+    expect(codes()).toEqual(['FL-10', 'FL-2'])
+    expect(screen.getByRole('searchbox', { name: '搜索地点' })).toHaveValue('南库')
+    expect(screen.getByRole('combobox', { name: '筛选资料状态' })).toHaveTextContent('正常')
+    expect(screen.getByRole('columnheader', { name: /编号/ })).toHaveAttribute('aria-sort', 'descending')
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索地点' }), { target: { value: '不存在' } })
+    expect(screen.getByText('没有匹配的资料。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
+    expect(codes()).toEqual(['FL-10', 'FL-3', 'FL-2', 'FL-1'])
+  })
+
   it('fills the original missing number while preserving an unsaved draft and uses the new version on save', async () => {
     window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
     const missing = { ...record, code: null }

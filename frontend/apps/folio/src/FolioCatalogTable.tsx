@@ -1,5 +1,8 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
-import type { KeyboardEvent, ReactNode } from 'react'
+import { useMemo, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  columnFilteringFeature, createFilteredRowModel, createSortedRowModel, rowSortingFeature, tableFeatures, useTable,
+} from '@tanstack/react-table'
 import { Eye, Pencil } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { IconButton, TextAction } from '@trada/ui/controls'
@@ -9,7 +12,10 @@ import { DataTableColumnGroup, TableEmptyState, TableToolbar } from '@trada/ui/t
 import type { Catalog, FolioRecord } from './api'
 import {
   FOLIO_STATUS_FILTER_OPTIONS,
+  compareLocaleStrings,
   folioTableColumns,
+  matchesSearchQuery,
+  matchesStatusScope,
   parseStatusScope,
   sortIndicator,
   type FolioSort,
@@ -31,6 +37,63 @@ export function FolioTruncatedText({ value }: { value: string }) {
   return <span className="folio-truncate" title={value}>{value}</span>
 }
 
+export type FolioCatalogTableProps = {
+  catalog: Catalog
+  canEdit?: boolean
+  previewEditEntry?: boolean
+  previewEntryTitle?: string
+  query: string
+  onQueryChange: (value: string) => void
+  statusScope: FolioStatusScope
+  onStatusScopeChange: (scope: FolioStatusScope) => void
+  onResetFilters: () => void
+  sort: FolioSort | null
+  onSort: (field: string) => void
+  rows: FolioRecord[]
+  emptyKind: 'none' | 'filtered' | null
+  disabled: boolean
+  onOpen: (record: FolioRecord) => void
+  renderCell: (record: FolioRecord, columnKey: string) => ReactNode
+}
+
+const locationFeatures = tableFeatures({
+  columnFilteringFeature,
+  rowSortingFeature,
+  filteredRowModel: createFilteredRowModel(),
+  sortedRowModel: createSortedRowModel(),
+})
+
+export function FolioLocationTable({ rows, sortValue, ...props }: Omit<FolioCatalogTableProps, 'emptyKind'> & {
+  sortValue: (record: FolioRecord, field: string) => unknown
+}) {
+  const { catalog, query, sort, statusScope } = props
+  const columns = useMemo(() => folioTableColumns(catalog)
+    .filter(column => column.key !== 'actions')
+    .map(({ key }) => ({
+      id: key,
+      accessorFn: (record: FolioRecord) => String(sortValue(record, key) ?? ''),
+    })), [catalog, sortValue])
+  const state = useMemo(() => ({
+    columnFilters: [
+      ...(query.trim() ? [{ id: catalog.nameField, value: query }] : []),
+      ...(statusScope !== 'all' ? [{ id: '资料状态', value: statusScope }] : []),
+    ],
+    sorting: sort ? [{ id: sort.field, desc: sort.direction === 'desc' }] : [],
+  }), [catalog.nameField, query, sort, statusScope])
+  const table = useTable({
+    features: locationFeatures, columns, data: rows, state,
+    getRowId: record => record.id,
+    defaultColumn: {
+      sortFn: (left, right, field) => compareLocaleStrings(left.getValue(field), right.getValue(field)),
+      filterFn: (row, field, value) => field === '资料状态'
+        ? matchesStatusScope(row.original.fields, value, row.original.availability)
+        : matchesSearchQuery(value, row.original.code, row.getValue(field), row.original.fields['简称']),
+    },
+  })
+  const visible = table.getRowModel().rows.map(row => row.original)
+  return <FolioCatalogTable {...props} rows={visible} emptyKind={!rows.length ? 'none' : !visible.length ? 'filtered' : null} />
+}
+
 export function FolioCatalogTable({
   catalog,
   canEdit = true,
@@ -48,24 +111,7 @@ export function FolioCatalogTable({
   disabled,
   onOpen,
   renderCell,
-}: {
-  catalog: Catalog
-  canEdit?: boolean
-  previewEditEntry?: boolean
-  previewEntryTitle?: string
-  query: string
-  onQueryChange: (value: string) => void
-  statusScope: FolioStatusScope
-  onStatusScopeChange: (scope: FolioStatusScope) => void
-  onResetFilters: () => void
-  sort: FolioSort | null
-  onSort: (field: string) => void
-  rows: FolioRecord[]
-  emptyKind: 'none' | 'filtered' | null
-  disabled: boolean
-  onOpen: (record: FolioRecord) => void
-  renderCell: (record: FolioRecord, columnKey: string) => ReactNode
-}) {
+}: FolioCatalogTableProps) {
   const columns = folioTableColumns(catalog)
   const dataColumns = columns.filter((column) => column.key !== 'actions')
   function headerLabel(key: string) {

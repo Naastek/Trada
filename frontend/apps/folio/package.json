@@ -15,6 +15,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@tanstack/react-table": "9.3.1",
     "@trada/shared": "file:../../../trada/foundation/shared",
     "@trada/ui": "file:../../../trada/design-system",
     "lucide-react": "^1.8.0",

@@ -27,7 +27,7 @@ import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, type Attachment, type Bootstrap, type Catalog, type CatalogField, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
-import { FolioCatalogTable, FolioTruncatedText } from './FolioCatalogTable'
+import { FolioCatalogTable, FolioLocationTable, FolioTruncatedText, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioHistory } from './FolioHistory'
 import { FolioVersions } from './FolioVersions'
 import { FolioHistoryPage } from './FolioHistoryPage'
@@ -316,23 +316,23 @@ export default function App() {
     const groupIds = record.fields['所属集团']
     return !activeWarehouseGroup || (Array.isArray(groupIds) && groupIds.includes(activeWarehouseGroup))
   }), [boot, view, activeWarehouseGroup])
+  const catalogSortValue = useCallback((record: FolioRecord, field: string) => {
+    if (field === 'code') return record.code ?? '待编号'
+    if (field === 'sync') return primaryMode && record.kind === 'locations' && boot ? locationDeliveryLabel(record, boot.sync) : syncStatusLabel(record.syncStatus)
+    if (field === 'product') return record.fields['所属产品']
+    if (field === 'name' || field === catalog?.nameField) return recordOptionLabel(record, catalog, boot?.catalogs ?? [], boot?.records ?? [])
+    if (field === 'net') return quantityWithUnit(record.fields['每包装净含量'], record.fields['计量单位'])
+    if (field === 'pack') return record.fields['包装单位']
+    if (field === 'weight') return quantityWithUnit(record.fields['每包装净重'], record.fields['净重单位'])
+    if (field === 'status') return record.fields['资料状态']
+    return record.fields[field]
+  }, [boot, catalog, primaryMode])
   const visibleRecords = useMemo(() => {
-    const catalogs = boot?.catalogs ?? []
-    const allRecords = boot?.records ?? []
-    const filtered = records.filter((record) => matchesStatusScope(record.fields, statusScope, record.availability) && matchesSearchQuery(query, record.code, recordOptionLabel(record, catalog, catalogs, allRecords), record.fields['简称']))
-    return sortFolioRows(filtered, sort, (record, field) => {
-      if (field === 'code') return record.code ?? '待编号'
-      if (field === 'sync') return primaryMode && record.kind === 'locations' && boot ? locationDeliveryLabel(record, boot.sync) : syncStatusLabel(record.syncStatus)
-      if (field === 'product') return record.fields['所属产品']
-      if (field === 'name') return recordOptionLabel(record, catalog, catalogs, allRecords)
-      if (field === 'net') return quantityWithUnit(record.fields['每包装净含量'], record.fields['计量单位'])
-      if (field === 'pack') return record.fields['包装单位']
-      if (field === 'weight') return quantityWithUnit(record.fields['每包装净重'], record.fields['净重单位'])
-      if (field === 'status') return record.fields['资料状态']
-      if (field === catalog?.nameField) return recordOptionLabel(record, catalog, catalogs, allRecords)
-      return record.fields[field]
-    })
-  }, [boot, catalog, primaryMode, query, records, sort, statusScope])
+    if (catalog?.key === 'locations') return records
+    const filtered = records.filter(record => matchesStatusScope(record.fields, statusScope, record.availability)
+      && matchesSearchQuery(query, record.code, recordOptionLabel(record, catalog, boot?.catalogs ?? [], boot?.records ?? []), record.fields['简称']))
+    return sortFolioRows(filtered, sort, catalogSortValue)
+  }, [boot, catalog, catalogSortValue, query, records, sort, statusScope])
   const loadTaskCounts = useCallback(async () => {
     if (isReadOnlyPreviewActive()) return
     const request = ++taskCountRequest.current
@@ -515,10 +515,25 @@ export default function App() {
     if (!field || !catalog) return '—'
     return field.name === catalog.nameField ? recordOptionLabel(record, catalog, boot.catalogs, boot.records) : referenceValue(field, record.fields[field.name])
   }
+  const tableProps = catalog && ({
+    catalog, query, sort, statusScope,
+    canEdit: masterDataWritable && hasCapability('records.edit'),
+    previewEditEntry: previewCanEdit, previewEntryTitle, disabled: saving || uploading,
+    onOpen: openRecord,
+    onQueryChange: query => changeCatalogLocation({ query, statusScope, sort }),
+    onSort: field => changeCatalogLocation({ query, statusScope, sort: nextFolioSort(sort, field) }),
+    onStatusScopeChange: statusScope => changeCatalogLocation({ query, statusScope, sort }),
+    onResetFilters: () => changeCatalogLocation({ query: '', statusScope: 'all', sort }),
+    renderCell: (record, columnKey) => columnKey === '往来角色' && Array.isArray(record.fields['往来角色'])
+      ? <ChipList>{record.fields['往来角色'].map(role => <Chip key={String(role)}>{String(role)}</Chip>)}</ChipList>
+      : <FolioTruncatedText value={catalogCell(record, columnKey)} />,
+  } satisfies Omit<FolioCatalogTableProps, 'rows' | 'emptyKind'>)
   const workspaceContent = <>
     {logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && !editorOpen ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{readModelMode ? <p className="folio-readonly" role="status">共同资料仅供查看。</p> : !boot.actor.canEdit ? <p className="folio-readonly" role="status">当前账号仅可查看资料。</p> : null}
     {boot.actor.isPlatformAdmin && boot.sync.deletionEvents?.error ? <ErrorState message="飞书删除通知连接异常，请联系管理员检查配置。" /> : null}
-    {catalog ? <FolioCatalogTable canEdit={masterDataWritable && hasCapability('records.edit')} previewEditEntry={previewCanEdit} previewEntryTitle={previewEntryTitle} catalog={catalog} disabled={saving || uploading} emptyKind={records.length === 0 ? 'none' : visibleRecords.length === 0 ? 'filtered' : null} query={query} rows={visibleRecords} sort={sort} statusScope={statusScope} onOpen={openRecord} onQueryChange={(query) => changeCatalogLocation({ query, statusScope, sort })} onSort={(field) => changeCatalogLocation({ query, statusScope, sort: nextFolioSort(sort, field) })} onStatusScopeChange={(statusScope) => changeCatalogLocation({ query, statusScope, sort })} onResetFilters={() => changeCatalogLocation({ query: '', statusScope: 'all', sort })} renderCell={(record, columnKey) => columnKey === '往来角色' && Array.isArray(record.fields['往来角色']) ? <ChipList>{record.fields['往来角色'].map((role) => <Chip key={String(role)}>{String(role)}</Chip>)}</ChipList> : <FolioTruncatedText value={catalogCell(record, columnKey)} />} /> : null}
+    {tableProps && (tableProps.catalog.key === 'locations'
+      ? <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} />
+      : <FolioCatalogTable {...tableProps} rows={visibleRecords} emptyKind={!records.length ? 'none' : !visibleRecords.length ? 'filtered' : null} />)}
     {boot.actor.isPlatformAdmin && (projectionError || (projection?.conflicts?.length ?? 0) > 0) ? <section className="folio-projection" aria-label="应用同步"><div className="folio-projection__heading"><h2>应用同步</h2><TextAction onClick={() => void loadProjection()}>刷新</TextAction></div>{projectionError ? <p className="inline-error">{projectionError}</p> : null}{projection?.conflicts?.length ? <div className="folio-projection__conflicts">{projection.conflicts.map((conflict) => <div className="folio-conflict" key={`${conflict.sourceSystem}:${conflict.sourceTable}:${conflict.sourceRecordId}:${conflict.fieldName}`}><span><strong>{sourceAppLabel(conflict.sourceSystem)} / {sourceTableLabel(conflict.sourceTable)}</strong>，{sourceFieldLabel(conflict.fieldName)}<br />来源当前：{fieldText(conflict.current)}，原始基线：{fieldText(conflict.expected)}，Folio 当前：{fieldText(conflict.desired)}<br />{conflict.reason}</span>{canEditMasterData ? <span><Button onClick={() => void resolveProjection(conflict, 'folio')}>采用 Folio</Button>{!primaryMode ? <Button onClick={() => void resolveProjection(conflict, 'source')}>采用来源</Button> : null}</span> : null}</div>)}</div> : null}</section> : null}
     {conflicts.length ? <section className="folio-conflicts" id="folio-conflict-list"><h2>同步冲突</h2>{conflicts.map((conflict) => { const item = boot.records.find((record) => record.id === conflict.recordId); const packagingConflict = item?.kind === 'skus' && SKU_PACKAGING_FIELDS.has(conflict.fieldName); return <div className="folio-conflict" key={conflict.id}><span>{item ? `${item.code ?? '待编号'} ${recordName(item, boot.catalogs.find((entry) => entry.key === item.kind))}` : '资料已不存在'}，{conflict.fieldName}，Folio：{fieldText(conflict.localValue)}，飞书：{fieldText(conflict.externalValue)}{packagingConflict ? '，关联的包装字段会一并处理。' : ''}</span>{canEditMasterData ? <span><Button onClick={() => void resolve(conflict, 'local')}>{packagingConflict ? '保留 Folio 包装' : '保留 Folio'}</Button><Button onClick={() => void resolve(conflict, 'external')}>{packagingConflict ? '采用飞书包装' : '采用飞书'}</Button></span> : null}</div> })}</section> : null}
     {boot.sync.uncertainRecords?.length ? <section className="folio-conflicts"><h2>待核对新增</h2>{boot.sync.uncertainRecords.map((item) => <div className="folio-conflict" key={item.record.id}><span>{item.record.code ?? '待编号'} {recordName(item.record, boot.catalogs.find((entry) => entry.key === item.record.kind))}{item.candidates.length ? '' : '，暂未找到可关联的飞书记录，请稍后同步后核对'}</span>{canEditMasterData && item.candidates.length ? <Button onClick={() => setUncertain(item)}>核对新增结果</Button> : null}</div>)}</section> : null}</>
