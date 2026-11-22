@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { verifyManagedNginxRelease } from './verify-preserved-nginx-locations.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -632,4 +634,16 @@ test('managed route updates can retire terminal 404 leaves but preserve live han
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('full release verifies both Nginx inventories and preserves existing routes', () => {
+  const hash = config => `sha256:${createHash('sha256').update(config).digest('hex')}`
+  const live = 'server { location = /trada/ { return 200; } location /other/ { return 200; } }'
+  const candidate = live.replace('server {', 'server { location = /trada/install.js { return 200; }')
+  assert.doesNotThrow(() => verifyManagedNginxRelease(live, candidate, hash(live), hash(candidate)))
+  assert.throws(() => verifyManagedNginxRelease(live, candidate, hash(candidate), hash(candidate)), /inventories/)
+  const changedTrada = candidate.replace('/trada/ { return 200;', '/trada/ { return 403;')
+  assert.throws(() => verifyManagedNginxRelease(live, changedTrada, hash(live), hash(changedTrada)), /edited an existing/)
+  const changedShared = candidate.replace('/other/ { return 200;', '/other/ { return 403;')
+  assert.throws(() => verifyManagedNginxRelease(live, changedShared, hash(live), hash(changedShared)), /existing directive/)
 })

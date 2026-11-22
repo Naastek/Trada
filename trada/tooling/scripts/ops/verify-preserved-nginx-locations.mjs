@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { readFile } from 'node:fs/promises'
 import { maintenanceContentType, maintenanceResponse } from './trada-maintenance-page.mjs'
 
@@ -284,14 +287,14 @@ function assertManagedLocationAdditionIsSafe(node) {
   }
 }
 
-function assertOnlyManagedLocationAdditions(liveNodes, candidateNodes, { allowAdditionsHere = false } = {}) {
+function assertOnlyManagedLocationAdditions(liveNodes, candidateNodes, { allowAdditionsHere = false, preserveExisting = false } = {}) {
   let candidateIndex = 0
 
   for (const liveNode of liveNodes) {
     const liveManaged = isManagedLocationNode(liveNode)
     // A terminal rejection has no application handler or preserved structure.
     // Retiring such a leaf must not force obsolete route names to live forever.
-    if (allowAdditionsHere && liveManaged && liveNode.children?.length === 1 &&
+    if (!preserveExisting && allowAdditionsHere && liveManaged && liveNode.children?.length === 1 &&
       liveNode.children[0].children === null &&
       liveNode.children[0].headerTokens.join(' ') === 'return 404' &&
       liveNode.headerTokens.some(token => token.includes('/trada/')) &&
@@ -315,6 +318,9 @@ function assertOnlyManagedLocationAdditions(liveNodes, candidateNodes, { allowAd
     }
 
     if (liveManaged) {
+      if (preserveExisting && JSON.stringify(liveNode) !== JSON.stringify(candidateNode)) {
+        throw new Error('candidate edited an existing Trada-managed location')
+      }
       if (projectedManagedLocation(liveNode) !== projectedManagedLocation(candidateNode)) {
         throw new Error('candidate changed preserved nested structure inside an existing Trada-managed location')
       }
@@ -325,6 +331,7 @@ function assertOnlyManagedLocationAdditions(liveNodes, candidateNodes, { allowAd
         liveNode.children.some(isManagedLocationNode)
       assertOnlyManagedLocationAdditions(liveNode.children, candidateNode.children, {
         allowAdditionsHere: childScopeAllowsAdditions,
+        preserveExisting,
       })
     }
     candidateIndex += 1
@@ -373,6 +380,18 @@ export function verifyPreservedNonTradaLocations(
   }
 }
 
+export function verifyManagedNginxRelease(live, candidate, liveHash, candidateHash) {
+  const hash = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`
+  if (hash(live) !== liveHash || hash(candidate) !== candidateHash) {
+    throw new Error('Nginx configuration does not match the release inventories')
+  }
+  assertOnlyManagedLocationAdditions(
+    parsedConfiguration(live.toString('utf8')),
+    parsedConfiguration(candidate.toString('utf8')),
+    { preserveExisting: true },
+  )
+}
+
 async function main() {
   const [livePath, candidatePath, ...options] = process.argv.slice(2)
   const allowedOptions = new Set([
@@ -397,8 +416,10 @@ async function main() {
   })
 }
 
-main().catch((error) => {
-  const message = error instanceof Error ? error.message : String(error)
-  console.error(`Nginx non-Trada location preservation check failed: ${message}`)
-  process.exitCode = 1
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main().catch((error) => {
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(`Nginx non-Trada location preservation check failed: ${message}`)
+    process.exitCode = 1
+  })
+}

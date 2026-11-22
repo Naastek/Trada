@@ -64,8 +64,13 @@ async function writeRelease(releaseRoot, inventory) {
   await mkdir(path.join(releaseRoot, 'trada', 'tooling', 'scripts', 'ops'), { recursive: true })
   await mkdir(path.join(releaseRoot, 'trada', 'foundation', 'shared', 'src'), { recursive: true })
   await Promise.all([
+    ...manifest().apps.map(async app => {
+      const workspace = path.join(releaseRoot, app.frontend.workspace)
+      await mkdir(workspace, { recursive: true })
+      await writeFile(path.join(workspace, 'package.json'), JSON.stringify({ name: `fixture-${app.key}` }))
+    }),
     readFile('trada/tooling/scripts/verification-dependencies.mjs').then(contents=>writeFile(path.join(releaseRoot,'trada/tooling/scripts/verification-dependencies.mjs'),contents)),
-    ...['app-release-bundle.mjs','release-dependency-context.mjs','app-release-plan.mjs', 'verify-candidate-source.mjs', 'app-release-runtime.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'tooling-release-state.mjs'].map((file) => readFile(path.join('trada/tooling/scripts/ops', file)).then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/ops', file), contents))),
+    ...['app-release-bundle.mjs', 'app-release-build.mjs', 'release-build-runner.mjs', 'release-dependency-context.mjs','app-release-plan.mjs', 'verify-candidate-source.mjs', 'app-release-runtime.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'tooling-release-state.mjs', 'verify-preserved-nginx-locations.mjs', 'trada-maintenance-page.mjs'].map((file) => readFile(path.join('trada/tooling/scripts/ops', file)).then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/ops', file), contents))),
     writeFile(path.join(releaseRoot, '.trada-source.json'), `${JSON.stringify(inventory)}\n`),
     writeFile(path.join(releaseRoot, '.trada-release.json'), `${JSON.stringify({ source: { commit: inventory.commit, dirty: false } })}\n`),
     writeFile(path.join(releaseRoot, 'trada', 'foundation', 'shared', 'src', 'app-manifest.json'), `${JSON.stringify(manifest())}\n`),
@@ -764,7 +769,7 @@ for (const full of [false, true]) {
       // Isolate the gate after a trusted planner result. Backend identity and
       // source-plan validation have their own integration suites.
       await writeFile(path.join(fixture.releaseRoot, 'trada/tooling/scripts/ops/frontend-release-artifacts.mjs'),
-        `if(process.argv[2] !== 'plan') process.exit(93); console.log(JSON.stringify({mode:'app',apps:['expenses'],backendApps:['expenses'],frontendApps:[],reasons:[]}))`)
+        `if(!['plan', 'plan-full'].includes(process.argv[2])) process.exit(93); console.log(JSON.stringify({mode:'app',apps:['expenses'],backendApps:['expenses'],frontendApps:[],reasons:[]}))`)
       if (full) await writeFile(path.join(fixture.releaseRoot, '.trada-force-full'), '')
       const result = runFixture(fixture)
       assert.equal(result.status === 0, !full, result.stderr)
