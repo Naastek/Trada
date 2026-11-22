@@ -1,5 +1,5 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { valueText } from './historyValue'
 import { TextAction } from '@trada/ui/controls'
 import type { Actor, Catalog, FolioRecord, HistoryChange } from './api'
@@ -45,18 +45,21 @@ function snapshotEvidence(change: HistoryChange) {
 }
 
 
-export function FolioChangeList({ changes, catalogs, records, actor, showRecord = false, onOpenRecord }: { changes: HistoryChange[]; catalogs: Catalog[]; records: FolioRecord[]; actor: Actor; showRecord?: boolean; onOpenRecord?: (id: string) => void }) {
+export function FolioChangeList({ changes, catalogs, records, actor, showRecord = false, onOpenRecord, renderSnapshot }: { changes: HistoryChange[]; catalogs: Catalog[]; records: FolioRecord[]; actor: Actor; showRecord?: boolean; onOpenRecord?: (id: string) => void; renderSnapshot?: (version: number) => ReactNode }) {
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [snapshotId, setSnapshotId] = useState<string | null>(null)
   return <ol className="folio-history__list">{changes.map(change => {
       const catalog = catalogs.find(item => item.key === change.record.kind) ?? { key: change.record.kind, label: '资料', nameField: '', fields: [] }
       const open = expanded === change.id
+      const snapshot = open && change.version ? renderSnapshot?.(change.version) : null
+      const showSnapshot = Boolean(snapshot) && snapshotId === change.id
       const name = actorName(change, actor)
       return <li key={change.id}>
         <div className="folio-history__summary">
           {showRecord ? <TextAction className="folio-history__record" onClick={() => onOpenRecord?.(change.record.id)}>{change.record.label}</TextAction> : null}
           <strong>{title(change)}，{origin(change)}</strong>
           <span>{change.version ? `版本 ${change.version}，` : ''}{name}，{summaryTime(change)}</span>
-          <TextAction aria-expanded={open} onClick={() => setExpanded(open ? null : change.id)}>{open ? '收起内容' : '查看内容'}</TextAction>
+          <TextAction aria-expanded={open} onClick={() => { setExpanded(open ? null : change.id); setSnapshotId(null) }}>{open ? '收起内容' : '查看内容'}</TextAction>
         </div>
         {open ? <div className="folio-history__details">
           <dl className="folio-history__meta">
@@ -67,7 +70,11 @@ export function FolioChangeList({ changes, catalogs, records, actor, showRecord 
           </dl>
           {change.evidence.kind === 'snapshot' ? <p className="folio-history__evidence">{snapshotEvidence(change)}</p> : null}
           {change.evidence.kind !== 'snapshot' && change.evidence.note ? <p className="folio-history__evidence">{change.evidence.note}</p> : null}
-          {change.fieldChanges.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-history__table-wrap" ><table className="folio-history__table" aria-label="字段修改对照"><thead><tr><th scope="col">字段</th><th scope="col">修改前</th><th scope="col">修改后</th></tr></thead><tbody>{change.fieldChanges.map((field, index) => <tr key={`${field.field}:${index}`}><th scope="row">{field.label}</th><td>{valueText(field.before, field.beforeKnown, field.field, catalog, catalogs, records)}</td><td>{valueText(field.after, field.afterKnown, field.field, catalog, catalogs, records)}</td></tr>)}</tbody></table></ScrollArea> : <p>未取得字段变更明细。</p>}
+          {snapshot ? <div className="folio-history__toolbar">
+            <TextAction aria-pressed={!showSnapshot} onClick={() => setSnapshotId(null)}>字段对照</TextAction>
+            <TextAction aria-pressed={showSnapshot} onClick={() => setSnapshotId(change.id)}>版本 {change.version} 完整快照</TextAction>
+          </div> : null}
+          {showSnapshot ? snapshot : change.fieldChanges.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-history__table-wrap" ><table className="folio-history__table" aria-label="字段修改对照"><thead><tr><th scope="col">字段</th><th scope="col">修改前</th><th scope="col">修改后</th></tr></thead><tbody>{change.fieldChanges.map((field, index) => <tr key={`${field.field}:${index}`}><th scope="row">{field.label}</th><td>{valueText(field.before, field.beforeKnown, field.field, catalog, catalogs, records)}</td><td>{valueText(field.after, field.afterKnown, field.field, catalog, catalogs, records)}</td></tr>)}</tbody></table></ScrollArea> : <p>未取得字段变更明细。</p>}
         </div> : null}
       </li>
     })}</ol>

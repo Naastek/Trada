@@ -28,6 +28,8 @@ export function EntityContacts({ entity, initialContactId, actor, onDirtyChange,
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [revisions, setRevisions] = useState<ContactRevision[] | null>(null)
+  const [revisionsOpen, setRevisionsOpen] = useState(false)
+  const [revisionsLoading, setRevisionsLoading] = useState(false)
   const [revisionError, setRevisionError] = useState('')
   const { confirm, confirmDialog } = useConfirmDialog()
   const consumedInitialContact = useRef(false)
@@ -51,7 +53,7 @@ export function EntityContacts({ entity, initialContactId, actor, onDirtyChange,
   function show(contact: FolioContact | null) {
     revisionRequest.current++
     setSelected(contact); setDraft(contactDraft(entity.id, contact))
-    setOpen(true); setDirty(false); setRevisions(null); setRevisionError(''); setError('')
+    setOpen(true); setDirty(false); setRevisions(null); setRevisionsOpen(false); setRevisionsLoading(false); setRevisionError(''); setError('')
   }
   async function close() {
     if (busy) return
@@ -79,11 +81,14 @@ export function EntityContacts({ entity, initialContactId, actor, onDirtyChange,
     if (!selected) return
     const request = ++revisionRequest.current
     setRevisionError('')
+    setRevisionsLoading(true)
     try {
       const result = await folioApi.contactRevisions(selected.id)
       if (request === revisionRequest.current) setRevisions(result.revisions)
     } catch {
       if (request === revisionRequest.current) setRevisionError('版本记录加载失败，请重试。')
+    } finally {
+      if (request === revisionRequest.current) setRevisionsLoading(false)
     }
   }
   function changeRolePhone(index: number, field: keyof ContactRolePhone, value: string) {
@@ -116,7 +121,17 @@ export function EntityContacts({ entity, initialContactId, actor, onDirtyChange,
         <ChoiceSelectField disabled={!canWrite || busy} label="资料状态" options={[{ value: '正常', label: '正常' }, { value: '归档', label: '归档' }]} selectedValues={[draft.status]} sortOptions={false} onSelectedValuesChange={(values) => { setDraft((current) => ({ ...current, status: values[0] === '归档' ? '归档' : '正常' })); setDirty(true) }} />
       </FormGrid>
       {error ? <ErrorState message={error} /> : null}
-      {selected ? <section className="folio-history"><TextAction onClick={() => void loadRevisions()}>{revisions ? '刷新资料版本' : '资料版本'}</TextAction>{revisionError ? <ErrorState message={revisionError} /> : null}{revisions ? <ScrollArea viewportClassName="folio-contacts__revisions-viewport"><ul className="folio-contacts__revisions">{revisions.map((revision) => <li key={revision.contact.version}>版本 {revision.contact.version}，{revision.contact.name}，{phoneSummary(revision.contact)}，{revision.contact.status}，{revision.actorDisplayName ?? '未记录操作人'}，{new Date(revision.recordedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</li>)}</ul></ScrollArea> : null}</section> : null}
+      {selected ? <section className="folio-history">
+        <TextAction aria-expanded={revisionsOpen} onClick={() => {
+          setRevisionsOpen(!revisionsOpen)
+          if (!revisionsOpen && !revisions && !revisionsLoading) void loadRevisions()
+        }}>资料版本</TextAction>
+        {revisionsOpen ? <>
+          {revisionsLoading ? <LoadingState message="正在加载联系人版本" /> : null}
+          {revisionError ? <ErrorState message={revisionError} action={<Button onClick={() => void loadRevisions()}>重试</Button>} /> : null}
+          {revisions?.length ? <ScrollArea viewportClassName="folio-contacts__revisions-viewport"><ul className="folio-contacts__revisions">{revisions.map((revision) => <li key={revision.contact.version}>版本 {revision.contact.version}，{revision.contact.name}，{phoneSummary(revision.contact)}，{revision.contact.status}，{revision.actorDisplayName ?? '未记录操作人'}，{new Date(revision.recordedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</li>)}</ul></ScrollArea> : revisions ? <EmptyState message="暂无资料版本" /> : null}
+        </> : null}
+      </section> : null}
       <ModalActions align="end">{canWrite ? <Button loading={busy} loadingLabel="正在保存…" variant="primary" onClick={() => void save()}>保存联系人</Button> : null}<Button disabled={busy} onClick={() => void close()}>关闭</Button></ModalActions>
     </div> : null}
     {confirmDialog}

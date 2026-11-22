@@ -9,7 +9,7 @@ import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobi
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Button as PopoverButton, Dialog, DialogTrigger, Popover } from 'react-aria-components'
+import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
 import { Boxes, Building2, Download, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -31,11 +31,12 @@ import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, type Attachment, type 
 import { FolioCatalogTable, FolioLocationTable, FolioTruncatedText, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import { FolioHistory } from './FolioHistory'
-import { FolioVersions } from './FolioVersions'
 import { FolioHistoryPage } from './FolioHistoryPage'
 import { FolioTasksPage } from './FolioTasksPage'
 import { EntityContacts } from './EntityContacts'
 import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
+
+const DEFAULT_FROZEN_COLUMNS = ['code']
 
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('folio')
 const TOAST_EVENT = 'folio:toast'
@@ -239,6 +240,7 @@ export default function App() {
   const primaryMode = boot?.masterDataMode === 'primary'
   const readModelMode = boot?.masterDataMode === 'read-model' || boot?.masterDataMode === 'read-model-preview'
   const [legacyContactId, setLegacyContactId] = useState('')
+  const [detailTab, setDetailTab] = useState('details')
   const [contactBusy, setContactBusy] = useState(false)
   const [view, setView] = useState<View>('groups'); const [selected, setSelected] = useState<FolioRecord | null>(null); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('active'); const [sort, setSort] = useState<FolioSort | null>(null)
   const [editingRow, setEditingRow] = useState(false)
@@ -251,7 +253,6 @@ export default function App() {
   const canCreateMasterData = masterDataWritable && hasCapability('records.create')
   const previewEntryAllowed = readonlyPreview && previewTargetCanEdit && !readModelMode
   const previewCanCreate = previewEntryAllowed && hasCapability('records.create')
-  const previewCanEdit = previewEntryAllowed && hasCapability('records.edit')
   const previewCanSync = previewEntryAllowed && hasCapability('sync.run')
   const previewEntryTitle = '只读模拟中不可操作；该账号登录后可使用'
   const canEditMasterData = masterDataWritable && hasCapability(selected ? 'records.edit' : 'records.create')
@@ -391,7 +392,7 @@ export default function App() {
       const filters = catalogLocation(boot.catalogs.find(item => item.key === next), boot.records)
       setWarehouseGroup(filters.warehouseGroup ?? ''); setQuery(filters.query); setStatusScope(filters.statusScope); setSort(filters.sort)
       updateLocation(next, record?.id, 'replace', filters)
-      setEditingRow(false); setView(next); setSelected(record ?? null); setLegacyContactId(''); setDraft(record ? editableFields(record) : {}); setFieldErrors({}); setMenuOpen(false)
+      setEditingRow(false); setView(next); setSelected(record ?? null); setLegacyContactId(''); setDetailTab('details'); setDraft(record ? editableFields(record) : {}); setFieldErrors({}); setMenuOpen(false)
     }
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
@@ -416,7 +417,7 @@ export default function App() {
         if (request !== sourceLookupRequest.current) return
         const contact = contacts.find(item => item.id === requested)
         const entity = boot.records.find(item => item.kind === 'entities' && item.id === contact?.entityId)
-        if (entity && contact) { openRecord(entity, 'replace'); setLegacyContactId(contact.id) }
+        if (entity && contact) { openRecord(entity, 'replace'); setLegacyContactId(contact.id); setDetailTab('contacts') }
         else { updateLocation(resolvedView); setError('未找到联系人所属主体。') }
       }).catch(() => {
         if (request === sourceLookupRequest.current) { updateLocation(resolvedView); setError('联系人定位失败，请重试。') }
@@ -426,6 +427,7 @@ export default function App() {
   function openRecord(record: FolioRecord, mode: 'replace' | 'push' = 'push') {
     if (editingRow || saving || uploading || contactsDirty || contactBusy) return
     setLegacyContactId('')
+    setDetailTab('details')
     setError('')
     setConflictRecord(null)
     invalidateSourceLookup()
@@ -449,6 +451,7 @@ export default function App() {
   }
   function beginCreate(target: Catalog, { params = new URLSearchParams(), group = activeWarehouseGroup, inline = target.key === 'locations' } = {}) {
     if (!canCreateMasterData) return
+    setDetailTab('details')
     setEditingRow(inline)
     setFocusedField(isUnifiedProduct(target) ? '产品名称'
       : target.key === 'skus' ? '所属产品' : target.nameField)
@@ -473,7 +476,7 @@ export default function App() {
     updateLocation(target.key)
   }
   function createRecord() { if (!catalog || editingRow || saving || uploading) return; beginCreate(catalog, { inline: true }) }
-  function editCatalogCell(record: FolioRecord, field = '') {
+  function editCatalogCell(record: FolioRecord, field: string) {
     if (editingRow || saving || uploading || contactsDirty || contactBusy || !masterDataWritable || !hasCapability('records.edit')) return
     invalidateSourceLookup()
     setEditingRow(true)
@@ -485,7 +488,7 @@ export default function App() {
     setFieldErrors({})
     setConflictRecord(null)
   }
-  async function abandon() { if (saving || uploading || contactBusy) return false; if ((dirty || contactsDirty) && !(await confirm({ title: '放弃未保存修改', message: '当前修改尚未保存。', impact: ['放弃后，本次修改不会保留。'], confirmLabel: '放弃修改' }))) return false; formDeskDraft.current?.dispose(); formDeskDraft.current = null; setHandoffActive(false); invalidateSourceLookup(); setEditingRow(false); setSelected(null); setDraft({}); setFieldErrors({}); setError(''); setDirty(false); updateLocation(view); return true }
+  async function abandon() { if (saving || uploading || contactBusy) return false; if ((dirty || contactsDirty) && !(await confirm({ title: '放弃未保存修改', message: '当前修改尚未保存。', impact: ['放弃后，本次修改不会保留。'], confirmLabel: '放弃修改' }))) return false; formDeskDraft.current?.dispose(); formDeskDraft.current = null; setHandoffActive(false); invalidateSourceLookup(); setEditingRow(false); setSelected(null); setDraft({}); setFieldErrors({}); setError(''); setDirty(false); setContactsDirty(false); updateLocation(view); return true }
   async function chooseView(next: View) { if (!(await abandon())) return; setContactsDirty(false); setView(next); setWarehouseGroup(''); setQuery(''); setStatusScope('active'); setSort(null); setMenuOpen(false); updateLocation(next, null, 'push', { query: '', statusScope: 'active', sort: null, warehouseGroup: '' }) }
   async function chooseWarehouseGroup(group: string) {
     if (group === activeWarehouseGroup || !(await abandon())) return
@@ -641,14 +644,14 @@ export default function App() {
   const tableProps = catalog && ({
     catalog, query, sort, statusScope,
     onEditCell: masterDataWritable && hasCapability('records.edit') ? editCatalogCell : undefined,
-    previewEditEntry: previewCanEdit, previewEntryTitle, disabled: saving || uploading,
+    disabled: saving || uploading,
     onOpen: openRecord,
     onQueryChange: query => changeCatalogLocation({ query, statusScope, sort }),
     onSort: field => changeCatalogLocation({ query, statusScope, sort: nextFolioSort(sort, field) }),
     onStatusScopeChange: statusScope => changeCatalogLocation({ query, statusScope, sort }),
-    frozenColumns: frozenByCatalog[catalog.key],
+    frozenColumns: frozenByCatalog[catalog.key] ?? DEFAULT_FROZEN_COLUMNS,
     onToggleFrozen: key => setFrozenByCatalog(current => {
-      const columns = current[catalog.key] ?? []
+      const columns = current[catalog.key] ?? DEFAULT_FROZEN_COLUMNS
       return { ...current, [catalog.key]: columns.includes(key) ? columns.filter(column => column !== key) : [...columns, key] }
     }),
     scoped: Boolean(activeWarehouseGroup),
@@ -711,14 +714,51 @@ export default function App() {
     ? boot.records.find(record => record.kind === 'entities' && typeof record.fields.全名 === 'string' && record.fields.全名.trim() === entityName)
     : undefined
   const renderEditorField = (field: CatalogField) => <DynamicField catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading || Boolean(selected?.readonlyFields.includes(field.name))} error={fieldErrors[field.name]} field={field} label={fieldLabel(catalog, field.name)} key={field.name} records={availableRecords} groupCombo={catalog?.key === 'locations'} locationStatus={catalog?.key === 'locations'} value={draft[field.name]} onChange={(value) => updateDraft(field.name, value)} onFiles={(files) => void addFiles(field, files)} />
-  const editor = editingRow || !catalog || (!selected && Object.keys(draft).length === 0) ? null : <Modal className={creatingEntity ? "folio-editor folio-editor--entity-create" : "folio-editor"} open title={selected ? `${canEditMasterData ? '编辑' : '查看'}${editorLabel}` : `新建${editorLabel}`} onClose={() => void abandon()}><Stack>{error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{selected && catalog.key === 'entities' ? <p className="folio-entity-editor__code">编号：{selected.code ?? '待编号'}</p> : null}<FormGrid id={editorFormId} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>{selected && catalog.key !== 'entities' ? <DisplayField label="编号" value={selected.code ?? '待编号'} /> : null}{(catalog.key === 'skus' || isUnifiedProduct(catalog)) ? <SkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} /> : creatingEntity ? <div className="folio-entity-create">
+  const showHistory = Boolean(selected) && hasCapability('history.view')
+  const showContacts = selected?.kind === 'entities' && hasCapability('contacts.view')
+  const editor = editingRow || !catalog || (!selected && Object.keys(draft).length === 0) ? null : <Modal className={selected ? "folio-editor folio-editor--detail" : creatingEntity ? "folio-editor folio-editor--entity-create" : "folio-editor"} open title={selected ? `${canEditMasterData ? '编辑' : '查看'}${editorLabel}` : `新建${editorLabel}`} onClose={() => void abandon()}>
+    {selected ? <p className="folio-editor__identity">
+      <span>编号：<span>{selected.code?.trim() || '待编号'}</span></span>
+      <span>{recordName(selected, catalog)}</span>
+    </p> : null}
+    <Tabs selectedKey={selected ? detailTab : 'details'} onSelectionChange={key => setDetailTab(String(key))} keyboardActivation="manual"
+      isDisabled={saving || uploading || contactBusy}>
+      <TabList className="folio-detail-tabs" aria-label="资料详情" hidden={!selected}>
+        <Tab id="details">资料详情</Tab>
+        {showContacts ? <Tab id="contacts">联系人</Tab> : null}
+        {showHistory ? <Tab id="history">变更历史</Tab> : null}
+      </TabList>
+      <TabPanel id="details" className="folio-detail-panel" shouldForceMount>
+        <Stack>
+          {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
+          <FormGrid id={editorFormId} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>{(catalog.key === 'skus' || isUnifiedProduct(catalog)) ? <SkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} /> : creatingEntity ? <div className="folio-entity-create">
     <div className="folio-entity-create__fields">{catalog.fields.filter(field => ['全名', '简称', '主体用途', '往来角色'].includes(field.name)).map(renderEditorField)}</div>
     {duplicateEntity ? <ErrorState message="Folio 已有同名主体，请先核对档案，必要时补充往来角色。" action={<Button onClick={() => openRecord(duplicateEntity)}>查看已有主体</Button>} /> : null}
     <details open={catalog.fields.some(field => !['全名', '简称', '主体用途', '往来角色'].includes(field.name) && Boolean(fieldErrors[field.name])) || undefined}>
       <summary>补充资料</summary>
       <div className="folio-entity-create__fields">{catalog.fields.filter(field => !['全名', '简称', '主体用途', '往来角色'].includes(field.name)).map(renderEditorField)}</div>
     </details>
-  </div> : catalog.key === 'entities' || catalog.key === 'locations' ? <CatalogEditorFields catalog={catalog} renderField={renderEditorField} /> : catalog.fields.map(renderEditorField)}</FormGrid>{selected?.kind === 'entities' && hasCapability('contacts.view') ? <EntityContacts key={selected.id} entity={selected} initialContactId={legacyContactId} actor={boot.actor} onDirtyChange={setContactsDirty} onBusyChange={setContactBusy} onSaved={() => toast('联系人已保存', 'success')} /> : null}{conflictRecord && selected && conflictRecord.id === selected.id && conflictRecord.kind === selected.kind ? <Stack><p className="inline-error">资料已被其他操作更新，当前填写内容已保留。</p>{catalog.fields.filter(field => JSON.stringify(conflictRecord.fields[field.name]) !== JSON.stringify(draft[field.name])).map(field => <DisplayField key={field.name} label={`最新${field.name}`} value={catalogFieldText(selected.kind, field.name, conflictRecord.fields[field.name])} />)}<Button onClick={() => { if (conflictRecord.id !== selected.id || conflictRecord.kind !== selected.kind) return; setSelected(conflictRecord); setConflictRecord(null); setError(''); setDirty(true) }}>以最新版本为基础保存当前填写</Button></Stack> : null}{selected?.readonlyFields.length ? <p>{selected.readonlyFields.includes('所属产品') ? '该规格已被应用使用，调整所属产品请新增规格。' : ''}{selected.readonlyFields.some((field) => SKU_PACKAGING_FIELDS.has(field)) ? isUnifiedProduct(catalog) ? '该产品已用于 Stoka，调整包装请新增产品。' : '该规格已用于 Stoka，调整包装请新增规格。' : ''}</p> : null}{selected ? <><FolioHistory key={`history:${selected.id}:${selected.version}`} record={selected} catalog={catalog} catalogs={boot.catalogs} records={boot.records} actor={boot.actor} /><FolioVersions key={`versions:${selected.id}:${selected.version}`} record={selected} catalog={catalog} catalogs={boot.catalogs} records={boot.records} actor={boot.actor} /></> : null}</Stack><ModalActions align="end">{hasCapability('system.manage') && boot.actor.isPlatformAdmin && primaryMode && selected && !selected.code?.trim() && !boot.autoNumberKinds?.includes(selected.kind) ? <Button disabled={saving || uploading} onClick={() => void assignCode()}>补齐资料编号</Button> : null}{canCreateMasterData && selected?.kind === 'products' && !isUnifiedProduct(catalog) ? <Button disabled={saving || uploading} onClick={() => { const target = boot.catalogs.find(item => item.key === 'skus'); if (target) { const parentId = selected.id; beginCreate(target); setDraft(current => ({ ...current, 所属产品: [parentId] })) } }}>新增产品规格</Button> : null}{canCreateMasterData && selected?.kind === 'skus' ? <Button disabled={saving || uploading} onClick={() => { setSelected(null); setDirty(true); updateLocation('skus') }}>以此新建规格</Button> : null}{!canEditMasterData ? <Button disabled={saving || uploading} onClick={() => void abandon()}>关闭</Button> : <><Button type="submit" form={editorFormId} disabled={uploading || contactsDirty || contactBusy || Boolean(conflictRecord || duplicateEntity)} loading={saving} loadingLabel="正在保存…" icon={<Save size={15} />} variant="primary">保存资料</Button><Button disabled={saving || uploading} onClick={() => void abandon()}>取消</Button></>}</ModalActions></Modal>
+  </div> : catalog.key === 'entities' || catalog.key === 'locations' ? <CatalogEditorFields catalog={catalog} renderField={renderEditorField} /> : catalog.fields.map(renderEditorField)}</FormGrid>
+          {conflictRecord && selected && conflictRecord.id === selected.id && conflictRecord.kind === selected.kind ? <Stack><p className="inline-error">资料已被其他操作更新，当前填写内容已保留。</p>{catalog.fields.filter(field => JSON.stringify(conflictRecord.fields[field.name]) !== JSON.stringify(draft[field.name])).map(field => <DisplayField key={field.name} label={`最新${field.name}`} value={catalogFieldText(selected.kind, field.name, conflictRecord.fields[field.name])} />)}<Button onClick={() => { if (conflictRecord.id !== selected.id || conflictRecord.kind !== selected.kind) return; setSelected(conflictRecord); setConflictRecord(null); setError(''); setDirty(true) }}>以最新版本为基础保存当前填写</Button></Stack> : null}
+          {selected?.readonlyFields.length ? <p>{selected.readonlyFields.includes('所属产品') ? '该规格已被应用使用，调整所属产品请新增规格。' : ''}{selected.readonlyFields.some((field) => SKU_PACKAGING_FIELDS.has(field)) ? isUnifiedProduct(catalog) ? '该产品已用于 Stoka，调整包装请新增产品。' : '该规格已用于 Stoka，调整包装请新增规格。' : ''}</p> : null}
+        </Stack>
+      </TabPanel>
+      {selected && showContacts ? <TabPanel id="contacts" className="folio-detail-panel" shouldForceMount>
+        <EntityContacts key={selected.id} entity={selected} initialContactId={legacyContactId} actor={boot.actor} onDirtyChange={setContactsDirty} onBusyChange={setContactBusy} onSaved={() => toast('联系人已保存', 'success')} />
+      </TabPanel> : null}
+      {selected && showHistory ? <TabPanel id="history" className="folio-detail-panel" shouldForceMount>
+        <FolioHistory key={`${selected.id}:${selected.version}`} active={detailTab === 'history'} record={selected}
+          catalog={catalog} catalogs={boot.catalogs} records={boot.records} actor={boot.actor} />
+      </TabPanel> : null}
+    </Tabs>
+    <ModalActions align="end">
+      {selected && detailTab !== 'details' ? <Button disabled={saving || uploading || contactBusy} onClick={() => void abandon()}>关闭</Button> : <>
+      {hasCapability('system.manage') && boot.actor.isPlatformAdmin && primaryMode && selected && !selected.code?.trim() && !boot.autoNumberKinds?.includes(selected.kind) ? <Button disabled={saving || uploading} onClick={() => void assignCode()}>补齐资料编号</Button> : null}
+        {canCreateMasterData && selected?.kind === 'products' && !isUnifiedProduct(catalog) ? <Button disabled={saving || uploading} onClick={() => { const target = boot.catalogs.find(item => item.key === 'skus'); if (target) { const parentId = selected.id; beginCreate(target); setDraft(current => ({ ...current, 所属产品: [parentId] })) } }}>新增产品规格</Button> : null}
+        {canCreateMasterData && selected?.kind === 'skus' ? <Button disabled={saving || uploading} onClick={() => { setSelected(null); setDirty(true); updateLocation('skus') }}>以此新建规格</Button> : null}
+        {!canEditMasterData ? <Button disabled={saving || uploading} onClick={() => void abandon()}>关闭</Button> : <><Button type="submit" form={editorFormId} disabled={uploading || contactsDirty || contactBusy || Boolean(conflictRecord || duplicateEntity)} loading={saving} loadingLabel="正在保存…" icon={<Save size={15} />} variant="primary">保存资料</Button><Button disabled={saving || uploading} onClick={() => void abandon()}>取消</Button></>}</>}
+    </ModalActions>
+  </Modal>
   const uncertainModal = canEditMasterData && uncertain ? <Modal open title="核对新增结果" onClose={() => setUncertain(null)}><p>确认所选飞书记录就是这条资料，并采用其当前内容。</p>{uncertain.candidates.map((candidate) => { const targetCatalog = boot.catalogs.find((entry) => entry.key === uncertain.record.kind); const differences = targetCatalog?.fields.filter((field) => JSON.stringify(uncertain.record.fields[field.name]) !== JSON.stringify(candidate.fields[field.name])).map((field) => `${field.name}：${catalogFieldText(uncertain.record.kind, field.name, uncertain.record.fields[field.name])} → ${catalogFieldText(uncertain.record.kind, field.name, candidate.fields[field.name])}`) ?? []; return <section className="folio-uncertain-candidate" key={candidate.externalId}><strong>{candidate.code ?? '待编号'} {String(candidate.fields[targetCatalog?.nameField ?? ''] ?? '未命名资料')}</strong><p>{differences.length ? differences.join('；') : '未发现字段差异。'}</p><Button onClick={() => void resolveUncertain(candidate.externalId)}>确认关联此记录</Button></section> })}</Modal> : null
   const syncReadout = <FloatingToolbar bare align="start" className="folio-workspace-toolbar" label="同步和资料操作">
     {primaryMode ? <PrimaryDeliveryStatus jobs={boot.sync.primary?.deliveries ?? []} detailsSuspended={editorOpen || Boolean(uncertain)} /> : <FeishuSyncReadout detailsSuspended={editorOpen || Boolean(uncertain)} projection={projection} sync={boot.sync} />}

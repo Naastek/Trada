@@ -49,29 +49,23 @@ describe('Folio catalog search and row activation', () => {
     expect(opened).not.toHaveBeenCalled()
   })
 
-  it.each(['click', 'Enter', ' '] as const)('does not open a disabled row through %s', (activation) => {
-    const { onOpen, row } = table(true)
-    if (activation === 'click') fireEvent.click(row)
-    else fireEvent.keyDown(row, { key: activation })
-    expect(onOpen).not.toHaveBeenCalled()
-  })
-
-  it.each(['Enter', ' '] as const)('opens an enabled row exactly once through %s', (key) => {
+  it('opens details only from the code, with a hover hint and no reading-state action column', () => {
     const { onOpen, row } = table()
-    row.focus()
-    fireEvent.keyDown(row, { key })
+    const code = screen.getByRole('button', { name: '查看资料 · QA-G01' })
+    expect(code).toHaveAttribute('title', '打开完整资料详情')
+    expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
+    fireEvent.click(row)
+    fireEvent.keyDown(row, { key: 'Enter' })
+    expect(onOpen).not.toHaveBeenCalled()
+    fireEvent.click(code)
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(record)
   })
 
-  it('leaves Enter on the nested action to the button rather than opening again from its row', () => {
-    const { onOpen } = table()
-    const action = screen.getByRole('button', { name: '查看资料' })
-    action.focus()
-    fireEvent.keyDown(action, { key: 'Enter' })
+  it('disables the code while the table is busy', () => {
+    const { onOpen } = table(true)
+    const code = screen.getByRole('button', { name: '查看资料 · QA-G01' })
+    expect(code).toBeDisabled()
+    fireEvent.click(code)
     expect(onOpen).not.toHaveBeenCalled()
-    // JSDOM does not synthesize the native button click from keydown.
-    // Dispatch it separately to verify the single legitimate action path.
-    fireEvent.click(action)
-    expect(onOpen).toHaveBeenCalledExactlyOnceWith(record)
   })
 })

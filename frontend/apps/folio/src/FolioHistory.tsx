@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { FolioChangeList } from './FolioChangeList'
+import { FolioVersions, FolioVersionSnapshot } from './FolioVersions'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { folioApi, type Actor, type Catalog, type FolioRecord, type HistoryChange, type RecordHistory } from './api'
 
@@ -28,35 +29,63 @@ function legacyChanges(history: RecordHistory, record: FolioRecord, catalog: Cat
   })
 }
 
-export function FolioHistory({ record, catalog, catalogs, records, actor }: {
-  record: FolioRecord; catalog: Catalog; catalogs: Catalog[]; records: FolioRecord[]; actor: Actor
+export function FolioHistory({ active, record, catalog, catalogs, records, actor }: {
+  active: boolean; record: FolioRecord; catalog: Catalog; catalogs: Catalog[]; records: FolioRecord[]; actor: Actor
 }) {
-  const [changes, setChanges] = useState<HistoryChange[] | null>(null)
+  const [history, setHistory] = useState<RecordHistory | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [cursor, setCursor] = useState<string | undefined>()
-  const requestVersion = useRef(0)
-  useEffect(() => () => { requestVersion.current++ }, [])
-  async function load(more = false) {
-    if (loading) return
-    const version = ++requestVersion.current
-    setLoading(true); setError('')
+  const [showVersions, setShowVersions] = useState(false)
+  const [selectedVersion, setSelectedVersion] = useState('')
+  const started = useRef(false)
+  const pending = useRef(false)
+
+  const load = useCallback(async (cursor?: string) => {
+    if (pending.current) return
+    pending.current = true
+    setLoading(true)
+    setError('')
     try {
-      const result = await folioApi.history(record.kind, record.id, more ? cursor : undefined)
-      if (version !== requestVersion.current) return
+      const result = await folioApi.history(record.kind, record.id, cursor)
       const incoming = result.changes ?? legacyChanges(result, record, catalog)
-      setChanges(previous => more ? [...new Map([...(previous ?? []), ...incoming].map(item => [item.id, item])).values()] : incoming)
-      setCursor(result.nextCursor)
+      setHistory(previous => ({
+        ...result,
+        changes: cursor ? [...new Map([...(previous?.changes ?? []), ...incoming].map(item => [item.id, item])).values()] : incoming,
+        revisions: cursor ? [...new Map([...(previous?.revisions ?? []), ...(result.revisions ?? [])].map(item => [item.version, item])).values()] : result.revisions ?? [],
+      }))
     } catch {
-      if (version === requestVersion.current) setError('修改记录加载失败，请重试。')
-    } finally { if (version === requestVersion.current) setLoading(false) }
-  }
-  return <section className="folio-history" aria-label="修改记录">
-    <TextAction disabled={loading} onClick={() => void load()}>{changes ? '刷新修改记录' : '修改记录'}</TextAction>
-    {loading ? <LoadingState message="正在加载修改记录" /> : null}
+      setError('修改记录加载失败，请重试。')
+    } finally {
+      pending.current = false
+      setLoading(false)
+    }
+  }, [record, catalog])
+
+  useEffect(() => {
+    if (!active || started.current) return
+    started.current = true
+    void load()
+  }, [active, load])
+
+  const { changes = [], revisions = [], nextCursor } = history ?? {}
+  const snapshots = new Map(revisions.map(revision => [revision.version, revision]))
+  return <section className="folio-history" aria-label="变更历史">
+    <div className="folio-history__toolbar">
+      <Button aria-pressed={!showVersions} onClick={() => setShowVersions(false)}>修改时间线</Button>
+      <Button aria-pressed={showVersions} onClick={() => setShowVersions(true)}>按版本号查快照</Button>
+      <TextAction disabled={loading} onClick={() => void load()}>刷新</TextAction>
+    </div>
+    {loading ? <LoadingState message="正在加载变更历史" /> : null}
     {error ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /> : null}
-    {changes?.length === 0 ? <EmptyState message="暂无修改记录" /> : null}
-    {changes?.length ? <FolioChangeList changes={changes} catalogs={catalogs} records={records} actor={actor} /> : null}
-    {cursor ? <Button disabled={loading} onClick={() => void load(true)}>加载更早记录</Button> : null}
+    {showVersions && history ? <FolioVersions revisions={revisions} value={selectedVersion} onChange={setSelectedVersion} catalog={catalog} catalogs={catalogs} records={records} /> : null}
+    <div hidden={showVersions}>
+      {history && !changes.length ? <EmptyState message="暂无修改记录" /> : null}
+      {changes.length ? <FolioChangeList changes={changes} catalogs={catalogs} records={records} actor={actor}
+        renderSnapshot={version => {
+          const revision = snapshots.get(version)
+          return revision ? <FolioVersionSnapshot revision={revision} catalog={catalog} catalogs={catalogs} records={records} /> : null
+        }} /> : null}
+      {nextCursor ? <Button disabled={loading} onClick={() => void load(nextCursor)}>加载更早记录</Button> : null}
+    </div>
   </section>
 }

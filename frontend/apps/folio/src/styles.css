@@ -52,7 +52,7 @@
 }
 .folio-table th { padding-inline-start: 20px; color: var(--color-text-muted, #606060); font-weight: 600; }
 .folio-table td:first-child { font-variant-numeric: tabular-nums; }
-.folio-table__row { --folio-row-bg: var(--color-app-bg); cursor: pointer; }
+.folio-table__row { --folio-row-bg: var(--color-app-bg); }
 .folio-table__row:hover { --folio-row-bg: color-mix(in srgb, var(--color-brand-soft) 42%, var(--color-app-bg)); background: var(--folio-row-bg); }
 .folio-table__row > td:not(.folio-actions-cell) { padding-inline-start: 20px; }
 .folio-table .folio-truncate { max-inline-size: min(18rem, 42cqi); }
@@ -186,7 +186,8 @@
   .folio-entity-editor__fields { grid-template-columns: minmax(0, 1fr); }
 }
 
-.folio-entity-editor__code { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
+.folio-editor__identity { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 8px; color: var(--color-text-secondary); font-size: 12px; }
+.folio-contacts__table .folio-table__row { cursor: pointer; }
 
 .folio-cell-action {
   display: block;
@@ -271,7 +272,6 @@
 }
 .folio-table-wrap {
   scroll-padding-inline-start: var(--folio-frozen-width, 0px);
-  scroll-padding-inline-end: 10rem;
 }
 @container (max-width: 560px) {
   .folio-table .trada-data-table__column--wide-content { width: 8rem; }
@@ -289,3 +289,37 @@
   vertical-align: middle;
 }
 .folio-table .folio-draft-notice td { background: var(--color-brand-soft); color: var(--color-text); }
+
+.folio-code-action {
+  color: var(--color-brand);
+  white-space: nowrap;
+}
+.folio-code-action:not(:disabled):is(:hover, :focus-visible) { text-decoration: underline; }
+.folio-cell-action:disabled { cursor: default; }
+.folio-table-wrap:has(.folio-table--editing) { scroll-padding-inline-end: 10rem; }
+
+.folio-editor--detail .modal-panel__viewport { height: min(680px, calc(100dvh - 42px)); }
+.folio-detail-tabs {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--color-divider);
+}
+.folio-detail-tabs[hidden], .folio-detail-panel[data-inert] { display: none; }
+.folio-detail-tabs [role="tab"] {
+  padding: 8px 2px;
+  border-bottom: 2px solid transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.folio-detail-tabs [role="tab"][data-selected] {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+.folio-detail-tabs [role="tab"][data-focus-visible] { outline-offset: -2px; }
+.folio-history__toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.folio-history__toolbar [aria-pressed="true"] {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}

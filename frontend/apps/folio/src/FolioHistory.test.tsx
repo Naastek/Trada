@@ -14,13 +14,11 @@ const change: HistoryChange = {
   evidence: { kind: 'local', exactFieldEvidence: true },
 }
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }) }
-function mount() { return render(<FolioHistory record={record} catalog={catalog} catalogs={[catalog]} records={[record]} actor={actor} />) }
+function mount() { return render(<FolioHistory active record={record} catalog={catalog} catalogs={[catalog]} records={[record]} actor={actor} />) }
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => json({ changes: [change], revisions: [] }))) })
 
 it('shows another authenticated editor and the exact before/after values on demand', async () => {
   mount()
-  expect(fetch).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: '修改记录' }))
   expect(await screen.findByText(/王小明/)).toBeInTheDocument()
   expect(screen.queryByText('其他维护人')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
@@ -32,7 +30,7 @@ it('shows another authenticated editor and the exact before/after values on dema
 
 it('distinguishes unknown Feishu actor, occurrence time and absent old evidence from explicit empty values', async () => {
   vi.mocked(fetch).mockResolvedValue(json({ changes: [{ ...change, origin: { system: 'feishu' }, actor: { displayName: null, externalUserId: { openId: 'ou-qa' } }, occurredAt: null, evidence: { kind: 'event', exactFieldEvidence: false }, fieldChanges: [{ field: '简称', label: '简称', before: null, after: null, beforeKnown: false, afterKnown: true }] }], revisions: [] }))
-  mount(); fireEvent.click(screen.getByRole('button', { name: '修改记录' }))
+  mount()
   expect(await screen.findByText(/操作者未取得，接收时间：.*操作时间未取得/)).toBeInTheDocument()
   expect(screen.getByText('飞书变更记录，飞书')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
@@ -43,7 +41,7 @@ it('distinguishes unknown Feishu actor, occurrence time and absent old evidence 
 
 it('keeps a failed history request retryable and labels polling snapshots without inventing past edits', async () => {
   vi.mocked(fetch).mockResolvedValueOnce(json({ message: 'failure' }, 503)).mockResolvedValueOnce(json({ changes: [{ ...change, action: 'synced_from_feishu', origin: { system: 'feishu' }, actor: { displayName: null }, occurredAt: null, evidence: { kind: 'snapshot', exactFieldEvidence: false } }], revisions: [] }))
-  mount(); fireEvent.click(screen.getByRole('button', { name: '修改记录' }))
+  mount()
   expect(await screen.findByText('修改记录加载失败，请重试。')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '重试' }))
   expect(await screen.findByText('资料快照，飞书')).toBeInTheDocument()
@@ -53,7 +51,7 @@ it('keeps a failed history request retryable and labels polling snapshots withou
 
 it('labels a same-user fallback as the current account name rather than a recorded historical name', async () => {
   vi.mocked(fetch).mockResolvedValue(json({ changes: [{ ...change, actor: { authUserId: actor.authUserId, displayName: null } }], revisions: [] }))
-  mount(); fireEvent.click(screen.getByRole('button', { name: '修改记录' }))
+  mount()
   expect(await screen.findByText(/当前用户（当前账号名称）/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
   expect(screen.getByText('当前账号名称；历史记录未保存当时名称。')).toBeInTheDocument()
@@ -63,8 +61,7 @@ it('labels a same-user fallback as the current account name rather than a record
 it('identifies link labels as current names instead of inventing historical names', async () => {
   const linkedCatalog: Catalog = {...catalog, fields:[...catalog.fields,{name:'关联集团',type:'link',target:'groups'}]}
   vi.mocked(fetch).mockResolvedValue(json({changes:[{...change,fieldChanges:[{field:'关联集团',label:'关联集团',before:[],after:[record.id],beforeKnown:true,afterKnown:true}]}],revisions:[]}))
-  render(<FolioHistory record={record} catalog={linkedCatalog} catalogs={[linkedCatalog]} records={[record]} actor={actor} />)
-  fireEvent.click(screen.getByRole('button',{name:'修改记录'}))
+  render(<FolioHistory active record={record} catalog={linkedCatalog} catalogs={[linkedCatalog]} records={[record]} actor={actor} />)
   fireEvent.click(await screen.findByRole('button',{name:'查看内容'}))
   expect(screen.getByRole('cell',{name:'当前名称：QA 新集团（当时名称未记录）'})).toBeInTheDocument()
 })

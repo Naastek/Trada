@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { FolioVersions } from './FolioVersions'
+import { FolioHistory } from './FolioHistory'
 import type { Actor, Catalog, FolioRecord, RecordRevision } from './api'
 
 const actor: Actor = { authUserId: 'qa-user', displayName: '测试维护人', isPlatformAdmin: false, canEdit: true }
@@ -12,14 +12,13 @@ const revisions: RecordRevision[] = [
   { recordId: record.id, version: 1, fields: { 集团名称: '更早集团' }, externalId: null, source: 'system-sync-status', actorAuthUserId: 'system:sync', createdAt: '2026-09-19T04:00:00.000Z' },
 ]
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }) }
-function mount() { return render(<FolioVersions record={record} catalog={catalog} catalogs={[catalog]} records={[record, linked]} actor={actor} />) }
+function mount() { return render(<FolioHistory active record={record} catalog={catalog} catalogs={[catalog]} records={[record, linked]} actor={actor} />) }
 
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => json({ revisions }))) })
 
 it('lazily loads a selected complete snapshot without substituting current record metadata', async () => {
   mount()
-  expect(fetch).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: '资料版本' }))
+  fireEvent.click(screen.getByRole('button', { name: '按版本号查快照' }))
   expect(await screen.findByText('历史集团')).toBeInTheDocument()
   expect(vi.mocked(fetch)).toHaveBeenCalledWith('/trada/folio/api/records/groups/group-qa/history', expect.anything())
   const snapshot = screen.getByRole('table', { name: '版本资料快照' })
@@ -31,7 +30,7 @@ it('lazily loads a selected complete snapshot without substituting current recor
 })
 
 it('labels absent historical metadata and sync-status revisions instead of inventing current values', async () => {
-  mount(); fireEvent.click(screen.getByRole('button', { name: '资料版本' }))
+  mount(); fireEvent.click(screen.getByRole('button', { name: '按版本号查快照' }))
   await screen.findByText('历史集团')
   fireEvent.click(screen.getByRole('combobox', { name: '选择查看版本' }))
   fireEvent.click(await screen.findByRole('option', { name: '版本 1，同步状态更新' }))
@@ -45,8 +44,8 @@ it('labels absent historical metadata and sync-status revisions instead of inven
 
 it('keeps a failed version request retryable', async () => {
   vi.mocked(fetch).mockResolvedValueOnce(json({ message: 'failure' }, 503)).mockResolvedValueOnce(json({ revisions: [] }))
-  mount(); fireEvent.click(screen.getByRole('button', { name: '资料版本' }))
-  expect(await screen.findByText('资料版本加载失败，请重试。')).toBeInTheDocument()
+  mount(); fireEvent.click(screen.getByRole('button', { name: '按版本号查快照' }))
+  expect(await screen.findByText('修改记录加载失败，请重试。')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '重试' }))
   await waitFor(() => expect(screen.getByText('暂无资料版本')).toBeInTheDocument())
 })
