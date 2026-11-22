@@ -160,6 +160,7 @@
   text-align: left;
   cursor: pointer;
 }
+.folio-cell-action:not(:disabled):hover { color: var(--color-brand); }
 .folio-cell-action:focus-visible { outline-offset: -2px; }
 .folio-row-edit { background: var(--color-brand-soft); }
 .folio-row-edit td { vertical-align: top; }
@@ -207,6 +208,6 @@
   background: var(--color-brand-soft);
 }
 
-.folio-table--locations .trada-data-table__column--actions { width: 7rem; }
+.folio-table .trada-data-table__column--actions { width: 7rem; }
 .folio-table-wrap--editing { scroll-padding-right: 7rem; }
 .folio-row-actions > button { min-height: var(--trada-control-height); }

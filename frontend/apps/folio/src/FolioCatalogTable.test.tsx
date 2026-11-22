@@ -10,7 +10,7 @@ const record: FolioRecord = { id: 'qa-group', kind: 'groups', code: 'QA-G01', fi
 afterEach(cleanup)
 
 function table(disabled = false, onOpen = vi.fn()) {
-  render(<FolioCatalogTable catalog={catalog} canEdit={false} query="" onQueryChange={vi.fn()} statusScope="all" onStatusScopeChange={vi.fn()} onResetFilters={vi.fn()} sort={null} onSort={vi.fn()} rows={[record]} emptyKind={null} disabled={disabled} onOpen={onOpen} renderCell={(_record, column) => column === '集团名称' ? 'QA 集团' : 'QA-G01'} />)
+  render(<FolioCatalogTable catalog={catalog} query="" onQueryChange={vi.fn()} statusScope="all" onStatusScopeChange={vi.fn()} onResetFilters={vi.fn()} sort={null} onSort={vi.fn()} rows={[record]} emptyKind={null} disabled={disabled} onOpen={onOpen} renderCell={(_record, column) => column === '集团名称' ? 'QA 集团' : 'QA-G01'} />)
   return { onOpen, row: screen.getByText('QA 集团').closest('tr')! }
 }
 
@@ -19,7 +19,7 @@ describe('Folio catalog search and row activation', () => {
     const atomicReset = vi.fn(), partialChange = vi.fn()
     function Example() {
       const [filters, setFilters] = useState({ query: '燕麦', status: initialStatus as 'all' | 'active' })
-      return <FolioCatalogTable catalog={catalog} canEdit={false} query={filters.query} onQueryChange={partialChange} statusScope={filters.status} onStatusScopeChange={partialChange}
+      return <FolioCatalogTable catalog={catalog} query={filters.query} onQueryChange={partialChange} statusScope={filters.status} onStatusScopeChange={partialChange}
         onResetFilters={() => { atomicReset(); setFilters({ query: '', status: 'all' }); window.history.replaceState(null, '', '?view=groups') }} sort={null} onSort={vi.fn()} rows={[record]} emptyKind={null} disabled={false} onOpen={vi.fn()} renderCell={() => 'QA 集团'} />
     }
     render(<Example />)
@@ -35,7 +35,7 @@ describe('Folio catalog search and row activation', () => {
     const changed = vi.fn(), opened = vi.fn()
     function Example() {
       const [query, setQuery] = useState('QA')
-      return <FolioCatalogTable catalog={catalog} canEdit={false} query={query} onQueryChange={value => { changed(value); setQuery(value) }} statusScope="all" onStatusScopeChange={vi.fn()} onResetFilters={vi.fn()} sort={null} onSort={vi.fn()} rows={[record]} emptyKind={null} disabled={false} onOpen={opened} renderCell={() => 'QA 集团'} />
+      return <FolioCatalogTable catalog={catalog} query={query} onQueryChange={value => { changed(value); setQuery(value) }} statusScope="all" onStatusScopeChange={vi.fn()} onResetFilters={vi.fn()} sort={null} onSort={vi.fn()} rows={[record]} emptyKind={null} disabled={false} onOpen={opened} renderCell={() => 'QA 集团'} />
     }
     render(<Example />)
     const input = screen.getByRole('searchbox', { name: '搜索往来集团' })
