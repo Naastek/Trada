@@ -108,3 +108,11 @@
   font-size: 12px;
   font-weight: 700;
 }
+
+@media (max-width: 767px) {
+  :is(.loading-screen, .login-shell) {
+    padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+      max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  }
+  .login-shell :is(input, textarea) { font-size: max(16px, 1em); }
+}

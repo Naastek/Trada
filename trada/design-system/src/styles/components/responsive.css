@@ -2,3 +2,22 @@
 .trada-table-scroll-area > .trada-scroll-area__viewport { height: auto; }
 .trada-pre-viewport { height: auto; max-height: 320px; }
 .trada-pre-viewport > pre { max-height: none; overflow: visible; }
+
+@media (max-width: 767px) {
+  .workspace-header__actions {
+    margin-inline-start: 0;
+    padding-block-start: 0;
+  }
+
+  .page-actions {
+    justify-content: flex-start;
+  }
+
+  :is(.workspace, .modal-panel) :is(input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="tel"], [type="url"], [type="number"], [type="password"]), textarea) {
+    font-size: max(16px, 1em);
+  }
+
+  .trada-table-scroll-area > .table-viewport {
+    overscroll-behavior-inline: contain;
+  }
+}

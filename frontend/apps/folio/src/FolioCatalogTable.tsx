@@ -1,10 +1,12 @@
+import { createPortal } from 'react-dom'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   columnFilteringFeature, createFilteredRowModel, createSortedRowModel, rowSortingFeature, tableFeatures, useTable,
 } from '@tanstack/react-table'
-import { Ellipsis, Pin } from 'lucide-react'
+import { Ellipsis, Pin, SlidersHorizontal } from 'lucide-react'
 import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
+import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
@@ -49,11 +51,13 @@ export function FolioTruncatedText({ value }: { value: string }) {
 
 type CatalogRowEditor = {
   record: FolioRecord | null
+  mobile?: boolean
   activeField?: string
   activeValue?: unknown
   draftUnit?: unknown
   renderCell: (key: string) => ReactNode
   actions: ReactNode
+  feedback?: string
 }
 
 export type FolioCatalogTableProps = {
@@ -221,6 +225,7 @@ export function FolioCatalogTable({
     return () => observer.disconnect()
   }, [columns, frozen])
 
+  const hasRowEditor = Boolean(rowEditor)
   useLayoutEffect(() => {
     const table = tableRef.current
     const viewport = table?.closest('.folio-table-wrap')
@@ -266,13 +271,15 @@ export function FolioCatalogTable({
       viewport.removeEventListener('scroll', fit)
       observer?.disconnect()
     }
-  }, [Boolean(rowEditor), rowEditor?.record?.id, rowEditor?.activeField, manualWidths, sticky.width])
+  }, [hasRowEditor, rowEditor?.record?.id, rowEditor?.activeField, rowEditor?.mobile, manualWidths, sticky.width])
 
   function frozenCell(key: string) {
     const offset = sticky.offsets[key]
     return offset === undefined ? {} : { className: 'folio-frozen-cell', style: { insetInlineStart: offset } }
   }
 
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const filtersId = useId()
   const [filters, setFilters] = useState<Record<string, string[]>>({})
   const [groupBy, setGroupBy] = useState('')
   const [checkedRows, setCheckedRows] = useState<string[]>([])
@@ -376,73 +383,87 @@ export function FolioCatalogTable({
         return <td key={column.key} {...frozenProps} className={`folio-data-cell ${frozenProps.className ?? ''}`}>
           {column.key === 'code'
             ? <div className="folio-row-identity">
-                {selectable && visibleRows.some(row => row.id === record.id) ? <input type="checkbox"
-                  aria-label={`选择资料 · ${code}`} disabled={!bulkEnabled} checked={checkedRows.includes(record.id)}
-                  onChange={event => {
-                    const checked = event.currentTarget.checked
-                    setCheckedRows(current => checked ? [...current, record.id] : current.filter(id => id !== record.id))
-                  }} /> : null}
+                {selectable && visibleRows.some(row => row.id === record.id) ? <Checkbox size="compact"
+                  ariaLabel={`选择资料 · ${code}`} disabled={!bulkEnabled} checked={checkedRows.includes(record.id)}
+                  onCheckedChange={checked => setCheckedRows(current => checked ? [...current, record.id] : current.filter(id => id !== record.id))} /> : null}
                 <button className="folio-cell-action folio-code-action" type="button" disabled={disabled || Boolean(rowEditor)}
                   aria-label={`查看资料 · ${code}`} title="打开完整资料详情" onClick={() => onOpen(record)}>{code}</button>
                 {pending ? <span className="folio-pending-draft" title="点击任一可编辑格继续">草稿</span> : null}
               </div>
             : onEditCell && field
               ? <button className="folio-cell-action" type="button" disabled={disabled || Boolean(rowEditor && !edited)}
-                  style={active ? { visibility: 'hidden' } : undefined}
+                  style={active && !rowEditor?.mobile ? { visibility: 'hidden' } : undefined}
                   aria-label={`编辑${headerLabel(column.key)} · ${record.code ?? String(record.fields[catalog.nameField])}`}
                   onClick={() => onEditCell(record, field.name)}>{renderCell(record, column.key)}</button>
               : renderCell(record, column.key)}
-          {active ? <div className="folio-cell-editor-overlay">{rowEditor?.renderCell(column.key)}</div> : null}
-          {editing && index === columns.length - 1 ? <div className="folio-row-action-overlay">{rowEditor?.actions}</div> : null}
+          {active && !rowEditor?.mobile ? <div className="folio-cell-editor-overlay">{rowEditor?.renderCell(column.key)}</div> : null}
+          {editing && !rowEditor?.mobile && index === columns.length - 1 ? <div className="folio-row-action-overlay">{rowEditor?.actions}</div> : null}
         </td>
       })}
     </tr>
   }
 
+  const mobileField = rowEditor?.mobile && columns.find(column =>
+    catalogColumnField(catalog, column.key)?.name === rowEditor.activeField)
+  const filterCount = activeFilters.length + Number(statusScope !== 'active')
+
   return (
     <>
+      {rowEditor?.mobile ? createPortal(
+        <section className="folio-mobile-editor" aria-label={`编辑资料 · ${edited?.code ?? '待编号'}`}>
+          <div className="folio-mobile-editor__identity">{edited?.code || '待编号'}</div>
+          {mobileField ? rowEditor.renderCell(mobileField.key) : null}
+          {rowEditor.actions}
+          {rowEditor.feedback ? <p className="inline-error folio-mobile-editor__feedback" role="alert">{rowEditor.feedback}</p> : null}
+        </section>, document.body,
+      ) : null}
       <div ref={controlsRef} className="folio-catalog-controls">
       <TableToolbar className="folio-catalog-toolbar" actions={toolbarActions} label={`筛选${catalog.label}`} summary={`当前 ${visibleRows.length} 条`}
-        onReset={query || statusScope !== 'active' || scoped || activeFilters.length ? () => {
+        onReset={query || scoped || filterCount ? () => {
           setFilters({})
           onResetFilters()
         } : undefined}>
-        <span className="folio-filter-caption">筛选</span>
-        <ChoiceSelectControl
-          label="资料状态"
-          ariaLabel="筛选资料状态"
-          allLabel="全部状态"
-          sortOptions={false}
-          selectedValues={statusScope === 'all' ? [] : [statusScope]}
-          options={[...FOLIO_STATUS_FILTER_OPTIONS]}
-          onSelectedValuesChange={(values) => onStatusScopeChange(parseStatusScope(values))}
-        />
-        {filterFields.map(field => {
-          const selectedValues = filters[field.name] ?? []
-          const values = new Set([
-            ...selectedValues, ...(field.options ?? []),
-            ...filterSource.flatMap(record => valuesFor(record, field.name)),
-          ])
-          const options = [...values].map(value => ({
-            value: `value:${value}`, label: valueLabel(field.name, value),
-          }))
-          return <ChoiceSelectControl key={field.name}
-            label={headerLabel(field.name)} ariaLabel={`筛选${headerLabel(field.name)}`}
-            allLabel={`全部${headerLabel(field.name)}`} allowMultiSelect
-            selectedValues={selectedValues.map(value => `value:${value}`)} options={options}
-            onSelectedValuesChange={values => setFilters(current => ({
-              ...current, [field.name]: values.map(value => value.slice(6)),
-            }))} />
-        })}
-        {catalog.key in CATALOG_DIMENSIONS ? <ChoiceSelectControl
-          label="分组" ariaLabel="分组" allLabel="分组" showEmptyOption={false} sortOptions={false}
-          selectedValues={groupBy ? [groupBy] : []}
-          options={[{ value: 'none', label: '不分组' }, ...[...dimensions.map(field => field.name), '资料状态'].map(value => ({
-            value, label: `按${headerLabel(value)}分组`,
-          }))]}
-          onSelectedValuesChange={values => setGroupBy(values[0] === 'none' ? '' : values[0] ?? '')}
-        /> : null}
         <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder={catalog.key === 'locations' ? '搜索地点名称、集团或编号' : '搜索名称、简称或编号'} size="compact" value={query} onValueChange={onQueryChange} />
+        <Button className="folio-filter-toggle" aria-expanded={filtersOpen} aria-controls={filtersId}
+          icon={<SlidersHorizontal size={16} aria-hidden="true" />} onClick={() => setFiltersOpen(open => !open)}>
+          {filterCount ? `筛选 · ${filterCount}` : '筛选'}
+        </Button>
+        <div id={filtersId} className="folio-catalog-filters" data-expanded={filtersOpen}>
+          <ChoiceSelectControl
+            label="资料状态"
+            ariaLabel="筛选资料状态"
+            allLabel="全部状态"
+            sortOptions={false}
+            selectedValues={statusScope === 'all' ? [] : [statusScope]}
+            options={[...FOLIO_STATUS_FILTER_OPTIONS]}
+            onSelectedValuesChange={(values) => onStatusScopeChange(parseStatusScope(values))}
+          />
+          {filterFields.map(field => {
+            const selectedValues = filters[field.name] ?? []
+            const values = new Set([
+              ...selectedValues, ...(field.options ?? []),
+              ...filterSource.flatMap(record => valuesFor(record, field.name)),
+            ])
+            const options = [...values].map(value => ({
+              value: `value:${value}`, label: valueLabel(field.name, value),
+            }))
+            return <ChoiceSelectControl key={field.name}
+              label={headerLabel(field.name)} ariaLabel={`筛选${headerLabel(field.name)}`}
+              allLabel={`全部${headerLabel(field.name)}`} allowMultiSelect
+              selectedValues={selectedValues.map(value => `value:${value}`)} options={options}
+              onSelectedValuesChange={values => setFilters(current => ({
+                ...current, [field.name]: values.map(value => value.slice(6)),
+              }))} />
+          })}
+          {catalog.key in CATALOG_DIMENSIONS ? <ChoiceSelectControl
+            label="分组" ariaLabel="分组" allLabel="分组" showEmptyOption={false} sortOptions={false}
+            selectedValues={groupBy ? [groupBy] : []}
+            options={[{ value: 'none', label: '不分组' }, ...[...dimensions.map(field => field.name), '资料状态'].map(value => ({
+              value, label: `按${headerLabel(value)}分组`,
+            }))]}
+            onSelectedValuesChange={values => setGroupBy(values[0] === 'none' ? '' : values[0] ?? '')}
+          /> : null}
+        </div>
       </TableToolbar>
       {onStageSelect && checkedVisibleRows.length > 0 ? <div className="folio-batch-controls" role="group" aria-label="给选中行填值">
         <span>已选 {checkedVisibleRows.length} 行</span>

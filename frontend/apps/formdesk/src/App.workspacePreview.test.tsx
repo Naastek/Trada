@@ -431,7 +431,6 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
   it('defines mobile-safe layout rules for headers, tables and signing settings', () => {
     expect(sharedShellStyles).toContain('grid-auto-rows: max-content;')
     expect(sharedShellStyles).toContain('align-content: start;')
-    expect(sharedShellStyles).toContain('max-height: calc(100dvh - 82px);')
     expect(appStyles).not.toMatch(/\.mobile-header\s*\{[^}]*z-index:/s)
     expect(appStyles).not.toMatch(/\.modal-backdrop\s*\{[^}]*z-index:/s)
     expect(appStyles).toContain('.settings-form-panel--signing')

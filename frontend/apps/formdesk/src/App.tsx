@@ -1,7 +1,7 @@
 import { PersonalPreferences } from './components/PersonalPreferences'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
+import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -247,26 +247,26 @@ function FormDeskMobileMenu({
   onNavigate: (view: ViewKey) => Promise<void>
 }) {
   const navItems = createNavigationItems(user)
+  const accountViews = new Set<ViewKey>(['settings', 'preferences', 'accounts'])
+  const renderItem = (item: NavItem) => {
+    const Icon = item.icon
+    const active = isNavigationActive(activeView, item.id)
+    return (
+      <button key={item.id} aria-current={active ? 'page' : undefined}
+        className={active ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+        onClick={() => void onNavigate(active ? activeView : item.id)} type="button">
+        <Icon aria-hidden="true" size={16} />
+        <span>{item.label}</span>
+      </button>
+    )
+  }
+  const accountItems = navItems.filter(item => accountViews.has(item.id))
 
   return (
     <>
-      {navItems.map((item) => {
-        const Icon = item.icon
-
-        return (
-          <button
-            key={item.id}
-            aria-current={isNavigationActive(activeView, item.id) ? 'page' : undefined}
-            className={isNavigationActive(activeView, item.id) ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-            onClick={() => void onNavigate(isNavigationActive(activeView, item.id) ? activeView : item.id)}
-            type="button"
-          >
-            <Icon aria-hidden="true" size={16} />
-            <span>{item.label}</span>
-          </button>
-        )
-      })}
-      {APP_SWITCH_OPTIONS.map((option) => (
+      {navItems.filter(item => !accountViews.has(item.id)).map(renderItem)}
+      {accountItems.length ? <MobileMenuSection label="设置与账号">{accountItems.map(renderItem)}</MobileMenuSection> : null}
+      <MobileMenuSection label="切换软件">{APP_SWITCH_OPTIONS.map((option) => (
         <a
           aria-current={option.current ? 'page' : undefined}
           aria-label={`${option.label} ${option.description}`}
@@ -278,7 +278,7 @@ function FormDeskMobileMenu({
           <span>{option.label}</span>
           <strong>{option.description}</strong>
         </a>
-      ))}
+      ))}</MobileMenuSection>
       <MobileMenuLogoutAction disabled={logoutDisabled} onLogout={onLogout} />
     </>
   )

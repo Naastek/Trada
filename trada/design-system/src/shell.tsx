@@ -5,7 +5,7 @@ import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
 import { PreviewChromeContext } from './previewContext'
-import { ThemeSelector } from './theme'
+import { ThemeSelector, useTheme } from './theme'
 import { ScrollArea } from './scrollArea'
 
 export { SidebarUserMenu, SidebarUserMenuAction } from './userMenu'
@@ -35,14 +35,14 @@ export function useMobileNavigationDisclosure({
   useEffect(() => {
     if (!open) {
       if (wasOpenRef.current) {
-        headerRef.current?.querySelector<HTMLElement>('.mobile-menu-toggle')?.focus()
+        headerRef.current?.querySelector<HTMLElement>('.mobile-menu-toggle')?.focus({ preventScroll: true })
       }
       wasOpenRef.current = false
       return undefined
     }
 
     wasOpenRef.current = true
-    menuRef.current?.querySelector<HTMLElement>(MOBILE_NAVIGATION_FOCUSABLE_SELECTOR)?.focus()
+    menuRef.current?.querySelector<HTMLElement>(MOBILE_NAVIGATION_FOCUSABLE_SELECTOR)?.focus({ preventScroll: true })
 
     function handlePointerDown(event: PointerEvent) {
       const target = event.target
@@ -194,6 +194,62 @@ export function MobileMenuAction({ label, icon, disabled = false, onClick }: {
   return <button className="mobile-menu__item" disabled={disabled} type="button" onClick={onClick}>{icon}<span>{label}</span></button>
 }
 
+export function MobileMenuSection({ label, children }: { label: string; children: ReactNode }) {
+  return <section aria-label={label} className="mobile-menu__section">
+    <h2>{label}</h2>
+    {children}
+  </section>
+}
+
+export function MobileMenuTheme({ onSelect }: { onSelect: () => void }) {
+  const { available } = useTheme()
+  if (!available) return null
+  return <details className="mobile-menu__theme">
+    <summary>外观主题</summary>
+    <ThemeSelector onSelect={onSelect} />
+  </details>
+}
+
+export function MobileConnectionStatus() {
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine)
+
+  useEffect(() => {
+    const updateConnection = () => setOffline(!navigator.onLine)
+    window.addEventListener('online', updateConnection)
+    window.addEventListener('offline', updateConnection)
+    return () => {
+      window.removeEventListener('online', updateConnection)
+      window.removeEventListener('offline', updateConnection)
+    }
+  }, [])
+
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const style = document.documentElement.style
+    const update = () => {
+      const zoomed = viewport.scale !== 1
+      const top = zoomed ? 0 : Math.max(0, viewport.offsetTop)
+      const bottom = zoomed ? 0 : Math.max(0, window.innerHeight - viewport.height - top)
+      style.setProperty('--trada-viewport-top', `${top}px`)
+      style.setProperty('--trada-viewport-bottom', `${bottom}px`)
+    }
+    update()
+    viewport.addEventListener('resize', update)
+    viewport.addEventListener('scroll', update)
+    window.addEventListener('resize', update)
+    return () => {
+      viewport.removeEventListener('resize', update)
+      viewport.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      style.removeProperty('--trada-viewport-top')
+      style.removeProperty('--trada-viewport-bottom')
+    }
+  }, [])
+
+  return offline ? <p className="trada-offline-status" role="status">网络已断开。请保留当前页面，联网后再保存或重试。</p> : null
+}
+
 export interface AppShellBrand {
   title: ReactNode
   subtitle?: ReactNode
@@ -324,12 +380,16 @@ export function AppShell({
           onClick={mobile.onToggleMenu}
         />
         {mobile.menuOpen ? (
-          <ScrollArea as="nav" aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" viewportClassName="mobile-menu__viewport" ref={node => { mobileMenuRef.current = node }}>
-            <ThemeSelector onSelect={mobile.onToggleMenu} />
-            {mobile.menu}
-            {mobile.productActions}
-            {previewChrome?.action}
-          </ScrollArea>
+          <>
+            <div className="mobile-menu__scrim" aria-hidden="true" onClick={mobile.onToggleMenu} />
+            <ScrollArea as="nav" aria-label={mobile.navLabel ?? '手机导航'} className="mobile-menu" viewportClassName="mobile-menu__viewport" ref={node => { mobileMenuRef.current = node }}>
+              <h2 className="mobile-menu__heading">应用内导航</h2>
+              {mobile.menu}
+              {mobile.productActions}
+              {previewChrome?.action}
+              <MobileMenuTheme onSelect={mobile.onToggleMenu} />
+            </ScrollArea>
+          </>
         ) : null}
       </header>
       <ScrollArea as="aside" aria-label={sidebarLabel} className="sidebar" viewportClassName="sidebar__viewport">
@@ -354,7 +414,7 @@ export function AppShell({
           <div className="sidebar-footer">{footer}</div>
         </div>
       </ScrollArea>
-      <ScrollArea as="main" className={mainClassName} viewportClassName="app-shell__main-viewport">{previewChrome?.banner}{statusBanner}{children}</ScrollArea>
+      <ScrollArea as="main" className={mainClassName} viewportClassName="app-shell__main-viewport"><MobileConnectionStatus />{previewChrome?.banner}{statusBanner}{children}</ScrollArea>
       {overlay}
     </div>
   )

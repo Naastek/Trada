@@ -1,7 +1,7 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Copy, LogOut, Plus, Printer, Save, Tag, Trash2 } from 'lucide-react'
@@ -183,11 +183,11 @@ export default function App() {
   return <AccountThemeProvider toastEventName="label:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={<nav aria-label="Label 主导航" className="nav-list">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{navItem(true)}
-  {switches.map(option => <a key={option.key} className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"} href={option.href}
+  <MobileMenuSection label="切换软件">{switches.map(option => <a key={option.key} className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"} href={option.href}
     aria-label={`${option.label} ${option.description}`} aria-current={option.current ? 'page' : undefined}
     onClick={option.current ? event => event.preventDefault() : undefined}>
     <span>{option.label}</span><strong>{option.description}</strong>
-  </a>)}
+  </a>)}</MobileMenuSection>
   <MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} /></>}>
     <Page title="Label 画布编辑台" className="label-page" showTitle action={<PageActions>{dirty ? <span>未保存</span> : null}<Button icon={<Save size={15} />} disabled={busy || saveDateError || !plan.valid} onClick={() => void save()} loading={busy}>保存</Button><Button icon={<Printer size={15} />} variant="primary" disabled={sessionExpired || printing} onClick={() => setOutputOpen(true)}>打印 / PDF</Button></PageActions>}>
       {error && <ErrorState message={error} />}

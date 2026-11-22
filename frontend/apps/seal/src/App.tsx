@@ -20,7 +20,7 @@ import { displayRemark } from '@trada/ui/displayRemark'
 import { SelectField } from '@trada/ui/form'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
-import { AppShell,MobileMenuLogoutAction,SidebarUserMenu,SidebarUserMenuAction } from '@trada/ui/shell'
+import { MobileMenuSection, AppShell,MobileMenuLogoutAction,SidebarUserMenu,SidebarUserMenuAction } from '@trada/ui/shell'
 import { EmptyState,ErrorState,FullscreenState,LoadingState } from '@trada/ui/states'
 import { Modal,ModalActions,Page,useConfirmDialog } from '@trada/ui/surfaces'
 import { ToastMessage } from '@trada/ui/toast'
@@ -659,7 +659,7 @@ export default function App() {
               </button>
               )
             })}
-            {APP_SWITCH_OPTIONS.map((option) => (
+            <MobileMenuSection label="切换软件">{APP_SWITCH_OPTIONS.map((option) => (
               <a
                 aria-current={option.current ? 'page' : undefined}
                 aria-label={`${option.label} ${option.description}`}
@@ -671,7 +671,7 @@ export default function App() {
                 <span>{option.label}</span>
                 <strong>{option.description}</strong>
               </a>
-            ))}
+            ))}</MobileMenuSection>
             <MobileMenuLogoutAction
               disabled={loggingOut}
               onLogout={logoutToLogin}

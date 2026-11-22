@@ -367,6 +367,43 @@ describe('Folio runtime', () => {
     expect(within(dialog).getByLabelText('数值样例')).toHaveAttribute('aria-invalid', 'true')
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => ['POST', 'PUT', 'PATCH'].includes(init?.method ?? 'GET'))).toBe(false)
   })
+  it('keeps the mobile field draft available after a save fails and retries from the editor', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(max-width: 1023px)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })))
+    let offline = true
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/bootstrap')) return json(boot)
+      if (init?.method === 'PUT') {
+        if (offline) throw new TypeError('Network unavailable')
+        return json({ record: { ...record, version: 2, fields: JSON.parse(String(init.body)).fields } })
+      }
+      return json({ record })
+    })
+    try {
+      renderFolio()
+      fireEvent.click(await screen.findByRole('button', { name: '编辑集团名称 · GRP-001' }))
+      const editor = await screen.findByRole('region', { name: '编辑资料 · GRP-001' })
+      const name = within(editor).getByRole('textbox', { name: '集团名称' })
+      expect(name).toHaveFocus()
+      expect(within(screen.getByRole('table')).queryByRole('textbox')).toBeNull()
+      fireEvent.change(name, { target: { value: '华东新集团' } })
+
+      fireEvent.click(within(editor).getByRole('button', { name: '保存' }))
+      expect(await within(editor).findByRole('alert')).toHaveTextContent('无法确认保存结果')
+      expect(name).toHaveValue('华东新集团')
+
+      offline = false
+      fireEvent.click(within(editor).getByRole('button', { name: '保存' }))
+      await waitFor(() => expect(editor).not.toBeInTheDocument())
+      expect(screen.getByText('华东新集团')).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps an edited row mounted when combined filters hide it, then groups the saved value', async () => {
     const tagged = { ...record, fields: { ...record.fields, 往来角色: ['客户', '供应商'] } }
     const other = { ...record, id: 'group-2', code: 'GRP-002', fields: { ...record.fields, 集团名称: '华西集团', 往来角色: ['供应商'] } }

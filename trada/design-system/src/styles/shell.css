@@ -597,8 +597,8 @@
     align-items: center;
     gap: 12px;
     min-width: 0;
-    min-height: 64px;
-    padding: 10px 12px;
+    min-height: 56px;
+    padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
     border-bottom: 1px solid var(--color-border-panel);
     background: color-mix(in srgb, var(--color-surface) 96%, transparent);
     color: var(--color-text);
@@ -643,8 +643,9 @@
   .mobile-menu {
     position: absolute;
     top: calc(100% + 6px);
-    right: 10px;
-    left: 10px;
+    right: max(10px, env(safe-area-inset-right));
+    left: max(10px, env(safe-area-inset-left));
+    transform-origin: top center;
     overflow: hidden;
     border: 1px solid var(--color-border-panel);
     border-radius: 8px;
@@ -655,9 +656,12 @@
   .mobile-menu__viewport {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    align-content: start;
+    gap: 6px;
     height: auto;
-    max-height: calc(100dvh - 82px);
+    max-height: max(0px, calc(100dvh - 72px - env(safe-area-inset-top)
+      - max(env(safe-area-inset-bottom), var(--trada-viewport-bottom, 0px))));
+    overscroll-behavior: contain;
     padding: 10px;
   }
 
@@ -783,3 +787,89 @@
 .theme-selector__error { color: var(--color-danger); }
 .theme-selector__retry { padding: 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-brand); font: inherit; font-size: 12px; cursor: pointer; }
 .mobile-menu .theme-selector { grid-column: 1 / -1; margin: 0 0 6px; padding: 8px; border-radius: var(--radius); background: var(--color-surface); }
+
+.trada-offline-status {
+  position: sticky;
+  top: 0;
+  z-index: calc(var(--trada-z-table-header) + 1);
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+@media (max-width: 1023px) {
+  .mobile-menu__heading,
+  .mobile-menu__section > h2 {
+    grid-column: 1 / -1;
+    margin: 2px 2px 4px;
+    color: var(--color-text-muted);
+    font-size: 12px;
+  }
+
+  .mobile-menu__section,
+  .mobile-menu__theme {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--color-border-panel);
+    padding-top: 8px;
+    margin-block: 4px 0;
+  }
+
+  .mobile-menu__section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .mobile-menu__section a.mobile-menu__item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 0;
+    padding-block: 4px;
+    overflow-wrap: anywhere;
+    background: var(--color-surface);
+  }
+
+  .mobile-menu__section a.mobile-menu__item[aria-current="page"] {
+    border-color: var(--color-brand);
+    background: var(--color-brand-soft);
+    color: var(--color-text);
+  }
+
+  .mobile-menu__section a.mobile-menu__item strong {
+    margin-left: 0;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .mobile-menu__theme .theme-selector__heading:not(:has([role="status"])) { display: none; }
+
+  .mobile-menu__theme > summary {
+    align-content: center;
+    min-height: 44px;
+    padding-inline: 8px;
+    cursor: pointer;
+  }
+
+  :is(.app-shell, .passauth-layout) {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  :is(.app-shell__main-viewport, .passauth-main) {
+    scroll-padding-block: 12px;
+  }
+
+  :is(.app-shell__main-viewport, .passauth-main):has(> .trada-content-transition) {
+    overflow-anchor: none;
+  }
+
+  .mobile-menu__scrim {
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 100dvh;
+    background: color-mix(in srgb, var(--color-brand-strong) 20%, transparent);
+  }
+}

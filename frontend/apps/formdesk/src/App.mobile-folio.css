@@ -16,10 +16,6 @@
     font-size: 16px;
   }
 
-  .login-shell {
-    padding: 16px;
-  }
-
   .login-panel {
     width: min(100%, 360px);
     padding: 22px;

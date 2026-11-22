@@ -1,6 +1,6 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
@@ -515,7 +515,7 @@ export default function App() {
           <>
             {nav.map(item => navigationItem(item, true))}
             {draftsButton(true)}
-            {RICHER_APP_SWITCH_OPTIONS.map((option) => (
+            <MobileMenuSection label="切换软件">{RICHER_APP_SWITCH_OPTIONS.map((option) => (
                 <a
                   aria-current={option.current ? "page" : undefined}
                   aria-label={`${option.label} ${option.description}`}
@@ -527,7 +527,7 @@ export default function App() {
                   <span>{option.label}</span>
                   <strong>{option.description}</strong>
                 </a>
-              ))}
+              ))}</MobileMenuSection>
             <MobileMenuLogoutAction
                 disabled={loggingOut}
                 label={loggingOut ? "正在退出…" : "退出登录"}
