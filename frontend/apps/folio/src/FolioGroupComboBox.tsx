@@ -1,12 +1,12 @@
 import { useContext, useEffect, useRef } from 'react'
-import { Button, ComboBox, ComboBoxStateContext, Input, Label, ListBox, ListBoxItem, Popover, Text } from 'react-aria-components'
+import { ComboBox, ComboBoxStateContext, Input, Label, ListBox, ListBoxItem, Popover, Text } from 'react-aria-components'
 import { ChevronDown } from 'lucide-react'
 import { matchesSearchQuery } from './folioTable'
 
 type GroupOption = { id: string; label: string; disabled?: boolean }
 const emptyGroup = { id: '', label: '不关联' }
 
-function GroupInput({ openOnMount }: { openOnMount: boolean }) {
+function GroupInput({ disabled, openOnMount }: { disabled: boolean; openOnMount: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const opened = useRef(false)
   const state = useContext(ComboBoxStateContext)
@@ -14,12 +14,20 @@ function GroupInput({ openOnMount }: { openOnMount: boolean }) {
     if (!openOnMount || opened.current || !state) return
     const frame = requestAnimationFrame(() => {
       opened.current = true
-      input.current?.focus()
+      input.current?.focus({ preventScroll: true })
       state.open(null, 'manual')
     })
     return () => cancelAnimationFrame(frame)
   }, [openOnMount, state])
-  return <Input ref={input} placeholder="搜索集团名称或编号" />
+  return <div className="folio-group-picker__input">
+    <Input ref={input} placeholder="搜索集团名称或编号" />
+    <button type="button" aria-label="展开所属集团" aria-expanded={state?.isOpen ?? false} disabled={disabled}
+      onClick={() => {
+        // Focusing off-screen text in a scrolled row can move the popover anchor.
+        input.current?.focus({ preventScroll: true })
+        state?.toggle(null, 'manual')
+      }}><ChevronDown size={16} /></button>
+  </div>
 }
 
 export function FolioGroupComboBox({ options, value, disabled, error, openOnMount = false, onChange }: {
@@ -41,16 +49,13 @@ export function FolioGroupComboBox({ options, value, disabled, error, openOnMoun
     selectedKey={selected}
     onSelectionChange={key => { if (key !== null) onChange(key === '' ? [] : [String(key)]) }}
     disabledKeys={items.filter(item => item.disabled).map(item => item.id)}
-    menuTrigger="focus"
+    menuTrigger="input"
     allowsEmptyCollection
     isDisabled={disabled}
     isInvalid={Boolean(error)}
   >
     <Label className="folio-cell-label">所属集团</Label>
-    <div className="folio-group-picker__input">
-      <GroupInput openOnMount={openOnMount && !disabled} />
-      <Button aria-label="展开所属集团"><ChevronDown size={16} /></Button>
-    </div>
+    <GroupInput disabled={disabled} openOnMount={openOnMount && !disabled} />
     {error ? <Text slot="errorMessage" className="inline-error">{error}</Text> : null}
     <Popover className="folio-group-options">
       <ListBox<GroupOption> renderEmptyState={() => '没有匹配的集团'}>

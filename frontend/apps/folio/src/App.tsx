@@ -9,7 +9,7 @@ import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobi
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Boxes, Building2, Download, FilePlus2, Files, History, ListTodo, LogOut, Package, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
+import { Boxes, Building2, Download, Files, History, ListTodo, LogOut, Package, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -34,7 +34,7 @@ import { FolioVersions } from './FolioVersions'
 import { FolioHistoryPage } from './FolioHistoryPage'
 import { FolioTasksPage } from './FolioTasksPage'
 import { EntityContacts } from './EntityContacts'
-import { canonicalFolioStatus, folioTableColumns, locationStatusLabel, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, type FolioSort, type FolioStatusScope } from './folioTable'
+import { canonicalFolioStatus, catalogColumnField, folioTableColumns, locationStatusLabel, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
 
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('folio')
 const TOAST_EVENT = 'folio:toast'
@@ -47,10 +47,13 @@ const emptyFor = (field: CatalogField): unknown => field.type === 'attachment' |
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/
 const isUnifiedProduct = (catalog: Catalog) => catalog.key === 'products' && catalog.nameField === '产品全名'
 const isGeneratedSkuName = (catalog: Catalog, field: CatalogField) => catalog.key === 'skus' && field.name === '规格名称'
-const isMassContent = (unit: unknown) => ['kg', 'g', 'MT'].includes(String(unit))
 const SKU_PACKAGING_FIELDS = new Set(['每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位'])
 function fieldLabel(catalog: Catalog | undefined, name: string) {
   return catalog?.key === 'locations' && name === '仓库名称' ? '地点名称' : name
+}
+
+function editorFieldLabel(catalog: Catalog, name: string) {
+  return isUnifiedProduct(catalog) && name === '计量单位' ? '净含量单位' : fieldLabel(catalog, name)
 }
 
 function locationDeliveryLabel(record: FolioRecord, sync: Bootstrap['sync']) {
@@ -237,8 +240,8 @@ export default function App() {
   const [legacyContactId, setLegacyContactId] = useState('')
   const [contactBusy, setContactBusy] = useState(false)
   const [view, setView] = useState<View>('groups'); const [selected, setSelected] = useState<FolioRecord | null>(null); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('all'); const [sort, setSort] = useState<FolioSort | null>(null)
-  const [inlineLocation, setInlineLocation] = useState(false)
-  const [locationFocus, setLocationFocus] = useState('')
+  const [editingRow, setEditingRow] = useState(false)
+  const [focusedField, setFocusedField] = useState('')
   const [warehouseGroup, setWarehouseGroup] = useState('')
   const [previewTargetCanEdit, setPreviewTargetCanEdit] = useState(false)
   const hasCapability = (key: string) => boot?.actor.permissionKeys?.includes(key) ?? true
@@ -279,9 +282,9 @@ export default function App() {
     document.querySelector<HTMLElement>('.folio-editor [aria-invalid="true"]:not(:disabled), .folio-row-edit [aria-invalid="true"]:not(:disabled)')?.focus()
   }, [fieldErrors])
   useEffect(() => {
-    if (!inlineLocation || !locationFocus || locationFocus === '所属集团') return
-    document.querySelector<HTMLElement>('.folio-row-edit [data-focus-cell] input, .folio-row-edit [data-focus-cell] button')?.focus()
-  }, [inlineLocation, locationFocus])
+    if (!editingRow || !focusedField || focusedField === '所属集团') return
+    document.querySelector<HTMLElement>('.folio-row-edit [data-focus-cell] :is(input, button):not(:disabled)')?.focus()
+  }, [editingRow, focusedField])
   useEffect(() => {
     if (!primaryMode) return
     let stopped = false
@@ -375,18 +378,18 @@ export default function App() {
     if (!boot) return
     const restore = () => {
       invalidateSourceLookup()
-      if (dirty || contactsDirty || contactBusy || saving || uploading) { updateLocation(view, inlineLocation ? null : selected?.id, 'replace', { query, statusScope, sort, warehouseGroup: activeWarehouseGroup }); return }
+      if (dirty || contactsDirty || contactBusy || saving || uploading) { updateLocation(view, editingRow ? null : selected?.id, 'replace', { query, statusScope, sort, warehouseGroup: activeWarehouseGroup }); return }
       const next = urlView(boot.catalogs)
       const id = new URLSearchParams(window.location.search).get('record')
       const record = id ? boot.records.find(item => item.id === id && boot.catalogs.some(catalog => catalog.key === item.kind)) : undefined
       const filters = catalogLocation(boot.catalogs.find(item => item.key === next), boot.records)
       setWarehouseGroup(filters.warehouseGroup ?? ''); setQuery(filters.query); setStatusScope(filters.statusScope); setSort(filters.sort)
       updateLocation(next, record?.id, 'replace', filters)
-      setInlineLocation(false); setView(next); setSelected(record ?? null); setLegacyContactId(''); setDraft(record ? editableFields(record) : {}); setFieldErrors({}); setMenuOpen(false)
+      setEditingRow(false); setView(next); setSelected(record ?? null); setLegacyContactId(''); setDraft(record ? editableFields(record) : {}); setFieldErrors({}); setMenuOpen(false)
     }
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
-  }, [boot, dirty, contactsDirty, contactBusy, saving, uploading, inlineLocation, selected?.id, view, query, statusScope, sort, activeWarehouseGroup, invalidateSourceLookup])
+  }, [boot, dirty, contactsDirty, contactBusy, saving, uploading, editingRow, selected?.id, view, query, statusScope, sort, activeWarehouseGroup, invalidateSourceLookup])
   async function load() { invalidateSourceLookup(); setError(''); try { const data = await folioApi.bootstrap(); setPreviewTargetCanEdit(data.actor.canEdit); setBoot(readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data); setProjection(data.sync.projection ?? null); setView(urlView(data.catalogs)); setConflicts(data.sync.conflicts ?? []); if (!readonlyPreview && data.actor.isPlatformAdmin && data.sync.projection) void loadProjection() } catch (cause) { if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setAuthStatus(cause.status); else setError('资料加载失败，请重试。') } }
   // The bootstrap request is intentionally made once when this application mounts.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -412,10 +415,10 @@ export default function App() {
       }).catch(() => {
         if (request === sourceLookupRequest.current) { updateLocation(resolvedView); setError('联系人定位失败，请重试。') }
       })
-    } else if (requested) { const record = boot.records.find((item) => (item.id === requested || item.legacySkuRecordIds?.includes(requested)) && boot.catalogs.some((catalog) => catalog.key === item.kind)); if (record) openRecord(record, 'replace'); else updateLocation(resolvedView, null) } else if (sourceApp && sourceTable && sourceId) { const request = ++sourceLookupRequest.current; void folioApi.source(sourceApp, sourceTable, sourceId, sourceKind).then(({ record }) => { if (request !== sourceLookupRequest.current) return; setView(record.kind); updateLocation(record.kind, record.id); openRecord(record, 'replace') }).catch((cause: unknown) => { if (request === sourceLookupRequest.current) setError(cause instanceof ApiError && cause.status === 404 ? '未找到对应的资料记录。' : '资料定位失败，请重试。') }) } else if (action === 'create' && canEditMasterData) { const target = boot.catalogs.find((item) => item.key === resolvedView); if (target) { beginCreate(target, params, filters.warehouseGroup ?? ''); if (target.key === 'entities') { formDeskDraft.current = receiveFormDeskEntityDraft(params, (name, shortName) => setDraft(current => ({ ...current, 全名: current.全名 || name, 简称: current.简称 || shortName }))); setHandoffActive(Boolean(formDeskDraft.current)) } } } else if (requestedView !== resolvedView) updateLocation(resolvedView) // eslint-disable-next-line react-hooks/exhaustive-deps
+    } else if (requested) { const record = boot.records.find((item) => (item.id === requested || item.legacySkuRecordIds?.includes(requested)) && boot.catalogs.some((catalog) => catalog.key === item.kind)); if (record) openRecord(record, 'replace'); else updateLocation(resolvedView, null) } else if (sourceApp && sourceTable && sourceId) { const request = ++sourceLookupRequest.current; void folioApi.source(sourceApp, sourceTable, sourceId, sourceKind).then(({ record }) => { if (request !== sourceLookupRequest.current) return; setView(record.kind); updateLocation(record.kind, record.id); openRecord(record, 'replace') }).catch((cause: unknown) => { if (request === sourceLookupRequest.current) setError(cause instanceof ApiError && cause.status === 404 ? '未找到对应的资料记录。' : '资料定位失败，请重试。') }) } else if (action === 'create' && canEditMasterData) { const target = boot.catalogs.find((item) => item.key === resolvedView); if (target) { beginCreate(target, { params, group: filters.warehouseGroup ?? '' }); if (target.key === 'entities') { formDeskDraft.current = receiveFormDeskEntityDraft(params, (name, shortName) => setDraft(current => ({ ...current, 全名: current.全名 || name, 简称: current.简称 || shortName }))); setHandoffActive(Boolean(formDeskDraft.current)) } } } else if (requestedView !== resolvedView) updateLocation(resolvedView) // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boot, invalidateSourceLookup])
   function openRecord(record: FolioRecord, mode: 'replace' | 'push' = 'push') {
-    if (inlineLocation || saving || uploading || contactsDirty || contactBusy) return
+    if (editingRow || saving || uploading || contactsDirty || contactBusy) return
     setLegacyContactId('')
     setError('')
     setConflictRecord(null)
@@ -438,10 +441,11 @@ export default function App() {
       if (request === sourceLookupRequest.current) setError('地点详情刷新失败，可重新打开查看最新资料。')
     })
   }
-  function beginCreate(target: Catalog, params = new URLSearchParams(), group = activeWarehouseGroup) {
+  function beginCreate(target: Catalog, { params = new URLSearchParams(), group = activeWarehouseGroup, inline = target.key === 'locations' } = {}) {
     if (!canCreateMasterData) return
-    setInlineLocation(target.key === 'locations')
-    setLocationFocus(target.nameField)
+    setEditingRow(inline)
+    setFocusedField(isUnifiedProduct(target) ? '产品名称'
+      : target.key === 'skus' ? '所属产品' : target.nameField)
     setError('')
     const fields = Object.fromEntries(target.fields.map(field => [field.name, emptyFor(field)]))
     if (Object.hasOwn(fields, '资料状态')) fields['资料状态'] = '正常'
@@ -462,12 +466,12 @@ export default function App() {
     setDirty(false)
     updateLocation(target.key)
   }
-  function createRecord() { if (!catalog || inlineLocation || saving || uploading) return; beginCreate(catalog) }
-  function editLocationCell(record: FolioRecord, field: string) {
-    if (inlineLocation || saving || !masterDataWritable || !hasCapability('records.edit')) return
+  function createRecord() { if (!catalog || editingRow || saving || uploading) return; beginCreate(catalog, { inline: true }) }
+  function editCatalogCell(record: FolioRecord, field: string) {
+    if (editingRow || saving || uploading || contactsDirty || contactBusy || !masterDataWritable || !hasCapability('records.edit')) return
     invalidateSourceLookup()
-    setInlineLocation(true)
-    setLocationFocus(field)
+    setEditingRow(true)
+    setFocusedField(field)
     setSelected(record)
     setDraft(editableFields(record))
     setDirty(false)
@@ -475,18 +479,23 @@ export default function App() {
     setFieldErrors({})
     setConflictRecord(null)
   }
-  async function abandon() { if (saving || uploading || contactBusy) return false; if ((dirty || contactsDirty) && !(await confirm({ title: '放弃未保存修改', message: '当前修改尚未保存。', impact: ['放弃后，本次修改不会保留。'], confirmLabel: '放弃修改' }))) return false; formDeskDraft.current?.dispose(); formDeskDraft.current = null; setHandoffActive(false); invalidateSourceLookup(); setInlineLocation(false); setSelected(null); setDraft({}); setFieldErrors({}); setError(''); setDirty(false); updateLocation(view); return true }
+  async function abandon() { if (saving || uploading || contactBusy) return false; if ((dirty || contactsDirty) && !(await confirm({ title: '放弃未保存修改', message: '当前修改尚未保存。', impact: ['放弃后，本次修改不会保留。'], confirmLabel: '放弃修改' }))) return false; formDeskDraft.current?.dispose(); formDeskDraft.current = null; setHandoffActive(false); invalidateSourceLookup(); setEditingRow(false); setSelected(null); setDraft({}); setFieldErrors({}); setError(''); setDirty(false); updateLocation(view); return true }
   async function chooseView(next: View) { if (!(await abandon())) return; setContactsDirty(false); setView(next); setWarehouseGroup(''); setQuery(''); setStatusScope('all'); setSort(null); setMenuOpen(false); updateLocation(next, null, 'push', { query: '', statusScope: 'all', sort: null, warehouseGroup: '' }) }
   async function chooseWarehouseGroup(group: string) {
-    if (group === activeWarehouseGroup || (!inlineLocation && !(await abandon()))) return
+    if (group === activeWarehouseGroup || (!editingRow && !(await abandon()))) return
     setWarehouseGroup(group)
     updateLocation('locations', null, 'push', { query, statusScope, sort, warehouseGroup: group })
   }
-  function changeCatalogLocation(filters: CatalogLocation) { invalidateSourceLookup(); setQuery(filters.query); setStatusScope(filters.statusScope); setSort(filters.sort); updateLocation(view, inlineLocation ? null : selected?.id, 'replace', { ...filters, warehouseGroup: activeWarehouseGroup }) }
+  function changeCatalogLocation(filters: CatalogLocation) { invalidateSourceLookup(); setQuery(filters.query); setStatusScope(filters.statusScope); setSort(filters.sort); updateLocation(view, editingRow ? null : selected?.id, 'replace', { ...filters, warehouseGroup: activeWarehouseGroup }) }
   function updateDraft(name: string, value: unknown) {
     if (!canEditMasterData) return
     if (selected?.kind === 'locations') invalidateSourceLookup()
-    setDraft(current => ({ ...current, [name]: value }))
+    setDraft(current => {
+      const contentChanged = name === '计量单位' || name === '每包装净含量'
+      const deriveWeight = catalog && contentChanged
+        && (usesDerivedNetWeight(catalog, current['计量单位']) || (name === '计量单位' && usesDerivedNetWeight(catalog, value)))
+      return deriveWeight ? { ...current, [name]: value, 每包装净重: null, 净重单位: null } : { ...current, [name]: value }
+    })
     setFieldErrors(current => {
       if (!current[name]) return current
       const remaining = { ...current }
@@ -539,16 +548,16 @@ export default function App() {
         setError('上次新增已保存。当前填写内容已保留，请再次保存以更新这条资料。')
         return
       }
-      setInlineLocation(false)
-      setSelected(inlineLocation ? null : saved)
-      setDraft(inlineLocation ? {} : editableFields(saved))
+      setEditingRow(false)
+      setSelected(editingRow ? null : saved)
+      setDraft(editingRow ? {} : editableFields(saved))
       setFieldErrors({})
       setDirty(false)
       if (saved.kind === 'entities' && formDeskDraft.current) {
         if (formDeskDraft.current.canReturn(saved)) setReturnToFormDeskId(saved.id)
         else { setError('主体已保存，但暂不可选用。请核对主体用途、往来角色和资料状态。'); return }
       }
-      updateLocation(ACTIVITY_VIEWS.has(view) ? view : catalog.key, inlineLocation ? null : saved.id)
+      updateLocation(ACTIVITY_VIEWS.has(view) ? view : catalog.key, editingRow ? null : saved.id)
       void loadTaskCounts()
       if (primaryMode) void folioApi.sync().then(sync => setBoot(current => current ? { ...current, sync } : current)).catch(() => {})
       const projectionIncomplete = result.projection && (result.projection.status !== 'succeeded' || result.projection.conflicts)
@@ -560,7 +569,7 @@ export default function App() {
         void folioApi.record(kind, id).then(({ record: latest }) => {
           if (editorEpoch !== sourceLookupRequest.current || latest.id !== id || latest.kind !== kind || latest.version <= version) return
           setConflictRecord(latest)
-          if (inlineLocation) setError('资料已被其他操作更新。请核对当前填写内容，取消后重新打开该行。')
+          if (editingRow) setError('资料已被其他操作更新。请核对当前填写内容，取消后重新打开该行。')
           setBoot(current => current ? { ...current, records: current.records.map(row =>
             row.id === id && row.version <= latest.version ? latest : row) } : current)
         }).catch(() => {})
@@ -576,7 +585,18 @@ export default function App() {
   async function resolveUncertain(externalId: string) { if (!canEditMasterData || !uncertain) return; try { await folioApi.resolveUncertain(uncertain.record.id, uncertain.record.version, externalId); setUncertain(null); void load() } catch { setError('核对结果保存失败，请重试。') } }
   async function resolveProjection(conflict: NonNullable<ProjectionStatus>['conflicts'][number], choice: 'folio' | 'source') { if (!canEditMasterData) return; try { await folioApi.resolveProjectionConflict(conflict, choice); toast(choice === 'folio' ? '已采用 Folio 当前值' : '已采用来源当前值', 'success'); await Promise.all([loadProjection(), load()]) } catch (cause) { setProjectionError(cause instanceof ApiError && cause.status === 409 ? '该冲突已发生变化，请刷新后重试。' : '应用同步冲突处理失败，请重试。') } }
   async function retryProjection() { if (readonlyPreview || !readModelMode || !boot?.actor.isPlatformAdmin || retryingProjection) return; setRetryingProjection(true); try { await folioApi.retryReadModelProjection(); await load(); await loadProjection() } catch { setProjectionError('应用同步重试失败，请重试。') } finally { setRetryingProjection(false) } }
-  function referenceValue(field: CatalogField, value: unknown) { if (field.type !== 'link' || !Array.isArray(value)) return fieldText(value); const target = boot?.catalogs.find((item) => item.key === field.target); const labels = value.map((id) => { const record = boot?.records.find((item) => item.id === id && item.kind === field.target); return record ? linkOptionLabel(record, target, boot?.catalogs ?? [], boot?.records ?? []) : '关联资料已失效' }); return !labels.length ? '—' : `${labels.slice(0, 2).join('；')}${labels.length > 2 ? ` 等 ${labels.length} 项` : ''}` }
+  function referenceValue(field: CatalogField, value: unknown) {
+    if (field.type === 'attachment') return Array.isArray(value) && value.length > 0 ? `${value.length} 个附件` : '—'
+    if (field.type !== 'link' || !Array.isArray(value)) return fieldText(value)
+    const catalogs = boot?.catalogs ?? []
+    const records = boot?.records ?? []
+    const target = catalogs.find(item => item.key === field.target)
+    const labels = value.map(id => {
+      const record = records.find(item => item.id === id && item.kind === field.target)
+      return record ? linkOptionLabel(record, target, catalogs, records) : '关联资料已失效'
+    })
+    return fieldText(labels)
+  }
   async function logout() { setLoggingOut(true); setLogoutError(''); try { await folioApi.logout(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
   if (!boot && !error && !authStatus) return <FullscreenState loading><LoadingState message="资料中心正在加载" /></FullscreenState>
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="资料中心" module="folio" />
@@ -617,47 +637,52 @@ export default function App() {
   }
   const tableProps = catalog && ({
     catalog, query, sort, statusScope,
-    canEdit: masterDataWritable && hasCapability('records.edit'),
+    onEditCell: masterDataWritable && hasCapability('records.edit') ? editCatalogCell : undefined,
     previewEditEntry: previewCanEdit, previewEntryTitle, disabled: saving || uploading,
     onOpen: openRecord,
     onQueryChange: query => changeCatalogLocation({ query, statusScope, sort }),
     onSort: field => changeCatalogLocation({ query, statusScope, sort: nextFolioSort(sort, field) }),
     onStatusScopeChange: statusScope => changeCatalogLocation({ query, statusScope, sort }),
     onResetFilters: () => changeCatalogLocation({ query: '', statusScope: 'all', sort }),
+    toolbarActions: canCreateMasterData || previewCanCreate ? <Button icon={<Plus size={16} />} variant="primary"
+      disabled={previewCanCreate || editingRow || saving || uploading} title={previewCanCreate ? previewEntryTitle : undefined}
+      onClick={createRecord}>新增{catalog.label}</Button> : null,
     renderCell: (record, columnKey) => columnKey === '往来角色' && Array.isArray(record.fields['往来角色'])
       ? <ChipList>{record.fields['往来角色'].map(role => <Chip key={String(role)}>{String(role)}</Chip>)}</ChipList>
       : <FolioTruncatedText value={catalogCell(record, columnKey)} />,
   } satisfies Omit<FolioCatalogTableProps, 'rows' | 'emptyKind'>)
-  const locationEditor = inlineLocation && catalog?.key === 'locations' ? {
+  const rowEditor = editingRow && catalog ? {
     record: selected,
     renderCell: (key: string) => {
-      const field = catalog.fields.find(item => item.name === key)
-      if (!field || field.derived || selected?.readonlyFields.includes(key)) {
+      const field = catalogColumnField(catalog, key)
+      if (!field || field.derived || selected?.readonlyFields.includes(field.name)) {
         if (key === 'code') return selected?.code ?? '待编号'
         return selected ? catalogCell(selected, key) : '—'
       }
-      return <div data-focus-cell={locationFocus === key ? '' : undefined}>
-        <DynamicField field={field} label={fieldLabel(catalog, key)} value={draft[key]}
-          catalogs={boot.catalogs} records={availableRecords} disabled={!canEditMasterData || saving}
-          groupCombo openGroup={key === '所属集团' && locationFocus === key} error={fieldErrors[key]} onChange={value => updateDraft(key, value)}
+      const name = field.name
+      if (usesDerivedNetWeight(catalog, draft['计量单位']) && (name === '每包装净重' || name === '净重单位')) {
+        const derivedValue = name === '每包装净重' ? draft['每包装净含量'] : draft['计量单位']
+        return fieldText(draft[name] ?? derivedValue)
+      }
+      return <div data-focus-cell={focusedField === name ? '' : undefined}>
+        <DynamicField field={field} label={editorFieldLabel(catalog, name)} value={draft[name]}
+          catalogs={boot.catalogs} records={availableRecords} disabled={!canEditMasterData || saving || uploading}
+          groupCombo locationStatus={catalog.key === 'locations'} openGroup={name === '所属集团' && focusedField === name}
+          error={fieldErrors[name]} onChange={value => updateDraft(name, value)}
           onFiles={files => void addFiles(field, files)} />
       </div>
     },
     actions: <div className="folio-row-actions">
-      <Button variant="primary" loading={saving} disabled={!canEditMasterData || Boolean(conflictRecord)} onClick={() => void save()}>保存</Button>
-      <Button disabled={saving} onClick={() => void abandon()}>取消</Button>
+      <Button variant="primary" loading={saving} disabled={!canEditMasterData || uploading || Boolean(conflictRecord)} onClick={() => void save()}>保存</Button>
+      <Button disabled={saving || uploading} onClick={() => void abandon()}>取消</Button>
     </div>,
   } : undefined
   const workspaceContent = <>
-    {logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && (!editorOpen || inlineLocation) ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{readModelMode ? <p className="folio-readonly" role="status">共同资料仅供查看。</p> : !boot.actor.canEdit ? <p className="folio-readonly" role="status">当前账号仅可查看资料。</p> : null}
+    {logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && (!editorOpen || editingRow) ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{readModelMode ? <p className="folio-readonly" role="status">共同资料仅供查看。</p> : !boot.actor.canEdit ? <p className="folio-readonly" role="status">当前账号仅可查看资料。</p> : null}
     {boot.actor.isPlatformAdmin && boot.sync.deletionEvents?.error ? <ErrorState message="飞书删除通知连接异常，请联系管理员检查配置。" /> : null}
     {tableProps && (tableProps.catalog.key === 'locations'
-      ? <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} locationEditor={locationEditor}
-        onEditCell={tableProps.canEdit ? editLocationCell : undefined}
-        toolbarActions={canCreateMasterData || previewCanCreate ? <Button icon={<Plus size={16} />} variant="primary"
-          disabled={previewCanCreate || inlineLocation || saving || uploading} title={previewCanCreate ? previewEntryTitle : undefined}
-          onClick={createRecord}>新增地点</Button> : null} />
-      : <FolioCatalogTable {...tableProps} rows={visibleRecords} emptyKind={!records.length ? 'none' : !visibleRecords.length ? 'filtered' : null} />)}
+      ? <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} rowEditor={rowEditor} />
+      : <FolioCatalogTable {...tableProps} rows={visibleRecords} rowEditor={rowEditor} emptyKind={!records.length ? 'none' : !visibleRecords.length ? 'filtered' : null} />)}
     {boot.actor.isPlatformAdmin && (projectionError || (projection?.conflicts?.length ?? 0) > 0) ? <section className="folio-projection" aria-label="应用同步"><div className="folio-projection__heading"><h2>应用同步</h2><TextAction onClick={() => void loadProjection()}>刷新</TextAction></div>{projectionError ? <p className="inline-error">{projectionError}</p> : null}{projection?.conflicts?.length ? <div className="folio-projection__conflicts">{projection.conflicts.map((conflict) => <div className="folio-conflict" key={`${conflict.sourceSystem}:${conflict.sourceTable}:${conflict.sourceRecordId}:${conflict.fieldName}`}><span><strong>{sourceAppLabel(conflict.sourceSystem)} / {sourceTableLabel(conflict.sourceTable)}</strong>，{sourceFieldLabel(conflict.fieldName)}<br />来源当前：{fieldText(conflict.current)}，原始基线：{fieldText(conflict.expected)}，Folio 当前：{fieldText(conflict.desired)}<br />{conflict.reason}</span>{canEditMasterData ? <span><Button onClick={() => void resolveProjection(conflict, 'folio')}>采用 Folio</Button>{!primaryMode ? <Button onClick={() => void resolveProjection(conflict, 'source')}>采用来源</Button> : null}</span> : null}</div>)}</div> : null}</section> : null}
     {conflicts.length ? <section className="folio-conflicts" id="folio-conflict-list"><h2>同步冲突</h2>{conflicts.map((conflict) => { const item = boot.records.find((record) => record.id === conflict.recordId); const packagingConflict = item?.kind === 'skus' && SKU_PACKAGING_FIELDS.has(conflict.fieldName); return <div className="folio-conflict" key={conflict.id}><span>{item ? `${item.code ?? '待编号'} ${recordName(item, boot.catalogs.find((entry) => entry.key === item.kind))}` : '资料已不存在'}，{conflict.fieldName}，Folio：{catalogFieldText(item?.kind, conflict.fieldName, conflict.localValue)}，飞书：{catalogFieldText(item?.kind, conflict.fieldName, conflict.externalValue)}{packagingConflict ? '，关联的包装字段会一并处理。' : ''}</span>{canEditMasterData ? <span><Button onClick={() => void resolve(conflict, 'local')}>{packagingConflict ? '保留 Folio 包装' : '保留 Folio'}</Button><Button onClick={() => void resolve(conflict, 'external')}>{packagingConflict ? '采用飞书包装' : '采用飞书'}</Button></span> : null}</div> })}</section> : null}
     {boot.sync.uncertainRecords?.length ? <section className="folio-conflicts"><h2>待核对新增</h2>{boot.sync.uncertainRecords.map((item) => <div className="folio-conflict" key={item.record.id}><span>{item.record.code ?? '待编号'} {recordName(item.record, boot.catalogs.find((entry) => entry.key === item.record.kind))}{item.candidates.length ? '' : '，暂未找到可关联的飞书记录，请稍后同步后核对'}</span>{canEditMasterData && item.candidates.length ? <Button onClick={() => setUncertain(item)}>核对新增结果</Button> : null}</div>)}</section> : null}</>
@@ -666,8 +691,8 @@ export default function App() {
   const duplicateEntity = creatingEntity && handoffActive && entityName
     ? boot.records.find(record => record.kind === 'entities' && typeof record.fields.全名 === 'string' && record.fields.全名.trim() === entityName)
     : undefined
-  const renderEditorField = (field: CatalogField) => <DynamicField catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading || Boolean(selected?.readonlyFields.includes(field.name))} error={fieldErrors[field.name]} field={field} label={fieldLabel(catalog, field.name)} key={field.name} records={availableRecords} groupCombo={catalog?.key === 'locations'} value={draft[field.name]} onChange={(value) => updateDraft(field.name, value)} onFiles={(files) => void addFiles(field, files)} />
-  const editor = inlineLocation || !catalog || (!selected && Object.keys(draft).length === 0) ? null : <Modal className={creatingEntity ? "folio-editor folio-editor--entity-create" : "folio-editor"} open title={selected ? `${canEditMasterData ? '编辑' : '查看'}${editorLabel}` : `新建${editorLabel}`} onClose={() => void abandon()}><Stack>{error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{selected && catalog.key === 'entities' ? <p className="folio-entity-editor__code">编号：{selected.code ?? '待编号'}</p> : null}<FormGrid id={editorFormId} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>{selected && catalog.key !== 'entities' ? <DisplayField label="编号" value={selected.code ?? '待编号'} /> : null}{(catalog.key === 'skus' || isUnifiedProduct(catalog)) ? <SkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} /> : creatingEntity ? <div className="folio-entity-create">
+  const renderEditorField = (field: CatalogField) => <DynamicField catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading || Boolean(selected?.readonlyFields.includes(field.name))} error={fieldErrors[field.name]} field={field} label={fieldLabel(catalog, field.name)} key={field.name} records={availableRecords} groupCombo={catalog?.key === 'locations'} locationStatus={catalog?.key === 'locations'} value={draft[field.name]} onChange={(value) => updateDraft(field.name, value)} onFiles={(files) => void addFiles(field, files)} />
+  const editor = editingRow || !catalog || (!selected && Object.keys(draft).length === 0) ? null : <Modal className={creatingEntity ? "folio-editor folio-editor--entity-create" : "folio-editor"} open title={selected ? `${canEditMasterData ? '编辑' : '查看'}${editorLabel}` : `新建${editorLabel}`} onClose={() => void abandon()}><Stack>{error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{selected && catalog.key === 'entities' ? <p className="folio-entity-editor__code">编号：{selected.code ?? '待编号'}</p> : null}<FormGrid id={editorFormId} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>{selected && catalog.key !== 'entities' ? <DisplayField label="编号" value={selected.code ?? '待编号'} /> : null}{(catalog.key === 'skus' || isUnifiedProduct(catalog)) ? <SkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} /> : creatingEntity ? <div className="folio-entity-create">
     <div className="folio-entity-create__fields">{catalog.fields.filter(field => ['全名', '简称', '主体用途', '往来角色'].includes(field.name)).map(renderEditorField)}</div>
     {duplicateEntity ? <ErrorState message="Folio 已有同名主体，请先核对档案，必要时补充往来角色。" action={<Button onClick={() => openRecord(duplicateEntity)}>查看已有主体</Button>} /> : null}
     <details open={catalog.fields.some(field => !['全名', '简称', '主体用途', '往来角色'].includes(field.name) && Boolean(fieldErrors[field.name])) || undefined}>
@@ -682,8 +707,6 @@ export default function App() {
       {!readonlyPreview ? <DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /> : null}
       {previewCanSync ? <Button disabled title={previewEntryTitle} icon={<RefreshCw size={15} />}>{primaryMode ? '发送更新' : '同步'}</Button> : null}
       {boot.actor.canEdit && hasCapability('sync.run') ? <Button disabled={refreshingMasterData || retryingProjection || (!primaryMode && !boot.sync.configured) || boot.sync.running || saving || uploading} icon={<RefreshCw size={15} />} onClick={() => void runSync()} loading={refreshingMasterData}>{primaryMode ? '发送更新' : readModelMode ? '刷新主档' : '同步'}</Button> : null}
-      {previewCanCreate && view !== 'locations' && !ACTIVITY_VIEWS.has(view) ? <Button disabled title={previewEntryTitle} icon={<FilePlus2 size={15} />} variant="primary">{primaryMode && catalog?.key === 'groups' ? '新增往来集团' : `新建${catalog?.label}`}</Button> : null}
-      {canCreateMasterData && view !== 'locations' && !ACTIVITY_VIEWS.has(view) ? <Button disabled={inlineLocation || saving || uploading} icon={<FilePlus2 size={15} />} variant="primary" onClick={createRecord}>{primaryMode && catalog?.key === 'groups' ? '新增往来集团' : `新建${catalog?.label}`}</Button> : null}
     </div>
   </FloatingToolbar>
   const hasSecondaryActions = readonlyPreview || !ACTIVITY_VIEWS.has(view) || (taskCounts?.pending && view !== 'tasks') || (readModelMode && boot.actor.isPlatformAdmin && projection?.lastRun?.status === 'failed')
@@ -734,14 +757,7 @@ function SkuEditorFields({ catalog, draft, records, catalogs, disabled, readonly
     if (!current) return null
     rendered.add(name)
     if (isGeneratedSkuName(catalog, current) || current.derived) { const generatedName = draft[current.name]; return <DisplayField key={name} label={isUnifiedProduct(catalog) && name === '规格名称' ? '原规格描述' : current.name} value={typeof generatedName === 'string' ? generatedName : ''} emptyText="保存后自动生成" /> }
-    return <DynamicField catalogs={catalogs} disabled={disabled || readonlyFields.includes(current.name)} error={errors[current.name]} field={current} label={isUnifiedProduct(catalog) && name === '计量单位' ? '净含量单位' : undefined} key={current.name} records={records} value={draft[current.name]} onChange={(value) => {
-      onChange(current.name, value)
-      if (!isUnifiedProduct(catalog) || (name !== '计量单位' && name !== '每包装净含量')) return
-      if (isMassContent(draft['计量单位']) || (name === '计量单位' && isMassContent(value))) {
-        onChange('每包装净重', null)
-        onChange('净重单位', null)
-      }
-    }} onFiles={(files) => onFiles(current, files)} />
+    return <DynamicField catalogs={catalogs} disabled={disabled || readonlyFields.includes(current.name)} error={errors[current.name]} field={current} label={editorFieldLabel(catalog, name)} key={current.name} records={records} value={draft[current.name]} onChange={value => onChange(name, value)} onFiles={(files) => onFiles(current, files)} />
   }
   return <>
     {input('产品名称')}
@@ -751,22 +767,22 @@ function SkuEditorFields({ catalog, draft, records, catalogs, disabled, readonly
     <div className="folio-sku-field-pair">{input('每包装净含量')}{input('计量单位')}</div>
     {input('包装单位')}
     {input('规格名称')}
-    {(!isUnifiedProduct(catalog) || !isMassContent(draft['计量单位'])) && <div className="folio-sku-field-pair">{input('每包装净重')}{input('净重单位')}</div>}
+    {!usesDerivedNetWeight(catalog, draft['计量单位']) && <div className="folio-sku-field-pair">{input('每包装净重')}{input('净重单位')}</div>}
     {input('资料状态')}
     {catalog.fields.filter((item) => !rendered.has(item.name) && !(isUnifiedProduct(catalog) && ['规格名称', '每包装净重', '净重单位'].includes(item.name))).map((item) => input(item.name))}
   </>
 }
 
-function DynamicField({ field, label = field.name, value, records, catalogs, disabled, error, groupCombo, openGroup, onChange, onFiles }: { field: CatalogField; label?: string; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; error?: string; groupCombo?: boolean; openGroup?: boolean; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
+function DynamicField({ field, label = field.name, value, records, catalogs, disabled, error, groupCombo, locationStatus, openGroup, onChange, onFiles }: { field: CatalogField; label?: string; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; error?: string; groupCombo?: boolean; locationStatus?: boolean; openGroup?: boolean; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
   const string = typeof value === 'string' ? value : ''
   if (field.type === 'select') {
-    const locationStatus = groupCombo && field.name === '资料状态'
-    const values = locationStatus
+    const showLocationStatus = locationStatus && field.name === '资料状态'
+    const values = showLocationStatus
       ? [...new Set((field.options ?? []).map(option => String(canonicalFolioStatus(option))))]
       : field.options ?? []
     return <SelectField error={error} disabled={disabled}
-      emptyLabel={field.required ? '请选择' : locationStatus ? '待确认' : '未选择'}
-      label={label} options={values.map(item => ({ value: item, label: locationStatus ? locationStatusLabel(item) ?? item : item }))}
+      emptyLabel={field.required ? '请选择' : showLocationStatus ? '待确认' : '未选择'}
+      label={label} options={values.map(item => ({ value: item, label: showLocationStatus ? locationStatusLabel(item) ?? item : item }))}
       required={field.required} sortOptions={false} value={string} onChange={onChange} />
   }
   if (field.type === 'multiSelect' || field.type === 'link') {

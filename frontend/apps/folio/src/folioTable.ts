@@ -73,6 +73,19 @@ function fieldWidth(catalog: Catalog, fieldName: string): DataTableColumnSpec['w
   return 'content'
 }
 
+const skuColumnFields: Record<string, string> = {
+  product: '所属产品', name: '规格名称', net: '每包装净含量', pack: '包装单位', status: '资料状态',
+}
+
+export function catalogColumnField(catalog: Catalog, key: string) {
+  const name = key === 'weight' ? '每包装净重' : catalog.key === 'skus' ? skuColumnFields[key] ?? key : key
+  return catalog.fields.find(field => field.name === name)
+}
+
+export function usesDerivedNetWeight(catalog: Catalog, unit: unknown) {
+  return catalog.key === 'products' && catalog.nameField === '产品全名' && ['kg', 'g', 'MT'].includes(String(unit))
+}
+
 export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
   if (catalog.key === 'skus') {
     return [
@@ -80,8 +93,10 @@ export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
       { key: 'product', width: 'wide-content' },
       { key: 'name', width: 'wide-content' },
       { key: 'net', width: 'quantity' },
+      { key: '计量单位', width: 'content' },
       { key: 'pack', width: 'status' },
       { key: 'weight', width: 'quantity' },
+      { key: '净重单位', width: 'content' },
       { key: 'status', width: 'status' },
       { key: 'sync', width: 'status' },
       { key: 'actions', width: 'actions' },
@@ -91,8 +106,13 @@ export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
     return [
       { key: 'code', width: 'content' },
       { key: '产品全名', width: 'wide-content' },
+      { key: '产品名称', width: 'wide-content' },
       { key: '品牌', width: 'content' },
+      { key: '每包装净含量', width: 'quantity' },
+      { key: '计量单位', width: 'content' },
+      { key: '包装单位', width: 'content' },
       { key: 'weight', width: 'quantity' },
+      { key: '净重单位', width: 'content' },
       { key: '资料状态', width: 'status' },
       { key: 'actions', width: 'actions' },
     ]
@@ -110,10 +130,9 @@ export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
       { key: 'actions', width: 'actions' },
     ]
   }
-  const fields = catalog.fields.filter((field) => field.type !== 'attachment').slice(0, 6)
   return [
     { key: 'code', width: 'content' },
-    ...fields.map((field) => ({ key: field.name, width: fieldWidth(catalog, field.name) })),
+    ...catalog.fields.map((field) => ({ key: field.name, width: fieldWidth(catalog, field.name) })),
     { key: 'sync', width: 'status' },
     { key: 'actions', width: 'actions' },
   ]
