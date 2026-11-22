@@ -7,7 +7,7 @@ import App from './App'
 
 const catalog = { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [{ name: '集团名称', type: 'text', required: true }, { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商'] }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }, { name: '营业执照', type: 'attachment' }] } as const
 const record = { id: 'group-1', kind: 'groups', code: 'GRP-001', fields: { '集团名称': '华东集团', '资料状态': '正常', '营业执照': [] }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
-const boot = { actor: { authUserId: 'u1', displayName: '管理员', isPlatformAdmin: true, canEdit: true }, catalogs: [catalog, { key: 'entities', label: '主体', nameField: '全名', fields: [{ name: '全名', type: 'text' }, { name: '简称', type: 'text' }, { name: '所属集团', type: 'link', target: 'groups', single: true }, { name: '税号', type: 'text' }] }, { key: 'products', label: '产品', nameField: '产品名称', fields: [] }, { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [] }, { key: 'locations', label: '仓库资料', nameField: '仓库名称', fields: [{ name: '仓库名称', type: 'text' }, { name: '所属集团', type: 'link', target: 'groups', single: true }, { name: '所在地区', type: 'text' }, { name: '详细地址', type: 'text' }, { name: '联系人', type: 'text' }, { name: '联系电话', type: 'text' }] }], records: [record], sync: { configured: true, running: false, lastRun: null, counts: { pending: 0, synced: 1, conflict: 0, error: 0, missing: 0, uncertain: 0 }, conflicts: [] } }
+const boot = { actor: { authUserId: 'u1', displayName: '管理员', isPlatformAdmin: true, canEdit: true }, catalogs: [catalog, { key: 'entities', label: '主体', nameField: '全名', fields: [{ name: '全名', type: 'text' }, { name: '简称', type: 'text' }, { name: '所属集团', type: 'link', target: 'groups', single: true }, { name: '税号', type: 'text' }] }, { key: 'products', label: '产品', nameField: '产品名称', fields: [] }, { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [] }, { key: 'locations', label: '仓库资料', nameField: '仓库名称', fields: [{ name: '仓库名称', type: 'text' }, { name: '所属集团', type: 'link', target: 'groups', single: true }, { name: '所在地区', type: 'text' }, { name: '详细地址', type: 'text' }, { name: '联系人', type: 'text' }, { name: '联系电话', type: 'text' }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }] }], records: [record], sync: { configured: true, running: false, lastRun: null, counts: { pending: 0, synced: 1, conflict: 0, error: 0, missing: 0, uncertain: 0 }, conflicts: [] } }
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }) }
 function renderFolio(strict = false) {
   const businessFetch = vi.mocked(fetch).getMockImplementation()
@@ -56,7 +56,7 @@ describe('Folio runtime', () => {
     await screen.findByRole('tab', { name: '华西集团', selected: true })
     expect(panel.getByText('华西集团 · 西区仓库 · GRP-001')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('tab', { name: '全部仓库' }))
+    fireEvent.click(screen.getByRole('tab', { name: '全部地点' }))
     expect(await panel.findByText('旧仓库 · GRP-001')).toBeInTheDocument()
     expect(panel.getByText('华东集团 · 东区仓库 · GRP-001')).toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).has('group')).toBe(false)
@@ -175,20 +175,21 @@ describe('Folio runtime', () => {
     renderFolio()
     const navigation = await screen.findByRole('navigation', { name: '资料类别' })
     const iconClasses: string[] = []
-    for (const item of boot.catalogs) {
-      const button = navigation.querySelector(`button[title="${item.label}"]`)
+    const displayLabels = boot.catalogs.map(item => item.key === 'locations' ? '地点' : item.label)
+    for (const label of displayLabels) {
+      const button = navigation.querySelector(`button[title="${label}"]`)
       expect(button).toHaveClass('nav-item')
-      expect(button).toHaveAttribute('title', item.label)
+      expect(button).toHaveAttribute('title', label)
       expect(button?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
-      expect(button?.querySelector('.nav-item__label')).toHaveTextContent(item.label)
+      expect(button?.querySelector('.nav-item__label')).toHaveTextContent(label)
       iconClasses.push(button?.querySelector('svg')?.getAttribute('class') ?? '')
     }
     expect(new Set(iconClasses).size).toBe(boot.catalogs.length)
     expect(navigation.querySelector('[aria-current="page"]')).toHaveClass('nav-item--active')
     fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' }).querySelector('.folio-nav')
-    for (const item of boot.catalogs) {
-      const button = mobileNavigation?.querySelector(`button[title="${item.label}"]`)
+    for (const label of displayLabels) {
+      const button = mobileNavigation?.querySelector(`button[title="${label}"]`)
       expect(button).toHaveClass('mobile-menu__item')
       expect(button?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     }
@@ -427,11 +428,104 @@ describe('Folio runtime', () => {
     window.history.replaceState(null, '', '/trada/folio/?view=locations')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(warehouseBoot) : json({ record: warehouse }))
     renderFolio()
-    expect(await screen.findByRole('button', { name: '仓库资料' })).toHaveAttribute('aria-current', 'page')
-    for (const label of ['仓库名称', '所属集团', '所在地区', '详细地址', '联系人', '联系电话']) expect(screen.getByRole('columnheader', { name: label })).toBeInTheDocument()
-    expect(screen.getByText('李测试')).toBeInTheDocument()
-    expect(screen.getByText('13800000000')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '地点' })).toHaveAttribute('aria-current', 'page')
+    for (const label of ['编号', '地点名称', '所属集团', '详细地址', '资料状态', '保存与同步', '操作']) {
+      expect(screen.getByRole('columnheader', { name: label })).toBeInTheDocument()
+    }
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    const form = within(await screen.findByRole('dialog', { name: '编辑地点' }))
+    expect(form.getByLabelText('地点名称')).toHaveValue(warehouse.fields.仓库名称)
+    expect(within(form.getByRole('region', { name: '名称与归属' })).getByRole('combobox', { name: '选择资料状态' })).toBeInTheDocument()
+    expect(form.getByLabelText('联系人')).toHaveValue(warehouse.fields.联系人)
+    expect(form.getByLabelText('联系电话')).toHaveValue(warehouse.fields.联系电话)
   })
+  it('opens same-named locations by ID with edit-only permission and ignores a detail response after typing', async () => {
+    window.history.replaceState(null, '', '/?view=locations')
+    const fields = { 仓库名称: '同名地点', 详细地址: '原地址' }
+    const first = { ...record, kind: 'locations', id: 'loc-a', code: 'FL-000001', fields }
+    const second = { ...first, id: 'loc-b', code: 'FL-000002' }
+    let firstReply!: (value: Response) => void
+    const firstDetail = new Promise<Response>(resolve => { firstReply = resolve })
+    let reply!: (value: Response) => void
+    const delayed = new Promise<Response>(resolve => { reply = resolve })
+    const fetcher = vi.mocked(fetch).mockImplementation(async url => {
+      if (String(url).endsWith('/bootstrap')) return json({ ...boot, records: [first, second], actor: { ...boot.actor, permissionKeys: ['records.edit', 'records.view'] } })
+      if (String(url).endsWith('/records/locations/loc-a')) return firstDetail
+      if (String(url).endsWith('/records/locations/loc-b')) return delayed
+      return json({})
+    })
+    renderFolio()
+    const row = (await screen.findByText('同名地点 · FL-000002')).closest('tr')!
+    expect(screen.queryByRole('button', { name: '新建地点' })).toBeNull()
+    fireEvent.click(screen.getByText('同名地点 · FL-000001'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取消' }))
+    fireEvent.click(within(row).getByRole('button', { name: '编辑' }))
+    await act(async () => firstReply(json({ record: { ...first, fields: { ...fields, 详细地址: '另一地点' } } })))
+    expect(within(screen.getByRole('dialog')).getByLabelText('详细地址')).toHaveValue('原地址')
+    expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('/records/locations/loc-b'), expect.anything())
+    const address = within(screen.getByRole('dialog')).getByLabelText('详细地址')
+    fireEvent.change(address, { target: { value: '正在填写' } })
+    await act(async () => reply(json({ record: { ...second, version: 2, fields: { ...fields, 详细地址: '并发修改' } } })))
+    expect(address).toHaveValue('正在填写')
+    expect(new URLSearchParams(window.location.search).get('record')).toBe(second.id)
+  })
+
+  it('creates in the selected group, reads the native code after a matching receipt and preserves the draft version', async () => {
+    window.history.replaceState(null, '', '/?view=locations&group=group-1')
+    const saved = { ...record, id: 'loc-new', kind: 'locations', code: null, fields: { 仓库名称: '测试地点', 详细地址: '初稿', 所属集团: [record.id] } }
+    let receiptVersion = 0
+    let reads = 0
+    let address = '初稿'
+    const writes: Array<{ version?: number; fields: Record<string, unknown> }> = []
+    const sync = () => ({ ...boot.sync, primary: { backupConfigured: true, deliveries: [{ recordId: saved.id, kind: saved.kind, target: 'backup', version: receiptVersion, state: 'succeeded' }] } })
+    const latest = () => ({ ...saved, version: 2, code: 'FL-000123', fields: { ...saved.fields, 详细地址: address } })
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const path = String(url)
+      if (path.endsWith('/bootstrap')) return json({ ...boot, records: receiptVersion ? [record, latest()] : [record], masterDataMode: 'primary', sync: sync() })
+      if (path.endsWith('/sync')) return json(sync())
+      if (path.endsWith('/records/locations') && init?.method === 'POST') {
+        writes.push(JSON.parse(String(init.body)))
+        return json({ record: saved }, 201)
+      }
+      if (path.endsWith('/records/locations/loc-new')) {
+        if (init?.method === 'PUT') {
+          const write = JSON.parse(String(init.body))
+          writes.push(write)
+          address = write.fields.详细地址
+          return json({ record: latest() })
+        }
+        reads++
+        return json({ record: latest() })
+      }
+      return json({})
+    })
+    const app = renderFolio()
+    fireEvent.click(await screen.findByRole('button', { name: '新建地点' }))
+    const creating = within(screen.getByRole('dialog'))
+    expect(creating.getByRole('combobox', { name: '选择所属集团' })).toHaveTextContent('华东集团')
+    fireEvent.change(creating.getByLabelText('地点名称'), { target: { value: saved.fields.仓库名称 } })
+    fireEvent.click(creating.getByRole('button', { name: '保存资料' }))
+    const editing = within(await screen.findByRole('dialog', { name: '编辑地点' }))
+    expect(editing.getByText('待编号')).toBeInTheDocument()
+    expect(writes[0].fields).toMatchObject({ 仓库名称: '测试地点', 所属集团: [record.id] })
+    fireEvent.change(editing.getByLabelText('详细地址'), { target: { value: '新地址' } })
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(reads).toBe(0)
+    receiptVersion = saved.version
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(await editing.findByText('FL-000123')).toBeInTheDocument()
+    expect(reads).toBe(1)
+    expect(editing.getByLabelText('详细地址')).toHaveValue('新地址')
+    fireEvent.click(editing.getByRole('button', { name: '保存资料' }))
+    await waitFor(() => expect(writes[1]).toMatchObject({ version: saved.version, fields: { 详细地址: '新地址' } }))
+    expect(reads).toBe(1)
+    app.unmount()
+    renderFolio()
+    const reopened = within(await screen.findByRole('dialog', { name: '编辑地点' }))
+    expect(reopened.getByLabelText('详细地址')).toHaveValue('新地址')
+    expect(reopened.getByText('FL-000123')).toBeInTheDocument()
+  })
+
   it('submits volume packaging facts without submitting the generated SKU name', async () => {
     const productCatalog = { key: 'products', label: '产品', nameField: '产品名称', fields: [{ name: '产品名称', type: 'text', required: true }] }
     const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '所属产品', type: 'link', target: 'products', single: true, required: true }, { name: '规格名称', type: 'text', required: true, derived: true }, { name: '每包装净含量', type: 'number', required: true }, { name: '计量单位', type: 'select', options: ['kg', 'g', 'MT', 'mL', 'L'], required: true }, { name: '包装单位', type: 'select', options: ['箱', '瓶'], required: true }, { name: '每包装净重', type: 'number' }, { name: '净重单位', type: 'select', options: ['g', 'kg', 'MT'] }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }] }
@@ -544,8 +638,8 @@ describe('Folio runtime', () => {
     window.history.replaceState(null, '', '/trada/folio/?view=locations')
     renderFolio()
     const bar = await screen.findByRole('group', { name: '同步和资料操作' })
-    const tabs = screen.getByRole('toolbar', { name: '仓库集团切换' })
-    expect(bar).toContainElement(screen.getByRole('button', { name: '新建仓库资料' }))
+    const tabs = screen.getByRole('toolbar', { name: '地点集团切换' })
+    expect(bar).toContainElement(screen.getByRole('button', { name: '新建地点' }))
     expect(bar.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
   it('refreshes synced records and assigned codes from bootstrap without changing the URL', async () => {

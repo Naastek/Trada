@@ -69,6 +69,8 @@ export function FolioCatalogTable({
   const columns = folioTableColumns(catalog)
   const dataColumns = columns.filter((column) => column.key !== 'actions')
   function headerLabel(key: string) {
+    if (catalog.key === 'locations' && key === catalog.nameField) return '地点名称'
+    if (catalog.key === 'locations' && key === 'sync') return '保存与同步'
     if (catalog.key === 'skus') return SKU_HEADERS[key] ?? key
     if (key === 'weight') return '每包装净重'
     if (key === 'code') return '编号'
@@ -94,7 +96,7 @@ export function FolioCatalogTable({
           options={[...FOLIO_STATUS_FILTER_OPTIONS]}
           onSelectedValuesChange={(values) => onStatusScopeChange(parseStatusScope(values))}
         />
-        <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder="搜索名称、简称或编号" size="compact" value={query} onValueChange={onQueryChange} />
+        <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder={catalog.key === 'locations' ? '搜索地点名称、集团或编号' : '搜索名称、简称或编号'} size="compact" value={query} onValueChange={onQueryChange} />
       </TableToolbar>
       <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" >
         <table className="folio-table">

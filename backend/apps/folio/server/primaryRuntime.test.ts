@@ -226,6 +226,25 @@ it('adopts native numbers by the original Feishu row and dispatches new records 
     expect((await create().expect(201)).body.record).toMatchObject({ id: location.id, code: 'FL-000069', version: 1 })
     expect((await api.get(`/api/requests/${key}`).expect(200)).body.result.code).toBe('FL-000069')
 
+    const originalRow = locationRows[0].record_id
+    locationRows[0].fields['地点类型'] = '收货地点'
+    locationRows[0].fields['收货主体'] = ['rec_receiver']
+    const locationPath = `/api/records/locations/${location.id}`
+    const changed = await api.put(locationPath).send({ version: location.version, fields: { ...location.fields, 详细地址: '修订后的地址' } }).expect(200)
+    fixture.offline(true)
+    await runtime.service.run()
+    expect(runtime.service.status().primary.deliveries.find(job => job.recordId === location.id && job.target === 'backup'))
+      .toMatchObject({ version: changed.body.record.version, state: 'failed' })
+    expect((await api.get(locationPath).expect(200)).body.record).toMatchObject({
+      id: location.id, code: 'FL-000069', fields: { 详细地址: '修订后的地址' }, version: changed.body.record.version,
+    })
+    fixture.offline(false)
+    await runtime.service.run()
+    expect(locationRows).toEqual([expect.objectContaining({
+      record_id: originalRow, fields: expect.objectContaining({ [locationColumn]: 'FL-000069', 详细地址: '修订后的地址', 地点类型: '收货地点', 收货主体: ['rec_receiver'] }),
+    })])
+    expect(runtime.repository.primary!.receipt(location.id)).toMatchObject({ externalId: originalRow, version: changed.body.record.version })
+
     productRows.shift()
     await runtime.service.run()
     expect(productRows).toHaveLength(3)

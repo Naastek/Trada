@@ -86,6 +86,17 @@ export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
       { key: 'actions', width: 'actions' },
     ]
   }
+  if (catalog.key === 'locations') {
+    return [
+      { key: 'code', width: 'content' },
+      { key: catalog.nameField, width: 'wide-content' },
+      { key: '所属集团', width: 'wide-content' },
+      { key: '详细地址', width: 'wide-content' },
+      { key: '资料状态', width: 'status' },
+      { key: 'sync', width: 'wide-content' },
+      { key: 'actions', width: 'actions' },
+    ]
+  }
   const fields = catalog.fields.filter((field) => field.type !== 'attachment').slice(0, 6)
   return [
     { key: 'code', width: 'content' },

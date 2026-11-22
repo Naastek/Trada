@@ -14247,7 +14247,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
+              "sha256": "6657e152360b142c25ced4d94db65a6736a06a4c0455d5c970dc1430e772ab63"
             },
             {
               "kind": "test",
@@ -14363,7 +14363,7 @@
               "line": 68,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14374,7 +14374,7 @@
               "line": 69,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14385,7 +14385,7 @@
               "line": 70,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14396,7 +14396,7 @@
               "line": 71,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14407,7 +14407,7 @@
               "line": 72,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14418,7 +14418,7 @@
               "line": 73,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14429,7 +14429,7 @@
               "line": 74,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14440,7 +14440,7 @@
               "line": 75,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14451,7 +14451,7 @@
               "line": 76,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14712,21 +14712,21 @@
               "key": "code",
               "label": "编号",
               "semantic": "code",
-              "line": 29,
+              "line": 91,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
               "table": "folio-locations",
               "key": "仓库名称",
-              "label": "仓库名称",
+              "label": "地点名称",
               "semantic": "identity",
-              "line": 29,
+              "line": 92,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14734,21 +14734,10 @@
               "key": "所属集团",
               "label": "所属集团",
               "semantic": "identity",
-              "line": 29,
+              "line": 93,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
-              "kind": "finite-generated"
-            },
-            {
-              "table": "folio-locations",
-              "key": "所在地区",
-              "label": "所在地区",
-              "semantic": "location",
-              "line": 29,
-              "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14756,43 +14745,32 @@
               "key": "详细地址",
               "label": "详细地址",
               "semantic": "location",
-              "line": 29,
+              "line": 94,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
               "table": "folio-locations",
-              "key": "联系人",
-              "label": "联系人",
-              "semantic": "owner",
-              "line": 29,
+              "key": "资料状态",
+              "label": "资料状态",
+              "semantic": "status",
+              "line": 95,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
-              "kind": "finite-generated"
-            },
-            {
-              "table": "folio-locations",
-              "key": "联系电话",
-              "label": "联系电话",
-              "semantic": "contact",
-              "line": 29,
-              "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
               "table": "folio-locations",
               "key": "sync",
-              "label": "同步状态",
+              "label": "保存与同步",
               "semantic": "status",
-              "line": 29,
+              "line": 96,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14800,10 +14778,10 @@
               "key": "actions",
               "label": "操作",
               "semantic": "actions",
-              "line": 29,
+              "line": 97,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -14919,9 +14897,9 @@
             "source": "backend/apps/folio/server/catalog.ts",
             "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
             "frontendSource": "frontend/apps/folio/src/folioTable.ts",
-            "frontendSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+            "frontendSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
             "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
-            "labelSha256": "bdb868660bf2e8a47ca0be7e10b3c1a5eaf17da9278b98c37397f87e597e48cf"
+            "labelSha256": "d5cf4c22c7f24afea6c0858a5de2fcec7b9de7f86bc2c3b710456316ef28dd7d"
           }
         },
         {
@@ -14944,7 +14922,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
+              "sha256": "6657e152360b142c25ced4d94db65a6736a06a4c0455d5c970dc1430e772ab63"
             },
             {
               "kind": "test",
@@ -14985,7 +14963,7 @@
               "folio-tasks"
             ],
             "reason": "kind fallback accepts catalog key or activity view and is normalized to view after boot",
-            "sourceSha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
+            "sourceSha256": "6657e152360b142c25ced4d94db65a6736a06a4c0455d5c970dc1430e772ab63"
           }
         },
         {
@@ -15013,7 +14991,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
+              "sha256": "6657e152360b142c25ced4d94db65a6736a06a4c0455d5c970dc1430e772ab63"
             },
             {
               "kind": "test",
@@ -15114,7 +15092,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
+              "sha256": "6657e152360b142c25ced4d94db65a6736a06a4c0455d5c970dc1430e772ab63"
             },
             {
               "kind": "test",
@@ -15257,7 +15235,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
+              "sha256": "6657e152360b142c25ced4d94db65a6736a06a4c0455d5c970dc1430e772ab63"
             },
             {
               "kind": "test",
@@ -15343,7 +15321,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
+              "sha256": "6657e152360b142c25ced4d94db65a6736a06a4c0455d5c970dc1430e772ab63"
             },
             {
               "kind": "test",
@@ -15408,7 +15386,7 @@
             {
               "kind": "source",
               "path": "frontend/apps/folio/src/App.tsx",
-              "sha256": "756cafcdc2b0cbb582bcd7afc8b2bf17191c138eebbcce78753f03af9964b11b"
+              "sha256": "6657e152360b142c25ced4d94db65a6736a06a4c0455d5c970dc1430e772ab63"
             },
             {
               "kind": "test",
@@ -15472,7 +15450,7 @@
               "line": 68,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15483,7 +15461,7 @@
               "line": 69,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15494,7 +15472,7 @@
               "line": 70,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15505,7 +15483,7 @@
               "line": 71,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15516,7 +15494,7 @@
               "line": 72,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15527,7 +15505,7 @@
               "line": 73,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15538,7 +15516,7 @@
               "line": 74,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15549,7 +15527,7 @@
               "line": 75,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15560,7 +15538,7 @@
               "line": 76,
               "variant": "skus",
               "source": "frontend/apps/folio/src/folioTable.ts",
-              "sourceSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15821,21 +15799,21 @@
               "key": "code",
               "label": "编号",
               "semantic": "code",
-              "line": 29,
+              "line": 91,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
               "table": "folio-locations",
               "key": "仓库名称",
-              "label": "仓库名称",
+              "label": "地点名称",
               "semantic": "identity",
-              "line": 29,
+              "line": 92,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15843,21 +15821,10 @@
               "key": "所属集团",
               "label": "所属集团",
               "semantic": "identity",
-              "line": 29,
+              "line": 93,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
-              "kind": "finite-generated"
-            },
-            {
-              "table": "folio-locations",
-              "key": "所在地区",
-              "label": "所在地区",
-              "semantic": "location",
-              "line": 29,
-              "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15865,43 +15832,32 @@
               "key": "详细地址",
               "label": "详细地址",
               "semantic": "location",
-              "line": 29,
+              "line": 94,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
               "table": "folio-locations",
-              "key": "联系人",
-              "label": "联系人",
-              "semantic": "owner",
-              "line": 29,
+              "key": "资料状态",
+              "label": "资料状态",
+              "semantic": "status",
+              "line": 95,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
-              "kind": "finite-generated"
-            },
-            {
-              "table": "folio-locations",
-              "key": "联系电话",
-              "label": "联系电话",
-              "semantic": "contact",
-              "line": 29,
-              "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
               "table": "folio-locations",
               "key": "sync",
-              "label": "同步状态",
+              "label": "保存与同步",
               "semantic": "status",
-              "line": 29,
+              "line": 96,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -15909,10 +15865,10 @@
               "key": "actions",
               "label": "操作",
               "semantic": "actions",
-              "line": 29,
+              "line": 97,
               "variant": "locations",
-              "source": "backend/apps/folio/server/catalog.ts",
-              "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
+              "source": "frontend/apps/folio/src/folioTable.ts",
+              "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
             {
@@ -16028,9 +15984,9 @@
             "source": "backend/apps/folio/server/catalog.ts",
             "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
             "frontendSource": "frontend/apps/folio/src/folioTable.ts",
-            "frontendSha256": "7b2127b396683894d7cd0aeece58ba8b6ed819fc2229a968d91374306f2953e1",
+            "frontendSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
             "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
-            "labelSha256": "bdb868660bf2e8a47ca0be7e10b3c1a5eaf17da9278b98c37397f87e597e48cf"
+            "labelSha256": "d5cf4c22c7f24afea6c0858a5de2fcec7b9de7f86bc2c3b710456316ef28dd7d"
           }
         }
       ],
