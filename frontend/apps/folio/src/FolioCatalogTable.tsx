@@ -37,6 +37,12 @@ export function FolioTruncatedText({ value }: { value: string }) {
   return <span className="folio-truncate" title={value}>{value}</span>
 }
 
+type LocationRowEditor = {
+  record: FolioRecord | null
+  renderCell: (key: string) => ReactNode
+  actions: ReactNode
+}
+
 export type FolioCatalogTableProps = {
   catalog: Catalog
   canEdit?: boolean
@@ -53,6 +59,9 @@ export type FolioCatalogTableProps = {
   emptyKind: 'none' | 'filtered' | null
   disabled: boolean
   onOpen: (record: FolioRecord) => void
+  toolbarActions?: ReactNode
+  locationEditor?: LocationRowEditor
+  onEditCell?: (record: FolioRecord, field: string) => void
   renderCell: (record: FolioRecord, columnKey: string) => ReactNode
 }
 
@@ -91,6 +100,8 @@ export function FolioLocationTable({ rows, sortValue, ...props }: Omit<FolioCata
     },
   })
   const visible = table.getRowModel().rows.map(row => row.original)
+  const edited = props.locationEditor?.record
+  if (edited && !visible.some(row => row.id === edited.id)) visible.unshift(edited)
   return <FolioCatalogTable {...props} rows={visible} emptyKind={!rows.length ? 'none' : !visible.length ? 'filtered' : null} />
 }
 
@@ -110,6 +121,9 @@ export function FolioCatalogTable({
   emptyKind,
   disabled,
   onOpen,
+  toolbarActions,
+  locationEditor,
+  onEditCell,
   renderCell,
 }: FolioCatalogTableProps) {
   const columns = folioTableColumns(catalog)
@@ -130,9 +144,16 @@ export function FolioCatalogTable({
     onOpen(record)
   }
 
+  function renderEditingRow(key: string) {
+    return <tr key={key} className="folio-row-edit" aria-label="地点行编辑">
+      {dataColumns.map(column => <td key={column.key}>{locationEditor?.renderCell(column.key)}</td>)}
+      <td className="folio-row-edit__actions">{locationEditor?.actions}</td>
+    </tr>
+  }
+
   return (
     <>
-      <TableToolbar label={`筛选${catalog.label}`} summary={`当前 ${rows.length} 条`} onReset={query || statusScope !== 'all' ? onResetFilters : undefined}>
+      <TableToolbar actions={toolbarActions} label={`筛选${catalog.label}`} summary={`当前 ${rows.length} 条`} onReset={query || statusScope !== 'all' ? onResetFilters : undefined}>
         <ChoiceSelectControl
           label="资料状态"
           ariaLabel="筛选资料状态"
@@ -144,8 +165,8 @@ export function FolioCatalogTable({
         />
         <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder={catalog.key === 'locations' ? '搜索地点名称、集团或编号' : '搜索名称、简称或编号'} size="compact" value={query} onValueChange={onQueryChange} />
       </TableToolbar>
-      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" >
-        <table className="folio-table">
+      <ScrollArea className="trada-table-scroll-area" viewportClassName={`table-viewport folio-table-wrap${locationEditor ? " folio-table-wrap--editing" : ""}`} >
+        <table className={`folio-table${catalog.key === "locations" ? " folio-table--locations" : ""}`}>
           <DataTableColumnGroup columns={columns} />
           <thead>
             <tr>
@@ -160,20 +181,27 @@ export function FolioCatalogTable({
             </tr>
           </thead>
           <tbody>
-            {emptyKind ? (
+            {locationEditor && !locationEditor.record ? renderEditingRow("new-location") : null}
+            {emptyKind && !locationEditor ? (
               <TableEmptyState
                 colSpan={columns.length}
                 title={emptyKind === 'none' ? '暂无资料。' : '没有匹配的资料。'}
                 message={emptyKind === 'filtered' ? '请调整搜索或筛选后重试。' : `还没有${catalog.label}。`}
               />
-            ) : rows.map((record) => (
+            ) : rows.map((record) => locationEditor?.record?.id === record.id ? renderEditingRow(record.id) : (
               <tr className="folio-table__row" key={record.id} tabIndex={disabled ? -1 : 0} aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onOpen(record) }} onKeyDown={(event) => activateRow(event, record)}>
                 {dataColumns.map((column) => (
-                  <td key={column.key}>{renderCell(record, column.key)}</td>
+                  <td key={column.key}>{onEditCell && catalog.fields.some(field => field.name === column.key && !field.derived)
+                    && !record.readonlyFields?.includes(column.key)
+                    ? <button className="folio-cell-action" type="button" disabled={disabled || Boolean(locationEditor)}
+                        aria-label={`编辑${headerLabel(column.key)} · ${record.code ?? String(record.fields[catalog.nameField])}`}
+                        onClick={event => { event.stopPropagation(); onEditCell(record, column.key) }}>{renderCell(record, column.key)}</button>
+                    : renderCell(record, column.key)}</td>
                 ))}
                 <td>
                   <TableActions>
-                    {canEdit ? <TextAction disabled={disabled} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={<Pencil size={14} />}>编辑</TextAction> : !previewEditEntry ? <IconButton label="查看资料" disabled={disabled} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={<Eye size={14} />} /> : null}
+                    {canEdit ? <TextAction disabled={disabled || Boolean(locationEditor)} onClick={(event) => { event.stopPropagation(); if (onEditCell) onEditCell(record, catalog.nameField); else onOpen(record) }} icon={<Pencil size={14} />}>编辑</TextAction> : !previewEditEntry ? <IconButton label="查看资料" disabled={disabled} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={<Eye size={14} />} /> : null}
+                    {onEditCell ? <IconButton label="查看资料" disabled={disabled || Boolean(locationEditor)} onClick={event => { event.stopPropagation(); onOpen(record) }} icon={<Eye size={14} />} /> : null}
                     {previewEditEntry ? <TextAction disabled title={previewEntryTitle} onClick={(event) => event.stopPropagation()} icon={<Pencil size={14} />}>编辑</TextAction> : null}
                   </TableActions>
                 </td>

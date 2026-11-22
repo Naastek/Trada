@@ -148,3 +148,65 @@
 }
 
 .folio-entity-editor__code { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
+
+.folio-cell-action {
+  display: block;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.folio-cell-action:focus-visible { outline-offset: -2px; }
+.folio-row-edit { background: var(--color-brand-soft); }
+.folio-row-edit td { vertical-align: top; }
+.folio-row-edit .field > span[id$="-label"],
+.folio-row-edit .choice-select-field > span,
+.folio-row-edit .folio-cell-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.folio-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.folio-group-picker__input { display: flex; }
+.folio-group-picker__input input { min-width: 0; flex: 1; }
+.folio-group-picker__input button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: inherit;
+  cursor: pointer;
+}
+.folio-group-options {
+  z-index: var(--trada-z-popover);
+  min-width: min(var(--trigger-width), calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: min(320px, var(--available-height));
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.folio-group-options [role="option"] { padding: 8px; border-radius: 4px; cursor: pointer; }
+.folio-group-options [data-focused] { background: var(--color-brand-soft); }
+.folio-group-options [data-disabled] { opacity: 0.55; cursor: default; }
+
+.folio-table td.folio-row-edit__actions {
+  position: sticky;
+  right: 0;
+  background: var(--color-brand-soft);
+}
+
+.folio-table--locations .trada-data-table__column--actions { width: 7rem; }
+.folio-table-wrap--editing { scroll-padding-right: 7rem; }
+.folio-row-actions > button { min-height: var(--trada-control-height); }

@@ -20,6 +20,7 @@
     "@trada/ui": "file:../../../trada/design-system",
     "lucide-react": "^1.8.0",
     "react": "^19.2.4",
+    "react-aria-components": "^1.22.1",
     "react-dom": "^19.2.4"
   },
   "devDependencies": {

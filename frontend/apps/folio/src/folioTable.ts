@@ -20,9 +20,13 @@ export function matchesSearchQuery(query: string, ...fields: unknown[]) {
   return fields.some((value) => String(value ?? '').toLocaleLowerCase().includes(needle))
 }
 
+export function canonicalFolioStatus(value: unknown) {
+  return value === '使用中' ? '正常' : value === '停用' ? '归档' : value
+}
+
 export function matchesStatusScope(fields: Record<string, unknown>, scope: FolioStatusScope, availability?: string) {
   if (scope === 'all') return true
-  const archived = availability === 'archived' || fields['资料状态'] === '归档' || fields['资料状态'] === '停用'
+  const archived = availability === 'archived' || canonicalFolioStatus(fields['资料状态']) === '归档'
   return scope === 'inactive' ? archived : !archived
 }
 
@@ -92,6 +96,8 @@ export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
       { key: catalog.nameField, width: 'wide-content' },
       { key: '所属集团', width: 'wide-content' },
       { key: '详细地址', width: 'wide-content' },
+      ...['所在地区', '联系人', '联系电话'].filter(name => catalog.fields.some(field => field.name === name))
+        .map(key => ({ key, width: 'content' as const })),
       { key: '资料状态', width: 'status' },
       { key: 'sync', width: 'wide-content' },
       { key: 'actions', width: 'actions' },
