@@ -132,7 +132,7 @@ folio_sqlite_path="${TRADA_FOLIO_SQLITE_PATH:-/var/lib/folio/folio.sqlite}"
 label_sqlite_path="${TRADA_LABEL_SQLITE_PATH:-/var/lib/label/label.sqlite}"
 buttercheck_sqlite_path="${TRADA_BUTTERCHECK_SQLITE_PATH:-/var/lib/buttercheck/buttercheck-permissions.sqlite}"
 nginx_site="${TRADA_NGINX_SITE:-}"
-nginx_site_bak="${nginx_site}.bak"
+nginx_site_bak="${TRADA_NGINX_SITE_BACKUP:-${nginx_site}.bak}"
 public_origin="${TRADA_PUBLIC_ORIGIN:-}"
 public_origin="${public_origin%/}"
 health_attempts="${TRADA_HEALTH_ATTEMPTS:-30}"
@@ -284,7 +284,8 @@ for remote_path_entry in \
   "TRADA_FOLIO_SQLITE_PATH:$folio_sqlite_path" \
   "TRADA_LABEL_SQLITE_PATH:$label_sqlite_path" \
   "TRADA_BUTTERCHECK_SQLITE_PATH:$buttercheck_sqlite_path" \
-  "TRADA_NGINX_SITE:$nginx_site"; do
+  "TRADA_NGINX_SITE:$nginx_site" \
+  "TRADA_NGINX_SITE_BACKUP:$nginx_site_bak"; do
   require_absolute_remote_path "${remote_path_entry%%:*}" "${remote_path_entry#*:}"
 done
 
