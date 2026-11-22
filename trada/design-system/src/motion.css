@@ -274,3 +274,15 @@
     background-position: -100% 0;
   }
 }
+
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  :is(.app-shell, .trada-root-ready, .trada-content-transition--animating, .trada-content-transition--animating > *) {
+    animation-name: trada-mobile-view-enter;
+    animation-duration: var(--trada-motion-duration-fast);
+  }
+
+  @keyframes trada-mobile-view-enter {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}

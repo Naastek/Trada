@@ -35,6 +35,8 @@ export function ContentRefreshTransition({
   transitionDurationMs?: number
   transitionKey: string | number
 }) {
+  const transitionRef = useRef<HTMLDivElement>(null)
+  const viewPositions = useRef(new Map<string | number, { top: number; left: number }>())
   const previousKeyRef = useRef(transitionKey)
   const scrollYRef = useRef(0)
   const scrollXRef = useRef(0)
@@ -52,6 +54,21 @@ export function ContentRefreshTransition({
   }, [])
 
   useLayoutEffect(() => {
+    if (preserveScroll || !window.matchMedia?.('(max-width: 1023px)').matches) return
+    const viewport = transitionRef.current?.closest<HTMLElement>('.app-shell__main-viewport, .passauth-main')
+    if (!viewport) return
+
+    const position = viewPositions.current.get(transitionKey)
+    viewport.scrollTop = position?.top ?? 0
+    viewport.scrollLeft = position?.left ?? 0
+    function remember() {
+      if (viewport) viewPositions.current.set(transitionKey, { top: viewport.scrollTop, left: viewport.scrollLeft })
+    }
+    viewport.addEventListener('scroll', remember, { passive: true })
+    return () => viewport.removeEventListener('scroll', remember)
+  }, [preserveScroll, transitionKey])
+
+  useLayoutEffect(() => {
     if (previousKeyRef.current === transitionKey) return undefined
 
     previousKeyRef.current = transitionKey
@@ -66,6 +83,7 @@ export function ContentRefreshTransition({
 
   return (
     <div
+      ref={transitionRef}
       className={classNames([
         'content-refresh-transition',
         'trada-content-transition',

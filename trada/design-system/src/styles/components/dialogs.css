@@ -162,3 +162,22 @@
   }
 }
 
+
+@media (max-width: 1023px) {
+  .modal-backdrop {
+    --modal-mobile-top: max(env(safe-area-inset-top), var(--trada-viewport-top, 0px));
+    --modal-mobile-bottom: max(env(safe-area-inset-bottom), var(--trada-viewport-bottom, 0px));
+    --modal-mobile-height: max(0px, calc(100dvh - var(--modal-mobile-top) - var(--modal-mobile-bottom) - 24px));
+    inset-block: var(--modal-mobile-top) var(--modal-mobile-bottom);
+    padding: 12px max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+  }
+
+  .modal-backdrop .modal-panel {
+    max-height: var(--modal-mobile-height);
+  }
+
+  .modal-backdrop .modal-panel .modal-panel__viewport {
+    max-height: calc(var(--modal-mobile-height) - 2px);
+    scroll-padding-block: 12px;
+  }
+}

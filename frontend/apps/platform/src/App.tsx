@@ -23,10 +23,9 @@ import { Checkbox } from '@trada/ui/checkbox'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { SidebarUserMenu, SidebarUserMenuAction, AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure, usePreviewChrome } from '@trada/ui/shell'
+import { MobileConnectionStatus, MobileMenuTheme, MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction, AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure, usePreviewChrome } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
-import { ThemeSelector } from '@trada/ui/theme'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
 import { requestErrorMessage, getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
@@ -366,55 +365,59 @@ function PassAuthWorkspace({
           onClick={() => setMobileMenuOpen((value) => !value)}
         />
         {mobileMenuOpen ? (
-          <ScrollArea as="nav" aria-label="手机导航" className="mobile-menu" viewportClassName="mobile-menu__viewport" ref={node => { mobileMenuRef.current = node }}>
-            <button
-              className={view === 'account' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-              onClick={() => changeView('account')}
-              type="button"
-            >
-              <Home aria-hidden="true" size={16} />
-              <span>我的账号</span>
-            </button>
-            {account.isPlatformAdmin ? (
-              <>
-                <button
-                  className={view === 'permissions' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-                  onClick={() => changeView('permissions')}
-                  type="button"
-                >
-                  <Users aria-hidden="true" size={16} />
-                  <span>用户与权限</span>
-                </button>
-                <button
-                  className={
-                    view === 'permission-debug' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'
-                  }
-                  onClick={() => changeView('permission-debug')}
-                  type="button"
-                >
-                  <Search aria-hidden="true" size={16} />
-                  <span>权限检查</span>
-                </button>
-              </>
-            ) : null}
-            <button className={view === 'feishu' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} onClick={() => changeView('feishu')} type="button"><Link2 aria-hidden="true" size={16} /><span>飞书集成</span></button>
-            {PLATFORM_SWITCH_OPTIONS.map((option) => (
-              <a
-                aria-current={option.current ? 'page' : undefined}
-                className="mobile-menu__item"
-                href={option.href}
-                key={option.label}
-                onClick={option.current ? (event) => event.preventDefault() : undefined}
+          <>
+            <div className="mobile-menu__scrim" aria-hidden="true" onClick={() => setMobileMenuOpen(false)} />
+            <ScrollArea as="nav" aria-label="手机导航" className="mobile-menu" viewportClassName="mobile-menu__viewport" ref={node => { mobileMenuRef.current = node }}>
+              <h2 className="mobile-menu__heading">应用内导航</h2>
+              <button
+                className={view === 'account' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                onClick={() => changeView('account')}
+                type="button"
               >
-                <span>{option.label}</span>
-                <strong>{option.description}</strong>
-              </a>
-            ))}
-            <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void requestLogout()} />
-            <FeishuSettingsMobileAction />
-            <ThemeSelector onSelect={() => setMobileMenuOpen(false)} />
-            {previewChrome?.action}
-          </ScrollArea>
+                <Home aria-hidden="true" size={16} />
+                <span>我的账号</span>
+              </button>
+              {account.isPlatformAdmin ? (
+                <>
+                  <button
+                    className={view === 'permissions' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                    onClick={() => changeView('permissions')}
+                    type="button"
+                  >
+                    <Users aria-hidden="true" size={16} />
+                    <span>用户与权限</span>
+                  </button>
+                  <button
+                    className={
+                      view === 'permission-debug' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'
+                    }
+                    onClick={() => changeView('permission-debug')}
+                    type="button"
+                  >
+                    <Search aria-hidden="true" size={16} />
+                    <span>权限检查</span>
+                  </button>
+                </>
+              ) : null}
+              <button className={view === 'feishu' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} onClick={() => changeView('feishu')} type="button"><Link2 aria-hidden="true" size={16} /><span>飞书集成</span></button>
+              <MobileMenuSection label="切换软件">{PLATFORM_SWITCH_OPTIONS.map((option) => (
+                <a
+                  aria-current={option.current ? 'page' : undefined}
+                  className="mobile-menu__item"
+                  href={option.href}
+                  key={option.label}
+                  onClick={option.current ? (event) => event.preventDefault() : undefined}
+                >
+                  <span>{option.label}</span>
+                  <strong>{option.description}</strong>
+                </a>
+              ))}</MobileMenuSection>
+              <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void requestLogout()} />
+              <FeishuSettingsMobileAction />
+              <MobileMenuTheme onSelect={() => setMobileMenuOpen(false)} />
+              {previewChrome?.action}
+            </ScrollArea>
+          </>
         ) : null}
       </header>
       <PassAuthSidebar
@@ -427,6 +430,7 @@ function PassAuthWorkspace({
         onViewChange={changeView}
       />
       <ScrollArea as="main" className="passauth-main-scroll-area" viewportClassName="passauth-main" >
+        <MobileConnectionStatus />
         <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
           {view === 'permissions' && account.isPlatformAdmin ? (
             <IdManager currentAccount={account} onCurrentAccountChange={onAccountChange} onRegisterLeaveGuard={(guard) => { detailLeaveGuardRef.current = guard }} />

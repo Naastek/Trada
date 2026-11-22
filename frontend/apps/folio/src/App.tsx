@@ -6,9 +6,9 @@ import { PrimaryDeliveryStatus } from './PrimaryDeliveryStatus'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { MobileConnectionStatus, MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
 import { Boxes, Building2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -275,20 +275,29 @@ export default function App() {
   const displayCatalogs = useMemo(() => boot?.catalogs.map(item =>
     item.key === 'locations' ? { ...item, label: '地点' } : item) ?? [], [boot?.catalogs])
   const catalog = displayCatalogs.find(item => item.key === (selected?.kind ?? view)) ?? (ACTIVITY_VIEWS.has(view) ? undefined : displayCatalogs[0])
+  const [mobileEditor, setMobileEditor] = useState(() => window.matchMedia?.('(max-width: 1023px)').matches ?? false)
+  useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 1023px)')
+    if (!media) return
+    const update = () => setMobileEditor(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
   const currentRecords = boot?.records
   useEffect(() => {
     if (!focusInvalidOnSave.current) return
     focusInvalidOnSave.current = false
-    document.querySelector<HTMLElement>('.folio-editor [aria-invalid="true"]:not(:disabled), .folio-row-edit [aria-invalid="true"]:not(:disabled)')?.focus({ preventScroll: true })
+    document.querySelector<HTMLElement>('.folio-editor [aria-invalid="true"]:not(:disabled), :is(.folio-row-edit, .folio-mobile-editor) [aria-invalid="true"]:not(:disabled)')?.focus({ preventScroll: true })
   }, [fieldErrors])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editingRow || focusedField === '所属集团') return
     if (!focusedField) {
-      document.querySelector<HTMLElement>('.folio-row-edit .folio-row-actions button')?.focus({ preventScroll: true })
+      document.querySelector<HTMLElement>(':is(.folio-row-edit, .folio-mobile-editor) .folio-row-actions button')?.focus({ preventScroll: true })
       return
     }
-    document.querySelector<HTMLElement>('.folio-row-edit [data-focus-cell] :is(input:not(:disabled), button:not(:disabled), [role="button"][tabindex="0"])')?.focus({ preventScroll: true })
-  }, [editingRow, focusedField, selected?.id])
+    document.querySelector<HTMLElement>(':is(.folio-row-edit, .folio-mobile-editor) [data-focus-cell] :is(input:not(:disabled), button:not(:disabled), [role="button"][tabindex="0"])')?.focus({ preventScroll: true })
+  }, [editingRow, focusedField, selected?.id, mobileEditor])
   useEffect(() => {
     if (!primaryMode) return
     let stopped = false
@@ -472,7 +481,7 @@ export default function App() {
     setDirty(false)
     updateLocation(target.key)
   }
-  function createRecord() { if (!catalog || editingRow || saving || uploading) return; beginCreate(catalog, { inline: true }) }
+  function createRecord() { if (!catalog || editingRow || saving || uploading) return; beginCreate(catalog, { inline: !mobileEditor }) }
   function editCatalogCell(record: FolioRecord, field: string) {
     if (saving || uploading || contactsDirty || contactBusy || !masterDataWritable || !hasCapability('records.edit')) return
     if (editingRow && !selected) return
@@ -719,8 +728,12 @@ export default function App() {
       ? <ChipList>{record.fields['往来角色'].map(role => <Chip key={String(role)}>{String(role)}</Chip>)}</ChipList>
       : <FolioTruncatedText value={catalogCell(record, columnKey)} />,
   } satisfies Omit<FolioCatalogTableProps, 'rows' | 'emptyKind'>)
+  const rowValidationMessage = editingRow ? Object.values(fieldErrors).join(' ') : ''
+  const mobileRowEditing = mobileEditor && editingRow && Boolean(selected)
   const rowEditor = editingRow && catalog ? {
     record: selected,
+    mobile: mobileRowEditing,
+    feedback: mobileRowEditing ? rowValidationMessage || error : undefined,
     activeField: focusedField,
     activeValue: draft[focusedField],
     draftUnit: draft['计量单位'],
@@ -738,7 +751,7 @@ export default function App() {
       return <div className="folio-cell-editor" title={fieldErrors[name]} data-focus-cell={focusedField === name ? '' : undefined}>
         <DynamicField field={field} label={editorFieldLabel(catalog, name)} value={draft[name]}
           catalogs={boot.catalogs} records={availableRecords} disabled={!canEditMasterData || saving || uploading}
-          inline groupCombo openGroup={name === '所属集团' && focusedField === name}
+          inline={!mobileEditor || !selected} groupCombo openGroup={name === '所属集团' && focusedField === name}
           error={fieldErrors[name]} onChange={value => updateDraft(name, value)}
           onFiles={files => void addFiles(field, files)} />
       </div>
@@ -756,10 +769,9 @@ export default function App() {
       <Button disabled={saving || uploading} onClick={() => void abandon()}>取消</Button>
     </div>,
   } : undefined
-  const rowValidationMessage = editingRow ? Object.values(fieldErrors).join(' ') : ''
   const workspaceContent = <>
-    {rowValidationMessage ? <p className="inline-error" role="alert">{rowValidationMessage}</p> : null}
-    {logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && (!editorOpen || editingRow) ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{readModelMode ? <p className="folio-readonly" role="status">共同资料仅供查看。</p> : !boot.actor.canEdit ? <p className="folio-readonly" role="status">当前账号仅可查看资料。</p> : null}
+    {rowValidationMessage && !mobileRowEditing ? <p className="inline-error" role="alert">{rowValidationMessage}</p> : null}
+    {logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && (!editorOpen || editingRow) && !mobileRowEditing ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{readModelMode ? <p className="folio-readonly" role="status">共同资料仅供查看。</p> : !boot.actor.canEdit ? <p className="folio-readonly" role="status">当前账号仅可查看资料。</p> : null}
     {boot.actor.isPlatformAdmin && boot.sync.deletionEvents?.error ? <ErrorState message="飞书删除通知连接异常，请联系管理员检查配置。" /> : null}
     {tableProps && (tableProps.catalog.key === 'locations'
       ? <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} rowEditor={rowEditor} />
@@ -845,9 +857,9 @@ export default function App() {
   const activityErrors = ACTIVITY_VIEWS.has(view) ? <>{logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && !editorOpen ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}</> : null
   const activityHeader = <>{syncReadout}{secondaryActions}{activityErrors}</>
   const content = view === 'history' ? <FolioHistoryPage header={activityHeader} boot={boot} onOpenRecord={openActivityRecord} /> : view === 'tasks' && readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : view === 'tasks' ? <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load(); void loadTaskCounts() }} /> : workspace
-  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport">{content}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Folio', subtitle: '资料中心' }} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
+  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{content}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Folio', subtitle: '资料中心' }} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}{APP_SWITCH_OPTIONS.map((option) => <a className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"} href={option.href} key={option.key} aria-current={option.current ? 'page' : undefined} onClick={option.current ? event => event.preventDefault() : undefined}>{option.label}<strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{content}{editor}</AppShell></FeishuSettingsProvider></AccountThemeProvider>
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuSection label="切换软件">{APP_SWITCH_OPTIONS.map((option) => <a className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"} href={option.href} key={option.key} aria-current={option.current ? 'page' : undefined} onClick={option.current ? event => event.preventDefault() : undefined}>{option.label}<strong>{option.description}</strong></a>)}</MobileMenuSection><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{content}{editor}</AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }
 
 async function downloadAttachment(attachment: Attachment) {

@@ -48,7 +48,7 @@ import { DeletionNoticeCenter, type DeletionNoticeAdapter } from '@trada/ui/dele
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
+import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
@@ -816,7 +816,7 @@ function StokaWorkspace({
                 )
               }),
             )}
-            {APP_SWITCH_OPTIONS.map((option) => (
+            <MobileMenuSection label="切换软件">{APP_SWITCH_OPTIONS.map((option) => (
               <a
                 aria-current={option.current ? 'page' : undefined}
                 aria-label={`${option.label} ${option.description}`}
@@ -828,7 +828,7 @@ function StokaWorkspace({
                 <span>{option.label}</span>
                 <strong>{option.description}</strong>
               </a>
-            ))}
+            ))}</MobileMenuSection>
             <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void logout()} />
           </>
         ),
