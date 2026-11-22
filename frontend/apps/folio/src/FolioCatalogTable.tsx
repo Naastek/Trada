@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-table'
 import { Ellipsis, Pin, SlidersHorizontal } from 'lucide-react'
 import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
+import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
@@ -382,12 +383,9 @@ export function FolioCatalogTable({
         return <td key={column.key} {...frozenProps} className={`folio-data-cell ${frozenProps.className ?? ''}`}>
           {column.key === 'code'
             ? <div className="folio-row-identity">
-                {selectable && visibleRows.some(row => row.id === record.id) ? <input type="checkbox"
-                  aria-label={`选择资料 · ${code}`} disabled={!bulkEnabled} checked={checkedRows.includes(record.id)}
-                  onChange={event => {
-                    const checked = event.currentTarget.checked
-                    setCheckedRows(current => checked ? [...current, record.id] : current.filter(id => id !== record.id))
-                  }} /> : null}
+                {selectable && visibleRows.some(row => row.id === record.id) ? <Checkbox size="compact"
+                  ariaLabel={`选择资料 · ${code}`} disabled={!bulkEnabled} checked={checkedRows.includes(record.id)}
+                  onCheckedChange={checked => setCheckedRows(current => checked ? [...current, record.id] : current.filter(id => id !== record.id))} /> : null}
                 <button className="folio-cell-action folio-code-action" type="button" disabled={disabled || Boolean(rowEditor)}
                   aria-label={`查看资料 · ${code}`} title="打开完整资料详情" onClick={() => onOpen(record)}>{code}</button>
                 {pending ? <span className="folio-pending-draft" title="点击任一可编辑格继续">草稿</span> : null}
