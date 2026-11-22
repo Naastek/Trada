@@ -105,7 +105,10 @@ function appForBackendWorkspacePath(sourcePath, apps) {
 // Migration and seed review applies to the artefacts themselves, not to every
 // file that happens to live in a database directory. Repositories, locks and
 // connection helpers are ordinary runtime code and only need the normal review.
-export function isMigrationOrSeedPath(sourcePath, app) {
+export function isMigrationOrSeedPath(sourcePath, app, { removed = false } = {}) {
+  // The completed PassAuth cutover left a planning-only module in migration/.
+  // Drop this exception once supported production baselines no longer ship it.
+  if (removed && sourcePath === 'backend/apps/platform/server/migration/requiredCutover.ts') return false
   // Callers pass either a normalised plan app or a raw manifest entry.
   const workspace = app.backendWorkspace ?? app.backend?.workspace
   const relative = sourcePath.slice(workspace.length + 1)
@@ -250,7 +253,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     }
     const backend = appForPath(sourcePath, apps, 'backend')
     if (backend) {
-      if (isMigrationOrSeedPath(sourcePath, backend)) {
+      if (isMigrationOrSeedPath(sourcePath, backend, { removed: candidate.files[sourcePath] === undefined })) {
         // A file assembled entirely from lines that already existed elsewhere in
         // the baseline tree is a relocation, not a schema or seed change.
         if (!/\.json$/i.test(sourcePath) && relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); backendApps.add(backend.key); continue }

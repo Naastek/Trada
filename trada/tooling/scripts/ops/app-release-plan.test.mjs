@@ -28,6 +28,21 @@ test('migrations and seed require one confirmation, relocation does not',()=>{
   assert.equal(relocated.requiresConfirmation,undefined)
   assert.equal(isMigrationOrSeedPath('backend/apps/stoka/drizzle/meta/_journal.json',manifest.apps.find(a=>a.key==='stoka')),true)
 })
+test('removing the retired PassAuth cutover planner is an ordinary backend change', () => {
+  const planner = 'backend/apps/platform/server/migration/requiredCutover.ts'
+  const migration = 'backend/apps/platform/server/migration/upgrade.sql'
+  const retainedPath = 'backend/apps/platform/server/index.ts'
+  for (const file of [planner, migration]) {
+    const [before, after] = changed(file, retainedPath)
+    after.files[retainedPath] = before.files[retainedPath]
+    delete after.files[file]
+    const result = planAppRelease(before, after, manifest)
+    assert.equal(result.mode, 'full')
+    assert.deepEqual(result.apps, ['passauth'])
+    assert.equal(result.requiresConfirmation, file === planner ? undefined : true)
+  }
+  assert.equal(plan(planner).requiresConfirmation, true)
+})
 test('documentation and tests do not deploy; mixed tools no longer require two releases',()=>{
   assert.equal(plan('docs/development.md').mode,'noop')
   assert.equal(plan('backend/apps/seal/server/routes.test.ts').mode,'noop')

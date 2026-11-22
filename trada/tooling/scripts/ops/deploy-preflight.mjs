@@ -131,17 +131,18 @@ function describeJournal(journal) {
 // A migration or seed file counts as relocated when every significant line
 // already exists in another baseline file of the same App. New SQL or seed rows
 // cannot satisfy that, so a real schema or data change still needs review.
-function relocatedMigrationPaths(baselineCommit, head, changedPaths, manifest) {
+function relocatedMigrationPaths(baselineCommit, candidate, changedPaths, manifest) {
   const relocated = []
   for (const sourcePath of changedPaths) {
-    const app = manifest.apps.find(candidate => sourcePath.startsWith(candidate.backend.workspace + '/'))
+    if (!Object.hasOwn(candidate.files, sourcePath)) continue
+    const app = manifest.apps.find(entry => sourcePath.startsWith(entry.backend.workspace + '/'))
     if (!app || !isMigrationOrSeedPath(sourcePath, app)) continue
     const baselineTexts = []
     for (const file of gitText(['ls-tree', '-r', '--name-only', baselineCommit, '--', app.backend.workspace]).split('\n').filter(Boolean)) {
       if (file === sourcePath || !/\.(?:ts|mjs|js|sql)$/.test(file)) continue
       baselineTexts.push(gitText(['show', `${baselineCommit}:${file}`]))
     }
-    if (isRelocatedSource(gitText(['show', `${head}:${sourcePath}`]), baselineTexts)) relocated.push(sourcePath)
+    if (isRelocatedSource(gitText(['show', `${candidate.commit}:${sourcePath}`]), baselineTexts)) relocated.push(sourcePath)
   }
   return relocated
 }
@@ -193,7 +194,7 @@ export function buildReport({ offline = false, envFile = process.env.TRADA_DEPLO
     if (baselineInventory) {
       const dependencyContext = loadGitReleaseDependencyContext(REPO_ROOT,baselineInventory,candidateInventory,manifest)
       changed = [...new Set([...Object.keys(baselineInventory.files),...Object.keys(candidateInventory.files)])].filter(file=>baselineInventory.files[file]!==candidateInventory.files[file]).sort()
-      const relocated = relocatedMigrationPaths(baselineInventory.commit, head, changed, manifest)
+      const relocated = relocatedMigrationPaths(baselineInventory.commit, candidateInventory, changed, manifest)
       plan = planAppRelease(baselineInventory,candidateInventory,manifest,{dependencyContext,relocatedMigrationPaths: relocated})
     } else if (command === 'plan') {
       plan = {mode:'blocked',apps:[],reasons:[production.sourceError || 'production-effective-source-unavailable']}
