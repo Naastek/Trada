@@ -283,7 +283,11 @@ export default function App() {
     document.querySelector<HTMLElement>('.folio-editor [aria-invalid="true"]:not(:disabled), .folio-row-edit [aria-invalid="true"]:not(:disabled)')?.focus()
   }, [fieldErrors])
   useEffect(() => {
-    if (!editingRow || !focusedField || focusedField === '所属集团') return
+    if (!editingRow || focusedField === '所属集团') return
+    if (!focusedField) {
+      document.querySelector<HTMLElement>('.folio-row-edit .folio-row-actions button')?.focus({ preventScroll: true })
+      return
+    }
     document.querySelector<HTMLElement>('.folio-row-edit [data-focus-cell] :is(input:not(:disabled), button:not(:disabled), [role="button"][tabindex="0"])')?.focus()
   }, [editingRow, focusedField])
   useEffect(() => {
@@ -468,7 +472,7 @@ export default function App() {
     updateLocation(target.key)
   }
   function createRecord() { if (!catalog || editingRow || saving || uploading) return; beginCreate(catalog, { inline: true }) }
-  function editCatalogCell(record: FolioRecord, field: string) {
+  function editCatalogCell(record: FolioRecord, field = '') {
     if (editingRow || saving || uploading || contactsDirty || contactBusy || !masterDataWritable || !hasCapability('records.edit')) return
     invalidateSourceLookup()
     setEditingRow(true)

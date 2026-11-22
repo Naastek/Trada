@@ -64,7 +64,7 @@ export type FolioCatalogTableProps = {
   onOpen: (record: FolioRecord) => void
   toolbarActions?: ReactNode
   rowEditor?: CatalogRowEditor
-  onEditCell?: (record: FolioRecord, field: string) => void
+  onEditCell?: (record: FolioRecord, field?: string) => void
   renderCell: (record: FolioRecord, columnKey: string) => ReactNode
 }
 
@@ -278,7 +278,7 @@ export function FolioCatalogTable({
                 })}
                 <td className="folio-actions-cell">
                   <TableActions>
-                    {onEditCell && editField ? <TextAction disabled={disabled || Boolean(rowEditor)} onClick={(event) => { event.stopPropagation(); onEditCell(record, editField.name) }} icon={<Pencil size={14} />}>编辑</TextAction> : null}
+                    {onEditCell && editField ? <TextAction disabled={disabled || Boolean(rowEditor)} onClick={(event) => { event.stopPropagation(); onEditCell(record) }} icon={<Pencil size={14} />}>编辑</TextAction> : null}
                     {!previewEditEntry ? <IconButton label="查看资料" disabled={disabled || Boolean(rowEditor)} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={<Eye size={14} />} /> : null}
                     {previewEditEntry ? <TextAction disabled title={previewEntryTitle} onClick={(event) => event.stopPropagation()} icon={<Pencil size={14} />}>编辑</TextAction> : null}
                   </TableActions>

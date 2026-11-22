@@ -22,8 +22,11 @@ function GroupInput({ disabled, openOnMount }: { disabled: boolean; openOnMount:
   return <div className="folio-group-picker__input">
     <Input ref={input} placeholder="搜索集团名称或编号" />
     <button type="button" aria-label="展开所属集团" aria-expanded={state?.isOpen ?? false} disabled={disabled}
+      onMouseDown={event => {
+        // Keep the pointer press from moving focus before the click opens the list.
+        if (event.button === 0) event.preventDefault()
+      }}
       onClick={() => {
-        // Focusing off-screen text in a scrolled row can move the popover anchor.
         input.current?.focus({ preventScroll: true })
         state?.toggle(null, 'manual')
       }}><ChevronDown size={16} /></button>

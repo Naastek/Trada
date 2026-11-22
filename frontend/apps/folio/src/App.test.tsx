@@ -620,6 +620,7 @@ describe('Folio runtime', () => {
     expect(writes[0].fields).toMatchObject({ 仓库名称: '测试地点', 所属集团: [record.id] })
     fireEvent.click(within(savedRow).getByRole('button', { name: '编辑' }))
     const editing = within(screen.getByRole('row', { name: '地点行编辑' }))
+    expect(editing.getByRole('button', { name: '保存' })).toHaveFocus()
     fireEvent.change(editing.getByLabelText('详细地址'), { target: { value: '新地址' } })
     await act(async () => window.dispatchEvent(new Event('focus')))
     expect(reads).toBe(0)

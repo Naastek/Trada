@@ -202,9 +202,9 @@
 .folio-cell-action:not(:disabled):hover { color: var(--color-brand); }
 .folio-cell-action:focus-visible { outline-offset: -2px; }
 .folio-row-edit { --folio-row-bg: var(--color-brand-soft); background: var(--folio-row-bg); }
-.folio-row-edit > td > .folio-truncate { padding-inline-start: 8px; }
+.folio-row-edit > td > .folio-truncate { margin-inline-start: 8px; }
 .folio-cell-editor { contain: inline-size; }
-.folio-cell-size-reference { height: 0; overflow: hidden; visibility: hidden; }
+.folio-cell-size-reference { height: 0; margin-inline-start: 8px; overflow: hidden; visibility: hidden; }
 .folio-table .split-detail-list { flex-wrap: nowrap; max-inline-size: min(18rem, 42cqi); overflow: hidden; }
 .folio-cell-editor :is(input:not([type="file"]), .choice-select-trigger) {
   min-height: var(--trada-control-height);
