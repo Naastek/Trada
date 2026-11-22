@@ -438,6 +438,52 @@ describe('Stoka Feishu Bitable connector', () => {
     expect(logs.rows.some((row) => row.action_type === 'feishu_bitable_sync')).toBe(true)
   })
 
+  it('defers orders without a quantity and preserves previously synced fulfillment on retries', async () => {
+    const mock = createMockFeishuBitableClient()
+    const [original] = await mock.listRecords(MOCK_BITABLE_APP_TOKEN, MOCK_ORDER_TABLE_ID)
+    const { quantity, arrivalDate, remark } = MOCK_FIELD_MAPPING.orders
+    const pendingFields = { 备注: '待补箱数', [quantity]: null }
+    const pending = { recordId: 'rec-pending', fields: pendingFields }
+    const undated = { recordId: 'rec-undated', fields: { ...original.fields, [arrivalDate]: null } }
+    const records = [original, pending, undated, { recordId: 'rec-empty', fields: {} }]
+    const { app, pool } = await createFeishuApp({
+      ...mock,
+      async listRecords(token, table) {
+        return table === MOCK_ORDER_TABLE_ID ? records : mock.listRecords(token, table)
+      },
+    })
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await saveMockSettings(agent)
+    const sync = async () => (await agent.post('/api/feishu-bitable/sync').send({ table: 'orders' }).expect(200)).body
+    const readOrders = async () => (await pool.query(
+      `select id, feishu_record_id, arrival_date, box_qty, qty_ton, remark
+       from actual_pickups where status = 'posted' order by feishu_record_id`,
+    )).rows
+
+    expect((await sync()).summary).toMatchObject({ ordersRead: 4, ordersUpserted: 2, ordersRemoved: 0, mappingIssues: [] })
+    const before = await readOrders()
+    expect(before).toHaveLength(2)
+    expect(before.find(row => row.feishu_record_id === 'rec-undated')).toMatchObject({ arrival_date: null, box_qty: Number(original.fields[quantity]) })
+
+    records[0] = { ...original, fields: { ...original.fields, [remark]: '暂存修改', [quantity]: null } }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await sync()).summary).toMatchObject({ ordersUpserted: 1, ordersRemoved: 0, mappingIssues: [] })
+      expect(await readOrders()).toEqual(before)
+    }
+
+    records[0].fields[quantity] = 0
+    expect((await sync()).summary).toMatchObject({ ordersUpserted: 0, ordersRemoved: 0,
+      mappingIssues: [expect.objectContaining({ recordId: original.recordId })] })
+    expect(await readOrders()).toEqual(before)
+
+    records[0].fields[quantity] = 2
+    expect((await sync()).summary).toMatchObject({ ordersUpserted: 2, ordersRemoved: 0, mappingIssues: [] })
+    const after = await readOrders()
+    const previous = before.find(row => row.feishu_record_id === original.recordId)!
+    expect(after).toHaveLength(2)
+    expect(after.find(row => row.id === previous.id)).toMatchObject({ box_qty: 2, remark: '暂存修改' })
+  })
+
   it('records mapping failures instead of writing unknown master data', async () => {
     const client: FeishuBitableClient = {
       ...createMockFeishuBitableClient(),

@@ -350,6 +350,7 @@ export async function syncFeishuBitable(
       const records = recordsByTable.get(configured.orderTableId)!
       ordersRead = records.length
       for (const record of records) {
+        // Pending quantities still own their source IDs so existing orders retain their last synced values.
         if (seenOrderIds.has(record.recordId)) issues.push({ table: 'orders', recordId: record.recordId, message: '飞书订单记录 ID 重复' })
         seenOrderIds.add(record.recordId)
       }

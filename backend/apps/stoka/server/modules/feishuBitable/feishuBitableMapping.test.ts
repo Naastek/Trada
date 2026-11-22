@@ -103,7 +103,7 @@ describe('Feishu Bitable box-count mapping', () => {
     expect(invalidBoxCount.issues[0]?.message).toContain('必须是正整数')
 
     const missingBoxCount = await mapOrderRecords(mappingPool(), [{ recordId: 'rec-missing', fields: { ...base, 箱数: '' } }], orderMapping)
-    expect(missingBoxCount.issues[0]?.message).toContain('箱数未填写')
+    expect(missingBoxCount).toEqual({ drafts: [], issues: [] })
   })
 
   it('accepts date-only text and millisecond timestamps', () => {
