@@ -277,3 +277,15 @@
   .folio-table .trada-data-table__column--wide-content { width: 8rem; }
   .folio-table .folio-truncate { max-inline-size: 8rem; }
 }
+
+.folio-table .folio-table__group th { background: var(--color-surface-muted); color: var(--color-text); }
+.folio-group-heading {
+  position: sticky;
+  inset-inline-start: 12px;
+  display: inline-block;
+  max-inline-size: calc(100cqi - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.folio-table .folio-draft-notice td { background: var(--color-brand-soft); color: var(--color-text); }

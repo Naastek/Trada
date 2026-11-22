@@ -1,5 +1,5 @@
 import type { DataTableColumnSpec } from '@trada/ui/table'
-import type { Catalog } from './api'
+import type { Catalog, FolioRecord } from './api'
 
 export type FolioStatusScope = 'all' | 'active' | 'inactive'
 export type FolioSortDirection = 'asc' | 'desc'
@@ -35,6 +35,10 @@ export function matchesStatusScope(fields: Record<string, unknown>, scope: Folio
   if (scope === 'all') return true
   const archived = availability === 'archived' || canonicalFolioStatus(fields['资料状态']) === '归档'
   return scope === 'inactive' ? archived : !archived
+}
+
+export function folioRecordStatus(record: FolioRecord) {
+  return matchesStatusScope(record.fields, 'inactive', record.availability) ? '归档' : '正常'
 }
 
 export function nextFolioSort(current: FolioSort | null, field: string): FolioSort {

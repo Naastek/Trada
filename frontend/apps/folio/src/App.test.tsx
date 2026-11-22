@@ -80,8 +80,7 @@ describe('Folio runtime', () => {
     const codes = () => within(screen.getByRole('table')).getAllByRole('row').slice(1)
       .map(row => within(row).getAllByRole('cell')[0].textContent)
     fireEvent.change(await screen.findByRole('searchbox', { name: '搜索地点' }), { target: { value: '南库' } })
-    fireEvent.click(screen.getByRole('combobox', { name: '筛选资料状态' }))
-    fireEvent.click(await screen.findByRole('option', { name: '使用中' }))
+    expect(screen.getByRole('combobox', { name: '筛选资料状态' })).toHaveTextContent('正常')
     fireEvent.click(screen.getByRole('button', { name: '编号' }))
     expect(codes()).toEqual(['FL-2', 'FL-10'])
     fireEvent.click(screen.getByRole('button', { name: /编号 ↑/ }))
@@ -101,16 +100,17 @@ describe('Folio runtime', () => {
     expect(window.location.href).toBe(listUrl)
     expect(codes()).toEqual(['FL-10', 'FL-2'])
     expect(screen.getByRole('searchbox', { name: '搜索地点' })).toHaveValue('南库')
-    expect(screen.getByRole('combobox', { name: '筛选资料状态' })).toHaveTextContent('使用中')
+    expect(screen.getByRole('combobox', { name: '筛选资料状态' })).toHaveTextContent('正常')
     expect(screen.getByRole('columnheader', { name: /编号/ })).toHaveAttribute('aria-sort', 'descending')
 
     fireEvent.click(screen.getByRole('combobox', { name: '筛选资料状态' }))
-    fireEvent.click(await screen.findByRole('option', { name: '停用' }))
+    fireEvent.click(await screen.findByRole('option', { name: '归档' }))
     expect(codes()).toEqual(['FL-1'])
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索地点' }), { target: { value: '不存在' } })
     expect(screen.getByText('没有匹配的资料。')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
-    expect(codes()).toEqual(['FL-10', 'FL-3', 'FL-2', 'FL-1'])
+    expect(codes()).toEqual(['FL-10', 'FL-4', 'FL-3', 'FL-2'])
+    expect(new URLSearchParams(window.location.search).has('group')).toBe(false)
   })
 
   it('fills the original missing number while preserving an unsaved draft and uses the new version on save', async () => {
@@ -379,9 +379,48 @@ describe('Folio runtime', () => {
     expect(within(dialog).getByLabelText('数值样例')).toHaveAttribute('aria-invalid', 'true')
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => ['POST', 'PUT', 'PATCH'].includes(init?.method ?? 'GET'))).toBe(false)
   })
+  it('keeps an edited row mounted when combined filters hide it, then groups the saved value', async () => {
+    const tagged = { ...record, fields: { ...record.fields, 往来角色: ['客户', '供应商'] } }
+    const other = { ...record, id: 'group-2', code: 'GRP-002', fields: { ...record.fields, 集团名称: '华西集团', 往来角色: ['供应商'] } }
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/bootstrap')) return json({ ...boot, records: [tagged, other] })
+      if (init?.method === 'PUT') return json({ record: { ...tagged, version: 2, fields: JSON.parse(String(init.body)).fields } })
+      return json({ record: tagged })
+    })
+    renderFolio()
+    const group = await screen.findByRole('combobox', { name: '分组' })
+    fireEvent.click(group)
+    fireEvent.click(await screen.findByRole('option', { name: '按标签分组' }))
+    expect(screen.getByText('供应商、客户 · 1 条')).toBeInTheDocument()
+    const filter = screen.getByRole('combobox', { name: '筛选标签' })
+    fireEvent.click(filter)
+    fireEvent.click(await screen.findByRole('option', { name: '客户' }))
+    expect(screen.queryByText('华西集团')).toBeNull()
+    const row = screen.getByText('华东集团').closest('tr')!
+    fireEvent.click(within(row).getByRole('button', { name: '编辑' }))
+    const editor = screen.getByRole('row', { name: '往来集团行编辑' })
+    const name = within(editor).getByRole('textbox', { name: '集团名称' })
+    fireEvent.change(name, { target: { value: '华东新集团' } })
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '华西' } })
+    expect(screen.getByText('当前 0 条')).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: '往来集团行编辑' })).toBe(editor)
+    expect(name).toHaveValue('华东新集团')
+    fireEvent.click(within(editor).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(editor).not.toBeInTheDocument())
+    expect(screen.getByText('没有匹配的资料。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
+    expect(screen.getByText('华东新集团')).toBeInTheDocument()
+    expect(screen.getByText('供应商 · 1 条')).toBeInTheDocument()
+    fireEvent.click(group)
+    fireEvent.click(await screen.findByRole('button', { name: '不分组' }))
+    expect(screen.queryByText('供应商 · 1 条')).toBeNull()
+  })
+
   it('creates a group at the top of the table even when the filter excludes it', async () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'POST' ? json({ record: { ...record, id: 'group-2', code: 'GRP-002', fields: { ...record.fields, '集团名称': '新集团' }, version: 1 } }) : json({ record }))
     renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('combobox', { name: '分组' }))
+    fireEvent.click(await screen.findByRole('option', { name: '按资料状态分组' }))
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '无匹配' } })
     const toolbar = screen.getByRole('group', { name: '筛选往来集团' })
     fireEvent.click(within(toolbar).getByRole('button', { name: '新增往来集团' }))
@@ -479,14 +518,14 @@ describe('Folio runtime', () => {
     expect(within(editor).getByRole('combobox', { name: '选择所属集团' })).toHaveTextContent('关联资料已失效')
   })
   it.each([
-    ['正常', '使用中'],
-    ['使用中', '使用中'],
-    ['归档', '停用'],
-    ['停用', '停用'],
+    ['正常', '正常'],
+    ['使用中', '正常'],
+    ['归档', '归档'],
+    ['停用', '归档'],
   ])('shows location status %s as %s in the list, row editor and detail', async (stored, label) => {
     const warehouse = { id: 'warehouse-1', kind: 'locations', code: 'FL-000011', fields: { '资料状态': stored, '仓库名称': '星双耀南沙仓', '所属集团': ['group-1'], '所在地区': '广州', '详细地址': '南沙区合成路 1 号', '联系人': '李测试', '联系电话': '13800000000' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
     const warehouseBoot = { ...boot, records: [record, warehouse] }
-    window.history.replaceState(null, '', '/trada/folio/?view=locations')
+    window.history.replaceState(null, '', '/trada/folio/?view=locations&status=all')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(warehouseBoot) : json({ record: warehouse }))
     renderFolio()
     expect(await screen.findByRole('button', { name: '地点' })).toHaveAttribute('aria-current', 'page')
@@ -500,8 +539,8 @@ describe('Folio runtime', () => {
     const status = inline.getByRole('combobox', { name: '选择资料状态' })
     expect(status).toHaveTextContent(label)
     fireEvent.click(status)
-    expect(await screen.findByRole('option', { name: '使用中' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '停用' })).toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: '正常' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '归档' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: label }))
     fireEvent.click(inline.getByRole('button', { name: '取消' }))
     const discard = screen.queryByRole('button', { name: '放弃修改' })
@@ -570,7 +609,12 @@ describe('Folio runtime', () => {
     fireEvent.change(search, { target: { value: 'GRP-002' } })
     expect(screen.queryByRole('option', { name: '华东集团 · GRP-001' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: '华东集团 · GRP-002' }))
-    fireEvent.change(screen.getByRole('searchbox', { name: '搜索地点' }), { target: { value: '不匹配的筛选' } })
+    const filter = screen.getByRole('searchbox', { name: '搜索地点' })
+    fireEvent.change(filter, { target: { value: '不匹配的筛选' } })
+    expect(screen.getByText('当前筛选外的草稿已置顶保留')).toBeInTheDocument()
+    expect(search).toHaveValue('华东集团 · GRP-002')
+    fireEvent.change(filter, { target: { value: '' } })
+    expect(screen.queryByText('当前筛选外的草稿已置顶保留')).not.toBeInTheDocument()
     expect(search).toHaveValue('华东集团 · GRP-002')
     fireEvent.click(row.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(writes).toEqual([{

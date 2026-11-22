@@ -15,12 +15,12 @@ function table(disabled = false, onOpen = vi.fn()) {
 }
 
 describe('Folio catalog search and row activation', () => {
-  it.each(['all', 'active'] as const)('resets search and %s status in one URL update', (initialStatus) => {
+  it.each(['all', 'inactive'] as const)('resets search and %s status in one URL update', (initialStatus) => {
     const atomicReset = vi.fn(), partialChange = vi.fn()
     function Example() {
-      const [filters, setFilters] = useState({ query: '燕麦', status: initialStatus as 'all' | 'active' })
+      const [filters, setFilters] = useState({ query: '燕麦', status: initialStatus as 'all' | 'active' | 'inactive' })
       return <FolioCatalogTable catalog={catalog} query={filters.query} onQueryChange={partialChange} statusScope={filters.status} onStatusScopeChange={partialChange}
-        onResetFilters={() => { atomicReset(); setFilters({ query: '', status: 'all' }); window.history.replaceState(null, '', '?view=groups') }} sort={null} onSort={vi.fn()} rows={[record]} emptyKind={null} disabled={false} onOpen={vi.fn()} renderCell={() => 'QA 集团'} />
+        onResetFilters={() => { atomicReset(); setFilters({ query: '', status: 'active' }); window.history.replaceState(null, '', '?view=groups') }} sort={null} onSort={vi.fn()} rows={[record]} emptyKind={null} disabled={false} onOpen={vi.fn()} renderCell={() => 'QA 集团'} />
     }
     render(<Example />)
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
