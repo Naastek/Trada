@@ -1,10 +1,10 @@
 # Folio 资料中心后端
 
-当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 正常同步自动接入 FormDesk、Stoka、Richer 各自支持的有效资料，并扫描补齐以往漏接记录；不以已有 baseline 或旧任务成功作为跳过新资料的依据。接入和原字段投影都完成后才报告应用同步成功，飞书备份独立执行。自动接入适配器按消费端登记；已支持 FormDesk、Stoka、Richer，按已配置连接投递，缺失连接和接入失败如实报未完成；缺本地业务配置的资料先进入可见待配置目录。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；正式切换走[专用发布入口](../../../docs/runbooks/folio-primary-cutover.md)，不能直接换开关启用。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
+当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 正常同步自动接入 FormDesk、Stoka、Richer 各自支持的有效资料，并扫描补齐以往漏接记录；不以已有 baseline 或旧任务成功作为跳过新资料的依据。接入和原字段投影都完成后才报告应用同步成功，飞书备份独立执行。自动接入适配器按消费端登记；已支持 FormDesk、Stoka、Richer，按已配置连接投递，缺失连接和接入失败如实报未完成；缺本地业务配置的资料先进入可见待配置目录。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；生产升级与恢复走[正式运行与恢复入口](../../../docs/runbooks/folio-primary-cutover.md)，沿用已有许可和台账。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
 
 Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体关系、来源映射、飞书同步基线、冲突、任务、附件登记与最小审计元数据。它不访问或写入 FormDesk、Stoka、Richer 的业务数据库。
 
-接口契约见 [FOLIO_RUNTIME_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_RUNTIME_CONTRACT.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。primary 和 legacy 模式下具备 Folio grant 的账号可新增、编辑资料；来源投影冲突仍只允许平台管理员处理。
+正式模式与兼容接口分别见[资料中心索引](../../../docs/product/master-data-center/README.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。primary 和 legacy 模式下具备 Folio grant 的账号可新增、编辑资料；来源投影冲突仍只允许平台管理员处理。
 
 兼容环境仍支持 legacy/read-model 装配；生产已采用 primary。许可、台账和失败恢复继续按 [正式资料运行与恢复](../../../docs/runbooks/folio-primary-cutover.md) 执行，不能直接切换环境变量启用旧 writer。
 
