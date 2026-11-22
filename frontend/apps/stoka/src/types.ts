@@ -354,24 +354,6 @@ export function isObjectRecord(value: unknown): value is Record<string, unknown>
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
-export function operationActorLabel(row: OperationLogRow): string {
-  const localActor = row.display_name ?? row.username
-  if (localActor) return localActor
-
-  const newValue = row.new_value
-  const platformActor = isObjectRecord(newValue) ? newValue.platformActor : null
-  if (!isObjectRecord(platformActor)) return '-'
-
-  const actorDisplayName = platformActor.actorDisplayName
-  if (typeof actorDisplayName === 'string' && actorDisplayName.trim()) return actorDisplayName.trim()
-
-  const actorUsername = platformActor.actorUsername
-  if (typeof actorUsername === 'string' && actorUsername.trim()) return actorUsername.trim()
-
-  const actorAuthUserId = platformActor.actorAuthUserId
-  return typeof actorAuthUserId === 'string' && actorAuthUserId.trim() ? actorAuthUserId.trim() : '-'
-}
-
 export type AppData = {
   products: Product[]
   customers: Customer[]
