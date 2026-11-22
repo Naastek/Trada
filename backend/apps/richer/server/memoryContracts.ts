@@ -147,10 +147,8 @@ export async function repo_createLegalContract(this: MemoryRicherBusinessReposit
       if (!legacyTerms || !deal.currency || !deal.committedQuantity || !deal.executionStartDate || !deal.executionEndDate) throw new HttpError(400, '请选择合同抬头并完整填写合同条款')
       return { ownEntityId: null, partyId: input.direction === 'purchase' ? legacyTerms.purchasePartyId : legacyTerms.salePartyId, customerTitleId: null, currency: deal.currency, quantity: deal.committedQuantity, quantityUnit: '件', pricingMode: 'unit_price' as const, unitPrice: input.direction === 'purchase' ? legacyTerms.purchaseUnitPrice : legacyTerms.saleUnitPrice, totalAmount: null, taxBasis: legacyTerms.taxBasis, taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00', priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis, paymentDays: input.direction === 'purchase' ? legacyTerms.purchasePaymentDays : legacyTerms.salePaymentDays, executionStartDate: deal.executionStartDate, executionEndDate: deal.executionEndDate, directCosts: [] }
     })()
-    if (input.direction === 'sale' && deal.customerGroupId) {
-      const customer = this.requiredPartyRole(commercial.partyId, 'customer')
-      if (customer.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
-    } else if (input.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
+    if (input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
+    if (input.direction === 'sale' && !input.ownEntityId) this.requiredPartyRole(commercial.partyId, 'customer')
     const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
     const contractStructure = input.contractStructure
     if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
@@ -176,10 +174,7 @@ export async function repo_updateDraftLegalContract(this: MemoryRicherBusinessRe
     if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
     const commercial = this.contractCommercial(input, contract.direction, contract)
     const productIds = this.contractProductIds(input.productIds, deal, contract)
-    if (contract.direction === 'sale' && deal.customerGroupId) {
-      const customer = this.requiredPartyRole(commercial.partyId, 'customer')
-      if (customer.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
-    } else if (contract.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
+    if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
     const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
     if (contract.contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
     const now = new Date().toISOString()
@@ -205,10 +200,7 @@ export async function repo_reviseLegalContract(this: MemoryRicherBusinessReposit
     const commercial = this.contractCommercial(input, contract.direction, contract)
     const deal = this.deals.get(contract.dealId)!
     const productIds = this.contractProductIds(input.productIds, deal, contract)
-    if (contract.direction === 'sale' && deal.customerGroupId) {
-      const customer = this.requiredPartyRole(commercial.partyId, 'customer')
-      if (customer.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
-    } else if (contract.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
+    if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
     const comparable = (value: typeof commercial | LegalContract) => JSON.stringify({ ownEntityId: value.ownEntityId, partyId: value.partyId, customerTitleId: value.customerTitleId, currency: value.currency, quantity: value.quantity, quantityUnit: value.quantityUnit, pricingMode: value.pricingMode, unitPrice: value.unitPrice, totalAmount: value.totalAmount, taxBasis: value.taxBasis, taxRate: value.taxRate, priceBasis: value.priceBasis, paymentDays: value.paymentDays, executionStartDate: value.executionStartDate, executionEndDate: value.executionEndDate, directCosts: value.directCosts.map(({ label, amount }) => ({ label, amount })) })
     const contentChanged = comparable(commercial) !== comparable(contract) || JSON.stringify(productIds) !== JSON.stringify(contract.productIds) || contractNumber !== contract.contractNumber || signedDate !== contract.signedDate || effectiveDate !== contract.effectiveDate || expiryDate !== contract.expiryDate
     if (contentChanged && input.amendmentType !== 'content_update' && input.amendmentType !== 'renewal') throw new HttpError(400, '商业内容变更必须选择内容变更或续签，并上传新版合同主件')
@@ -234,7 +226,7 @@ export async function repo_activateLegalContract(this: MemoryRicherBusinessRepos
     const deal = this.deals.get(contract.dealId)!
     if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
     if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
-    if (contract.direction === 'sale' && this.parties.get(contract.partyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
+    if (contract.direction === 'sale') this.requiredPartyRole(contract.partyId, 'customer')
     if (contract.direction === 'sale' && contract.customerTitleId && this.customerTitles.get(contract.customerTitleId)?.status !== 'active') throw new HttpError(409, '销售合同的客户抬头已停用，不能启用合同')
     const commercialTermsComplete = Boolean(contract.currency && contract.quantity && contract.quantityUnit && (contract.pricingMode === 'unit_price' ? contract.unitPrice !== null : contract.totalAmount !== null) && contract.taxBasis && contract.taxRate !== null && contract.priceBasis && contract.paymentDays !== null && contract.executionStartDate && contract.executionEndDate)
     if (contract.contractStructure === 'complete' && !commercialTermsComplete) throw new HttpError(409, '完整合同商业条款尚未完整，不能完成录入')

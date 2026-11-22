@@ -310,13 +310,19 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '资料中心' })); fireEvent.click(screen.getByRole('tab', { name: /产品/ })); const row = screen.getByRole('row', { name: /未使用产品/ })
     expect(within(row).getByRole('button', { name: '编辑业务资料' })).toBeInTheDocument(); expect(within(row).queryByRole('button', { name: '删除' })).not.toBeInTheDocument(); expect(fetch.mock.calls.some(([input, init]) => String(input).includes('/products/prod-unused') && init?.method === 'DELETE')).toBe(false)
   })
-  it('uses an automatically received customer party under the current group without first-use binding', async () => {
-    const source = { id: 'p-folio-customer-1', name: 'Folio 华南客户公司', taxId: null, customerGroupId: 'cg-1', customerGroupName: '广州往来集团', roles: ['customer'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
-    const fetch = mockApi({ [`${API}/parties`]: { parties: [...(responses[`${API}/parties`] as { parties: unknown[] }).parties, source] } })
+  it('derives the sale contract group when switching between linked and ungrouped parties', async () => {
+    const source = { id: 'p-folio-customer-1', name: 'Folio 华南客户公司', taxId: null, customerGroupId: 'cg-2', customerGroupName: '华南往来集团', roles: ['customer'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
+    const ungrouped = { ...source, id: 'ungrouped', name: '历史无集团客户', customerGroupId: null, customerGroupName: null }
+    const fetch = mockApi({ [`${API}/parties`]: { parties: [...(responses[`${API}/parties`] as { parties: unknown[] }).parties, source, ungrouped] } })
     render(<App />); await screen.findByText('预估经营毛利'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
-    expect(screen.getByLabelText('往来集团')).toHaveTextContent('广州往来集团')
+    expect(screen.getByLabelText('业务往来集团')).toHaveTextContent('广州往来集团')
+    expect(screen.getByLabelText('合同往来集团')).toHaveTextContent('选择客户往来主体后带入')
     fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来主体' })); fireEvent.click(screen.getByRole('option', { name: source.name }))
     expect(screen.getByRole('combobox', { name: '选择客户往来主体' })).toHaveTextContent(source.name)
+    expect(screen.getByLabelText('合同往来集团')).toHaveTextContent('华南往来集团')
+    fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来主体' }))
+    fireEvent.click(screen.getByRole('option', { name: ungrouped.name }))
+    expect(screen.getByLabelText('合同往来集团')).toHaveTextContent('主体未关联集团')
     expect(fetch.mock.calls.some(([url]) => String(url).includes('/folio-bindings'))).toBe(false)
   })
   it('excludes an already received supplier from a customer contract selector', async () => {

@@ -38,7 +38,7 @@ import { dateString, decimalString, enumValue, integerValue, objectValue, string
 import type { ContractRecognizer, RecognizedField } from './contractRecognition.js'
 import type { ContractRecognitionDocumentType } from './contractRecognition.js'
 import type { ContractVisionPreparer } from './contractVision.js'
-import type { OwnEntity, Party, TradeDeal } from './domain.js'
+import type { OwnEntity, Party } from './domain.js'
 import type { ApiSettingsStore } from './apiSettings.js'
 import { deriveContractClosureStatus, deriveContractClosureStatuses } from './contractClosureStatus.js'
 import { runPendingDocumentCleanup } from './documentCleanup.js'
@@ -108,9 +108,8 @@ function exactIdentityMatch<T extends { id: string; name: string; taxId: string 
   return matches.length === 1 ? matches[0] : null
 }
 
-function recognitionMatchesForDeal(
+function recognitionMatches(
   direction: 'purchase' | 'sale',
-  deal: TradeDeal,
   fields: Awaited<ReturnType<ContractRecognizer['recognize']>>['fields'],
   ownEntities: OwnEntity[],
   parties: Party[],
@@ -119,17 +118,14 @@ function recognitionMatchesForDeal(
   const ownEntity = exactIdentityMatch(fields.ownEntityName, fields.ownEntityTaxId, ownEntities.filter((row) => row.status === 'active'))
   if ((fields.ownEntityName.value || fields.ownEntityTaxId.value) && !ownEntity) warnings.push('识别到的我方主体未能唯一匹配启用中的自有主体，请人工选择')
   if (direction === 'sale') {
-    const groupCustomers = deal.customerGroupId
-      ? parties.filter((row) => row.customerGroupId === deal.customerGroupId && row.status === 'active' && row.roles.includes('customer'))
-      : parties.filter((row) => row.id === deal.customerPartyId)
+    const customers = parties.filter((row) => row.status === 'active' && row.roles.includes('customer'))
     const hasRecognizedCounterparty = Boolean(fields.counterpartyName.value || fields.counterpartyTaxId.value)
-    const expectedCustomer = exactIdentityMatch(fields.counterpartyName, fields.counterpartyTaxId, groupCustomers)
-    const matchesExpected = expectedCustomer !== null
-    if (hasRecognizedCounterparty && !matchesExpected) warnings.push('销售合同相对方与关联业务客户不一致，请核对合同和业务')
+    const customer = exactIdentityMatch(fields.counterpartyName, fields.counterpartyTaxId, customers)
+    if (hasRecognizedCounterparty && !customer) warnings.push('识别到的客户未能唯一匹配启用中的客户往来主体，请人工选择')
     return {
       ownEntityId: ownEntity?.id ?? null,
-      partyId: expectedCustomer?.id ?? null,
-      partyMatchStatus: !hasRecognizedCounterparty ? 'unresolved' as const : matchesExpected ? 'matched' as const : 'mismatch' as const,
+      partyId: customer?.id ?? null,
+      partyMatchStatus: customer ? 'matched' as const : 'unresolved' as const,
       warnings,
     }
   }
@@ -720,7 +716,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       ownEntityCandidates: ownEntities.filter((row) => row.status === 'active').map((row) => ({ name: row.name, taxId: row.taxId })),
     })
     const aligned = alignRecognitionWithOwnEntities(recognition.fields, ownEntities)
-    const matches = recognitionMatchesForDeal(direction, deal, aligned.fields, ownEntities, parties)
+    const matches = recognitionMatches(direction, aligned.fields, ownEntities, parties)
     response.json({ recognition: { ...recognition, fields: aligned.fields, dealId, direction, documentType, input, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...(documentImages ? ['视觉模型证据来自合同页面，回填前请对照原件核对'] : []), ...(aligned.corrected ? ['已根据自有主体资料校正签约双方'] : []), ...matches.warnings])] } })
   })
   router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); const input = parseLegalContract(request.body); input.folioReferences = await resolveFolioReferences(contractReferenceSources(input), 'initial'); response.status(201).json({ legalContract: await repository.createLegalContract(input, actor) }) })

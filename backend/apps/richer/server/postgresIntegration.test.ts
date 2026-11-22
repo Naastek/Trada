@@ -601,9 +601,6 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     await expect(firstRepository.updateDeal(deal.id, { businessPortfolioId: businessPortfolio.id, customerPartyId: customer.id }, actor)).rejects.toMatchObject({ status: 409 })
     await pool.query('update legal_contract_revisions set party_id=$2 where contract_id=$1 and revision_number=1', [sale.id, customer.id])
     await expect(firstRepository.updateDeal(deal.id, { businessPortfolioId: businessPortfolio.id, customerPartyId: customer.id }, actor)).resolves.toMatchObject({ customerGroupId: customer.customerGroupId, businessPortfolioId: businessPortfolio.id })
-    await pool.query('update legal_contracts set party_id=$2 where id=$1', [activationSale.id, otherCustomer.id])
-    await request(await httpServers.listen(app)).post(`/api/legal-contracts/${activationSale.id}/activate`).expect(400, { message: '销售合同往来单位必须属于业务客户集团' })
-    await pool.query('update legal_contracts set party_id=$2 where id=$1', [activationSale.id, customer.id])
     const ownerActor: RicherActor = { ...actor, authUserId: ownerAuthUserId, role: 'sales', isPlatformAdmin: false }
     await expect(firstRepository.updateDeal(deal.id, { productId: product.id }, ownerActor)).resolves.toMatchObject({ id: deal.id })
     await expect(firstRepository.updateDeal(deal.id, { productId: product.id }, { ...ownerActor, authUserId: `other-owner-${suffix}` })).rejects.toMatchObject({ status: 404 })
@@ -617,6 +614,12 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     await expect(firstRepository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '1', idempotencyKey: `unbound-order-${suffix}` }, actor)).rejects.toMatchObject({ status: 409 })
     await expect(firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)).rejects.toMatchObject({ status: 409 })
     await expect(firstRepository.updateDeal(deal.id, { businessPortfolioId: businessPortfolio.id, customerPartyId: customer.id }, actor)).resolves.toMatchObject({ customerGroupId: customer.customerGroupId, businessPortfolioId: businessPortfolio.id })
+    await request(await httpServers.listen(app)).patch(`/api/legal-contracts/${activationSale.id}`).send({ contractNumber: activationSale.contractNumber, ownEntityId: ownEntity.id, partyId: otherCustomer.id }).expect(200)
+    expect((await firstRepository.listLegalContracts(actor, deal.id)).find(row => row.id === activationSale.id)).toMatchObject({
+      partyId: otherCustomer.id,
+      revisions: [expect.objectContaining({ partyId: otherCustomer.id })],
+    })
+    await request(await httpServers.listen(app)).post(`/api/legal-contracts/${activationSale.id}/activate`).expect(200)
     await pool.query('update legal_contracts set party_id=$2 where id=$1', [sale.id, otherCustomer.id])
     await expect(firstRepository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '1', idempotencyKey: `mismatch-order-${suffix}` }, actor)).rejects.toMatchObject({ status: 400 })
     await expect(firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)).rejects.toMatchObject({ status: 400 })
