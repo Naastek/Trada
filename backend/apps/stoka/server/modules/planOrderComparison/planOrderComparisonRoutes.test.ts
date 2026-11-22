@@ -1,22 +1,14 @@
 import express from 'express'
-import { newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 
-import { schemaSql } from '../../db/schemaSql.js'
+import { createTestPool } from '../../../tests/fixtures/testDb.js'
 import { createListeningTestServer } from '../../../tests/fixtures/testApp.js'
 import { createPlanOrderComparisonRoutes } from './planOrderComparisonRoutes.js'
 import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract.js'
 
 async function createTestApp() {
-  const db = newDb({ autoCreateForeignKeyIndices: true })
-  db.public.none(schemaSql)
-  // pg-mem can incorrectly use these partial query indexes for parameterized
-  // `source` predicates and hide matching non-null Feishu rows.
-  db.public.none('drop index if exists idx_customer_plans_feishu_record_id')
-  db.public.none('drop index if exists idx_actual_pickups_feishu_record_id')
-  const { Pool } = db.adapters.createPg()
-  const pool = new Pool()
+  const pool = await createTestPool(false)
   const app = express()
   app.use(express.json())
   app.use((request, _response, next) => {

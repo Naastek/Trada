@@ -332,7 +332,7 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
             customer.customer_name,
             ap.warehouse_id,
             ap.product_id,
-            ap.arrival_date,
+            to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date,
             ap.qty_ton,
             product.product_name,
             warehouse.warehouse_name
