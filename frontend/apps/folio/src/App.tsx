@@ -9,7 +9,8 @@ import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobi
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Boxes, Building2, Download, Files, History, ListTodo, LogOut, Package, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
+import { Button as PopoverButton, Dialog, DialogTrigger, Popover } from 'react-aria-components'
+import { Boxes, Building2, Download, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -283,7 +284,7 @@ export default function App() {
   }, [fieldErrors])
   useEffect(() => {
     if (!editingRow || !focusedField || focusedField === '所属集团') return
-    document.querySelector<HTMLElement>('.folio-row-edit [data-focus-cell] :is(input, button):not(:disabled)')?.focus()
+    document.querySelector<HTMLElement>('.folio-row-edit [data-focus-cell] :is(input:not(:disabled), button:not(:disabled), [role="button"][tabindex="0"])')?.focus()
   }, [editingRow, focusedField])
   useEffect(() => {
     if (!primaryMode) return
@@ -656,18 +657,18 @@ export default function App() {
     renderCell: (key: string) => {
       const field = catalogColumnField(catalog, key)
       if (!field || field.derived || selected?.readonlyFields.includes(field.name)) {
-        if (key === 'code') return selected?.code ?? '待编号'
-        return selected ? catalogCell(selected, key) : '—'
+        const value = key === 'code' ? selected?.code ?? '待编号' : selected ? catalogCell(selected, key) : '—'
+        return <FolioTruncatedText value={value} />
       }
       const name = field.name
       if (usesDerivedNetWeight(catalog, draft['计量单位']) && (name === '每包装净重' || name === '净重单位')) {
         const derivedValue = name === '每包装净重' ? draft['每包装净含量'] : draft['计量单位']
-        return fieldText(draft[name] ?? derivedValue)
+        return <FolioTruncatedText value={fieldText(draft[name] ?? derivedValue)} />
       }
-      return <div data-focus-cell={focusedField === name ? '' : undefined}>
+      return <div className="folio-cell-editor" title={fieldErrors[name]} data-focus-cell={focusedField === name ? '' : undefined}>
         <DynamicField field={field} label={editorFieldLabel(catalog, name)} value={draft[name]}
           catalogs={boot.catalogs} records={availableRecords} disabled={!canEditMasterData || saving || uploading}
-          groupCombo locationStatus={catalog.key === 'locations'} openGroup={name === '所属集团' && focusedField === name}
+          inline groupCombo locationStatus={catalog.key === 'locations'} openGroup={name === '所属集团' && focusedField === name}
           error={fieldErrors[name]} onChange={value => updateDraft(name, value)}
           onFiles={files => void addFiles(field, files)} />
       </div>
@@ -677,7 +678,9 @@ export default function App() {
       <Button disabled={saving || uploading} onClick={() => void abandon()}>取消</Button>
     </div>,
   } : undefined
+  const rowValidationMessage = editingRow ? Object.values(fieldErrors).join(' ') : ''
   const workspaceContent = <>
+    {rowValidationMessage ? <p className="inline-error" role="alert">{rowValidationMessage}</p> : null}
     {logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && (!editorOpen || editingRow) ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{readModelMode ? <p className="folio-readonly" role="status">共同资料仅供查看。</p> : !boot.actor.canEdit ? <p className="folio-readonly" role="status">当前账号仅可查看资料。</p> : null}
     {boot.actor.isPlatformAdmin && boot.sync.deletionEvents?.error ? <ErrorState message="飞书删除通知连接异常，请联系管理员检查配置。" /> : null}
     {tableProps && (tableProps.catalog.key === 'locations'
@@ -773,7 +776,7 @@ function SkuEditorFields({ catalog, draft, records, catalogs, disabled, readonly
   </>
 }
 
-function DynamicField({ field, label = field.name, value, records, catalogs, disabled, error, groupCombo, locationStatus, openGroup, onChange, onFiles }: { field: CatalogField; label?: string; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; error?: string; groupCombo?: boolean; locationStatus?: boolean; openGroup?: boolean; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
+function DynamicField({ field, label = field.name, value, records, catalogs, disabled, error, inline, groupCombo, locationStatus, openGroup, onChange, onFiles }: { field: CatalogField; label?: string; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; error?: string; inline?: boolean; groupCombo?: boolean; locationStatus?: boolean; openGroup?: boolean; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
   const string = typeof value === 'string' ? value : ''
   if (field.type === 'select') {
     const showLocationStatus = locationStatus && field.name === '资料状态'
@@ -803,7 +806,32 @@ function DynamicField({ field, label = field.name, value, records, catalogs, dis
     return control
   }
   if (field.type === 'attachment' && isReadOnlyPreviewActive()) return <DisplayField label={field.name} value="附件不可在模拟中查看" />
-  if (field.type === 'attachment') { const attachments = Array.isArray(value) ? value.filter((item): item is Attachment => Boolean(item && typeof item === 'object' && 'fileToken' in item)) : []; return <div className="folio-attachments"><FileInput error={error} accept="image/*,.pdf" buttonLabel="选择附件" disabled={disabled} files={[]} formats={['图片', 'PDF']} label={field.name} multiple placeholder="选择、拖拽或粘贴附件" onFilesSelect={onFiles} />{attachments.map((item) => <div key={item.fileToken}><TextAction onClick={() => void downloadAttachment(item)}>{item.name}</TextAction>{!disabled ? <TextAction danger onClick={() => onChange(attachments.filter((current) => current.fileToken !== item.fileToken))}>移除</TextAction> : null}</div>)}</div> }
+  if (field.type === 'attachment') {
+    const attachments = Array.isArray(value)
+      ? value.filter((item): item is Attachment => Boolean(item && typeof item === 'object' && 'fileToken' in item))
+      : []
+    const attachmentEditor = <div className="folio-attachments">
+      <FileInput
+        accept="image/*,.pdf" buttonLabel="选择附件" disabled={disabled} error={error} formats={['图片', 'PDF']}
+        label={field.name} multiple placeholder="选择、拖拽或粘贴附件" onFilesSelect={onFiles}
+      />
+      {attachments.map(item => <div key={item.fileToken}>
+        <TextAction className="folio-attachment-name" title={item.name} onClick={() => void downloadAttachment(item)}><span>{item.name}</span></TextAction>
+        {!disabled ? <TextAction danger aria-label={`移除 ${item.name}`} onClick={() => onChange(attachments.filter(current => current.fileToken !== item.fileToken))}>移除</TextAction> : null}
+      </div>)}
+    </div>
+    return inline ? <DialogTrigger>
+      <PopoverButton className="folio-attachment-trigger text-action" aria-label={`${field.name}附件，${attachments.length} 个`} aria-invalid={Boolean(error) || undefined}>
+        <Paperclip size={14} />{attachments.length ? `${attachments.length} 个附件` : '添加附件'}
+      </PopoverButton>
+      <Popover className="folio-table-popover folio-attachment-popover" placement="bottom start">
+        <Dialog aria-label={field.name} className="folio-attachment-dialog">
+          {attachmentEditor}
+          <PopoverButton className="text-action" slot="close">关闭</PopoverButton>
+        </Dialog>
+      </Popover>
+    </DialogTrigger> : attachmentEditor
+  }
   if (field.type === 'number') return <>{<Field disabled={disabled} error={error} inputMode="decimal" label={field.name} required={field.required} value={value == null ? '' : String(value)} onChange={onChange} />}</>
   return <Field error={error} disabled={disabled} label={label} required={field.required} type={field.type === 'date' ? 'date' : 'text'} value={string} onChange={onChange} />
 }

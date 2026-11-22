@@ -1,9 +1,10 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { useMemo, type KeyboardEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
   columnFilteringFeature, createFilteredRowModel, createSortedRowModel, rowSortingFeature, tableFeatures, useTable,
 } from '@tanstack/react-table'
-import { Eye, Pencil } from 'lucide-react'
+import { Ellipsis, Eye, Pencil, Pin } from 'lucide-react'
+import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { IconButton, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
@@ -125,7 +126,51 @@ export function FolioCatalogTable({
   onEditCell,
   renderCell,
 }: FolioCatalogTableProps) {
-  const columns = folioTableColumns(catalog)
+  const columns = useMemo(() => folioTableColumns(catalog), [catalog])
+  const tableRef = useRef<HTMLTableElement>(null)
+  const [frozenByCatalog, setFrozenByCatalog] = useState<Record<string, string[]>>({})
+  const frozen = frozenByCatalog[catalog.key]
+  const [sticky, setSticky] = useState<{ offsets: Record<string, number>; width: number }>({ offsets: {}, width: 0 })
+
+  useLayoutEffect(() => {
+    const header = tableRef.current?.tHead?.rows[0]
+    const viewport = tableRef.current?.closest('.folio-table-wrap')
+    const actions = header?.cells[columns.length - 1]
+    if (!header || !viewport || !actions) return
+    const measure = () => {
+      const offsets: Record<string, number> = {}
+      let width = 0
+      // Keep a strip of the scrollable columns visible even with multiple frozen columns.
+      const available = viewport.clientWidth - actions.getBoundingClientRect().width - 48
+      columns.forEach(({ key }, index) => {
+        if (!frozen?.includes(key)) return
+        const cellWidth = header.cells[index].getBoundingClientRect().width
+        if (width + cellWidth > available) return
+        offsets[key] = width
+        width += cellWidth
+      })
+      setSticky(current => current.width === width && Object.keys(current.offsets).length === Object.keys(offsets).length
+        && Object.entries(offsets).every(([key, offset]) => current.offsets[key] === offset) ? current : { offsets, width })
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(viewport)
+    Array.from(header.cells).forEach(cell => observer.observe(cell))
+    return () => observer.disconnect()
+  }, [columns, frozen])
+
+  function frozenCell(key: string) {
+    const offset = sticky.offsets[key]
+    return offset === undefined ? {} : { className: 'folio-frozen-cell', style: { insetInlineStart: offset } }
+  }
+
+  function toggleFrozen(key: string) {
+    setFrozenByCatalog(current => {
+      const selected = current[catalog.key] ?? []
+      return { ...current, [catalog.key]: selected.includes(key) ? selected.filter(item => item !== key) : [...selected, key] }
+    })
+  }
   const edited = rowEditor?.record
   const displayedRows = edited && !rows.some(row => row.id === edited.id) ? [edited, ...rows] : rows
   const dataColumns = columns.filter((column) => column.key !== 'actions')
@@ -155,8 +200,11 @@ export function FolioCatalogTable({
 
   function renderEditingRow(key: string) {
     return <tr key={key} className="folio-row-edit" aria-label={`${catalog.label}行编辑`}>
-      {dataColumns.map(column => <td key={column.key}>{rowEditor?.renderCell(column.key)}</td>)}
-      <td className="folio-row-edit__actions">{rowEditor?.actions}</td>
+      {dataColumns.map(column => <td key={column.key} {...frozenCell(column.key)}>
+        {edited && editableField(edited, column.key) ? <div className="folio-cell-size-reference" aria-hidden="true">{renderCell(edited, column.key)}</div> : null}
+        {rowEditor?.renderCell(column.key)}
+      </td>)}
+      <td className="folio-actions-cell">{rowEditor?.actions}</td>
     </tr>
   }
 
@@ -177,19 +225,33 @@ export function FolioCatalogTable({
         />
         <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder={catalog.key === 'locations' ? '搜索地点名称、集团或编号' : '搜索名称、简称或编号'} size="compact" value={query} onValueChange={onQueryChange} />
       </TableToolbar>
-      <ScrollArea className="trada-table-scroll-area" viewportClassName={`table-viewport folio-table-wrap${rowEditor ? " folio-table-wrap--editing" : ""}`} >
-        <table className="folio-table">
+      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" viewportProps={{ style: { '--folio-frozen-width': `${sticky.width}px` } as CSSProperties }}>
+        <table className="folio-table" ref={tableRef}>
           <DataTableColumnGroup columns={columns} />
           <thead>
             <tr>
               {dataColumns.map((column) => (
-                <th key={column.key} aria-sort={sort?.field === column.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                  <button className="folio-sort" type="button" onClick={() => onSort(column.key)}>
-                    {headerLabel(column.key)}{sort?.field === column.key ? sortIndicator(sort.direction) : ''}
-                  </button>
+                <th key={column.key} {...frozenCell(column.key)} aria-sort={sort?.field === column.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <div className="folio-column-heading">
+                    <button className="folio-sort" type="button" onClick={() => onSort(column.key)}>
+                      {headerLabel(column.key)}{sort?.field === column.key ? sortIndicator(sort.direction) : ''}
+                    </button>
+                    <MenuTrigger>
+                      <MenuButton className="folio-column-menu-trigger" aria-label={`${headerLabel(column.key)}列操作`}>
+                        {frozen?.includes(column.key) ? <Pin size={13} /> : <Ellipsis size={14} />}
+                      </MenuButton>
+                      <Popover className="folio-table-popover" placement="bottom end">
+                        <Menu aria-label={`${headerLabel(column.key)}列操作`} onAction={() => toggleFrozen(column.key)}>
+                          <MenuItem id="freeze">{frozen?.includes(column.key) ? '解除冻结' : '冻结此列'}</MenuItem>
+                        </Menu>
+                        {frozen?.includes(column.key) && sticky.offsets[column.key] === undefined
+                          ? <small>当前宽度不足，扩大窗口后恢复冻结</small> : null}
+                      </Popover>
+                    </MenuTrigger>
+                  </div>
                 </th>
               ))}
-              <th aria-label="操作" />
+              <th className="folio-actions-cell" aria-label="操作" />
             </tr>
           </thead>
           <tbody>
@@ -208,13 +270,13 @@ export function FolioCatalogTable({
               return <tr className="folio-table__row" key={record.id} tabIndex={disabled ? -1 : 0} aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onOpen(record) }} onKeyDown={(event) => activateRow(event, record)}>
                 {dataColumns.map(column => {
                   const field = onEditCell && editableField(record, column.key)
-                  return <td key={column.key}>{onEditCell && field
+                  return <td key={column.key} {...frozenCell(column.key)}>{onEditCell && field
                     ? <button className="folio-cell-action" type="button" disabled={disabled || Boolean(rowEditor)}
                         aria-label={`编辑${headerLabel(column.key)} · ${record.code ?? String(record.fields[catalog.nameField])}`}
                         onClick={event => { event.stopPropagation(); onEditCell(record, field.name) }}>{renderCell(record, column.key)}</button>
                     : renderCell(record, column.key)}</td>
                 })}
-                <td>
+                <td className="folio-actions-cell">
                   <TableActions>
                     {onEditCell && editField ? <TextAction disabled={disabled || Boolean(rowEditor)} onClick={(event) => { event.stopPropagation(); onEditCell(record, editField.name) }} icon={<Pencil size={14} />}>编辑</TextAction> : null}
                     {!previewEditEntry ? <IconButton label="查看资料" disabled={disabled || Boolean(rowEditor)} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={<Eye size={14} />} /> : null}

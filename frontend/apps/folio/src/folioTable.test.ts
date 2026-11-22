@@ -61,7 +61,7 @@ describe('folio table controls', () => {
   it('assigns semantic widths so identity columns stay one line', () => {
     const columns = folioTableColumns(groups)
     expect(columns.find((column) => column.key === '集团名称')?.width).toBe('wide-content')
-    expect(columns.find((column) => column.key === '资料状态')?.width).toBe('status')
+    expect(columns.find((column) => column.key === '资料状态')?.width).toBe('content')
     expect(columns.at(-1)?.key).toBe('actions')
   })
 })

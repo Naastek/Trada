@@ -67,7 +67,6 @@ export function parseStatusScope(values: string[]): FolioStatusScope {
 }
 
 function fieldWidth(catalog: Catalog, fieldName: string): DataTableColumnSpec['width'] {
-  if (fieldName === '资料状态') return 'status'
   const field = catalog.fields.find((item) => item.name === fieldName)
   if (fieldName === catalog.nameField || field?.type === 'link') return 'wide-content'
   return 'content'
@@ -97,7 +96,7 @@ export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
       { key: 'pack', width: 'status' },
       { key: 'weight', width: 'quantity' },
       { key: '净重单位', width: 'content' },
-      { key: 'status', width: 'status' },
+      { key: 'status', width: 'content' },
       { key: 'sync', width: 'status' },
       { key: 'actions', width: 'actions' },
     ]
@@ -113,7 +112,7 @@ export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
       { key: '包装单位', width: 'content' },
       { key: 'weight', width: 'quantity' },
       { key: '净重单位', width: 'content' },
-      { key: '资料状态', width: 'status' },
+      { key: '资料状态', width: 'content' },
       { key: 'actions', width: 'actions' },
     ]
   }
@@ -125,7 +124,7 @@ export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
       { key: '详细地址', width: 'wide-content' },
       ...['所在地区', '联系人', '联系电话'].filter(name => catalog.fields.some(field => field.name === name))
         .map(key => ({ key, width: 'content' as const })),
-      { key: '资料状态', width: 'status' },
+      { key: '资料状态', width: 'content' },
       { key: 'sync', width: 'wide-content' },
       { key: 'actions', width: 'actions' },
     ]
