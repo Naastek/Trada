@@ -88,6 +88,13 @@ describe('Richer reporting analytics', () => {
       const analytics = buildReportingAnalytics([context], [], [{ item, deal, quantityUnit: '吨' }])
       expect(analytics.estimatedPeakCashOccupation).toMatchObject({ peakAmount, coverage: 'complete' })
       expect(analytics.portfolio[0]?.cashOccupation).toMatchObject({ peakAmount, coverage: 'complete' })
+      const undated = [
+        { item: { ...item, expectedPaymentDate: null }, deal, quantityUnit: '吨' },
+        { item: { ...item, id: 'offset', expectedPaymentDate: null, effectiveAmount: '-30.00' }, deal, quantityUnit: '吨' },
+      ]
+      const partial = buildReportingAnalytics([context], [], undated).estimatedPeakCashOccupation
+      expect(partial.coverage).toBe('partial')
+      expect(partial.excludedComponents).toHaveLength(2)
     }
   })
 

@@ -181,13 +181,16 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
     const amount = DecimalValue.parse(item.effectiveAmount)
     if (amount.isZero()) continue
     if (!item.expectedPaymentDate) {
-      excludedDirect = excludedDirect.add(amount)
+      warnings.add('部分其他费用缺少预计收付日期，未纳入预计峰值现金占用')
+      excludedComponents.push({ component: 'other_cost', amount: amount.toString(2), reason: `费用“${item.label}”缺少预计收付日期` })
       continue
     }
-    addFlow(item.expectedPaymentDate, DecimalValue.fromUnits(0n).subtract(amount))
+    const cashFlow = DecimalValue.fromUnits(0n).subtract(amount)
+    const direction = cashFlow.isGreaterThan(DecimalValue.fromUnits(0n)) ? 'inflow' : 'outflow'
+    addFlow(item.expectedPaymentDate, cashFlow)
     includedEvents.push({
       executionId: null, otherCostItemId: item.id, dealId: deal.id, component: 'other_cost',
-      date: item.expectedPaymentDate, amount: amount.toString(2), direction: 'outflow', status: item.status,
+      date: item.expectedPaymentDate, amount: (direction === 'inflow' ? cashFlow : amount).toString(2), direction, status: item.status,
     })
     includesOtherCost = true
   }

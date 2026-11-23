@@ -685,7 +685,7 @@ export type CashTimelinePoint = {
 }
 
 export type CashExcludedComponent = {
-  component: 'purchase_cost' | 'sales_receipt' | 'freight' | 'direct_cost' | 'contract_amount' | 'non_cny'
+  component: 'purchase_cost' | 'sales_receipt' | 'freight' | 'direct_cost' | 'contract_amount' | 'other_cost' | 'non_cny'
   amount: string | null
   reason: string
 }
