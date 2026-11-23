@@ -11,6 +11,7 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button } from '@trada/ui/controls'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { SearchField } from '@trada/ui/form'
+import { LoadingState } from '@trada/ui/states'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar } from '@trada/ui/table'
 import { folioApi, type Catalog, type CatalogField, type FolioRecord } from './api'
 import { createToastDispatcher } from '@trada/ui/toast'
@@ -257,12 +258,17 @@ export function FolioCatalogTable({
   const [groupingDefault, setGroupingDefault] = useState<string | null>(null)
   const [savingGrouping, setSavingGrouping] = useState(false)
   const hasGrouping = Object.hasOwn(CATALOG_DIMENSIONS, catalog.key)
+  const loadingGrouping = hasGrouping && readGroupingDefault && groupingDefault === null
   useEffect(() => {
     if (!hasGrouping || !readGroupingDefault) return
     let active = true
     void folioApi.catalogGrouping(catalog.key)
-      .then(({ field }) => { if (active && typeof field === 'string') setGroupingDefault(field) })
-      .catch(() => { if (active) toast('未能加载默认分组。', 'error') })
+      .then(({ field }) => { if (active) setGroupingDefault(typeof field === 'string' ? field : '') })
+      .catch(() => {
+        if (!active) return
+        setGroupingDefault('')
+        toast('未能加载默认分组。', 'error')
+      })
     return () => { active = false }
   }, [catalog.key, hasGrouping, readGroupingDefault])
   const groupBy = groupingOverride ?? groupingDefault ?? ''
@@ -619,7 +625,8 @@ export function FolioCatalogTable({
           })}
           {hasGrouping ? <ChoiceSelectControl
             label="分组" ariaLabel="分组" allLabel="分组" showEmptyOption={false} sortOptions={false}
-            selectedValues={[groupBy || 'none']}
+            disabled={loadingGrouping}
+            selectedValues={loadingGrouping ? [] : [groupBy || 'none']}
             options={[{ value: 'none', label: '不分组' }, ...[...dimensions.map(field => field.name), '资料状态'].map(value => ({
               value, label: `按${headerLabel(value)}分组`,
             })), ...(canSaveGroupingDefault ? [{ value: 'save-default', label: '保存为全员默认', disabled: savingGrouping || (groupingOverride === null && groupingDefault === null) }] : [])]}
@@ -743,8 +750,10 @@ export function FolioCatalogTable({
             </tr>
           </thead>
           <tbody>
-            {[
-              ...(rowEditor && !edited ? [renderNewRecord()] : []),
+            {rowEditor && !edited ? renderNewRecord() : null}
+            {loadingGrouping ? (
+              <tr><td colSpan={columnCount}><LoadingState message="正在加载默认分组" /></td></tr>
+            ) : [
               ...(detachedEditor ? [
                 <tr key="detached-editor" className="folio-draft-notice">
                   <td colSpan={columnCount}><span className="folio-group-heading" role="status">当前筛选外的草稿已置顶保留</span></td>
@@ -759,7 +768,7 @@ export function FolioCatalogTable({
                   ...group.records.map(renderRecord),
                 ]) : visibleRows.map(renderRecord)),
             ]}
-            {visibleEmptyKind && !rowEditor ? (
+            {!loadingGrouping && visibleEmptyKind && !rowEditor ? (
               <TableEmptyState
                 colSpan={columnCount}
                 title={visibleEmptyKind === 'none' && !activeFilters.length && !scoped ? '暂无资料。' : '没有匹配的资料。'}
