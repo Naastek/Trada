@@ -47,7 +47,9 @@ export function createApp(repository: Repository, options: AuthOptions = {}) {
   app.put('/api/calculations/:id', (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest); const input = request.body?.input as CalculationInput; const result = calculateProfit(input)
-      response.json({ calculation: repository.update(actor.authUserId, String(request.params.id), request.body?.name, input, result) })
+      const expectedVersion = request.body?.version
+      if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new HttpError(400, '缺少有效的记录版本，请重新打开记录')
+      response.json({ calculation: repository.update(actor.authUserId, String(request.params.id), expectedVersion, request.body?.name, input, result) })
     } catch (error) { next(error) }
   })
   app.delete('/api/calculations/:id', (request, response, next) => {

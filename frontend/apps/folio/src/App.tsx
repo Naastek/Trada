@@ -218,7 +218,7 @@ function FeishuSyncReadout({ sync, projection, detailsSuspended = false }: { syn
   const source = sourceReadout(sync)
   const projectionState = projectionReadout(projection)
   const sourceDetail = `${source.detail} ${countSummary(sync.counts)}`
-  const conflictCount = projection?.conflicts?.length ?? 0
+  const conflictCount = projection?.conflictCount ?? projection?.conflicts?.length ?? 0
   const projectionDetail = conflictCount ? `${projectionState.detail} 待处理冲突 ${conflictCount}。` : projectionState.detail
   return <SyncStatusBar label="同步状态读数">
     <span role="status"><SyncStatusReadout detailsSuspended={detailsSuspended} icon={<Server size={16} aria-hidden="true" />} label={projectionState.label} value={projectionState.value} detail={projectionDetail} tone={projectionState.failed ? 'danger' : 'default'} /></span>

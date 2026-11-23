@@ -77,7 +77,7 @@ test('offline launch handles only entry navigations and preserves online respons
 
   assert.equal(await navigate('/trada/'), maintenance)
   online = false
-  for (const path of ['/trada/', '/trada/login?next=/trada/']) {
+  for (const path of ['/trada/', '/trada/login?next=/trada/', ...runtimeEnabledManifestApps.map(app => app.publicBasePath), '/trada/folio/records?view=groups']) {
     const response = await navigate(path)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     const page = await response.text()
@@ -85,7 +85,8 @@ test('offline launch handles only entry navigations and preserves online respons
     assert.match(page, /href="\/trada\/">重新连接/)
   }
   assert.equal(navigate('/trada/passauth/api/auth/me'), undefined)
-  assert.equal(navigate('/trada/formdesk/'), undefined)
+  assert.equal(navigate('/trada/formdesk/assets/chunk.js'), undefined)
+  assert.equal(navigate('/trada/folio/internal/consumers/locations'), undefined)
   assert.equal(navigate('/trada/login', { method: 'POST' }), undefined)
   assert.equal(navigate('/trada/', { mode: 'cors' }), undefined)
   assert.equal(navigate('https://other.example/trada/'), undefined)

@@ -8,6 +8,14 @@
   padding: clamp(20px, 4vw, 48px);
 }
 
+/* Keep authentication and the initial loading screen independent of downloaded fonts. */
+.login-shell,
+.trada-fullscreen-state {
+  --font-body: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-display: var(--font-body);
+  font-family: var(--font-body);
+}
+
 .trada-fullscreen-state {
   align-content: center;
   justify-items: center;

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { QueryResult, QueryResultRow } from 'pg'
 import { PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness.js'
 import type { Queryable } from '../../shared/types.js'
@@ -91,6 +91,19 @@ function poolFor(options: {
 }
 
 describe('listActualPickups coverage contract', () => {
+  it('marks a posted order expired at Shanghai midnight', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const pool = poolFor({ shortage: null, arrivalDate: '2026-09-02' })
+      vi.setSystemTime(new Date('2026-09-02T15:59:59Z'))
+      expect((await listActualPickups(pool, {}))[0]?.isExpired).toBe(false)
+      vi.setSystemTime(new Date('2026-09-02T16:00:00Z'))
+      expect((await listActualPickups(pool, {}))[0]?.isExpired).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('returns a confirmed zero when the current read model has no shortage alert', async () => {
     const rows = await listActualPickups(poolFor({
       run: { id: 'RUN-CURRENT', summary_json: { planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, runDate: '2099-01-01' } },

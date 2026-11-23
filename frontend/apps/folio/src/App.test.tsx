@@ -523,6 +523,30 @@ describe('Folio runtime', () => {
     expect(row(3).queryByText('草稿')).not.toBeInTheDocument()
   })
 
+  it.each([1023, 1024])('fills selected row drafts with the editor shortcut at %i px', async width => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(max-width: 1023px)' && width === 1023,
+      media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    })))
+    try {
+      const target = { ...record, id: 'group-2', code: 'GRP-002', fields: { ...record.fields, 集团名称: '目标集团' } }
+      vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap')
+        ? json({ ...boot, records: [record, target] }) : json({}))
+      renderFolio()
+      fireEvent.click(await screen.findByRole('checkbox', { name: '选择资料 · GRP-002' }))
+      fireEvent.click(screen.getByRole('button', { name: '编辑资料状态 · GRP-001' }))
+      const editor = screen.getByRole('combobox', { name: '选择资料状态' })
+      expect(Boolean(editor.closest('.folio-mobile-editor'))).toBe(width === 1023)
+      fireEvent.click(editor)
+      fireEvent.click(await screen.findByRole('option', { name: '归档' }))
+      fireEvent.keyDown(editor, { key: 'd', metaKey: true })
+      expect(within(screen.getByText('GRP-002').closest('tr')!).getByText('草稿')).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('assigns a single-select option only to the checked row draft', async () => {
     const other = { ...record, id: 'group-2', code: 'GRP-002' }
     vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap')

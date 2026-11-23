@@ -189,6 +189,7 @@ const CASH_COMPONENT_LABELS: Record<ReportingSummary["estimatedPeakCashOccupatio
   freight: "运费",
   direct_cost: "其他费用",
   contract_amount: "合同额外金额",
+  other_cost: "其他费用",
   non_cny: "非人民币业务",
 };
 
@@ -299,7 +300,7 @@ export function Reports({
           <Metric label="其他费用" value={formatAmount(reporting.estimatedDirectCostAmount, reporting.currency)} />
           <Metric label="合同额外金额影响" value={formatAmount(reporting.contractAmountSummary.contributionMarginImpactAmount, reporting.contractAmountSummary.currency)} note="独立于合同单价和原合同总额" />
         </div>
-        {reporting.contractAmountSummary.items.length ? <Table label="合同额外金额经营影响明细"><thead><tr><th>发生日期</th><th>合同</th><th>原因</th><th>财务影响</th><th>金额</th><th>状态</th></tr></thead><tbody>{reporting.contractAmountSummary.items.map((item) => { const contract = boot.legalContracts.find((row) => row.id === item.contractId); return <tr key={item.id}><td>{formatBusinessDate(item.occurredOn)}</td><td>{contract?.contractNumber ?? "合同已不可见"}</td><td>{item.reason}</td><td>{item.financialEffect === "increase_receivable" ? "增加应收" : item.financialEffect === "decrease_receivable" ? "减少应收" : item.financialEffect === "increase_payable" ? "增加应付" : "减少应付"}</td><td>{formatAmount(item.amount, item.currency)}</td><td>{item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : "已付款"}</td></tr>; })}</tbody></Table> : null}
+        {reporting.contractAmountSummary.items.length ? <Table label="合同额外金额经营影响明细"><thead><tr><th>发生日期</th><th>合同</th><th>原因</th><th>财务影响</th><th>金额</th><th>状态</th></tr></thead><tbody>{reporting.contractAmountSummary.items.map((item) => { const contract = boot.legalContracts.find((row) => row.id === item.contractId); return <tr key={item.id}><td>{formatBusinessDate(item.occurredOn)}</td><td>{contract?.contractNumber ?? "合同已不可见"}</td><td>{item.reason}</td><td>{item.financialEffect === "increase_receivable" ? "增加应收" : item.financialEffect === "decrease_receivable" ? "减少应收" : item.financialEffect === "increase_payable" ? "增加应付" : "减少应付"}</td><td>{formatAmount(item.amount, item.currency)}</td><td>{item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : item.status === "reconciled" ? "已对账" : item.status === "actual" ? "实际" : "已付款"}</td></tr>; })}</tbody></Table> : null}
       </Panel>
 
       <Panel title="订单毛利趋势" titleHint="按订单日期查看单位经营毛利的变化。">
@@ -354,7 +355,7 @@ export function Reports({
             <h3 id="peak-cash-components-title">峰值构成证据</h3>
             <Table label="最大现金占用构成">
               <thead><tr><th>预计日期</th><th>业务</th><th>事件</th><th>方向</th><th>金额</th><th>状态</th></tr></thead>
-              <tbody>{peakCash.peakComponents.map((item) => <tr key={`${item.executionId ?? item.contractAmountItemId}-${item.component}-${item.date}`}><td>{formatBusinessDate(item.date)}</td><td>{labelOfDeal(boot.deals, item.dealId)}</td><td>{CASH_COMPONENT_LABELS[item.component]}</td><td>{item.direction === "outflow" ? "流出" : "流入"}</td><td>{formatAmount(item.amount, peakCash.currency)}</td><td><Status>{item.status === "estimated" || item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : "已付款"}</Status></td></tr>)}</tbody>
+              <tbody>{peakCash.peakComponents.map((item) => <tr key={`${item.executionId ?? item.contractAmountItemId ?? item.otherCostItemId}-${item.component}-${item.date}`}><td>{formatBusinessDate(item.date)}</td><td>{labelOfDeal(boot.deals, item.dealId)}</td><td>{CASH_COMPONENT_LABELS[item.component]}</td><td>{item.direction === "outflow" ? "流出" : "流入"}</td><td>{formatAmount(item.amount, peakCash.currency)}</td><td><Status>{item.status === "estimated" || item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : item.status === "reconciled" ? "已对账" : item.status === "actual" ? "实际" : "已付款"}</Status></td></tr>)}</tbody>
             </Table>
           </section>
         ) : null}

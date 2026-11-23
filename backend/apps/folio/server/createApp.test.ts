@@ -135,8 +135,17 @@ describe('Folio HTTP 边界', () => {
       status: () => ({ configured: true, running: false, lastRun: null, conflicts: [{ sourceSystem: 'richer' as const, sourceTable: 'products', sourceRecordId: 'P-1', fieldName: 'name', expected: '旧名称', current: '来源名称', desired: 'Folio名称', reason: '来源资料已变化', version: 1, baselineVersion: 1, recordId: 'folio-product-1', recordKind: 'products' as const, recordVersion: 1, createdAt: '2026-09-20T00:00:00.000Z' }] }),
       getManagedFields: () => [], resolveConflict: async () => ({ recordId: 'folio-product-1', recordVersion: 1, choice: 'folio' as const }),
     }
-    const admin = await startServer(createApp(repository, { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: false }, projection }))
-    const editor = await startServer(createApp(repository, { authOverride: { authUserId: 'editor', username: 'editor', displayName: '只读用户', isPlatformAdmin: false, canEdit: false }, projection }))
+    const status = { ...projection.status(), conflicts: [], counts: {}, projection: projection.status() }
+    const sync = { getStatus: () => status, run: async () => status }
+    const admin = await startServer(createApp(repository, { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: false }, projection, sync }))
+    const editor = await startServer(createApp(repository, { authOverride: { authUserId: 'editor', username: 'editor', displayName: '只读用户', isPlatformAdmin: false, canEdit: false }, projection, sync }))
+    for (const path of ['/api/bootstrap', '/api/sync']) {
+      const adminStatus = (await request(admin).get(path).expect(200)).body
+      const ordinaryStatus = (await request(editor).get(path).expect(200)).body
+      expect((adminStatus.sync ?? adminStatus).projection.conflicts[0]).toMatchObject({ expected: '旧名称', current: '来源名称', desired: 'Folio名称' })
+      expect((ordinaryStatus.sync ?? ordinaryStatus).projection).toMatchObject({ conflicts: [], conflictCount: 1 })
+      expect(JSON.stringify(ordinaryStatus)).not.toMatch(/旧名称|来源名称|Folio名称|P-1/)
+    }
     const adminCounts = await request(admin).get('/api/tasks/counts').expect(200)
     expect(adminCounts.body).toEqual({ counts: { pending: 1, unread: 1 } })
     expect(adminCounts.body).not.toHaveProperty('tasks')

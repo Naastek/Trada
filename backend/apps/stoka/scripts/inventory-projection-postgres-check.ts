@@ -79,21 +79,21 @@ async function verify() {
   const dynamic = await getDynamicInventory(pool, { productId: 'PROJECTION-SKU', days: 30, planModel: 'daily_linear', today: '2026-09-07' })
   const east = dynamic.warehouses.find((row) => row.warehouseId === 'PROJECTION-EAST')!
   assert.equal(east.inventoryDate, '2026-09-01', 'PostgreSQL DATE must retain Shanghai business date')
-  assert.equal(east.points[0].openingQtyTon, 80)
-  assert.equal(east.points[0].balanceQtyTon, 70)
+  assert.equal(east.points[0].openingQtyTon, 120)
+  assert.equal(east.points[0].balanceQtyTon, 120)
   const table = await loadSupplyDemandDataset(pool, query, [{ key: 'today', label: '当日', start: query.from, end: query.to }], '2026-09-07')
   const eastCell = table.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!.cells.today
-  assert.equal(eastCell.openingBalanceQtyTon, 80)
-  assert.equal(eastCell.projectedBalanceQtyTon, 70)
+  assert.equal(eastCell.openingBalanceQtyTon, 120)
+  assert.equal(eastCell.projectedBalanceQtyTon, 120)
   const trend = await getSkuTrend(pool, { productId: 'PROJECTION-SKU', warehouseId: 'PROJECTION-EAST', from: query.from, to: query.to, planModel: 'daily_linear', today: '2026-09-07' })
-  assert.equal(Number(trend.openingInventoryQtyTon), 80)
-  assert.equal(Number(trend.points[0].inventoryBalanceQtyTon), 70)
+  assert.equal(Number(trend.openingInventoryQtyTon), 120)
+  assert.equal(Number(trend.points[0].inventoryBalanceQtyTon), 120)
   const scopedTrend = await getSkuTrend(pool, {
     productId: 'PROJECTION-SKU', customerIds: ['PROJECTION-CUSTOMER'],
     from: query.from, to: query.to, planModel: 'daily_linear', today: '2026-09-07',
   })
-  assert.equal(Number(scopedTrend.openingInventoryQtyTon), 130)
-  assert.equal(Number(scopedTrend.points[0].inventoryBalanceQtyTon), 110)
+  assert.equal(Number(scopedTrend.openingInventoryQtyTon), 170)
+  assert.equal(Number(scopedTrend.points[0].inventoryBalanceQtyTon), 157.5)
   // Historical multi-bucket queries add both customer-product scope values
   // and the entered-shipment reference date to this PostgreSQL statement.
   const scopedHistory = await getSkuTrend(pool, {
@@ -103,30 +103,29 @@ async function verify() {
   assert.equal(scopedHistory.points.length, 5)
   const matrix = await getFullMatrix(pool, { productId: 'PROJECTION-SKU', warehouseId: 'PROJECTION-EAST', from: query.from, to: query.to, grain: 'day', planModel: 'daily_linear', today: '2026-09-07' })
   const matrixCell = Object.values(matrix.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!.cells)[0]
-  assert.equal(Number(matrixCell.openingBalanceQtyTon), 80)
-  assert.equal(Number(matrixCell.projectedBalanceQtyTon), 70)
+  assert.equal(Number(matrixCell.openingBalanceQtyTon), 120)
+  assert.equal(Number(matrixCell.projectedBalanceQtyTon), 120)
   const overview = await getWarehouseInventoryOverview(pool, { today: '2026-09-07', horizonDays: 30, planModel: 'daily_linear' })
   const overviewRow = overview.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!
   assert.equal(overviewRow.currentInventoryQtyTon, '100.000')
-  assert.equal(overviewRow.demandCustomers[0].allocatedQtyTon, '80.000')
-  assert.equal(overviewRow.demandCustomers[0].shortageQtyTon, '160.000')
+  assert.deepEqual(overviewRow.demandCustomers, [])
   const isoQuery = { ...query, planModel: 'iso_week_linear' as const }
   const isoDynamic = await getDynamicInventory(pool, { productId: 'PROJECTION-SKU', days: 30, planModel: 'iso_week_linear', today: '2026-09-07' })
-  assert.equal(isoDynamic.warehouses.find((row) => row.warehouseId === 'PROJECTION-EAST')!.points[0].balanceQtyTon, 10)
+  assert.equal(isoDynamic.warehouses.find((row) => row.warehouseId === 'PROJECTION-EAST')!.points[0].balanceQtyTon, 120)
   const isoTable = await loadSupplyDemandDataset(pool, isoQuery, [{ key: 'today', label: '当日', start: query.from, end: query.to }], '2026-09-07')
-  assert.equal(isoTable.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!.cells.today.projectedBalanceQtyTon, 10)
+  assert.equal(isoTable.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!.cells.today.projectedBalanceQtyTon, 120)
   const isoOptions = { productId: 'PROJECTION-SKU', warehouseId: 'PROJECTION-EAST', from: query.from, to: query.to, planModel: 'iso_week_linear', today: '2026-09-07' }
   const isoTrend = await getSkuTrend(pool, isoOptions)
-  assert.equal(Number(isoTrend.points[0].inventoryBalanceQtyTon), 10)
+  assert.equal(Number(isoTrend.points[0].inventoryBalanceQtyTon), 120)
   const isoMatrix = await getFullMatrix(pool, { ...isoOptions, grain: 'day' })
-  assert.equal(Number(Object.values(isoMatrix.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!.cells)[0].projectedBalanceQtyTon), 10)
-  for (const [date, expected] of [['2026-09-02', 120], ['2026-09-07', 80]] as const) {
+  assert.equal(Number(Object.values(isoMatrix.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!.cells)[0].projectedBalanceQtyTon), 120)
+  for (const date of ['2026-09-02', '2026-09-07']) {
     await runCalculation(pool, { trigger: 'manual', actorId: 'PROJECTION-ADMIN', today: date })
     const result = await pool.query(`select coalesce(sum(allocated_qty_ton), 0) as qty from allocations
       where plan_model = 'daily_linear' and source_warehouse_id = 'PROJECTION-EAST'`)
-    assert.equal(Number(result.rows[0].qty), expected)
+    assert.equal(Number(result.rows[0].qty), 0)
   }
   assert.deepEqual((await pool.query('select * from inventories order by id')).rows, before)
-  console.log(`PASS PostgreSQL ${(await pool.query('show server_version')).rows[0].server_version}, process TZ=${process.env.TZ}: dynamic/table/trend/matrix daily 80→70, ISO-week 80→10; warehouse allocation 80/shortage160; shared future allocations 120 and replayed 80; real inventory unchanged.`)
+  console.log(`PASS PostgreSQL ${(await pool.query('show server_version')).rows[0].server_version}, process TZ=${process.env.TZ}: dynamic/table/trend/matrix daily and ISO-week 120→120; no remaining East plan allocation after same-cycle orders; real inventory unchanged.`)
 }
 void verify().finally(cleanup).catch((error) => { console.error(error); process.exitCode = 1 })

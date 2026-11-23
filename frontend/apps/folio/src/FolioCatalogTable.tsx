@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
   columnFilteringFeature, createFilteredRowModel, createSortedRowModel, rowSortingFeature, tableFeatures, useTable,
 } from '@tanstack/react-table'
@@ -403,6 +403,12 @@ export function FolioCatalogTable({
     </tr>
   }
 
+  function handleFillShortcut(event: KeyboardEvent) {
+    if (!canFill || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'd') return
+    event.preventDefault()
+    fillDown()
+  }
+
   const mobileField = rowEditor?.mobile && columns.find(column =>
     catalogColumnField(catalog, column.key)?.name === rowEditor.activeField)
   const filterCount = activeFilters.length + Number(statusScope !== 'active')
@@ -410,7 +416,7 @@ export function FolioCatalogTable({
   return (
     <>
       {rowEditor?.mobile ? createPortal(
-        <section className="folio-mobile-editor" aria-label={`编辑资料 · ${edited?.code ?? '待编号'}`}>
+        <section onKeyDown={handleFillShortcut} className="folio-mobile-editor" aria-label={`编辑资料 · ${edited?.code ?? '待编号'}`}>
           <div className="folio-mobile-editor__identity">{edited?.code || '待编号'}</div>
           {mobileField ? rowEditor.renderCell(mobileField.key) : null}
           {rowEditor.actions}
@@ -485,12 +491,7 @@ export function FolioCatalogTable({
       </div> : null}
       </div>
       <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" viewportProps={{ tabIndex: -1, style: { '--folio-frozen-width': `${sticky.width}px` } as CSSProperties }}>
-        <table className="folio-table folio-catalog-table" ref={tableRef} onKeyDown={event => {
-          if (canFill && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
-            event.preventDefault()
-            fillDown()
-          }
-        }}
+        <table className="folio-table folio-catalog-table" ref={tableRef} onKeyDown={handleFillShortcut}
           style={hasWidths ? { tableLayout: 'fixed', width: `max(100%, ${tableWidth}px)` } : undefined}>
           {hasWidths ? <colgroup>{columns.map(({ key }) => {
             const grows = flexible.some(column => column.key === key)

@@ -50,6 +50,19 @@ describe('Calculator service', () => {
     expect(other.body.calculations).toEqual([])
   })
 
+  it('rejects stale saves and retains the newer prices', async () => {
+    const repository = createRepository(':memory:'); repositories.push(repository)
+    const api = request(await httpServers.listen(createApp(repository, { authOverride: actor })))
+    const { body } = await api.post('/api/calculations').send({ name: '订单', input }).expect(201)
+    const { id, version } = body.calculation
+    const url = `/api/calculations/${id}`
+    const updated = await api.put(url).send({ name: '订单', version, input: { ...input, salePrice: '5600' } }).expect(200)
+    expect(updated.body.calculation.version).toBe(version + 1)
+    await api.put(url).send({ name: '订单', version, input: { ...input, purchasePrice: '4900' } }).expect(409)
+    const saved = await api.get('/api/bootstrap').expect(200)
+    expect(saved.body.calculations[0].input).toMatchObject({ salePrice: '5600', purchasePrice: '5000' })
+  })
+
   it('prevents cross-user deletion at the database boundary', async () => {
     const repository = createRepository(':memory:'); repositories.push(repository)
     const created = await request(await httpServers.listen(createApp(repository, { authOverride: actor }))).post('/api/calculations').send({ name: '订单', input }).expect(201)

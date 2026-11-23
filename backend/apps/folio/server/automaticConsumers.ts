@@ -1,5 +1,5 @@
 import type { FolioRecord, Repository } from './repository.js'
-import type { BaselineInput, ProjectionConfig } from './projectionService.js'
+import type { BaselineInput, ProjectionConfig, ProjectionFailure } from './projectionService.js'
 
 type Candidate = { resource: string; record: FolioRecord }
 export type AutomaticConsumerAdapter = { candidates(records: FolioRecord[], unifiedProducts?: boolean): Candidate[]; sourceTable(resource: string): string }
@@ -53,11 +53,12 @@ export function createAutomaticConsumers(repository: Repository, config: Project
     async run() {
       let errors = 0
       const failures: string[] = []
+      const recordFailures: ProjectionFailure[] = []
       const records = repository.listRecords()
       const targets = new Set((Object.keys(config ?? {}).length ? Object.keys(config!) : ['formdesk']) as Array<keyof ProjectionConfig>)
       for (const app of targets) {
         const adapter = adapters[app], target = config?.[app]
-        if (!adapter || !target) { errors++; failures.push(`${app} 自动接入${!target ? '尚未配置' : '尚未支持'}`); continue }
+        if (!adapter || !target) { errors++; failures.push(`${app} 自动接入${!target ? '尚未配置' : '尚未支持'}`); recordFailures.push({ app, error: failures.at(-1)! }); continue }
         let inventoryLocations: Set<string> | undefined
         if (app === 'stoka') {
           try {
@@ -66,7 +67,10 @@ export function createAutomaticConsumers(repository: Repository, config: Project
             const payload = await response.json() as { recordIds?: unknown }
             if (!Array.isArray(payload.recordIds) || payload.recordIds.some(id => typeof id !== 'string')) throw new Error('库存仓范围无效')
             inventoryLocations = new Set(payload.recordIds)
-          } catch { errors++; failures.push('stoka 库存仓范围读取失败'); inventoryLocations = new Set() }
+          } catch { errors++; failures.push('stoka 库存仓范围读取失败'); inventoryLocations = new Set()
+            for (const candidate of adapter.candidates(records, repository.unifiedProducts)) {
+              if (candidate.resource === 'warehouses') recordFailures.push({ app, recordId: candidate.record.id, error: '库存仓范围读取失败' })
+            } }
         }
         for (const { resource, record } of adapter.candidates(records, repository.unifiedProducts).filter(candidate => app !== 'stoka' || candidate.resource !== 'warehouses' || inventoryLocations?.has(candidate.record.id))) {
           try {
@@ -90,10 +94,10 @@ export function createAutomaticConsumers(repository: Repository, config: Project
               Object.entries(baseline.fieldBindings).some(([field, binding]) => registration.fieldRecords?.[field] !== binding.recordId)
             )) throw new Error('来源身份未核对或尚未激活')
             if (repository.getRecord(record.kind, record.id).version !== record.version) throw new Error('接入期间资料已变化')
-          } catch { errors++; failures.push(`${app} ${record.code ?? record.id} 自动接入未完成`) }
+          } catch { errors++; failures.push(`${app} ${record.code ?? record.id} 自动接入未完成`); recordFailures.push({ app, recordId: record.id, error: '应用自动接入未完成' }) }
         }
       }
-      return { errors, error: failures.slice(0, 3).join('；') }
+      return { errors, error: failures.slice(0, 3).join('；'), failures: recordFailures }
     },
   }
 }

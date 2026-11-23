@@ -21,7 +21,8 @@ export interface BaselineInput {
 }
 export interface ProjectionConfig { formdesk?: { baseUrl: string; token: string }; stoka?: { baseUrl: string; token: string }; richer?: { baseUrl: string; token: string } }
 export interface ProjectionConflict { sourceSystem: App; sourceTable: string; sourceRecordId: string; fieldName: string; expected: string | null; current: string | null; desired: string | null; reason: string; version: number; baselineVersion: number; recordId: string; recordKind: RecordKind; recordVersion: number; createdAt: string }
-export interface ProjectionSummary { status: 'succeeded' | 'failed' | 'unconfigured'; checked: number; updated: number; conflicts: number; errors: number }
+export type ProjectionFailure = { app: App; recordId?: string; error: string }
+export interface ProjectionSummary { status: 'succeeded' | 'failed' | 'unconfigured'; checked: number; updated: number; conflicts: number; errors: number; failures?: ProjectionFailure[] }
 export interface ProjectionStatus { configured: boolean; running: boolean; lastRun: { id: string; status: string; error: string | null; createdAt: string; finishedAt: string | null } | null; conflicts: ProjectionConflict[] }
 export interface ResolveProjectionConflictInput { sourceSystem: App; sourceTable: string; sourceRecordId: string; fieldName: string; version: number; baselineVersion: number; recordVersion: number; choice: 'folio' | 'source'; actorAuthUserId: string; actorDisplayName?: string | null }
 export interface ResolveProjectionConflictResult { recordId: string; recordVersion: number; choice: 'folio' | 'source' }
@@ -281,11 +282,17 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
     db.prepare('insert into folio_projection_jobs(id,status,created_at) values(?,?,?)').run(id, 'running', started)
     const summary: ProjectionSummary = { status: 'succeeded', checked: 0, updated: 0, conflicts: 0, errors: 0 }
     const failures: string[] = []
+    const recordFailures: ProjectionFailure[] = []
+    const sourceMappings = repository.listSourceMappings()
     for (const row of db.prepare('select * from folio_projection_baselines order by source_system,source_table,source_record_id').all() as Row[]) {
       summary.checked++
+      const app = String(row.source_system) as App
+      const mappings = sourceMappings.filter(mapping => mapping.sourceSystem === app && mapping.sourceTable === row.source_table && mapping.sourceRecordId === row.source_record_id)
+      const addFailure = (error: string) => {
+        for (const { recordId } of mappings) recordFailures.push({ app, recordId, error })
+      }
       try {
-        const source = baseline(String(row.source_system) as App, String(row.source_table), String(row.source_record_id))
-        const mappings = repository.listSourceMappings().filter(mapping => mapping.sourceSystem === source.sourceSystem && mapping.sourceTable === source.sourceTable && mapping.sourceRecordId === source.sourceRecordId)
+        const source = baseline(app, String(row.source_table), String(row.source_record_id))
         const bound = mappings.map(mapping => repository.listRecords().find(record => record.id === mapping.recordId))
         if (bound.some(record => !record)) throw new HttpError(409, '共同资料映射不完整')
         const availability = bound.some(record => record?.availability === 'archived' || record?.fields['资料状态'] === '归档') ? 'archived' : 'available'
@@ -301,11 +308,26 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
           if (bound.some(record => repository.getRecord(record!.kind, record!.id).version !== record!.version)) throw new HttpError(409, '共同资料已变化，请重试')
           db.prepare('insert into folio_projection_availability values(?,?,?,?,?) on conflict(source_system,source_table,source_record_id) do update set availability=excluded.availability,updated_at=excluded.updated_at').run(source.sourceSystem, source.sourceTable, source.sourceRecordId, availability, now())
         }
-        if (availability === 'available') { const result = await project(row); summary.updated += result.updated; summary.conflicts += result.conflicts; summary.errors += result.errors }
+        if (availability === 'available') {
+          const result = await project(row)
+          summary.updated += result.updated
+          summary.conflicts += result.conflicts
+          summary.errors += result.errors
+          if (result.errors) addFailure('应用资料已变化，请重试')
+        }
+      } catch (error) {
+        summary.errors++
+        const message = error instanceof HttpError && error.status === 409 ? error.message : '应用资料同步失败，请重试'
+        failures.push(message)
+        addFailure(message)
       }
-      catch (error) { summary.errors++; failures.push(error instanceof HttpError && error.status === 409 ? error.message : '应用资料同步失败，请重试') }
     }
-    summary.conflicts = conflicts().length
+    const openConflicts = conflicts()
+    for (const conflict of openConflicts) recordFailures.push({
+      app: conflict.sourceSystem, recordId: conflict.recordId, error: '应用资料有同步冲突，请核对',
+    })
+    summary.conflicts = openConflicts.length
+    if (recordFailures.length) summary.failures = recordFailures
     if (summary.errors || summary.conflicts) summary.status = 'failed'
     db.prepare('update folio_projection_jobs set status=?,checked=?,updated=?,conflicts=?,errors=?,error=?,finished_at=? where id=?').run(summary.status, summary.checked, summary.updated, summary.conflicts, summary.errors, failures.slice(0, 3).join('；') || null, now(), id)
     return summary

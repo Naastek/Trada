@@ -1,4 +1,4 @@
-import { dateOnly, daysBetween, today } from '../../shared/dates.js'
+import { dateOnly, daysBetween, stokaBusinessDate } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
@@ -120,7 +120,7 @@ function pickupDto(row: ActualPickupRow, coverageKnown?: boolean) {
     qtyTon: toFixedTon(toNumber(row.qty_ton)),
     boxQty: Number(row.box_qty),
     status: row.status,
-    isExpired: row.status === 'posted' && arrivalDate !== null && arrivalDate < today(),
+    isExpired: row.status === 'posted' && arrivalDate !== null && arrivalDate < stokaBusinessDate(),
     ...(coverageKnown === undefined ? {} : { coverageKnown }),
     coverageShortageQtyTon,
     hasCoverageRisk: coverageKnown === true && toNumber(coverageShortageQtyTon) > 0,
