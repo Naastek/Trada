@@ -128,6 +128,10 @@ export function useWorkflowModalState({
     setRecognitionIdentitySelections({ first: "", second: "" });
     const next = emptyWorkflowForm();
     if (selection.deal) Object.assign(next, { dealId: selection.deal.id, customerGroupId: selection.deal.customerGroupId ?? "", businessPortfolioId: selection.deal.businessPortfolioId ?? "", productId: selection.deal.productId ?? "", ownerAuthUserId: selection.deal.ownerAuthUserId });
+    if (selection.kind === "deal" && selection.businessPortfolio) {
+      next.customerGroupId = selection.businessPortfolio.customerGroupId;
+      next.businessPortfolioId = selection.businessPortfolio.id;
+    }
     if (selection.contractDirection) Object.assign(next, { contractDirection: selection.contractDirection });
     if (selection.ownEntity) Object.assign(next, { name: selection.ownEntity.name, shortName: selection.ownEntity.shortName ?? "", taxId: selection.ownEntity.taxId ?? "", masterStatus: selection.ownEntity.status });
     if (selection.category) Object.assign(next, { category: selection.category.name, masterStatus: selection.category.status });
