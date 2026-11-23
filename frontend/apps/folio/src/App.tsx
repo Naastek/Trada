@@ -459,8 +459,18 @@ export default function App() {
     setDraft(editableFields(record))
     setFieldErrors({})
     setDirty(false)
-    if (!ACTIVITY_VIEWS.has(view)) setView(record.kind)
-    updateLocation(ACTIVITY_VIEWS.has(view) ? view : record.kind, record.id, mode)
+    const nextView = ACTIVITY_VIEWS.has(view) ? view : record.kind
+    const filters = mode === 'push' && nextView !== view
+      ? { query: '', statusScope: 'active' as const, sort: null, warehouseGroup: '' }
+      : undefined
+    if (filters) {
+      setQuery(filters.query)
+      setStatusScope(filters.statusScope)
+      setSort(filters.sort)
+      setWarehouseGroup(filters.warehouseGroup)
+    }
+    setView(nextView)
+    updateLocation(nextView, record.id, mode, filters)
     if (record.kind !== 'locations') return
     const request = sourceLookupRequest.current
     void folioApi.record('locations', record.id).then(({ record: latest }) => {
@@ -836,6 +846,18 @@ export default function App() {
     }),
     scoped: Boolean(activeWarehouseGroup),
     filterSource: records,
+    renderLinks: (record, field, disabled) => {
+      const ids = record.fields[field.name]
+      if (!Array.isArray(ids) || ids.length === 0) return null
+      const target = boot.catalogs.find(item => item.key === field.target)
+      return [...new Set(ids)].map(id => {
+        const linked = target && boot.records.find(item => item.kind === target.key && item.id === id)
+        if (!linked) return <FolioTruncatedText key={String(id)} value="关联资料已失效" />
+        const label = linkOptionLabel(linked, target, boot.catalogs, boot.records)
+        return <button key={linked.id} type="button" className="folio-cell-action folio-code-action folio-reference-link"
+          disabled={disabled} aria-label={`查看关联资料 · ${label}`} title={label} onClick={() => openRecord(linked)}>{label}</button>
+      })
+    },
     linkedLabel: (kind, id) => {
       const linked = boot.records.find(record => record.kind === kind && record.id === id)
       return linked ? recordName(linked, boot.catalogs.find(item => item.key === kind)) : '关联资料已失效'

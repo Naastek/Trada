@@ -24,6 +24,35 @@ function renderFolio(strict = false) {
 
 describe('Folio runtime', () => {
   beforeEach(() => { window.history.replaceState(null, '', '/trada/folio/?view=groups'); vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : json({ record })) ) })
+  it.each([true, false])('opens linked group details with canEdit=%s', async canEdit => {
+    window.history.replaceState(null, '', '/trada/folio/?view=entities&q=示例主体')
+    const entity = { ...record, id: 'entity-1', code: 'ENT-001', kind: 'entities',
+      fields: { 全名: '示例主体', 所属集团: [record.id, 'missing-group'] } }
+    vi.mocked(fetch).mockImplementation(async url => String(url).includes('/bootstrap')
+      ? json({ ...boot, actor: { ...boot.actor, canEdit, isPlatformAdmin: canEdit }, records: [record, entity] })
+      : json({ record }))
+    renderFolio()
+    const cell = (await screen.findByRole('button', { name: '查看关联资料 · 华东集团 · GRP-001' })).closest('td')!
+    expect(within(cell).getByText('关联资料已失效')).toBeInTheDocument()
+    const edit = within(cell).queryByRole('button', { name: '编辑所属集团 · ENT-001' })
+    if (canEdit) {
+      fireEvent.click(edit!)
+      expect(screen.getByRole('combobox', { name: '所属集团' })).toBeInTheDocument()
+      expect(within(cell).queryByRole('button', { name: '查看关联资料 · 华东集团 · GRP-001' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    } else {
+      expect(edit).toBeNull()
+    }
+    fireEvent.click(within(cell).getByRole('button', { name: '查看关联资料 · 华东集团 · GRP-001' }))
+    const detail = await screen.findByRole('dialog', { name: /往来集团/ })
+    expect(within(detail).getByText('GRP-001')).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=groups&record=group-1')
+    window.history.back()
+    await waitFor(() => expect(window.location.search).toContain('view=entities'))
+    expect(await screen.findByRole('button', { name: '查看关联资料 · 华东集团 · GRP-001' })).toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get('q')).toBe('示例主体')
+  })
+
   it('filters warehouses by their direct group link and restores the group from the URL', async () => {
     const west = { ...record, id: 'group-2', fields: { ...record.fields, 集团名称: '华西集团' } }
     const empty = { ...record, id: 'group-3', fields: { ...record.fields, 集团名称: '空白集团' } }
@@ -1332,7 +1361,7 @@ describe('Folio runtime', () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, records: [group, entity] }) : json({ record: entity }))
     renderFolio()
     const identity = await screen.findByTitle('星双耀集团 · GRP-001')
-    expect(identity).toHaveClass('folio-truncate')
+    expect(identity).toHaveClass('folio-reference-link')
     expect(identity).toHaveTextContent('星双耀集团')
     fireEvent.click(within(screen.getByText('星双耀贸易').closest('tr')!).getByRole('button', { name: /^查看资料 · / }))
     const dialog = await screen.findByRole('dialog', { name: '编辑主体' })
