@@ -174,6 +174,83 @@ describe('PassAuth platform auth API', () => {
     await agent.get('/api/auth/me').expect(200, { account: null })
   })
 
+  it('renews a trusted browser only after explicit activity and rejects it at the rolling deadline', async () => {
+    const startedAt = Date.parse('2026-05-01T00:00:00.000Z')
+    const day = 24 * 60 * 60 * 1000
+    vi.setSystemTime(startedAt)
+    const owner = await createAccount('trusted-user', 'correct-password')
+    repository.setModuleGrant(owner.id, 'label', true)
+    const app = await createTestApp(repository, { secureSessionCookie: true })
+    const login = await request(app).post('/api/auth/login')
+      .set('User-Agent', 'Mozilla/5.0 (iPhone) Version/26.0 Safari/605.1')
+      .send({ username: owner.username, password: 'correct-password', trustDevice: true }).expect(200)
+    const cookie = cookieHeader(login).split(';')[0]!
+    expect(cookieHeader(login)).toMatch(/Max-Age=2592000/)
+    expect(cookieHeader(login)).toMatch(/HttpOnly; Secure; SameSite=Lax/)
+    expect(login.body.account).not.toHaveProperty('token')
+
+    vi.setSystemTime(startedAt + 29 * day)
+    const poll = await request(app).get('/api/auth/me').set('Cookie', cookie).expect(200)
+    expect(poll.body).toMatchObject({ trusted: true, account: { id: owner.id } })
+    expect(cookieHeader(poll)).toBe('')
+    await request(app).get('/internal/passauth/module-access/label').set('Cookie', cookie).expect(200)
+    await request(app).get('/api/auth/session').set('Cookie', cookie).expect(200, { trusted: true })
+    const devices = await request(app).get('/api/auth/trusted-devices').set('Cookie', cookie).expect(200)
+    expect(devices.body.devices).toEqual([{
+      id: expect.any(String), name: 'iPhone · Safari', current: true,
+      lastActivityAt: new Date(startedAt).toISOString(),
+      expiresAt: new Date(startedAt + 30 * day).toISOString(),
+    }])
+    await request(app).post('/api/auth/session').set('Cookie', cookie).set('Origin', 'https://unrelated.example').expect(403)
+    const renewal = await request(app).post('/api/auth/session').set('Cookie', cookie).expect(200, { trusted: true })
+    expect(cookieHeader(renewal)).toMatch(/Max-Age=2592000/)
+    vi.setSystemTime(startedAt + 58 * day)
+    await request(app).get('/api/auth/session').set('Cookie', cookie).expect(200, { trusted: true })
+    vi.setSystemTime(startedAt + 59 * day)
+    await request(app).post('/api/auth/session').set('Cookie', cookie).expect(401)
+    await request(app).get('/internal/passauth/module-access/label').set('Cookie', cookie).expect(401)
+  })
+
+  it('isolates device management by account and revokes the right sessions on removal, logout and password change', async () => {
+    const owner = await createAccount('device-owner', 'correct-password')
+    const other = await createAccount('other-user', 'correct-password')
+    const app = await createTestApp(repository)
+    async function signIn(username: string, trustDevice = true) {
+      const response = await request(app).post('/api/auth/login')
+        .send({ username, password: 'correct-password', trustDevice }).expect(200)
+      return cookieHeader(response).split(';')[0]!
+    }
+
+    const first = await signIn(owner.username)
+    const second = await signIn(owner.username)
+    const outsider = await signIn(other.username, false)
+    const list = await request(app).get('/api/auth/trusted-devices').set('Cookie', first).expect(200)
+    expect(list.body.devices).toHaveLength(2)
+    const currentDevice = list.body.devices.find((device: { current: boolean }) => device.current)
+    const otherDevice = list.body.devices.find((device: { current: boolean }) => !device.current)
+    const removeOther = '/api/auth/trusted-devices/' + otherDevice.id
+    await request(app).get('/api/auth/trusted-devices').set('Cookie', outsider).expect(200, { devices: [] })
+    await request(app).delete(removeOther).set('Cookie', outsider).expect(404)
+    await request(app).delete(removeOther).set('Cookie', first).expect(200, { current: false })
+    await request(app).get('/api/auth/session').set('Cookie', second).expect(401)
+
+    const removed = await request(app).delete('/api/auth/trusted-devices/' + currentDevice.id)
+      .set('Cookie', first).expect(200, { current: true })
+    expect(cookieHeader(removed)).toMatch(/passauth_session=;/)
+    await request(app).get('/api/auth/session').set('Cookie', first).expect(401)
+
+    const third = await signIn(owner.username)
+    const fourth = await signIn(owner.username)
+    await request(app).post('/api/auth/logout').set('Cookie', third).expect(200)
+    await request(app).get('/api/auth/session').set('Cookie', third).expect(401)
+    await request(app).get('/api/auth/session').set('Cookie', fourth).expect(200)
+    const ordinary = await signIn(owner.username, false)
+    await request(app).post('/api/auth/password').set('Cookie', ordinary)
+      .send({ currentPassword: 'correct-password', newPassword: 'NewExamplePass2026!' }).expect(200)
+    await request(app).get('/api/auth/session').set('Cookie', fourth).expect(401)
+    await request(app).get('/api/auth/session').set('Cookie', ordinary).expect(401)
+  })
+
   it('login fails for disabled account', async () => {
     await createAccount('disabled-user', 'correct-password', { status: 'disabled' })
     const app = await createTestApp(repository)

@@ -40,7 +40,7 @@ function passAuthLoginUrl(module: AppKey): string {
   return origin ? `${origin}${loginPath}` : loginPath
 }
 
-export const SESSION_EXPIRED_MESSAGE = '登录已过期，可能因超过 1 小时没有操作或已在其他标签页退出。请重新登录后继续使用。'
+export const SESSION_EXPIRED_MESSAGE = '登录已失效，请重新登录后继续使用。'
 
 /** PassAuth 统一登录跳转屏，两个 app 共用（仅 eyebrow 文案和当前模块不同）。 */
 export function PassAuthRedirectScreen({

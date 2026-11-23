@@ -4,6 +4,7 @@ import { READ_ONLY_PREVIEW_COOKIE, type ReadOnlyPreviewContext } from '@trada/sh
 import { createRepositoryLoginRateLimiter, } from './auth/loginRateLimiter.js'
 import type { AuthenticatedRequest, CreateAppOptions } from './createAppTypes.js'
 import { PLATFORM_SESSION_IDLE_TIMEOUT_MS, type PlatformRepository } from './db/repository.js'
+import { TRUSTED_DEVICE_IDLE_TIMEOUT_MS } from './db/repositorySessionConstants.js'
 import { createModuleAccessStatusResolver } from './moduleAccessStatus.js'
 import { permissionDebugAccount, provisionModuleProfileForRead } from './profileSupport.js'
 import { HttpError, normalizeOrigin, parseCookies } from './routeSupport.js'
@@ -134,13 +135,13 @@ export function createAppContext(repository: PlatformRepository, options: Create
     })
   }
 
-  function setSessionCookie(response: express.Response, token: string) {
+  function setSessionCookie(response: express.Response, token: string, trusted = false) {
     response.cookie(sessionCookieName, token, {
       httpOnly: true,
       sameSite: 'lax',
       secure: secureSessionCookie,
       path: sessionCookiePath,
-      maxAge: PLATFORM_SESSION_IDLE_TIMEOUT_MS,
+      maxAge: trusted ? TRUSTED_DEVICE_IDLE_TIMEOUT_MS : PLATFORM_SESSION_IDLE_TIMEOUT_MS,
     })
   }
   function previewContext(request: express.Request): ReadOnlyPreviewContext | null {

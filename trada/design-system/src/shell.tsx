@@ -146,8 +146,8 @@ export function AppSwitchMenu({
               <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
                 className="sidebar-app-switch__option" role="menuitem" href={option.href} key={option.key}
                 onClick={option.current ? (event) => { event.preventDefault(); setOpen(false) } : undefined}>
-                <span className="sidebar-app-switch__option-name">{option.label}</span>
-                <span className="sidebar-app-switch__action">{option.description}</span>
+                <span className="sidebar-app-switch__option-name">{option.description}</span>
+                <span className="sidebar-app-switch__action">{option.label}</span>
               </a>
             ))}
           </div>
@@ -199,6 +199,26 @@ export function MobileMenuSection({ label, children }: { label: string; children
     <h2>{label}</h2>
     {children}
   </section>
+}
+
+export function MobileAppSwitch({ options }: { options: readonly AppSwitchMenuOption[] }) {
+  const headingId = useId()
+  return <nav aria-labelledby={headingId} className="mobile-menu__section mobile-app-switch">
+    <h2 id={headingId}>切换软件</h2>
+    {groupAppSwitchOptions(options).map((group) => (
+      <section aria-label={group.label} className="mobile-app-switch__group" key={group.key}>
+        <h3>{group.label}</h3>
+        {group.options.map((option) => (
+          <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
+            className={`mobile-menu__item mobile-app-switch__option${option.current ? ' mobile-menu__item--active' : ''}`} href={option.href} key={option.key}
+            onClick={option.current ? (event) => event.preventDefault() : undefined}>
+            <strong>{option.description}</strong>
+            <span>{option.label}</span>
+          </a>
+        ))}
+      </section>
+    ))}
+  </nav>
 }
 
 export function MobileMenuTheme({ onSelect }: { onSelect: () => void }) {

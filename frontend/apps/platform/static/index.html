@@ -13,11 +13,12 @@
   <body>
     <main class="shell">
       <section class="panel" aria-labelledby="page-title">
-        <div class="brand">Trada</div>
-        <h1 id="page-title">应用切换器</h1>
-        <p class="launcher-version" aria-label="Trada 版本信息待构建">Trada 版本信息待构建</p>
-        <p class="intro" id="session-status" aria-live="polite">正在检查登录状态</p>
-        <p class="account-summary" id="account-summary" hidden></p>
+        <header class="launcher-heading">
+          <div class="brand">Trada</div>
+          <h1 id="page-title">应用切换器</h1>
+          <p class="launcher-version" aria-label="Trada 版本信息待构建">Trada 版本信息待构建</p>
+          <p class="intro" id="session-status" aria-live="polite">正在检查登录状态</p>
+        </header>
 
         <nav class="launcher" id="app-launcher" aria-label="Trada 应用" hidden>
           <div class="launcher-groups">
@@ -27,20 +28,20 @@
               </div>
               <div class="launcher-options">
                 <a class="app-link" href="/trada/formdesk/">
-                  <strong>FormDesk</strong>
-                  <span>制单</span>
+                  <strong>制单</strong>
+                  <span>FormDesk</span>
                 </a>
                 <a class="app-link" href="/trada/calculator/">
-                  <strong>Calculator</strong>
-                  <span>盈利测算</span>
+                  <strong>盈利测算</strong>
+                  <span>Calculator</span>
                 </a>
                 <a class="app-link" href="/trada/buttercheck/">
-                  <strong>Buttercheck</strong>
-                  <span>为了黄油！</span>
+                  <strong>为了黄油！</strong>
+                  <span>Buttercheck</span>
                 </a>
                 <a class="app-link" href="/trada/label/">
-                  <strong>Label</strong>
-                  <span>样品标签</span>
+                  <strong>样品标签</strong>
+                  <span>Label</span>
                 </a>
               </div>
             </section>
@@ -50,12 +51,12 @@
               </div>
               <div class="launcher-options">
                 <a class="app-link" href="/trada/expenses/">
-                  <strong>Expenses</strong>
-                  <span>报销</span>
+                  <strong>报销</strong>
+                  <span>Expenses</span>
                 </a>
                 <a class="app-link" href="/trada/seal/">
-                  <strong>Seal</strong>
-                  <span>用印</span>
+                  <strong>用印</strong>
+                  <span>Seal</span>
                 </a>
               </div>
             </section>
@@ -65,12 +66,12 @@
               </div>
               <div class="launcher-options">
                 <a class="app-link" href="/trada/stoka/">
-                  <strong>Stoka</strong>
-                  <span>计划</span>
+                  <strong>计划</strong>
+                  <span>Stoka</span>
                 </a>
                 <a class="app-link" href="/trada/richer/">
-                  <strong>Richer</strong>
-                  <span>管理会计</span>
+                  <strong>管理会计</strong>
+                  <span>Richer</span>
                 </a>
               </div>
             </section>
@@ -80,12 +81,12 @@
               </div>
               <div class="launcher-options">
                 <a class="app-link" href="/trada/folio/">
-                  <strong>Folio</strong>
-                  <span>资料中心</span>
+                  <strong>资料中心</strong>
+                  <span>Folio</span>
                 </a>
                 <a class="app-link" href="/trada/passauth/">
-                  <strong>PassAuth</strong>
-                  <span>账号</span>
+                  <strong>账号</strong>
+                  <span>PassAuth</span>
                 </a>
               </div>
             </section>
@@ -106,13 +107,13 @@
       ;(() => {
         const loginPath = '/trada/login?next=/trada/'
         const status = document.getElementById('session-status')
-        const accountSummary = document.getElementById('account-summary')
         const launcher = document.getElementById('app-launcher')
         const loginActions = document.getElementById('login-actions')
         const SESSION_IDLE_TIMEOUT_MS = 60 * 60 * 1000
         const SESSION_REVOKED_STORAGE_KEY = 'trada:session-revoked-at'
         let lastActivityAt = Date.now()
         let idleTimer = null
+        let trusted = false
         let sessionCheckInFlight = null
 
         function displayNameFor(account) {
@@ -127,15 +128,21 @@
 
         function showLoginFallback(message) {
           status.textContent = message
-          accountSummary.hidden = true
           launcher.hidden = true
           loginActions.hidden = false
         }
 
         function showLauncher(account) {
-          status.textContent = '已登录'
-          accountSummary.textContent = displayNameFor(account)
-          accountSummary.hidden = false
+          status.textContent = `已登录 · ${displayNameFor(account)}`
+          const enabled = new Set((account.grants ?? []).filter(grant => grant.enabled).map(grant => grant.moduleKey))
+          for (const group of launcher.querySelectorAll('.launcher-group')) {
+            const links = Array.from(group.querySelectorAll('a.app-link'))
+            for (const link of links) {
+              const moduleKey = new URL(link.href).pathname.split('/')[2]
+              link.hidden = moduleKey !== 'passauth' && !account.isPlatformAdmin && !enabled.has(moduleKey)
+            }
+            group.hidden = links.every(link => link.hidden)
+          }
           launcher.hidden = false
           loginActions.hidden = true
         }
@@ -175,6 +182,12 @@
                 return false
               }
 
+              if (body.account.mustChangePassword) {
+                showLoginEntry()
+                return false
+              }
+              trusted = body.trusted === true
+              scheduleIdleExpiry()
               showLauncher(body.account)
               return true
             } catch {
@@ -189,6 +202,7 @@
 
         function scheduleIdleExpiry() {
           if (idleTimer !== null) window.clearTimeout(idleTimer)
+          if (trusted) return
           const remaining = Math.max(0, SESSION_IDLE_TIMEOUT_MS - (Date.now() - lastActivityAt))
           idleTimer = window.setTimeout(() => {
             if (Date.now() - lastActivityAt >= SESSION_IDLE_TIMEOUT_MS) showLoginEntry()
@@ -204,7 +218,21 @@
           event.preventDefault()
           void (async () => {
             const sessionActive = await loadSession({ redirectOnMissing: false })
-            if (sessionActive) window.location.assign(link.href)
+            if (!sessionActive || link.hidden) return
+            if (trusted) {
+              try {
+                const response = await fetch('/trada/passauth/api/auth/session', {
+                  method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                  headers: { accept: 'application/json' },
+                })
+                if (response.status === 401) return showLoginEntry()
+                if (!response.ok) throw new Error('会话续期失败')
+              } catch {
+                showLoginFallback('无法验证登录状态，请重试')
+                return
+              }
+            }
+            window.location.assign(link.href)
           })()
         })
         window.addEventListener('storage', (event) => {

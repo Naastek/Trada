@@ -15,6 +15,7 @@ export interface IdleSessionGuardOptions {
   sessionExpiredEventName?: string
   keepAlive?: (signal: AbortSignal) => Promise<unknown> | unknown
   passAuthKeepAlive?: (signal: AbortSignal) => Promise<unknown> | unknown
+  checkSession?: (renew: boolean, signal: AbortSignal) => Promise<{ trusted: boolean } | null>
 }
 
 function isAllowedAfterExpiration(event: Event) {
@@ -55,6 +56,7 @@ export function useIdleSessionGuard({
   sessionExpiredEventName,
   keepAlive,
   passAuthKeepAlive,
+  checkSession: readSessionPolicy,
 }: IdleSessionGuardOptions = {}) {
   const [sessionExpired, setSessionExpired] = useState(false)
   const expiredRef = useRef(false)
@@ -83,6 +85,10 @@ export function useIdleSessionGuard({
     let lastActivityAt = Date.now()
     let lastKeepAliveAt = Date.now()
     let idleTimer: number | null = null
+    let trusted: boolean | undefined
+    let lastTrustedRenewalAt = Number.NEGATIVE_INFINITY
+    let sessionCheckInFlight = false
+    const sessionCheckController = new AbortController()
     let keepAliveInFlight = false
     let keepAliveAbortController: AbortController | null = null
 
@@ -109,11 +115,34 @@ export function useIdleSessionGuard({
       }
     }
 
+    async function checkSession(renew = false) {
+      const signal = sessionCheckController.signal
+      if (!readSessionPolicy || expiredRef.current || sessionCheckInFlight || signal.aborted) return
+      sessionCheckInFlight = true
+      try {
+        const policy = await readSessionPolicy(renew, signal)
+        if (signal.aborted || expiredRef.current) return
+        if (policy === null) {
+          notifySessionRevoked()
+          return
+        }
+        trusted = policy.trusted
+        if (renew && trusted) lastTrustedRenewalAt = Date.now()
+        scheduleIdleTimer()
+      } catch {
+        // Temporary network failure leaves the current policy in effect.
+      } finally {
+        sessionCheckInFlight = false
+      }
+    }
+
+    function handleVisibility() {
+      if (document.visibilityState === 'visible' && trusted !== false) void checkSession()
+    }
+
     function scheduleIdleTimer() {
       clearIdleTimer()
-      if (expiredRef.current) {
-        return
-      }
+      if (expiredRef.current || trusted) return
 
       const elapsedMs = Date.now() - lastActivityAt
       const remainingMs = Math.max(0, idleTimeoutMs - elapsedMs)
@@ -171,7 +200,7 @@ export function useIdleSessionGuard({
         return
       }
 
-      if (Date.now() - lastActivityAt >= idleTimeoutMs) {
+      if (!trusted && Date.now() - lastActivityAt >= idleTimeoutMs) {
         markExpired()
         stopExpiredInteraction(event)
         return
@@ -179,6 +208,10 @@ export function useIdleSessionGuard({
 
       lastActivityAt = Date.now()
       scheduleIdleTimer()
+      if (trusted && event.isTrusted && document.visibilityState === 'visible' &&
+          lastActivityAt - lastTrustedRenewalAt >= keepAliveIntervalMs) {
+        void checkSession(true)
+      }
 
       if (lastActivityAt - lastKeepAliveAt >= keepAliveIntervalMs) {
         renewActiveSession()
@@ -199,9 +232,15 @@ export function useIdleSessionGuard({
     window.addEventListener(SESSION_REVOKED_EVENT, markExpired)
     window.addEventListener('storage', handleStorage)
 
+    document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('focus', handleVisibility)
     scheduleIdleTimer()
+    void checkSession()
 
     return () => {
+      sessionCheckController.abort()
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('focus', handleVisibility)
       clearIdleTimer()
       window.clearInterval(keepAliveTimer)
       keepAliveAbortController?.abort()
@@ -216,7 +255,7 @@ export function useIdleSessionGuard({
       window.removeEventListener(SESSION_REVOKED_EVENT, markExpired)
       window.removeEventListener('storage', handleStorage)
     }
-  }, [enabled, idleTimeoutMs, keepAliveIntervalMs, sessionExpiredEventName])
+  }, [enabled, idleTimeoutMs, keepAliveIntervalMs, sessionExpiredEventName, readSessionPolicy])
 
   return sessionExpired
 }

@@ -313,7 +313,7 @@
 .sidebar-app-switch__action {
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 550;
 }
 
 .sidebar-app-switch__menu {
@@ -356,7 +356,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 4px 8px;
   border-radius: 7px;
   color: var(--color-text);
@@ -822,24 +822,46 @@
     gap: 6px;
   }
 
-  .mobile-menu__section a.mobile-menu__item {
+  .mobile-app-switch__group {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .mobile-app-switch__group > h3 {
+    grid-column: 1 / -1;
+    margin: 6px 2px 0;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .mobile-menu__item.mobile-app-switch__option {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: center;
-    gap: 0;
-    padding-block: 4px;
+    gap: 2px;
+    min-height: 52px;
+    padding-block: 6px;
     overflow-wrap: anywhere;
-    background: var(--color-surface);
   }
 
-  .mobile-menu__section a.mobile-menu__item[aria-current="page"] {
+  .mobile-app-switch__option[aria-current="page"] {
     border-color: var(--color-brand);
     background: var(--color-brand-soft);
     color: var(--color-text);
   }
 
-  .mobile-menu__section a.mobile-menu__item strong {
+  .mobile-app-switch__option strong {
     margin-left: 0;
+    color: inherit;
+    font-size: 14px;
+    font-weight: 650;
+  }
+
+  .mobile-app-switch__option > span {
+    color: var(--color-text-muted);
     font-size: 12px;
     font-weight: 500;
   }

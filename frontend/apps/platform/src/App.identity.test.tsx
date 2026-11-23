@@ -277,7 +277,7 @@ describe('PassAuth UI', () => {
     await user.click(loginButton)
 
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
-    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /账号.*PassAuth/i })).toBeChecked()
     await user.click(screen.getByRole('button', { name: /打开软件/i }))
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
@@ -353,7 +353,7 @@ describe('PassAuth UI', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/passauth/api/auth/me', expect.anything()))
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
-    expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /计划.*Stoka/i })).toBeChecked()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 
@@ -374,7 +374,7 @@ describe('PassAuth UI', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/passauth/api/auth/me', expect.anything()))
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
-    expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /制单.*FormDesk/i })).toBeChecked()
     expect(within(destinationGroup).getByRole('radio', { name: /Richer.*未开通/i })).toBeDisabled()
   })
 })

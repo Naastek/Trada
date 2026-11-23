@@ -4,6 +4,14 @@ import type { ReadOnlyPreviewStore } from './readOnlyPreview.js'
 import type { PlatformAdminOperationLock, PlatformAdminOperationLockOptions } from './adminOperationLock.js'
 import type { ThemePreference, ThemePreferenceSnapshot } from './themePreference.js'
 
+export interface TrustedDevice {
+  id: string
+  name: string
+  lastActivityAt: string
+  expiresAt: string
+  current: boolean
+}
+
 export type PlatformAccountStatus = 'active' | 'disabled'
 export interface PlatformAccount {
   id: string
@@ -131,9 +139,13 @@ export interface PlatformRepository {
     accountId: string,
     expected: { passwordHash: string; status: PlatformAccountStatus },
     audit: AuditLogInput,
+    options?: { trustedDeviceName?: string; previousToken?: string },
   ): string
+  getSession(token: string): { account: PlatformAccount; trusted: boolean } | null
+  listTrustedDevices(accountId: string, currentToken: string): TrustedDevice[]
+  revokeTrustedDevice(accountId: string, deviceId: string, currentToken: string): { current: boolean } | null
   getAccountBySessionToken(token: string): PlatformAccount | null
-  refreshSessionToken(token: string): void
+  refreshSessionToken(token: string, trusted?: boolean): boolean
   getAccountById(accountId: string): PlatformAccount | null
   getProfileSyncTarget(accountId: string): ProfileSyncTarget | null
   getPermissionDebugSessionByToken(token: string, moduleKey: ModuleKey): PermissionDebugSession | null

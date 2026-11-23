@@ -1,4 +1,5 @@
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { checkPassAuthSession } from '../../../../integrations/passAuthSession'
 import { SESSION_EXPIRED_EVENT, refreshPassAuthSession, requestJson } from '../api/client'
 
 /**
@@ -9,6 +10,7 @@ import { SESSION_EXPIRED_EVENT, refreshPassAuthSession, requestJson } from '../a
  */
 export function useSessionGuard(enabled = true) {
   return useIdleSessionGuard({
+    checkSession: checkPassAuthSession,
     enabled,
     keepAlive: (signal) => requestJson('/api/me', { signal }),
     passAuthKeepAlive: refreshPassAuthSession,

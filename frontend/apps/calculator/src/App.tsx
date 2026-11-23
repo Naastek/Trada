@@ -1,6 +1,6 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { MobileAppSwitch, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { useEffect, useState } from 'react'
 import { Calculator, FilePlus2, LogOut, Plus, Save, Trash2 } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -14,6 +14,7 @@ import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, FullscreenState, LoadingState, SuccessState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 
 import { ApiError, CALCULATOR_SESSION_EXPIRED_EVENT, calculatorApi, type AdditionalCost, type CalculationInput, type CalculationResult, type SavedCalculation, type Unit } from './api'
 
@@ -62,7 +63,7 @@ export default function App() {
   const [loggingOut, setLoggingOut] = useState(false); const [logoutError, setLogoutError] = useState('')
   const [result, setResult] = useState<CalculationResult | null>(null); const [calculationError, setCalculationError] = useState('')
   const { confirm, confirmDialog } = useConfirmDialog()
-  const sessionExpired = useIdleSessionGuard({ enabled: Boolean(actorName) && !loggingOut, passAuthKeepAlive: calculatorApi.refreshPassAuthSession, sessionExpiredEventName: CALCULATOR_SESSION_EXPIRED_EVENT })
+  const sessionExpired = useIdleSessionGuard({ checkSession: checkPassAuthSession, enabled: Boolean(actorName) && !loggingOut, passAuthKeepAlive: calculatorApi.refreshPassAuthSession, sessionExpiredEventName: CALCULATOR_SESSION_EXPIRED_EVENT })
   useEffect(() => { void calculatorApi.bootstrap().then((data) => { const requestedId = requestedCalculationId(); const requestedRecord = data.calculations.find((record) => record.id === requestedId); setRecords(data.calculations); setAuthUserId(data.actor.authUserId); setActorName(data.actor.displayName); setAdmin(data.actor.isPlatformAdmin); if (requestedRecord) { setSelectedId(requestedRecord.id); setName(requestedRecord.name); const savedInput = normalizeSavedInput(requestedRecord.input); setInput(savedInput); setCustomDays(customDayModes(savedInput)); setResult(requestedRecord.result) } else if (requestedId) replaceCalculationId(null) }).catch((cause: unknown) => { if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setAuthStatus(cause.status); else setError((cause instanceof ApiError && cause.message) || 'Calculator 加载失败') }).finally(() => setLoading(false)) }, [])
   useEffect(() => {
     if (!actorName) return undefined
@@ -114,7 +115,7 @@ export default function App() {
     footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actorName, role: admin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
 </SidebarUserMenu>}
-    mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav(true)}<MobileMenuSection label="切换软件">{APP_SWITCH_OPTIONS.map((option) => <a className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"} href={option.href} key={option.key} aria-current={option.current ? 'page' : undefined} onClick={option.current ? event => event.preventDefault() : undefined}>{option.label}<strong>{option.description}</strong></a>)}</MobileMenuSection><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
+    mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav(true)}<MobileAppSwitch options={APP_SWITCH_OPTIONS} /><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`} />{confirmDialog}</>}>
     <Page title="盈利测算" action={<PageActions><Button disabled={saving || !result} icon={<Save size={15} />} variant="primary" onClick={() => void save()} loading={saving && feedbackAction === "save"}>{selectedId ? '更新记录' : '保存记录'}</Button></PageActions>}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{success ? <SuccessState message={success} /> : null}

@@ -11,6 +11,7 @@ export type TrustProxyConfig = boolean | number | string | string[]
 export interface AuthenticatedRequest extends express.Request {
   currentAccount?: ReturnType<PlatformRepository['getAccountBySessionToken']>
   sessionToken?: string
+  trustedSession?: boolean
 }
 
 export interface CreateAppOptions {

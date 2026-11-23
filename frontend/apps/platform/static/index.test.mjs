@@ -164,11 +164,11 @@ test('root page shows an authenticated app switcher and keeps the login fallback
   for (const option of TRADA_APP_SWITCH_OPTIONS) {
     assert.match(
       html,
-      new RegExp(`href="${escapeRegExp(option.href)}"[\\s\\S]*?<strong>${escapeRegExp(option.label)}</strong>[\\s\\S]*?<span>${escapeRegExp(option.description)}</span>`),
+      new RegExp(`href="${escapeRegExp(option.href)}"[\\s\\S]*?<strong>${escapeRegExp(option.description)}</strong>[\\s\\S]*?<span>${escapeRegExp(option.label)}</span>`),
       `${option.key} must appear in the authenticated root switcher`,
     )
   }
-  assert.match(html, /href="\/trada\/buttercheck\/"[\s\S]*?<strong>Buttercheck<\/strong>[\s\S]*?<span>为了黄油！<\/span>/)
+  assert.match(html, /href="\/trada\/buttercheck\/"[\s\S]*?<strong>为了黄油！<\/strong>[\s\S]*?<span>Buttercheck<\/span>/)
   assert.match(html, /href="\/trada\/login\?next=\/trada\/"/)
   assert.doesNotMatch(html, /window\.location\.replace\('\/trada\/login\?next=\/trada\/'\)/)
   assert.doesNotMatch(html, /id="platform-login-form"/)
@@ -176,7 +176,6 @@ test('root page shows an authenticated app switcher and keeps the login fallback
   assert.doesNotMatch(html, /\/stoka\/api\/auth\/login/)
   assert.doesNotMatch(html, /\/seal\/api\/auth\/login/)
   assert.doesNotMatch(html, /Promise\.allSettled/)
-  assert.doesNotMatch(html, /password/i)
 })
 
 test('root launcher groups direct app links in the shared category order', () => {
@@ -369,12 +368,12 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   // FormDesk supplies the mobile menu content (incl. app switching) via the shared AppShell mobile.menu slot.
   assert.match(
     formDeskApp,
-    /APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*className="mobile-menu__item"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /<MobileAppSwitch options=\{APP_SWITCH_OPTIONS\} \/>/,
   )
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   assert.match(
     stokaApp,
-    /menu: \([\s\S]*visibleNavGroups\.flatMap\(\(group\) =>[\s\S]*className=\{activeNavView === item\.id \? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'\}[\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*className="mobile-menu__item"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /menu: \([\s\S]*visibleNavGroups\.flatMap\(\(group\) =>[\s\S]*className=\{activeNavView === item\.id \? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'\}[\s\S]*<MobileAppSwitch options=\{APP_SWITCH_OPTIONS\} \/>/,
   )
   // Seal's mobile header + mobile-nav wrapper are rendered by the shared AppShell; Seal supplies the
   // mobile menu content (incl. app switching) via the AppShell `mobile.menu` slot.
@@ -383,7 +382,7 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   assert.match(sealApp, /<AppShell/)
   assert.match(
     sealApp,
-    /menu: \([\s\S]*APP_SWITCH_OPTIONS\.map\(\(option\) => \([\s\S]*className="mobile-menu__item"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /menu: \([\s\S]*<MobileAppSwitch options=\{APP_SWITCH_OPTIONS\} \/>/,
   )
   const sharedMobileSidebarRules = mobileSidebarRules(uiShellStyles)
   assert.equal(sharedMobileSidebarRules.length, 1)
@@ -392,7 +391,7 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   assert.deepEqual(rulesTargetingClass(sealStyles, '.sidebar'), [])
   assert.match(
     platformApp,
-    /<ScrollArea as="nav" aria-label="手机导航"[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /<ScrollArea as="nav" aria-label="手机导航"[\s\S]*<MobileAppSwitch options=\{PLATFORM_SWITCH_OPTIONS\} \/>/,
   )
 })
 

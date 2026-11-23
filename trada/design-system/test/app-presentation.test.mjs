@@ -27,8 +27,8 @@ test('the independent launcher matches shared Chinese categories, brands and ord
   assert.deepEqual(sections.map(section => section.dataset.category), groups.map(group => group.key))
   for (const [i, section] of sections.entries()) {
     assert.equal(section.querySelector('.launcher-group-heading').textContent.trim(), groups[i].label)
-    assert.deepEqual([...section.querySelectorAll('a')].map(link => [link.getAttribute('href'), link.querySelector('strong').textContent]),
-      groups[i].options.map(option => [option.href, option.label]))
+    assert.deepEqual([...section.querySelectorAll('a')].map(link => [link.getAttribute('href'), link.querySelector('strong').textContent, link.querySelector('span').textContent]),
+      groups[i].options.map(option => [option.href, option.description, option.label]))
   }
   const shell = await readFile(new URL('../src/shell.tsx', import.meta.url), 'utf8')
   const ast = ts.createSourceFile('shell.tsx', shell, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)

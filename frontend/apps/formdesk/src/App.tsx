@@ -1,7 +1,7 @@
 import { PersonalPreferences } from './components/PersonalPreferences'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
+import { MobileAppSwitch, MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -18,6 +18,7 @@ import { ErrorState, FullscreenState, LoadingState } from "@trada/ui/states"
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from "@trada/ui/shell"
 import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen, SessionExpiredDialog } from "@trada/ui/authScreens"
 import { notifySessionRevoked, useIdleSessionGuard } from "@trada/ui/sessionGuard"
+import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import type { ToastTone } from "@trada/ui/toast"
 import { createBlankDraftValues, createNextDraftValues } from "../shared/draftModel"
 import { resolveDocument } from "../shared/documentResolver"
@@ -266,19 +267,7 @@ function FormDeskMobileMenu({
     <>
       {navItems.filter(item => !accountViews.has(item.id)).map(renderItem)}
       {accountItems.length ? <MobileMenuSection label="设置与账号">{accountItems.map(renderItem)}</MobileMenuSection> : null}
-      <MobileMenuSection label="切换软件">{APP_SWITCH_OPTIONS.map((option) => (
-        <a
-          aria-current={option.current ? 'page' : undefined}
-          aria-label={`${option.label} ${option.description}`}
-          className="mobile-menu__item"
-          href={option.href}
-          key={option.label}
-          onClick={option.current ? (event) => event.preventDefault() : undefined}
-        >
-          <span>{option.label}</span>
-          <strong>{option.description}</strong>
-        </a>
-      ))}</MobileMenuSection>
+      <MobileAppSwitch options={APP_SWITCH_OPTIONS} />
       <MobileMenuLogoutAction disabled={logoutDisabled} onLogout={onLogout} />
     </>
   )
@@ -326,6 +315,7 @@ function PermissionDebugFloatingNotice({
  */
 function useSessionGuard(enabled: boolean) {
   return useIdleSessionGuard({
+    checkSession: checkPassAuthSession,
     enabled,
     keepAlive: (signal) => requestJson('/api/me', { signal }),
     passAuthKeepAlive: refreshPassAuthSession,

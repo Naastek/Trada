@@ -217,7 +217,7 @@ describe('Seal workspace', () => {
       })
 
       const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
-      expect(dialog).toHaveTextContent('登录已过期，可能因超过 1 小时没有操作或已在其他标签页退出')
+      expect(dialog).toHaveTextContent('登录已失效，请重新登录后继续使用。')
       expect(within(dialog).getByRole('link', { name: '重新登录' })).toHaveAttribute(
         'href',
         '/trada/login?next=/trada/seal/',

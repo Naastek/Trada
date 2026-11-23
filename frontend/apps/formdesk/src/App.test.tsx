@@ -476,7 +476,7 @@ describe('App', () => {
       })
 
       const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
-      expect(dialog).toHaveTextContent('登录已过期，可能因超过 1 小时没有操作或已在其他标签页退出')
+      expect(dialog).toHaveTextContent('登录已失效，请重新登录后继续使用。')
 
       const requestCountBeforeClick = vi.mocked(fetch).mock.calls.length
       fireEvent.click(screen.getByRole('button', { name: '往来主体' }))
