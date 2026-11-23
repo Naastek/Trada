@@ -283,6 +283,7 @@ exit 0
     const events = await readFile(log, 'utf8')
     assert.match(events, /rsync-transfer-complete/)
     assert.match(events, /controller-failed/)
+    assert.ok(events.includes(Buffer.from('/srv/trada/nginx-site.bak').toString('base64')))
     assert.match(events, new RegExp(Buffer.from('/srv/trada-data/expenses/custom-uploads').toString('base64')))
     assert.match(events, /cleanup-command:/)
     assert.match(events, /flock -n/)

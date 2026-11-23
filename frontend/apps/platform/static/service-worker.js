@@ -37,7 +37,14 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || request.mode !== 'navigate') return
 
   const url = new URL(request.url)
-  if (url.origin !== self.location.origin || !['/trada/', '/trada/login'].includes(url.pathname)) return
+  if (url.origin !== self.location.origin) return
+  const segments = url.pathname.split('/')
+  const isPage = segments[1] === 'trada' && (
+    ['/trada/', '/trada/login'].includes(url.pathname) ||
+    (segments.length >= 3 && /^[a-z][a-z0-9-]*$/.test(segments[2]) &&
+      !segments.slice(2).some(segment => ['api', 'internal', 'assets'].includes(segment) || segment.includes('.')))
+  )
+  if (!isPage) return
 
   event.respondWith(fetch(request, { cache: 'no-store' }).catch(() => new Response(offlinePage, {
     headers: {

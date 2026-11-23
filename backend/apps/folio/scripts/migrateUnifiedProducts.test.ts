@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
 import request from 'supertest'
-import { expect, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
+import { createTestServerRegistry } from '../../../../trada/tooling/test-fixtures/http-server.mjs'
 
 import { createConsumerRoutes } from '../server/consumerRoutes.js'
 import { createApp } from '../server/createApp.js'
@@ -16,6 +17,9 @@ import { createRepository } from '../server/repository.js'
 import { createSourceSnapshotRoutes } from '../server/sourceSnapshotRoutes.js'
 import { createVersionRoutes } from '../server/versionRoutes.js'
 import { applyUnifiedProducts, planUnifiedProducts, prepareUnifiedProductManagedSources } from './migrateUnifiedProducts.js'
+
+const httpServers = createTestServerRegistry()
+afterEach(() => httpServers.closeAll())
 
 const config = { formdesk: { baseUrl: 'http://127.0.0.1:8791', token: 'isolated-formdesk-token' } }
 
@@ -90,7 +94,7 @@ it('consolidates ownership while preserving application values and exact histori
     expect(repository.getRecord('products', product.id).readonlyFields).toContain('包装单位')
     const consumerRouter = createConsumerRoutes(repository, migrated, config)
     consumerRouter.use(createSourceSnapshotRoutes(repository, migrated, config))
-    const app = createApp(repository, { consumerRouter, versionRouter: createVersionRoutes(repository, config) })
+    const app = await httpServers.listen(createApp(repository, { consumerRouter, versionRouter: createVersionRoutes(repository, config) }))
     const auth = { 'x-folio-service-token': config.formdesk.token }
     const catalog = await request(app).get('/internal/consumers/formdesk/catalog').set(auth).expect(200)
     expect(catalog.body.records).toContainEqual(expect.objectContaining({
@@ -116,6 +120,7 @@ it('consolidates ownership while preserving application values and exact histori
     expect(renamed.fields['产品全名']).toBe('黄维艺起酥油 16KG/箱')
     expect(() => repository.createRecord({ kind: 'skus', fields: { 所属产品: [product.id] }, actorAuthUserId: 'test' })).toThrow('仅保留历史')
   } finally {
+    await httpServers.closeAll()
     migrated.close()
     repository.close()
   }

@@ -5,6 +5,29 @@ import { createPrimaryService } from './primaryService.js'
 import { createFeishuClient } from './feishuClient.js'
 import { primaryBackupFixture } from './tests/fixtures/primary.js'
 
+it('leaves a successful delivery intact when another record fails application synchronization', async () => {
+  const repository = createRepository(':memory:', { primary: true })
+  try {
+    const [first, second] = ['成功资料', '失败资料'].map(name => repository.createRecord({
+      kind: 'groups', fields: normalizeFields('groups', { 集团名称: name, 资料状态: '正常' }), actorAuthUserId: 'admin',
+    }))
+    const service = createPrimaryService(repository, null, {
+      status: () => ({ configured: true, running: false, lastRun: null, conflicts: [] }),
+      run: async () => ({ status: 'failed', checked: 2, updated: 1, conflicts: 0, errors: 1,
+        failures: [{ app: 'formdesk', recordId: second.id, error: '第二条同步失败' }],
+      }),
+    })
+    await service.run()
+    const projectionJobs = service.status().primary.deliveries.filter(job => job.target === 'projection')
+    expect(projectionJobs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ recordId: first.id, version: first.version, state: 'succeeded', error: null }),
+      expect.objectContaining({ recordId: second.id, version: second.version, state: 'failed', error: '第二条同步失败' }),
+    ]))
+  } finally {
+    repository.close()
+  }
+})
+
 it('keeps the warehouse backup identity while moving the Folio number to the primary field', async () => {
   const repository = createRepository(':memory:', { primary: true })
   const fixture = primaryBackupFixture()

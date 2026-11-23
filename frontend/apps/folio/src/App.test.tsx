@@ -523,21 +523,72 @@ describe('Folio runtime', () => {
     expect(row(3).queryByText('草稿')).not.toBeInTheDocument()
   })
 
-  it('assigns a single-select option only to the checked row draft', async () => {
-    const other = { ...record, id: 'group-2', code: 'GRP-002' }
-    vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap')
-      ? json({ ...boot, records: [record, other] }) : json({}))
+  it.each([1023, 1024])('fills selected row drafts with the editor shortcut at %i px', async width => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(max-width: 1023px)' && width === 1023,
+      media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    })))
+    try {
+      const target = { ...record, id: 'group-2', code: 'GRP-002', fields: { ...record.fields, 集团名称: '目标集团' } }
+      vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap')
+        ? json({ ...boot, records: [record, target] }) : json({}))
+      renderFolio()
+      fireEvent.click(await screen.findByRole('checkbox', { name: '选择资料 · GRP-002' }))
+      fireEvent.click(screen.getByRole('button', { name: '编辑资料状态 · GRP-001' }))
+      const editor = screen.getByRole('combobox', { name: '选择资料状态' })
+      expect(Boolean(editor.closest('.folio-mobile-editor'))).toBe(width === 1023)
+      fireEvent.click(editor)
+      fireEvent.click(await screen.findByRole('option', { name: '归档' }))
+      fireEvent.keyDown(editor, { key: 'd', metaKey: true })
+      expect(within(screen.getByText('GRP-002').closest('tr')!).getByText('草稿')).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('batches only visible eligible rows and retries only failed saves', async () => {
+    const samples = ['批量甲', '隐藏乙', '批量丙', '批量只读'].map((name, index) => ({
+      ...record, id: `batch-${index}`, code: `GRP-${index + 1}`,
+      fields: { ...record.fields, 集团名称: name },
+      readonlyFields: index === 3 ? ['资料状态'] : [],
+    }))
+    const writes: string[] = []
+    let failSecond = true
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const path = String(url)
+      if (path.endsWith('/bootstrap')) return json({ ...boot, records: samples })
+      if (path.endsWith('/impact')) return json({ references: [] })
+      if (init?.method === 'PUT') {
+        const id = path.split('/').at(-1)!
+        writes.push(id)
+        if (id === 'batch-2' && failSecond) return json({ message: '样例请求失败' }, 400)
+        return json({ record: { ...samples.find(record => record.id === id)!, fields: JSON.parse(String(init.body)).fields, version: 2 } })
+      }
+      return json({})
+    })
     renderFolio()
-    fireEvent.click(await screen.findByRole('checkbox', { name: '选择资料 · GRP-002' }))
-    fireEvent.click(screen.getByRole('combobox', { name: '统一赋值字段' }))
+    for (const index of [1, 2, 3]) fireEvent.click(await screen.findByRole('checkbox', { name: `选择资料 · GRP-${index}` }))
+    expect(screen.queryByRole('checkbox', { name: '选择资料 · GRP-4' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '批量' } })
+    fireEvent.click(screen.getByRole('button', { name: '批量修改' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '批量修改字段' }))
     fireEvent.click(await screen.findByRole('option', { name: '资料状态' }))
-    fireEvent.click(screen.getByRole('combobox', { name: '统一赋值选项' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '批量修改值' }))
     fireEvent.click(await screen.findByRole('option', { name: '归档' }))
-    fireEvent.click(screen.getByRole('button', { name: '统一赋值到草稿' }))
-    expect(screen.getAllByText('草稿')).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: '编辑资料状态 · GRP-002' }))
-    expect(screen.getByRole('combobox', { name: '选择资料状态' })).toHaveTextContent('归档')
-    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+    expect(screen.getByText('将修改 2 条。应用后生成草稿，保存后生效。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '应用到草稿' }))
+    expect(screen.getAllByText('草稿')).toHaveLength(2)
+    expect(writes).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿（2 条）' }))
+    expect(await screen.findByText('已保存 1 条，1 条草稿待重试。')).toBeInTheDocument()
+    expect(writes).toEqual(['batch-0', 'batch-2'])
+    expect(screen.getByText('草稿待重试')).toBeInTheDocument()
+    failSecond = false
+    fireEvent.click(screen.getByRole('button', { name: '重试保存（1 条）' }))
+    expect(await screen.findByText('已保存 1 条。')).toBeInTheDocument()
+    expect(writes).toEqual(['batch-0', 'batch-2', 'batch-2'])
+    expect(screen.queryByText('草稿待重试')).not.toBeInTheDocument()
   })
 
   it('creates a group at the top of the table even when the filter excludes it', async () => {

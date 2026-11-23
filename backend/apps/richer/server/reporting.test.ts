@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Execution, LegalContract, SettlementPeriod, TradeDeal } from './domain.js'
+import type { Execution, LegalContract, OtherCostItem, SettlementPeriod, TradeDeal } from './domain.js'
 import { buildFullCyclePortfolio, buildReportingAnalytics, calculateContributionMarginRate, calculateEstimatedPeakCashOccupation, classifyBusinessHealth, deriveCashBaseDates, HEALTHY_MARGIN_RATE_THRESHOLD_PERCENT } from './reporting.js'
 
 const deal: TradeDeal = {
@@ -59,12 +59,43 @@ describe('Richer reporting analytics', () => {
     const row = execution('e1', '2026-08-05', '1.000', '100.00', '80.00')
     expect(deriveCashBaseDates(row, [settlement('payable', 'confirmed', '2026-08-10'), settlement('receivable', 'under_review', '2026-08-15')])).toEqual({
       purchaseCashBaseDate: '2026-08-10',
+      confirmedPurchaseAmount: '1.00',
       saleCashBaseDate: '2026-08-05',
     })
     expect(deriveCashBaseDates(row, [settlement('payable', 'reopened', '2026-08-10'), settlement('receivable', 'confirmed', '2026-08-15')])).toEqual({
       purchaseCashBaseDate: '2026-08-05',
       saleCashBaseDate: '2026-08-15',
+      confirmedSaleAmount: '1.00',
     })
+  })
+
+  it('includes dated warehousing and replaces purchase estimates with confirmed settlement amounts', () => {
+    const row = execution('e1', '2026-08-01', '1.000', '150.00', '100.00')
+    const payable = settlement('payable', 'confirmed', '2026-08-01')
+    payable.revisions[0]!.lines[0]!.confirmedAmount = '125.00'
+    const item: OtherCostItem = {
+      id: 'warehouse', dealId: deal.id, contractLinkId: 'link', purchaseContractId: 'purchase', saleContractId: 'sale',
+      costType: 'warehousing', label: '仓储费', currency: 'CNY', periodStart: null, periodEnd: null,
+      expectedPaymentDate: '2026-08-02', notes: '', entries: [], estimatedAmount: '30.00', actualAmount: '0.00',
+      offsetAmount: '0.00', effectiveAmount: '30.00', varianceAmount: null, status: 'estimated',
+      createdByAuthUserId: 'finance', createdAt: row.createdAt, updatedAt: row.createdAt,
+    }
+    for (const [periods, peakAmount] of [[[], '130.00'], [[payable], '155.00']] as const) {
+      const context = {
+        execution: row, deal, currency: 'CNY' as const, quantityUnit: '吨',
+        purchasePaymentDays: 0, salePaymentDays: 10, ...deriveCashBaseDates(row, [...periods]),
+      }
+      const analytics = buildReportingAnalytics([context], [], [{ item, deal, quantityUnit: '吨' }])
+      expect(analytics.estimatedPeakCashOccupation).toMatchObject({ peakAmount, coverage: 'complete' })
+      expect(analytics.portfolio[0]?.cashOccupation).toMatchObject({ peakAmount, coverage: 'complete' })
+      const undated = [
+        { item: { ...item, expectedPaymentDate: null }, deal, quantityUnit: '吨' },
+        { item: { ...item, id: 'offset', expectedPaymentDate: null, effectiveAmount: '-30.00' }, deal, quantityUnit: '吨' },
+      ]
+      const partial = buildReportingAnalytics([context], [], undated).estimatedPeakCashOccupation
+      expect(partial.coverage).toBe('partial')
+      expect(partial.excludedComponents).toHaveLength(2)
+    }
   })
 
   it('aggregates deal health and daily margin trend with decimal-string outputs', () => {

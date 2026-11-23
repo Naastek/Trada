@@ -17,12 +17,11 @@ const rich={bootstrap:richBoot,profiles:{profiles:[]},'customer-groups':{custome
 const folioBoot={actor,masterDataMode:'read-model',catalogs:[['groups','往来集团','集团名称'],['entities','往来单位','主体名称'],['products','产品','产品名称'],['skus','规格','规格名称'],['locations','地点','地点名称']].map(([key,label,nameField])=>({key,label,nameField,fields:[{name:nameField,type:'text'}]})),records:[],sync:{configured:false,running:false,lastRun:null,counts:{},conflicts:[]}}
 const factories={platform:createPlatformDesignModeFetch,formdesk:createFormDeskDesignModeFetch,stoka:createStokaDesignModeFetch,seal:createSealDesignModeFetch,expenses:createExpensesDesignModeFetch}
 
-// Expected non-identity gaps from the historical matrix are explicit, not silent successes.
-const knownReadGaps = {
- formdesk: new Set(['GET /trada/folio/api/deletion-notices', 'GET /trada/formdesk/api/folio-catalog', 'GET /trada/formdesk/api/master-data-preferences']),
- stoka: new Set(['GET /trada/folio/api/deletion-notices', 'GET /trada/stoka/api/inspection/risk-badges', 'GET /trada/stoka/api/data-events']),
- richer: new Set(['GET /trada/folio/api/deletion-notices']),
-}
+const emptyRiskCounts = { missing: 0, plan_risk: 0, critical: 0, risk: 0 }
+const emptyRiskTargets = { missing: null, plan_risk: null, critical: null, risk: null }
+const emptyHiddenKeys = Object.fromEntries(
+ ['customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'contracts', 'warehouses'].map(key => [key, []]),
+)
 export async function replay(run: any) {
  const manifest=JSON.parse(await readFile(resolve(repoRoot,'trada/foundation/shared/src/app-manifest.json'),'utf8'))
  const all=manifest.apps.filter(entry=>entry.runtimeEnabled&&entry.frontend)
@@ -32,30 +31,32 @@ export async function replay(run: any) {
  const suite={suite:'identity',expectedCases:apps.length*4,limitations:[
   'All APIs are synthetic. No real login, OAuth, backend RBAC, account switching, binding/revoke write, or live deployment proof.',
   'Seal initial bootstrap has existing first-bind choices already skipped; the original pending state blocks navigation in a pre-existing modal.',
-  'Known non-identity FormDesk/Stoka/Richer read gaps remain explicit synthetic errors; Calculator queries receive synthetic 503, and Buttercheck expiry DELETE receives synthetic 405. This is identity entry coverage, not full business-workbench acceptance.',
+  'Calculator queries receive synthetic 503, and Buttercheck expiry DELETE receives synthetic 405. This is identity entry coverage, not full business-workbench acceptance.',
   'Chromium only, widths 1366/390, reduced motion; no physical touch device or additional browser.',
  ]}
  run.report.suites.push(suite)
+ const platform = await run.startVite('platform')
  const previousWindow=globalThis.window
  Object.assign(globalThis,{window:{location:{search:''}}})
  try {
  for(const entry of apps){
   const app=entry.frontend.workspace.split('/').at(-1)
-  const service=await run.startVite(app)
+  const service=app==='platform'?platform:await run.startVite(app)
   try {
   for(const width of [1366,390])for(const isPreview of [false,true]){
    await run.runCase({suite:'identity',app:entry.key,width,reducedMotion:'reduce',preview:isPreview},async(context,result)=>{
     result.apiCalls=[]
     const fixtureFetch=factories[app]?.();let failIdentity=false
-    await run.guard(context,[service.origin],result,async(route,url)=>{
+    await run.guard(context,[service.origin,platform.origin],result,async(route,url)=>{
      const req=route.request(),path=url.pathname,key=`${req.method()} ${path}`
      result.apiCalls.push({method:req.method(),path})
      const fulfill=async(body:any,statusCode=200)=>{await route.fulfill({status:statusCode,json:body});return true}
      const expectedError=(statusCode:number)=>result.expectedSyntheticErrors.push({request:key,status:statusCode})
      if(req.method()==='GET'&&path.endsWith('/passauth/readonly-preview'))return fulfill(preview(isPreview))
      if(req.method()==='GET'&&path.endsWith('/auth/me'))return fulfill({account})
+     if(req.method()==='GET'&&path.endsWith('/auth/preferences/theme'))return fulfill({theme:'turquoise',revision:0})
      if(req.method()==='GET'&&path.endsWith('/passauth/feishu-identities'))return failIdentity?fulfill({message:'synthetic expired session'},401):fulfill(status)
-     if(req.method()==='GET'&&path.endsWith('/identity-connections'))return fulfill({enabled:true,connections:[{connectionId:'qa-seal',selfBindAllowed:true}]})
+     if(req.method()==='GET'&&path.endsWith('/identity-connections'))return fulfill({enabled:true,connections:path.startsWith('/trada/seal/') ? [{...status.connections[0],selfBindAllowed:true}] : []})
      if(req.method()!=='GET'){
       if(app==='buttercheck'&&path==='/trada/buttercheck/api/session/start'&&req.method()==='POST')return fulfill({actor,tasks:[],sessionGeneration:1})
       if(app==='buttercheck'&&path==='/trada/buttercheck/api/session'&&req.method()==='DELETE'&&failIdentity){expectedError(405);return fulfill({message:'No real session cleanup in synthetic acceptance'},405)}
@@ -76,7 +77,15 @@ export async function replay(run: any) {
       if(path==='/trada/folio/api/deletion-notices')return fulfill({notices:[],canRestore:false})
       if(path==='/trada/folio/api/projection')return fulfill({configured:false,running:false,lastRun:null,conflicts:[]})
      }
-     if(knownReadGaps[app]?.has(key)){expectedError(404);return fulfill({message:'Historical synthetic non-identity read gap'},404)}
+     if(path==='/trada/folio/api/deletion-notices')return fulfill({notices:[],canRestore:false})
+     if(['/trada/formdesk/api/folio-catalog','/trada/formdesk/api/draft-customer-catalog'].includes(path))return fulfill({records:[],boundRecordIds:[],bindings:[]})
+     if(['/trada/stoka/api/folio-intake','/trada/richer/api/folio-intake'].includes(path))return fulfill({records:[]})
+     if(path==='/trada/expenses/api/feishu/targets')return fulfill({targets:[],defaultConnectionId:'',defaultConnectionResolution:'none'})
+     if(path==='/trada/formdesk/api/master-data-preferences')return fulfill({hiddenKeys:emptyHiddenKeys})
+     if(path==='/trada/stoka/api/inspection/risk-badges')return fulfill({counts:emptyRiskCounts,firstTargets:emptyRiskTargets,incomplete:true})
+     if(path==='/trada/stoka/api/data-events'){
+      await route.fulfill({status:200,contentType:'text/event-stream',body:'retry: 60000\n\n'});return true
+     }
      if(fixtureFetch){
       let response=await fixtureFetch(req.url(),{method:req.method()})
       if(app==='seal'&&path.endsWith('/bootstrap')&&response.ok){const body=await response.json();body.feishuBindings=body.feishuBindings.map(binding=>({...binding,status:'skipped'}));response=new Response(JSON.stringify(body),{headers:{'content-type':'application/json'}})}
@@ -99,28 +108,38 @@ export async function replay(run: any) {
      await run.capture(page, `identity-${entry.key}-${width}-preview`)
     }else{
      if(width===390)await page.locator('.mobile-menu-toggle').click();else await page.getByRole('button',{name:'用户菜单',exact:true}).click()
-     await page.getByRole(width===390?'button':'menuitem',{name:'飞书设置',exact:true}).click()
-     await page.getByRole('button',{name:'绑定飞书账号',exact:true}).waitFor()
-     assert.equal(await page.getByRole('dialog',{name:'飞书设置',exact:true}).count(),1)
-     result.checks.push('actual-app-identity-entry-opens-single-settings-dialog')
-     await run.capture(page, `identity-${entry.key}-${width}-dialog`)
-     await page.getByRole('dialog',{name:'飞书设置',exact:true}).getByRole('button',{name:'关闭弹窗',exact:true}).click()
-     await page.getByRole('dialog',{name:'飞书设置',exact:true}).waitFor({state:'hidden'})
-     result.checks.push('dialog-close')
+     const entryButton = page.getByRole(width===390?'button':'menuitem',{name:'飞书设置',exact:true})
+     let settings = page
+     if(app==='platform') {
+      await entryButton.click()
+     } else {
+      // Serve the real PassAuth page from its own local Vite server.
+      await context.route(`${service.origin}/trada/passauth/?*`, async route => {
+       const url = new URL(route.request().url())
+       assert.equal(url.searchParams.get('view'),'feishu')
+       assert.equal(url.searchParams.get('integration'),'personal')
+       await route.fulfill({status:302,headers:{location:`${platform.origin}/${url.search}`}})
+      })
+      const opened = context.waitForEvent('page')
+      await entryButton.click()
+      settings = await opened
+     }
+     await settings.getByRole('button',{name:'绑定飞书账号',exact:true}).waitFor()
+     assert.equal(await settings.getByRole('dialog',{name:'飞书设置',exact:true}).count(),0)
+     result.checks.push('actual-app-identity-entry-opens-personal-settings')
+     await run.capture(settings, `identity-${entry.key}-${width}-settings`)
      failIdentity=true
-     if(width===390){if(!await page.getByRole('button',{name:'飞书设置',exact:true}).isVisible())await page.locator('.mobile-menu-toggle').click()}
-     else await page.getByRole('button',{name:'用户菜单',exact:true}).click()
-     await page.getByRole(width===390?'button':'menuitem',{name:'飞书设置',exact:true}).click()
-     await page.getByRole('dialog',{name:'登录已过期',exact:true}).waitFor()
-     assert.equal(await page.getByRole('dialog',{name:'飞书设置',exact:true}).count(),0)
-     await run.capture(page, `identity-${entry.key}-${width}-401`)
-     result.checks.push('identity-401-closes-settings-and-raises-actual-app-session-gate')
+     await settings.reload()
+     await settings.getByRole('dialog',{name:'登录已过期',exact:true}).waitFor()
+     assert.equal(await settings.getByRole('button',{name:'绑定飞书账号',exact:true}).count(),0)
+     await run.capture(settings, `identity-${entry.key}-${width}-401`)
+     result.checks.push('identity-401-raises-passauth-session-gate')
     }
 
    })
   }
-  }finally{await service.close()}
+  }finally{if(service!==platform) await service.close()}
  }
- }finally{if(previousWindow===undefined)Reflect.deleteProperty(globalThis,'window');else globalThis.window=previousWindow}
+ }finally{await platform.close();if(previousWindow===undefined)Reflect.deleteProperty(globalThis,'window');else globalThis.window=previousWindow}
  assert.equal(run.report.cases.filter(result=>result.suite==='identity').length,suite.expectedCases)
 }

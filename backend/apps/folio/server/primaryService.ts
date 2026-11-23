@@ -4,7 +4,7 @@ import { externalLinks, textCell } from './feishuCodec.js'
 import { FEISHU_AUTO_NUMBER_PREFIXES, LEGACY_AUTO_NUMBER_PREFIXES, FeishuError, FOLIO_KINDS, matchesAutoNumber, type AutoNumberKind, type FeishuKind, type ExternalField, type ExternalRecord, type createFeishuClient, type FeishuBackupConfig } from './feishuClient.js'
 import { locationCode } from './primaryStore.js'
 import type { Repository } from './repository.js'
-import type { ProjectionStatus, ProjectionSummary } from './projectionService.js'
+import type { ProjectionFailure, ProjectionStatus, ProjectionSummary } from './projectionService.js'
 
 const idField = 'Folio ID'
 const codeField = 'Folio编号'
@@ -16,7 +16,7 @@ type Projection = { run(): Promise<ProjectionSummary>; status(): ProjectionStatu
 const scalar = (value: unknown) => value === undefined || value === null ? null : textCell(value)
 
 /** Folio owns business fields. Configured automatic numbers are assigned by Feishu. */
-export function createPrimaryService(repository: Repository, client: ReturnType<typeof createFeishuClient<FeishuBackupConfig>> | null, projection?: Projection, automatic?: { run(): Promise<{ errors: number; error: string }> }) {
+export function createPrimaryService(repository: Repository, client: ReturnType<typeof createFeishuClient<FeishuBackupConfig>> | null, projection?: Projection, automatic?: { run(): Promise<{ errors: number; error: string; failures?: ProjectionFailure[] }> }) {
   const store = repository.primary
   if (!store || repository.readModel) throw new Error('Folio 正式资料服务要求独立的正式资料库')
   if (client && !client.config.tables.skus && !repository.unifiedProducts) throw new Error('退役飞书旧规格表需要已完成产品合并的正式资料库')
@@ -37,8 +37,15 @@ export function createPrimaryService(repository: Repository, client: ReturnType<
     try {
       const intake = await automatic?.run()
       const result = await projection?.run()
-      const success = result?.status === 'succeeded' && !intake?.errors
-      for (const job of jobs) store!.finish(job.recordId, 'projection', job.version, success ? 'succeeded' : 'failed', success ? null : intake?.error || (projection ? '应用同步未完成，请重试' : '应用同步尚未配置'))
+      const failures = [...(result?.failures ?? []), ...(intake?.failures ?? [])]
+      for (const job of jobs) {
+        const failed = failures.find(entry => entry.recordId === job.recordId || !entry.recordId)
+        const error = failed?.error ?? (
+          !result || result.status === 'unconfigured' ? '应用同步尚未配置' :
+          result.status === 'failed' && !result.failures || intake?.errors && !intake.failures ? '应用同步未完成，请重试' : null
+        )
+        store!.finish(job.recordId, 'projection', job.version, error ? 'failed' : 'succeeded', error)
+      }
       return intake?.errors ? { ...result, status: 'failed', errors: (result?.errors ?? 0) + intake.errors, conflicts: result?.conflicts ?? 0 } : result ?? { status: 'unconfigured', errors: 0, conflicts: 0 }
     } catch { for (const job of jobs) store!.finish(job.recordId, 'projection', job.version, 'failed', '应用同步失败，请重试'); return { status: 'failed', errors: 1, conflicts: 0 } }
   }

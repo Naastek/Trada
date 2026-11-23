@@ -153,10 +153,13 @@ it('rejects unauthenticated, forged, stale and ineligible intake without grantin
 
 it.each([false, { stoka: { baseUrl: 'http://127.0.0.1:1', token } }])('reports missing or unreachable consumer configuration as failed for eligible records (%j)', async configured => {
   const f = await fixture(configured)
-  if (configured) await f.create('groups', { 集团名称: 'QA 无法连接的客户集团', 往来角色: ['客户'] })
+  const group = configured ? await f.create('groups', { 集团名称: 'QA 无法连接的客户集团', 往来角色: ['客户'] }) : null
   const entity = await f.create('entities', customerFields)
   const sent = await f.sync()
-  expect(sent.body.primary.deliveries.find((job: { recordId: string; target: string }) => job.recordId === entity.id && job.target === 'projection')?.state).toBe('failed')
+  const projectionState = (id: string) => sent.body.primary.deliveries
+    .find((job: { recordId: string; target: string }) => job.recordId === id && job.target === 'projection')?.state
+  expect(projectionState(entity.id)).toBe(configured ? 'succeeded' : 'failed')
+  if (group) expect(projectionState(group.id)).toBe('failed')
 })
 
 it('keeps available records eligible for FormDesk when an older client submits an empty status', async () => {

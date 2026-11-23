@@ -8,6 +8,12 @@
   padding: clamp(20px, 4vw, 48px);
 }
 
+/* Keep authentication and the initial loading screen independent of downloaded fonts. */
+.login-shell,
+.trada-fullscreen-state {
+  font-family: var(--font-system);
+}
+
 .trada-fullscreen-state {
   align-content: center;
   justify-items: center;

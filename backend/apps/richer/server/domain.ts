@@ -685,7 +685,7 @@ export type CashTimelinePoint = {
 }
 
 export type CashExcludedComponent = {
-  component: 'purchase_cost' | 'sales_receipt' | 'freight' | 'direct_cost' | 'contract_amount' | 'non_cny'
+  component: 'purchase_cost' | 'sales_receipt' | 'freight' | 'direct_cost' | 'contract_amount' | 'other_cost' | 'non_cny'
   amount: string | null
   reason: string
 }
@@ -693,12 +693,13 @@ export type CashExcludedComponent = {
 export type CashPeakComponent = {
   executionId: string | null
   contractAmountItemId?: string
+  otherCostItemId?: string
   dealId: string
-  component: 'purchase_cost' | 'sales_receipt' | 'contract_amount'
+  component: 'purchase_cost' | 'sales_receipt' | 'contract_amount' | 'other_cost'
   date: string
   amount: string
   direction: 'outflow' | 'inflow'
-  status: 'estimated' | ContractAmountStatus
+  status: OtherCostItem['status'] | ContractAmountStatus
 }
 
 export type EstimatedPeakCashOccupation = {
@@ -712,7 +713,7 @@ export type EstimatedPeakCashOccupation = {
   observationEndDate: string | null
   timeline: CashTimelinePoint[]
   peakComponents: CashPeakComponent[]
-  includedComponents: Array<'purchase_cost' | 'sales_receipt' | 'contract_amount'>
+  includedComponents: Array<'purchase_cost' | 'sales_receipt' | 'contract_amount' | 'other_cost'>
   excludedComponents: CashExcludedComponent[]
   warnings: string[]
 }

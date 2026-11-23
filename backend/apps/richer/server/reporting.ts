@@ -26,6 +26,8 @@ export type ReportingExecutionContext = {
   salePaymentDays: number | null
   purchaseCashBaseDate: string
   saleCashBaseDate: string
+  confirmedPurchaseAmount?: string
+  confirmedSaleAmount?: string
 }
 
 export type ReportingContractAmountContext = {
@@ -59,7 +61,7 @@ export function buildContractAmountSummary(contexts: ReportingContractAmountCont
   }
 }
 
-function confirmedSettlementPeriodEnd(execution: Execution, direction: SettlementPeriod['direction'], periods: SettlementPeriod[]) {
+function confirmedSettlementCash(execution: Execution, direction: SettlementPeriod['direction'], periods: SettlementPeriod[]) {
   const contractId = direction === 'payable' ? execution.purchaseContractId : execution.saleContractId
   const isLegacyExecution = !execution.purchaseContractId && !execution.saleContractId
   const matching = periods.filter(period => {
@@ -70,13 +72,19 @@ function confirmedSettlementPeriodEnd(execution: Execution, direction: Settlemen
     return Boolean(currentRevision?.lines.some(line => line.executionId === execution.id))
   })
   if (matching.length === 0) return null
-  return matching.sort((left, right) => left.periodEnd.localeCompare(right.periodEnd))[0]!.periodEnd
+  const period = matching.sort((left, right) => left.periodEnd.localeCompare(right.periodEnd))[0]!
+  const revision = period.revisions.find(row => row.revisionNumber === period.currentRevision)!
+  return { date: period.periodEnd, amount: revision.lines.find(line => line.executionId === execution.id)!.confirmedAmount }
 }
 
 export function deriveCashBaseDates(execution: Execution, periods: SettlementPeriod[]) {
+  const purchase = confirmedSettlementCash(execution, 'payable', periods)
+  const sale = confirmedSettlementCash(execution, 'receivable', periods)
   return {
-    purchaseCashBaseDate: confirmedSettlementPeriodEnd(execution, 'payable', periods) ?? execution.executionDate,
-    saleCashBaseDate: confirmedSettlementPeriodEnd(execution, 'receivable', periods) ?? execution.executionDate,
+    purchaseCashBaseDate: purchase?.date ?? execution.executionDate,
+    saleCashBaseDate: sale?.date ?? execution.executionDate,
+    ...(purchase?.amount !== undefined ? { confirmedPurchaseAmount: purchase.amount } : {}),
+    ...(sale?.amount !== undefined ? { confirmedSaleAmount: sale.amount } : {}),
   }
 }
 
@@ -114,7 +122,7 @@ function sum(values: string[]) {
   return sumDecimals(values.map(value => DecimalValue.parse(value)))
 }
 
-export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutionContext[], contractAmounts: ReportingContractAmountContext[] = []): EstimatedPeakCashOccupation {
+export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutionContext[], contractAmounts: ReportingContractAmountContext[] = [], otherCosts: ReportingOtherCostContext[] = []): EstimatedPeakCashOccupation {
   const dailyFlows = new Map<string, DecimalValue>()
   const includedEvents: EstimatedPeakCashOccupation['peakComponents'] = []
   const warnings = new Set<string>()
@@ -134,14 +142,14 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
 
   const addEvent = (context: ReportingExecutionContext, component: 'purchase_cost' | 'sales_receipt', date: string, amount: DecimalValue, direction: 'outflow' | 'inflow') => {
     addFlow(date, direction === 'outflow' ? amount.multiply(DecimalValue.parse('-1')) : amount)
-    includedEvents.push({ executionId: context.execution.id, dealId: context.deal.id, component, date, amount: amount.toString(2), direction, status: 'estimated' })
+    includedEvents.push({ executionId: context.execution.id, dealId: context.deal.id, component, date, amount: amount.toString(2), direction, status: (component === 'purchase_cost' ? context.confirmedPurchaseAmount : context.confirmedSaleAmount) === undefined ? 'estimated' : 'confirmed' })
   }
 
   for (const context of cnyContexts) {
     const { execution, purchasePaymentDays, salePaymentDays, purchaseCashBaseDate, saleCashBaseDate } = context
     const snapshot = execution.profitSnapshot
-    const purchase = DecimalValue.parse(snapshot.purchaseCostAmount)
-    const revenue = DecimalValue.parse(snapshot.revenueAmount)
+    const purchase = DecimalValue.parse(context.confirmedPurchaseAmount ?? snapshot.purchaseCostAmount)
+    const revenue = DecimalValue.parse(context.confirmedSaleAmount ?? snapshot.revenueAmount)
     const freight = DecimalValue.parse(snapshot.freightCostAmount)
     const direct = DecimalValue.parse(snapshot.allocatedDirectCostAmount)
     excludedFreight = excludedFreight.add(freight)
@@ -166,6 +174,27 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
     includedEvents.push({ executionId: null, contractAmountItemId: item.id, dealId: deal.id, component: 'contract_amount', date: cashDate, amount: amount.toString(2), direction, status: item.status })
   }
 
+  let includesOtherCost = false
+  const nonCnyOtherCosts = otherCosts.filter(({ item }) => item.currency !== 'CNY').length
+  for (const { item, deal } of otherCosts) {
+    if (item.currency !== 'CNY') continue
+    const amount = DecimalValue.parse(item.effectiveAmount)
+    if (amount.isZero()) continue
+    if (!item.expectedPaymentDate) {
+      warnings.add('部分其他费用缺少预计收付日期，未纳入预计峰值现金占用')
+      excludedComponents.push({ component: 'other_cost', amount: amount.toString(2), reason: `费用“${item.label}”缺少预计收付日期` })
+      continue
+    }
+    const cashFlow = DecimalValue.fromUnits(0n).subtract(amount)
+    const direction = cashFlow.isGreaterThan(DecimalValue.fromUnits(0n)) ? 'inflow' : 'outflow'
+    addFlow(item.expectedPaymentDate, cashFlow)
+    includedEvents.push({
+      executionId: null, otherCostItemId: item.id, dealId: deal.id, component: 'other_cost',
+      date: item.expectedPaymentDate, amount: (direction === 'inflow' ? cashFlow : amount).toString(2), direction, status: item.status,
+    })
+    includesOtherCost = true
+  }
+
   if (!excludedFreight.isZero()) {
     warnings.add('运费没有明确付款日期，未纳入预计峰值现金占用')
     excludedComponents.push({ component: 'freight', amount: excludedFreight.toString(2), reason: '缺少明确付款日期' })
@@ -182,9 +211,9 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
     warnings.add('部分销售回款缺少冻结的回款账期，未纳入预计峰值现金占用')
     excludedComponents.push({ component: 'sales_receipt', amount: missingSaleTiming.toString(2), reason: '缺少冻结的销售回款账期' })
   }
-  if (nonCnyCount > 0 || nonCnyContractAmountCount > 0) {
+  if (nonCnyCount > 0 || nonCnyContractAmountCount > 0 || nonCnyOtherCosts > 0) {
     warnings.add('非 CNY 执行按币种隔离，暂未纳入 CNY 峰值现金占用')
-    excludedComponents.push({ component: 'non_cny', amount: null, reason: `排除 ${nonCnyCount} 条非 CNY 执行和 ${nonCnyContractAmountCount} 条非 CNY 合同额外金额` })
+    excludedComponents.push({ component: 'non_cny', amount: null, reason: `排除 ${nonCnyCount} 条非 CNY 执行和 ${nonCnyContractAmountCount} 条非 CNY 合同额外金额、${nonCnyOtherCosts} 条非 CNY 其他费用` })
   }
 
   let cumulative = DecimalValue.fromUnits(0n)
@@ -200,7 +229,7 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
   })
   const eventsThrough = (date: string | null): EstimatedPeakCashOccupation['peakComponents'] => date === null
     ? []
-    : includedEvents.filter(event => event.date <= date).sort((left, right) => left.date.localeCompare(right.date) || (left.executionId ?? left.contractAmountItemId ?? '').localeCompare(right.executionId ?? right.contractAmountItemId ?? '') || left.component.localeCompare(right.component))
+    : includedEvents.filter(event => event.date <= date).sort((left, right) => left.date.localeCompare(right.date) || (left.executionId ?? left.contractAmountItemId ?? left.otherCostItemId ?? '').localeCompare(right.executionId ?? right.contractAmountItemId ?? right.otherCostItemId ?? '') || left.component.localeCompare(right.component))
   const peakComponents = eventsThrough(peakDate)
 
   return {
@@ -214,7 +243,7 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
     observationEndDate: timeline.at(-1)?.date ?? null,
     timeline,
     peakComponents,
-    includedComponents: contractAmounts.length ? ['purchase_cost', 'sales_receipt', 'contract_amount'] : ['purchase_cost', 'sales_receipt'],
+    includedComponents: ['purchase_cost', 'sales_receipt', ...(contractAmounts.length ? ['contract_amount' as const] : []), ...(includesOtherCost ? ['other_cost' as const] : [])],
     excludedComponents,
     warnings: [...warnings],
   }
@@ -244,7 +273,7 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[], c
     const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount)).subtract(relationshipCosts)
     const marginRate = marginRateAmount(margin, revenue)
     const cashContexts = cashBuckets.get(`${first.deal.id}\u0000${first.currency}`) ?? rows
-    const cash = first.currency === 'CNY' ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal.id === first.deal.id)) : null
+    const cash = first.currency === 'CNY' ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal.id === first.deal.id), otherCosts.filter(context => context.deal.id === first.deal.id && context.item.currency === first.currency)) : null
     const missingCoreCashTiming = cash?.excludedComponents.some(component => component.component === 'purchase_cost' || component.component === 'sales_receipt') ?? false
     return {
       dealId: first.deal.id,
@@ -303,7 +332,7 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[], c
     }
   }).sort((left, right) => left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
 
-  return { portfolio, marginTrend, estimatedPeakCashOccupation: calculateEstimatedPeakCashOccupation(contexts, contractAmounts) }
+  return { portfolio, marginTrend, estimatedPeakCashOccupation: calculateEstimatedPeakCashOccupation(contexts, contractAmounts, otherCosts) }
 }
 
 function contractAmount(contract: LegalContract) {

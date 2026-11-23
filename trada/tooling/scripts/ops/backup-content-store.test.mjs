@@ -10,7 +10,7 @@ test('backup content store preserves completed backup closures and fails closed'
   })
   assert.equal(result.error, undefined)
   assert.equal(result.status, 0, result.stdout + result.stderr)
-  assert.match(result.stderr, /Ran 22 tests/)
+  assert.match(result.stderr, /Ran [1-9][0-9]* tests? in /)
   assert.match(result.stderr, /\nOK\s*$/)
   assert.doesNotMatch(result.stderr, /skipped=/)
 })

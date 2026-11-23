@@ -74,7 +74,31 @@ export default function App() {
   function updateCost(costId: string, patch: Partial<AdditionalCost>) { update('costs', input.costs.map((cost) => cost.id === costId ? { ...cost, ...patch } : cost)) }
   function chooseRecord(record: SavedCalculation) { setNameError(''); setSelectedId(record.id); setName(record.name); const savedInput = normalizeSavedInput(record.input); setInput(savedInput); setCustomDays(customDayModes(savedInput)); setResult(record.result); setMenuOpen(false); setSuccess(''); replaceCalculationId(record.id) }
   function newCalculation() { setNameError(''); setSelectedId(null); setName(''); setInput(emptyInput()); setCustomDays({ purchase: false, sale: false }); setResult(null); setSuccess(''); setMenuOpen(false); replaceCalculationId(null) }
-  async function save() { if (saving) return; if (!name.trim()) { setNameError('请填写测算名称'); return }; setNameError(''); setFeedbackAction('save'); setSaving(true); setError(''); try { const payload = selectedId ? await calculatorApi.update(selectedId, name, input) : await calculatorApi.create(name, input); setRecords((current) => [payload.calculation, ...current.filter((record) => record.id !== payload.calculation.id)]); setSelectedId(payload.calculation.id); setResult(payload.calculation.result); setSuccess('计算记录已保存'); replaceCalculationId(payload.calculation.id) } catch (cause) { setError((cause instanceof ApiError && cause.message) || '保存失败') } finally { setSaving(false) } }
+  async function save() {
+    if (saving) return
+    if (!name.trim()) { setNameError('请填写测算名称'); return }
+    const selected = records.find(record => record.id === selectedId)
+    if (selectedId && !selected) { setError('保存记录不存在，请重新打开记录'); return }
+    setNameError('')
+    setFeedbackAction('save')
+    setSaving(true)
+    setError('')
+    try {
+      const payload = selected
+        ? await calculatorApi.update(selected.id, selected.version, name, input)
+        : await calculatorApi.create(name, input)
+      const saved = payload.calculation
+      setRecords(current => [saved, ...current.filter(record => record.id !== saved.id)])
+      setSelectedId(saved.id)
+      setResult(saved.result)
+      setSuccess('计算记录已保存')
+      replaceCalculationId(saved.id)
+    } catch (cause) {
+      setError((cause instanceof ApiError && cause.message) || '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
   async function removeRecord() { if (!selectedId || saving) return; const recordId = selectedId; const recordName = name || '当前记录'; if (!(await confirm({ title: '删除盈利测算记录', message: `确定删除“${recordName}”吗？`, impact: ['删除后无法恢复该份盈利测算记录。'], confirmLabel: '删除记录' }))) return; setFeedbackAction('delete'); setSaving(true); setError(''); try { await calculatorApi.remove(recordId); setRecords((current) => current.filter((record) => record.id !== recordId)); newCalculation() } catch (cause) { setError((cause instanceof ApiError && cause.message) || '删除失败') } finally { setSaving(false) } }
   async function logout() { if (loggingOut) return; setLoggingOut(true); setLogoutError(''); try { await calculatorApi.logout(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
   const recordNav = (mobile = false) => {
