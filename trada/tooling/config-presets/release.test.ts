@@ -66,14 +66,15 @@ test('browser and public artifacts retain only version identity', async () => {
   assert.equal(identity.source.commit, metadata.source.commit)
 })
 
-test('launcher and compiled application use one release identity without changing the inline CSP script', async () => {
+test('launcher and compiled application use one release identity with the external session script', async () => {
   const metadata = await resolveReleaseMetadata({ repoRoot, includeWorkingTree: true })
   const template = await readFile(new URL('../../../frontend/apps/platform/static/index.html', import.meta.url), 'utf8')
   const result = renderReleaseLauncher(template, metadata)
   assert.ok(result.includes(`Trada v${metadata.trada.version}`))
   assert.ok(result.includes(metadata.source.commit))
   assert.doesNotMatch(result, /版本信息待构建/)
-  assert.equal(result.match(/<script>[\s\S]*?<\/script>/)?.[0], template.match(/<script>[\s\S]*?<\/script>/)?.[0])
+  assert.match(result, /<script type="module" src="\/trada\/install\.js"><\/script>/)
+  assert.doesNotMatch(result, /<script>/)
   assert.throws(() => renderReleaseLauncher('<html></html>', metadata), /exactly one/)
   assert.throws(() => renderReleaseLauncher(template + template, metadata), /exactly one/)
 })
@@ -108,6 +109,9 @@ test('real Vite build makes restrictive copied public assets readable and exclud
     for (const relative of ['dist/favicon.svg', 'dist-selector/styles.css', 'dist-selector/index.html', 'dist-selector/typography.css']) {
       assert.equal((await stat(join(appRoot, relative))).mode & 0o777, 0o644, relative)
     }
+    const install = await readFile(join(appRoot, 'dist-selector/install.js'), 'utf8')
+    assert.match(install, /function installMobileRefresh\(/)
+    assert.match(install, /installMobileRefresh\(retrySession\)/)
     assert.equal((await stat(join(appRoot, 'dist-selector/fonts'))).mode & 0o777, 0o755)
     assert.ok(!(await readdir(join(appRoot, 'dist-selector'))).some(name => name.endsWith('.test.mjs')))
     assert.equal((await stat(join(appRoot, 'public/favicon.svg'))).mode & 0o777, 0o600)

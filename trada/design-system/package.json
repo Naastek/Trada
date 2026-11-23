@@ -25,6 +25,7 @@
     "typescript": "~5.9.3"
   },
   "exports": {
+    "./mobileRefresh": "./src/mobileRefresh.ts",
     "./dynamicSummary": {
       "types": "./src/dynamicSummary.tsx",
       "default": "./src/dynamicSummary.tsx"

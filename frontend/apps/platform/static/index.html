@@ -6,7 +6,7 @@
     <link rel="icon" type="image/svg+xml" href="./assets/trada-favicon.svg" />
     <link rel="manifest" href="/trada/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/trada/install-192.png" />
-    <script src="/trada/install.js" defer></script>
+    <script type="module" src="/trada/install.js"></script>
     <title>Trada｜应用切换器</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -17,7 +17,7 @@
           <div class="brand">Trada</div>
           <h1 id="page-title">应用切换器</h1>
           <p class="launcher-version" aria-label="Trada 版本信息待构建">Trada 版本信息待构建</p>
-          <p class="intro" id="session-status" aria-live="polite">正在检查登录状态</p>
+          <p class="intro" id="session-status" aria-live="polite">可从登录入口进入 Trada</p>
         </header>
 
         <nav class="launcher" id="app-launcher" aria-label="Trada 应用" hidden>
@@ -93,164 +93,16 @@
           </div>
         </nav>
 
-        <div class="login-actions" id="login-actions" hidden>
+        <button type="button" class="fallback-link" id="session-retry" hidden>重试登录检查</button>
+
+        <div class="login-actions" id="login-actions">
           <a class="fallback-link" href="/trada/login?next=/trada/">打开登录入口</a>
         </div>
 
         <noscript>
           <p class="intro">需要启用浏览器脚本后才能检查登录状态。</p>
-          <a class="fallback-link" href="/trada/login?next=/trada/">打开登录入口</a>
         </noscript>
       </section>
     </main>
-    <script>
-      ;(() => {
-        const loginPath = '/trada/login?next=/trada/'
-        const status = document.getElementById('session-status')
-        const launcher = document.getElementById('app-launcher')
-        const loginActions = document.getElementById('login-actions')
-        const SESSION_IDLE_TIMEOUT_MS = 60 * 60 * 1000
-        const SESSION_REVOKED_STORAGE_KEY = 'trada:session-revoked-at'
-        let lastActivityAt = Date.now()
-        let idleTimer = null
-        let trusted = false
-        let sessionCheckInFlight = null
-
-        function displayNameFor(account) {
-          const displayName = typeof account.displayName === 'string' ? account.displayName.trim() : ''
-          const username = typeof account.username === 'string' ? account.username.trim() : ''
-          return displayName || username || '当前账号'
-        }
-
-        function showLoginEntry() {
-          window.location.assign(loginPath)
-        }
-
-        function showLoginFallback(message) {
-          status.textContent = message
-          launcher.hidden = true
-          loginActions.hidden = false
-        }
-
-        function showLauncher(account) {
-          status.textContent = `已登录 · ${displayNameFor(account)}`
-          const enabled = new Set((account.grants ?? []).filter(grant => grant.enabled).map(grant => grant.moduleKey))
-          for (const group of launcher.querySelectorAll('.launcher-group')) {
-            const links = Array.from(group.querySelectorAll('a.app-link'))
-            for (const link of links) {
-              const moduleKey = new URL(link.href).pathname.split('/')[2]
-              link.hidden = moduleKey !== 'passauth' && !account.isPlatformAdmin && !enabled.has(moduleKey)
-            }
-            group.hidden = links.every(link => link.hidden)
-          }
-          launcher.hidden = false
-          loginActions.hidden = true
-        }
-
-        async function loadSession({ redirectOnMissing = true } = {}) {
-          if (sessionCheckInFlight) return sessionCheckInFlight
-          sessionCheckInFlight = (async () => {
-            try {
-              const previewResponse = await fetch('/trada/passauth/api/passauth/readonly-preview', {
-                credentials: 'same-origin', cache: 'no-store',
-                headers: { accept: 'application/json' },
-              })
-              if (!previewResponse.ok) throw new Error('身份状态暂不可用')
-              const preview = await previewResponse.json()
-              if (!preview || typeof preview.invalid !== 'boolean' || !Object.prototype.hasOwnProperty.call(preview, 'context')) throw new Error('身份状态无效')
-              if (preview.context !== null || preview.invalid) {
-                launcher.hidden = true
-                window.location.assign('/trada/passauth/')
-                return false
-              }
-              const response = await fetch('/trada/passauth/api/auth/me', {
-                credentials: 'same-origin',
-                headers: { accept: 'application/json', 'x-trada-preview-id': 'none' },
-              })
-
-              if (!response.ok) {
-                if (redirectOnMissing) showLoginEntry()
-                else showLoginFallback('登录已过期，请重新登录')
-                return false
-              }
-
-              const body = await response.json()
-
-              if (!body.account) {
-                if (redirectOnMissing) showLoginEntry()
-                else showLoginFallback('登录已过期，请重新登录')
-                return false
-              }
-
-              if (body.account.mustChangePassword) {
-                showLoginEntry()
-                return false
-              }
-              trusted = body.trusted === true
-              scheduleIdleExpiry()
-              showLauncher(body.account)
-              return true
-            } catch {
-              showLoginFallback('无法检查登录状态，请打开登录入口')
-              return false
-            } finally {
-              sessionCheckInFlight = null
-            }
-          })()
-          return sessionCheckInFlight
-        }
-
-        function scheduleIdleExpiry() {
-          if (idleTimer !== null) window.clearTimeout(idleTimer)
-          if (trusted) return
-          const remaining = Math.max(0, SESSION_IDLE_TIMEOUT_MS - (Date.now() - lastActivityAt))
-          idleTimer = window.setTimeout(() => {
-            if (Date.now() - lastActivityAt >= SESSION_IDLE_TIMEOUT_MS) showLoginEntry()
-            else scheduleIdleExpiry()
-          }, remaining)
-        }
-
-        launcher.addEventListener('click', (event) => {
-          const target = event.target
-          if (!(target instanceof Element)) return
-          const link = target.closest('a.app-link')
-          if (!(link instanceof HTMLAnchorElement)) return
-          event.preventDefault()
-          void (async () => {
-            const sessionActive = await loadSession({ redirectOnMissing: false })
-            if (!sessionActive || link.hidden) return
-            if (trusted) {
-              try {
-                const response = await fetch('/trada/passauth/api/auth/session', {
-                  method: 'POST', credentials: 'same-origin', cache: 'no-store',
-                  headers: { accept: 'application/json' },
-                })
-                if (response.status === 401) return showLoginEntry()
-                if (!response.ok) throw new Error('会话续期失败')
-              } catch {
-                showLoginFallback('无法验证登录状态，请重试')
-                return
-              }
-            }
-            window.location.assign(link.href)
-          })()
-        })
-        window.addEventListener('storage', (event) => {
-          if (event.key === SESSION_REVOKED_STORAGE_KEY && event.newValue !== null) showLoginEntry()
-        })
-        window.addEventListener('focus', () => { void loadSession({ redirectOnMissing: false }) })
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') void loadSession({ redirectOnMissing: false })
-        })
-        for (const eventName of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
-          window.addEventListener(eventName, () => {
-            lastActivityAt = Date.now()
-            scheduleIdleExpiry()
-          }, { passive: true })
-        }
-        scheduleIdleExpiry()
-        void loadSession()
-      })()
-    </script>
   </body>
 </html>

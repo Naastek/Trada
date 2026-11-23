@@ -4,7 +4,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, 
 import {
   columnFilteringFeature, createFilteredRowModel, createSortedRowModel, rowSortingFeature, tableFeatures, useTable,
 } from '@tanstack/react-table'
-import { Ellipsis, Pin, SlidersHorizontal } from 'lucide-react'
+import { ArrowDown, Ellipsis, Pin, SlidersHorizontal } from 'lucide-react'
 import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -294,7 +294,8 @@ export function FolioCatalogTable({
   const [groupBy, setGroupBy] = useState('')
   const [checkedRows, setCheckedRows] = useState<string[]>([])
   const [rangePickSource, setRangePickSource] = useState<string | null>(null)
-  const [rangeEnd, setRangeEnd] = useState<string | null>(null)
+  const [rangePreview, setRangePreview] = useState<{ source: string; end: string } | null>(null)
+  const [rangeDraftColumn, setRangeDraftColumn] = useState<string | null>(null)
   const drag = useRef<{ pointer: number; x: number; y: number; moved: boolean } | null>(null)
   const [batchOpen, setBatchOpen] = useState(false)
   const [assignment, setAssignment] = useState({ key: '', value: '' })
@@ -365,9 +366,12 @@ export function FolioCatalogTable({
   function stageRange(endId: string | null) {
     if (sourceField && typeof sourceValue === 'string') {
       const targets = rangeTargets(endId)
-      if (targets.length) onStageRange?.(targets, sourceField, sourceValue)
+      if (targets.length && sourceColumn) {
+        setRangeDraftColumn(sourceColumn.key)
+        onStageRange?.(targets, sourceField, sourceValue)
+      }
     }
-    setRangeEnd(null)
+    setRangePreview(null)
     setRangePickSource(null)
   }
   function rowAtPointer(event: PointerEvent<HTMLButtonElement>) {
@@ -380,13 +384,13 @@ export function FolioCatalogTable({
     event.currentTarget.setPointerCapture(event.pointerId)
     drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
     setRangePickSource(null)
-    setRangeEnd(null)
+    setRangePreview(null)
   }
   function moveRangeDrag(event: PointerEvent<HTMLButtonElement>) {
     const current = drag.current
     if (current?.pointer !== event.pointerId) return
     current.moved ||= Math.hypot(event.clientX - current.x, event.clientY - current.y) >= 5
-    if (current.moved) setRangeEnd(rowAtPointer(event))
+    if (current.moved) previewRange(rowAtPointer(event))
   }
   function endRangeDrag(event: PointerEvent<HTMLButtonElement>) {
     const current = drag.current
@@ -397,10 +401,13 @@ export function FolioCatalogTable({
   }
   function resetRangeDrag() {
     drag.current = null
-    setRangeEnd(null)
+    setRangePreview(null)
     setRangePickSource(null)
   }
-  const highlightIds = new Set(rangeTargets(rangeEnd).map(record => record.id))
+  function previewRange(end: string | null) {
+    setRangePreview(rangeSource && end ? { source: rangeSource, end } : null)
+  }
+  const highlightIds = new Set(rangeTargets(rangePreview?.source === rangeSource ? rangePreview.end : null).map(record => record.id))
   const visibleRangeIds = displayedRows.filter(record => rangeDraftIds?.includes(record.id) && pendingDraftIds?.includes(record.id)).map(record => record.id)
   const assignColumn = singleSelectColumns.find(({ key }) => key === assignment.key)
   const assignField = assignColumn && catalogColumnField(catalog, assignColumn.key)
@@ -460,7 +467,8 @@ export function FolioCatalogTable({
         const field = onEditCell && editableField(record, column.key)
         const active = Boolean(editing && field && rowEditor?.activeField === field.name)
         const frozenProps = frozenCell(column.key)
-        const highlighted = sourceColumn?.key === column.key && highlightIds.has(record.id)
+        const highlighted = (sourceColumn?.key === column.key && highlightIds.has(record.id)) ||
+          (rangeDraftColumn === column.key && rangeDraftIds?.includes(record.id))
         const target = canDrag && rangePick && sourceColumn?.key === column.key && displayedRows.indexOf(record) > sourceIndex
         const staged = Boolean(field && rangeDraftIds?.includes(record.id) && parkedFields?.[record.id])
         return <td key={column.key} {...frozenProps} className={`folio-data-cell ${frozenProps.className ?? ''}`}
@@ -478,6 +486,8 @@ export function FolioCatalogTable({
               ? <button className="folio-cell-action" type="button" disabled={disabled || Boolean(rowEditor && !edited) || staged && !target}
                   style={active && !rowEditor?.mobile ? { visibility: 'hidden' } : undefined}
                   aria-label={`编辑${headerLabel(column.key)} · ${record.code ?? String(record.fields[catalog.nameField])}`}
+                  onPointerEnter={target ? () => previewRange(record.id) : undefined}
+                  onFocus={target ? () => previewRange(record.id) : undefined}
                   onClick={() => target ? stageRange(record.id) : onEditCell(record, field.name)}>
                   {renderCell(staged ? { ...record, fields: { ...record.fields, ...parkedFields?.[record.id] } } : record, column.key)}
                 </button>
@@ -568,7 +578,7 @@ export function FolioCatalogTable({
             <span>已选 {checkedVisibleRows.length} 行</span>
             <Button variant={visibleBatchDrafts.length ? "secondary" : "primary"} disabled={!bulkEnabled || rangePending || !eligibleAssignments.length}
               onClick={openBatch}>批量修改</Button>
-            {canFill && !rangePending ? <Button onClick={fillDown} title="从当前单选格向下复制（Ctrl+D / ⌘D）">向下填充</Button> : null}
+            {canFill && !rangePending ? <Button onClick={fillDown} title="从当前单选格向下复制（Ctrl+D / ⌘D）">填充已选行</Button> : null}
           </> : null}
           {visibleBatchDrafts.length > 0 && !rangePending ? <Button variant="primary" disabled={disabled} onClick={() => void onSaveBatch?.(visibleBatchDrafts.map(record => record.id))}>
             {hasFailures ? '重试保存' : '保存草稿'}（{visibleBatchDrafts.length} 条）
@@ -576,9 +586,13 @@ export function FolioCatalogTable({
           {batchSummary ? <span role="status">{batchSummary}</span> : null}
         </div>
       ) : null}
-      {rangePick && canDrag ? <div className="folio-batch-controls">
-        <span role="status">请点选同列下方的终点。</span>
-        <Button onClick={resetRangeDrag}>取消选择范围</Button>
+      {canDrag ? <div className="folio-batch-controls" role="group" aria-label="连续填充">
+        <Button icon={<ArrowDown size={16} aria-hidden="true" />} aria-pressed={rangePick}
+          onClick={() => {
+            if (rangePick) resetRangeDrag()
+            else setRangePickSource(rangeSource)
+          }}>向下填充</Button>
+        {rangePick ? <span role="status">点选同列下方的终点，再保存填充。</span> : null}
       </div> : null}
       {rangePending ? <div className="folio-batch-controls">
         <span role="status">填充草稿 {rangeDraftIds?.length} 条{rangeDraftIds?.length !== visibleRangeIds.length ? `，当前可见 ${visibleRangeIds.length} 条` : ''}</span>

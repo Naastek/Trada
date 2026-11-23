@@ -412,7 +412,20 @@ export default function App() {
   // The bootstrap request is intentionally made once when this application mounts.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load() }, [])
-  useEffect(() => { if (!dirty && !contactsDirty && !hasParkedDrafts) return; const handler = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }; window.addEventListener('beforeunload', handler); return () => window.removeEventListener('beforeunload', handler) }, [dirty, contactsDirty, hasParkedDrafts])
+  useEffect(() => {
+    if (!dirty && !contactsDirty && !hasParkedDrafts) return
+    const protectDraft = (event: Event) => event.preventDefault()
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      protectDraft(event)
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    window.addEventListener('trada:before-page-refresh', protectDraft)
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload)
+      window.removeEventListener('trada:before-page-refresh', protectDraft)
+    }
+  }, [dirty, contactsDirty, hasParkedDrafts])
   useEffect(() => {
     if (!returnToFormDeskId || dirty || saving) return
     const handoff = formDeskDraft.current

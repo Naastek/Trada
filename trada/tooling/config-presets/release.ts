@@ -1,3 +1,4 @@
+import { ModuleKind, ScriptTarget, transpileModule } from 'typescript'
 import { cp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,7 +25,7 @@ function escapeHtml(value: string): string {
   })[character]!)
 }
 
-/** Changes only the version element; the launcher's CSP-protected script stays byte-identical. */
+/** Injects the release identity into the static launcher template. */
 export function renderReleaseLauncher(template: string, metadata: ReleaseMetadata): string {
   const marker = /<p class="launcher-version"[^>]*>[\s\S]*?<\/p>/g
   if ([...template.matchAll(marker)].length !== 1) throw new Error('Launcher must contain exactly one version element')
@@ -103,6 +104,14 @@ export function createTradaReleasePlugin({ appKey = 'passauth', launcher = false
       await rm(output, { recursive: true, force: true })
       await mkdir(output, { recursive: true })
       await cp(source, output, { recursive: true, filter: filename => !/\.test\.[cm]?[jt]sx?$/.test(filename) })
+      const [mobileRefresh, install] = await Promise.all([
+        readFile(resolve(repoRoot, 'trada/design-system/src/mobileRefresh.ts'), 'utf8'),
+        readFile(resolve(source, 'install.js'), 'utf8'),
+      ])
+      const { outputText } = transpileModule(mobileRefresh, {
+        compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.ESNext },
+      })
+      await writeFile(resolve(output, 'install.js'), `${outputText}\n${install}`)
       await copyLauncherTypography(repoRoot, output)
       await writeFile(resolve(output, 'index.html'), renderReleaseLauncher(template, metadata))
       preparePublicStatic(output)

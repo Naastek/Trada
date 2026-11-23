@@ -71,7 +71,8 @@ h1 {
   display: none;
 }
 
-.login-actions[hidden] {
+.login-actions[hidden],
+#session-retry[hidden] {
   display: none;
 }
 

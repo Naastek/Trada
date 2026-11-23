@@ -99,3 +99,49 @@ button {
 
 :root[data-theme-scheme="dark"] { color-scheme: dark; }
 :root[data-theme-scheme="light"] { color-scheme: light; }
+
+/* Keep native pan, pinch zoom and text selection. Component drag handles can
+   still opt out of panning with their own touch-action rule. */
+:where(*) {
+  touch-action: manipulation;
+}
+
+html {
+  overscroll-behavior-y: none;
+}
+
+.trada-pull-refresh {
+  position: fixed;
+  z-index: 1000;
+  inset-block-start: calc(env(safe-area-inset-top, 0px) + 0.5rem);
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 2rem;
+  padding: 0.5rem 1rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  pointer-events: none;
+}
+
+.trada-refresh-dialog {
+  max-inline-size: min(22rem, calc(100% - 2rem));
+  padding: 1rem;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.trada-refresh-dialog::backdrop {
+  background: color-mix(in srgb, var(--color-brand-strong) 36%, transparent);
+}
+
+.trada-refresh-dialog p {
+  margin: 0 0 1rem;
+}
+
+.trada-refresh-dialog button {
+  min-height: 44px;
+  margin-inline-end: 0.5rem;
+}

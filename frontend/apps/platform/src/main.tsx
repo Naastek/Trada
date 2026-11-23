@@ -1,3 +1,4 @@
+import { installMobileRefresh } from '@trada/ui/mobileRefresh'
 import { createBrowserPreviewController } from '@trada/shared/browserTransport'
 import { ReadOnlyPreviewBoundary } from '@trada/ui/shell'
 import { StrictMode } from 'react'
@@ -9,6 +10,8 @@ import { ToastProvider } from '@trada/ui/toast'
 import '@trada/ui/motion.css'
 import '@trada/ui/toast.css'
 import './styles.entry.css'
+
+installMobileRefresh()
 
 async function renderPlatformApp() {
   if (import.meta.env.DEV && import.meta.env.VITE_DESIGN_MODE === 'true') {

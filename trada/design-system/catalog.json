@@ -33,6 +33,22 @@
   },
   "entries": [
     {
+      "entry": "./mobileRefresh",
+      "source": "trada/design-system/src/mobileRefresh.ts",
+      "layer": "foundation",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "识别页面顶部下拉，保留编辑、滚动和缩放手势",
+      "excludes": ["业务数据与权限"],
+      "members": [{ "layer": "foundation", "names": ["installMobileRefresh"] }],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        { "app": "folio", "source": "frontend/apps/folio/src/main.tsx", "import": "@trada/ui/mobileRefresh" },
+        { "app": "passauth", "source": "frontend/apps/platform/src/main.tsx", "import": "@trada/ui/mobileRefresh" }
+      ],
+      "evidence": [{ "kind": "source", "path": "trada/design-system/src/mobileRefresh.ts" }]
+    },
+    {
       "entry": "./dynamicSummary",
       "source": "trada/design-system/src/dynamicSummary.tsx",
       "layer": "pattern",
@@ -1649,6 +1665,7 @@
     }
   ],
   "modules": {
+    "trada/design-system/src/mobileRefresh.ts": { "layer": "foundation", "owner": "@trada/ui" },
     "trada/design-system/src/appSwitch.ts": {
       "layer": "integration",
       "owner": "@trada/ui",

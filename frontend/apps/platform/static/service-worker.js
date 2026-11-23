@@ -9,7 +9,7 @@ const offlinePage = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Trada｜请重新联网</title>
   <style>
-    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #15241f; background: #f1f5ec; }
+    :root { touch-action: manipulation; color-scheme: light; font-family: system-ui, sans-serif; color: #15241f; background: #f1f5ec; }
     body { min-height: 100dvh; display: grid; place-items: center; margin: 0; }
     main { max-width: 28rem; padding: 1.5rem; }
     h1 { font-size: 1.5rem; margin-block: 0.5rem; }

@@ -15,6 +15,7 @@ import {
 } from '../../../../trada/design-system/test/css-test-utils.mjs'
 
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
+const installScript = await readFile(new URL('./install.js', import.meta.url), 'utf8')
 const favicon = await readFile(new URL('../public/assets/trada-favicon.svg', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
 const formDeskStyles = await readCssSource(new URL('../../formdesk/src/App.styles.css', import.meta.url))
@@ -92,19 +93,77 @@ test('offline launch handles only entry navigations and preserves online respons
   assert.equal(navigate('https://other.example/trada/'), undefined)
 })
 
+function runLauncher(fetch) {
+  const navigations = []
+  const elements = new Map()
+  let pullToRefresh
+  const window = { location: { assign: path => navigations.push(path) }, addEventListener() {}, setTimeout() { return 1 }, clearTimeout() {} }
+  const document = {
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, { hidden: true, addEventListener(name, callback) { this[name] = callback }, querySelectorAll() { return [] } })
+      return elements.get(id)
+    },
+    addEventListener() {},
+  }
+  vm.runInNewContext(installScript, {
+    window, document, navigator: {}, Date, AbortSignal: globalThis.AbortSignal, fetch,
+    installMobileRefresh: callback => { pullToRefresh = callback },
+  })
+  return { navigations, elements, refresh: pullToRefresh }
+}
+
+const flushLauncher = () => new Promise(resolve => setImmediate(resolve))
+
 test('root launcher routes active or invalid previews to the shared recovery UI before ordinary session checks', async () => {
   for (const preview of [{ context: { id: 'synthetic' }, invalid: false }, { context: null, invalid: true }]) {
-    const navigations = [], requests = []
-    const elements = new Map()
-    const window = { location: { assign: path => navigations.push(path) }, addEventListener() {}, setTimeout() { return 1 }, clearTimeout() {} }
-    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, { hidden: false, addEventListener() {} }); return elements.get(id) }, addEventListener() {} }
-    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-    vm.runInNewContext(scripts.at(-1)[1], { window, document, Date, fetch: async path => { requests.push(path); return { ok: true, json: async () => preview } } })
-    await new Promise(resolve => setImmediate(resolve))
+    const requests = []
+    const { navigations, elements } = runLauncher(async path => {
+      requests.push(path)
+      return { ok: true, json: async () => preview }
+    })
+    await flushLauncher()
     assert.deepEqual(requests, ['/trada/passauth/api/passauth/readonly-preview'])
     assert.deepEqual(navigations, ['/trada/passauth/'])
     assert.equal(elements.get('app-launcher').hidden, true)
   }
+})
+
+test('login check timeout exposes retry and shares one request with pull to refresh', async () => {
+  let rejectRequest
+  const requests = []
+  const { navigations, elements, refresh } = runLauncher(async (path, options) => {
+    requests.push(path)
+    assert.equal(options.cache, 'no-store')
+    assert.ok(options.signal instanceof globalThis.AbortSignal)
+    if (requests.length === 1) return new Promise((_, reject) => { rejectRequest = reject })
+    return { ok: true, json: async () => path.endsWith('readonly-preview')
+      ? { context: null, invalid: false }
+      : { account: { displayName: '示例用户', grants: [] } } }
+  })
+  refresh()
+  assert.equal(requests.length, 1)
+  rejectRequest(new globalThis.DOMException('Timed out', 'TimeoutError'))
+  await flushLauncher()
+  assert.equal(elements.get('session-retry').hidden, false)
+  assert.equal(elements.get('app-launcher').hidden, true)
+  assert.deepEqual(navigations, [])
+
+  elements.get('session-retry').click()
+  refresh()
+  await flushLauncher()
+  assert.equal(requests.length, 3)
+  assert.equal(elements.get('app-launcher').hidden, false)
+  assert.match(elements.get('session-status').textContent, /示例用户/)
+})
+
+test('PassAuth service errors keep the launcher on the retry screen', async () => {
+  const { navigations, elements } = runLauncher(async path => path.endsWith('readonly-preview')
+    ? { ok: true, json: async () => ({ context: null, invalid: false }) }
+    : { ok: false, status: 503 })
+  await flushLauncher()
+  assert.deepEqual(navigations, [])
+  assert.equal(elements.get('session-retry').hidden, false)
+  assert.equal(elements.get('app-launcher').hidden, true)
 })
 
 function escapeRegExp(value) {
@@ -157,10 +216,11 @@ function staticLauncherGroups(source) {
 test('root page shows an authenticated app switcher and keeps the login fallback for guests', () => {
   assert.match(html, /Trada/)
   assert.match(html, /应用切换器/)
-  assert.match(html, /正在检查登录状态/)
-  assert.match(html, /已登录/)
-  assert.match(html, /\/trada\/passauth\/api\/auth\/me/)
-  assert.match(html, /credentials: 'same-origin'/)
+  assert.match(html, /<script type="module" src="\/trada\/install\.js"><\/script>/)
+  assert.match(installScript, /正在检查登录状态/)
+  assert.match(installScript, /已登录/)
+  assert.match(installScript, /\/trada\/passauth\/api\/auth\/me/)
+  assert.match(installScript, /credentials: 'same-origin'/)
   for (const option of TRADA_APP_SWITCH_OPTIONS) {
     assert.match(
       html,
@@ -216,13 +276,13 @@ test('Trada launcher is a build template and never silently falls back to a stal
 })
 
 test('root switcher revalidates stale sessions before navigation and reacts to shared revocation', () => {
-  assert.match(html, /SESSION_REVOKED_STORAGE_KEY/)
-  assert.match(html, /window\.addEventListener\('storage'/)
-  assert.match(html, /document\.addEventListener\('visibilitychange'/)
-  assert.match(html, /window\.addEventListener\('focus'/)
-  assert.match(html, /launcher\.addEventListener\('click'/)
-  assert.match(html, /await loadSession\(\{ redirectOnMissing: false \}\)/)
-  assert.match(html, /SESSION_IDLE_TIMEOUT_MS/)
+  assert.match(installScript, /SESSION_REVOKED_STORAGE_KEY/)
+  assert.match(installScript, /window\.addEventListener\('storage'/)
+  assert.match(installScript, /document\.addEventListener\('visibilitychange'/)
+  assert.match(installScript, /window\.addEventListener\('focus'/)
+  assert.match(installScript, /launcher\.addEventListener\('click'/)
+  assert.match(installScript, /await loadSession\(\{ redirectOnMissing: false \}\)/)
+  assert.match(installScript, /SESSION_IDLE_TIMEOUT_MS/)
 })
 
 test('root page exposes the same explicit browser identity contract as runtime Apps', () => {
