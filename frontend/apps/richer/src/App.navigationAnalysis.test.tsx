@@ -171,11 +171,11 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '编辑业务组' }))
     expect(screen.getByRole('dialog', { name: '编辑业务组' })).toBeInTheDocument()
   })
-  it('locks a group-started business-portfolio workflow to the parent without copying its name', async () => {
+  it('prefills and submits the parent ownership in business map workflows', async () => {
     const mapDeal = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货' }
     const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
     window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree')
-    mockApi({
+    const fetch = mockApi({
       [`${API}/bootstrap`]: { ...base, businessPortfolios: [{ id: 'bp-1', customerGroupId: 'cg-1', name: '华南现货', status: 'active', createdByAuthUserId: 'u-1', createdAt: '', updatedAt: '' }], capabilities: { ...base.capabilities, createBusinessPortfolios: true } },
       [`${API}/trade-deals`]: { tradeDeals: [mapDeal] },
     })
@@ -190,6 +190,17 @@ describe('Richer management accounting workspace', () => {
     const dealDialog = screen.getByRole('dialog', { name: '新建具体业务' })
     expect(within(dealDialog).getByLabelText('往来集团')).toHaveTextContent('广州往来集团')
     expect(within(dealDialog).getByLabelText('业务组')).toHaveTextContent('华南现货')
+    fireEvent.click(within(dealDialog).getByRole('combobox', { name: '选择品名' }))
+    fireEvent.click(screen.getByRole('option', { name: /标准铜精矿/ }))
+    fireEvent.click(within(dealDialog).getByRole('combobox', { name: '选择业务负责人' }))
+    fireEvent.click(screen.getByRole('option', { name: '销售甲' }))
+    fireEvent.click(within(dealDialog).getByRole('button', { name: '完成录入' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/input-drafts/draft-1/submit`, expect.objectContaining({ method: 'POST' })))
+    const createRequest = fetch.mock.calls.find(([url, init]) => String(url) === `${API}/input-drafts` && init?.method === 'POST')
+    expect(JSON.parse(String(createRequest?.[1]?.body))).toMatchObject({
+      formKind: 'trade_deal',
+      fields: { customerGroupId: 'cg-1', businessPortfolioId: 'bp-1', productId: 'prod-1', ownerAuthUserId: 'u-sales' },
+    })
   })
   it('falls back from a URL-selected page the actor cannot access and normalizes the URL', async () => {
     const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
