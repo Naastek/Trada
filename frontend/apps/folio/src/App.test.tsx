@@ -470,6 +470,25 @@ describe('Folio runtime', () => {
     expect(screen.queryByText('供应商 · 1 条')).toBeNull()
   })
 
+  it('displays the saved grouping on the first render of catalog records', async () => {
+    let respond!: (response: Response) => void
+    const grouping = new Promise<Response>(resolve => { respond = resolve })
+    const taggedRecord = { ...record, fields: { ...record.fields, 往来角色: ['供应商'] } }
+    vi.mocked(fetch).mockImplementation(async url => {
+      if (String(url).endsWith('/bootstrap')) return json({ ...boot, records: [taggedRecord] })
+      if (String(url).endsWith('/catalog-grouping/groups')) return grouping
+      return json({})
+    })
+    renderFolio()
+    const table = await screen.findByRole('table')
+    expect(within(table).queryByText('华东集团')).toBeNull()
+
+    await act(async () => respond(json({ field: '往来角色' })))
+    const [, group, data] = within(table).getAllByRole('row')
+    expect(group).toHaveTextContent('供应商 · 1 条')
+    expect(data).toHaveTextContent('华东集团')
+  })
+
   it('keeps a temporary grouping local and saves no grouping only on explicit request', async () => {
     const writes: string[] = []
     let field = '往来角色'
@@ -851,7 +870,7 @@ describe('Folio runtime', () => {
     for (const label of ['编号', '地点名称', '所属集团', '详细地址', '资料状态', '保存与同步']) {
       expect(screen.getByRole('columnheader', { name: label })).toBeInTheDocument()
     }
-    const row = within(screen.getByText('FL-000011').closest('tr')!)
+    const row = within((await screen.findByText('FL-000011')).closest('tr')!)
     expect(row.getByText(label)).toBeInTheDocument()
     fireEvent.click(row.getByRole('button', { name: '编辑资料状态 · FL-000011' }))
     const inline = within(screen.getByRole('row', { name: '地点行编辑' }))
@@ -1409,7 +1428,7 @@ describe('Folio runtime', () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, actor: { ...boot.actor, isPlatformAdmin: false }, sync: { ...boot.sync, projection } }) : json({ record }))
     renderFolio()
     const readout = await screen.findByRole('button', { name: /应用资料更新最近成功/ })
-    fireEvent.click(screen.getByRole('button', { name: /^查看资料 · / }))
+    fireEvent.click(await screen.findByRole('button', { name: /^查看资料 · / }))
     await screen.findByRole('dialog', { name: '编辑往来集团' })
     fireEvent.click(readout)
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
