@@ -9,6 +9,7 @@ import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'reac
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button } from '@trada/ui/controls'
+import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { SearchField } from '@trada/ui/form'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar } from '@trada/ui/table'
 import type { Catalog, CatalogField, FolioRecord } from './api'
@@ -54,6 +55,7 @@ type CatalogRowEditor = {
   mobile?: boolean
   activeField?: string
   activeValue?: unknown
+  draftFields?: Record<string, unknown>
   draftUnit?: unknown
   renderCell: (key: string) => ReactNode
   actions: ReactNode
@@ -82,6 +84,11 @@ export type FolioCatalogTableProps = {
   onToggleFrozen?: (key: string) => void
   onStageSelect?: (records: readonly FolioRecord[], field: CatalogField, value: string) => void
   pendingDraftIds?: readonly string[]
+  batchDraftIds?: readonly string[]
+  failedDraftIds?: readonly string[]
+  onSaveBatch?: (ids: readonly string[]) => Promise<void>
+  batchSummary?: string
+  parkedFields?: Record<string, Record<string, unknown>>
   parkedUnits?: Record<string, unknown>
   onEditCell?: (record: FolioRecord, field: string) => void
   renderCell: (record: FolioRecord, columnKey: string) => ReactNode
@@ -145,7 +152,7 @@ export function FolioCatalogTable({
   rowEditor,
   onEditCell,
   onStageSelect,
-  pendingDraftIds,
+  pendingDraftIds, batchDraftIds, failedDraftIds, onSaveBatch, batchSummary, parkedFields,
   parkedUnits,
   frozenColumns: frozen,
   onToggleFrozen,
@@ -283,6 +290,7 @@ export function FolioCatalogTable({
   const [filters, setFilters] = useState<Record<string, string[]>>({})
   const [groupBy, setGroupBy] = useState('')
   const [checkedRows, setCheckedRows] = useState<string[]>([])
+  const [batchOpen, setBatchOpen] = useState(false)
   const [assignment, setAssignment] = useState({ key: '', value: '' })
   const edited = rowEditor?.record
   const dimensions = (CATALOG_DIMENSIONS[catalog.key] ?? []).flatMap(name =>
@@ -334,7 +342,19 @@ export function FolioCatalogTable({
   const canFill = bulkEnabled && edited && sourceColumn && editableField(edited, sourceColumn.key) && fillTargets.length > 0 && typeof sourceValue === 'string' && sourceField?.options?.includes(sourceValue)
   const assignColumn = singleSelectColumns.find(({ key }) => key === assignment.key)
   const assignField = assignColumn && catalogColumnField(catalog, assignColumn.key)
-  const assignTargets = assignColumn ? checkedVisibleRows.filter(record => editableField(record, assignColumn.key)) : []
+  const eligibleAssignments = singleSelectColumns.filter(({ key }) => checkedVisibleRows.some(record => editableField(record, key)))
+  const assignTargets = assignColumn && assignField && assignment.value ? checkedVisibleRows.filter(record => {
+    if (!editableField(record, assignColumn.key)) return false
+    const fields = edited?.id === record.id ? rowEditor?.draftFields : parkedFields?.[record.id]
+    const current = fields ? fields[assignField.name] : assignField.name === '资料状态' ? folioRecordStatus(record) : record.fields[assignField.name]
+    return current !== assignment.value
+  }) : []
+  const visibleBatchDrafts = displayedRows.filter(record => batchDraftIds?.includes(record.id))
+  const hasFailures = visibleBatchDrafts.some(record => failedDraftIds?.includes(record.id))
+  function openBatch() {
+    setAssignment({ key: '', value: '' })
+    setBatchOpen(true)
+  }
   function fillDown() {
     if (canFill && sourceField && typeof sourceValue === 'string') onStageSelect?.(fillTargets, sourceField, sourceValue)
   }
@@ -388,7 +408,7 @@ export function FolioCatalogTable({
                   onCheckedChange={checked => setCheckedRows(current => checked ? [...current, record.id] : current.filter(id => id !== record.id))} /> : null}
                 <button className="folio-cell-action folio-code-action" type="button" disabled={disabled || Boolean(rowEditor)}
                   aria-label={`查看资料 · ${code}`} title="打开完整资料详情" onClick={() => onOpen(record)}>{code}</button>
-                {pending ? <span className="folio-pending-draft" title="点击任一可编辑格继续">草稿</span> : null}
+                {pending ? <span className="folio-pending-draft" title="点击任一可编辑格继续">{failedDraftIds?.includes(record.id) ? '草稿待重试' : '草稿'}</span> : null}
               </div>
             : onEditCell && field
               ? <button className="folio-cell-action" type="button" disabled={disabled || Boolean(rowEditor && !edited)}
@@ -471,24 +491,43 @@ export function FolioCatalogTable({
           /> : null}
         </div>
       </TableToolbar>
-      {onStageSelect && checkedVisibleRows.length > 0 ? <div className="folio-batch-controls" role="group" aria-label="给选中行填值">
-        <span>已选 {checkedVisibleRows.length} 行</span>
-        <Button disabled={!canFill} title="选中要填充的行，再点击上方的单选格。快捷键 Ctrl+D"
-          onClick={fillDown}>向下填充</Button>
-        <ChoiceSelectControl label="赋值字段" ariaLabel="统一赋值字段" selectedValues={assignment.key ? [assignment.key] : []}
-          options={singleSelectColumns.filter(({ key }) => checkedVisibleRows.some(record => editableField(record, key)))
-            .map(({ key }) => ({ value: key, label: headerLabel(key) }))}
-          allLabel="选择字段" disabled={!bulkEnabled}
-          onSelectedValuesChange={values => setAssignment({ key: values[0] ?? '', value: '' })} />
-        {assignField ? <ChoiceSelectControl label="赋值选项" ariaLabel="统一赋值选项"
-          selectedValues={assignment.value ? [assignment.value] : []}
-          options={(assignField.options ?? []).map(value => ({ value, label: value }))}
-          allLabel="选择值" disabled={!bulkEnabled}
-          onSelectedValuesChange={values => setAssignment(current => ({ ...current, value: values[0] ?? '' }))} /> : null}
-        <Button disabled={!bulkEnabled || !assignment.value || !assignTargets.length} onClick={() => {
-          if (assignField) onStageSelect(assignTargets, assignField, assignment.value)
-        }}>统一赋值到草稿</Button>
-      </div> : null}
+      {onStageSelect && (checkedVisibleRows.length > 0 || visibleBatchDrafts.length > 0 || batchSummary) ? (
+        <div className="folio-batch-controls" role="group" aria-label="批量修改操作">
+          {checkedVisibleRows.length > 0 ? <>
+            <span>已选 {checkedVisibleRows.length} 行</span>
+            <Button variant={visibleBatchDrafts.length ? "secondary" : "primary"} disabled={!bulkEnabled || !eligibleAssignments.length}
+              onClick={openBatch}>批量修改</Button>
+            {canFill ? <Button onClick={fillDown} title="从当前单选格向下复制（Ctrl+D / ⌘D）">向下填充</Button> : null}
+          </> : null}
+          {visibleBatchDrafts.length > 0 ? <Button variant="primary" disabled={disabled} onClick={() => void onSaveBatch?.(visibleBatchDrafts.map(record => record.id))}>
+            {hasFailures ? '重试保存' : '保存草稿'}（{visibleBatchDrafts.length} 条）
+          </Button> : null}
+          {batchSummary ? <span role="status">{batchSummary}</span> : null}
+        </div>
+      ) : null}
+      {batchOpen ? <Modal open title="批量修改" onClose={() => setBatchOpen(false)}>
+        <div className="folio-batch-form">
+          <p>已选 {checkedVisibleRows.length} 行。只能修改当前筛选中可编辑的单选字段。</p>
+          <ChoiceSelectControl label="字段" ariaLabel="批量修改字段" selectedValues={assignment.key ? [assignment.key] : []}
+            options={eligibleAssignments.map(({ key }) => ({ value: key, label: headerLabel(key) }))}
+            allLabel="选择字段" disabled={!bulkEnabled}
+            onSelectedValuesChange={values => setAssignment({ key: values[0] ?? '', value: '' })} />
+          {assignField ? <ChoiceSelectControl label="值" ariaLabel="批量修改值"
+            selectedValues={assignment.value ? [assignment.value] : []}
+            options={(assignField.options ?? []).map(value => ({ value, label: value }))}
+            allLabel="选择值" disabled={!bulkEnabled}
+            onSelectedValuesChange={values => setAssignment(current => ({ ...current, value: values[0] ?? '' }))} /> : null}
+          {assignment.value ? <p role="status">将修改 {assignTargets.length} 条。应用后生成草稿，保存后生效。</p> : null}
+        </div>
+        <ModalActions align="end">
+          <Button onClick={() => setBatchOpen(false)}>取消</Button>
+          <Button variant="primary" disabled={!bulkEnabled || !assignField || !assignTargets.length} onClick={() => {
+            if (!assignField) return
+            onStageSelect?.(assignTargets, assignField, assignment.value)
+            setBatchOpen(false)
+          }}>应用到草稿</Button>
+        </ModalActions>
+      </Modal> : null}
       </div>
       <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" viewportProps={{ tabIndex: -1, style: { '--folio-frozen-width': `${sticky.width}px` } as CSSProperties }}>
         <table className="folio-table folio-catalog-table" ref={tableRef} onKeyDown={handleFillShortcut}

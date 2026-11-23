@@ -240,6 +240,8 @@ export default function App() {
   const [view, setView] = useState<View>('groups'); const [selected, setSelected] = useState<FolioRecord | null>(null); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('active'); const [sort, setSort] = useState<FolioSort | null>(null)
   const [editingRow, setEditingRow] = useState(false)
   const [parkedDrafts, setParkedDrafts] = useState<Record<string, RowDraft>>({})
+  const [batchIds, setBatchIds] = useState<string[]>([])
+  const [batchSummary, setBatchSummary] = useState<{ kind: string; message: string } | null>(null)
   const hasParkedDrafts = Object.keys(parkedDrafts).length > 0
   const [frozenByCatalog, setFrozenByCatalog] = useState<Record<string, string[]>>({})
   const [focusedField, setFocusedField] = useState('')
@@ -514,14 +516,12 @@ export default function App() {
     const eligible = records.filter(record => record.kind === catalog.key && !record.readonlyFields.includes(field.name)
       && !(field.name === '净重单位' && usesDerivedNetWeight(catalog,
         (record.id === selected?.id && editingRow ? draft : parkedDrafts[record.id]?.fields ?? record.fields)['计量单位'])))
-    if (editingRow && eligible.some(record => record.id === selected?.id) && draft[field.name] !== value) {
-      updateDraft(field.name, value)
-    }
+    const active = editingRow && selected && eligible.some(record => record.id === selected.id) ? selected : null
+    const activeDraft = active ? { record: active, fields: draft, errors: fieldErrors, error, conflict: conflictRecord } : null
     setParkedDrafts(current => {
       const next = { ...current }
       for (const record of eligible) {
-        if (editingRow && record.id === selected?.id) continue
-        const previous = current[record.id] ?? { record, fields: editableFields(record), errors: {} }
+        const previous = activeDraft?.record.id === record.id ? activeDraft : current[record.id] ?? { record, fields: editableFields(record), errors: {} }
         if (previous.fields[field.name] === value) continue
         const fields = changeDraftField(catalog, previous.fields, field.name, value)
         const errors = { ...previous.errors }
@@ -531,6 +531,17 @@ export default function App() {
       }
       return next
     })
+    setBatchIds(current => [...new Set([...current, ...eligible.map(record => record.id)])])
+    setBatchSummary(null)
+    if (active && draft[field.name] !== value) {
+      setEditingRow(false)
+      setSelected(null)
+      setDraft({})
+      setDirty(false)
+      setError('')
+      setFieldErrors({})
+      setConflictRecord(null)
+    }
   }
   async function confirmCatalogChange(options: Parameters<typeof confirm>[0]) {
     const opener = document.activeElement
@@ -542,7 +553,7 @@ export default function App() {
     }
     return confirmed
   }
-  async function abandon() { if (saving || uploading || contactBusy) return false; if ((dirty || contactsDirty) && !(await confirmCatalogChange({ title: '放弃未保存修改', message: '当前修改尚未保存。', impact: ['放弃后，本次修改不会保留。'], confirmLabel: '放弃修改' }))) return false; formDeskDraft.current?.dispose(); formDeskDraft.current = null; setHandoffActive(false); invalidateSourceLookup(); setEditingRow(false); setSelected(null); setDraft({}); setFieldErrors({}); setError(''); setDirty(false); setContactsDirty(false); updateLocation(view); return true }
+  async function abandon() { if (saving || uploading || contactBusy) return false; if ((dirty || contactsDirty) && !(await confirmCatalogChange({ title: '放弃未保存修改', message: '当前修改尚未保存。', impact: ['放弃后，本次修改不会保留。'], confirmLabel: '放弃修改' }))) return false; formDeskDraft.current?.dispose(); formDeskDraft.current = null; setHandoffActive(false); invalidateSourceLookup(); if (editingRow && selected) setBatchIds(current => current.filter(id => id !== selected.id)); setEditingRow(false); setSelected(null); setDraft({}); setFieldErrors({}); setError(''); setDirty(false); setContactsDirty(false); updateLocation(view); return true }
   async function chooseView(next: View) { if (!(await abandon())) return; setContactsDirty(false); setView(next); setWarehouseGroup(''); setQuery(''); setStatusScope('active'); setSort(null); setMenuOpen(false); updateLocation(next, null, 'push', { query: '', statusScope: 'active', sort: null, warehouseGroup: '' }) }
   async function chooseWarehouseGroup(group: string) {
     if (group === activeWarehouseGroup || !(await abandon())) return
@@ -574,6 +585,66 @@ export default function App() {
     } catch { setError('补号未完成，请刷新资料后重试；已有编号不会被覆盖。') }
     finally { setSaving(false) }
   }
+  async function updateExisting(record: FolioRecord, fields: Draft) {
+    const confirmDeactivate = isInactive(fields) && !isInactive(record.fields)
+    if (confirmDeactivate) {
+      const { references } = await folioApi.impact(record.kind, record.id)
+      if (references.length && !(await confirmCatalogChange({
+        title: record.kind === 'locations' ? '确认归档地点' : '确认归档资料',
+        message: `${record.code ?? '该资料'}仍被 ${references.length} 条记录引用。`,
+        impact: references.slice(0, 5).map(row => `${row.code ? `${row.code} ` : ''}${row.label}`),
+        confirmLabel: '确认归档',
+      }))) return null
+    }
+    return folioApi.update(record.kind, record.id, fields, record.version, confirmDeactivate)
+  }
+  async function saveBatch(ids: readonly string[]) {
+    if (!catalog || !masterDataWritable || !hasCapability('records.edit') || saving || uploading || contactBusy || contactsDirty) return
+    const entries = ids.flatMap(id => batchIds.includes(id) && parkedDrafts[id]?.record.kind === catalog.key ? [parkedDrafts[id]] : [])
+    if (!entries.length) return
+    setSaving(true)
+    const saved = new Map<string, FolioRecord>()
+    const retained = new Map<string, RowDraft>()
+    let syncIncomplete = false
+    try {
+      for (const entry of entries) {
+        const { fields, errors } = normalizedFields(catalog, entry.fields)
+        const { record } = entry
+        if (Object.keys(errors).length) {
+          retained.set(record.id, { ...entry, errors, error: '请打开该行核对必填字段。' })
+          continue
+        }
+        try {
+          const result = await updateExisting(record, fields)
+          if (!result) {
+            retained.set(record.id, { ...entry, error: '归档未确认。' })
+            continue
+          }
+          saved.set(record.id, result.record)
+          syncIncomplete ||= Boolean(result.projection && (result.projection.status !== 'succeeded' || result.projection.conflicts))
+        } catch (cause) {
+          const error = cause instanceof ApiError && [400, 409].includes(cause.status) ? cause.message : '保存未完成，请重试。'
+          retained.set(record.id, { ...entry, error })
+        }
+      }
+      setParkedDrafts(current => {
+        const next = { ...current, ...Object.fromEntries(retained) }
+        for (const id of saved.keys()) delete next[id]
+        return next
+      })
+      setBatchIds(current => current.filter(id => !saved.has(id)))
+      setBoot(current => current ? { ...current, records: current.records.map(record => saved.get(record.id) ?? record) } : current)
+      const message = `已保存 ${saved.size} 条${retained.size ? `，${retained.size} 条草稿待重试` : ''}。${syncIncomplete ? '部分资料的应用同步尚未完成。' : ''}`
+      setBatchSummary({ kind: catalog.key, message })
+      if (saved.size) {
+        invalidateSourceLookup()
+        void loadTaskCounts()
+        if (primaryMode) void folioApi.sync().then(sync => setBoot(current => current ? { ...current, sync } : current)).catch(() => {})
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
   async function save() {
     if (!canEditMasterData || !catalog || saving || uploading || contactsDirty || contactBusy || duplicateEntity) return
     const { fields, errors } = normalizedFields(catalog, draft)
@@ -587,19 +658,10 @@ export default function App() {
     setSaving(true)
     setError('')
     try {
-      const confirmDeactivate = Boolean(selected && isInactive(fields) && !isInactive(selected.fields))
-      if (selected && confirmDeactivate) {
-        const impact = await folioApi.impact(selected.kind, selected.id)
-        if (impact.references.length && !(await confirmCatalogChange({
-          title: selected.kind === 'locations' ? '确认归档地点' : '确认归档资料',
-          message: `该资料仍被 ${impact.references.length} 条记录引用。`,
-          impact: impact.references.slice(0, 5).map(row => `${row.code ? `${row.code} ` : ''}${row.label}`),
-          confirmLabel: '确认归档',
-        }))) return
-      }
       const result = selected
-        ? await folioApi.update(catalog.key, selected.id, fields, selected.version, confirmDeactivate)
+        ? await updateExisting(selected, fields)
         : await folioApi.create(catalog.key, fields)
+      if (!result) return
       const saved = result.record
       setBoot(current => current ? { ...current, records: [saved, ...current.records.filter(item => item.id !== saved.id)] } : current)
       invalidateSourceLookup()
@@ -609,6 +671,7 @@ export default function App() {
         setError('上次新增已保存。当前填写内容已保留，请再次保存以更新这条资料。')
         return
       }
+      setBatchIds(current => current.filter(id => id !== saved.id))
       setEditingRow(false)
       setSelected(editingRow ? null : saved)
       setDraft(editingRow ? {} : editableFields(saved))
@@ -700,6 +763,11 @@ export default function App() {
     ...(catalog.key !== 'skus' && masterDataWritable && hasCapability('records.edit') ? {
       onStageSelect: stageSelectDrafts,
       pendingDraftIds: Object.keys(parkedDrafts),
+      batchDraftIds: batchIds.filter(id => Object.hasOwn(parkedDrafts, id)),
+      failedDraftIds: Object.entries(parkedDrafts).filter(([, entry]) => entry.error).map(([id]) => id),
+      onSaveBatch: saveBatch,
+      batchSummary: batchSummary?.kind === catalog.key ? batchSummary.message : undefined,
+      parkedFields: Object.fromEntries(Object.entries(parkedDrafts).map(([id, entry]) => [id, entry.fields])),
       parkedUnits: Object.fromEntries(Object.entries(parkedDrafts).map(([id, entry]) => [id, entry.fields['计量单位']])),
     } : {}),
     onOpen: openRecord,
@@ -736,6 +804,7 @@ export default function App() {
     feedback: mobileRowEditing ? rowValidationMessage || error : undefined,
     activeField: focusedField,
     activeValue: draft[focusedField],
+    draftFields: draft,
     draftUnit: draft['计量单位'],
     renderCell: (key: string) => {
       const field = catalogColumnField(catalog, key)
