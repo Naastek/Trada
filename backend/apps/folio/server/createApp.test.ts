@@ -16,6 +16,38 @@ describe('Folio HTTP 边界', () => {
   beforeEach(async () => { auxiliaryServers = []; directory = await mkdtemp(join(tmpdir(), 'folio-api-')); repository = createRepository(join(directory, 'folio.sqlite')); server = createApp(repository, { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true } }).listen(0, '127.0.0.1'); await once(server, 'listening') })
   afterEach(async () => { for (const value of auxiliaryServers) await closeServer(value); await closeServer(server); repository.close(); await rm(directory, { recursive: true, force: true }) })
 
+  it('stores grouping for each catalog in its workspace and lets other viewers read it', async () => {
+    const viewer = await startServer(createApp(repository, { authOverride: {
+      authUserId: 'viewer', username: 'viewer', displayName: '查看者', isPlatformAdmin: false, canEdit: false,
+    } }))
+    const anonymous = await startServer(createApp(repository))
+    const sameDb = createRepository(join(directory, 'folio.sqlite'))
+    const otherDb = createRepository(join(directory, 'other.sqlite'))
+    try {
+      const catalogPath = (kind: string) => `/api/catalog-grouping/${kind}`
+      const expected = { groups: '往来角色', entities: '主体用途', products: '品牌', locations: '所在地区' }
+      for (const [kind, field] of Object.entries(expected)) {
+        await request(viewer).get(catalogPath(kind)).expect(200, { field: '' })
+        await request(server).put(catalogPath(kind)).send({ field }).expect(200, { field })
+      }
+      for (const [kind, field] of Object.entries(expected)) {
+        await request(viewer).get(catalogPath(kind)).expect(200, { field })
+        expect(sameDb.getCatalogGrouping(kind)).toBe(field)
+        expect(otherDb.getCatalogGrouping(kind)).toBe('')
+      }
+      await request(anonymous).get(catalogPath('groups')).expect(401)
+      await request(viewer).put(catalogPath('groups')).send({ field: '' }).expect(403)
+      await request(server).put(catalogPath('groups')).send({ field: '品牌' }).expect(400)
+      await request(server).put(catalogPath('skus')).send({ field: '' }).expect(404)
+      await request(server).put(catalogPath('groups')).send({ field: '' }).expect(200, { field: '' })
+      await request(viewer).get(catalogPath('groups')).expect(200, { field: '' })
+      await request(viewer).get(catalogPath('products')).expect(200, { field: '品牌' })
+    } finally {
+      sameDb.close()
+      otherDb.close()
+    }
+  })
+
   it('restricts change-event recovery to platform administrators and validates the event action', async () => {
     const retry = vi.fn(() => ({ retried: true }))
     const changeInbox = { failures: () => [{ eventId: 'event-1', actionIndex: 0, attempts: 8 }], retry }

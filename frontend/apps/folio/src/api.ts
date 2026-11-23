@@ -87,6 +87,8 @@ async function createOnce<T>(path: string, input: unknown): Promise<T & { recove
 }
 export const folioApi = {
   bootstrap: () => request<Bootstrap>('/bootstrap'),
+  catalogGrouping: (kind: string) => request<{ field: string }>(`/catalog-grouping/${encodeURIComponent(kind)}`),
+  saveCatalogGrouping: (kind: string, field: string) => request<{ field: string }>(`/catalog-grouping/${encodeURIComponent(kind)}`, { method: 'PUT', body: JSON.stringify({ field }) }),
   contacts: (entityId?: string) => request<{ contacts: FolioContact[] }>(entityId ? `/contacts?entityId=${encodeURIComponent(entityId)}` : '/contacts'),
   contactRevisions: (id: string) => request<{ revisions: ContactRevision[] }>(`/contacts/${encodeURIComponent(id)}/revisions`),
   createContact: (input: Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'rolePhones' | 'status'>) => createOnce<{ contact: FolioContact }>('/contacts', input),
