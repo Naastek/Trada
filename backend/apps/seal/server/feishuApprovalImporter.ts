@@ -15,11 +15,12 @@ export function createFeishuApprovalImporter(deps: {
   repository: Repository
   findBatch: (connectionId: string, instanceCode: string) => FeishuApprovalBatch | null
   findApplicantLink: ReturnType<typeof createSealFeishuApplicantLookup>['findApplicantLink']
+  applicantLinkFailure: ReturnType<typeof createSealFeishuApplicantLookup>['applicantLinkFailure']
   canReceiveFeishuCases: (authUserId: string) => boolean
   eligibleRecipient: (authUserId: string) => boolean
   recordAudit: (caseId: string, actor: SealActor, action: string, detail: Record<string, unknown>) => void
 }) {
-  const { db, repository, findBatch, findApplicantLink, canReceiveFeishuCases, eligibleRecipient, recordAudit } = deps
+  const { db, repository, findBatch, findApplicantLink, applicantLinkFailure, canReceiveFeishuCases, eligibleRecipient, recordAudit } = deps
   const nowIso = () => new Date().toISOString()
   const createId = (prefix: string) => `${prefix}-${randomUUID()}`
   const safeFileName = (value: string) => value.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'file'
@@ -36,7 +37,7 @@ export function createFeishuApprovalImporter(deps: {
         return { batch: existingBatch, cases }
       }
       const link = findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,input.applicantFeishuUserId,input.legacyApplicantProof)
-      if (!link) throw new HttpError(409, '飞书申请人尚未绑定 Trada 用户')
+      if (!link) throw new HttpError(409, applicantLinkFailure(input.connectionId,input.applicantFeishuUserId))
       const profile = repository.getProfileByAuthUserId(link.authUserId)
       if (!profile || profile.status !== 'active') throw new HttpError(409, '飞书申请人对应的 Seal 用户已停用')
       if (!canReceiveFeishuCases(profile.authUserId)) {

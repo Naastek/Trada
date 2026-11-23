@@ -122,3 +122,40 @@ it('does not count acknowledged history as pending notifications', async () => {
  await screen.findByText('审批编号 approval-a')
  expect(screen.queryByText('审批通知，1 条待处理')).not.toBeInTheDocument()
 })
+
+it('polls a submitted retry, hides the unavailable action and refreshes the inbox when it finishes', async () => {
+ const payload = data()
+ let status: 'queued' | 'processing' | 'complete' = 'queued'
+ const imported = {
+  id: 'imported-case', title: '首次自动刷新的用印任务', sealReason: '首次自动刷新的用印任务', status: 'ready',
+  operatorAuthUserId: 'operator', operatorUsername: 'operator', operatorDisplayName: '测试用户',
+  approvalProofFileName: '', sourceFileName: '合同.pdf', archivedPdfPath: '', pageCount: 1, layers: [],
+  oaExternalRef: '', summaryJson: {}, createdAt: failure.updatedAt, updatedAt: failure.updatedAt,
+  archivedAt: '', source: 'feishu', companyName: '测试公司', companyFolderId: 'folder',
+  feishuConnectionId: 'tenant', feishuInstanceCode: failure.instanceCode, feishuBatchId: 'batch', allowedStampAssetIds: [],
+ } as const
+ vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  const url = String(input)
+  if (url.endsWith('/retry')) return json({ failureId: failure.id, status: 'queued', attempts: 0, retryCount: 1, updatedAt: failure.updatedAt })
+  if (url.includes('/import-failures')) return json({ failures: status === 'complete' ? [] : [{ ...failure, status, canRetry: false }] })
+  return status === 'complete' ? json({ ...payload, cases: [imported], feishuImportFailures: [] }) : json(payload)
+ }))
+ render(<App />)
+ const retry = await screen.findByRole('button', { name: '重新导入' })
+ vi.useFakeTimers()
+ try {
+  await act(async () => { fireEvent.click(retry) })
+  expect(screen.getByText('已排队，等待导入')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '我知道了，隐藏提醒' })).not.toBeInTheDocument()
+  status = 'processing'
+  await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+  expect(screen.getByText('正在导入，请稍候')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '我知道了，隐藏提醒' })).not.toBeInTheDocument()
+  status = 'complete'
+  await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+  expect(screen.queryByText('审批编号 approval-a')).not.toBeInTheDocument()
+  expect(screen.getByRole('row', { name: /首次自动刷新的用印任务/ })).toBeInTheDocument()
+ } finally {
+  vi.useRealTimers()
+ }
+})

@@ -1,7 +1,7 @@
 import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import type { FeishuBatchWorkbench, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../../shared/types'
-import { fetchFeishuBatch, fetchFeishuImportFailures, prepareCaseWorkspace, requestErrorMessage, type BootstrapPayload } from '../api/client'
+import { fetchBootstrap, fetchFeishuBatch, fetchFeishuImportFailures, prepareCaseWorkspace, requestErrorMessage, type BootstrapPayload } from '../api/client'
 import { revokeLocalDraftFileUrls, type LocalDraftFiles } from '../appHelpers'
 import { selectPreferredAsset } from '../appPresentation'
 import { caseFormText } from '../casePresentation'
@@ -64,8 +64,10 @@ type EffectsOptions = {
 }
 
 export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, activeCase, activeCaseId, activeView, assetFolders, assetKind, bindingPromptedUserRef, bootstrap, canOpenView, canReadNotices, currentAuthUserId, enabledAssets, feishuBindings, importFailureActionRef, initialView, integrationEmbed, localDraftFiles, localDraftFilesRef, manualCaseCreationEnabled, noticeReadEpochRef, paperPreparationAttempt, paperReady, pendingCreatedCaseRef, pendingFeishuBindings, readCaseIdFromUrl, selectedLibraryAssetId, selectedStampFolderId, setActiveCaseId, setActivePreviewPageIndex, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFeishuBindingModalOpen, setLayers, setLayersDirty, setNoticeRefreshError, setPageSizes, setPaperPreparationError, setSelectedAssetId, setSelectedLayerId, setSelectedLibraryAssetId, setSelectedStampFolderId, shouldPromptBeforeLeavingDraft, showHiddenImportFailures, visibleNavItems, visibleStampLibraryAssets, writeCaseIdToUrl, writeViewToUrl }: EffectsOptions) {
+  const currentNotices = bootstrap?.feishuImportFailures
   useEffect(() => {
     if (!currentAuthUserId || !canReadNotices || isReadOnlyPreviewActive()) return
+    const pending = currentNotices?.some(({ status }) => status === 'queued' || status === 'processing')
     let disposed = false
     let loading = false
     async function refreshNotices() {
@@ -73,21 +75,41 @@ export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_
       loading = true
       const epoch = noticeReadEpochRef.current
       try {
-        const result = await fetchFeishuImportFailures(showHiddenImportFailures)
-        if (!disposed && epoch === noticeReadEpochRef.current) {
-          setBootstrap(current => current?.currentUser.authUserId === currentAuthUserId ? { ...current, feishuImportFailures: result.failures, feishuImportFailuresIncomplete: false } : current)
-          setNoticeRefreshError('')
-        }
+        const { failures } = await fetchFeishuImportFailures(showHiddenImportFailures)
+        if (disposed || epoch !== noticeReadEpochRef.current) return
+        const completedCandidates = new Set(currentNotices?.filter(notice =>
+          (notice.status === 'queued' || notice.status === 'processing' || (notice.retryCount ?? 0) > 0)
+          && !failures.some(failure => failure.id === notice.id),
+        ).map(notice => notice.instanceCode))
+        const next = completedCandidates.size ? await fetchBootstrap() : null
+        if (disposed || epoch !== noticeReadEpochRef.current) return
+        if (next && next.currentUser.authUserId !== currentAuthUserId) return
+        setBootstrap(current => {
+          if (current?.currentUser.authUserId !== currentAuthUserId) return current
+          if (!next) return { ...current, feishuImportFailures: failures, feishuImportFailuresIncomplete: false }
+          // Add only cases for the approvals that left the feed. Other case edits
+          // may have happened while the refresh request was in flight.
+          const existingIds = new Set(current.cases.map(record => record.id))
+          const importedCases = next.cases.filter(record => record.source === 'feishu'
+            && completedCandidates.has(record.feishuInstanceCode ?? '') && !existingIds.has(record.id))
+          return {
+            ...current,
+            cases: importedCases.length ? [...importedCases, ...current.cases] : current.cases,
+            feishuImportFailures: failures,
+            feishuImportFailuresIncomplete: false,
+          }
+        })
+        setNoticeRefreshError('')
       } catch {
         if (!disposed && epoch === noticeReadEpochRef.current) setNoticeRefreshError('审批通知暂未更新，请稍后检查状态。')
       }
       finally { loading = false }
     }
-    const timer = window.setInterval(() => void refreshNotices(), 60_000)
+    const timer = window.setInterval(() => void refreshNotices(), pending ? 3_000 : 60_000)
     const onFocus = () => { void refreshNotices() }
     window.addEventListener('focus', onFocus)
     return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', onFocus) }
-  }, [currentAuthUserId, canReadNotices, showHiddenImportFailures])
+  }, [currentAuthUserId, canReadNotices, showHiddenImportFailures, currentNotices, importFailureActionRef, noticeReadEpochRef, setBootstrap, setNoticeRefreshError])
 
   useEffect(() => {
     if (integrationEmbed || !bootstrap || bindingPromptedUserRef.current === currentAuthUserId) return

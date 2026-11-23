@@ -118,13 +118,14 @@ export function DraftsView({
                 >
                 <div className="feishu-import-failure-list">
                   {visibleFeishuImportFailures.map((failure) => {
+                    const importing = failure.status === 'queued' || failure.status === 'processing'
                     const acknowledging = acknowledgingImportFailureId === failure.id
                     return (
                       <article className={`feishu-import-failure-card${failure.outcomeCode === 'offline_only' ? ' feishu-import-failure-card--offline' : ''}`} key={failure.id}>
                         <div className="feishu-import-failure-card__heading">
                           <span>{failure.outcomeCode === 'offline_only' ? <CheckCircle2 aria-hidden="true" size={17} /> : <CircleAlert aria-hidden="true" size={17} />}</span>
                           <div>
-                            <strong>{failure.outcomeCode === 'offline_only' ? '仅线下用章，未创建 Seal 任务' : failure.status === 'queued' ? '已排队，等待导入' : failure.status === 'processing' ? '正在重新导入' : failure.status === 'complete' ? '导入已完成，请检查收件箱' : failure.status === 'failed' && !failure.canRetry ? '导入失败，等待自动重试' : '飞书审批导入失败'}</strong>
+                            <strong>{failure.outcomeCode === 'offline_only' ? '仅线下用章，未创建 Seal 任务' : failure.status === 'queued' ? '已排队，等待导入' : failure.status === 'processing' ? '正在导入，请稍候' : failure.status === 'complete' ? '导入已完成，请检查收件箱' : failure.status === 'failed' && !failure.canRetry ? '导入失败，等待自动重试' : '飞书审批导入失败'}</strong>
                             <small>审批编号 {failure.instanceCode}</small>
                           </div>
                         </div>
@@ -146,9 +147,9 @@ export function DraftsView({
                           <Button disabled={Boolean(importFailureAction)} onClick={() => void actOnImportFailure(failure, 'check')}>
                             {importFailureAction?.id === failure.id && importFailureAction.kind === 'check' ? '正在检查…' : '检查状态'}
                           </Button>
-                          <Button disabled={isReadOnlyPreviewActive() || Boolean(acknowledgingImportFailureId) || Boolean(importFailureAction)} onClick={() => void acknowledgeImportFailure(failure.id)}>
+                          {!importing ? <Button disabled={isReadOnlyPreviewActive() || Boolean(acknowledgingImportFailureId) || Boolean(importFailureAction)} onClick={() => void acknowledgeImportFailure(failure.id)}>
                             {acknowledging ? '正在确认…' : '我知道了，隐藏提醒'}
-                          </Button>
+                          </Button> : null}
                         </div>
                       </article>
                     )

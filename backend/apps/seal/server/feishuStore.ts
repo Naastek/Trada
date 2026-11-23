@@ -162,7 +162,7 @@ export function createFeishuStore(
 
   const credentialDao = new SealCredentialDao(db, { encrypt: encryptSecret, decrypt: decryptSecret })
   credentialDao.install()
-  const {findLink,noticeRecipient,legacyOfflineNotice,findApplicantLink,sharedLinkAllowed,legacyApplicantCandidate,hasVerifiedApplicant,rememberApplicant}=createSealFeishuApplicantLookup({db,credentialDao,
+  const {findLink,applicantLinkFailure,noticeRecipient,legacyOfflineNotice,findApplicantLink,sharedLinkAllowed,legacyApplicantCandidate,hasVerifiedApplicant,rememberApplicant}=createSealFeishuApplicantLookup({db,credentialDao,
     projectionState:()=>({ready:sharedProjectionReady,validated:sharedIdentityValidated}),
     connection:getConnectionConfig,mapLink:mapSealFeishuLink})
 
@@ -759,8 +759,8 @@ export function createFeishuStore(
         throw error
       }
     },
-    recordUnboundApprovalIfNeeded: createFeishuUnboundApprovalRecorder({ db, findBatch, findApplicantLink }),
-    importApproval: createFeishuApprovalImporter({ db, repository, findBatch, findApplicantLink, canReceiveFeishuCases, eligibleRecipient, recordAudit }),
+    recordUnboundApprovalIfNeeded: createFeishuUnboundApprovalRecorder({ db, findBatch, findApplicantLink, applicantLinkFailure }),
+    importApproval: createFeishuApprovalImporter({ db, repository, findBatch, findApplicantLink, applicantLinkFailure, canReceiveFeishuCases, eligibleRecipient, recordAudit }),
   }
   return store
 }

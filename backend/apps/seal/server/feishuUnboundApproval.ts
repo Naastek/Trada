@@ -8,14 +8,15 @@ export function createFeishuUnboundApprovalRecorder(deps: {
   db: DatabaseSync
   findBatch: (connectionId: string, instanceCode: string) => FeishuApprovalBatch | null
   findApplicantLink: ReturnType<typeof createSealFeishuApplicantLookup>['findApplicantLink']
+  applicantLinkFailure: ReturnType<typeof createSealFeishuApplicantLookup>['applicantLinkFailure']
 }) {
-  const { db, findBatch, findApplicantLink } = deps
+  const { db, findBatch, findApplicantLink, applicantLinkFailure } = deps
   const nowIso = () => new Date().toISOString()
   const createId = (prefix: string) => `${prefix}-${randomUUID()}`
   return function recordUnboundApprovalIfNeeded(input: Parameters<FeishuStore['recordUnboundApprovalIfNeeded']>[0]) {
       const applicantFeishuUserId = input.applicantFeishuUserId.trim()
       if (applicantFeishuUserId && findApplicantLink(input.connectionId,input.approvalCode,input.instanceCode,applicantFeishuUserId,input.legacyApplicantProof)) return false
-      const errorMessage = '飞书申请人尚未绑定 Trada 用户；未接收附件，仅保留审批文字记录'
+      const errorMessage = `${applicantLinkFailure(input.connectionId, applicantFeishuUserId)}；未接收附件，仅保留审批文字记录`
       const timestamp = nowIso()
       db.exec('begin immediate')
       try {
@@ -55,7 +56,7 @@ export function createFeishuUnboundApprovalRecorder(deps: {
            where connection_id = ? and instance_code = ?`,
         ).run(applicantFeishuUserId, applicantFeishuUserId, timestamp, input.connectionId, input.instanceCode)
         db.exec('commit')
-        return true
+        return errorMessage
       } catch (error) {
         db.exec('rollback')
         throw error

@@ -25,13 +25,13 @@ export function createSealFeishuApplicantLookup(deps:LookupDeps) {
   const rowFor=(connectionId:string,feishuUserId:string)=>db.prepare(
     'select * from seal_feishu_identity_links where connection_id=? and feishu_user_id=?',
   ).get(connectionId.trim(),feishuUserId.trim()) as LinkRow|undefined
-  function sharedLinkAllowed(row:LinkRow) {
+  function sharedLinkAllowed(row:LinkRow, requireValidated = true) {
     const state=deps.projectionState()
     if (!state.ready) return true
     const shared=db.prepare('select * from seal_shared_identity_projection where connection_id=? and auth_user_id=?')
       .get(row.connection_id,row.auth_user_id) as {status:string;user_id:string;tenant_key:string;app_id:string}|undefined
     if (!shared) return true
-    if (!state.validated) return false
+    if (requireValidated && !state.validated) return false
     const c=deps.connection(row.connection_id)
     const active=credentialDao.canonicalActive(row.connection_id)
     return shared.status==='active' && shared.user_id===row.feishu_user_id &&
@@ -74,7 +74,7 @@ export function createSealFeishuApplicantLookup(deps:LookupDeps) {
     const legacy=proof?credentialDao.legacyWebhook(connectionId):null
     const verifiedLegacy=Boolean(proof && legacy && proof.connectionId===connectionId && proof.instanceCode===instanceCode &&
       proof.tenantKey===active.tenantKey && proof.tenantKey===legacy.tenantKey && proof.credentialVersionId===legacy.versionId &&
-      proof.userId===feishuUserId && proof.authUserId===row.auth_user_id && proof.linkId===row.id && proof.linkUpdatedAt===row.updated_at && sharedLinkAllowed(row))
+      proof.userId===feishuUserId && proof.authUserId===row.auth_user_id && proof.linkId===row.id && proof.linkUpdatedAt===row.updated_at && sharedLinkAllowed(row, false))
     if (owner.ownerAppId!==active.appId) {
       if (owner.evidenceKind==='native-verified-legacy-event' || owner.evidenceKind==='native-created-before-cutover') return verifiedLegacy?mapLink(row):null
       return sharedLinkAllowed(row)?mapLink(row):null
@@ -89,9 +89,17 @@ export function createSealFeishuApplicantLookup(deps:LookupDeps) {
   function legacyApplicantCandidate(connectionId:string,instanceCode:string,userId:string):LegacyApplicantProof|null {
     const legacy=credentialDao.legacyWebhook(connectionId)
     const row=rowFor(connectionId,userId)
-    if (!legacy || !row || !sharedLinkAllowed(row)) return null
+    // PassAuth verifies this candidate live. A restart may leave a matching
+    // projection unvalidated in memory, but blocked or conflicting rows still fail.
+    if (!legacy || !row || !sharedLinkAllowed(row, false)) return null
     return {connectionId,instanceCode,tenantKey:legacy.tenantKey,userId,authUserId:row.auth_user_id,
       linkId:row.id,linkUpdatedAt:row.updated_at,credentialVersionId:legacy.versionId}
+  }
+  function applicantLinkFailure(connectionId:string, userId:string) {
+    if (!userId.trim()) return '无法识别飞书审批申请人'
+    return rowFor(connectionId,userId)
+      ? '飞书申请人已有 Trada 绑定，但未通过本次审批的身份核验'
+      : '飞书申请人尚未绑定 Trada 用户'
   }
   const hasVerifiedApplicant=(connectionId:string,approvalCode:string,instanceCode:string,userId:string) =>
     Boolean(findApplicantLink(connectionId,approvalCode,instanceCode,userId))
@@ -102,5 +110,5 @@ export function createSealFeishuApplicantLookup(deps:LookupDeps) {
     db.prepare("update seal_feishu_events set applicant_feishu_user_id = ? where connection_id = ? and instance_code = ? and applicant_feishu_user_id = ''")
       .run(applicantFeishuUserId,connectionId,instanceCode)
   }
-  return {findLink,noticeRecipient,legacyOfflineNotice,findApplicantLink,sharedLinkAllowed,legacyApplicantCandidate,hasVerifiedApplicant,rememberApplicant}
+  return {findLink,applicantLinkFailure,noticeRecipient,legacyOfflineNotice,findApplicantLink,sharedLinkAllowed,legacyApplicantCandidate,hasVerifiedApplicant,rememberApplicant}
 }

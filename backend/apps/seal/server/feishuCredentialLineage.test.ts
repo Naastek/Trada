@@ -270,6 +270,48 @@ describe('Seal credential lineage HTTP integration',()=>{
     expect(guard).not.toHaveBeenCalled()
   })
 
+  it.each(['active','blocked'])('verifies an existing %s projection on the first legacy import after restart',async status=>{
+    const folder=repository.createAssetFolder({name:'示例公司'},admin)
+    const stamp=await repository.createAsset({buffer:pngBytes,originalName:'stamp.png',mimeType:'image/png',kind:'stamp',name:'合同章',folderId:folder.id},admin)
+    store.saveConnectionMapping({connectionId,expectedUpdatedAt:'',fields:config.fields,companyOptions:{company:{companyName:'示例公司',folderId:folder.id}},stampMappings:{company:{contract:{assetId:stamp.assetId,stampName:'合同章'}}}},admin)
+    store.upsertIdentityLink({connectionId,feishuUserId:'tenant-user',authUserId:admin.authUserId},admin)
+    await request(server).post(`/internal/feishu/promote/${connectionId}`).set('x-trada-internal-token',internalToken).send(promotion()).expect(200)
+    const code='first-legacy-after-restart',source={connectionId,tenantKey,approvalCode,instanceCode:code}
+    const sharedConnection=importer.sharedIdentityConnections()[0]!
+    store.applySharedIdentity(sharedConnection,{tenantKey,authUserId:admin.authUserId,userId:'tenant-user',displayName:'示例用户',status:'active',version:1},admin)
+    if (status==='blocked') store.invalidateSharedIdentity(sharedConnection,'tenant-user')
+    store.close()
+    store=createFeishuStore(path,repository,'synthetic-encryption-secret')
+    const pdf=await PDFDocument.create();pdf.addPage()
+    vi.mocked(api.downloadAttachment).mockResolvedValue({buffer:Buffer.from(await pdf.save()),originalName:'contract.pdf',mimeType:'application/pdf'})
+    vi.mocked(api.getApprovalInstance).mockResolvedValue({instance_code:code,approval_code:approvalCode,user_id:'tenant-user',status:'APPROVED',start_time:String(cutoverAtMs+60*60_000),form:JSON.stringify([{id:'company',value:'company'},{id:'stamps',value:['contract']},{id:'files',value:[{name:'contract.pdf',url:'https://example.test/file'}]}])})
+    const verify=vi.fn(async()=>true)
+    const guarded=new FeishuApprovalImporter(repository,store,[config],api,async bytes=>bytes,async bytes=>bytes,undefined,verify)
+    const restartedServer=await testServers.listen(createApp(repository,{authOverride:admin,feishuImporter:guarded}))
+    await request(restartedServer).post(`/api/integrations/feishu/${connectionId}/events`).send({
+      header:{token:'legacy-token',app_id:'legacy-app',tenant_key:tenantKey},
+      event:{approval_code:approvalCode,instance_code:code,status:'APPROVED',open_id:'ou-legacy-app'},
+    }).expect(200)
+    const expectedStatus=status==='blocked'?'terminal':'complete'
+    await until(()=>((db.prepare('select status from seal_feishu_events where instance_code=?').get(code) as {status:string}|undefined)?.status===expectedStatus))
+    const [{body:{cases}},{body:{failures}}]=await Promise.all([
+      request(restartedServer).get('/api/cases').expect(200),
+      request(restartedServer).get('/api/feishu/import-failures').expect(200),
+    ])
+    expect(store.instanceOwner(source)?.ownerAppId).toBe('legacy-app')
+    if (status==='blocked') {
+      expect(failures).toEqual([expect.objectContaining({errorMessage:expect.stringContaining('已有 Trada 绑定，但未通过本次审批的身份核验')})])
+      expect(verify).not.toHaveBeenCalled()
+      expect(api.downloadAttachment).not.toHaveBeenCalled()
+      expect(cases).toEqual([])
+    } else {
+      expect(cases).toEqual([expect.objectContaining({operatorAuthUserId:admin.authUserId,feishuInstanceCode:code})])
+      expect(verify).toHaveBeenCalledWith({tenantKey,userId:'tenant-user',authUserId:admin.authUserId})
+      expect(api.downloadAttachment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({appId:'legacy-app'}),expect.anything())
+      expect(failures).toEqual([])
+    }
+  })
+
   it('does not download or import when the legacy recipient check rejects a binding',async()=>{
     const folder=repository.createAssetFolder({name:'示例公司'},admin)
     const stamp=await repository.createAsset({buffer:pngBytes,originalName:'stamp.png',mimeType:'image/png',kind:'stamp',name:'合同章',folderId:folder.id},admin)
@@ -277,7 +319,6 @@ describe('Seal credential lineage HTTP integration',()=>{
     store.upsertIdentityLink({connectionId,feishuUserId:'tenant-user',authUserId:admin.authUserId},admin)
     await request(server).post(`/internal/feishu/promote/${connectionId}`).set('x-trada-internal-token',internalToken).send(promotion()).expect(200)
     const code='guard-rejects',source={connectionId,tenantKey,approvalCode,instanceCode:code}
-    await store.claimUnknownEvent({...source,verifiedEventAppId:'legacy-app'},async()=>({instanceCode:code,approvalCode,createdAtMs:cutoverAtMs+60*60_000,applicantUserId:'tenant-user'}))
     vi.mocked(api.getApprovalInstance).mockResolvedValue({instance_code:code,approval_code:approvalCode,user_id:'tenant-user',status:'APPROVED',start_time:String(cutoverAtMs+60*60_000),form:JSON.stringify([{id:'company',value:'company'},{id:'stamps',value:['contract']}])})
     const guarded=new FeishuApprovalImporter(repository,store,[config],api,async bytes=>bytes,async bytes=>bytes,undefined,async()=>false)
     await expect(guarded.processQueuedEvent(store.queueEvent({...source,applicantFeishuUserId:'tenant-user'}))).rejects.toThrow('账号状态或绑定有冲突')
@@ -768,17 +809,17 @@ describe('Seal credential lineage HTTP integration',()=>{
       async()=>({instanceCode:canonicalCode,approvalCode,createdAtMs:cutoverAtMs+60*60_000,applicantUserId:'tenant-user'}))
     const input=(instanceCode:string)=>({connectionId,approvalCode,instanceCode,applicantFeishuUserId:'tenant-user',companyName:'示例公司',sealReason:'示例用印'})
     expect(store.recordUnboundApprovalIfNeeded(input(legacyCode))).toBe(false)
-    expect(store.recordUnboundApprovalIfNeeded(input(canonicalCode))).toBe(true)
+    expect(store.recordUnboundApprovalIfNeeded(input(canonicalCode))).toContain('未通过本次审批的身份核验')
     const sharedConnection=importer.sharedIdentityConnections()[0]!
     store.applySharedIdentity(sharedConnection,{tenantKey,authUserId:'admin',userId:'tenant-user',displayName:'示例用户',status:'active',version:1},admin)
     expect(store.recordUnboundApprovalIfNeeded(input(canonicalCode))).toBe(false)
     expect(store.recordUnboundApprovalIfNeeded(input(legacyCode))).toBe(false)
     store.invalidateSharedIdentity(sharedConnection,'tenant-user')
-    expect(store.recordUnboundApprovalIfNeeded(input(legacyCode))).toBe(true)
+    expect(store.recordUnboundApprovalIfNeeded(input(legacyCode))).toContain('未通过本次审批的身份核验')
     store.applySharedIdentity(sharedConnection,{tenantKey,authUserId:'admin',userId:'tenant-user',displayName:'示例用户',status:'active',version:2},admin)
     store.close()
     store=createFeishuStore(path,repository,'synthetic-encryption-secret')
-    expect(store.recordUnboundApprovalIfNeeded(input(legacyCode))).toBe(true)
+    expect(store.recordUnboundApprovalIfNeeded(input(legacyCode))).toContain('未通过本次审批的身份核验')
   })
 
   it('does not replay a failed canonical import from duplicate verified events or automatic retry',async()=>{

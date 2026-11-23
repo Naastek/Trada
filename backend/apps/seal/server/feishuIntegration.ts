@@ -34,8 +34,8 @@ import type {
 } from '../shared/types.js'
 
 class UnboundFeishuApplicantError extends HttpError {
-  constructor() {
-    super(409, '飞书申请人尚未绑定 Trada 用户；未接收附件，仅保留审批文字记录')
+  constructor(message: string) {
+    super(409, message)
   }
 }
 
@@ -938,7 +938,8 @@ export class FeishuApprovalImporter {
 
   async importInstance(connection: FeishuConnectionConfig, instanceCode: string, fallbackApplicant = '') {
     const { attachmentValues, ...selection } = await this.approvalSelection(connection, instanceCode, fallbackApplicant)
-    if (this.store.recordUnboundApprovalIfNeeded(selection)) throw new UnboundFeishuApplicantError()
+    const applicantFailure = this.store.recordUnboundApprovalIfNeeded(selection)
+    if (applicantFailure) throw new UnboundFeishuApplicantError(applicantFailure)
     const attachments = await Promise.all(attachmentValues.map((value) => this.api.downloadAttachment(connection, value)))
     return this.store.importApproval({
       ...selection, attachments, pdfConverter: this.pdfConverter, previewPdfRenderer: this.previewPdfRenderer,

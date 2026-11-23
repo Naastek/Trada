@@ -155,7 +155,7 @@ export interface FeishuStore {
     ignoredStampOptionIds?: string[]
     ignoredStampOptionLabels?: Record<string, string>
   }, actor: SealActor): FeishuConnectionMapping
-  recordUnboundApprovalIfNeeded(input: RecordUnboundFeishuApprovalInput): boolean
+  recordUnboundApprovalIfNeeded(input: RecordUnboundFeishuApprovalInput): string | false
   importApproval(input: ImportFeishuApprovalInput): Promise<{ batch: FeishuApprovalBatch; cases: SealCaseRecord[] }>
   listTerminalImportFailures(actor: SealActor, options?: { includeAcknowledged?: boolean; legacyOfflineCandidates?: boolean }): FeishuImportFailure[]
   legacyOfflineNotice(failureId: string, authUserId: string): {tenantKey:string;userId:string;authUserId:string} | null
