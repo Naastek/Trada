@@ -1,10 +1,10 @@
 import { createPortal } from 'react-dom'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import {
   columnFilteringFeature, createFilteredRowModel, createSortedRowModel, rowSortingFeature, tableFeatures, useTable,
 } from '@tanstack/react-table'
-import { ArrowDown, Ellipsis, Pin, SlidersHorizontal } from 'lucide-react'
+import { Ellipsis, Pin, SlidersHorizontal } from 'lucide-react'
 import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -12,7 +12,8 @@ import { Button } from '@trada/ui/controls'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { SearchField } from '@trada/ui/form'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar } from '@trada/ui/table'
-import type { Catalog, CatalogField, FolioRecord } from './api'
+import { folioApi, type Catalog, type CatalogField, type FolioRecord } from './api'
+import { createToastDispatcher } from '@trada/ui/toast'
 import {
   FOLIO_STATUS_FILTER_OPTIONS,
   catalogColumnField,
@@ -28,6 +29,8 @@ import {
   type FolioSort,
   type FolioStatusScope,
 } from './folioTable'
+
+const toast = createToastDispatcher('folio:toast')
 
 const CATALOG_DIMENSIONS: Record<string, string[]> = {
   groups: ['往来角色'],
@@ -80,6 +83,8 @@ export type FolioCatalogTableProps = {
   disabled: boolean
   onOpen: (record: FolioRecord) => void
   toolbarActions?: ReactNode
+  readGroupingDefault?: boolean
+  canSaveGroupingDefault?: boolean
   rowEditor?: CatalogRowEditor
   frozenColumns?: readonly string[]
   onToggleFrozen?: (key: string) => void
@@ -160,7 +165,7 @@ export function FolioCatalogTable({
   parkedUnits,
   frozenColumns: frozen,
   onToggleFrozen,
-  renderCell,
+  renderCell, readGroupingDefault, canSaveGroupingDefault,
 }: FolioCatalogTableProps) {
   const columns = useMemo(() => folioTableColumns(catalog).filter(column => column.key !== 'actions'), [catalog])
   const tableRef = useRef<HTMLTableElement>(null)
@@ -207,6 +212,9 @@ export function FolioCatalogTable({
   const resizeColumn = (key: string, width: number) => {
     setManualWidths(current => ({ ...current, [key]: Math.max(80, Math.round(width)) }))
   }
+  const showActions = Boolean(rowEditor)
+  const actionWidth = rowEditor ? (rowEditor.mobile ? 120 : 176) : 0
+  const columnCount = columns.length + Number(showActions)
   const [sticky, setSticky] = useState<{ offsets: Record<string, number>; width: number }>({ offsets: {}, width: 0 })
 
   useLayoutEffect(() => {
@@ -217,7 +225,7 @@ export function FolioCatalogTable({
       const offsets: Record<string, number> = {}
       let width = 0
       // Keep a strip of the scrollable columns visible even with multiple frozen columns.
-      const available = viewport.clientWidth - 96
+      const available = viewport.clientWidth - actionWidth - 96
       columns.forEach(({ key }, index) => {
         if (!frozen?.includes(key)) return
         const cellWidth = header.cells[index].getBoundingClientRect().width
@@ -234,11 +242,7 @@ export function FolioCatalogTable({
     observer.observe(viewport)
     Array.from(header.cells).forEach(cell => observer.observe(cell))
     return () => observer.disconnect()
-  }, [columns, frozen])
-
-  const showActions = Boolean(rowEditor && !rowEditor.mobile)
-  const actionWidth = showActions ? 176 : 0
-  const columnCount = columns.length + Number(showActions)
+  }, [columns, frozen, actionWidth])
 
   function frozenCell(key: string) {
     const offset = sticky.offsets[key]
@@ -248,7 +252,35 @@ export function FolioCatalogTable({
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filtersId = useId()
   const [filters, setFilters] = useState<Record<string, string[]>>({})
-  const [groupBy, setGroupBy] = useState('')
+  const [groupingOverride, setGroupingOverride] = useState<string | null>(null)
+  const [groupingDefault, setGroupingDefault] = useState<string | null>(null)
+  const [savingGrouping, setSavingGrouping] = useState(false)
+  const hasGrouping = Object.hasOwn(CATALOG_DIMENSIONS, catalog.key)
+  useEffect(() => {
+    if (!hasGrouping || !readGroupingDefault) return
+    let active = true
+    void folioApi.catalogGrouping(catalog.key)
+      .then(({ field }) => { if (active && typeof field === 'string') setGroupingDefault(field) })
+      .catch(() => { if (active) toast('未能加载默认分组。', 'error') })
+    return () => { active = false }
+  }, [catalog.key, hasGrouping, readGroupingDefault])
+  const groupBy = groupingOverride ?? groupingDefault ?? ''
+  async function chooseGrouping(value: string) {
+    if (value !== 'save-default') {
+      setGroupingOverride(value === 'none' ? '' : value)
+      return
+    }
+    if (!canSaveGroupingDefault || savingGrouping) return
+    setSavingGrouping(true)
+    try {
+      await folioApi.saveCatalogGrouping(catalog.key, groupBy)
+      toast('已保存为全员默认。', 'success')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '保存默认分组失败。', 'error')
+    } finally {
+      setSavingGrouping(false)
+    }
+  }
   const [batchMode, setBatchMode] = useState(false)
   const [checkedRows, setCheckedRows] = useState<string[]>([])
   const [rangePickSource, setRangePickSource] = useState<string | null>(null)
@@ -319,7 +351,7 @@ export function FolioCatalogTable({
     const position = () => {
       const bounds = cell.getBoundingClientRect()
       const container = viewport.getBoundingClientRect()
-      const right = container.left + viewport.clientLeft + viewport.clientWidth
+      const right = container.left + viewport.clientLeft + viewport.clientWidth - actionWidth
       const left = container.left + viewport.clientLeft + (cell.classList.contains('folio-frozen-cell') ? 0 : sticky.width)
       const visibleWidth = Math.min(right, bounds.right) - Math.max(left, bounds.left)
       handle.style.insetInlineEnd = visibleWidth >= handle.offsetWidth + 4
@@ -334,7 +366,7 @@ export function FolioCatalogTable({
       viewport.removeEventListener('scroll', position)
       observer?.disconnect()
     }
-  }, [canDrag, edited?.id, sourceColumn?.key, sticky.width])
+  }, [canDrag, edited?.id, sourceColumn?.key, sticky.width, actionWidth])
   const rangePick = rangeSource !== null && rangePickSource === rangeSource
   function rangeTargets(endId: string | null) {
     if (!canDrag || !sourceField || !sourceColumn || !endId) return []
@@ -387,7 +419,7 @@ export function FolioCatalogTable({
     if (current?.pointer !== event.pointerId) return
     drag.current = null
     if (current.moved) stageRange(rowAtPointer(event))
-    else setRangePickSource(rangeSource)
+
   }
   function resetRangeDrag() {
     drag.current = null
@@ -448,7 +480,7 @@ export function FolioCatalogTable({
           {rowEditor?.renderCell(column.key)}
         </td>
       })}
-      {showActions ? <td className="folio-edit-actions">{rowEditor?.actions}</td> : null}
+      {showActions ? <td className="folio-edit-actions folio-edit-actions--frozen">{rowEditor?.actions}</td> : null}
     </tr>
   }
 
@@ -490,13 +522,13 @@ export function FolioCatalogTable({
               : renderCell(record, column.key)}
           {active && !rowEditor?.mobile ? <div className="folio-cell-editor-overlay">{rowEditor?.renderCell(column.key)}</div> : null}
           {active && canDrag && sourceColumn?.key === column.key ? <button type="button" ref={fillHandleRef} className="folio-fill-handle"
-            aria-label="向下填充范围" title="向下拖动，或点击后选择终点"
+            aria-label="向下填充范围" aria-pressed={rangePick} title="向下拖动。键盘可按回车，再选择终点"
             onPointerDown={startRangeDrag} onPointerMove={moveRangeDrag} onPointerUp={endRangeDrag}
             onPointerCancel={resetRangeDrag} onLostPointerCapture={() => { if (drag.current) resetRangeDrag() }}
             onClick={event => { if (event.detail === 0) setRangePickSource(rangeSource) }} /> : null}
         </td>
       })}
-      {showActions ? <td className="folio-edit-actions">{editing ? rowEditor?.actions : null}</td> : null}
+      {showActions ? <td className={editing ? "folio-edit-actions folio-edit-actions--frozen" : "folio-edit-actions"}>{editing ? rowEditor?.actions : null}</td> : null}
     </tr>
   }
 
@@ -521,7 +553,6 @@ export function FolioCatalogTable({
         <section onKeyDown={handleFillShortcut} className="folio-mobile-editor" aria-label={`编辑资料 · ${edited?.code ?? '待编号'}`}>
           <div className="folio-mobile-editor__identity">{edited?.code || '待编号'}</div>
           {mobileField ? rowEditor.renderCell(mobileField.key) : null}
-          {rowEditor.actions}
           {rowEditor.feedback ? <p className="inline-error folio-mobile-editor__feedback" role="alert">{rowEditor.feedback}</p> : null}
         </section>, document.body,
       ) : null}
@@ -569,13 +600,13 @@ export function FolioCatalogTable({
                 ...current, [field.name]: values.map(value => value.slice(6)),
               }))} />
           })}
-          {catalog.key in CATALOG_DIMENSIONS ? <ChoiceSelectControl
+          {hasGrouping ? <ChoiceSelectControl
             label="分组" ariaLabel="分组" allLabel="分组" showEmptyOption={false} sortOptions={false}
-            selectedValues={groupBy ? [groupBy] : []}
+            selectedValues={[groupBy || 'none']}
             options={[{ value: 'none', label: '不分组' }, ...[...dimensions.map(field => field.name), '资料状态'].map(value => ({
               value, label: `按${headerLabel(value)}分组`,
-            }))]}
-            onSelectedValuesChange={values => setGroupBy(values[0] === 'none' ? '' : values[0] ?? '')}
+            })), ...(canSaveGroupingDefault ? [{ value: 'save-default', label: '保存为全员默认', disabled: savingGrouping || (groupingOverride === null && groupingDefault === null) }] : [])]}
+            onSelectedValuesChange={values => { if (values[0]) void chooseGrouping(values[0]) }}
           /> : null}
         </div>
       </TableToolbar>
@@ -593,20 +624,11 @@ export function FolioCatalogTable({
           {batchSummary ? <span role="status">{batchSummary}</span> : null}
         </div>
       ) : null}
-      {canDrag ? <div className="folio-batch-controls folio-fill-controls" role="group" aria-label="连续填充">
-        <Button icon={<ArrowDown size={16} aria-hidden="true" />} aria-pressed={rangePick}
-          onClick={() => {
-            if (rangePick) resetRangeDrag()
-            else {
-              setRangeSummary(null)
-              setRangePickSource(rangeSource)
-            }
-          }}>{rangePick ? '退出选取' : '选取填充终点'}</Button>
-        <span role="status">{previewTargets.length
+      {canDrag && (previewTargets.length > 0 || rangePick || rangeSummary?.source === rangeSource) ? <div className="folio-fill-feedback" role="status">
+        {previewTargets.length
           ? `选中 ${previewTargets.length} 条，${previewChanges} 条有变化，${previewTargets.length - previewChanges} 条值相同。`
-          : rangePick ? `点选「${headerLabel(sourceColumn!.key)}」列下方的终点。`
-          : rangeSummary?.source === rangeSource && !rangeSummary.changed ? `选中 ${rangeSummary.count} 条，值均相同。`
-          : '也可拖动当前单元格右下角的填充柄。'}</span>
+          : rangePick ? `选定「${headerLabel(sourceColumn!.key)}」列下方的终点，按回车确认，按 Esc 退出。`
+          : `选中 ${rangeSummary?.count} 条，值均相同。`}
       </div> : null}
       {rangePending ? <div className="folio-batch-controls">
         <span role="status">填充草稿 {rangeDraftIds?.length} 条{rangeDraftIds?.length !== visibleRangeIds.length ? `，当前可见 ${visibleRangeIds.length} 条` : ''}</span>
@@ -641,7 +663,7 @@ export function FolioCatalogTable({
         </ModalActions>
       </Modal> : null}
       </div>
-      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" viewportProps={{ tabIndex: -1, style: { '--folio-frozen-width': `${sticky.width}px` } as CSSProperties }}>
+      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" viewportProps={{ tabIndex: -1, style: { '--folio-frozen-width': `${sticky.width}px`, scrollPaddingInlineEnd: actionWidth } as CSSProperties }}>
         <table className="folio-table folio-catalog-table" ref={tableRef} onKeyDown={handleFillShortcut}
           style={hasWidths ? { tableLayout: 'fixed', width: `calc(max(100%, ${tableWidth}px) + ${actionWidth}px)` } : undefined}>
           {hasWidths ? <colgroup>{columns.map(({ key }) => {
@@ -700,7 +722,7 @@ export function FolioCatalogTable({
                     }} /> : null}
                 </th>
               ))}
-              {showActions ? <th scope="col">编辑操作</th> : null}
+              {showActions ? <th scope="col" className="folio-edit-actions--frozen">编辑操作</th> : null}
             </tr>
           </thead>
           <tbody>

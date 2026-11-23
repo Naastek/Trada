@@ -808,6 +808,8 @@ export default function App() {
   }
   const tableProps = catalog && ({
     catalog, query, sort, statusScope,
+    readGroupingDefault: hasCapability('records.view') && !readonlyPreview,
+    canSaveGroupingDefault: masterDataWritable && hasCapability('records.edit'),
     onEditCell: masterDataWritable && hasCapability('records.edit') ? editCatalogCell : undefined,
     disabled: saving || uploading,
     ...(catalog.key !== 'skus' && masterDataWritable && hasCapability('records.edit') ? {

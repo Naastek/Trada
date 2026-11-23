@@ -5,7 +5,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { getTradaApp } from '@trada/shared/appManifest'
 
 import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
-import { CATALOGS, unifiedCatalogs, isActiveRecordKind, isRecordKind, normalizeFields, type AttachmentValue } from './catalog.js'
+import { CATALOGS, catalogGroupingFields, unifiedCatalogs, isActiveRecordKind, isRecordKind, normalizeFields, type AttachmentValue } from './catalog.js'
 import { HttpError } from './httpError.js'
 import type { ProjectionStatus, ResolveProjectionConflictInput, ResolveProjectionConflictResult } from './projectionService.js'
 import type { FolioTaskStatus, Repository } from './repository.js'
@@ -179,6 +179,19 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const taskFor = (request: AuthenticatedRequest, id: string) => { const viewed = viewTaskFor(request, id); if (!viewed.actor.canEdit) throw new HttpError(403, '当前账号仅可查看资料'); return viewed }
   const taskStatus = (value: unknown): FolioTaskStatus | undefined => { if (value === undefined) return undefined; if (value === 'unassigned' || value === 'pending' || value === 'resolved') return value; throw new HttpError(400, '事项状态无效') }
   const assignee = async (request: AuthenticatedRequest, id: string) => { const { actor, task } = viewTaskFor(request, id); if (!options.taskAssignees) throw new HttpError(503, '处理人目录尚未配置'); const accountId = requiredText(request.body?.assigneeAuthUserId, '处理人'); const candidates = await options.taskAssignees(); const selected = candidates.find((item) => item.id === accountId); if (!selected || task.type === 'projection_exception' && !selected.isPlatformAdmin) throw new HttpError(400, '处理人当前不具备处理权限'); return { actor, selected } }
+  app.get('/api/catalog-grouping/:kind', (request, response) => {
+    const fields = catalogGroupingFields(request.params.kind, unifiedProducts)
+    const field = repository.getCatalogGrouping(request.params.kind)
+    response.set('Cache-Control', 'no-store').json({ field: fields.includes(field) ? field : '' })
+  })
+  app.put('/api/catalog-grouping/:kind', (request, response) => {
+    requireEditor(request as AuthenticatedRequest)
+    const fields = catalogGroupingFields(request.params.kind, unifiedProducts)
+    const field: unknown = request.body?.field
+    if (typeof field !== 'string' || (field !== '' && !fields.includes(field))) throw new HttpError(400, '分组字段无效')
+    repository.setCatalogGrouping(request.params.kind, field)
+    response.json({ field })
+  })
   app.get('/api/bootstrap', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); response.json({ ...(repository.primary ? { masterDataMode: 'primary', autoNumberKinds: repository.primary.autoNumberKinds } : {}), ...(options.readModel ? { masterDataMode: options.readModel.mode === 'production' ? 'read-model' : 'read-model-preview' } : {}), actor: { authUserId: actor.authUserId, displayName: actor.displayName, isPlatformAdmin: actor.isPlatformAdmin, canEdit: actor.canEdit, permissionKeys: repository.permissions.get(actor.authUserId, actor.isPlatformAdmin).effectivePermissionKeys }, catalogs: unifiedProducts ? unifiedCatalogs : CATALOGS, records: repository.permissions.allows(actor, 'records.view') ? repository.listRecords() : [], sync: repository.permissions.allows(actor, 'records.view') ? syncStatusFor(actor, options.readModel?.getStatus() ?? options.sync?.getStatus() ?? { configured: false, running: false, conflicts: [], counts: {} }) : { configured: false, running: false, conflicts: [], counts: {} } }) })
   app.get('/api/requests/:key', (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); if (!repository.primary) throw new HttpError(404, '保存结果不存在'); const result = repository.primary.readRequest(actor.authUserId, String(request.params.key)); if (result && typeof result === 'object' && 'entityId' in result) repository.permissions.assert(actor, 'contacts.view'); response.json({ result }) } catch (error) { next(error) } })
   app.get('/api/contacts', (request, response) => { requireActor(request as AuthenticatedRequest)

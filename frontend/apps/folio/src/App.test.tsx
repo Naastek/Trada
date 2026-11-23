@@ -367,7 +367,7 @@ describe('Folio runtime', () => {
     expect(within(dialog).getByLabelText('数值样例')).toHaveAttribute('aria-invalid', 'true')
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => ['POST', 'PUT', 'PATCH'].includes(init?.method ?? 'GET'))).toBe(false)
   })
-  it('keeps the mobile field draft available after a save fails and retries from the editor', async () => {
+  it('keeps the mobile field draft available after a save fails and retries from the frozen actions', async () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
       matches: query === '(max-width: 1023px)',
       addEventListener: vi.fn(),
@@ -391,12 +391,12 @@ describe('Folio runtime', () => {
       expect(within(screen.getByRole('table')).queryByRole('textbox')).toBeNull()
       fireEvent.change(name, { target: { value: '华东新集团' } })
 
-      fireEvent.click(within(editor).getByRole('button', { name: '保存' }))
+      fireEvent.click(within(screen.getByRole('row', { name: '往来集团行编辑' })).getByRole('button', { name: '保存' }))
       expect(await within(editor).findByRole('alert')).toHaveTextContent('无法确认保存结果')
       expect(name).toHaveValue('华东新集团')
 
       offline = false
-      fireEvent.click(within(editor).getByRole('button', { name: '保存' }))
+      fireEvent.click(within(screen.getByRole('row', { name: '往来集团行编辑' })).getByRole('button', { name: '保存' }))
       await waitFor(() => expect(editor).not.toBeInTheDocument())
       expect(screen.getByText('华东新集团')).toBeInTheDocument()
     } finally {
@@ -439,6 +439,35 @@ describe('Folio runtime', () => {
     fireEvent.click(group)
     fireEvent.click(await screen.findByRole('option', { name: '不分组' }))
     expect(screen.queryByText('供应商 · 1 条')).toBeNull()
+  })
+
+  it('keeps a temporary grouping local and saves no grouping only on explicit request', async () => {
+    const writes: string[] = []
+    let field = '往来角色'
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/bootstrap')) return json(boot)
+      if (String(url).endsWith('/catalog-grouping/groups')) {
+        if (init?.method === 'PUT') {
+          field = JSON.parse(String(init.body)).field as string
+          writes.push(field)
+        }
+        return json({ field })
+      }
+      return json({})
+    })
+    const first = renderFolio()
+    const group = await screen.findByRole('combobox', { name: '分组' })
+    await waitFor(() => expect(group).toHaveTextContent('按标签分组'))
+    fireEvent.click(group)
+    fireEvent.click(await screen.findByRole('option', { name: '不分组' }))
+    expect(group).toHaveTextContent('不分组')
+    expect(writes).toEqual([])
+    fireEvent.click(group)
+    fireEvent.click(await screen.findByRole('option', { name: '保存为全员默认' }))
+    await waitFor(() => expect(writes).toEqual(['']))
+    first.unmount()
+    renderFolio()
+    expect(await screen.findByRole('combobox', { name: '分组' })).toHaveTextContent('不分组')
   })
 
   it.each([
@@ -571,9 +600,9 @@ describe('Folio runtime', () => {
     const source = await screen.findByRole('button', { name: '编辑资料状态 · RANGE-0' })
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '填充' } })
     fireEvent.click(screen.getByRole('button', { name: '编辑集团名称 · RANGE-0' }))
-    expect(screen.getByRole('button', { name: '选取填充终点' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选取填充终点' })).not.toBeInTheDocument()
     fireEvent.click(source)
-    const entry = screen.getByRole('button', { name: '选取填充终点' })
+    const entry = screen.getByRole('button', { name: '向下填充范围' })
     const endpoint = screen.getByRole('button', { name: '编辑资料状态 · RANGE-4' })
     const sameValue = screen.getByRole('button', { name: '编辑资料状态 · RANGE-3' })
     fireEvent.click(entry)
@@ -581,7 +610,7 @@ describe('Folio runtime', () => {
     expect(endpoint.closest('td')).toHaveAttribute('data-fill-highlighted', 'true')
     expect(sameValue.closest('td')).toHaveAttribute('data-fill-highlighted', 'true')
     expect(screen.getByText('选中 2 条，1 条有变化，1 条值相同。')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '退出选取' }))
+    fireEvent.keyDown(endpoint, { key: 'Escape' })
     expect(endpoint.closest('td')).not.toHaveAttribute('data-fill-highlighted')
     fireEvent.click(entry)
     fireEvent.click(endpoint)
@@ -623,7 +652,7 @@ describe('Folio runtime', () => {
     renderFolio()
     const label = name === '往来角色' ? '标签' : name
     fireEvent.click(await screen.findByRole('button', { name: `编辑${label} · GRP-001` }))
-    fireEvent.click(screen.getByRole('button', { name: '选取填充终点' }))
+    fireEvent.click(screen.getByRole('button', { name: '向下填充范围' }))
     fireEvent.click(screen.getByRole('button', { name: `编辑${label} · GRP-002` }))
     expect(writes).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: '保存填充' }))

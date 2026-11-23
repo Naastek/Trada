@@ -7,6 +7,10 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
   if (method === 'GET' && ['/bootstrap', '/capabilities'].includes(path)) return []
   if (/^\/sync\/change-events(?:\/|$)/.test(path) || /^\/records\/[^/]+\/[^/]+\/assign-code$/.test(path)) return ['system.manage']
   if (/^\/projection(?:\/|$)/.test(path) || path === '/read-model/projection/retry') return ['projection.manage']
+  if (/^\/catalog-grouping\/[^/]+$/.test(path)) {
+    if (method === 'GET') return ['records.view']
+    if (method === 'PUT') return ['records.edit']
+  }
   if (method === 'GET') {
     if (path === '/history' || /^\/records\/[^/]+\/[^/]+\/history$/.test(path)) return ['history.view']
     if (/^\/contacts(?:\/[^/]+\/revisions)?$/.test(path)) return ['contacts.view']

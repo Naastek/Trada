@@ -86,6 +86,8 @@ export interface Repository {
   listContactRevisions(id: string): ContactRevision[]
   createContact(input: ContactInput): FolioContact
   updateContact(id: string, expectedVersion: number, input: ContactInput): FolioContact
+  getCatalogGrouping(kind: string): string
+  setCatalogGrouping(kind: string, field: string): void
   listRecords(): FolioRecord[]
   getRecord(kind: RecordKind, id: string): FolioRecord
   getSyncRecord(kind: RecordKind, id: string): SyncRecord
@@ -249,6 +251,7 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
     create table if not exists folio_task_events (id text primary key, task_id text not null references folio_tasks(id), action text not null check(action in ('created','assigned','transferred','resolved')), actor_auth_user_id text not null, actor_display_name text, note text, payload_json text not null default '{}', created_at text not null);
     create index if not exists idx_folio_task_events_task on folio_task_events(task_id,created_at,id);
     create table if not exists folio_task_reads (task_id text not null references folio_tasks(id), auth_user_id text not null, task_version integer not null default 0, read_at text not null, primary key(task_id,auth_user_id));
+    create table if not exists folio_catalog_grouping (kind text primary key, field text not null);
     create table if not exists folio_attachments (file_token text primary key, name text not null, size integer, type text, owner_auth_user_id text not null, created_at text not null);
     create table if not exists folio_record_revisions (record_id text not null references folio_records(id), version integer not null check(version > 0), fields_json text not null, external_id text, code text, availability text check(availability in ('available','archived')), source text not null, actor_auth_user_id text not null, created_at text not null, primary key(record_id, version));
     create table if not exists folio_record_changes (
@@ -533,6 +536,13 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
     createContact(input) { const fields = validateContact(input); return transactional(() => { requireContactEntity(fields.entityId); const id = randomUUID(); const timestamp = now(); db.prepare('insert into folio_contacts(id,entity_id,name,phone,role_phones_json,status,version,created_at,updated_at) values(?,?,?,?,?,?,1,?,?)').run(id, fields.entityId, fields.name, fields.phone, json(fields.rolePhones), fields.status === '归档' ? '停用' : '使用中', timestamp, timestamp); const contact = parseContact(requireContact(id)); db.prepare('insert into folio_contact_revisions(contact_id,version,snapshot_json,actor_auth_user_id,actor_display_name,recorded_at) values(?,?,?,?,?,?)').run(id, 1, json(contact), input.actorAuthUserId, input.actorDisplayName, timestamp); audit(input.actorAuthUserId, 'create_contact', id, { entityId: fields.entityId }); return contact }) },
     updateContact(id, expectedVersion, input) { assertVersion(expectedVersion); return transactional(() => { const current = parseContact(requireContact(id)); if (current.version !== expectedVersion) throw new HttpError(409, '联系人已变化，请刷新后重试'); const fields = validateContact(input, current); requireContactEntity(fields.entityId, current.entityId); if (current.status === '正常' && fields.status === '归档' && input.confirmDeactivate !== true) throw new HttpError(409, '归档联系人前必须确认影响'); if (fields.entityId === current.entityId && fields.name === current.name && fields.phone === current.phone && json(fields.rolePhones) === json(current.rolePhones ?? []) && fields.status === current.status) return current; const timestamp = now(); const result = db.prepare('update folio_contacts set entity_id=?,name=?,phone=?,role_phones_json=?,status=?,version=version+1,updated_at=? where id=? and version=?').run(fields.entityId, fields.name, fields.phone, json(fields.rolePhones), fields.status === '归档' ? '停用' : '使用中', timestamp, id, expectedVersion); if (result.changes !== 1) throw new HttpError(409, '联系人已变化，请刷新后重试'); const contact = parseContact(requireContact(id)); db.prepare('insert into folio_contact_revisions(contact_id,version,snapshot_json,actor_auth_user_id,actor_display_name,recorded_at) values(?,?,?,?,?,?)').run(id, contact.version, json(contact), input.actorAuthUserId, input.actorDisplayName, timestamp); audit(input.actorAuthUserId, 'update_contact', id, { entityId: fields.entityId, version: contact.version, deactivated: current.status === '正常' && fields.status === '归档' }); return contact }) },
     close: () => db.close(),
+    getCatalogGrouping(kind) {
+      const row = db.prepare('select field from folio_catalog_grouping where kind=?').get(kind) as { field: string } | undefined
+      return row?.field ?? ''
+    },
+    setCatalogGrouping(kind, field) {
+      db.prepare('insert into folio_catalog_grouping(kind, field) values(?, ?) on conflict(kind) do update set field=excluded.field').run(kind, field)
+    },
     listRecords: () => (db.prepare("select * from folio_records where (?=0 or kind!='skus') order by kind, updated_at desc, id desc").all(Number(unifiedProducts)) as DbRow[]).map(presentRecord),
     getRecord: (kind, id) => presentRecord(requireRecord(kind, id)),
     getSyncRecord: (kind, id) => withReadModelState(parseRecord(requireRecord(kind, id))),

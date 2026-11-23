@@ -24,6 +24,20 @@ const multiSelect = (name: string, options: readonly string[], required = false)
 const link = (name: string, target: RecordKind, required = false, single = false): CatalogField => ({ name, type: 'link', target, ...(required ? { required: true } : {}), ...(single ? { single: true } : {}) })
 const attachment = (name: string): CatalogField => ({ name, type: 'attachment' })
 
+const groupingDimensions = new Map([
+  ['groups', ['往来角色']],
+  ['entities', ['主体用途', '往来角色', '所属集团']],
+  ['products', ['品牌', '包装单位', '计量单位']],
+  ['locations', ['所属集团', '所在地区']],
+])
+
+export function catalogGroupingFields(kind: string, unifiedProducts?: boolean) {
+  const dimensions = groupingDimensions.get(kind)
+  if (!dimensions) throw new HttpError(404, '资料页不存在')
+  const fields = catalogFor(kind, unifiedProducts).fields
+  return [...dimensions.filter(name => fields.some(field => field.name === name)), '资料状态']
+}
+
 export const CATALOGS: readonly Catalog[] = [
   { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [text('集团名称', true), text('简称'), multiSelect('往来角色', ['客户', '供应商']), select('资料状态', status)] },
   { key: 'entities', label: '主体', nameField: '全名', fields: [text('全名', true), text('简称'), multiSelect('主体用途', ['我方主体', '往来主体']), multiSelect('往来角色', ['客户', '供应商']), link('所属集团', 'groups', false, true), text('税号'), text('登记地址'), attachment('营业执照'), attachment('其他资质'), select('资料状态', status)] },
