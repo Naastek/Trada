@@ -35,7 +35,7 @@ import { FolioHistory } from './FolioHistory'
 import { FolioHistoryPage } from './FolioHistoryPage'
 import { FolioTasksPage } from './FolioTasksPage'
 import { EntityContacts } from './EntityContacts'
-import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
+import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
 
 const DEFAULT_FROZEN_COLUMNS = ['code']
 
@@ -527,29 +527,38 @@ export default function App() {
     setConflictRecord(parked?.conflict ?? null)
   }
   function stageSelectDrafts(records: readonly FolioRecord[], field: CatalogField, value: string) {
+    if (field.type !== 'select' || !field.options?.includes(value)) return
+    stageFieldDrafts(records, field, value)
+  }
+  function stageFieldDrafts(records: readonly FolioRecord[], field: CatalogField, value: unknown, range = false) {
     if (!catalog || !masterDataWritable || !hasCapability('records.edit') || saving || uploading
-      || (editingRow && !selected) || field.type !== 'select' || field.derived || !field.options?.includes(value)) return
+      || (editingRow && !selected) || field.derived) return
     const eligible = records.filter(record => record.kind === catalog.key && !record.readonlyFields.includes(field.name)
-      && !(field.name === '净重单位' && usesDerivedNetWeight(catalog,
+      && !((field.name === '净重单位' || field.name === '每包装净重') && usesDerivedNetWeight(catalog,
         (record.id === selected?.id && editingRow ? draft : parkedDrafts[record.id]?.fields ?? record.fields)['计量单位'])))
+    if (!eligible.length) return
+    if (range) {
+      fillPreviousBatch.current = batchIds
+      setFillBaseline(Object.fromEntries(eligible.map(record => [record.id, parkedDrafts[record.id] ?? null])))
+    }
     const active = editingRow && selected && eligible.some(record => record.id === selected.id) ? selected : null
     const activeDraft = active ? { record: active, fields: draft, errors: fieldErrors, error, conflict: conflictRecord } : null
     setParkedDrafts(current => {
       const next = { ...current }
       for (const record of eligible) {
         const previous = activeDraft?.record.id === record.id ? activeDraft : current[record.id] ?? { record, fields: editableFields(record), errors: {} }
-        if (previous.fields[field.name] === value) continue
+        if (sameFillValue(field, previous.fields[field.name], value)) continue
         const fields = changeDraftField(catalog, previous.fields, field.name, value)
         const errors = { ...previous.errors }
         delete errors[field.name]
-        if (draftChanged(previous.record, fields)) next[record.id] = { ...previous, fields, errors }
+        if (range || draftChanged(previous.record, fields)) next[record.id] = { ...previous, fields, errors }
         else delete next[record.id]
       }
       return next
     })
     setBatchIds(current => [...new Set([...current, ...eligible.map(record => record.id)])])
     setBatchSummary(null)
-    if (active && draft[field.name] !== value) {
+    if (active && !sameFillValue(field, draft[field.name], value)) {
       setEditingRow(false)
       setSelected(null)
       setDraft({})
@@ -559,11 +568,9 @@ export default function App() {
       setConflictRecord(null)
     }
   }
-  function stageRangeFill(records: readonly FolioRecord[], field: CatalogField, value: string) {
-    if (!records.length || Object.keys(fillBaseline).length) return
-    fillPreviousBatch.current = batchIds
-    setFillBaseline(Object.fromEntries(records.map(record => [record.id, parkedDrafts[record.id] ?? null])))
-    stageSelectDrafts(records, field, value)
+  function stageRangeFill(records: readonly FolioRecord[], field: CatalogField, value: unknown) {
+    if (Object.keys(fillBaseline).length) return
+    stageFieldDrafts(records, field, value, true)
   }
   function cancelRangeFill() {
     if (saving) return
@@ -640,12 +647,17 @@ export default function App() {
     if (!entries.length) return
     setSaving(true)
     const saved = new Map<string, FolioRecord>()
+    const reverted = new Set<string>()
     const retained = new Map<string, RowDraft>()
     let syncIncomplete = false
     try {
       for (const entry of entries) {
-        const { fields, errors } = normalizedFields(catalog, entry.fields)
         const { record } = entry
+        if (!draftChanged(record, entry.fields)) {
+          reverted.add(record.id)
+          continue
+        }
+        const { fields, errors } = normalizedFields(catalog, entry.fields)
         if (Object.keys(errors).length) {
           retained.set(record.id, { ...entry, errors, error: '请打开该行核对必填字段。' })
           continue
@@ -663,15 +675,16 @@ export default function App() {
           retained.set(record.id, { ...entry, error })
         }
       }
+      const completed = new Set([...saved.keys(), ...reverted])
       setParkedDrafts(current => {
         const next = { ...current, ...Object.fromEntries(retained) }
-        for (const id of saved.keys()) delete next[id]
+        for (const id of completed) delete next[id]
         return next
       })
-      setBatchIds(current => current.filter(id => !saved.has(id)))
-      setFillBaseline(current => Object.fromEntries(Object.entries(current).filter(([id]) => !saved.has(id))))
+      setBatchIds(current => current.filter(id => !completed.has(id)))
+      setFillBaseline(current => Object.fromEntries(Object.entries(current).filter(([id]) => !completed.has(id))))
       setBoot(current => current ? { ...current, records: current.records.map(record => saved.get(record.id) ?? record) } : current)
-      const message = `已保存 ${saved.size} 条${retained.size ? `，${retained.size} 条草稿待重试` : ''}。${syncIncomplete ? '部分资料的应用同步尚未完成。' : ''}`
+      const message = `已保存 ${saved.size} 条${reverted.size ? `，${reverted.size} 条已恢复原值` : ''}${retained.size ? `，${retained.size} 条草稿待重试` : ''}。${syncIncomplete ? '部分资料的应用同步尚未完成。' : ''}`
       setBatchSummary({ kind: catalog.key, message })
       if (saved.size) {
         invalidateSourceLookup()

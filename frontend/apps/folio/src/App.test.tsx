@@ -494,6 +494,7 @@ describe('Folio runtime', () => {
     renderFolio()
     const cell = (id: number) => screen.getByRole('button', { name: `编辑资料状态 · QA-${id}` })
     const row = (id: number) => within(screen.getByText(`QA-${id}`, { exact: true }).closest('tr')!)
+    fireEvent.click(await screen.findByRole('button', { name: /^批量修改$/ }))
     for (const id of [1, 2, 3]) fireEvent.click(await screen.findByRole('checkbox', { name: `选择资料 · QA-${id}` }))
     expect(screen.queryByRole('checkbox', { name: '选择资料 · QA-4' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '验收' } })
@@ -534,7 +535,17 @@ describe('Folio runtime', () => {
       vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap')
         ? json({ ...boot, records: [record, target] }) : json({}))
       renderFolio()
-      fireEvent.click(await screen.findByRole('checkbox', { name: '选择资料 · GRP-002' }))
+      const batch = await screen.findByRole('button', { name: /^批量修改$/ })
+      const checkbox = () => screen.queryByRole('checkbox', { name: '选择资料 · GRP-002' })
+      expect(checkbox()).not.toBeInTheDocument()
+      fireEvent.click(batch)
+      fireEvent.click(checkbox()!)
+      expect(checkbox()).toBeChecked()
+      fireEvent.click(screen.getByRole('button', { name: '退出批量修改' }))
+      expect(checkbox()).not.toBeInTheDocument()
+      fireEvent.click(batch)
+      expect(checkbox()).not.toBeChecked()
+      fireEvent.click(checkbox()!)
       fireEvent.click(screen.getByRole('button', { name: '编辑资料状态 · GRP-001' }))
       const editor = screen.getByRole('combobox', { name: '选择资料状态' })
       expect(Boolean(editor.closest('.folio-mobile-editor'))).toBe(width === 1023)
@@ -548,9 +559,9 @@ describe('Folio runtime', () => {
   })
 
   it('fills a visible range without checkboxes and cancels only the fill drafts', async () => {
-    const samples = ['填充源', '隐藏', '填充只读', '填充终点'].map((name, index) => ({
+    const samples = ['填充源', '隐藏', '填充只读', '填充同值', '填充终点'].map((name, index) => ({
       ...record, id: `range-${index}`, code: `RANGE-${index}`,
-      fields: { ...record.fields, 集团名称: name, 资料状态: index === 0 ? '归档' : '正常' },
+      fields: { ...record.fields, 集团名称: name, 资料状态: index === 0 || index === 3 ? '归档' : '正常' },
       readonlyFields: index === 2 ? ['资料状态'] : [],
     }))
     vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap')
@@ -560,20 +571,24 @@ describe('Folio runtime', () => {
     const source = await screen.findByRole('button', { name: '编辑资料状态 · RANGE-0' })
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '填充' } })
     fireEvent.click(screen.getByRole('button', { name: '编辑集团名称 · RANGE-0' }))
-    expect(screen.queryByRole('button', { name: '向下填充' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '选取填充终点' })).toBeInTheDocument()
     fireEvent.click(source)
-    const entry = screen.getByRole('button', { name: '向下填充' })
-    const endpoint = screen.getByRole('button', { name: '编辑资料状态 · RANGE-3' })
+    const entry = screen.getByRole('button', { name: '选取填充终点' })
+    const endpoint = screen.getByRole('button', { name: '编辑资料状态 · RANGE-4' })
+    const sameValue = screen.getByRole('button', { name: '编辑资料状态 · RANGE-3' })
     fireEvent.click(entry)
     fireEvent.focus(endpoint)
     expect(endpoint.closest('td')).toHaveAttribute('data-fill-highlighted', 'true')
-    fireEvent.click(entry)
+    expect(sameValue.closest('td')).toHaveAttribute('data-fill-highlighted', 'true')
+    expect(screen.getByText('选中 2 条，1 条有变化，1 条值相同。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '退出选取' }))
     expect(endpoint.closest('td')).not.toHaveAttribute('data-fill-highlighted')
     fireEvent.click(entry)
     fireEvent.click(endpoint)
     expect(endpoint.closest('td')).toHaveAttribute('data-fill-highlighted', 'true')
     expect(screen.getByText('填充草稿 1 条')).toBeInTheDocument()
-    expect(within(screen.getByText('RANGE-3').closest('tr')!).getByText('草稿')).toBeInTheDocument()
+    expect(within(screen.getByText('RANGE-4').closest('tr')!).getByText('草稿')).toBeInTheDocument()
+    expect(within(screen.getByText('RANGE-3').closest('tr')!).queryByText('草稿')).not.toBeInTheDocument()
     expect(within(screen.getByText('RANGE-2').closest('tr')!).queryByText('草稿')).not.toBeInTheDocument()
     const requestRefresh = () => window.dispatchEvent(new Event('trada:before-page-refresh', { cancelable: true }))
     expect(requestRefresh()).toBe(false)
@@ -581,6 +596,39 @@ describe('Folio runtime', () => {
     expect(requestRefresh()).toBe(true)
     expect(screen.queryByText('草稿')).not.toBeInTheDocument()
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+
+  it.each([
+    { name: '集团名称', value: '源集团', previous: '目标集团' },
+    { name: '往来角色', value: ['客户', '供应商'], previous: ['客户'] },
+    { name: '营业执照', value: [{ fileToken: 'file-1', name: 'license.pdf' }], previous: [] },
+    { name: '营业执照', value: [], previous: [{ fileToken: 'file-2', name: 'old.pdf' }] },
+    { name: '所属集团', value: ['parent'], previous: [] },
+    { name: '每包装净含量', value: 2.5, previous: 12 },
+  ])('saves the complete source value for $name ($value)', async ({ name, value, previous }) => {
+    const fields = catalog.fields.some(field => field.name === name) ? catalog.fields : [
+      ...catalog.fields, { name, type: name === '所属集团' ? 'link' : 'number', target: 'groups' },
+    ]
+    const source = { ...record, fields: { ...record.fields, [name]: value } }
+    const target = { ...record, id: 'group-2', code: 'GRP-002', fields: { ...record.fields, [name]: previous } }
+    const writes: unknown[] = []
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/bootstrap')) return json({ ...boot, catalogs: [{ ...catalog, fields }], records: [source, target] })
+      if (init?.method === 'PUT') {
+        writes.push(JSON.parse(String(init.body)).fields[name])
+        return json({ record: { ...target, version: target.version + 1, fields: { ...target.fields, [name]: value } } })
+      }
+      return json({})
+    })
+    renderFolio()
+    const label = name === '往来角色' ? '标签' : name
+    fireEvent.click(await screen.findByRole('button', { name: `编辑${label} · GRP-001` }))
+    fireEvent.click(screen.getByRole('button', { name: '选取填充终点' }))
+    fireEvent.click(screen.getByRole('button', { name: `编辑${label} · GRP-002` }))
+    expect(writes).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: '保存填充' }))
+    expect(await screen.findByText('已保存 1 条。')).toBeInTheDocument()
+    expect(writes).toEqual([value])
   })
 
   it('batches only visible eligible rows and retries only failed saves', async () => {
@@ -604,10 +652,11 @@ describe('Folio runtime', () => {
       return json({})
     })
     renderFolio()
+    fireEvent.click(await screen.findByRole('button', { name: /^批量修改$/ }))
     for (const index of [1, 2, 3]) fireEvent.click(await screen.findByRole('checkbox', { name: `选择资料 · GRP-${index}` }))
     expect(screen.queryByRole('checkbox', { name: '选择资料 · GRP-4' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '批量' } })
-    fireEvent.click(screen.getByRole('button', { name: '批量修改' }))
+    fireEvent.click(screen.getByRole('button', { name: '修改已选行' }))
     fireEvent.click(screen.getByRole('combobox', { name: '批量修改字段' }))
     fireEvent.click(await screen.findByRole('option', { name: '资料状态' }))
     fireEvent.click(screen.getByRole('combobox', { name: '批量修改值' }))

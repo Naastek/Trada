@@ -1,5 +1,5 @@
 import type { DataTableColumnSpec } from '@trada/ui/table'
-import type { Catalog, FolioRecord } from './api'
+import type { Catalog, CatalogField, FolioRecord } from './api'
 
 export type FolioStatusScope = 'all' | 'active' | 'inactive'
 export type FolioSortDirection = 'asc' | 'desc'
@@ -29,6 +29,22 @@ export function locationStatusLabel(value: unknown) {
   if (status === '正常') return '使用中'
   if (status === '归档') return '停用'
   return undefined
+}
+
+export function sameFillValue(field: CatalogField, left: unknown, right: unknown) {
+  function comparable(value: unknown) {
+    if (field.type === 'attachment' || field.type === 'link' || field.type === 'multiSelect') {
+      return Array.isArray(value) ? value : []
+    }
+    if (field.name === '资料状态') value = canonicalFolioStatus(value)
+    const trimmed = typeof value === 'string' ? value.trim() || null : value ?? null
+    if (field.type === 'number' && typeof trimmed === 'string' && /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) {
+      const quantity = Number(trimmed)
+      if (Number.isFinite(quantity)) return quantity
+    }
+    return trimmed
+  }
+  return JSON.stringify(comparable(left)) === JSON.stringify(comparable(right))
 }
 
 export function matchesStatusScope(fields: Record<string, unknown>, scope: FolioStatusScope, availability?: string) {
