@@ -167,7 +167,7 @@ if ('serviceWorker' in navigator) {
       scheduleIdleExpiry()
     }, { passive: true })
   }
-  const retrySession = () => { void loadSession({ redirectOnMissing: false }) }
+  const retrySession = () => loadSession({ redirectOnMissing: false })
   retry.addEventListener('click', retrySession)
   installMobileRefresh(retrySession)
   scheduleIdleExpiry()
