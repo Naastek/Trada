@@ -26,6 +26,7 @@ COPY trada/design-system ./trada/design-system
 COPY frontend/apps/richer ./frontend/apps/richer
 COPY frontend/integrations/feishuIdentity ./frontend/integrations/feishuIdentity
 COPY frontend/integrations/themePreference ./frontend/integrations/themePreference
+COPY frontend/integrations/passAuthSession.ts ./frontend/integrations/passAuthSession.ts
 COPY backend/apps/richer ./backend/apps/richer
 RUN npm --workspace ./trada/foundation/contracts run build
 RUN npm --workspace ./trada/foundation/shared run build
