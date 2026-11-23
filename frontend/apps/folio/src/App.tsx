@@ -240,6 +240,8 @@ export default function App() {
   const [view, setView] = useState<View>('groups'); const [selected, setSelected] = useState<FolioRecord | null>(null); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('active'); const [sort, setSort] = useState<FolioSort | null>(null)
   const [editingRow, setEditingRow] = useState(false)
   const [parkedDrafts, setParkedDrafts] = useState<Record<string, RowDraft>>({})
+  const fillPreviousBatch = useRef<string[]>([])
+  const [fillBaseline, setFillBaseline] = useState<Record<string, RowDraft | null>>({})
   const [batchIds, setBatchIds] = useState<string[]>([])
   const [batchSummary, setBatchSummary] = useState<{ kind: string; message: string } | null>(null)
   const hasParkedDrafts = Object.keys(parkedDrafts).length > 0
@@ -543,6 +545,26 @@ export default function App() {
       setConflictRecord(null)
     }
   }
+  function stageRangeFill(records: readonly FolioRecord[], field: CatalogField, value: string) {
+    if (!records.length || Object.keys(fillBaseline).length) return
+    fillPreviousBatch.current = batchIds
+    setFillBaseline(Object.fromEntries(records.map(record => [record.id, parkedDrafts[record.id] ?? null])))
+    stageSelectDrafts(records, field, value)
+  }
+  function cancelRangeFill() {
+    if (saving) return
+    setParkedDrafts(current => {
+      const next = { ...current }
+      for (const [id, previous] of Object.entries(fillBaseline)) {
+        if (previous) next[id] = previous
+        else delete next[id]
+      }
+      return next
+    })
+    setBatchIds(current => current.filter(id => !Object.hasOwn(fillBaseline, id) || fillPreviousBatch.current.includes(id)))
+    setFillBaseline({})
+    setBatchSummary(null)
+  }
   async function confirmCatalogChange(options: Parameters<typeof confirm>[0]) {
     const opener = document.activeElement
     const tableViewport = editingRow && opener instanceof HTMLElement ? opener.closest<HTMLElement>('.folio-table-wrap') : null
@@ -633,6 +655,7 @@ export default function App() {
         return next
       })
       setBatchIds(current => current.filter(id => !saved.has(id)))
+      setFillBaseline(current => Object.fromEntries(Object.entries(current).filter(([id]) => !saved.has(id))))
       setBoot(current => current ? { ...current, records: current.records.map(record => saved.get(record.id) ?? record) } : current)
       const message = `已保存 ${saved.size} 条${retained.size ? `，${retained.size} 条草稿待重试` : ''}。${syncIncomplete ? '部分资料的应用同步尚未完成。' : ''}`
       setBatchSummary({ kind: catalog.key, message })
@@ -762,6 +785,9 @@ export default function App() {
     disabled: saving || uploading,
     ...(catalog.key !== 'skus' && masterDataWritable && hasCapability('records.edit') ? {
       onStageSelect: stageSelectDrafts,
+      onStageRange: stageRangeFill,
+      onCancelRange: cancelRangeFill,
+      rangeDraftIds: Object.keys(fillBaseline),
       pendingDraftIds: Object.keys(parkedDrafts),
       batchDraftIds: batchIds.filter(id => Object.hasOwn(parkedDrafts, id)),
       failedDraftIds: Object.entries(parkedDrafts).filter(([, entry]) => entry.error).map(([id]) => id),

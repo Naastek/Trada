@@ -229,6 +229,33 @@
   align-content: center;
   min-width: 0;
 }
+.folio-fill-handle {
+  position: absolute;
+  z-index: 4;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  inline-size: 16px;
+  block-size: 16px;
+  display: grid;
+  place-items: end;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  cursor: crosshair;
+  touch-action: none;
+}
+.folio-fill-handle::after {
+  content: "";
+  inline-size: 7px;
+  block-size: 7px;
+  background: var(--color-brand);
+  border: 1px solid var(--color-surface);
+}
+.folio-table .folio-data-cell[data-fill-highlighted="true"] { background: var(--color-brand-soft); }
+@media (any-pointer: coarse), (max-width: 1023px) {
+  .folio-fill-handle { inline-size: 44px; block-size: 44px; }
+  .folio-fill-handle::after { inline-size: 10px; block-size: 10px; }
+}
 .folio-cell-editor { contain: inline-size; }
 .folio-table .split-detail-list { flex-wrap: nowrap; max-inline-size: min(18rem, 42cqi); overflow: hidden; }
 .folio-cell-editor :is(input:not([type="file"]), .choice-select-trigger) {

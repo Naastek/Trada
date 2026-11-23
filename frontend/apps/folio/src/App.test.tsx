@@ -547,6 +547,29 @@ describe('Folio runtime', () => {
     }
   })
 
+  it('fills a visible range without checkboxes and cancels only the fill drafts', async () => {
+    const samples = ['填充源', '隐藏', '填充只读', '填充终点'].map((name, index) => ({
+      ...record, id: `range-${index}`, code: `RANGE-${index}`,
+      fields: { ...record.fields, 集团名称: name, 资料状态: index === 0 ? '归档' : '正常' },
+      readonlyFields: index === 2 ? ['资料状态'] : [],
+    }))
+    vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap')
+      ? json({ ...boot, records: samples }) : json({}))
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&status=all')
+    renderFolio()
+    const source = await screen.findByRole('button', { name: '编辑资料状态 · RANGE-0' })
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '填充' } })
+    fireEvent.click(source)
+    fireEvent.click(screen.getByRole('button', { name: '向下填充范围' }), { detail: 0 })
+    fireEvent.click(screen.getByRole('button', { name: '编辑资料状态 · RANGE-3' }))
+    expect(screen.getByText('填充草稿 1 条')).toBeInTheDocument()
+    expect(within(screen.getByText('RANGE-3').closest('tr')!).getByText('草稿')).toBeInTheDocument()
+    expect(within(screen.getByText('RANGE-2').closest('tr')!).queryByText('草稿')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '取消填充' }))
+    expect(screen.queryByText('草稿')).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+
   it('batches only visible eligible rows and retries only failed saves', async () => {
     const samples = ['批量甲', '隐藏乙', '批量丙', '批量只读'].map((name, index) => ({
       ...record, id: `batch-${index}`, code: `GRP-${index + 1}`,
