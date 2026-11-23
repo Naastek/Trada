@@ -256,7 +256,7 @@
   box-shadow: inset 0 0 0 1px var(--color-brand);
 }
 @media (any-pointer: coarse), (max-width: 1023px) {
-  .folio-fill-handle { inline-size: 44px; block-size: 44px; }
+  .folio-fill-handle { inline-size: 24px; block-size: 24px; }
   .folio-fill-handle::after { inline-size: 10px; block-size: 10px; }
 }
 .folio-cell-editor { contain: inline-size; }
@@ -343,30 +343,8 @@
 }
 .folio-code-action:not(:disabled):is(:hover, :focus-visible) { text-decoration: underline; }
 .folio-cell-action:disabled { cursor: default; }
-.folio-row-action-overlay {
-  position: absolute;
-  z-index: 3;
-  inset-block: 0;
-  inset-inline-end: auto;
-  display: flex;
-  align-items: center;
-  inline-size: max-content;
-  pointer-events: none;
-}
-.folio-row-action-overlay .folio-row-actions {
-  pointer-events: auto;
-  padding-inline: 4px;
-  border-radius: var(--radius-sm);
-  background: var(--folio-row-bg);
-}
+.folio-table .folio-edit-actions { padding-inline: 8px; }
 .folio-row-actions > button { min-block-size: 32px; max-block-size: 100%; padding-block: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .folio-row-action-overlay .folio-row-actions { animation: folio-actions-enter 120ms ease-out; }
-  @keyframes folio-actions-enter {
-    from { opacity: 0; transform: translateX(4px); }
-    to { opacity: 1; transform: translateX(0); }
-  }
-}
 
 .folio-editor--detail .modal-panel__viewport { height: min(680px, calc(100dvh - 42px)); }
 .folio-detail-tabs {
@@ -402,6 +380,7 @@
 .folio-row-identity > .folio-code-action { min-width: 0; width: auto; overflow: hidden; text-overflow: ellipsis; }
 .folio-pending-draft { flex: none; color: var(--color-text-secondary); font-size: 11px; }
 .folio-batch-controls { flex-wrap: wrap; margin-block-end: 8px; }
+.folio-fill-controls > [role="status"] { flex-basis: 100%; }
 .folio-batch-form { display: grid; gap: 12px; }
 .folio-batch-form p { margin: 0; }
 @media (max-width: 1023px) {
