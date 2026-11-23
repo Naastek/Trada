@@ -808,6 +808,7 @@
             "AppShellMobileConfig",
             "AppSwitchMenu",
             "AppSwitchMenuOption",
+            "MobileAppSwitch",
             "MobileConnectionStatus",
             "MobileMenuAction",
             "MobileMenuLogoutAction",

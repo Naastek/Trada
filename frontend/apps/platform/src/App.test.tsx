@@ -322,7 +322,7 @@ describe('PassAuth UI', () => {
       })
 
       const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
-      expect(dialog).toHaveTextContent('登录已过期，可能因超过 1 小时没有操作或已在其他标签页退出')
+      expect(dialog).toHaveTextContent('登录已失效，请重新登录后继续使用。')
       const reloginLink = within(dialog).getByRole('link', { name: '重新登录' })
       expect(reloginLink).toHaveAttribute(
         'href',
@@ -404,25 +404,31 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('radiogroup', { name: /软件选择/i })).not.toBeInTheDocument()
     await user.type(screen.getByLabelText(/^用户名$/i), 'operator')
     await user.type(screen.getByLabelText(/^密码$/i), 'operator-password')
+    const trustDevice = screen.getByRole('checkbox', { name: '信任此设备' })
+    expect(trustDevice).not.toBeChecked()
+    await user.click(trustDevice)
     await user.click(screen.getByRole('button', { name: /^登录$/i }))
 
     expect(await screen.findByRole('heading', { name: /选择要打开的软件/i })).toBeInTheDocument()
     expect(screen.getByText('当前账号：运营账号（operator）')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/trada/passauth/api/auth/login', expect.objectContaining({
+      body: JSON.stringify({ username: 'operator', password: 'operator-password', trustDevice: true }),
+    }))
     const destinationGroup = softwarePicker()
     const stokaOption = within(destinationGroup).getByRole('radio', { name: /Stoka.*未开通/i })
 
     expect(stokaOption).toBeDisabled()
     expect(stokaOption).toHaveAttribute('data-radio-value', '/trada/stoka/?view=inventory')
     expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(TRADA_APP_SWITCH_OPTIONS.length)
-    expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /制单.*FormDesk/i })).toBeChecked()
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*未开通/i })).toBeDisabled()
-    expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeEnabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /报销.*Expenses/i })).toBeEnabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Richer.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Folio.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Buttercheck.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Label.*未开通/i })).toBeDisabled()
-    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeEnabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /账号.*PassAuth/i })).toBeEnabled()
 
     const categorySections = within(destinationGroup).getAllByRole('group')
     expect(categorySections.map((section) => section.getAttribute('aria-labelledby'))).toHaveLength(4)
@@ -439,8 +445,8 @@ describe('PassAuth UI', () => {
       '/trada/label/',
     ])
 
-    const formDeskRadio = within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })
-    const expensesRadio = within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })
+    const formDeskRadio = within(destinationGroup).getByRole('radio', { name: /制单.*FormDesk/i })
+    const expensesRadio = within(destinationGroup).getByRole('radio', { name: /报销.*Expenses/i })
     formDeskRadio.focus()
     await user.keyboard('{ArrowDown}')
 
@@ -489,7 +495,7 @@ describe('PassAuth UI', () => {
 
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
 
-    expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /制单.*FormDesk/i })).toBeChecked()
     expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(TRADA_APP_SWITCH_OPTIONS.length)
     expect(within(destinationGroup).getAllByRole('radio').filter((radio) => radio.hasAttribute('disabled'))).toHaveLength(0)
   })
@@ -522,13 +528,13 @@ describe('PassAuth UI', () => {
     expect(window.location.hash).toBe('#security')
     expect(new URLSearchParams(window.location.search).get('view')).toBe('account')
     expect(safeNextPath(new URLSearchParams(window.location.search).get('next'))).toBe('/trada/passauth/?view=account#security')
-    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /账号.*PassAuth/i })).toBeChecked()
 
     mounted.unmount()
     render(<App />)
 
     const restoredDestinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
-    expect(within(restoredDestinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
+    expect(within(restoredDestinationGroup).getByRole('radio', { name: /账号.*PassAuth/i })).toBeChecked()
   })
 
   it('keeps PassAuth available to a zero-grant account and lets it switch accounts safely', async () => {
@@ -564,7 +570,7 @@ describe('PassAuth UI', () => {
 
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
     expect(within(destinationGroup).getAllByRole('radio').filter((radio) => radio.hasAttribute('disabled'))).toHaveLength(TRADA_APP_SWITCH_OPTIONS.length - 1)
-    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeEnabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /账号.*PassAuth/i })).toBeEnabled()
 
     await user.click(screen.getByRole('button', { name: /切换账号/i }))
 
@@ -614,7 +620,7 @@ describe('PassAuth UI', () => {
     await user.type(screen.getByLabelText(/^密码$/i), 'operator-password')
     await user.click(screen.getByRole('button', { name: /^登录$/i }))
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
-    const formDeskRadio = within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })
+    const formDeskRadio = within(destinationGroup).getByRole('radio', { name: /制单.*FormDesk/i })
     formDeskRadio.focus()
     expect(formDeskRadio).toHaveFocus()
 

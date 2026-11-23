@@ -1,4 +1,4 @@
-import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS, type ModuleGrant, type ModuleKey, type ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 export type AccountStatus = 'active' | 'disabled'
@@ -18,6 +18,7 @@ export interface PublicAccount {
 
 export interface CurrentAccount extends PublicAccount {
   grants: ModuleGrant[]
+  readonlyPreview?: ReadOnlyPreviewContext
 }
 
 export type AccountWithGrants = CurrentAccount
@@ -351,15 +352,31 @@ export async function getCurrentAccount() {
   return requestJson<{ account: CurrentAccount | null }>('/api/auth/me')
 }
 
-export async function login(username: string, password: string) {
+export async function login(username: string, password: string, trustDevice = false) {
   return requestJson<{ account: CurrentAccount }>('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, ...(trustDevice ? { trustDevice } : {}) }),
   })
 }
 
 export async function logout() {
   return requestJson<{ ok: true }>('/api/auth/logout', { method: 'POST' })
+}
+
+export interface TrustedDevice {
+  id: string
+  name: string
+  lastActivityAt: string
+  expiresAt: string
+  current: boolean
+}
+
+export function listTrustedDevices(signal: AbortSignal) {
+  return requestJson<{ devices: TrustedDevice[] }>('/api/auth/trusted-devices', { signal })
+}
+
+export function removeTrustedDevice(id: string) {
+  return requestJson<{ current: boolean }>(`/api/auth/trusted-devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
 export async function changeOwnPassword(currentPassword: string, newPassword: string) {

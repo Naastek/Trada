@@ -1,6 +1,6 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { MobileAppSwitch, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
@@ -11,6 +11,7 @@ import { Button } from "@trada/ui/controls"
 import { SummaryPreferencesProvider } from "@trada/ui/dynamicSummary"
 import { PageActions } from "@trada/ui/layout"
 import { notifySessionRevoked,useIdleSessionGuard } from "@trada/ui/sessionGuard"
+import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { Page } from "@trada/ui/surfaces"
@@ -203,6 +204,7 @@ export default function App() {
   const [logoutError, setLogoutError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
   const sessionExpired = useIdleSessionGuard({
+    checkSession: checkPassAuthSession,
     enabled: Boolean(boot) && !loggingOut,
     passAuthKeepAlive: richerApi.refreshPassAuthSession,
     sessionExpiredEventName: RICHER_SESSION_EXPIRED_EVENT,
@@ -515,19 +517,7 @@ export default function App() {
           <>
             {nav.map(item => navigationItem(item, true))}
             {draftsButton(true)}
-            <MobileMenuSection label="切换软件">{RICHER_APP_SWITCH_OPTIONS.map((option) => (
-                <a
-                  aria-current={option.current ? "page" : undefined}
-                  aria-label={`${option.label} ${option.description}`}
-                  className={option.current ? "mobile-menu__item mobile-menu__item--active" : "mobile-menu__item"}
-                  href={option.href}
-                  key={option.key}
-                  onClick={option.current ? (event) => event.preventDefault() : undefined}
-                >
-                  <span>{option.label}</span>
-                  <strong>{option.description}</strong>
-                </a>
-              ))}</MobileMenuSection>
+            <MobileAppSwitch options={RICHER_APP_SWITCH_OPTIONS} />
             <MobileMenuLogoutAction
                 disabled={loggingOut}
                 label={loggingOut ? "正在退出…" : "退出登录"}

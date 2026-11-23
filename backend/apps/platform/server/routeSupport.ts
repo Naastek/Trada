@@ -95,6 +95,7 @@ export const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/logout',
   '/api/auth/me',
+  '/api/auth/session',
   '/api/auth/password',
 ])
 

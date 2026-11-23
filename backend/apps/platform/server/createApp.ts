@@ -54,12 +54,14 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.use((request, response, next) => {
     const authRequest = request as AuthenticatedRequest
     const token = parseCookies(request.headers.cookie)[sessionCookieName] ?? ''
-    const currentAccount = repository.getAccountBySessionToken(token)
+    const session = repository.getSession(token)
+    const currentAccount = session?.account ?? null
 
     authRequest.sessionToken = token
+    authRequest.trustedSession = session?.trusted
     authRequest.currentAccount = currentAccount
-    if (currentAccount) {
-      repository.refreshSessionToken(token)
+    if (session && !session.trusted && !['/api/auth/session', '/api/auth/login'].includes(request.path) &&
+        repository.refreshSessionToken(token)) {
       setSessionCookie(response, token)
     }
 
@@ -100,7 +102,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
     response.set('Cache-Control', 'no-store')
     // Session keepalive and real-session logout are control operations, not target business writes.
-    if (request.path.startsWith('/internal/')) { next(); return }
+    if (request.path.startsWith('/internal/') || request.path === '/api/auth/session') { next(); return }
     if ((request.method === 'GET' && request.path === '/api/auth/me') || (request.method === 'POST' && request.path === '/api/auth/logout')) {
       try {
         const context = previewContext(request)

@@ -23,51 +23,51 @@ body {
 
 .panel {
   display: grid;
-  gap: 14px;
-  width: min(820px, 100%);
+  gap: 20px;
+  width: min(744px, 100%);
   border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--color-surface);
-  padding: 22px;
+  padding: 24px;
   box-shadow: var(--shadow-soft);
 }
 
-.brand {
-  color: var(--color-brand-strong);
-  font-size: 24px;
-  font-weight: 800;
-  line-height: 1.15;
+.launcher-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 7px 12px;
 }
 
-.eyebrow,
+.brand {
+  grid-column: 1 / -1;
+  color: var(--color-brand-strong);
+  font-size: 15px;
+  font-weight: 750;
+}
+
 .intro {
+  grid-column: 1 / -1;
   margin: 0;
   color: var(--color-text-muted);
   font-size: 13px;
-  font-weight: 700;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 h1 {
   margin: 0;
-  font-size: 25px;
+  font-size: clamp(21px, 5.5vw, 27px);
   line-height: 1.2;
-  letter-spacing: 0;
-}
-
-.account-summary {
-  margin: -4px 0 0;
-  color: var(--color-brand-strong);
-  font-size: 14px;
-  font-weight: 800;
-  line-height: 1.4;
 }
 
 .launcher {
   display: grid;
 }
 
-.launcher[hidden] {
+.launcher[hidden],
+.launcher-group[hidden],
+.app-link[hidden] {
   display: none;
 }
 
@@ -88,27 +88,12 @@ h1 {
   border-bottom: 1px solid var(--color-border-panel);
 }
 
-.launcher-group-heading {
-  padding-top: 7px;
-}
-
-.launcher-group h2,
-.launcher-group-heading p {
-  margin: 0;
-}
-
 .launcher-group h2 {
+  margin: 0;
+  padding-top: 7px;
   color: var(--color-text);
   font-size: 13px;
   font-weight: 800;
-  line-height: 1.4;
-}
-
-.launcher-group-heading p {
-  margin-top: 3px;
-  color: var(--color-text-muted);
-  font-size: 12px;
-  letter-spacing: 0.03em;
   line-height: 1.4;
 }
 
@@ -119,17 +104,18 @@ h1 {
 }
 
 .app-link {
-  display: flex;
+  display: grid;
+  min-width: 0;
   min-height: 58px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--color-surface);
+  align-content: center;
+  gap: 3px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface-alt);
   color: var(--color-text);
-  padding: 10px 12px;
+  padding: 8px 12px;
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
 .app-link:hover,
@@ -146,8 +132,8 @@ h1 {
 
 .app-link span {
   color: var(--color-text-muted);
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 12px;
+  line-height: 1.2;
 }
 
 .logout-button,
@@ -181,7 +167,7 @@ h1 {
 }
 
 .launcher-version {
-  margin: -4px 0 0;
+  margin: 0;
   color: var(--color-text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -213,15 +199,8 @@ h1 {
     padding: 14px 0;
   }
 
-  .launcher-group-heading {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
+  .launcher-group h2 {
     padding-top: 0;
-  }
-
-  .launcher-group-heading p {
-    margin-top: 0;
   }
 
   .launcher-options {

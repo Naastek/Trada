@@ -10,12 +10,25 @@ import { permissionDebugAccount, requireStrongPassword } from './profileSupport.
 import { HttpError, parseCookies, requireAccount } from './routeSupport.js'
 import { registerThemePreferenceRoutes } from './themePreferenceRoutes.js'
 
+function deviceName(userAgent: string) {
+  const platform = userAgent.match(/iPhone|iPad|Android|Windows|Macintosh|Linux/)?.[0]
+  const browser = [
+    [/Edg(?:A|iOS)?\//, 'Edge'],
+    [/Firefox\/|FxiOS\//, 'Firefox'],
+    [/Chrome\/|CriOS\//, 'Chrome'],
+    [/Safari\//, 'Safari'],
+  ] as const
+  const browserName = browser.find(([pattern]) => pattern.test(userAgent))?.[1]
+  return [platform === 'Macintosh' ? 'Mac' : platform, browserName].filter(Boolean).join(' · ') || '浏览器或已安装的 Trada'
+}
+
 export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
   const { repository, sessionCookieName, sessionCookiePath, secureSessionCookie, moduleAdminClient, loginRateLimiter, loginIpRateLimiter, loginAccountRateLimiter, serializeAccountMutation, setSessionCookie, previewContext } = ctx
   app.post('/api/auth/login', async (request, response) => {
     const payload = isPlainObject(request.body) ? request.body : {}
     const username = stringField(payload, 'username')
     const password = stringField(payload, 'password')
+    const previousToken = (request as AuthenticatedRequest).sessionToken
     const clientIp = request.ip ?? request.socket.remoteAddress ?? ''
     const rateLimitKey = `${clientIp}\n${username.trim().toLowerCase()}`
     const ipRateLimitKey = clientIp
@@ -54,8 +67,13 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
           displayName: account.displayName.trim() || account.username,
           userAgent: request.get('user-agent') ?? '',
         },
+      }, {
+        ...(previousToken ? { previousToken } : {}),
+        ...(payload.trustDevice === true && !account.mustChangePassword
+          ? { trustedDeviceName: deviceName(request.get('user-agent') ?? '') }
+          : {}),
       })
-      return { account, token }
+      return { account, token, trusted: payload.trustDevice === true && !account.mustChangePassword }
     }
     const authenticatedLogin = knownAccountBeforeAuthentication
       ? await serializeAccountMutation(knownAccountBeforeAuthentication.id, login)
@@ -82,7 +100,8 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
 
     loginRateLimiter.reset(rateLimitKey)
     loginAccountRateLimiter.reset(accountRateLimitKey)
-    setSessionCookie(response, authenticatedLogin.token)
+    setSessionCookie(response, authenticatedLogin.token, authenticatedLogin.trusted)
+    response.set('Cache-Control', 'no-store')
     response.json({
       account: await toCurrentAccount(repository, moduleAdminClient, authenticatedLogin.account),
     })
@@ -102,6 +121,39 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
     response.json({ ok: true })
   })
 
+  app.all('/api/auth/session', (request, response, next) => {
+    if (request.method !== 'GET' && request.method !== 'POST') return next()
+    const auth = request as AuthenticatedRequest
+    response.set('Cache-Control', 'no-store')
+    requireAccount(auth)
+    const trusted = auth.trustedSession === true
+    if (trusted && request.method === 'POST') {
+      const token = auth.sessionToken ?? ''
+      if (!repository.refreshSessionToken(token, true)) throw new HttpError(401, '登录已过期，请重新登录')
+      setSessionCookie(response, token, true)
+    }
+    response.json({ trusted })
+  })
+
+  app.get('/api/auth/trusted-devices', (request, response) => {
+    const auth = request as AuthenticatedRequest
+    const account = requireAccount(auth)
+    response.set('Cache-Control', 'no-store').json({ devices: repository.listTrustedDevices(account.id, auth.sessionToken ?? '') })
+  })
+
+  app.delete('/api/auth/trusted-devices/:deviceId', (request, response) => {
+    const auth = request as AuthenticatedRequest
+    const account = requireAccount(auth)
+    const removed = repository.revokeTrustedDevice(account.id, request.params.deviceId, auth.sessionToken ?? '')
+    if (!removed) throw new HttpError(404, '信任设备已失效或不存在')
+    if (removed.current) {
+      response.clearCookie(sessionCookieName, {
+        httpOnly: true, sameSite: 'lax', secure: secureSessionCookie, path: sessionCookiePath,
+      })
+    }
+    response.set('Cache-Control', 'no-store').json(removed)
+  })
+
   app.get('/api/auth/me', async (request, response) => {
     const preview = previewContext(request)
     if (preview) {
@@ -111,8 +163,11 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
         grants: repository.listModuleGrants(target.id), readonlyPreview: preview } })
       return
     }
-    const account = (request as AuthenticatedRequest).currentAccount
-    response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account ?? null) })
+    const auth = request as AuthenticatedRequest
+    response.set('Cache-Control', 'no-store').json({
+      account: await toCurrentAccount(repository, moduleAdminClient, auth.currentAccount ?? null),
+      ...(auth.trustedSession ? { trusted: true } : {}),
+    })
   })
 
   registerThemePreferenceRoutes(app, repository, requireAccount)

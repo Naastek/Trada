@@ -4,7 +4,7 @@ import { feishuIntegrationHref, notifyFeishuIntegrationNavigation } from '../../
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { MobileAppSwitch, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -17,6 +17,7 @@ import { Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
@@ -153,7 +154,7 @@ export default function App() {
     window.addEventListener('beforeunload', preventDraftLoss)
     return () => window.removeEventListener('beforeunload', preventDraftLoss)
   }, [currentViewDirty])
-  const sessionExpired = useIdleSessionGuard({ enabled: Boolean(state) && !needsLogin && !loggingOut, keepAlive: fetchState, passAuthKeepAlive: refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
+  const sessionExpired = useIdleSessionGuard({ checkSession: checkPassAuthSession, enabled: Boolean(state) && !needsLogin && !loggingOut, keepAlive: fetchState, passAuthKeepAlive: refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
   const categories = useMemo(() => state?.categories ?? [], [state])
   const visibleNav = useMemo(() => NAV.filter((item) => !('adminOnly' in item) || !item.adminOnly || isPlatformAdmin), [isPlatformAdmin])
   useEffect(() => {
@@ -365,7 +366,7 @@ export default function App() {
     footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: currentUserName, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
 </SidebarUserMenu>}
-    mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view, isPlatformAdmin), menu: <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}<MobileMenuSection label="切换软件">{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}</MobileMenuSection><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
+    mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view, isPlatformAdmin), menu: <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}<MobileAppSwitch options={APP_SWITCH_OPTIONS} /><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>
       {logoutError && !sessionExpired ? (
         <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} />

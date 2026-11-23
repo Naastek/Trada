@@ -53,8 +53,8 @@ export function nowIso(): string {
   return new Date().toISOString()
 }
 
-export function sessionExpiresAt(): string {
-  return new Date(Date.now() + PLATFORM_SESSION_IDLE_TIMEOUT_MS).toISOString()
+export function sessionExpiresAt(timeoutMs = PLATFORM_SESSION_IDLE_TIMEOUT_MS, now = Date.now()): string {
+  return new Date(now + timeoutMs).toISOString()
 }
 
 export function idleCutoffIso(): string {

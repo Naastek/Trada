@@ -190,6 +190,14 @@ function mockFetchForAdmin() {
       return jsonResponse({ account: adminAccount })
     }
 
+    if (url === '/trada/passauth/api/auth/session' && method === 'GET') {
+      return jsonResponse({ trusted: false })
+    }
+
+    if (url === '/api/auth/trusted-devices' && method === 'GET') {
+      return jsonResponse({ devices: [] })
+    }
+
     if (url === '/api/auth/preferences/theme' && method === 'GET') {
       return jsonResponse({ theme: 'turquoise', revision: 0 })
     }

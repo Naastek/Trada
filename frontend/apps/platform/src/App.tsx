@@ -23,12 +23,14 @@ import { Checkbox } from '@trada/ui/checkbox'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { MobileConnectionStatus, MobileMenuTheme, MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction, AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure, usePreviewChrome } from '@trada/ui/shell'
+import { MobileConnectionStatus, MobileMenuTheme, MobileAppSwitch, SidebarUserMenu, SidebarUserMenuAction, AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure, usePreviewChrome } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 
 import { requestErrorMessage, getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
+import { TrustedDevicesPanel } from './components/TrustedDevicesPanel'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { IdManager, PASSAUTH_DETAIL_NAVIGATION_EVENT } from './routes/IdManager'
@@ -225,6 +227,7 @@ function MyAccountDashboard({
         <ModuleAccessCard account={account} />
 
         <ChangeOwnPasswordPanel username={account.username} onPasswordChanged={onPasswordChanged} />
+        {!account.readonlyPreview ? <TrustedDevicesPanel key={account.id} onCurrentDeviceRemoved={onPasswordChanged} /> : null}
       </div>
     </Page>
   )
@@ -400,18 +403,7 @@ function PassAuthWorkspace({
                 </>
               ) : null}
               <button className={view === 'feishu' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} onClick={() => changeView('feishu')} type="button"><Link2 aria-hidden="true" size={16} /><span>飞书集成</span></button>
-              <MobileMenuSection label="切换软件">{PLATFORM_SWITCH_OPTIONS.map((option) => (
-                <a
-                  aria-current={option.current ? 'page' : undefined}
-                  className="mobile-menu__item"
-                  href={option.href}
-                  key={option.label}
-                  onClick={option.current ? (event) => event.preventDefault() : undefined}
-                >
-                  <span>{option.label}</span>
-                  <strong>{option.description}</strong>
-                </a>
-              ))}</MobileMenuSection>
+              <MobileAppSwitch options={PLATFORM_SWITCH_OPTIONS} />
               <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void requestLogout()} />
               <FeishuSettingsMobileAction />
               <MobileMenuTheme onSelect={() => setMobileMenuOpen(false)} />
@@ -475,6 +467,7 @@ export function App() {
   const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
   const [isLoginFlow, setIsLoginFlow] = useState(() => window.location.pathname === TRADA_LOGIN_PATH)
   const sessionExpired = useIdleSessionGuard({
+    checkSession: checkPassAuthSession,
     enabled: Boolean(account) && !loggingOut,
     keepAlive: async () => {
       const response = await getCurrentAccount()
@@ -583,7 +576,7 @@ export function App() {
   }
 
   if (account.mustChangePassword) {
-    return <RequiredPasswordChange account={account} onPasswordChanged={() => setAccount(null)} />
+    return <RequiredPasswordChange account={account} onPasswordChanged={() => { notifySessionRevoked(); setAccount(null) }} />
   }
 
   if (isLoginFlow) {
@@ -615,7 +608,7 @@ export function App() {
       logoutError={logoutError}
       onAccountChange={setAccount}
       onLogout={() => void handleLogout()}
-      onPasswordChanged={() => setAccount(null)}
+      onPasswordChanged={() => { notifySessionRevoked(); setAccount(null) }}
       sessionExpired={sessionExpired}
     />
   )

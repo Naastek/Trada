@@ -118,10 +118,15 @@ h3 {
 }
 
 .login-destination-grid .trada-radio-option {
-  min-height: 50px;
-  border-color: transparent;
-  background: transparent;
+  min-height: 56px;
+  border-color: var(--color-border-panel);
+  background: var(--color-surface-alt);
   box-shadow: none;
+}
+
+.login-destination-grid .trada-radio-option__copy :is(strong, small) {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .login-destination-grid .trada-radio-option:hover:not(:disabled) {
@@ -629,4 +634,36 @@ h3 {
 
 .passauth-layout--sidebar-collapsed .sidebar-app-switch__chevron {
   display: none;
+}
+
+.trusted-devices-panel {
+  grid-column: 1 / -1;
+}
+
+.trusted-devices {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trusted-devices > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  border-top: 1px solid var(--color-border-panel);
+  padding-block: 10px;
+}
+
+.trusted-devices > li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.trusted-devices small {
+  color: var(--color-text-muted);
 }

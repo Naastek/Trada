@@ -1,4 +1,5 @@
 import { createRepositoryPermissionDebug } from './repositoryPermissionDebug.js'
+import { TRUSTED_DEVICE_IDLE_TIMEOUT_MS } from './repositorySessionConstants.js'
 import { createRepositoryLoginThrottle } from './repositoryLoginThrottle.js'
 import { nowIso, sessionExpiresAt, idleCutoffIso, absoluteCutoffIso, createId, normalizeDisplayName, normalizeRoleLabel, toAccount, toModuleGrant, profileSyncSnapshot, profileSyncSnapshotsEqual, moduleGrantsEqual, toAuditLog, toLoginRecord, passwordMatchesAccount, type AccountRow, type ProfileSyncTargetRow, type ModuleGrantRow, type AuditLogRow } from './repositoryMapping.js'
 import { DatabaseSync } from 'node:sqlite'
@@ -277,7 +278,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
 
     return log
   }
-  function insertSession(accountId: string): string {
+  function insertSession(accountId: string, trustedDeviceName?: string): string {
     const account = getAccountById(accountId)
 
     if (!account || account.status !== 'active') {
@@ -286,7 +287,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
 
     const token = createSessionToken()
     const createdAt = nowIso()
-    const expiresAt = sessionExpiresAt()
+    const expiresAt = sessionExpiresAt(trustedDeviceName ? TRUSTED_DEVICE_IDLE_TIMEOUT_MS : undefined, Date.parse(createdAt))
 
     db.prepare(
       `insert into shared_sessions (
@@ -296,9 +297,9 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
         created_at,
         last_activity_at,
         expires_at,
-        revoked_at
-      ) values (?, ?, ?, ?, ?, ?, null)`,
-    ).run(createId('session'), accountId, hashSessionToken(token), createdAt, createdAt, expiresAt)
+        trusted_device_name
+      ) values (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(createId('session'), accountId, hashSessionToken(token), createdAt, createdAt, expiresAt, trustedDeviceName ?? null)
 
     return token
   }
@@ -460,7 +461,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       return insertSession(accountId)
     },
 
-    createSessionWithAudit(accountId, expected, audit) {
+    createSessionWithAudit(accountId, expected, audit, options) {
       return runImmediateTransaction(() => {
         const currentAccount = getAccountById(accountId)
         if (
@@ -470,49 +471,93 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
         ) {
           throw new AccountMutationConflictError()
         }
-        const token = insertSession(accountId)
+        const token = insertSession(accountId, currentAccount.mustChangePassword ? undefined : options?.trustedDeviceName)
+        if (options?.previousToken) repository.revokeSessionToken(options.previousToken)
         insertAuditLog(audit)
         return token
       })
     },
 
     getAccountBySessionToken(token) {
+      return repository.getSession(token)?.account ?? null
+    },
+
+    getSession(token) {
       if (!token) {
         return null
       }
 
       const row = db
         .prepare(
-          `select shared_accounts.*
+          `select shared_accounts.*, shared_sessions.trusted_device_name
            from shared_sessions
            join shared_accounts on shared_accounts.id = shared_sessions.account_id
            where shared_sessions.token_hash = ?
              and shared_sessions.revoked_at is null
              and shared_sessions.expires_at > ?
-             and coalesce(shared_sessions.last_activity_at, shared_sessions.created_at) > ?
-             and shared_sessions.created_at > ?
+             and (
+               shared_sessions.trusted_device_name is not null or (
+                 coalesce(shared_sessions.last_activity_at, shared_sessions.created_at) > ?
+                 and shared_sessions.created_at > ?
+               )
+             )
              and shared_accounts.status = 'active'`,
         )
-        .get(hashSessionToken(token), nowIso(), idleCutoffIso(), absoluteCutoffIso()) as AccountRow | undefined
+        .get(hashSessionToken(token), nowIso(), idleCutoffIso(), absoluteCutoffIso()) as (AccountRow & { trusted_device_name: string | null }) | undefined
 
-      return row ? toAccount(row) : null
+      return row ? { account: toAccount(row), trusted: row.trusted_device_name !== null } : null
     },
 
-    refreshSessionToken(token) {
-      if (!token) {
-        return
-      }
+    refreshSessionToken(token, trusted = false) {
+      if (!token) return false
 
       const touchedAt = nowIso()
-      db.prepare(
+      const tokenHash = hashSessionToken(token)
+      if (trusted) {
+        return db.prepare(
+          `update shared_sessions
+           set last_activity_at = ?, expires_at = ?
+           where token_hash = ? and trusted_device_name is not null
+             and revoked_at is null and expires_at > ?
+             and exists (select 1 from shared_accounts where id = account_id and status = 'active')`,
+        ).run(touchedAt, sessionExpiresAt(TRUSTED_DEVICE_IDLE_TIMEOUT_MS, Date.parse(touchedAt)), tokenHash, touchedAt).changes === 1
+      }
+
+      return db.prepare(
         `update shared_sessions
          set last_activity_at = ?, expires_at = ?
-         where token_hash = ?
+         where token_hash = ? and trusted_device_name is null
            and revoked_at is null
            and expires_at > ?
            and coalesce(last_activity_at, created_at) > ?
            and created_at > ?`,
-      ).run(touchedAt, sessionExpiresAt(), hashSessionToken(token), touchedAt, idleCutoffIso(), absoluteCutoffIso())
+      ).run(touchedAt, sessionExpiresAt(), tokenHash, touchedAt, idleCutoffIso(), absoluteCutoffIso()).changes === 1
+    },
+
+    listTrustedDevices(accountId, currentToken) {
+      return db.prepare(
+        `select id, trusted_device_name as name, last_activity_at as lastActivityAt,
+                expires_at as expiresAt, token_hash = ? as current
+         from shared_sessions
+         where account_id = ? and trusted_device_name is not null and revoked_at is null and expires_at > ?
+         order by last_activity_at desc, id`,
+      ).all(hashSessionToken(currentToken), accountId, nowIso()).map((row) => ({
+        id: String(row.id),
+        name: String(row.name),
+        lastActivityAt: String(row.lastActivityAt),
+        expiresAt: String(row.expiresAt),
+        current: Boolean(row.current),
+      }))
+    },
+
+    revokeTrustedDevice(accountId, deviceId, currentToken) {
+      const now = nowIso()
+      const row = db.prepare(
+        `update shared_sessions set revoked_at = ?
+         where account_id = ? and id = ? and trusted_device_name is not null and revoked_at is null and expires_at > ?
+         returning token_hash = ? as current`,
+      ).get(now, accountId, deviceId, now, hashSessionToken(currentToken))
+      return row ? { current: Boolean(row.current) } : null
     },
 
     getAccountById,
@@ -643,7 +688,14 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       const mustChangePassword = options.mustChangePassword ?? false
       const passwordHash = await hashPasswordAsync(password)
       assertRepositoryAvailable()
-      return updateAccountPasswordHash(accountId, passwordHash, mustChangePassword)
+      return runImmediateTransaction(() => {
+        const account = updateAccountPasswordHash(accountId, passwordHash, mustChangePassword)
+        db.prepare(
+          `update shared_sessions set revoked_at = ?
+           where account_id = ? and trusted_device_name is not null and revoked_at is null`,
+        ).run(nowIso(), accountId)
+        return account
+      })
     },
 
     async setAccountPasswordWithAudit(accountId, password, options, audit) {

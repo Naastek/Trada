@@ -86,7 +86,7 @@ Root scripts group the workspaces through `build:web:apps`, `build:api:apps`, `l
 
 All browser code reads only public `VITE_*` variables and reaches its backend through the app-local API adapter. App-specific pages and business components remain inside the owning workspace.
 
-`frontend/integrations/themePreference` and `frontend/integrations/feishuIdentity` provide cross-App integration adapters outside the individual App workspaces. They use explicit HTTP contracts and shared UI; they do not move business permissions or persistence into the design system.
+`frontend/integrations/themePreference`、`frontend/integrations/feishuIdentity` 和 `frontend/integrations/passAuthSession.ts` 提供跨 App 的 HTTP 适配器。PassAuth 会话适配器向设计系统的会话门禁提供核验和续期结果，业务权限和持久化由各自服务负责。
 
 ## 3. Backend Apps
 

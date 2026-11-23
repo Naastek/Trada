@@ -29,5 +29,6 @@ export function migratePlatformDatabase(db: DatabaseSync) {
   ensureColumn(db, 'shared_accounts', 'mfa_last_totp_counter', 'mfa_last_totp_counter integer')
   ensureColumn(db, 'shared_accounts', 'mfa_recovery_code_hashes_json', "mfa_recovery_code_hashes_json text not null default '[]'")
   ensureColumn(db, 'shared_sessions', 'last_activity_at', 'last_activity_at text')
+  ensureColumn(db, 'shared_sessions', 'trusted_device_name', 'trusted_device_name text')
   ensureColumn(db, 'module_grants', 'display_label', "display_label text not null default ''")
 }

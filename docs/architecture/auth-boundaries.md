@@ -117,7 +117,7 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 
 当前代码和部署文档采用 `/trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
 
-- `/trada/`：应用切换器。它检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 入口，未登录时进入统一登录页。
+- `/trada/`：应用切换器。它检查 PassAuth 会话，已登录时按分组展示已开通的应用和 PassAuth 入口，未登录时进入统一登录页。
 - `/trada/login`：共享登录页。
 - `/trada/formdesk`：FormDesk 模块。
 - `/trada/stoka`：Stoka 模块。
@@ -228,15 +228,17 @@ Stoka 数据恢复后的强制重新认证也归 Stoka 边界：Stoka 对已经�
 
 ## Session 规则
 
-优先使用服务端 session 和安全 cookie。Stoka 已采用 Express session 方向，因此统一平台也应优先沿用这一方向，除非后续有明确理由改为显式 token session。
+PassAuth 使用服务端会话。浏览器通过 HttpOnly、SameSite=Lax 的 Cookie 携带随机凭据，生产启用 Secure，服务端只保存凭据哈希。
 
-Session 中只保存共享身份需要的最小信息，例如 `authUserId`。不要把 FormDesk、Stoka、Seal 或 Richer 业务权限塞进共享 session。
+共享会话保存账号归属、活动时间、失效时间和撤销状态。信任会话另存用于本人识别的浏览器和系统名称。业务权限由各 App 管理。
 
 服务端会话和客户端工作区必须 fail-closed 地联动：任一 App 的已认证请求返回 401 时，API adapter 派发本 App 的 session-expired 事件，由共享 `@trada/ui/sessionGuard` 立即显示不可关闭的 `SessionExpiredDialog` 并阻止全部业务交互。manifest 中所有运行中 App 都必须接入该 guard；不能只在首次 bootstrap 处理 401，也不能在过期后继续保留可点击的旧工作区。
 
 主动退出不是一次页面导航。每个 App 必须先等待 PassAuth `POST /trada/passauth/api/auth/logout` 成功；有模块本地会话时继续按该 App 的安全顺序完成本地撤销。失败必须保留工作区和重试入口，不得展示假成功；全部必要撤销成功后调用共享 `notifySessionRevoked()`，再进入登录页。共享通知只通过同源浏览器事件和非敏感 `localStorage` nonce 传播，不包含 cookie、账号、权限或业务数据；其它标签页收到后立即进入会话硬门禁。
 
-客户端 idle 阈值与当前服务端 idle 策略保持为 1 小时。keepalive 只能由真实用户活动触发并在页面可见时执行，不能用固定后台轮询维持无人操作的会话。`/trada/` 应用切换器不持有业务会话状态：它在初次加载、重新聚焦/可见及每次 App 卡片点击前调用 `/trada/passauth/api/auth/me`，并监听同一跨标签页撤销信号；结果不是已登录账号时不得继续进入业务 App。
+普通登录保留 1 小时闲置、8 小时绝对时限。`信任此设备` 默认关闭，使用临时密码登录时仍建立普通会话。勾选后，凭据在当前浏览器或已安装 PWA 的存储环境内保留。可见页面的操作通过 `POST /trada/passauth/api/auth/session` 将有效信任会话自上次使用起滚动延长 30 天。状态查询、后台轮询和模块访问校验不会续期信任会话。退出或在「我的账号」移除设备会撤销对应会话，修改或重置密码会使该账号原有信任失效。
+
+`/trada/` 应用切换器不持有业务会话状态：它在初次加载、重新聚焦/可见及每次 App 卡片点击前调用 `/trada/passauth/api/auth/me`，并监听同一跨标签页撤销信号；结果不是已登录账号时不得继续进入业务 App。
 
 ## 账号迁移规则
 

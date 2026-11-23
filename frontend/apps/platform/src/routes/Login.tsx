@@ -5,6 +5,7 @@ import {
   formatTradaReleaseVersionLabel,
   TRADA_RELEASE_VERSION,
 } from '@trada/shared/releaseVersions'
+import { CheckboxField } from '@trada/ui/form'
 import { Button } from '@trada/ui/controls'
 import { groupAppSwitchOptions, type TradaAppKey } from '@trada/ui/appSwitch'
 import { RadioGroup } from '@trada/ui/radio'
@@ -38,6 +39,7 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
   const requestedNextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
   const destinationOptions = loginDestinationsForNextPath(requestedNextPath)
   const [error, setError] = useState('')
+  const [trustDevice, setTrustDevice] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [authenticatedAccount, setAuthenticatedAccount] = useState<CurrentAccount | null>(initialAccount)
   const [selectedDestination, setSelectedDestination] = useState(() => (
@@ -62,7 +64,7 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
     setIsSubmitting(true)
 
     try {
-      await login(submittedUsername, submittedPassword)
+      await login(submittedUsername, submittedPassword, trustDevice)
       const response = await getCurrentAccount()
 
       if (!response.account) {
@@ -148,6 +150,7 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
       await logout()
       notifySessionRevoked()
       setAuthenticatedAccount(null)
+      setTrustDevice(false)
       setSelectedDestination('')
       onSessionCleared()
     } catch (requestError) {
@@ -187,8 +190,8 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
                 const enabled = loginDestinationIsAvailable(authenticatedAccount, destination.path)
                 return {
                   value: destination.path,
-                  label: destination.label,
-                  description: enabled ? destination.description : '未开通',
+                  label: destination.description,
+                  description: <>{destination.label}{enabled ? null : ' · 未开通'}</>,
                   disabled: !enabled,
                 }
               })}
@@ -228,6 +231,10 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
             type="password"
           />
         </label>
+        <CheckboxField checked={trustDevice} onCheckedChange={setTrustDevice} disabled={isSubmitting}
+          label="信任此设备"
+          description="仅在自己的浏览器或已安装的 Trada 中勾选。连续 30 天未使用后需重新登录。"
+        />
         <p
           aria-label={`Trada 版本 ${formatAppReleaseVersionLabel(TRADA_RELEASE_VERSION)}`}
           className="login-version"

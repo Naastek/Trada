@@ -22,7 +22,8 @@ create table if not exists shared_sessions (
   created_at text not null,
   last_activity_at text not null,
   expires_at text not null,
-  revoked_at text
+  revoked_at text,
+  trusted_device_name text
 );
 
 create table if not exists module_grants (

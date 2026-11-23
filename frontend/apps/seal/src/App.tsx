@@ -20,7 +20,8 @@ import { displayRemark } from '@trada/ui/displayRemark'
 import { SelectField } from '@trada/ui/form'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
-import { MobileMenuSection, AppShell,MobileMenuLogoutAction,SidebarUserMenu,SidebarUserMenuAction } from '@trada/ui/shell'
+import { checkPassAuthSession } from '../../../integrations/passAuthSession'
+import { MobileAppSwitch, AppShell,MobileMenuLogoutAction,SidebarUserMenu,SidebarUserMenuAction } from '@trada/ui/shell'
 import { EmptyState,ErrorState,FullscreenState,LoadingState } from '@trada/ui/states'
 import { Modal,ModalActions,Page,useConfirmDialog } from '@trada/ui/surfaces'
 import { ToastMessage } from '@trada/ui/toast'
@@ -173,6 +174,7 @@ export default function App() {
   const pendingCreatedCaseRef = useRef<SealCaseRecord | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
   const sessionExpired = useIdleSessionGuard({
+    checkSession: checkPassAuthSession,
     enabled: Boolean(bootstrap) && !needsLogin && !loggingOut,
     keepAlive: fetchBootstrap,
     passAuthKeepAlive: refreshPassAuthSession,
@@ -659,19 +661,7 @@ export default function App() {
               </button>
               )
             })}
-            <MobileMenuSection label="切换软件">{APP_SWITCH_OPTIONS.map((option) => (
-              <a
-                aria-current={option.current ? 'page' : undefined}
-                aria-label={`${option.label} ${option.description}`}
-                className="mobile-menu__item"
-                href={option.href}
-                key={option.label}
-                onClick={option.current ? (event) => event.preventDefault() : undefined}
-              >
-                <span>{option.label}</span>
-                <strong>{option.description}</strong>
-              </a>
-            ))}</MobileMenuSection>
+            <MobileAppSwitch options={APP_SWITCH_OPTIONS} />
             <MobileMenuLogoutAction
               disabled={loggingOut}
               onLogout={logoutToLogin}
