@@ -221,6 +221,35 @@
 .folio-table .folio-row-edit { --folio-row-bg: var(--color-brand-soft); background: var(--folio-row-bg); }
 .folio-data-cell { position: relative; }
 .folio-data-cell > .folio-cell-action { overflow: hidden; }
+.folio-reference-cell,
+.folio-reference-values {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.folio-reference-values {
+  flex: 1;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+.folio-reference-values > * { flex: 0 0 auto; }
+.folio-reference-values > * + * { border-inline-start: 1px solid var(--color-border); padding-inline-start: 4px; }
+.folio-reference-link {
+  inline-size: auto;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
+}
+.folio-reference-edit {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  inline-size: 28px;
+  block-size: 28px;
+}
 .folio-cell-editor-overlay {
   position: absolute;
   z-index: 2;
