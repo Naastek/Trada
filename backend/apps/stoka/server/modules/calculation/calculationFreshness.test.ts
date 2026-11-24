@@ -10,14 +10,14 @@ describe('calculation freshness', () => {
       planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, sourceFingerprint: await currentSourceFingerprint(pool), runDate: '2026-09-08',
     })])
     expect((await getCalculationFreshness(pool)).status).toBe('current')
-    await pool.query(`insert into feishu_bitable_settings (id, bitable_app_token, plan_table_id, order_table_id)
-      values ('default', 'current-app', 'plans', 'orders')`)
+    await pool.query(`insert into feishu_inventory_settings (id, source_url, revision)
+      values ('default', 'https://tenant.feishu.cn/sheets/sht_test', 'rev-1')`)
     expect((await getCalculationFreshness(pool)).status).toBe('stale')
     await pool.query('update calculation_runs set summary_json = $1', [JSON.stringify({
       planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, sourceFingerprint: await currentSourceFingerprint(pool), runDate: '2026-09-08',
     })])
     expect((await getCalculationFreshness(pool)).status).toBe('current')
-    await pool.query("update feishu_bitable_settings set last_sync_at = now()")
+    await pool.query("update feishu_inventory_settings set revision = 'rev-2'")
     expect((await getCalculationFreshness(pool)).status).toBe('stale')
   })
 

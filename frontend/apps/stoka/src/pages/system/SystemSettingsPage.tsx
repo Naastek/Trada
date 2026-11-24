@@ -9,7 +9,6 @@ import { n, parameterLabel, valueText } from '../../utils/format'
 import { Button, DataTable, FileInput, Message, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
-import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
 import { FeishuInventorySettings } from './FeishuInventorySettings'
 import { readSettingsSection, replaceSettingsSection, type StokaSettingsSection } from '../../settingsQuery'
 import { hasStokaPermission } from '../../navigation'
@@ -142,7 +141,6 @@ export function SystemSettingsPage({
     if (!integrationEmbed && navigation.requested === 'feishu') window.location.replace(feishuIntegrationHref('stoka'))
   }, [integrationEmbed, navigation.requested])
   if (integrationEmbed) return <Stack>
-    <FeishuBitablePanel variant="settings" canManage={canManageParameters} canSync={canManageParameters} draftOwnerId={user.id} />
     <FeishuInventorySettings key={user.id} ownerId={user.id} data={data} canManage={canManageFeishuInventory} />
   </Stack>
 

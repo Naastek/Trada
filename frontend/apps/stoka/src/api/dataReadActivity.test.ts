@@ -51,6 +51,5 @@ describe('Stoka read batches', () => {
     expect(isBusinessDataRead('/api/inventories', 'POST')).toBe(false)
     expect(isBusinessDataRead('/api/calculation/run', 'POST')).toBe(false)
     expect(isBusinessDataRead('/api/auth/me')).toBe(false)
-    expect(isBusinessDataRead('/api/feishu-bitable/status')).toBe(false)
   })
 })

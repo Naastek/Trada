@@ -80,8 +80,6 @@ export function createBusinessBackupTables() {
     'plan_amplification_publications',
     'actual_pickups',
     'feishu_inventory_settings',
-    'feishu_bitable_settings',
-    'feishu_bitable_sync_runs',
     'business_calendar_days',
     'inventories',
     'inventory_snapshots',

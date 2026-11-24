@@ -52,8 +52,6 @@ export const optionalBackupTableSet = new Set<string>([
   'customer_plan_split_template_lines',
   'actual_pickups',
   'feishu_inventory_settings',
-  'feishu_bitable_settings',
-  'feishu_bitable_sync_runs',
   'business_calendar_days',
   'coverage_period_cells',
   'shipment_import_mapping_revisions',

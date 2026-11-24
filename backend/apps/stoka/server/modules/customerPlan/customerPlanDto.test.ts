@@ -4,7 +4,7 @@ import { planDto, type CustomerPlanRow, type CustomerPlanSplitRow } from './cust
 const row: CustomerPlanRow = {
   id: 'P1', customer_id: 'C1', product_id: 'SKU1', plan_start_date: '2026-01-01', plan_end_date: '2026-01-31',
   total_qty_ton: '1.250', total_box_qty: 125, amplification_pct: '110', amplification_revision: 2,
-  source: 'manual', status: 'active', feishu_record_id: null, created_by: null,
+  source: 'manual', status: 'active', created_by: null,
   created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-02T00:00:00Z',
 }
 const split = (id: string, warehouseId: string): CustomerPlanSplitRow => ({
@@ -26,7 +26,6 @@ describe('customer plan DTO boundary', () => {
 
   it('preserves nullable source identity and an empty split list', () => {
     const dto = planDto(row, [])
-    expect(dto.feishuRecordId).toBeNull()
     expect(dto.createdBy).toBeNull()
     expect(dto.splits).toEqual([])
     expect(dto.totalQtyTon).toBe('1.250')

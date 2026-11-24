@@ -3,20 +3,47 @@ import { describe, expect, it, vi } from 'vitest'
 import { createTestPool } from '../../../tests/fixtures/testDb.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
 import type { RestoreMaintenanceBarrier } from '../backup/restoreMaintenanceBarrier.js'
-import {
-  MOCK_BITABLE_APP_TOKEN,
-  MOCK_FIELD_MAPPING,
-  MOCK_ORDER_TABLE_ID,
-  MOCK_PLAN_TABLE_ID,
-  createMockFeishuBitableClient,
-} from '../feishuBitable/feishuBitableMockFixture.js'
-import { saveBitableSettings } from '../feishuBitable/feishuBitableSettings.js'
+import { saveFeishuInventorySettings } from '../feishuSheets/feishuInventorySettings.js'
 import {
   FEISHU_DAILY_SYNC_CRON,
   FEISHU_DAILY_SYNC_TIMEZONE,
   runFeishuDailySyncCycle,
   startFeishuDailySyncScheduler,
 } from './feishuDailySyncScheduler.js'
+
+const inventorySourceUrl = 'https://ytbkvvs8wb.feishu.cn/wiki/RqPlwz2BQiqmSakAbo8cnZuNnwg?sheet=1kOJyy'
+const inventoryRules = {
+  totalRowPolicy: 'include' as const,
+  sheetProductMappings: { 土维艺: 'SKU-001' },
+  ignoredSheetNames: [] as string[],
+  warehouseMappings: { SHANGHAI: 'WH-001' },
+}
+
+function inventoryWorkbook() {
+  return {
+    spreadsheetToken: 'daily-sync-sheet-token',
+    title: '库存与在途',
+    sourceUrl: inventorySourceUrl,
+    revision: 7,
+    sheets: [
+      {
+        sheetId: 'sheet-yellow',
+        title: '土维艺',
+        index: 0,
+        hidden: false,
+        rowCount: 5,
+        columnCount: 4,
+        values: [
+          ['土维艺', '仓库', '库存', '37'],
+          [null, null, null, 37],
+          [null, 'SHANGHAI', 12, 0],
+          ['库存日期', '2026-09-01'],
+          ['船期更新日期', '2026-09-02'],
+        ],
+      },
+    ],
+  }
+}
 
 describe('Feishu daily sync scheduler', () => {
   it('registers exactly one Beijing 09:00 task without running it at startup or overlapping a running cycle', async () => {
@@ -62,7 +89,6 @@ describe('Feishu daily sync scheduler', () => {
       }),
     }
     const query = vi.fn()
-    const listRecords = vi.fn()
     const readWorkbook = vi.fn()
     const restoreMaintenanceBarrier = {
       tryEnterWriter: vi.fn(async () => null),
@@ -75,17 +101,11 @@ describe('Feishu daily sync scheduler', () => {
       restoreMaintenanceBarrier,
       run: () => runFeishuDailySyncCycle({
         pool: { query } as Queryable,
-        feishuBitableRuntime: {
-          mode: 'mock',
-          openApiBaseUrl: 'https://open.feishu.cn',
-          client: { listRecords } as never,
-        },
         feishuInventoryRuntime: {
           nodeEnv: 'test',
           credentialsRuntime: {
             mode: 'mock',
             openApiBaseUrl: 'https://open.feishu.cn',
-            client: { listRecords } as never,
           },
           readWorkbook,
         },
@@ -95,7 +115,6 @@ describe('Feishu daily sync scheduler', () => {
     await scheduledTask?.()
 
     expect(query).not.toHaveBeenCalled()
-    expect(listRecords).not.toHaveBeenCalled()
     expect(readWorkbook).not.toHaveBeenCalled()
     expect(systemAudit).toHaveBeenCalledWith(
       'Stoka Feishu scheduled sync skipped during restore maintenance',
@@ -138,82 +157,73 @@ describe('Feishu daily sync scheduler', () => {
     expect((outcome as AggregateError).errors).toEqual([runError, releaseError])
   })
 
-  it('commits a configured Bitable refresh and records an independently skipped inventory source', async () => {
+  it('skips when inventory source is not configured and commits when configured', async () => {
     const pool = await createTestPool(true)
-    const bitableRuntime = {
-      mode: 'mock' as const,
-      openApiBaseUrl: 'https://open.feishu.cn',
-      client: createMockFeishuBitableClient(),
-    }
-    await saveBitableSettings(pool, 'USER-ADMIN', {
-      bitableAppToken: MOCK_BITABLE_APP_TOKEN,
-      planTableId: MOCK_PLAN_TABLE_ID,
-      orderTableId: MOCK_ORDER_TABLE_ID,
-      mapping: MOCK_FIELD_MAPPING,
-    })
-
-    const result = await runFeishuDailySyncCycle({
+    const unconfigured = await runFeishuDailySyncCycle({
       pool,
-      feishuBitableRuntime: bitableRuntime,
-      feishuInventoryRuntime: { nodeEnv: 'test', credentialsRuntime: bitableRuntime },
+      feishuInventoryRuntime: {
+        nodeEnv: 'test',
+        credentialsRuntime: { mode: 'mock', openApiBaseUrl: 'https://open.feishu.cn' },
+        readWorkbook: async () => inventoryWorkbook(),
+      },
+    })
+    expect(unconfigured).toEqual({ inventory: 'skipped' })
+
+    await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
+      sourceUrl: inventorySourceUrl,
+      rules: inventoryRules,
+      expectedRevision: null,
     })
 
-    expect(result).toEqual({ bitable: 'success', inventory: 'skipped' })
-    expect((await pool.query("select id from customer_plans where status <> 'deleted'")).rows).toHaveLength(1)
-    expect((await pool.query("select id from actual_pickups where status = 'posted'")).rows).toHaveLength(1)
+    const configured = await runFeishuDailySyncCycle({
+      pool,
+      feishuInventoryRuntime: {
+        nodeEnv: 'test',
+        credentialsRuntime: { mode: 'mock', openApiBaseUrl: 'https://open.feishu.cn' },
+        readWorkbook: async () => inventoryWorkbook(),
+      },
+    })
+    expect(configured).toEqual({ inventory: 'success' })
     const audit = await pool.query<{ user_id: string | null; new_value: { source?: string; result?: string; trigger?: string } }>(
       "select user_id, new_value from operation_logs where action_type = 'feishu_scheduled_sync' order by created_at",
     )
-    expect(audit.rows).toEqual(expect.arrayContaining([
-      expect.objectContaining({ user_id: null, new_value: expect.objectContaining({ source: 'bitable', result: 'success', trigger: 'scheduled' }) }),
+    expect(audit.rows).toEqual([
       expect.objectContaining({ user_id: null, new_value: expect.objectContaining({ source: 'inventory', result: 'skipped', trigger: 'scheduled' }) }),
-    ]))
+      expect.objectContaining({ user_id: null, new_value: expect.objectContaining({ source: 'inventory', result: 'success', trigger: 'scheduled' }) }),
+    ])
   })
 
-  it('persists Bitable failure status and run history after the calculation transaction rolls back', async () => {
+  it('persists inventory failure status after the calculation transaction rolls back', async () => {
     const pool = await createTestPool(true)
-    const base = createMockFeishuBitableClient()
-    const bitableRuntime = {
-      mode: 'mock' as const,
-      openApiBaseUrl: 'https://open.feishu.cn',
-      client: {
-        ...base,
-        async listRecords() {
-          throw new Error('scheduled Bitable read failed')
-        },
-      },
-    }
-    await saveBitableSettings(pool, 'USER-ADMIN', {
-      bitableAppToken: MOCK_BITABLE_APP_TOKEN,
-      planTableId: MOCK_PLAN_TABLE_ID,
-      orderTableId: MOCK_ORDER_TABLE_ID,
-      mapping: MOCK_FIELD_MAPPING,
+    await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
+      sourceUrl: inventorySourceUrl,
+      rules: inventoryRules,
+      expectedRevision: null,
     })
 
     await expect(runFeishuDailySyncCycle({
       pool,
-      feishuBitableRuntime: bitableRuntime,
-      feishuInventoryRuntime: { nodeEnv: 'test', credentialsRuntime: bitableRuntime },
-    })).resolves.toEqual({ bitable: 'failed', inventory: 'skipped' })
+      feishuInventoryRuntime: {
+        nodeEnv: 'test',
+        credentialsRuntime: { mode: 'mock', openApiBaseUrl: 'https://open.feishu.cn' },
+        readWorkbook: async () => {
+          const broken = inventoryWorkbook()
+          broken.sheets[0].values[2] = [null, 'UNKNOWN_WH', 12, 0]
+          return broken
+        },
+      },
+    })).resolves.toEqual({ inventory: 'failed' })
 
-    expect((await pool.query("select last_sync_status, last_sync_error from feishu_bitable_settings where id = 'default'")).rows)
-      .toEqual([expect.objectContaining({ last_sync_status: 'failed', last_sync_error: expect.stringContaining('scheduled Bitable read failed') })])
-    expect((await pool.query("select status, error_message, triggered_by from feishu_bitable_sync_runs order by finished_at desc limit 1")).rows)
-      .toEqual([expect.objectContaining({ status: 'failed', error_message: expect.stringContaining('scheduled Bitable read failed'), triggered_by: null })])
+    expect((await pool.query("select last_sync_status from feishu_inventory_settings where id = 'default'")).rows)
+      .toEqual([{ last_sync_status: 'failed' }])
   })
 
-  it('keeps connector state intact and records only an unknown audit when commit outcome is unknown', async () => {
+  it('keeps inventory state intact and records only an unknown audit when commit outcome is unknown', async () => {
     const pool = await createTestPool(true)
-    const bitableRuntime = {
-      mode: 'mock' as const,
-      openApiBaseUrl: 'https://open.feishu.cn',
-      client: createMockFeishuBitableClient(),
-    }
-    await saveBitableSettings(pool, 'USER-ADMIN', {
-      bitableAppToken: MOCK_BITABLE_APP_TOKEN,
-      planTableId: MOCK_PLAN_TABLE_ID,
-      orderTableId: MOCK_ORDER_TABLE_ID,
-      mapping: MOCK_FIELD_MAPPING,
+    await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
+      sourceUrl: inventorySourceUrl,
+      rules: inventoryRules,
+      expectedRevision: null,
     })
     let commitReported = false
     const commitUnknownPool = {
@@ -236,18 +246,18 @@ describe('Feishu daily sync scheduler', () => {
 
     await expect(runFeishuDailySyncCycle({
       pool: commitUnknownPool,
-      feishuBitableRuntime: bitableRuntime,
-      feishuInventoryRuntime: { nodeEnv: 'test', credentialsRuntime: bitableRuntime },
-    })).resolves.toEqual({ bitable: 'unknown', inventory: 'skipped' })
+      feishuInventoryRuntime: {
+        nodeEnv: 'test',
+        credentialsRuntime: { mode: 'mock', openApiBaseUrl: 'https://open.feishu.cn' },
+        readWorkbook: async () => inventoryWorkbook(),
+      },
+    })).resolves.toEqual({ inventory: 'unknown' })
 
-    expect((await pool.query("select last_sync_status from feishu_bitable_settings where id = 'default'")).rows)
-      .toEqual([{ last_sync_status: 'success' }])
-    expect((await pool.query("select status from feishu_bitable_sync_runs order by finished_at desc limit 1")).rows)
-      .toEqual([{ status: 'success' }])
+    expect((await pool.query("select last_sync_status from feishu_inventory_settings where id = 'default'")).rows)
+      .not.toEqual([{ last_sync_status: 'failed' }])
     expect((await pool.query("select new_value from operation_logs where action_type = 'feishu_scheduled_sync' order by created_at")).rows)
-      .toEqual(expect.arrayContaining([
-        expect.objectContaining({ new_value: expect.objectContaining({ source: 'bitable', result: 'unknown', reason: 'commit_outcome_unknown' }) }),
-        expect.objectContaining({ new_value: expect.objectContaining({ source: 'inventory', result: 'skipped' }) }),
-      ]))
+      .toEqual([
+        expect.objectContaining({ new_value: expect.objectContaining({ source: 'inventory', result: 'unknown', reason: 'commit_outcome_unknown' }) }),
+      ])
   })
 })

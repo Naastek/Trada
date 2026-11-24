@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest'
 import { schemaSql } from '../../db/schemaSql.js'
 import { createListeningTestServer } from '../../../tests/fixtures/testApp.js'
 import type { Role } from '../../shared/types.js'
-import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract.js'
 import { createPlanAnalysisRoutes } from './planAnalysisRoutes.js'
 import { getPlanAnalysis } from './planAnalysisService.js'
 
@@ -19,8 +18,6 @@ async function createTestApp(role: Role = 'planner', denyOrders = false) {
     implementation: (date: Date) => date.toISOString().slice(0, 10),
   })
   db.public.none(schemaSql)
-  db.public.none('drop index if exists idx_customer_plans_feishu_record_id')
-  db.public.none('drop index if exists idx_actual_pickups_feishu_record_id')
   const { Pool } = db.adapters.createPg()
   const pool = new Pool()
   const app = express()
@@ -65,28 +62,18 @@ async function createTestApp(role: Role = 'planner', denyOrders = false) {
        (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
      values ('W1', 'W001', '华东仓', '上海', '华东', '星双耀港口大仓', 'active')`,
   )
-  const mapping = parseFieldMapping(null)
-  const currentPlanSource = feishuBitableSourceKey('app-current', 'table-plan', mapping.plans)
-  const currentOrderSource = feishuBitableSourceKey('app-current', 'table-order', mapping.orders)
-  await pool.query(
-    `insert into feishu_bitable_settings
-       (id, bitable_app_token, plan_table_id, order_table_id, field_mapping_json)
-     values ('default', 'app-current', 'table-plan', 'table-order', $1::jsonb)`,
-    [JSON.stringify(mapping)],
-  )
+  const currentPlanSource = 'manual'
   await pool.query(
     `insert into customer_plans
        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton,
-        total_box_qty, source, status, feishu_record_id)
-     values ('LATEST', 'C1', 'P1', '2026-05-01', '2026-05-31', 200, 20000, $1, 'active', 'LATEST'),
-            ('OLD-SOURCE', 'C1', 'P1', '2026-05-01', '2026-05-31', 900, 90000, 'feishu-bitable:old', 'active', 'OLD-SOURCE')`,
+        total_box_qty, source, status)
+     values ('LATEST', 'C1', 'P1', '2026-05-01', '2026-05-31', 200, 20000, $1, 'active')`,
     [currentPlanSource],
   )
   await pool.query(
     `insert into customer_plan_splits
        (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
-     values ('LATEST-S', 'LATEST', 'C1', 'W1', 'P1', 200, 20000),
-            ('OLD-S', 'OLD-SOURCE', 'C1', 'W1', 'P1', 900, 90000)`,
+     values ('LATEST-S', 'LATEST', 'C1', 'W1', 'P1', 200, 20000)`,
   )
   const frozenRows = [{
     month: '2026-05', customerId: 'C1', customerCode: 'C001', customerName: '客户甲',
@@ -94,7 +81,7 @@ async function createTestApp(role: Role = 'planner', denyOrders = false) {
     warehouseId: 'W1', warehouseCode: 'W001', warehouseName: '华东仓', planQtyTon: 100,
     planDetails: [{
       planId: 'FROZEN-PLAN', splitId: 'FROZEN-SPLIT', sourceKey: currentPlanSource,
-      sourceRecordId: 'REC-FROZEN', planStartDate: '2026-05-01', planEndDate: '2026-05-31', qtyTon: 100,
+      sourceRecordId: 'FROZEN-PLAN', planStartDate: '2026-05-01', planEndDate: '2026-05-31', qtyTon: 100,
     }],
   }]
   const staleSourceRows = frozenRows.map((row) => ({ ...row, planQtyTon: 777 }))
@@ -109,13 +96,11 @@ async function createTestApp(role: Role = 'planner', denyOrders = false) {
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
-     values ('O1', 'C1', 'W1', 'P1', '2026-05-02', 100, 10000, 'posted', $1, 'REC-O1'),
-            ('O2', 'C1', 'W1', 'P1', '2026-05-20', 50, 5000, 'posted', $1, 'REC-O2'),
-            ('UNPLANNED', 'C1', 'W1', 'P2', '2026-05-10', 20, 2000, 'posted', $1, 'REC-O3'),
-            ('OTHER-CUSTOMER', 'C2', 'W1', 'P1', '2026-05-10', 700, 70000, 'posted', $1, 'REC-O4'),
-            ('OLD-ORDER', 'C1', 'W1', 'P1', '2026-05-10', 900, 90000, 'posted', 'feishu-bitable:old', 'REC-OLD')`,
-    [currentOrderSource],
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
+     values ('O1', 'C1', 'W1', 'P1', '2026-05-02', 100, 10000, 'posted', 'manual'),
+            ('O2', 'C1', 'W1', 'P1', '2026-05-20', 50, 5000, 'posted', 'manual'),
+            ('UNPLANNED', 'C1', 'W1', 'P2', '2026-05-10', 20, 2000, 'posted', 'manual'),
+            ('OTHER-CUSTOMER', 'C2', 'W1', 'P1', '2026-05-10', 700, 70000, 'posted', 'manual')`,
   )
   return { pool, currentPlanSource, server: await createListeningTestServer(app) }
 }
@@ -178,13 +163,16 @@ describe('plan analysis API', () => {
   })
 
 
-  it('returns a configuration conflict when either current Feishu source is missing', async () => {
+  it('returns empty rows cleanly when there are no plans or orders', async () => {
     const { pool, server } = await createTestApp()
-    await pool.query("update feishu_bitable_settings set order_table_id = null where id = 'default'")
+    await pool.query('delete from customer_plan_splits')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from plan_analysis_month_baselines')
     const response = await request(server)
       .get('/api/plan-analysis?fromMonth=2026-05&toMonth=2026-05')
-      .expect(409)
-    expect(response.body.message).toContain('计划与订单飞书来源')
+      .expect(200)
+    expect(response.body.rows).toEqual([])
   })
 
   it('rejects invalid and overlong month ranges instead of truncating results', async () => {

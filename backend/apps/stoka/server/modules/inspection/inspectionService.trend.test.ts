@@ -24,8 +24,8 @@ describe('getSkuTrend', () => {
     await pool.query(
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct,
-         status, source, feishu_record_id)
-       values ('PLAN-DETAIL-D-CLIP', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000, 100, 'active', '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-DETAIL-D-CLIP')`,
+         status, source)
+       values ('PLAN-DETAIL-D-CLIP', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000, 100, 'active', '${FEISHU_PLAN_SOURCE}')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -54,10 +54,10 @@ describe('getSkuTrend', () => {
     await pool.query("update inventories set on_hand_qty_ton = 100, balance_date = '2026-09-01' where id in ('INV-1', 'INV-2')")
     await pool.query(
       `insert into customer_plans
-         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source, feishu_record_id)
+         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source)
        values
-         ('PLAN-SH-REPLAY', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-06', 50, 5000, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-SH-REPLAY'),
-         ('PLAN-NB-REPLAY', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-06', 50, 5000, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-NB-REPLAY')`,
+         ('PLAN-SH-REPLAY', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-06', 50, 5000, '${FEISHU_PLAN_SOURCE}'),
+         ('PLAN-NB-REPLAY', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-06', 50, 5000, '${FEISHU_PLAN_SOURCE}')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -344,9 +344,9 @@ describe('getSkuTrend', () => {
     await pool.query("update inventories set balance_date = null where id = 'INV-2'")
     await pool.query(
       `insert into actual_pickups
-         (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+         (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
        values ('ORDER-NB-WITHOUT-D', 'CUST-1', 'WH-NB', 'PROD-1', '2026-06-17', 7, 700,
-         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-NB-WITHOUT-D')`,
+         'posted', '${FEISHU_ORDER_SOURCE}')`,
     )
     const missing = await getSkuTrend(pool, {
       productId: 'PROD-1', from: '2026-06-17', to: '2026-06-17', today: '2026-06-17', planModel: 'daily_linear',

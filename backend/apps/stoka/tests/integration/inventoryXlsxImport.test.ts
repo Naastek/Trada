@@ -6,7 +6,6 @@ import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { createCurrentFeishuInventoryFixture } from '../fixtures/feishuInventorySource'
 import { installCurrentFeishuTestSource } from '../fixtures/feishuSource'
 import { upsertInventory } from '../../server/modules/inventory/inventoryService'
-import { loadCurrentFeishuSourceKeys } from '../../server/modules/feishuBitable/feishuBitableSettings'
 
 const retired = [
   ['get', '/inventories/template'],
@@ -112,13 +111,11 @@ describe('legacy inventory, arrival and template routes are retired', () => {
       balanceDate: '2026-06-16',
     })
     await installCurrentFeishuTestSource(pool)
-    const sources = await loadCurrentFeishuSourceKeys(pool)
     await pool.query(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
        values ('ORDER-SHANGHAI-MIDNIGHT', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-16', 12, 1200,
-         'posted', $1, 'current-record-midnight')`,
-      [sources.orders],
+         'posted', 'manual')`,
     )
     await pool.query("update parameters set value_json = '1'::jsonb where key = 'demand_consumption_lookback_days'")
     vi.useFakeTimers({ toFake: ['Date'] })

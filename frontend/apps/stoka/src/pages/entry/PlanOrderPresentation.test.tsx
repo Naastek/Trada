@@ -6,8 +6,6 @@ import { PlanEntrySection } from './PlanEntrySection'
 import { OrderEntrySection } from './OrderEntrySection'
 import { DemandOrderPage } from './DemandOrderPage'
 
-vi.mock('../../components/FeishuBitablePanel', () => ({ FeishuBitablePanel: () => null }))
-
 function plan(id: string, start: string, end: string, qty: string, customerId = 'C1'): CustomerPlanRow {
   return {
     id, customerId, productId: 'SKU1', planStartDate: start, planEndDate: end,

@@ -19,9 +19,6 @@ async function createTestPool() {
     },
   })
   db.public.none(schemaSql)
-  // pg-mem misplans IS NOT NULL through these non-unique partial indexes.
-  db.public.none('drop index if exists idx_customer_plans_feishu_record_id')
-  db.public.none('drop index if exists idx_actual_pickups_feishu_record_id')
   const { Pool } = db.adapters.createPg()
   const pool = new Pool()
   await pool.query(
@@ -106,13 +103,13 @@ async function markCurrentPlanOrder(
   // pg-mem does not apply the shared fixture's `id = any($2::text[])` update.
   for (const id of input.planIds ?? []) {
     await pool.query(
-      'update customer_plans set source = $1, feishu_record_id = coalesce(feishu_record_id, id) where id = $2',
+      'update customer_plans set source = $1 where id = $2',
       [source.planSource, id],
     )
   }
   for (const id of input.orderIds ?? []) {
     await pool.query(
-      'update actual_pickups set source = $1, feishu_record_id = coalesce(feishu_record_id, id) where id = $2',
+      'update actual_pickups set source = $1 where id = $2',
       [source.orderSource, id],
     )
   }

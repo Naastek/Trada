@@ -9,11 +9,6 @@ import {
   type InventoryImportTemplateRules,
 } from '../inventory/inventoryImportTemplateService.js'
 import {
-  loadSettingsRow,
-  runtimeWithStoredCredentials,
-  type FeishuBitableRuntime,
-} from '../feishuBitable/feishuBitableSettings.js'
-import {
   createLiveFeishuSheetsClient,
   parseFeishuSheetsLocator,
   type FeishuSheetsClient,
@@ -21,14 +16,23 @@ import {
 
 export const FEISHU_INVENTORY_SETTING_ID = 'default'
 
+export type FeishuCredentialsRuntime = {
+  mode?: 'live' | 'mock'
+  appId?: string
+  appSecret?: string
+  openApiBaseUrl: string
+}
+
 export type FeishuInventoryRuntime = {
   nodeEnv: string
-  credentialsRuntime: FeishuBitableRuntime
+  credentialsRuntime: FeishuCredentialsRuntime
   readWorkbook?: FeishuSheetsClient['readWorkbook']
 }
 
 export type FeishuInventorySettingsRow = {
   id: string
+  app_id?: string | null
+  app_secret?: string | null
   source_url: string
   source_rules: FeishuInventorySourceRules | string | null
   revision: string
@@ -207,8 +211,12 @@ export async function loadFeishuInventorySettingsRow(pool: Queryable): Promise<F
 }
 
 async function resolvedCredentials(pool: Queryable, runtime: FeishuInventoryRuntime) {
-  const stored = await loadSettingsRow(pool)
-  return runtimeWithStoredCredentials(runtime.credentialsRuntime, stored)
+  const stored = await loadFeishuInventorySettingsRow(pool)
+  return {
+    ...runtime.credentialsRuntime,
+    appId: stored?.app_id?.trim() || runtime.credentialsRuntime.appId,
+    appSecret: stored?.app_secret?.trim() || runtime.credentialsRuntime.appSecret,
+  }
 }
 
 export async function loadFeishuInventoryReader(

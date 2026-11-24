@@ -394,13 +394,13 @@ describe('Feishu inventory settings', () => {
   it('binds injected previews to stored credentials and rejects injected readers outside development and test', async () => {
     const pool = await createTestPool(true)
     await pool.query(
-      `insert into feishu_bitable_settings (id, app_id, app_secret, field_mapping_json)
-       values ('default', 'stored-app', 'stored-secret-a', '{}'::jsonb)`,
+      `insert into feishu_inventory_settings (id, app_id, app_secret, source_url, revision)
+       values ('default', 'stored-app', 'stored-secret-a', '', 'rev-1')`,
     )
     const first = await loadFeishuInventoryReader(pool, runtime({ credentialsRuntime: {
       mode: 'live', openApiBaseUrl: 'https://open.feishu.cn',
     } }))
-    await pool.query("update feishu_bitable_settings set app_secret = 'stored-secret-b' where id = 'default'")
+    await pool.query("update feishu_inventory_settings set app_secret = 'stored-secret-b' where id = 'default'")
     const second = await loadFeishuInventoryReader(pool, runtime({ credentialsRuntime: {
       mode: 'live', openApiBaseUrl: 'https://open.feishu.cn',
     } }))

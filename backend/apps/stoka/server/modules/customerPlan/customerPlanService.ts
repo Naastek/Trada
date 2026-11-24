@@ -22,7 +22,6 @@ import {
 } from '../shared/inputValidation.js'
 import { allocateRoundedProductQuantities, resolveProductQuantity } from '../shared/productQuantity.js'
 import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { amplifiedPlanBoxes, remainingPlanPackageShareInRange } from './planPackageSchedule.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from './personalPlanView.js'
 import { planDto, type CustomerPlanRow, type CustomerPlanSplitRow } from './customerPlanDto.js'
@@ -78,7 +77,7 @@ function cycleKey(row: Pick<CycleSplit, 'customerId' | 'warehouseId' | 'productI
 }
 
 
-export async function loadCycleOrderedBoxes(pool: Queryable, splits: CycleSplit[], orderSource: string | null) {
+export async function loadCycleOrderedBoxes(pool: Queryable, splits: CycleSplit[]) {
   const result = new Map<string, number>()
   if (splits.length === 0) return result
   const ids = [...new Set(splits.map((row) => row.splitId))]
@@ -106,11 +105,9 @@ export async function loadCycleOrderedBoxes(pool: Queryable, splits: CycleSplit[
       and ap.arrival_date >= cycles.plan_start_date
       and ap.arrival_date <= cycles.plan_end_date
       and ap.status = 'posted'
-      and ap.source = $${ids.length + 1}
-      and ap.feishu_record_id is not null
      group by cycles.customer_id, cycles.warehouse_id, cycles.product_id,
               cycles.plan_start_date, cycles.plan_end_date`,
-    [...ids, orderSource],
+    ids,
   )
   for (const row of orders.rows) {
     const key = cycleKey({
@@ -392,8 +389,8 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
     const inserted = await client.query<CustomerPlanRow>(
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton,
-         total_box_qty, source, status, feishu_record_id, created_by, package_weight_kg)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         total_box_qty, source, status, created_by, package_weight_kg)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        returning *`,
       [
         payload.id,
@@ -405,7 +402,6 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
         payload.totalBoxQty,
         payload.source,
         payload.status,
-        payload.feishuRecordId,
         userId ?? null,
         syncedWeightKg ?? null,
       ],
@@ -491,7 +487,6 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
       totalBoxQty: current.total_box_qty,
       source: current.source,
       status: current.status,
-      feishuRecordId: current.feishu_record_id,
       splits: currentSplits.rows.map((split) => ({
         id: split.id,
         warehouseId: split.warehouse_id,
@@ -510,8 +505,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
            total_box_qty = $7,
            source = $8,
            status = $9,
-           feishu_record_id = $10,
-           package_weight_kg = $11,
+           package_weight_kg = $10,
            amplification_revision = amplification_revision + 1,
            updated_at = now()
        where id = $1
@@ -526,7 +520,6 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
         payload.totalBoxQty,
         payload.source,
         payload.status,
-        payload.feishuRecordId,
         syncedWeightKg ?? null,
       ],
     )
@@ -586,10 +579,9 @@ export async function listCustomerPlans(
   filters: Record<string, unknown>,
   options: { amplificationOverrides?: ReadonlyMap<string, string | number> } = {},
 ) {
-  const { plans: currentPlanSource, orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
-  const effectiveAmplifications = await loadEffectivePlanAmplifications(pool, currentPlanSource)
-  const clauses = ["p.status <> 'deleted'", 'p.source = $1', 'p.feishu_record_id is not null']
-  const params: unknown[] = [currentPlanSource]
+  const effectiveAmplifications = await loadEffectivePlanAmplifications(pool, 'manual')
+  const clauses = ["p.status <> 'deleted'"]
+  const params: unknown[] = []
   if (Array.isArray(filters.planIds)) {
     if (filters.planIds.length === 0) return []
     const placeholders = filters.planIds.map((id) => { params.push(String(id)); return `$${params.length}` })
@@ -681,10 +673,8 @@ export async function listCustomerPlans(
         and p.plan_start_date = cycle.plan_start_date
         and p.plan_end_date = cycle.plan_end_date
        where p.status <> 'deleted'
-         and p.source = $${splitIds.length + 1}
-         and p.feishu_record_id is not null
        order by s.id`,
-      [...splitIds, currentPlanSource],
+      splitIds,
     )
     cycleSplits = siblings.rows.map((split) => ({
       splitId: split.split_id,
@@ -698,7 +688,7 @@ export async function listCustomerPlans(
         ?? effectivePlanAmplification(split.plan_id, effectiveAmplifications)),
     }))
   }
-  const orderedBySplit = allocateCycleOrders(cycleSplits, await loadCycleOrderedBoxes(pool, cycleSplits, currentOrderSource))
+  const orderedBySplit = allocateCycleOrders(cycleSplits, await loadCycleOrderedBoxes(pool, cycleSplits))
   const orderedTotals = await pool.query<{ plan_id: string; ordered_qty: string }>(
     `select p.id as plan_id, coalesce(sum(ap.qty_ton), 0) as ordered_qty
      from customer_plans p
@@ -708,13 +698,11 @@ export async function listCustomerPlans(
       and ap.product_id = s.product_id
       and ap.warehouse_id = s.warehouse_id
       and ap.status = 'posted'
-      and ap.source = $${planIds.length + 1}
-      and ap.feishu_record_id is not null
       and ap.arrival_date >= p.plan_start_date
       and ap.arrival_date <= p.plan_end_date
      where p.id in (${planPlaceholders})
      group by p.id`,
-    [...planIds, currentOrderSource],
+    planIds,
   )
   const orderedByPlan = new Map(orderedTotals.rows.map((row) => [row.plan_id, toNumber(row.ordered_qty)]))
   const folioSnapshots = await folioBusinessSnapshotFields(pool, 'customer_plans', planIds)

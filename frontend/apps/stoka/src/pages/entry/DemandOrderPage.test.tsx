@@ -250,22 +250,10 @@ describe('DemandOrderPage workspace', () => {
     }
   })
 
-  it('opens Feishu connection settings in a modal without navigating away', async () => {
-    const user = userEvent.setup()
-    const onOpenFeishuSettings = vi.fn()
-
-    render(
-      <DemandOrderPage
-        data={data}
-        reload={async () => undefined}
-        onOpenFeishuSettings={onOpenFeishuSettings}
-      />,
-    )
-
-    await user.click(await screen.findByRole('button', { name: '连接飞书多维表格' }))
-
-    expect(screen.getByRole('dialog', { name: '飞书计划与订单设置' })).toBeInTheDocument()
-    expect(onOpenFeishuSettings).not.toHaveBeenCalled()
+  it('renders cleanly without errors when there are no plans or orders', () => {
+    render(<DemandOrderPage data={{ ...data, customerPlans: [], actualPickups: [] }} reload={async () => undefined} />)
+    expect(screen.getByRole('heading', { name: '计划与订单' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '连接飞书多维表格' })).not.toBeInTheDocument()
   })
 
   it('shows all authorized customers and allows explicitly saving that selection as default', async () => {

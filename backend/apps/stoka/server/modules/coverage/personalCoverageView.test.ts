@@ -18,13 +18,13 @@ async function prepareFixture() {
   const source = await installCurrentFeishuTestSource(pool)
   await pool.query(
     `update customer_plans
-     set source = $1, feishu_record_id = id
+     set source = $1
      where id = 'PROJECTION-PLAN'`,
     [source.planSource],
   )
   for (const id of ['PROJECTION-ORDER-OLD', 'PROJECTION-ORDER-BASE', 'PROJECTION-ORDER-NEXT']) {
     await pool.query(
-      'update actual_pickups set source = $1, feishu_record_id = id where id = $2',
+      'update actual_pickups set source = $1 where id = $2',
       [source.orderSource, id],
     )
   }

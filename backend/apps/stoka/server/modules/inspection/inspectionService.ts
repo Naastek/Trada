@@ -10,7 +10,6 @@ import {
   planModelLabel
 } from '../customerPlan/customerPlanService.js'
 import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { feishuInventoriesSql } from '../feishuSheets/feishuSourceSql.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
@@ -193,8 +192,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     (!warehouseIds.length || warehouseIds.includes(row.warehouseId))
   ))
 
-  const sourceKeys = await loadCurrentFeishuSourceKeys(pool)
-  const orderValues: unknown[] = [sourceFrom, to, sourceKeys.orders]
+  const orderValues: unknown[] = [sourceFrom, to]
   const orderFilters: string[] = []
   addListFilter(orderValues, orderFilters, 'ap.customer_id', customerIds)
   addListFilter(orderValues, orderFilters, 'ap.product_id', productIds)
@@ -213,7 +211,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
      join products p on p.id = ap.product_id
      join warehouses w on w.id = ap.warehouse_id
      join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
-     where ap.status = 'posted' and ap.source = $3 and ap.feishu_record_id is not null
+     where ap.status = 'posted'
        and p.status = 'active'
        and w.status = 'active'
        and ap.arrival_date >= $1

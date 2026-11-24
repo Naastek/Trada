@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { badRequest, HttpError, notFound } from '../../shared/errors.js'
 import { assertCanAccessCustomer, getCustomerScope, getEffectivePermissionKeys } from '../auth/permissions.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { assertPlanRevisionCanAdvance } from './customerPlanService.js'
 import type { PlanAmplificationChange } from './planAmplificationService.js'
@@ -15,7 +14,7 @@ export async function getPlanPublication(pool: Queryable, user: CurrentUser) {
   const result = await pool.query<PublicationRow>('select * from plan_amplification_publications where id = 1')
   const row = result.rows[0]
   if (!row || Number(row.version) === 0) return { version: 0, publication: null }
-  const currentSource = (await loadCurrentFeishuSourceKeys(pool)).plans
+  const currentSource = 'manual'
   if (row.source_key !== currentSource) return { version: Number(row.version), publication: null }
   const receipt = await pool.query<{ seen_revision: string }>('select seen_revision from plan_amplification_receipts where user_id = $1', [user.id])
   const permissions = await getEffectivePermissionKeys(pool, user)
@@ -24,13 +23,13 @@ export async function getPlanPublication(pool: Queryable, user: CurrentUser) {
   if (canReadPlans) {
     const scope = await getCustomerScope(pool, user)
     if (!scope.restricted || scope.customerIds.length) {
-      const { plans: source } = await loadCurrentFeishuSourceKeys(pool)
-      const params: unknown[] = [source]
+      const source = 'manual'
+      const params: unknown[] = []
       const scopeClause = scope.restricted ? `and p.customer_id in (${scope.customerIds.map((id) => { params.push(id); return `$${params.length}` }).join(',')})` : ''
       const plans = await pool.query<{ id: string; customer_name: string; product_name: string; plan_start_date: unknown; plan_end_date: unknown }>(
         `select p.id, c.customer_name, product.product_name, p.plan_start_date, p.plan_end_date
          from customer_plans p join customers c on c.id = p.customer_id join products product on product.id = p.product_id
-         where p.status = 'active' and p.source = $1 and p.feishu_record_id is not null ${scopeClause}
+         where p.status = 'active' ${scopeClause}
          order by c.customer_name, p.plan_start_date, p.id`, params)
       items = (row.source_key === source ? plans.rows : []).filter((plan) => Object.hasOwn(row.settings_json, plan.id)).map((plan) => ({
         planId: plan.id, customerName: plan.customer_name, productName: plan.product_name,
@@ -59,12 +58,12 @@ export async function publishPlanAmplifications(client: Queryable, user: Current
   if (Number(publication.version) !== expectedVersion) {
     throw new HttpError(409, '全员计划放大已被更新，请重新读取后再推送。', { code: 'STOKA_PLAN_PUBLICATION_CONFLICT' })
   }
-  const { plans: source } = await loadCurrentFeishuSourceKeys(client)
+  const source = 'manual'
   const locked = []
   for (const change of changes) {
     const row = (await client.query<{ customer_id: string; amplification_revision: number }>(
       `select customer_id, amplification_revision from customer_plans
-       where id = $1 and status = 'active' and source = $2 and feishu_record_id is not null for update`, [change.planId, source])).rows[0]
+       where id = $1 and status = 'active' for update`, [change.planId])).rows[0]
     if (!row) notFound('计划已失效或已从飞书删除，请重新读取')
     await assertCanAccessCustomer(client, user, row.customer_id)
     if (Number(row.amplification_revision) !== change.expectedRevision) {

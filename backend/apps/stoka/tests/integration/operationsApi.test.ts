@@ -305,7 +305,7 @@ describe('operations api', () => {
       `insert into operation_logs (id, user_id, action_type, object_type, object_id, new_value)
        values
         ('LOG-MANUAL-SELF', 'USER-LIANGPAN', 'feishu_manual_sync', 'feishu_inventory', 'MANUAL-SELF', '{"trigger":"manual","result":"success"}'),
-        ('LOG-MANUAL-OTHER', 'USER-ADMIN', 'feishu_manual_sync', 'feishu_bitable', 'MANUAL-OTHER', '{"trigger":"manual","result":"success"}'),
+        ('LOG-MANUAL-OTHER', 'USER-ADMIN', 'feishu_manual_sync', 'feishu_inventory', 'MANUAL-OTHER', '{"trigger":"manual","result":"success"}'),
         ('LOG-MANUAL-LEGACY', 'USER-LIANGPAN', 'update', 'feishu_inventory', 'LEGACY-SELF', '{}')`,
     )
     const planner = await login(app, 'liangpan', TEST_ONLY_PASSWORDS.compatibleUser)
@@ -360,7 +360,7 @@ describe('operations api', () => {
       `insert into operation_logs (id, user_id, action_type, object_type, object_id)
        values
         ('LOG-EMPTY-SCOPE', null, 'update', 'customer_plan', 'PLAN-EMPTY-SCOPE'),
-        ('LOG-EMPTY-SCOPE-SELF', 'USER-LIANGPAN', 'feishu_manual_sync', 'feishu_bitable', 'MANUAL-EMPTY-SCOPE'),
+        ('LOG-EMPTY-SCOPE-SELF', 'USER-LIANGPAN', 'feishu_manual_sync', 'feishu_inventory', 'MANUAL-EMPTY-SCOPE'),
         ('LOG-EMPTY-SCOPE-OTHER', 'USER-ADMIN', 'feishu_manual_sync', 'feishu_inventory', 'MANUAL-OTHER-EMPTY-SCOPE')`,
     )
     const app = express()

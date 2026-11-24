@@ -8,7 +8,6 @@ import {
   requireAllPermissions,
   requireAuth,
   requirePermission,
-  requireRole,
 } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { inspectFeishuInventoryWorkbook } from './feishuInventoryWorkbook.js'
@@ -61,8 +60,8 @@ export function createFeishuInventoryRoutes(runtime: FeishuInventoryRuntime) {
     requirePermission('system.parameters.manage'),
   ]
 
-  for (const source of ['inventory', 'plans', 'orders'] as const) {
-    const guards = source === 'inventory' ? manageInventorySource : [requireAuth, requireRole('admin'), requirePermission('system.parameters.manage')]
+  for (const source of ['inventory'] as const) {
+    const guards = manageInventorySource
     const path = `/warehouses/:id/feishu-mappings/${source}`
     router.get(path, ...guards, async (request, response, next) => {
       try { response.json(await inspectWarehouseMappings(request.pool, runtime, String(request.params.id), source)) }

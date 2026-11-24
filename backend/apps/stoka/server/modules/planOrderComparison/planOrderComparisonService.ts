@@ -8,7 +8,6 @@ import {
   planModelLabel,
 } from '../customerPlan/customerPlanService.js'
 import { planPackageShareInRange } from '../customerPlan/planPackageSchedule.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from '../customerPlan/personalPlanView.js'
 
 type ComparisonGrain = 'week' | 'day'
@@ -225,8 +224,7 @@ async function resolveCustomerIds(pool: Queryable, user: CurrentUser | undefined
 
 export async function getPlanOrderComparison(pool: Queryable, query: Record<string, unknown>, user?: CurrentUser) {
   const customerScope = await resolveCustomerIds(pool, user, query.customerId)
-  const { plans: currentPlanSource, orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
-  const effectiveAmplifications = await loadEffectivePlanAmplifications(pool, currentPlanSource)
+  const effectiveAmplifications = await loadEffectivePlanAmplifications(pool, 'manual')
 
   const defaultToday = today()
   const from = optionalDate(query.from, monthStart(defaultToday), '开始日期')
@@ -240,13 +238,11 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
   const periods = comparisonPeriods(from, to, grain)
   const rows = new Map<string, ComparisonRowAccumulator>()
 
-  const planParams: unknown[] = [from, to, currentPlanSource]
+  const planParams: unknown[] = [from, to]
   const planFilters = [
     "p.status = 'active'",
     'p.plan_start_date <= $2',
     'p.plan_end_date >= $1',
-    'p.source = $3',
-    'p.feishu_record_id is not null',
   ]
   appendCustomerFilter(planFilters, planParams, 'p.customer_id', customerScope.customerIds)
   if (productId) {
@@ -309,13 +305,11 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
     }
   }
 
-  const orderParams: unknown[] = [from, to, currentOrderSource]
+  const orderParams: unknown[] = [from, to]
   const orderFilters = [
     "ap.status = 'posted'",
     'ap.arrival_date >= $1',
     'ap.arrival_date <= $2',
-    'ap.source = $3',
-    'ap.feishu_record_id is not null',
   ]
   appendCustomerFilter(orderFilters, orderParams, 'ap.customer_id', customerScope.customerIds)
   if (productId) {

@@ -6,7 +6,6 @@ import { parseDateOnly, stokaBusinessDate } from '../../shared/dates.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { captureFolioBusinessSnapshot } from '../masterData/folioBusinessSnapshotService.js'
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { nonNegativeNumeric12Scale3 } from '../shared/inputValidation.js'
 
@@ -238,10 +237,8 @@ export async function getConsumptionRateDetails(
   const lookbackParam = pairParams.length + 1
   const startDateParam = pairParams.length + 2
   const asOfDateParam = pairParams.length + 3
-  const sourceParam = pairParams.length + 4
   const startDate = consumptionRateStartDate(asOfDate, lookbackDays)
-  const sourceKeys = await loadCurrentFeishuSourceKeys(pool)
-  const queryParams = [...pairParams, lookbackDays, startDate, asOfDate, sourceKeys.orders]
+  const queryParams = [...pairParams, lookbackDays, startDate, asOfDate]
 
   const actual = await pool.query<{ warehouse_id: string; product_id: string; daily_rate: string }>(
     `with requested as (select * from (values ${pairValuesSql}) as v(warehouse_id, product_id))
@@ -249,7 +246,6 @@ export async function getConsumptionRateDetails(
      from requested r
      left join actual_pickups p
        on p.status = 'posted'
-      and p.source = $${sourceParam} and p.feishu_record_id is not null
       and p.warehouse_id = r.warehouse_id
       and p.product_id = r.product_id
       and p.arrival_date >= $${startDateParam}

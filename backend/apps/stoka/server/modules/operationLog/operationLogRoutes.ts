@@ -74,7 +74,7 @@ function restrictedCustomerFeedOwnershipJoin(customerIds: string[]) {
 function ownManualSyncSummaryClause(placeholder: string) {
   return `l.user_id = ${placeholder}
     and l.action_type = 'feishu_manual_sync'
-    and l.object_type in ('feishu_bitable', 'feishu_inventory')`
+    and l.object_type = 'feishu_inventory'`
 }
 
 async function assertCanAccessDrilldownObject(

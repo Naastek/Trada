@@ -146,7 +146,7 @@ async function requestJsonPayload<T>(url: string, init?: RequestInit): Promise<T
   if (calculationRunId) {
     if (method === 'POST' && url === '/api/plan-amplifications/publish' && Number((payload as { updatedCount?: number }).updatedCount) > 0) {
       notifyDataChanged(calculationRunId, 'plan-amplification')
-    } else if (method === 'POST' && ['/api/feishu-bitable/sync', '/api/feishu-inventory/confirm'].includes(url)) {
+    } else if (method === 'POST' && url === '/api/feishu-inventory/confirm') {
       notifyDataChanged(calculationRunId, 'feishu-sync')
     }
   }

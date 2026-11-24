@@ -8,7 +8,6 @@ import {
   parsePlanModel,
   planModelLabel
 } from '../customerPlan/customerPlanService.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { feishuInventoriesSql } from '../feishuSheets/feishuSourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import {
@@ -96,8 +95,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   }
 
   const scopedCustomerIds = customerId ? [customerId] : customerIds
-  const sourceKeys = await loadCurrentFeishuSourceKeys(pool)
-  const orderParams: unknown[] = [productId, warehouseId, from, to, sourceKeys.orders]
+  const orderParams: unknown[] = [productId, warehouseId, from, to]
   const orderFilters: string[] = []
   addListFilter(orderParams, orderFilters, 'ap.customer_id', scopedCustomerIds)
   const customerFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
@@ -109,7 +107,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
      join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
      where ap.product_id = $1
        and ap.warehouse_id = $2
-       and ap.status = 'posted' and ap.source = $5 and ap.feishu_record_id is not null
+       and ap.status = 'posted'
        and ap.arrival_date >= $3
        and ap.arrival_date <= $4
        ${customerFilterClause}

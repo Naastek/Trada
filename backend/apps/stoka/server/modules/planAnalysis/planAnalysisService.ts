@@ -1,9 +1,8 @@
 import { dateOnly } from '../../shared/dates.js'
-import { HttpError, badRequest, forbidden, unauthorized } from '../../shared/errors.js'
+import { badRequest, forbidden, unauthorized } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { getCustomerScope } from '../auth/permissions.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import {
   buildPlanAnalysisRowsForMonths,
   planAnalysisBusinessDate,
@@ -45,7 +44,6 @@ type OrderRow = {
   arrival_date: unknown
   qty_ton: string
   source: string
-  feishu_record_id: string
 }
 
 type Accumulator = Omit<PlanAnalysisRow,
@@ -212,23 +210,20 @@ export async function getPlanAnalysis(
   if (requestedCustomerIds && scope.restricted
     && requestedCustomerIds.some((customerId) => !scope.customerIds.includes(customerId))) forbidden()
   const customerIds = requestedCustomerIds ?? (scope.restricted ? scope.customerIds : null)
-  const sourceKeys = await loadCurrentFeishuSourceKeys(pool)
-  if (!sourceKeys.plans || !sourceKeys.orders) {
-    throw new HttpError(409, '计划分析需要先配置并成功读取计划与订单飞书来源')
-  }
+  const planSourceKey = 'manual'
 
   const baselineResult = await pool.query<BaselineRow>(
     `select to_char(month, 'YYYY-MM-DD') as month, state, source_key, captured_at, frozen_at, rows_json
      from plan_analysis_month_baselines
      where month >= $1 and month <= $2 and state = 'frozen' and source_key = $3
      order by month`,
-    [`${fromMonth}-01`, `${toMonth}-01`, sourceKeys.plans],
+    [`${fromMonth}-01`, `${toMonth}-01`, planSourceKey],
   )
   const frozenByMonth = new Map(baselineResult.rows.map((row) => [dateOnly(row.month).slice(0, 7), row]))
   const fallbackMonths = months.filter((month) => !frozenByMonth.has(month))
   const latestByMonthStart = await buildPlanAnalysisRowsForMonths(
     pool,
-    sourceKeys.plans,
+    planSourceKey,
     fallbackMonths.map((month) => `${month}-01`),
   )
   const plansByMonth = new Map<string, StoredPlanAnalysisRow[]>()
@@ -245,7 +240,7 @@ export async function getPlanAnalysis(
   const accumulators = new Map<string, Accumulator>()
   for (const month of months) {
     const frozen = frozenByMonth.get(month)
-    const baseline = baselineForMonth(month, currentMonth, sourceKeys.plans, frozen)
+    const baseline = baselineForMonth(month, currentMonth, planSourceKey, frozen)
     for (const row of plansByMonth.get(month) ?? []) {
       if (!applyDimensionFilters(row, { customerIds, productIds, warehouseIds })) continue
       const key = atomKey(month, row.customerId, row.productId, row.warehouseId)
@@ -276,13 +271,11 @@ export async function getPlanAnalysis(
     badRequest('当前月份范围的计划与订单明细过多，请缩短月份范围或增加筛选条件')
   }
 
-  const orderParams: unknown[] = [`${fromMonth}-01`, monthEnd(toMonth), sourceKeys.orders]
+  const orderParams: unknown[] = [`${fromMonth}-01`, monthEnd(toMonth)]
   const orderFilters = [
     "ap.status = 'posted'",
     'ap.arrival_date >= $1',
     'ap.arrival_date <= $2',
-    'ap.source = $3',
-    'ap.feishu_record_id is not null',
   ]
   appendIdFilter(orderFilters, orderParams, 'ap.customer_id', customerIds)
   appendIdFilter(orderFilters, orderParams, 'ap.product_id', productIds)
@@ -300,8 +293,7 @@ export async function getPlanAnalysis(
             warehouse.warehouse_name,
             to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date,
             ap.qty_ton,
-            ap.source,
-            ap.feishu_record_id
+            ap.source
      from actual_pickups ap
      join customers customer on customer.id = ap.customer_id
      join products product on product.id = ap.product_id
@@ -335,7 +327,7 @@ export async function getPlanAnalysis(
         warehouseId: order.warehouse_id,
         warehouseCode: order.warehouse_code,
         warehouseName: order.warehouse_name,
-        baseline: baselineForMonth(month, currentMonth, sourceKeys.plans, frozenByMonth.get(month)),
+        baseline: baselineForMonth(month, currentMonth, planSourceKey, frozenByMonth.get(month)),
         planQty: 0,
         orderQty: 0,
         planDetails: [],
@@ -348,7 +340,7 @@ export async function getPlanAnalysis(
     row.orderDetails.push({
       orderId: order.id,
       sourceKey: order.source,
-      sourceRecordId: order.feishu_record_id,
+      sourceRecordId: order.id,
       arrivalDate,
       qtyTon: toFixedTon(qty),
     })

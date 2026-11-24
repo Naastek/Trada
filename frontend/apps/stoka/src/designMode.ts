@@ -1,6 +1,5 @@
 import type { AppData, User, WarehouseInventoryOverview } from './types'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
-import { fallbackUnconfiguredStatus, ORDER_MAPPING_FIELDS, PLAN_MAPPING_FIELDS } from './feishuBitable'
 
 type DesignModeEnv = {
   DEV?: boolean
@@ -732,92 +731,6 @@ export function createStokaDesignModeFetch(): typeof fetch {
         defaultPlanModel: 'iso_week_linear',
         defaultManagedCustomerIds: ['DESIGN-STOKA-CUSTOMER'],
         defaultManagedCustomers: [{ customerId: 'DESIGN-STOKA-CUSTOMER', customerName: '黄油鸡排客户' }],
-      })
-    }
-
-    if (pathname === '/api/feishu-bitable/status' && method === 'GET') {
-      return jsonResponse({
-        ...fallbackUnconfiguredStatus(),
-        mode: 'mock',
-        credentialsConfigured: true,
-        notes: ['当前为本地设计模式 Mock，不是真实飞书接入。界面不得显示为已接入。'],
-      })
-    }
-
-    if (pathname === '/api/feishu-bitable/settings' && method === 'PUT') {
-      return jsonResponse({
-        ...fallbackUnconfiguredStatus(),
-        mode: 'mock',
-        credentialsConfigured: true,
-        notes: ['当前为本地设计模式 Mock，不是真实飞书接入。界面不得显示为已接入。'],
-      })
-    }
-
-    if (pathname === '/api/feishu-bitable/probe' && method === 'POST') {
-      const unconfigured = fallbackUnconfiguredStatus()
-      return jsonResponse({
-        ...unconfigured,
-        mode: 'mock',
-        capabilityStatus: 'pending_verification',
-        credentialsConfigured: true,
-        tables: {
-          plans: {
-            ...unconfigured.tables.plans,
-            configured: true,
-            tableId: 'tblDesignPlans',
-            tableName: '设计模式计划表',
-            capabilityStatus: 'pending_verification',
-          },
-          orders: {
-            ...unconfigured.tables.orders,
-            configured: true,
-            tableId: 'tblDesignOrders',
-            tableName: '设计模式订单表',
-            capabilityStatus: 'pending_verification',
-          },
-        },
-        discoveredTables: [
-          {
-            tableId: 'tblDesignPlans',
-            tableName: '设计模式计划表',
-            fieldNames: PLAN_MAPPING_FIELDS.map((field) => field.title),
-          },
-          {
-            tableId: 'tblDesignOrders',
-            tableName: '设计模式订单表',
-            fieldNames: ORDER_MAPPING_FIELDS.map((field) => field.title),
-          },
-        ],
-        lastProbeAt: now,
-        lastProbeStatus: 'pending_verification',
-        notes: ['当前为本地设计模式 Mock，不是真实飞书接入。界面不得显示为已接入。'],
-      })
-    }
-
-    if (pathname === '/api/feishu-bitable/login-sync' && method === 'POST') {
-      // Design mode never reads or writes a real connector.  Keep its entry
-      // refresh visibly skipped instead of claiming a live synchronization.
-      return jsonResponse({ performed: false, outcome: 'skipped' })
-    }
-
-    if (pathname === '/api/feishu-bitable/sync' && method === 'POST') {
-      return jsonResponse({
-        status: {
-          ...fallbackUnconfiguredStatus(),
-          mode: 'mock',
-          capabilityStatus: 'pending_verification',
-          credentialsConfigured: true,
-          notes: ['当前为本地设计模式 Mock，不是真实飞书接入。界面不得显示为已接入。'],
-        },
-        summary: {
-          plansRead: 0,
-          plansUpserted: 0,
-          plansRemoved: 0,
-          ordersRead: 0,
-          ordersUpserted: 0,
-          ordersRemoved: 0,
-          mappingIssues: [],
-        },
       })
     }
 

@@ -1,13 +1,12 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fallbackUnconfiguredStatus } from '../feishuBitable'
-import { publishFeishuSyncStatus } from '../feishuSyncEvents'
+import { publishFeishuInventoryChanged } from '../feishuInventorySyncEvents'
 import type { User } from '../types'
 import { StokaFeishuPullStatus } from './StokaFeishuPullStatus'
 import { dataFreshnessTime } from './dataFreshnessTime'
 
 const user: User = { id: 'status-admin', username: 'admin', displayName: '管理员', role: 'admin', isPlatformAdmin: true, defaultCustomerId: null, defaultPlanModel: 'iso_week_linear', customerScope: { restricted: false, customerIds: [] } }
-const status = { ...fallbackUnconfiguredStatus(), lastSyncAt: '2026-09-07T01:12:00Z', lastSyncStatus: 'success' }
+const status = { lastSyncAt: '2026-09-07T01:12:00Z', lastSyncStatus: 'success' }
 const response = (value: unknown) => new Response(JSON.stringify(value), { status: 200 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -17,8 +16,8 @@ describe('StokaFeishuPullStatus', () => {
     render(<StokaFeishuPullStatus user={user} />)
     expect(await screen.findByText('飞书拉取 2026-09-07 09:12，成功')).toBeInTheDocument()
   })
-  it.each(['partial', 'failed'])('does not present %s as a successful pull', async (lastSyncStatus) => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(response({ ...status, lastSyncStatus }))
+  it('does not present failed as a successful pull', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(response({ ...status, lastSyncStatus: 'failed' }))
     render(<StokaFeishuPullStatus user={user} />)
     await waitFor(() => expect(screen.getByRole('button', { name: /飞书拉取/ })).toHaveAttribute('data-tone', 'danger'))
     expect(screen.getByRole('status')).not.toHaveTextContent('成功')
@@ -34,20 +33,16 @@ describe('StokaFeishuPullStatus', () => {
     expect(screen.getByRole('status')).toHaveTextContent('无查看权限')
     expect(fetch).not.toHaveBeenCalled()
   })
-  it('ignores other users and prevents an earlier read replacing a completed pull', async () => {
-    let resolve!: (value: Response) => void
-    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>((done) => { resolve = done }))
+  it('refreshes when inventory sync event fires for the current user', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(response({ lastSyncAt: null, lastSyncStatus: null }))
+      .mockResolvedValueOnce(response(status))
     render(<StokaFeishuPullStatus user={user} />)
-    act(() => publishFeishuSyncStatus(status, 'other-user'))
-    expect(screen.getByRole('status')).toHaveTextContent('读取中')
-    act(() => publishFeishuSyncStatus({ ...status, lastSyncStatus: 'partial' }, user.id))
-    await act(async () => resolve(response(status)))
-    expect(screen.getByRole('status')).toHaveTextContent('部分异常')
-  })
-  it('marks mock pulls and missing history explicitly', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(response({ ...fallbackUnconfiguredStatus(), mode: 'mock' }))
-    render(<StokaFeishuPullStatus user={user} />)
-    expect(await screen.findByText('飞书尚未拉取（模拟）')).toBeInTheDocument()
+    expect(await screen.findByText('飞书尚未拉取')).toBeInTheDocument()
+    act(() => publishFeishuInventoryChanged('other-user'))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    act(() => publishFeishuInventoryChanged(user.id))
+    expect(await screen.findByText('飞书拉取 2026-09-07 09:12，成功')).toBeInTheDocument()
   })
 })
 

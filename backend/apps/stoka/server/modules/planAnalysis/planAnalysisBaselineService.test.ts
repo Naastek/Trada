@@ -34,9 +34,9 @@ describe('plan analysis month-start baselines', () => {
     await pool.query(
       `insert into customer_plans
          (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton,
-          total_box_qty, source, status, feishu_record_id)
+          total_box_qty, source, status)
        values ('PLAN', 'C1', 'P1', '2026-09-15', '2026-10-14', 0.3, 30,
-               'source-current', 'active', 'REC-PLAN')`,
+               'source-current', 'active')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -46,9 +46,9 @@ describe('plan analysis month-start baselines', () => {
     await pool.query(
       `insert into customer_plans
          (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton,
-          total_box_qty, source, status, feishu_record_id)
+          total_box_qty, source, status)
        values ('ZERO-PLAN', 'C1', 'P1', '2026-11-01', '2026-11-30', 0, 0,
-               'source-current', 'active', 'REC-ZERO')`,
+               'source-current', 'active')`,
     )
     await pool.query(
       `insert into customer_plan_splits

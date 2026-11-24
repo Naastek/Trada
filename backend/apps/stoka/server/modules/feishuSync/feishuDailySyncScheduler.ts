@@ -7,14 +7,6 @@ import { withTransaction } from '../calculation/autoCalculation.js'
 import { runCalculation } from '../calculation/calculationService.js'
 import { publishStokaDataChange } from '../dataEvents/dataEvents.js'
 import {
-  credentialsConfigured,
-  loadSettingsRow,
-  recordSyncResult,
-  runtimeWithStoredCredentials,
-  type FeishuBitableRuntime,
-} from '../feishuBitable/feishuBitableSettings.js'
-import { syncFeishuBitable } from '../feishuBitable/feishuBitableSyncService.js'
-import {
   confirmScheduledFeishuInventorySync,
   prepareScheduledFeishuInventorySync,
 } from '../feishuSheets/feishuInventoryService.js'
@@ -43,15 +35,14 @@ export const nodeCronFeishuDailySyncScheduler: FeishuDailySyncScheduler = {
   },
 }
 
-type Source = 'bitable' | 'inventory'
 type Result = 'success' | 'failed' | 'skipped' | 'unknown'
 
-async function logScheduledResult(pool: Queryable, source: Source, result: Result, details: Record<string, unknown> = {}) {
+async function logScheduledResult(pool: Queryable, result: Result, details: Record<string, unknown> = {}) {
   await logOperation(pool, {
     actionType: 'feishu_scheduled_sync',
-    objectType: source === 'bitable' ? 'feishu_bitable' : 'feishu_inventory',
+    objectType: 'feishu_inventory',
     objectId: createId('FEISHU-DAILY-SYNC'),
-    newValue: { source, result, trigger: 'scheduled', ...details },
+    newValue: { source: 'inventory', result, trigger: 'scheduled', ...details },
   })
 }
 
@@ -63,56 +54,10 @@ function commitOutcomeUnknown(error: unknown): boolean {
   return error instanceof HttpError && error.details?.code === 'STOKA_COMMIT_OUTCOME_UNKNOWN'
 }
 
-async function runBitableDailySync(pool: Queryable, runtime: FeishuBitableRuntime): Promise<Result> {
-  const settings = await loadSettingsRow(pool)
-  const resolved = runtimeWithStoredCredentials(runtime, settings)
-  if (!credentialsConfigured(resolved) || !settings?.bitable_app_token?.trim()
-    || !settings.plan_table_id?.trim() && !settings.order_table_id?.trim()) {
-    await logScheduledResult(pool, 'bitable', 'skipped', { reason: 'not_configured' }).catch(() => undefined)
-    return 'skipped'
-  }
-
-  try {
-    const result = await withTransaction(pool, async (client) => {
-      const summary = await syncFeishuBitable(client, runtime, undefined, {
-        scope: 'system',
-        trigger: 'scheduled',
-      })
-      if (summary.writebackFailure || summary.mappingIssues.length > 0) return { summary, calculationRunId: null }
-      const calculation = await runCalculation(client, { actorId: null, trigger: 'automatic' })
-      return { summary, calculationRunId: calculation.calculationRunId }
-    })
-    if (!result.calculationRunId) {
-      await logScheduledResult(pool, 'bitable', 'failed', { reason: result.summary.writebackFailure?.message ?? 'source_validation_failed' }).catch(() => undefined)
-      return 'failed'
-    }
-    // The calculation and source writes are durable at this point.
-    publishStokaDataChange(pool, 'feishu-sync', result.calculationRunId)
-    await logScheduledResult(pool, 'bitable', 'success', { calculationRunId: result.calculationRunId }).catch(() => undefined)
-    return 'success'
-  } catch (error) {
-    // syncFeishuBitable records an in-transaction failure itself.  The outer
-    // calculation transaction has rolled that row back, so persist the failed
-    // connector state only now.  A failed COMMIT is deliberately excluded: its
-    // writes may already be durable and must not be relabelled as failed.
-    if (commitOutcomeUnknown(error)) {
-      await logScheduledResult(pool, 'bitable', 'unknown', { reason: 'commit_outcome_unknown' }).catch(() => undefined)
-      return 'unknown'
-    }
-    await recordSyncResult(pool, {
-      status: 'failed',
-      error: errorMessage(error),
-      userId: null,
-    }).catch(() => undefined)
-    await logScheduledResult(pool, 'bitable', 'failed', { reason: errorMessage(error) }).catch(() => undefined)
-    return 'failed'
-  }
-}
-
 async function runInventoryDailySync(pool: Queryable, runtime: FeishuInventoryRuntime): Promise<Result> {
   const settings = await loadFeishuInventorySettingsRow(pool)
   if (!settings?.source_url?.trim()) {
-    await logScheduledResult(pool, 'inventory', 'skipped', { reason: 'not_configured' }).catch(() => undefined)
+    await logScheduledResult(pool, 'skipped', { reason: 'not_configured' }).catch(() => undefined)
     return 'skipped'
   }
 
@@ -127,14 +72,14 @@ async function runInventoryDailySync(pool: Queryable, runtime: FeishuInventoryRu
     // The confirmation path keeps all full-batch, source version and local
     // consistency checks; publish only after its transaction has committed.
     publishStokaDataChange(pool, 'feishu-sync', result.calculationRunId)
-    await logScheduledResult(pool, 'inventory', 'success', {
+    await logScheduledResult(pool, 'success', {
       snapshotId: result.snapshotId,
       calculationRunId: result.calculationRunId,
     }).catch(() => undefined)
     return 'success'
   } catch (error) {
     if (commitOutcomeUnknown(error)) {
-      await logScheduledResult(pool, 'inventory', 'unknown', { reason: 'commit_outcome_unknown' }).catch(() => undefined)
+      await logScheduledResult(pool, 'unknown', { reason: 'commit_outcome_unknown' }).catch(() => undefined)
       return 'unknown'
     }
     if (prepared) {
@@ -144,21 +89,17 @@ async function runInventoryDailySync(pool: Queryable, runtime: FeishuInventoryRu
         error: '定时同步未完成，请核对飞书数据、配置和当前库存后重试',
       }).catch(() => false)
     }
-    await logScheduledResult(pool, 'inventory', 'failed', { reason: errorMessage(error) }).catch(() => undefined)
+    await logScheduledResult(pool, 'failed', { reason: errorMessage(error) }).catch(() => undefined)
     return 'failed'
   }
 }
 
 export async function runFeishuDailySyncCycle(input: {
   pool: Queryable
-  feishuBitableRuntime: FeishuBitableRuntime
   feishuInventoryRuntime: FeishuInventoryRuntime
 }) {
-  // Sources are deliberately attempted independently.  A failed Bitable read
-  // must not suppress the inventory/in-transit refresh, or vice versa.
-  const bitable = await runBitableDailySync(input.pool, input.feishuBitableRuntime)
   const inventory = await runInventoryDailySync(input.pool, input.feishuInventoryRuntime)
-  return { bitable, inventory }
+  return { inventory }
 }
 
 export function startFeishuDailySyncScheduler(input: {

@@ -166,7 +166,6 @@ CREATE TABLE IF NOT EXISTS customer_plans (
   amplification_revision integer NOT NULL DEFAULT 0 CHECK (amplification_revision >= 0),
   source text NOT NULL DEFAULT 'manual',
   status text NOT NULL DEFAULT 'active',
-  feishu_record_id text,
   created_by text REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -235,7 +234,6 @@ CREATE TABLE IF NOT EXISTS actual_pickups (
   box_qty integer NOT NULL,
   status text NOT NULL DEFAULT 'posted',
   source text NOT NULL DEFAULT 'manual',
-  feishu_record_id text,
   created_by text REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   cancelled_by text REFERENCES users(id),
@@ -346,6 +344,8 @@ CREATE INDEX IF NOT EXISTS idx_shipment_schedule_lines_available
 
 CREATE TABLE IF NOT EXISTS feishu_inventory_settings (
   id text PRIMARY KEY,
+  app_id text,
+  app_secret text,
   source_url text NOT NULL,
   source_rules jsonb,
   revision text NOT NULL,
@@ -612,56 +612,13 @@ CREATE INDEX IF NOT EXISTS idx_platform_session_reauth_blocks_user
 CREATE INDEX IF NOT EXISTS idx_calculation_runs_created_at_desc
   ON calculation_runs (created_at DESC, id DESC);
 
-CREATE TABLE IF NOT EXISTS feishu_bitable_settings (
-  id text PRIMARY KEY,
-  app_id text,
-  app_secret text,
-  bitable_app_token text,
-  plan_table_id text,
-  order_table_id text,
-  field_mapping_json jsonb NOT NULL DEFAULT '{}'::jsonb,
-  last_probe_at timestamptz,
-  last_probe_status text,
-  last_probe_error text,
-  last_probe_tables_json jsonb,
-  last_sync_at timestamptz,
-  last_sync_status text,
-  last_sync_error text,
-  plan_source_state_json jsonb,
-  last_sync_summary_json jsonb,
-  updated_by text REFERENCES users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS feishu_bitable_sync_runs (
-  id text PRIMARY KEY,
-  triggered_by text REFERENCES users(id),
-  started_at timestamptz NOT NULL DEFAULT now(),
-  finished_at timestamptz,
-  status text NOT NULL,
-  summary_json jsonb,
-  error_message text
-);
-
 CREATE INDEX IF NOT EXISTS idx_customer_plans_active_start_window
   ON customer_plans (plan_start_date, plan_end_date, product_id, customer_id, id)
   WHERE status = 'active';
 
-CREATE INDEX IF NOT EXISTS idx_customer_plans_feishu_record_id
-  ON customer_plans (feishu_record_id)
-  WHERE feishu_record_id IS NOT NULL;
-
 CREATE INDEX IF NOT EXISTS idx_actual_pickups_posted_product_wh_arrival
   ON actual_pickups (product_id, warehouse_id, arrival_date)
   WHERE status = 'posted';
-
-CREATE INDEX IF NOT EXISTS idx_actual_pickups_feishu_record_id
-  ON actual_pickups (feishu_record_id)
-  WHERE feishu_record_id IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS idx_feishu_bitable_sync_runs_started_at
-  ON feishu_bitable_sync_runs (started_at);
 
 CREATE INDEX IF NOT EXISTS idx_shipments_active_available_date_product_wh
   ON shipments ((coalesce(expected_warehouse_date, expected_available_date)), product_id, target_warehouse_id)

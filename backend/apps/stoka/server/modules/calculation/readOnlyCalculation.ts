@@ -1,4 +1,3 @@
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { feishuInventoriesSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
@@ -47,7 +46,6 @@ async function getAlertParams(pool: Queryable): Promise<AlertParams> {
 }
 
 async function listInvalidCustomerPlanSplits(pool: Queryable, asOf: string) {
-  const sources = await loadCurrentFeishuSourceKeys(pool)
   const result = await pool.query<{
     id: string
     customer_id: string
@@ -76,7 +74,7 @@ async function listInvalidCustomerPlanSplits(pool: Queryable, asOf: string) {
      left join customers c on c.id = s.customer_id
      left join warehouses warehouse on warehouse.id = s.warehouse_id
      left join product_customer_bindings pcb on pcb.customer_id = s.customer_id and pcb.product_id = s.product_id
-     where p.status = 'active' and p.source = $2 and p.feishu_record_id is not null
+     where p.status = 'active'
        and p.plan_end_date >= $1
        and (
          c.id is null
@@ -86,13 +84,12 @@ async function listInvalidCustomerPlanSplits(pool: Queryable, asOf: string) {
          or warehouse.status <> 'active'
          or pcb.id is null
        )`,
-    [asOf, sources.plans],
+    [asOf],
   )
   return result.rows
 }
 
 async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
-  const sources = await loadCurrentFeishuSourceKeys(pool)
   const result = await pool.query<{
     id: string
     customer_id: string
@@ -120,7 +117,7 @@ async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
      left join products product on product.id = ap.product_id
      left join warehouses warehouse on warehouse.id = ap.warehouse_id
      left join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
-     where ap.status = 'posted' and ap.source = $2 and ap.feishu_record_id is not null
+     where ap.status = 'posted'
        and ap.arrival_date >= $1
        and (
          c.id is null
@@ -130,7 +127,7 @@ async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
          or warehouse.status <> 'active'
          or pcb.id is null
        )`,
-    [asOf, sources.orders],
+    [asOf],
   )
   return result.rows
 }

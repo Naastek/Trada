@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Queryable } from '../../shared/types.js'
 import { createTestPool } from '../../../tests/fixtures/testDb.js'
-import { ensureSettingsRow, loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
-import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract.js'
 import { listCustomerPlans, listPlanSupplyInputs } from './customerPlanService.js'
 import {
   PersonalPlanViewStore,
@@ -70,8 +68,7 @@ describe('personal plan view isolation', () => {
   })
 
   it('rejects a token after its source plan revision changes', async () => {
-    const mapping = parseFieldMapping(null)
-    const source = feishuBitableSourceKey('app-token', 'plan-table', mapping.plans)!
+    const source = 'manual'
     const created = personalPlanViewStore.create({
       ownerId: 'USER-A', sessionFingerprint: 'session-a', planSource: source,
       expectedRevisions: new Map([['PLAN-1', 3]]),
@@ -79,11 +76,9 @@ describe('personal plan view isolation', () => {
     })
     const pool: Queryable = {
       async query(text) {
-        const rows = text.includes('from feishu_bitable_settings')
-          ? [{ bitable_app_token: 'app-token', plan_table_id: 'plan-table', order_table_id: 'order-table', field_mapping_json: null }]
-          : text.includes('from customer_plans')
-            ? [{ id: 'PLAN-1', amplification_revision: 4 }]
-            : []
+        const rows = text.includes('from customer_plans')
+          ? [{ id: 'PLAN-1', amplification_revision: 4 }]
+          : []
         return { rows, rowCount: rows.length, command: 'SELECT', oid: 0, fields: [] } as never
       },
     }
@@ -146,22 +141,13 @@ describe('personal plan view isolation', () => {
 
   it('changes only returned plan demand while preserving source rows and historical fields', async () => {
     const pool = await createTestPool(true)
-    await ensureSettingsRow(pool)
-    await pool.query(
-      `update feishu_bitable_settings
-       set bitable_app_token = 'app-personal-view-test',
-           plan_table_id = 'tbl-plan-personal-view-test',
-           order_table_id = 'tbl-order-personal-view-test'
-       where id = 'default'`,
-    )
-    const source = await loadCurrentFeishuSourceKeys(pool)
-    expect(source.plans).toBeTruthy()
+    const source = { plans: 'manual' }
     await pool.query(
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-         amplification_pct, amplification_revision, source, status, feishu_record_id)
+         amplification_pct, amplification_revision, source, status)
        values ('PLAN-PERSONAL-VIEW', 'CUST-001', 'SKU-001', '2026-09-01', '2026-09-30',
-               16, 1000, 180, 3, $1, 'active', 'rec-personal-view')`,
+               16, 1000, 180, 3, $1, 'active')`,
       [source.plans],
     )
     await pool.query(
@@ -170,9 +156,8 @@ describe('personal plan view isolation', () => {
        values ('SPLIT-PERSONAL-VIEW', 'PLAN-PERSONAL-VIEW', 'CUST-001', 'WH-001', 'SKU-001',
                16, 1000)`,
     )
-    expect((await loadCurrentFeishuSourceKeys(pool)).plans).toBe(source.plans)
     expect((await pool.query(
-      "select id from customer_plans where id = 'PLAN-PERSONAL-VIEW' and source = $1 and status <> 'deleted' and feishu_record_id is not null",
+      "select id from customer_plans where id = 'PLAN-PERSONAL-VIEW' and source = $1 and status <> 'deleted'",
       [source.plans],
     )).rows).toHaveLength(1)
 

@@ -1,6 +1,5 @@
 import { feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
 import { createHash } from 'node:crypto'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import type { RequestHandler } from 'express'
 import { isDateOnly } from '../../shared/dates.js'
 import { HttpError, notFound } from '../../shared/errors.js'
@@ -11,14 +10,12 @@ export const PLAN_CALCULATION_SEMANTICS = 'published-plan-view-v8'
 export const STALE_CALCULATION_MESSAGE = '数据来源或计算口径已更新，请同步飞书后重新计算。'
 
 export async function currentSourceFingerprint(pool: Queryable): Promise<string> {
-  const keys = await loadCurrentFeishuSourceKeys(pool)
   const stock = await pool.query('select last_snapshot_id, source_url, revision from feishu_inventory_settings order by id')
-  const demand = await pool.query('select field_mapping_json, last_sync_at from feishu_bitable_settings order by id')
   const publication = await pool.query('select version, revision, source_key from plan_amplification_publications where id = 1')
   const delays = await pool.query(`select line.id, line.delay_days from shipment_schedule_lines line
     join ${feishuShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id
     where line.delay_days <> 0 order by line.id`)
-  return createHash('sha256').update(JSON.stringify({ keys, stock: stock.rows, demand: demand.rows, publication: publication.rows, ...(delays.rows.length ? { delays: delays.rows } : {}) })).digest('hex')
+  return createHash('sha256').update(JSON.stringify({ stock: stock.rows, publication: publication.rows, ...(delays.rows.length ? { delays: delays.rows } : {}) })).digest('hex')
 }
 
 function recordedRunDate(value: unknown) {

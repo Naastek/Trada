@@ -17,7 +17,6 @@ const originalBackupRetentionDays = process.env.BACKUP_RETENTION_DAYS
 const originalNodeEnv = process.env.NODE_ENV
 const originalFeishuAppId = process.env.STOKA_FEISHU_APP_ID
 const originalFeishuAppSecret = process.env.STOKA_FEISHU_APP_SECRET
-const originalFeishuBitableMode = process.env.STOKA_FEISHU_BITABLE_MODE
 const strongSessionSecret = 'stoka-session-secret-32-bytes-minimum'
 const strongBridgeSecret = 'stoka-bridge-secret-32-bytes-minimum'
 const strongInternalToken = 'stoka-internal-token-32-bytes-minimum'
@@ -103,11 +102,6 @@ afterEach(() => {
     delete process.env.STOKA_FEISHU_APP_SECRET
   } else {
     process.env.STOKA_FEISHU_APP_SECRET = originalFeishuAppSecret
-  }
-  if (originalFeishuBitableMode === undefined) {
-    delete process.env.STOKA_FEISHU_BITABLE_MODE
-  } else {
-    process.env.STOKA_FEISHU_BITABLE_MODE = originalFeishuBitableMode
   }
   vi.resetModules()
 })
@@ -432,7 +426,7 @@ describe('env', () => {
     },
   )
 
-  it('rejects mock Feishu mode and weak Feishu secrets in production', async () => {
+  it('rejects weak Feishu secrets in production', async () => {
     process.env.NODE_ENV = 'production'
     process.env.SESSION_SECRET = strongSessionSecret
     process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
@@ -441,12 +435,7 @@ describe('env', () => {
     process.env.PLATFORM_AUTH_VERIFY_URL = platformAuthVerifyUrl
     process.env.SESSION_COOKIE_SECURE = 'true'
     process.env.TRUST_PROXY = 'true'
-    process.env.STOKA_FEISHU_BITABLE_MODE = 'mock'
     vi.resetModules()
-    await expect(import('../../server/env')).rejects.toThrow(/STOKA_FEISHU_BITABLE_MODE=mock/)
-
-    vi.resetModules()
-    process.env.STOKA_FEISHU_BITABLE_MODE = 'live'
     process.env.STOKA_FEISHU_APP_ID = 'replace-me'
     process.env.STOKA_FEISHU_APP_SECRET = 's'.repeat(32)
     await expect(import('../../server/env')).rejects.toThrow(/STOKA_FEISHU_APP_ID/)

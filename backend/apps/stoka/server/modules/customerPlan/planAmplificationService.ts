@@ -1,7 +1,6 @@
 import { badRequest, HttpError, notFound } from '../../shared/errors.js'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { assertCanAccessCustomer } from '../auth/permissions.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { planAmplificationPercent } from '../shared/inputValidation.js'
 import { assertPlanRevisionCanAdvance, listCustomerPlans } from './customerPlanService.js'
@@ -47,13 +46,12 @@ export async function previewPlanAmplification(
   user: CurrentUser | undefined,
   change: PlanAmplificationChange,
 ) {
-  const { plans: currentPlanSource } = await loadCurrentFeishuSourceKeys(pool)
   const result = await pool.query<{
     customer_id: string; amplification_revision: number
   }>(`select customer_id, amplification_revision
       from customer_plans
-      where id = $1 and status = 'active' and source = $2 and feishu_record_id is not null`,
-  [change.planId, currentPlanSource])
+      where id = $1 and status = 'active'`,
+  [change.planId])
   const current = result.rows[0]
   if (!current) notFound('计划已失效或已从飞书删除，请刷新后重试')
   await assertCanAccessCustomer(pool, user, current.customer_id)
@@ -79,8 +77,8 @@ export async function previewPlanAmplification(
     customer_id: string; status: string; amplification_revision: number
   }>(`select customer_id, status, amplification_revision
       from customer_plans
-      where id = $1 and source = $2 and feishu_record_id is not null`,
-  [change.planId, currentPlanSource])
+      where id = $1`,
+  [change.planId])
   const latest = latestResult.rows[0]
   if (!latest || latest.status !== 'active') notFound('计划已失效或已从飞书删除，请刷新后重试')
   await assertCanAccessCustomer(pool, user, latest.customer_id)
@@ -94,15 +92,14 @@ export async function previewPlanAmplification(
 
 // Caller owns the same transaction as automatic calculation and response assembly.
 export async function applyPlanAmplifications(client: Queryable, user: CurrentUser | undefined, changes: PlanAmplificationChange[]) {
-  const { plans: currentPlanSource } = await loadCurrentFeishuSourceKeys(client)
   const locked = []
   for (const change of changes) {
     const result = await client.query<{
       customer_id: string; amplification_pct: string; amplification_revision: number
     }>(`select customer_id, amplification_pct, amplification_revision
         from customer_plans
-        where id = $1 and status = 'active' and source = $2 and feishu_record_id is not null
-        for update`, [change.planId, currentPlanSource])
+        where id = $1 and status = 'active'
+        for update`, [change.planId])
     const row = result.rows[0]
     if (!row) notFound('计划已失效或已从飞书删除，请刷新后重试')
     await assertCanAccessCustomer(client, user, row.customer_id)

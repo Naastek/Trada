@@ -173,12 +173,12 @@ describe('SystemSettingsPage', () => {
     const actor = userEvent.setup()
     const view = renderSettings({ section: 'feishu' })
     expect(screen.queryByRole('tab', { name: '飞书接入' })).not.toBeInTheDocument()
-    await actor.click(await screen.findByRole('button', { name: '配置应用凭证' }))
-    expect(await screen.findByRole('dialog', { name: '配置飞书应用凭证' })).toBeVisible()
+    await actor.click(await screen.findByRole('button', { name: '配置来源链接' }))
+    expect(await screen.findByRole('dialog', { name: '配置库存与在途来源链接' })).toBeVisible()
     view.unmount()
     renderSettings({ section: 'feishu' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: '配置应用凭证' })).toBeVisible()
+    expect(await screen.findByRole('button', { name: '配置来源链接' })).toBeVisible()
   })
 
   it('cancels an unsubmitted restore confirmation when browser navigation leaves backups', async () => {
@@ -229,9 +229,8 @@ describe('SystemSettingsPage', () => {
     renderSettings({ section: 'feishu', canManageBackups: false, canManageParameters: false })
 
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '计划与订单飞书连接' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '保存连接' })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText(/App ID/)).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '库存与在途飞书连接' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '配置来源链接' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
   })
 
@@ -248,34 +247,13 @@ describe('SystemSettingsPage', () => {
   })
 
   it('opens Feishu directly from section=feishu and keeps its editor location', async () => {
-    const user = userEvent.setup()
     window.history.replaceState(null, '', '?view=settings&section=feishu&integrationEmbed=1')
 
     renderSettings()
 
     expect(screen.queryByRole('tablist', { name: '设置分类' })).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: '配置应用凭证' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '配置多维表格' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '配置计划列映射' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '试连接' })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '配置应用凭证' }))
-    expect(await screen.findByLabelText(/App ID/)).toBeInTheDocument()
-    expect(screen.queryByText(/从飞书开放平台/)).not.toBeInTheDocument()
-    expect(screen.getByText('请使用 Stoka 专用飞书应用')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '飞书凭证说明' }))
-    expect(screen.getByRole('tooltip')).toHaveTextContent('密钥留空保留原值')
-    await user.keyboard('{Escape}')
-    expect(screen.getByLabelText(/App Secret/)).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '配置多维表格' }))
-    expect(await screen.findByLabelText(/飞书表格链接/)).toBeInTheDocument()
-    expect(screen.getByLabelText(/计划表 ID/)).toBeInTheDocument()
-    expect(screen.getByLabelText(/订单表 ID/)).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '配置计划列映射' }))
-    expect(await screen.findByText(/未读取到飞书计划表列/)).toBeInTheDocument()
-    expect(screen.queryByLabelText('客户')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '库存与在途飞书连接' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '配置来源链接' })).toBeInTheDocument()
   })
 
   it('keeps shipment timing defaults out of system settings because they live on the shipment page', async () => {

@@ -59,29 +59,6 @@ describe('Stoka Design Mode', () => {
     expect(await response.json()).toMatchObject({ message: expect.stringContaining('静态计划') })
   })
 
-  it('serves an honest Feishu Bitable fixture that is never marked connected', async () => {
-    const designFetch = createStokaDesignModeFetch()
-    const status = await designFetch('/api/feishu-bitable/status').then((response) => response.json())
-    expect(status).toMatchObject({
-      capabilityStatus: 'unconfigured',
-      mode: 'mock',
-    })
-    expect(status.notes.join('\n')).toMatch(/不是真实飞书接入/)
-
-    const probed = await designFetch('/api/feishu-bitable/probe', { method: 'POST' }).then((response) => response.json())
-    expect(probed.capabilityStatus).toBe('pending_verification')
-    expect(probed.mapping.plans.customer ?? '').toBe('')
-    expect(probed.discoveredTables).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        tableId: 'tblDesignPlans',
-        fieldNames: expect.arrayContaining(['客户', '产品']),
-      }),
-    ]))
-
-    const loginSync = await designFetch('/api/feishu-bitable/login-sync', { method: 'POST' }).then((response) => response.json())
-    expect(loginSync).toEqual({ performed: false, outcome: 'skipped' })
-  })
-
   it.each([
     ['/api/inventories', 'POST'],
     ['/api/inventories/old-row', 'PATCH'],

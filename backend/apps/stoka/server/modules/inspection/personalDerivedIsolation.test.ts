@@ -31,11 +31,6 @@ vi.mock('../actualPickup/actualPickupService.js', async (importOriginal) => ({
   listOrderCoverageOrders: vi.fn(async () => []),
 }))
 
-vi.mock('../feishuBitable/feishuBitableSettings.js', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../feishuBitable/feishuBitableSettings.js')>(),
-  loadCurrentFeishuSourceKeys: vi.fn(async () => ({ plans: 'plans-current', orders: 'orders-current' })),
-}))
-
 vi.mock('../inventory/inventoryService.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../inventory/inventoryService.js')>(),
   getConsumptionRate: vi.fn(async () => 0),

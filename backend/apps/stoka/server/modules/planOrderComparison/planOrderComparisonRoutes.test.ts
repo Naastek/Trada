@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import { createTestPool } from '../../../tests/fixtures/testDb.js'
 import { createListeningTestServer } from '../../../tests/fixtures/testApp.js'
 import { createPlanOrderComparisonRoutes } from './planOrderComparisonRoutes.js'
-import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract.js'
 
 async function createTestApp() {
   const pool = await createTestPool(false)
@@ -69,35 +68,11 @@ async function createTestApp() {
             ('ORDER-CANCELLED', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-08', 50, 5000, 'cancelled', 'manual'),
             ('ORDER-OTHER', 'CUST-2', 'WH-1', 'PROD-1', '2026-05-07', 999, 99900, 'posted', 'manual')`,
   )
-  const appToken = 'bascn-plan-comparison-test'
-  const planTableId = 'tbl-plan-comparison-plans'
-  const orderTableId = 'tbl-plan-comparison-orders'
-  await pool.query(
-    `insert into feishu_bitable_settings
-       (id, bitable_app_token, plan_table_id, order_table_id, field_mapping_json)
-     values ('default', $1, $2, $3, '{}'::jsonb)
-     on conflict (id) do update set
-       bitable_app_token = excluded.bitable_app_token,
-       plan_table_id = excluded.plan_table_id,
-       order_table_id = excluded.order_table_id`,
-    [appToken, planTableId, orderTableId],
-  )
-  await pool.query(
-    `update customer_plans
-     set source = $1, feishu_record_id = id`,
-    [feishuBitableSourceKey(appToken, planTableId, parseFieldMapping(null).plans)],
-  )
-  await pool.query(
-    `update actual_pickups
-     set source = $1, feishu_record_id = id`,
-    [feishuBitableSourceKey(appToken, orderTableId, parseFieldMapping(null).orders)],
-  )
   await pool.query(
     `insert into plan_amplification_publications
        (id, version, revision, published_by, publisher_name, source_key, settings_json)
-     values (1, 1, '11111111-1111-4111-8111-111111111111', 'USER-PLANNER', '计划员', $1, $2::jsonb)`,
+     values (1, 1, '11111111-1111-4111-8111-111111111111', 'USER-PLANNER', '计划员', 'manual', $1::jsonb)`,
     [
-      feishuBitableSourceKey(appToken, planTableId, parseFieldMapping(null).plans),
       JSON.stringify({ 'PLAN-EXPIRED': '150.00' }),
     ],
   )

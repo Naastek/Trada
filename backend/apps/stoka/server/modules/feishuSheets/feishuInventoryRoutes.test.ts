@@ -82,7 +82,7 @@ describe('Feishu inventory routes', () => {
   it('keeps per-warehouse mapping reads and writes behind the existing source-management permissions', async () => {
     const anonymous = await testServer(null)
     const sales = await testServer(users.sales)
-    for (const source of ['inventory', 'plans', 'orders']) {
+    for (const source of ['inventory']) {
       const path = `/api/warehouses/WH-001/feishu-mappings/${source}`
       await request(anonymous.server).get(path).expect(401)
       await request(anonymous.server).put(path).send({}).expect(401)

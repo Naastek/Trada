@@ -232,8 +232,8 @@ describe('getFullMatrix', () => {
     await pool.query("update inventories set balance_date = '2026-09-10' where id = 'INV-1'")
     await pool.query(
       `insert into customer_plans
-         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source, feishu_record_id)
-       values ('PLAN-WEEKLY-D-REMAINDER', 'CUST-1', 'PROD-1', '2026-09-07', '2026-09-13', 70, 7000, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-WEEKLY-D-REMAINDER')`,
+         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source)
+       values ('PLAN-WEEKLY-D-REMAINDER', 'CUST-1', 'PROD-1', '2026-09-07', '2026-09-13', 70, 7000, '${FEISHU_PLAN_SOURCE}')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -260,14 +260,14 @@ describe('getFullMatrix', () => {
     await pool.query("update inventories set balance_date = '2026-06-21' where id = 'INV-1'")
     await pool.query(
       `insert into actual_pickups
-         (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+         (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
        values ('ORDER-ON-BASELINE', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-21', 10, 1000,
-         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-ON-BASELINE')`,
+         'posted', '${FEISHU_ORDER_SOURCE}')`,
     )
     await pool.query(
       `insert into customer_plans
-         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source, feishu_record_id)
-       values ('PLAN-ON-BASELINE', 'CUST-1', 'PROD-1', '2026-06-21', '2026-06-21', 10, 1000, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-ON-BASELINE')`,
+         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source)
+       values ('PLAN-ON-BASELINE', 'CUST-1', 'PROD-1', '2026-06-21', '2026-06-21', 10, 1000, '${FEISHU_PLAN_SOURCE}')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -355,9 +355,9 @@ describe('getFullMatrix', () => {
     await pool.query('delete from actual_pickups')
     await pool.query("update inventories set balance_date = '2026-09-06' where id = 'INV-1'")
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
       values ('ORDER-W42', 'CUST-1', 'WH-SH', 'PROD-1', '2026-10-12', 60, 6000,
-        'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-W42')`)
+        'posted', '${FEISHU_ORDER_SOURCE}')`)
     await pool.query(`insert into shortages
       (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id, demand_date,
        required_qty_ton, allocated_qty_ton, shortage_qty_ton, reason, risk_level, suggested_action)
@@ -380,8 +380,8 @@ describe('getFullMatrix', () => {
     await pool.query("update inventories set balance_date = '2026-06-14' where id = 'INV-1'")
     await pool.query(
       `insert into customer_plans
-         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source, feishu_record_id)
-       values ('PLAN-RUNWAY-GRAIN', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-RUNWAY-GRAIN')`,
+         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source)
+       values ('PLAN-RUNWAY-GRAIN', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000, '${FEISHU_PLAN_SOURCE}')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -435,9 +435,9 @@ describe('getFullMatrix', () => {
     const pool = await createTestPool()
     await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+      (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
       values ('ORDER-RECOVERY', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-23', 60, 6000,
-        'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-RECOVERY')`)
+        'posted', '${FEISHU_ORDER_SOURCE}')`)
     const matrix = await getFullMatrix(pool, {
       from: '2026-06-15', to: '2026-06-28', today: '2026-06-15', grain: 'week',
     })
@@ -450,8 +450,8 @@ describe('getFullMatrix', () => {
     await pool.query('delete from actual_pickups')
     await pool.query("update inventories set on_hand_qty_ton = 0.3, balance_date = '2026-05-31' where id = 'INV-1'")
     await pool.query(`insert into customer_plans
-      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source, feishu_record_id)
-      values ('PLAN-ROUNDING', 'CUST-1', 'PROD-1', '2026-06-01', '2026-06-01', 0.2, 20, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-ROUNDING')`)
+      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source)
+      values ('PLAN-ROUNDING', 'CUST-1', 'PROD-1', '2026-06-01', '2026-06-01', 0.2, 20, '${FEISHU_PLAN_SOURCE}')`)
     await pool.query(`insert into customer_plan_splits
       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
       values ('SPLIT-ROUNDING', 'PLAN-ROUNDING', 'CUST-1', 'WH-SH', 'PROD-1', 0.2, 20)`)
@@ -519,8 +519,8 @@ describe('getFullMatrix', () => {
     await pool.query("update inventories set on_hand_qty_ton = 60, balance_date = '2026-05-31' where id = 'INV-1'")
     await pool.query(
       `insert into customer_plans
-        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source, feishu_record_id)
-       values ('PLAN-SCENARIO-SERVICE', 'CUST-1', 'PROD-1', '2026-06-01', '2026-06-07', 70, 7000, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-SCENARIO-SERVICE')`,
+        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source)
+       values ('PLAN-SCENARIO-SERVICE', 'CUST-1', 'PROD-1', '2026-06-01', '2026-06-07', 70, 7000, '${FEISHU_PLAN_SOURCE}')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -529,9 +529,9 @@ describe('getFullMatrix', () => {
     )
     await pool.query(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
        values ('ORDER-SCENARIO-TAKEOVER', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-02', 10, 1000,
-         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-SCENARIO-TAKEOVER')`,
+         'posted', '${FEISHU_ORDER_SOURCE}')`,
     )
     const before = await pool.query<{ plans: string; orders: string; inventory: string }>(
       `select

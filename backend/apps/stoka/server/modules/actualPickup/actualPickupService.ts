@@ -18,7 +18,6 @@ import { captureFolioBusinessSnapshot, folioBusinessSnapshotFields, reselectFoli
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 
 type ProductRow = {
   id: string
@@ -36,7 +35,6 @@ type ActualPickupRow = {
   box_qty: number
   status: string
   source: string
-  feishu_record_id?: string | null
   created_by: string | null
   created_at: unknown
   cancelled_by: string | null
@@ -49,7 +47,7 @@ type ActualPickupRow = {
 function pickupColumns(prefix = '') {
   const columns = [
     'id', 'customer_id', 'warehouse_id', 'product_id', 'qty_ton', 'box_qty',
-    'status', 'source', 'feishu_record_id', 'created_by', 'created_at',
+    'status', 'source', 'created_by', 'created_at',
     'cancelled_by', 'cancelled_at', 'remark',
   ]
   return `${columns.map(column => prefix + column).join(', ')},
@@ -90,10 +88,6 @@ function optionalText(value: unknown) {
   return text || null
 }
 
-function optionalFeishuRecordId(value: unknown) {
-  return optionalText(value)
-}
-
 async function getProduct(pool: Queryable, productId: string): Promise<ProductRow> {
   const result = await pool.query<ProductRow>(
     "select id, box_weight_kg, package_unit from products where id = $1 and status = 'active' for share",
@@ -125,7 +119,6 @@ function pickupDto(row: ActualPickupRow, coverageKnown?: boolean) {
     coverageShortageQtyTon,
     hasCoverageRisk: coverageKnown === true && toNumber(coverageShortageQtyTon) > 0,
     source: row.source,
-    feishuRecordId: row.feishu_record_id ?? null,
     createdBy: row.created_by,
     createdAt: row.created_at,
     cancelledBy: row.cancelled_by,
@@ -196,8 +189,8 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
     const id = String(input.id || createId('PICKUP'))
     const row = await client.query<ActualPickupRow>(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id, created_by, remark)
-       values ($1, $2, $3, $4, $5, $6, $7, 'posted', $8, $9, $10, $11)
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, created_by, remark)
+       values ($1, $2, $3, $4, $5, $6, $7, 'posted', $8, $9, $10)
        returning ${pickupColumns()}`,
       [
         id,
@@ -208,7 +201,6 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
         toFixedTon(resolved.qtyTon),
         resolved.boxQty,
         String(input.source ?? 'manual'),
-        optionalFeishuRecordId(input.feishuRecordId),
         userId ?? null,
         optionalText(input.remark),
       ],
@@ -235,9 +227,8 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
   const coverageLeadDays = calculationDate
     ? await getParameterNumber(pool, 'risk_lead_p1_days', 14)
     : null
-  const { orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
-  const clauses = ["ap.status <> 'deleted'", 'ap.source = $2', 'ap.feishu_record_id is not null']
-  const params: unknown[] = [planModel, currentOrderSource]
+  const clauses = ["ap.status <> 'deleted'"]
+  const params: unknown[] = [planModel]
   for (const [field, column] of [
     ['customerId', 'ap.customer_id'],
     ['warehouseId', 'ap.warehouse_id'],
@@ -331,9 +322,8 @@ export async function listOrderCoverageOrders(
   pool: Queryable,
   options: OrderCoverageInputOptions,
 ): Promise<OrderCoverageOrderInput[]> {
-  const { orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
-  const params: unknown[] = [options.today, currentOrderSource]
-  const clauses = ["ap.status = 'posted'", 'ap.arrival_date >= $1', 'ap.source = $2', 'ap.feishu_record_id is not null']
+  const params: unknown[] = [options.today]
+  const clauses = ["ap.status = 'posted'", 'ap.arrival_date >= $1']
   if (options.to) {
     params.push(options.to)
     clauses.push(`ap.arrival_date <= $${params.length}`)
@@ -417,8 +407,7 @@ export async function updateCustomerOrder(
            cancelled_by = null,
            cancelled_at = null,
            remark = $8,
-           source = $9,
-           feishu_record_id = $10
+           source = $9
        where id = $1
        returning ${pickupColumns()}`,
       [
@@ -431,7 +420,6 @@ export async function updateCustomerOrder(
         resolved.boxQty,
         optionalText(input.remark ?? current.remark),
         String(input.source ?? current.source),
-        optionalFeishuRecordId(input.feishuRecordId !== undefined ? input.feishuRecordId : current.feishu_record_id),
       ],
     )
     await reselectFolioBusinessSnapshot(client, { sourceTable: 'actual_pickups', sourceRecordId: id, actorId: userId, customerId: resolved.customerId, productId: resolved.productId, warehouseId: resolved.warehouseId }, { customerId: current.customer_id, productId: current.product_id, warehouseId: current.warehouse_id })

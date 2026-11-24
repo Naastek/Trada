@@ -14,7 +14,6 @@ import {
   type PlanSupplyInputRow,
 } from './customerPlanService'
 import type { Queryable } from '../../shared/types'
-import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract'
 
 function supplyRow(overrides: Partial<PlanSupplyInputRow> = {}): PlanSupplyInputRow {
   return {
@@ -284,12 +283,6 @@ describe('listPlanSupplyInputs bounded reads', () => {
     const pool: Queryable = {
       query: async <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => {
         calls.push({ text, params })
-        if (text.includes('from feishu_bitable_settings')) {
-          return {
-            rows: [{ bitable_app_token: 'app-token', plan_table_id: 'plan-table', order_table_id: 'order-table' }],
-            rowCount: 1, command: 'SELECT', oid: 0, fields: [],
-          } as QueryResult<T>
-        }
         if (text.includes('from plan_amplification_publications')) {
           return {
             rows: [], rowCount: 0, command: 'SELECT', oid: 0, fields: [],
@@ -331,17 +324,16 @@ describe('listPlanSupplyInputs bounded reads', () => {
       scheduleStartDate: '2026-06-10', orderedBoxQty: 20000,
     })
     expect(rows[0]).not.toHaveProperty('horizon')
-    expect(calls[2]?.text).toContain("to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date")
-    expect(calls[2]?.text).toContain("to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date")
-    expect(calls[2]?.text).toContain('p.source = $2')
-    expect(calls[2]?.text).toContain('p.plan_start_date <= $3')
-    expect(calls[2]?.params).toEqual([
-      '2026-06-10', feishuBitableSourceKey('app-token', 'plan-table', parseFieldMapping(null).plans),
+    expect(calls[1]?.text).toContain("to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date")
+    expect(calls[1]?.text).toContain("to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date")
+    expect(calls[1]?.text).toContain('p.plan_start_date <= $2')
+    expect(calls[1]?.params).toEqual([
+      '2026-06-10',
       '2026-06-21', 'CUST-001', 'WH-001', 'SKU-001',
     ])
-    expect(calls).toHaveLength(4)
+    expect(calls).toHaveLength(3)
     expect(calls.some((call) => call.text.includes("to_char(max(arrival_date), 'YYYY-MM-DD') as horizon"))).toBe(false)
-    expect(calls[3]?.text).toContain('ap.arrival_date >= cycles.plan_start_date')
-    expect(calls[3]?.text).toContain('ap.arrival_date <= cycles.plan_end_date')
+    expect(calls[2]?.text).toContain('ap.arrival_date >= cycles.plan_start_date')
+    expect(calls[2]?.text).toContain('ap.arrival_date <= cycles.plan_end_date')
   })
 })

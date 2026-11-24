@@ -46,6 +46,6 @@ export function createDataReadActivity() {
 export const dataReadActivity = createDataReadActivity()
 export function isBusinessDataRead(url: string, method = 'GET') {
   const path = url.split('?')[0]
-  if (!path.startsWith('/api/') || /^\/api\/(auth|feishu-bitable)(\/|$)/.test(path)) return false
+  if (!path.startsWith('/api/') || /^\/api\/auth(\/|$)/.test(path)) return false
   return method.toUpperCase() === 'GET' || (method.toUpperCase() === 'POST' && path === '/api/inspection/supply-demand-table/query')
 }

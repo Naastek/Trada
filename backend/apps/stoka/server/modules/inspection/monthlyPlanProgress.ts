@@ -3,7 +3,6 @@ import type { Queryable } from '../../shared/types.js'
 import { planPackageShareInRange } from '../customerPlan/planPackageSchedule.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from '../customerPlan/personalPlanView.js'
 import { withPlanAnalysisReadSnapshot } from '../planAnalysis/planAnalysisReadSnapshot.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 
 export type PlanProgressPeriod = {
   key: string
@@ -53,13 +52,11 @@ export async function planProgressForPeriods(
     if (!totals.has(key)) totals.set(key, { planQtyTon: 0, orderQtyTon: 0, hasPlan: false })
     return totals.get(key)!
   }
-  let sourceAvailable = { plans: false, orders: false }
+  const sourceAvailable = { plans: true, orders: true }
 
   if (earliest && latest) await withPlanAnalysisReadSnapshot(pool, async (client) => {
-    const sources = await loadCurrentFeishuSourceKeys(client)
-    sourceAvailable = { plans: Boolean(sources.plans), orders: Boolean(sources.orders) }
-    const amplification = await loadEffectivePlanAmplifications(client, sources.plans)
-    const plans = sources.plans ? (await client.query<{
+    const amplification = await loadEffectivePlanAmplifications(client, 'manual')
+    const plans = (await client.query<{
       plan_id: string; customer_id: string; product_id: string; warehouse_id: string
       plan_start_date: unknown; plan_end_date: unknown; split_box_qty: number; box_weight_kg: string
     }>(`select p.id as plan_id, p.customer_id, s.product_id, s.warehouse_id,
@@ -68,8 +65,8 @@ export async function planProgressForPeriods(
           s.split_box_qty, coalesce(p.package_weight_kg, product.box_weight_kg) as box_weight_kg
         from customer_plans p join customer_plan_splits s on s.plan_id = p.id
         join products product on product.id = s.product_id
-        where p.status = 'active' and p.source = $1 and p.feishu_record_id is not null
-          and p.plan_start_date <= $3 and p.plan_end_date >= $2`, [sources.plans, earliest, latest])).rows : []
+        where p.status = 'active'
+          and p.plan_start_date <= $2 and p.plan_end_date >= $1`, [earliest, latest])).rows
     for (const plan of plans) {
       if (input.customerIds.length && !input.customerIds.includes(plan.customer_id)) continue
       const rowKey = `${plan.product_id}::${plan.warehouse_id}`
@@ -84,14 +81,14 @@ export async function planProgressForPeriods(
         total.hasPlan = true
       }
     }
-    const orders = sources.orders ? (await client.query<{
+    const orders = (await client.query<{
       product_id: string; warehouse_id: string; customer_id: string; arrival_date: unknown; qty: string
     }>(`select product_id, warehouse_id, customer_id,
           to_char(arrival_date, 'YYYY-MM-DD') as arrival_date, sum(qty_ton) as qty
        from actual_pickups
-       where status = 'posted' and source = $3 and feishu_record_id is not null
+       where status = 'posted'
          and arrival_date >= $1 and arrival_date <= $2
-       group by product_id, warehouse_id, customer_id, arrival_date`, [earliest, latest, sources.orders])).rows : []
+       group by product_id, warehouse_id, customer_id, arrival_date`, [earliest, latest])).rows
     for (const order of orders) {
       if (input.customerIds.length && !input.customerIds.includes(order.customer_id)) continue
       const orderDate = dateOnly(order.arrival_date)

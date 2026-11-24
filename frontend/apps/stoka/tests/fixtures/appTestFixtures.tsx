@@ -95,9 +95,7 @@ export function jsonResponse(body: unknown, status = 200) {
 }
 
 export function appFetchFallback(url: string) {
-  if (url === '/api/feishu-bitable/login-sync') {
-    return jsonResponse({ performed: false, outcome: 'skipped' })
-  }
+  void url
   return rowsResponse()
 }
 

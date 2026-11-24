@@ -1,7 +1,6 @@
 import { addDays, dateOnly, daysBetween, endOfIsoWeek, startOfIsoWeek } from '../../shared/dates.js'
 import { toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { amplifiedPlanBoxes, remainingPlanPackageShareInRange } from './planPackageSchedule.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from './personalPlanView.js'
 import {
@@ -103,10 +102,9 @@ export async function listPlanSupplyInputs(
     validOnly?: boolean
   },
 ): Promise<PlanSupplyInputRow[]> {
-  const { plans: currentPlanSource, orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
-  const effectiveAmplifications = await loadEffectivePlanAmplifications(pool, currentPlanSource)
-  const params: unknown[] = [options.today, currentPlanSource]
-  const clauses = ["p.status = 'active'", 'p.plan_end_date >= $1', 's.split_qty_ton > 0', 'p.source = $2', 'p.feishu_record_id is not null']
+  const effectiveAmplifications = await loadEffectivePlanAmplifications(pool, 'manual')
+  const params: unknown[] = [options.today]
+  const clauses = ["p.status = 'active'", 'p.plan_end_date >= $1', 's.split_qty_ton > 0']
   const addFilter = (column: string, value: unknown) => {
     if (typeof value !== 'string' || value.length === 0) return
     params.push(value)
@@ -191,7 +189,7 @@ export async function listPlanSupplyInputs(
     splitBoxQty: Number(row.split_box_qty),
     amplificationPct: toNumber(effectivePlanAmplification(row.plan_id, effectiveAmplifications)),
   }))
-  const orderedBySplit = allocateCycleOrders(cycleSplits, await loadCycleOrderedBoxes(pool, cycleSplits, currentOrderSource))
+  const orderedBySplit = allocateCycleOrders(cycleSplits, await loadCycleOrderedBoxes(pool, cycleSplits))
   return result.rows.map((row) => {
     const planStartDate = dateOnly(row.plan_start_date)
     const planEndDate = dateOnly(row.plan_end_date)

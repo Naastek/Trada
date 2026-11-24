@@ -140,8 +140,7 @@ describe('schema', () => {
       'customer_plan_split_templates',
       'customer_plan_split_template_lines',
       'actual_pickups',
-      'feishu_bitable_settings',
-      'feishu_bitable_sync_runs',
+      'feishu_inventory_settings',
       'inventories',
       'inventory_snapshots',
       'feishu_inventory_source_previews',
@@ -167,6 +166,8 @@ describe('schema', () => {
     expect(tableNames).not.toContain('inventory_import_previews')
     expect(tableNames).not.toContain('shipment_schedule_previews')
     expect(tableNames).not.toContain('feishu_inventory_previews')
+    expect(tableNames).not.toContain('feishu_bitable_settings')
+    expect(tableNames).not.toContain('feishu_bitable_sync_runs')
   })
 
   it('removes retired inventory fields while keeping source facts and audit storage', async () => {
@@ -503,7 +504,7 @@ describe('schema', () => {
          20, 2000, 27, 2700, 7);
     `)
 
-    await applySchema(pool)
+    await applySchema(pool, { maxMigrationIndex: 60 })
 
     const inventory = await pool.query(
       `select id, warehouse_id, product_id, on_hand_qty_ton, balance_date,
@@ -619,14 +620,14 @@ describe('schema', () => {
     ]))
 
     const archivedCount = archive.rowCount
-    await applySchema(pool)
+    await applySchema(pool, { maxMigrationIndex: 60 })
     expect((await pool.query('select 1 from retired_model_audit')).rowCount).toBe(archivedCount)
   })
 
   it('tracks and reuses drizzle migrations', async () => {
     const pool = await createTestPool(false)
 
-    await applySchema(pool)
+    await applySchema(pool, { maxMigrationIndex: 60 })
 
     const result = await pool.query<{ migration_name: string }>(
       `select migration_name from schema_migrations order by migration_name`,
@@ -656,10 +657,11 @@ describe('schema', () => {
       'public.user_responsible_customers',
       'public.platform_session_reauth_blocks',
       'public.retired_model_audit',
+      'public.feishu_inventory_settings',
       'public.feishu_inventory_source_previews',
-      'public.feishu_bitable_settings',
-      'public.feishu_bitable_sync_runs',
     ]))
+    expect(Object.keys(snapshot.tables ?? {})).not.toContain('public.feishu_bitable_settings')
+    expect(Object.keys(snapshot.tables ?? {})).not.toContain('public.feishu_bitable_sync_runs')
   })
 
   it('keeps every retained Drizzle snapshot id unique', async () => {
@@ -803,5 +805,39 @@ describe('schema', () => {
          frozen_qty_ton, safety_stock_qty_ton, update_time, status, created_at, updated_at)
        values ('INV-DUP-REJECT', 'WH-DEDUP', 'SKU-DEDUP', 1, 1, 0, 0, 0, '2026-06-03T00:00:00Z', 'normal', '2026-06-03T00:00:00Z', '2026-06-03T00:00:00Z')`,
     )).rejects.toThrow()
+  })
+
+  it('migrates Feishu credentials to inventory settings and clears mock plans, orders, and calculation cache', async () => {
+    const db = newDb({ autoCreateForeignKeyIndices: true, noAstCoverageCheck: true })
+    db.public.registerFunction({
+      name: 'now',
+      returns: 'timestamptz' as never,
+      implementation: () => new Date(),
+    })
+    const { Pool } = db.adapters.createPg()
+    const pool = new Pool()
+    await applySchema(pool, { maxMigrationIndex: 60 })
+    await pool.query(`insert into users (id, username, display_name, role, password_hash) values ('U1', 'u1', 'U1', 'admin', 'hash')`)
+    await pool.query(`insert into customers (id, customer_code, customer_name) values ('C1', 'C1', 'C1')`)
+    await pool.query(`insert into products (id, product_code, product_name, product_family, box_conversion_rate) values ('P1', 'P1', 'P1', 'F1', 62.5)`)
+    await pool.query(`insert into warehouses (id, warehouse_code, warehouse_name, port_name, region) values ('W1', 'W1', 'W1', 'W1', 'R1')`)
+    await pool.query(`insert into feishu_bitable_settings (id, app_id, app_secret) values ('default', 'cli_migrated', 'sec_migrated')`)
+    await pool.query(`insert into customer_plans (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, feishu_record_id) values ('PLAN-MOCK', 'C1', 'P1', '2026-09-01', '2026-09-30', 10, 625, 'rec-1')`)
+    await pool.query(`insert into customer_plan_splits (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty) values ('SPLIT-MOCK', 'PLAN-MOCK', 'C1', 'W1', 'P1', 10, 625)`)
+    await pool.query(`insert into actual_pickups (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, feishu_record_id) values ('ORDER-MOCK', 'C1', 'W1', 'P1', '2026-09-10', 5, 312, 'rec-2')`)
+    await pool.query(`insert into calculation_runs (id) values ('RUN-MOCK')`)
+    await pool.query(`insert into coverage_period_cells (id, calculation_run_id, period_key, period_label, period_start, period_end, lens, row_key, row_label_primary, status) values ('CELL-MOCK', 'RUN-MOCK', '2026-W37', 'W37', '2026-09-07', '2026-09-13', 'matrix', 'ROW-1', 'Row 1', 'ok')`)
+
+    await applySchema(pool)
+
+    const invSettings = await pool.query<{ app_id: string | null; app_secret: string | null }>(
+      `select app_id, app_secret from feishu_inventory_settings where id = 'default'`,
+    )
+    expect(invSettings.rows[0]).toEqual({ app_id: 'cli_migrated', app_secret: 'sec_migrated' })
+    expect((await pool.query('select count(*)::int as count from customer_plans')).rows[0]?.count).toBe(0)
+    expect((await pool.query('select count(*)::int as count from customer_plan_splits')).rows[0]?.count).toBe(0)
+    expect((await pool.query('select count(*)::int as count from actual_pickups')).rows[0]?.count).toBe(0)
+    expect((await pool.query('select count(*)::int as count from calculation_runs')).rows[0]?.count).toBe(0)
+    expect((await pool.query('select count(*)::int as count from coverage_period_cells')).rows[0]?.count).toBe(0)
   })
 })

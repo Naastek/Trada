@@ -4,14 +4,10 @@ import type { QueryResult, QueryResultRow } from 'pg'
 import { PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness.js'
 import type { Queryable } from '../../shared/types.js'
 import { listActualPickups, listOrderCoverageInputs } from './actualPickupService.js'
-import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract.js'
 
-const currentOrderSource = feishuBitableSourceKey('app-token', 'order-table', parseFieldMapping(null).orders)!
-const settingsRow = { bitable_app_token: 'app-token', order_table_id: 'order-table' }
+const currentOrderSource = 'manual'
 const currentSourceFingerprint = createHash('sha256').update(JSON.stringify({
-  keys: { plans: null, orders: currentOrderSource },
   stock: [],
-  demand: [settingsRow],
   publication: [],
 })).digest('hex')
 
@@ -30,7 +26,6 @@ function pickupRow(shortage: string | null, arrivalDate = '2099-01-10', status =
     box_qty: 500,
     status,
     source: currentOrderSource,
-    feishu_record_id: 'RECORD-001',
     created_by: null,
     created_at: '2099-01-01T00:00:00.000Z',
     cancelled_by: null,
@@ -281,16 +276,15 @@ describe('listOrderCoverageInputs bounded reads', () => {
 
     expect(input.orders).toHaveLength(1)
     expect(input).not.toHaveProperty('horizons')
-    expect(calls[1]?.text).toContain("to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date")
-    expect(calls[1]?.text).toContain('ap.source = $2')
-    expect(calls[1]?.text).toContain('ap.arrival_date <= $3')
-    expect(calls[1]?.text).toContain('ap.customer_id in ($4)')
-    expect(calls[1]?.text).toContain('ap.warehouse_id in ($5)')
-    expect(calls[1]?.text).toContain('ap.product_id in ($6)')
-    expect(calls[1]?.params).toEqual([
-      '2099-01-01', currentOrderSource, '2099-01-31', 'CUST-001', 'WAREHOUSE-001', 'PRODUCT-001',
+    expect(calls[0]?.text).toContain("to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date")
+    expect(calls[0]?.text).toContain('ap.arrival_date <= $2')
+    expect(calls[0]?.text).toContain('ap.customer_id in ($3)')
+    expect(calls[0]?.text).toContain('ap.warehouse_id in ($4)')
+    expect(calls[0]?.text).toContain('ap.product_id in ($5)')
+    expect(calls[0]?.params).toEqual([
+      '2099-01-01', '2099-01-31', 'CUST-001', 'WAREHOUSE-001', 'PRODUCT-001',
     ])
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(1)
     expect(calls.some((call) => call.text.includes("to_char(max(arrival_date), 'YYYY-MM-DD') as horizon"))).toBe(false)
   })
 })

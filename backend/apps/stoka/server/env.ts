@@ -96,7 +96,6 @@ const envSchema = z.object({
   FRONTEND_DIST_PATH: z.string().optional(),
   STOKA_FEISHU_APP_ID: z.string().optional(),
   STOKA_FEISHU_APP_SECRET: z.string().optional(),
-  STOKA_FEISHU_BITABLE_MODE: z.enum(['live', 'mock']).default('live'),
   STOKA_FEISHU_OPEN_API_BASE_URL: z.string().default('https://open.feishu.cn'),
 })
 
@@ -111,7 +110,6 @@ const initialAdminPassword = process.env.INITIAL_ADMIN_PASSWORD?.trim()
 const platformAuthMode = process.env.PLATFORM_AUTH_MODE?.trim()
 const feishuAppId = process.env.STOKA_FEISHU_APP_ID?.trim()
 const feishuAppSecret = process.env.STOKA_FEISHU_APP_SECRET?.trim()
-const feishuBitableMode = parsedEnv.STOKA_FEISHU_BITABLE_MODE
 
 if (isProductionLikeEnvironment(parsedEnv.NODE_ENV)) {
   assertStrongProductionSecret('SESSION_SECRET', sessionSecret)
@@ -138,9 +136,6 @@ if (isProductionLikeEnvironment(parsedEnv.NODE_ENV)) {
   }
   if (!parsedEnv.TRUST_PROXY) {
     throw new Error('TRUST_PROXY must be true in a production-like environment so secure cookies work behind TLS termination')
-  }
-  if (feishuBitableMode === 'mock') {
-    throw new Error('STOKA_FEISHU_BITABLE_MODE=mock is not allowed in a production-like environment')
   }
   if (feishuAppId || feishuAppSecret) {
     assertProductionFeishuAppId('STOKA_FEISHU_APP_ID', feishuAppId)

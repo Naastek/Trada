@@ -10,7 +10,6 @@ const user: User = {
   modulePermissions: { effectivePermissionKeys: [] },
 }
 const success = { mode: 'live', sources: {
-  plansOrders: { status: 'success', message: '计划与订单同步完成', calculationRunId: 'RUN-PLANS' },
   inventory: { status: 'success', message: '库存与在途同步完成', calculationRunId: 'RUN-INVENTORY' },
 } }
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
@@ -29,16 +28,15 @@ describe('StokaFeishuFloatingSync', () => {
     expect(onSynced).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: '确认同步' })).not.toBeInTheDocument()
   })
-  it('keeps independent success and failure visible, including unknown outcomes', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ ...success, sources: { ...success.sources, inventory: { status: 'unknown', message: '库存同步结果待核实' } } }))
+  it('keeps unknown outcomes visible as errors', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ ...success, sources: { inventory: { status: 'unknown', message: '库存同步结果待核实' } } }))
     render(<StokaFeishuFloatingSync user={user} />)
     await userEvent.click(screen.getByRole('button', { name: '同步飞书' }))
-    await screen.findByText('计划与订单同步完成')
-    expect(screen.getByRole('alert')).toHaveTextContent('库存同步结果待核实')
+    expect(await screen.findByRole('alert')).toHaveTextContent('库存同步结果待核实')
   })
   it('does not treat unconfigured sources or malformed responses as successful updates', async () => {
     const onSynced = vi.fn()
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json({ sources: { plansOrders: { status: 'skipped', message: '未配置计划与订单来源' }, inventory: { status: 'skipped', message: '未配置库存来源' } } })).mockResolvedValueOnce(json({ sources: {} }))
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json({ sources: { inventory: { status: 'skipped', message: '未配置库存来源' } } })).mockResolvedValueOnce(json({ sources: {} }))
     render(<StokaFeishuFloatingSync user={user} onSynced={onSynced} />)
     await userEvent.click(screen.getByRole('button', { name: '同步飞书' }))
     await screen.findByText('库存与在途：未配置库存来源')

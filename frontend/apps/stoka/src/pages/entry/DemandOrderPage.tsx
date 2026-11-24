@@ -9,7 +9,6 @@ import {
   CollapsiblePanel,
   CustomerContextBar,
   Message,
-  Modal,
   Page,
   Stack,
 } from '../../components/Primitives'
@@ -33,8 +32,6 @@ import {
 } from '../../demandOrderWorkspace'
 import { PlanEntrySection } from './PlanEntrySection'
 import { OrderEntrySection } from './OrderEntrySection'
-import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
-import { hasStokaPermission } from '../../navigation'
 import { ALL_CUSTOMERS_VALUE, DEFAULT_CUSTOMERS_VALUE } from '../../demandOrderQuery'
 import { isAllCustomersScope } from '../../demandOrderWorkspace'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
@@ -102,7 +99,6 @@ export function DemandOrderPage({
     ? ALL_CUSTOMERS_VALUE
     : savedDefaultIds.length > 1 ? DEFAULT_CUSTOMERS_VALUE : savedDefaultIds[0] ?? savedDefault.defaultCustomerId
   const isDefaultCustomer = Boolean(customerId && customerId === savedDefaultCustomerId)
-  const [showFeishuSettings, setShowFeishuSettings] = useState(false)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const isDefaultGroup = customerId === DEFAULT_CUSTOMERS_VALUE
   const scopedData = useMemo(() => isDefaultGroup
@@ -224,7 +220,6 @@ export function DemandOrderPage({
     : canReadOrders
       ? '订单录入概览'
       : '计划录入概览'
-  const canManageFeishu = user ? hasStokaPermission(user, 'system.parameters.manage') : canEditPlans || canEditOrders
 
   return (
     <div className="plan-order-workspace" ref={workspaceRef}>
@@ -250,14 +245,6 @@ export function DemandOrderPage({
       <Page title="计划与订单" action={planActions}>
       <Stack>
         <Message value={message} />
-        <FeishuBitablePanel
-          variant="workspace"
-          draftOwnerId={user?.id ?? ''}
-          canSync={canEditPlans || canEditOrders}
-          onSynced={reload}
-          canManage={canManageFeishu}
-          onOpenSettings={() => setShowFeishuSettings(true)}
-        />
         {summaryItems.length > 0 ? (
           <DynamicSummary preferenceKey="plan-orders" title={summaryLabel} items={summaryItems} defaultVisibleCount={5} />
         ) : null}
@@ -297,19 +284,6 @@ export function DemandOrderPage({
             canEdit={canEditOrders}
           />
         ) : null}
-        <Modal title="飞书计划与订单设置" open={showFeishuSettings} onClose={() => setShowFeishuSettings(false)}>
-          <FeishuBitablePanel
-            variant="settings"
-            inPlaceSettings
-            draftOwnerId={user?.id ?? ''}
-            canManage={canManageFeishu}
-            canSync={canEditPlans || canEditOrders}
-            onSynced={async () => {
-              setShowFeishuSettings(false)
-              await reload()
-            }}
-          />
-        </Modal>
       </Stack>
       </Page>
     </div>

@@ -15,7 +15,6 @@ export type CustomerPlanRow = {
   effective_package_weight_kg?: string
   source: string
   status: string
-  feishu_record_id: string | null
   created_by: string | null
   created_at: unknown
   updated_at: unknown
@@ -44,7 +43,6 @@ export function planDto(row: CustomerPlanRow, splits: CustomerPlanSplitRow[]) {
     amplificationRevision: Number(row.amplification_revision),
     source: row.source,
     status: row.status,
-    feishuRecordId: row.feishu_record_id,
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

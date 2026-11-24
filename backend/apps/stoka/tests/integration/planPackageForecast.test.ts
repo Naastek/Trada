@@ -105,7 +105,7 @@ describe('whole-package plan forecast contract', () => {
       ]
       const unavailable = await planProgressForPeriods(reader, { observationDate: businessDate, customerIds: [], periods })
       expect(unavailable.forCell(`${productId}::${warehouseId}`, 'W37')).toEqual({
-        planQtyTon: null, orderQtyTon: null, achievementPct: null, status: 'unavailable',
+        planQtyTon: 0, orderQtyTon: 0, achievementPct: null, status: 'no_plan',
       })
 
       await installWholePackageBaseline(pool)

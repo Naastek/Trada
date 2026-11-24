@@ -51,7 +51,6 @@ type SourcePlanRow = {
   split_box_qty: number
   box_weight_kg: string
   source: string
-  feishu_record_id: string
 }
 
 function monthStart(value: string) {
@@ -76,7 +75,7 @@ function rowKey(row: Pick<StoredPlanAnalysisRow, 'customerId' | 'productId' | 'w
 
 export async function buildPlanAnalysisRowsForMonths(
   pool: Queryable,
-  sourceKey: string,
+  _sourceKey: string,
   months: string[],
 ): Promise<Map<string, StoredPlanAnalysisRow[]>> {
   const result = new Map(months.map((month) => [month, [] as StoredPlanAnalysisRow[]]))
@@ -99,20 +98,17 @@ export async function buildPlanAnalysisRowsForMonths(
             to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date,
             s.split_box_qty,
             coalesce(p.package_weight_kg, product.box_weight_kg) as box_weight_kg,
-            p.source,
-            p.feishu_record_id
+            p.source
      from customer_plan_splits s
      join customer_plans p on p.id = s.plan_id
      join customers customer on customer.id = p.customer_id
      join products product on product.id = s.product_id
      join warehouses warehouse on warehouse.id = s.warehouse_id
      where p.status = 'active'
-       and p.source = $1
-       and p.feishu_record_id is not null
-       and p.plan_start_date <= $3
-       and p.plan_end_date >= $2
+       and p.plan_start_date <= $2
+       and p.plan_end_date >= $1
      order by p.plan_start_date, p.id, s.id`,
-    [sourceKey, first, monthEnd(last)],
+    [first, monthEnd(last)],
   )
 
   const accumulators = new Map<string, Map<string, StoredPlanAnalysisRow>>()
@@ -151,7 +147,7 @@ export async function buildPlanAnalysisRowsForMonths(
         planId: source.plan_id,
         splitId: source.split_id,
         sourceKey: source.source,
-        sourceRecordId: source.feishu_record_id,
+        sourceRecordId: source.plan_id,
         planStartDate,
         planEndDate,
         qtyTon: share.splitQtyTon,

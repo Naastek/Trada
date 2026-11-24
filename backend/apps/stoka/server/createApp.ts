@@ -77,11 +77,6 @@ import {
 } from './modules/feishuSync/feishuDailySyncScheduler.js'
 import { createOperationLogRoutes } from './modules/operationLog/operationLogRoutes.js'
 import { createPlatformAdminRoutes } from './modules/platformAdminRoutes.js'
-import { createFeishuBitableRoutes } from './modules/feishuBitable/feishuBitableRoutes.js'
-import {
-  type FeishuBitableRuntime,
-  runtimeFromEnv,
-} from './modules/feishuBitable/feishuBitableSettings.js'
 import { createFeishuInventoryRoutes } from './modules/feishuSheets/feishuInventoryRoutes.js'
 import { createFeishuManualSyncRoutes } from './modules/feishuSync/feishuManualSyncRoutes.js'
 import type {
@@ -110,8 +105,7 @@ type CreateAppOptions = {
   restoreMaintenanceBarrier?: RestoreMaintenanceBarrier
   runtimeEnvironment?: string
   useMemorySession?: boolean
-  feishuBitableRuntime?: Partial<FeishuBitableRuntime>
-  feishuInventoryRuntime?: Pick<Partial<FeishuInventoryRuntime>, 'readWorkbook'>
+  feishuInventoryRuntime?: Pick<Partial<FeishuInventoryRuntime>, 'readWorkbook' | 'credentialsRuntime'>
 }
 
 function bridgeAuthErrorStatus(error: unknown): number | null {
@@ -187,10 +181,13 @@ export function createApp(options: CreateAppOptions = {}) {
   const internalPlatformToken = options.internalPlatformToken ?? env.TRADA_INTERNAL_TOKEN
   const runtimeEnvironment = options.runtimeEnvironment ?? env.NODE_ENV
   const automaticFolio = createAutomaticFolioRoutes({ token: options.folioServiceToken ?? env.FOLIO_SERVICE_TOKEN, baseUrl: options.folioApiBaseUrl ?? env.FOLIO_API_BASE_URL, pool })
-  const feishuBitableRuntime = runtimeFromEnv({ readFolioCatalog: automaticFolio.readCatalog, ...options.feishuBitableRuntime })
   const feishuInventoryRuntime: FeishuInventoryRuntime = {
     nodeEnv: runtimeEnvironment,
-    credentialsRuntime: feishuBitableRuntime,
+    credentialsRuntime: {
+      appId: options.feishuInventoryRuntime?.credentialsRuntime?.appId ?? env.STOKA_FEISHU_APP_ID,
+      appSecret: options.feishuInventoryRuntime?.credentialsRuntime?.appSecret ?? env.STOKA_FEISHU_APP_SECRET,
+      openApiBaseUrl: options.feishuInventoryRuntime?.credentialsRuntime?.openApiBaseUrl ?? env.STOKA_FEISHU_OPEN_API_BASE_URL,
+    },
     ...(options.feishuInventoryRuntime?.readWorkbook
       ? { readWorkbook: options.feishuInventoryRuntime.readWorkbook }
       : {}),
@@ -229,7 +226,7 @@ export function createApp(options: CreateAppOptions = {}) {
     startFeishuDailySyncScheduler({
       scheduler: feishuDailySyncScheduler,
       restoreMaintenanceBarrier,
-      run: () => runFeishuDailySyncCycle({ pool, feishuBitableRuntime, feishuInventoryRuntime }),
+      run: () => runFeishuDailySyncCycle({ pool, feishuInventoryRuntime }),
     })
   }
 
@@ -406,9 +403,8 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createDynamicInventoryRoutes())
   app.use('/api', createBackupRoutes(backupOptions, restoreMaintenanceBarrier))
   app.use('/api', createOperationLogRoutes())
-  app.use('/api', createFeishuBitableRoutes(feishuBitableRuntime))
   app.use('/api', createFeishuInventoryRoutes(feishuInventoryRuntime))
-  app.use('/api', createFeishuManualSyncRoutes(feishuBitableRuntime, feishuInventoryRuntime))
+  app.use('/api', createFeishuManualSyncRoutes(feishuInventoryRuntime))
   app.use('/api', async (request, response) => {
     response.status(404).json({ message: '接口不存在' })
     await completeMutationRequest(request)

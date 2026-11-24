@@ -1,29 +1,16 @@
 import { newDb } from 'pg-mem'
-import { expect } from 'vitest'
 import { schemaSql } from '../../server/db/schemaSql'
 import { insertCurrentWeeklyShipmentFixture } from './weeklyShipments'
 import { currentSourceFingerprint, PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
-import { feishuBitableSourceKey, parseFieldMapping } from '../../server/modules/feishuBitable/feishuBitableContract'
-import { loadCurrentFeishuSourceKeys } from '../../server/modules/feishuBitable/feishuBitableSettings'
 
 export function createInspectionServiceFixture() {
 const FEISHU_INVENTORY_SOURCE_URL = 'https://fixture.feishu.cn/sheets/inventory'
 
 const FEISHU_INVENTORY_SNAPSHOT_ID = 'SCHEDULE-SNAPSHOT-1'
 
-const FEISHU_BITABLE_APP_TOKEN = 'fixture-bitable-app'
+const FEISHU_PLAN_SOURCE = 'manual'
 
-const FEISHU_PLAN_TABLE_ID = 'fixture-plans'
-
-const FEISHU_ORDER_TABLE_ID = 'fixture-orders'
-
-const FEISHU_PLAN_SOURCE = feishuBitableSourceKey(
-  FEISHU_BITABLE_APP_TOKEN, FEISHU_PLAN_TABLE_ID, parseFieldMapping(null).plans,
-)!
-
-const FEISHU_ORDER_SOURCE = feishuBitableSourceKey(
-  FEISHU_BITABLE_APP_TOKEN, FEISHU_ORDER_TABLE_ID, parseFieldMapping(null).orders,
-)!
+const FEISHU_ORDER_SOURCE = 'manual'
 
 async function createTestPool() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
@@ -37,10 +24,6 @@ async function createTestPool() {
     },
   })
   db.public.none(schemaSql)
-  // pg-mem does not keep these partial indexes in sync after fixture inserts,
-  // so queries using `feishu_record_id is not null` would incorrectly return
-  // no rows. PostgreSQL maintains the indexes normally.
-  db.public.none('drop index idx_customer_plans_feishu_record_id; drop index idx_actual_pickups_feishu_record_id;')
   const { Pool } = db.adapters.createPg()
   const pool = new Pool()
 
@@ -75,12 +58,6 @@ async function createTestPool() {
      values ('PCB-2', 'PROD-1', 'CUST-2')`,
   )
   await pool.query(
-    `insert into feishu_bitable_settings
-       (id, bitable_app_token, plan_table_id, order_table_id, field_mapping_json)
-     values ('default', $1, $2, $3, '{}'::jsonb)`,
-    [FEISHU_BITABLE_APP_TOKEN, FEISHU_PLAN_TABLE_ID, FEISHU_ORDER_TABLE_ID],
-  )
-  await pool.query(
     `insert into inventories
        (id, warehouse_id, product_id, on_hand_qty_ton, update_source, source_snapshot_id, status)
      values ('INV-1', 'WH-SH', 'PROD-1', 50,
@@ -88,21 +65,21 @@ async function createTestPool() {
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
      values ('ORDER-1', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-16', 60, 6000,
-       'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-1')`,
+       'posted', '${FEISHU_ORDER_SOURCE}')`,
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
      values ('ORDER-HISTORY', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-10', 30, 3000,
-       'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-HISTORY')`,
+       'posted', '${FEISHU_ORDER_SOURCE}')`,
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
      values ('ORDER-2', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-17', 30, 3000,
-       'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-2')`,
+       'posted', '${FEISHU_ORDER_SOURCE}')`,
   )
   await pool.query(
     `insert into shipments
@@ -144,10 +121,6 @@ async function createTestPool() {
      values ('SNAP-PAST', 'WH-SH', 'PROD-1', 120,
        '2026-06-10', '2026-06-10T08:00:00Z', 'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}')`,
   )
-  expect(await loadCurrentFeishuSourceKeys(pool)).toEqual({
-    plans: FEISHU_PLAN_SOURCE,
-    orders: FEISHU_ORDER_SOURCE,
-  })
   await pool.query(
     "insert into calculation_runs (id, created_at, summary_json) values ('RUN-1', '2026-06-12T00:00:00Z', $1)",
     [JSON.stringify({
@@ -163,9 +136,9 @@ async function createTestPool() {
 async function addSkuTrendContributorRows(pool: Awaited<ReturnType<typeof createTestPool>>) {
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
      values ('ORDER-CUST-2', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-17', 70, 7000,
-       'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-CUST-2')`,
+       'posted', '${FEISHU_ORDER_SOURCE}')`,
   )
   await pool.query(
     `update shipment_schedule_lines
@@ -273,9 +246,9 @@ async function addUrgencySortRows(pool: Awaited<ReturnType<typeof createTestPool
   await pool.query("insert into product_customer_bindings (id, product_id, customer_id) values ('PCB-URG-A-MISSING', 'URG-A-MISSING', 'CUST-1')")
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
      values ('ORDER-URG-A-MISSING', 'CUST-1', 'URG-A', 'URG-A-MISSING', '2026-06-15', 60, 6000,
-       'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-URG-A-MISSING')`,
+       'posted', '${FEISHU_ORDER_SOURCE}')`,
   )
 }
 
@@ -341,12 +314,12 @@ async function addUrgencyVectorRows(pool: Awaited<ReturnType<typeof createTestPo
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+       (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
      values ${orderedProducts.map(([productId, date]) =>
        `('ORDER-${productId}', 'CUST-1', '${productId}', '${productId}', '${date}', 60, 6000,
-         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-${productId}')`).join(', ')}`,
+         'posted', '${FEISHU_ORDER_SOURCE}')`).join(', ')}`,
   )
 }
 
-  return { FEISHU_INVENTORY_SOURCE_URL, FEISHU_INVENTORY_SNAPSHOT_ID, FEISHU_BITABLE_APP_TOKEN, FEISHU_PLAN_TABLE_ID, FEISHU_ORDER_TABLE_ID, FEISHU_PLAN_SOURCE, FEISHU_ORDER_SOURCE, createTestPool, addSkuTrendContributorRows, addSecondWarehouseInventory, publishFixturePlanAmplification, insertEmptyCurrentTransitSnapshot, addUrgencySortRows, addUrgencyVectorRows }
+  return { FEISHU_INVENTORY_SOURCE_URL, FEISHU_INVENTORY_SNAPSHOT_ID, FEISHU_PLAN_SOURCE, FEISHU_ORDER_SOURCE, createTestPool, addSkuTrendContributorRows, addSecondWarehouseInventory, publishFixturePlanAmplification, insertEmptyCurrentTransitSnapshot, addUrgencySortRows, addUrgencyVectorRows }
 }

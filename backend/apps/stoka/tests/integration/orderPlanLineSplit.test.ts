@@ -61,8 +61,8 @@ describe('order line and plan line split', () => {
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', arrivalDate: '2026-06-01', qtyTon: 50,
     })
-    expect((await pool.query('select source, feishu_record_id from actual_pickups')).rows).toEqual([
-      { source: source.orderSource, feishu_record_id: expect.any(String) },
+    expect((await pool.query('select source from actual_pickups')).rows).toEqual([
+      { source: source.orderSource },
     ])
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)

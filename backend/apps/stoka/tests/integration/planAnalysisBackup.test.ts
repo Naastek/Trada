@@ -30,26 +30,3 @@ it('round-trips frozen plan analysis JSON arrays, including an explicit empty so
     { source_key: 'TEST-SOURCE-B', row_count: 0, rows_json: [] },
   ])
 })
-
-it('restores plan source state and accepts older backups without that field', async () => {
-  const { app, pool } = await createSeededTestApp()
-  const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
-  const state = { active: 'feishu_bitable:test', tables: { 'test-table': 'feishu_bitable:test' } }
-  await pool.query(`insert into feishu_bitable_settings (id, plan_source_state_json) values ('default', $1::jsonb)`,
-    [JSON.stringify(state)])
-  const backup = await agent.post('/api/backups').send({}).expect(201)
-  const payload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8'))
-  expect(payload.tables.feishu_bitable_settings[0].plan_source_state_json).toEqual(state)
-  await pool.query("update feishu_bitable_settings set plan_source_state_json = null")
-  await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
-  const sourceState = async () => (await pool.query("select plan_source_state_json from feishu_bitable_settings where id = 'default'"))
-    .rows[0].plan_source_state_json
-  expect(await sourceState()).toEqual(state)
-
-  delete payload.tables.feishu_bitable_settings[0].plan_source_state_json
-  const imported = await agent.post('/api/backups/import')
-    .attach('file', Buffer.from(JSON.stringify(payload)), 'old-plan-backup.json').expect(201)
-  await agent.post(`/api/backups/${imported.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
-  expect(await sourceState()).toBeNull()
-})

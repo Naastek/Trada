@@ -1,4 +1,3 @@
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { newDb } from 'pg-mem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -22,7 +21,7 @@ async function createTestPool() {
       ('PROD-NONE', 'P003', '无消耗产品', '测试', '10kg/箱', 0.01, 'active')`)
   await pool.query(`insert into actual_pickups
     (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
-    values ('ORDER-1', 'CUST-1', 'WH-1', 'PROD-ACTUAL', '2026-06-14', 30, 3000, 'posted', 'test')`)
+    values ('ORDER-1', 'CUST-1', 'WH-1', 'PROD-ACTUAL', '2026-06-14', 30, 3000, 'posted', 'manual')`)
   await pool.query(`insert into calculation_runs (id) values ('RUN-1')`)
   await pool.query(`insert into allocations
     (id, calculation_run_id, plan_model, demand_id, customer_id, product_id, source_type,
@@ -32,13 +31,6 @@ async function createTestPool() {
        'inventory', 'I-1', 'WH-1', '2026-06-14', '2026-06-14', 300),
       ('ALLOC-FALLBACK', 'RUN-1', 'iso_week_linear', 'D-2', 'CUST-1', 'PROD-ALLOCATED',
        'inventory', 'I-2', 'WH-1', '2026-06-14', '2026-06-14', 12)`)
-  await pool.query(`insert into feishu_bitable_settings (id, bitable_app_token, plan_table_id, order_table_id)
-    values ('default', 'test-current-app', 'test-current-plans', 'test-current-orders')`)
-  const sources = await loadCurrentFeishuSourceKeys(pool)
-  await pool.query("update actual_pickups set source = $1, feishu_record_id = 'current-record' where id = 'ORDER-1'", [sources.orders])
-  await pool.query(`insert into actual_pickups
-    (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
-    values ('LEGACY-ORDER', 'CUST-1', 'WH-1', 'PROD-ACTUAL', '2026-06-14', 900, 90000, 'posted', 'manual')`)
   return pool
 }
 
@@ -47,7 +39,7 @@ describe('getConsumptionRateDetails', () => {
     vi.useRealTimers()
   })
 
-  it('uses only current Feishu orders and never falls back to legacy orders or allocations', async () => {
+  it('uses only posted orders and never falls back to allocations', async () => {
     const pool = await createTestPool()
     const keys = [
       { warehouseId: 'WH-1', productId: 'PROD-ACTUAL' },
@@ -73,13 +65,11 @@ describe('getConsumptionRateDetails', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-06-15T16:00:00.000Z')
     const pool = await createTestPool()
-    const sources = await loadCurrentFeishuSourceKeys(pool)
     await pool.query(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, feishu_record_id)
+        (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source)
        values ('ORDER-SHANGHAI-MIDNIGHT', 'CUST-1', 'WH-1', 'PROD-ACTUAL', '2026-06-16', 12, 1200,
-         'posted', $1, 'current-record-midnight')`,
-      [sources.orders],
+         'posted', 'manual')`,
     )
 
     const details = await getConsumptionRateDetails(

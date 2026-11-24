@@ -324,9 +324,6 @@ describe('Feishu inventory service', () => {
     expect(absent).toMatchObject({ on_hand_qty_ton: 0, update_source: 'feishu_sheets_absent' })
     expect(new Date(absent.balance_date).toISOString().slice(0, 10)).toBe('2026-09-01')
     expect(await listWeeklyShipmentSchedule(pool)).toHaveLength(1)
-    await pool.query(`insert into actual_pickups (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, source, feishu_record_id)
-      values ('OLD-MANUAL-ORDER', 'CUST-001', 'WH-009', 'SKU-001', '2026-09-10', 66, 4125, 'manual', null),
-      ('OLD-BITABLE-ORDER', 'CUST-001', 'WH-009', 'SKU-001', '2026-09-10', 55, 3437, 'feishu_bitable', 'old-record')`)
     const dynamic = await getDynamicInventory(pool, { productId: 'SKU-001', days: 30, today: '2026-09-08' })
     const dalian = dynamic.warehouses.find((row) => row.warehouseId === 'WH-009')!
     expect(dalian).toBeDefined()

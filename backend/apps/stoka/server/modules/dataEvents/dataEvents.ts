@@ -30,7 +30,7 @@ export function createDataEventRoutes() {
   // invalidation to the two approved causes; previews/settings are excluded.
   router.use((request, response, next) => {
     const reason = request.method === 'POST' && request.path === '/plan-amplifications/publish' ? 'plan-amplification'
-      : request.method === 'POST' && ['/feishu-bitable/sync', '/feishu-inventory/confirm'].includes(request.path) ? 'feishu-sync' : null
+      : request.method === 'POST' && request.path === '/feishu-inventory/confirm' ? 'feishu-sync' : null
     if (reason) {
       const json = response.json.bind(response)
       response.json = (body: { updatedCount?: number; calculation?: { calculationRunId?: string } }) => {

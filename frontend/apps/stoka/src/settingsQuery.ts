@@ -25,10 +25,6 @@ export function replaceSettingsSection(section: StokaSettingsSection | null) {
   replaceSearchParams(section === 'feishu' ? { section } : { section, panel: null })
 }
 
-export function openFeishuBitableSettings() {
-  replaceSearchParams(feishuSettingsSearchUpdates())
-}
-
 export function openFeishuSettingsPanel(panel: FeishuSettingsPanel) {
   replaceSearchParams(feishuSettingsSearchUpdates(panel))
 }

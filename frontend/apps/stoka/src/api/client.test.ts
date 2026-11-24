@@ -147,7 +147,7 @@ describe('requestJson data change events', () => {
     const { requestJson, STOKA_DATA_CHANGED_EVENT } = await import('./client')
     window.addEventListener(STOKA_DATA_CHANGED_EVENT, (event) => events.push(event as CustomEvent))
 
-    await requestJson('/api/feishu-bitable/sync', { method: 'POST', body: JSON.stringify({}) })
+    await requestJson('/api/feishu-inventory/confirm', { method: 'POST', body: JSON.stringify({}) })
 
     expect(events).toHaveLength(1)
     expect(events[0].detail).toMatchObject({ calculationRunId: 'RUN-123' })

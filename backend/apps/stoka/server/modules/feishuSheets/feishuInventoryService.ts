@@ -69,9 +69,6 @@ async function lockContext(client: Queryable, context: Context, runtime: FeishuI
   }
   await lockWeeklySnapshot(client)
   await client.query('select id from feishu_inventory_settings where id = $1 for update', [context.settings.id])
-
-  // Stored credentials can be changed independently of the inventory settings.
-  await client.query('select id from feishu_bitable_settings for update')
   const latest = await loadFeishuInventoryContext(client, runtime)
   if (!sameContext(context, latest)) badRequest('读取期间来源或匹配设置已变化，请重新读取')
   for (const id of productIds) await client.query('select id from products where id = $1 for update', [id])

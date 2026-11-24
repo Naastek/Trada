@@ -3,7 +3,6 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { NextFunction, Request, Response } from 'express'
 import { HttpError } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { planAmplificationPercent } from '../shared/inputValidation.js'
 
 export const PERSONAL_PLAN_VIEW_HEADER = 'X-Stoka-Plan-View'
@@ -131,22 +130,14 @@ function personalPlanRouteKey(request: Request): string {
  * before every Stoka business router that may read plan demand.
  */
 async function assertViewStillCurrent(request: Request, view: StoredPersonalPlanView) {
-  const { plans: currentPlanSource } = await loadCurrentFeishuSourceKeys(request.pool)
-  if (currentPlanSource !== view.planSource) {
-    throw new HttpError(410, '计划来源已更新，个人计划视图已失效，请重新设置', {
-      code: 'STOKA_PLAN_VIEW_STALE',
-    })
-  }
   const ids = [...view.expectedRevisions.keys()]
   const placeholders = ids.map((_, index) => `$${index + 1}`).join(', ')
   const result = await request.pool.query<{ id: string; amplification_revision: number }>(
     `select id, amplification_revision
      from customer_plans
      where id in (${placeholders})
-       and status = 'active'
-       and source = $${ids.length + 1}
-       and feishu_record_id is not null`,
-    [...ids, view.planSource],
+       and status = 'active'`,
+    ids,
   )
   if (result.rows.length !== ids.length || result.rows.some((row) => (
     view.expectedRevisions.get(row.id) !== Number(row.amplification_revision)
@@ -243,9 +234,7 @@ export async function loadEffectivePlanAmplifications(
   pool: Queryable,
   knownCurrentPlanSource?: string | null,
 ): Promise<ReadonlyMap<string, string>> {
-  const currentPlanSource = knownCurrentPlanSource === undefined
-    ? (await loadCurrentFeishuSourceKeys(pool)).plans
-    : knownCurrentPlanSource
+  const currentPlanSource = knownCurrentPlanSource === undefined ? 'manual' : knownCurrentPlanSource
   const result = await pool.query<{ settings_json: unknown; source_key: string }>(
     'select settings_json, source_key from plan_amplification_publications where id = 1',
   )

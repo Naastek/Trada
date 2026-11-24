@@ -1,7 +1,6 @@
 import { HttpError, notFound } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { assertCanAccessCustomer, requireAnyPermission, requireAuth } from '../auth/permissions.js'
-import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { parsePlanAmplificationChanges } from './planAmplificationService.js'
 import { personalPlanViewStore } from './personalPlanView.js'
 
@@ -12,7 +11,7 @@ export function createPersonalPlanRoutes() {
   ), async (request, response, next) => {
     try {
       const changes = parsePlanAmplificationChanges(request.body?.items)
-      const { plans: currentPlanSource } = await loadCurrentFeishuSourceKeys(request.pool)
+      const currentPlanSource = 'manual'
       const placeholders = changes.map((_, index) => `$${index + 1}`).join(', ')
       const result = await request.pool.query<{
         id: string
@@ -21,10 +20,8 @@ export function createPersonalPlanRoutes() {
       }>(`select id, customer_id, amplification_revision
           from customer_plans
           where id in (${placeholders})
-            and status = 'active'
-            and source = $${changes.length + 1}
-            and feishu_record_id is not null`,
-      [...changes.map((change) => change.planId), currentPlanSource])
+            and status = 'active'`,
+      changes.map((change) => change.planId))
       const rows = new Map(result.rows.map((row) => [row.id, row]))
       for (const change of changes) {
         const row = rows.get(change.planId)
