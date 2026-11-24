@@ -51,7 +51,7 @@ export function GlobalLedgerView({
       {notices}
       <DynamicSummary preferenceKey="global-ledger" title="全局台账摘要" scopeLabel="当前账号可见记录" items={summaryItems} defaultVisibleCount={5} />
         {tab === "contracts" ? <ContractsView boot={boot} viewMode="ledger" onViewModeChange={onContractViewModeChange} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} /> : null}
-        {tab === "orders" ? <OperationsView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} /> : null}
+        {tab === "orders" ? <OperationsView boot={boot} onOpen={onOpen} onNavigateToBusinessDeal={onNavigateToBusinessDeal} /> : null}
         {tab === "reconciliation" ? <SettlementsView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} /> : null}
     </Stack>
     </WorkspaceTabsPage>

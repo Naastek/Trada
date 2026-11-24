@@ -404,6 +404,9 @@ describe('Richer business invariants', () => {
     const contracts = await repository.listLegalContracts(salesA, deal.id)
     const purchaseBasis = contracts.find(row => row.id === purchase.id)!.executionBases![0]!
     const saleBasis = contracts.find(row => row.id === sale.id)!.executionBases![0]!
+    const alternate = await repository.createLegalContract({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-ALTERNATE', unitPrice: '80', priceBasis: 'ex_works' }, salesA)
+    await expect(repository.createExecution({ dealId: deal.id, purchaseContractId: alternate.id, purchaseExecutionBasisId: purchaseBasis.id, saleExecutionBasisId: saleBasis.id, executionDate: '2026-08-10', quantity: '1', idempotencyKey: 'wrong-contract-basis' }, salesA)).rejects.toThrow('所选执行依据不属于订单关联合同')
+    expect(await repository.listExecutions(salesA, deal.id)).toEqual([])
     const first = await repository.createExecution({ dealId: deal.id, purchaseExecutionBasisId: purchaseBasis.id, saleExecutionBasisId: saleBasis.id, executionDate: '2026-08-10', quantity: '1', idempotencyKey: 'basis-order-1' }, salesA)
     expect(first).toMatchObject({ purchaseExecutionBasisId: purchaseBasis.id, saleExecutionBasisId: saleBasis.id, purchasePriceIntervalId: purchaseBasis.priceIntervals[0]!.id, salePriceIntervalId: saleBasis.priceIntervals[0]!.id, profitSnapshot: { purchaseCostAmount: '80.00', revenueAmount: '100.00' } })
 

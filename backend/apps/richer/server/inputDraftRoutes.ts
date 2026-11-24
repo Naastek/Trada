@@ -1,3 +1,4 @@
+import type { ProfileRepository } from './profileRepository.js'
 import express from 'express'
 import type { PoolClient } from 'pg'
 
@@ -75,6 +76,16 @@ async function assertDraftContext(repository: RicherBusinessRepository, actor: R
   requireDraftPermission(actor, draft.formKind)
   const deal = draft.dealId ? await repository.getDeal(draft.dealId, actor) : null
   if (draft.dealId && !deal) throw new HttpError(404, '草稿关联业务不存在或无权访问')
+  if (draft.formKind === 'execution' && (draft.fields.purchaseContractId || draft.fields.saleContractId)) {
+    if (!deal) throw new HttpError(400, '关联合同的订单草稿必须选择业务')
+    const contracts = await repository.listLegalContracts(actor, deal.id)
+    for (const direction of ['purchase', 'sale'] as const) {
+      const contractId = draft.fields[direction === 'purchase' ? 'purchaseContractId' : 'saleContractId']
+      if (contractId && !contracts.some(contract => contract.id === contractId && contract.direction === direction)) {
+        throw new HttpError(404, '草稿关联合同不存在或不属于关联业务')
+      }
+    }
+  }
   if (draft.formKind === 'freight') {
     const executionIds = [draft.fields.executionIds, draft.fields.selectedExecutionIds]
       .flatMap(value => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && Boolean(item)) : [])
@@ -193,7 +204,11 @@ async function draftFolioSources(repository: RicherBusinessRepository, actor: Ri
   }
   if (formKind === 'legal_contract') {
     const productIds = Array.isArray(fields.productIds) ? fields.productIds.filter((value): value is string => typeof value === 'string' && Boolean(value)) : []
+    const portfolioId = fields.contractDealMode === 'new' ? id('businessPortfolioId') : undefined
+    const portfolio = portfolioId ? (await repository.listBusinessPortfolios(actor)).find(row => row.id === portfolioId) : undefined
+    if (portfolioId && !portfolio) throw new HttpError(409, '草稿选择的业务组已不存在')
     return [
+      ...(portfolio ? [{ sourceTable: 'customer_groups' as const, sourceRecordId: portfolio.customerGroupId }] : []),
       ...(id('ownEntityId') ? [{ sourceTable: 'own_entities' as const, sourceRecordId: id('ownEntityId')! }] : []),
       ...(id('partyId') ?? id('contractPartyId') ? [{ sourceTable: 'parties' as const, sourceRecordId: (id('partyId') ?? id('contractPartyId'))! }] : []),
       ...productIds.map(sourceRecordId => ({ sourceTable: 'products' as const, sourceRecordId })),
@@ -378,6 +393,8 @@ async function executeSubmit(
   repository: RicherBusinessRepository,
   actor: RicherActor,
   idempotencyKey: string,
+  transactional: boolean,
+  profiles?: ProfileRepository,
 ) {
   if (!actionsByKind[draft.formKind].includes(action)) throw new HttpError(400, 'action 与草稿类型不匹配')
   await assertSubmissionBaseVersion(action, draft, repository, actor)
@@ -409,11 +426,40 @@ async function executeSubmit(
     }, actor)
     resourceType = 'trade_deal'; resourceId = result.id; documentTarget = { linkedType: 'trade_deal', linkedId: result.id }
   } else if (action === 'create_legal_contract') {
+    const productIds = optionalStringArray(body, 'productIds')
+    const newDeal = body.contractDealMode === 'new'
     const input: CreateLegalContractInput = {
-      ...requiredContractCommercial(body), dealId: draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!,
-      productIds: optionalStringArray(body, 'productIds'), direction: enumValue(body.direction ?? body.contractDirection, 'direction', ['purchase', 'sale'] as const),
+      ...requiredContractCommercial(body), dealId: newDeal ? '' : draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!,
+      productIds, direction: enumValue(body.direction ?? body.contractDirection, 'direction', ['purchase', 'sale'] as const),
       contractStructure: enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const),
       contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences,
+    }
+    if ((newDeal || body.contractDealMode === 'existing') && !selected.some(item => item.attachment.role === 'main_contract')) {
+      throw new HttpError(400, '请上传正式合同文件（主件）')
+    }
+    if (newDeal) {
+      if (draft.dealId || body.dealId) throw new HttpError(400, '请选择已有业务或新建业务')
+      if (!hasRicherPermission(actor, 'deals.manage')) throw new HttpError(403, '没有 Richer 新建业务权限')
+      if (!transactional) throw new HttpError(503, '当前环境无法同时保存业务和合同')
+      const businessPortfolioId = stringValue(body.businessPortfolioId, 'businessPortfolioId', { max: 120 })!
+      const portfolio = (await repository.listBusinessPortfolios(actor)).find(row => row.id === businessPortfolioId && row.status === 'active')
+      if (!portfolio) throw new HttpError(400, '请选择可访问的启用业务组')
+      const productId = stringValue(productIds?.[0], '首个合同产品', { max: 120 })!
+      const ownerAuthUserId = optionalText(body, 'ownerAuthUserId', 120)
+      if (actor.role !== 'sales') {
+        if (!ownerAuthUserId) throw new HttpError(400, '管理员或财务创建业务时必须指定业务负责人')
+        if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
+        const owner = await profiles.getByAuthUserId(ownerAuthUserId)
+        if (!owner || owner.status !== 'active' || owner.role !== 'sales') throw new HttpError(400, '业务负责人必须是启用的 Richer 业务员')
+      }
+      const result = await repository.createDeal({
+        businessPortfolioId, productId, ownerAuthUserId,
+        folioReferences: folioReferences?.filter(ref =>
+          ref.sourceTable === 'products' && ref.sourceRecordId === productId
+          || ref.sourceTable === 'customer_groups' && ref.sourceRecordId === portfolio.customerGroupId),
+      }, actor)
+      input.dealId = result.id
+      input.folioReferences = folioReferences?.filter(ref => ref.sourceTable !== 'customer_groups')
     }
     const result = await repository.createLegalContract(input, actor)
     resourceType = 'legal_contract'; resourceId = result.id; documentTarget = { linkedType: 'legal_contract', linkedId: result.id }
@@ -512,6 +558,7 @@ export function createInputDraftRouter(options: {
   documentStorage: DocumentStorage
   createBusinessRepositoryForTransaction?: (client: PoolClient) => RicherBusinessRepository
   folioReferences?: FolioReferenceResolver
+  profiles?: ProfileRepository
 }) {
   const router = express.Router()
 
@@ -654,7 +701,7 @@ export function createInputDraftRouter(options: {
       const scoped = context.transactionClient && options.createBusinessRepositoryForTransaction
         ? options.createBusinessRepositoryForTransaction(context.transactionClient)
         : options.businessRepository
-      return executeSubmit(action, context.draft, context.attachments, bindings, scoped, actor, input.idempotencyKey)
+      return executeSubmit(action, context.draft, context.attachments, bindings, scoped, actor, input.idempotencyKey, Boolean(context.transactionClient && options.createBusinessRepositoryForTransaction), options.profiles)
     })
     response.json({ draft: publicInputDraft(result.draft), replayed: result.replayed, result: { resourceType: result.completedResourceType, resourceId: result.completedResourceId } })
   })

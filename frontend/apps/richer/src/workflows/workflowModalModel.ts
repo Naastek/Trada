@@ -222,6 +222,7 @@ export function emptyWorkflowForm(): Record<string, string> {
     dealId: "",
     purchaseContractId: "",
     saleContractId: "",
+    contractDealMode: "",
     purchaseExecutionBasisId: "",
     saleExecutionBasisId: "",
     counterpartContractId: "",

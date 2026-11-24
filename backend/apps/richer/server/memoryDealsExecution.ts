@@ -164,6 +164,7 @@ export async function repo_createExecution(this: MemoryRicherBusinessRepository,
       const purchase = purchaseBasis ? this.legalContracts.get(purchaseBasis.contractId) : null
       const sale = saleBasis ? this.legalContracts.get(saleBasis.contractId) : null
       if (!purchaseBasis || !saleBasis || !purchase || !sale || purchase.dealId !== deal.id || sale.dealId !== deal.id || purchase.direction !== 'purchase' || sale.direction !== 'sale' || purchaseBasis.entryStatus !== 'completed' || saleBasis.entryStatus !== 'completed') throw new HttpError(400, '所选采购或销售执行依据与业务不匹配')
+      if ((input.purchaseContractId && purchase.id !== input.purchaseContractId) || (input.saleContractId && sale.id !== input.saleContractId)) throw new HttpError(400, '所选执行依据不属于订单关联合同')
       if (this.parties.get(sale.partyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       if (![...this.contractLinks.values()].some((row) => row.purchaseContractId === purchase.id && row.saleContractId === sale.id)) throw new HttpError(409, '请先在合同台账确认所选采购合同和销售合同的背靠背关系')
       const date = dateValue(input.executionDate, '执行日期')

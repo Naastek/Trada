@@ -283,6 +283,7 @@ export function ContractsView({
         <span>{actionMenuContract.direction === "purchase" ? "采购合同" : "销售合同"}，{statusLabel[actionMenuContract.status]}</span>
       </div>
       <div className="richer-contract-row-menu__actions">
+        <Button role="menuitem" variant="secondary" onClick={() => { closeActionMenu(false); onOpen({ kind: "contractDetails", contract: actionMenuContract }); }}>查看合同电子档</Button>
         {!lifecycleLocked && boot.capabilities.manageContracts ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractLink", contract }); }}>建立背靠背关系</Button> : null}
         {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status !== "archived" && actionMenuContract.status !== "terminated" ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractRevision", contract }); }}>{actionMenuEntryStatus === "draft" ? "编辑合同草稿" : "编辑正式合同"}</Button> : null}
         {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status === "effective" && actionMenuEntryStatus === "completed" ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "executionBasis", contract }); }}>新增独立执行依据</Button> : null}

@@ -9,12 +9,13 @@ import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { AccessDeniedScreen,PassAuthRedirectScreen,SessionExpiredDialog } from "@trada/ui/authScreens"
 import { Button } from "@trada/ui/controls"
 import { SummaryPreferencesProvider } from "@trada/ui/dynamicSummary"
+import { SelectField } from "@trada/ui/form"
 import { PageActions } from "@trada/ui/layout"
 import { notifySessionRevoked,useIdleSessionGuard } from "@trada/ui/sessionGuard"
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
-import { Page } from "@trada/ui/surfaces"
+import { Modal, Panel, Page } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
 import { BarChart3,BookOpenCheck,Building2,FileText,Gauge,LogOut,Plus,RefreshCw,Settings,ShieldCheck } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
@@ -22,6 +23,7 @@ import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type
 import { DeleteResolutionProvider } from "./DeleteResolution"
 import type { DeleteReference } from "./deletionPlan"
 import { inputDraftApi,type InputDraft } from "./inputDraftApi"
+import { ContractDetails } from "./ContractDetails"
 import { InputDraftList } from "./InputDraftList"
 import { notify } from "./toast"
 import { ViewContent } from "./views/ViewContent"
@@ -197,6 +199,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [selection, setSelection] = useState<Selection>({ kind: null });
+  const [orderContractPickerOpen, setOrderContractPickerOpen] = useState(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [draftResumeError, setDraftResumeError] = useState("");
   const [draftCompletionMessage, setDraftCompletionMessage] = useState("");
@@ -301,6 +304,13 @@ export default function App() {
       setDraftsOpen(false);
       setDraftResumeError("");
       setDraftCompletionMessage(`已确认提交成功，现已打开${destination.label}。`);
+      if (draft.completedResourceType === "legal_contract") {
+        const contract = refreshedBoot.legalContracts.find(row => row.id === draft.completedResourceId);
+        if (contract) {
+          setSelection({ kind: "contractDetails", contract });
+          return;
+        }
+      }
       if (destination.kind === "business") {
         replaceBusinessMapLocation({ customerGroupId: destination.deal.customerGroupId ?? "", businessPortfolioId: destination.deal.businessPortfolioId ?? "", dealId: destination.deal.id, tab: destination.tab });
         setBusinessMapDealSelected(true);
@@ -469,6 +479,16 @@ export default function App() {
     {draftResumeError ? <ErrorState message={draftResumeError} action={<Button onClick={() => { setDraftResumeError(""); setDraftsOpen(true); }}>查看我的草稿</Button>} /> : null}
     {draftCompletionMessage ? <SuccessState message={draftCompletionMessage} /> : null}
   </>;
+  const showDailyWork = !isReadOnlyPreviewActive() && (view === "business" && !businessMapDealSelected || view === "analysis");
+  const orderContracts = orderContractPickerOpen ? boot.legalContracts.filter(contract =>
+    contract.executionStatus !== "stopped" && boot.deals.some(deal => deal.id === contract.dealId && deal.status === "active")) : [];
+  const dailyWork = showDailyWork ? <Panel title="日常办理">
+    <PageActions>
+      {boot.capabilities.manageContracts ? <Button variant="primary" onClick={() => openWorkflow({ kind: "legalContract" })}>登记合同电子档</Button> : null}
+      {boot.capabilities.recordExecutions ? <Button onClick={() => setOrderContractPickerOpen(true)}>已有合同再下单</Button> : null}
+      <Button onClick={() => setDraftsOpen(true)}>我的待续填</Button>
+    </PageActions>
+  </Panel> : null;
   const viewContent = <ViewContent
     boot={boot}
     view={view}
@@ -541,17 +561,32 @@ export default function App() {
         </>
       }
     >
-      {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
+      {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{dailyWork}{viewContent}</Page>}
       <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={(draft) => {
         try { openWorkflow(selectionFromInputDraft(draft, boot)); setDraftsOpen(false); setDraftResumeError(""); }
         catch (cause) { setDraftResumeError(errorMessage(cause)); }
       }} onViewCompleted={(draft) => { void recoverCompletedDraft(draft); }} />
-      {selection.kind ? <WorkflowModal
+      {orderContractPickerOpen ? <Modal open title="已有合同再下单" onClose={() => setOrderContractPickerOpen(false)}>
+        {orderContracts.length ? <SelectField label="选择关联合同" value="" options={orderContracts.map(contract => ({
+          value: contract.id,
+          label: `${contract.direction === "purchase" ? "采购" : "销售"} · ${contract.contractNumber} · ${boot.deals.find(deal => deal.id === contract.dealId)?.code ?? ""} · ${boot.parties.find(party => party.id === contract.partyId)?.name ?? ""}`,
+        }))} onChange={value => {
+          const contract = orderContracts.find(row => row.id === value);
+          if (!contract) return;
+          setOrderContractPickerOpen(false);
+          openWorkflow({ kind: "execution", contract, deal: boot.deals.find(row => row.id === contract.dealId) });
+        }} /> : <p>当前没有可用于办理订单的合同。</p>}
+      </Modal> : null}
+      {selection.kind === "contractDetails" && selection.contract ? <ContractDetails
+        boot={boot} contract={selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}
+        onClose={closeWorkflow} onOpen={openWorkflow} onGoToBusiness={deal => { closeWorkflow(); navigateToBusinessDeal(deal, "contracts"); }}
+      /> : selection.kind ? <WorkflowModal
         key={`${selection.kind}:${selection.inputDraftId ?? "new"}:${selection.contractDirection ?? ""}:${selection.contract?.id ?? selection.deal?.id ?? selection.period?.id ?? selection.otherCost?.id ?? ""}`}
         boot={boot}
         selection={selection}
         onClose={closeWorkflow}
         onSwitchContractDirection={(direction) => openWorkflow({ ...selection, inputDraftId: undefined, inputDraftBaseVersion: undefined, contractDirection: direction })}
+        onContractRegistered={draft => { closeWorkflow(); void recoverCompletedDraft(draft); }}
         onDraftPersisted={(id) => {
           const url = new URL(window.location.href);
           url.searchParams.set("inputDraftId", id);

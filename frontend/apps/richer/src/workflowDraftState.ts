@@ -118,7 +118,7 @@ export function selectionFromInputDraft(draft: InputDraft, boot: Bootstrap): Sel
   if ((kind === 'contractRevision' || kind === 'executionBasis' || kind === 'contractFile') && !contract || kind === 'confirm' && !period || kind === 'otherCostReconcile' && !otherCost || kind === 'otherCost' && !contractLink || kind === 'document' && linkedType === 'settlement_period' && !period || kind === 'document' && linkedType === 'legal_contract' && !contract) throw new ApiError('草稿对应的业务依据已不可用，请刷新后核对。', 409)
   const document = (kind === 'contractFile' || kind === 'contractRevision') && string('replacesDocumentId') ? boot.documents.find(row => row.id === string('replacesDocumentId')) : undefined
   return {
-    kind, deal: deal ?? (linkedType === 'trade_deal' ? boot.deals.find(row => row.id === linkedId) : undefined), contract, period, otherCost, contractLink, document,
+    kind, deal: (string("contractDealMode") === "existing" || string("contractDealMode") === "new" ? undefined : deal) ?? (linkedType === 'trade_deal' ? boot.deals.find(row => row.id === linkedId) : undefined), contract, period, otherCost, contractLink, document,
     contractDirection: string('contractDirection') === 'sale' ? 'sale' : 'purchase',
     customerGroup: boot.customerGroups.find(row => row.id === string('customerGroupId')),
     businessPortfolio: boot.businessPortfolios.find(row => row.id === string('businessPortfolioId')),

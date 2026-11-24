@@ -10,6 +10,7 @@ import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states";
 import { Modal } from "@trada/ui/surfaces";
 import { richerApi, type Bootstrap, type BusinessDocument, type Currency, type SettlementPeriod, type TradeDeal } from "./api";
 import type { Selection } from "./workflowTypes";
+import { OrderContractLinks } from "./ContractDetails";
 import "./BusinessDealRecords.css";
 
 type DealRecordsProps = {
@@ -144,7 +145,7 @@ export function BusinessDealOrders({ boot, deal, onOpen }: DealRecordsProps) {
     <Panel title="订单记录" titleHint="仅列出当前业务已登记的订单；预估金额来自订单利润快照，币种来自订单冻结的合同或执行依据。" actions={boot.capabilities.recordExecutions && editable ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "execution", deal })}>登记订单</Button> : undefined}>
       <DealTable label="当前业务订单">
         <thead><tr><th>订单 / 来源</th><th>日期</th><th>数量</th><th>预估销售额</th><th>预估采购成本</th><th>币种</th></tr></thead>
-        <tbody>{executions.length ? executions.map((row) => { const saleCurrency = executionCurrency(boot, row.id, "sale"); const purchaseCurrency = executionCurrency(boot, row.id, "purchase"); return <tr key={row.id}><td><strong>{executionLabel(row, deal.code, executions)}</strong><br /><span className="richer-cell-muted">订单执行，已过账</span></td><td>{date(row.executionDate)}</td><td>{quantity(row.quantity)} {quantityUnit(boot, row.id)}</td><td>{amount(row.profitSnapshot?.revenueAmount, saleCurrency)}</td><td>{amount(row.profitSnapshot?.purchaseCostAmount, purchaseCurrency)}</td><td>{saleCurrency || purchaseCurrency ? `销售 ${saleCurrency ?? "未记录"} / 采购 ${purchaseCurrency ?? "未记录"}` : "未记录"}</td></tr>; }) : <TableEmptyState colSpan={6} title="暂无订单" message="当前业务登记订单后，数量、收入和采购成本会在这里按订单显示。" />}</tbody>
+        <tbody>{executions.length ? executions.map((row) => { const saleCurrency = executionCurrency(boot, row.id, "sale"); const purchaseCurrency = executionCurrency(boot, row.id, "purchase"); return <tr key={row.id}><td><strong>{executionLabel(row, deal.code, executions)}</strong><br /><span className="richer-cell-muted">订单执行，已过账</span><OrderContractLinks row={row} contracts={boot.legalContracts} onOpen={onOpen} /></td><td>{date(row.executionDate)}</td><td>{quantity(row.quantity)} {quantityUnit(boot, row.id)}</td><td>{amount(row.profitSnapshot?.revenueAmount, saleCurrency)}</td><td>{amount(row.profitSnapshot?.purchaseCostAmount, purchaseCurrency)}</td><td>{saleCurrency || purchaseCurrency ? `销售 ${saleCurrency ?? "未记录"} / 采购 ${purchaseCurrency ?? "未记录"}` : "未记录"}</td></tr>; }) : <TableEmptyState colSpan={6} title="暂无订单" message="当前业务登记订单后，数量、收入和采购成本会在这里按订单显示。" />}</tbody>
       </DealTable>
     </Panel>
     <Panel title="当前业务费用" titleHint="跨业务运费只展示分摊到当前订单的金额；币种按关联订单的销售合同（旧订单按所属业务）确定，不把整单运费计入本业务。" actions={boot.capabilities.recordFreight && editable && executions.length ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "freight", deal })}>录入运费</Button> : undefined}>

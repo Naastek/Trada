@@ -169,6 +169,7 @@ export function createApp(options: CreateAppOptions = {}) {
         documentStorage: options.documentStorage,
         createBusinessRepositoryForTransaction: options.createBusinessRepositoryForTransaction,
         folioReferences,
+        profiles: options.profileRepository,
       }))
     }
     app.use('/api', createBusinessRouter(options.businessRepository, options.documentStorage, options.profileRepository, options.contractRecognizer, options.contractVisionPreparer, options.apiSettingsStore, loadDraftRecognitionFile, folioReferences))

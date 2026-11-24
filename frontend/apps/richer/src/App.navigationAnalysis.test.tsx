@@ -274,7 +274,11 @@ describe('Richer management accounting workspace', () => {
     const ledgerSummary = screen.getByRole('group', { name: '全局台账摘要' })
     expect(ledgerSummary).toHaveTextContent('合同待补依据')
     expect(ledgerSummary).toHaveTextContent('已登记订单1 笔')
-    expect(screen.getByText('采购合同 v1 / 销售合同 v1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '销售 SO-001 v1' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '采购 PO-001 v1' }))
+    const contract = screen.getByRole('dialog', { name: '采购合同 PO-001' })
+    expect(within(contract).getByText('订单冻结版本 v1')).toBeInTheDocument()
+    fireEvent.click(within(contract).getByRole('button', { name: '关闭' }))
     expect(screen.queryByText('vnull')).not.toBeInTheDocument()
     const brand = screen.getAllByText('Richer', { selector: 'strong' })
       .find(element => element.closest('.sidebar'))?.parentElement

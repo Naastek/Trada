@@ -104,7 +104,7 @@ export const inputDraftFieldRules: Record<InputDraftFormKind, Record<string, Fie
     embeddedMasterData,
   },
   legal_contract: {
-    ...common, ...commercial, dealId: id(), productIds: ids(50), direction: text(20), contractDirection: text(20),
+    ...common, ...commercial, dealId: id(), contractDealMode: text(20), businessPortfolioId: id(), ownerAuthUserId: id(), productIds: ids(50), direction: text(20), contractDirection: text(20),
     contractStructure: text(40), contractNumber: text(120), signedDate: text(20), effectiveDate: text(20), expiryDate: text(20),
     commercialTermsMode: text(40), amendmentType: text(40), revisionDocumentKind: text(40), replacesDocumentId: id(), changeReason: text(500),
     recognitionDocumentType: text(40), recognizedFields, recognitionAppliedFields: ids(100), embeddedMasterData,

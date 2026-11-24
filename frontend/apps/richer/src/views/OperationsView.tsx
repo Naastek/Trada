@@ -8,6 +8,8 @@ import { EmptyState } from "@trada/ui/states"
 import { folioReferenceLabel } from '../folioReferenceLabel';
 import { type Bootstrap, type Execution, type LegalContract, type TradeDeal } from "../api"
 import { type BusinessMapTab, dealBusinessPath, businessPortfolioFilterOptions, labelOfParty, formatAmount, labelOfDeal, formatBusinessDate, formatQuantity } from "../workspaceModel";
+import { OrderContractLinks } from "../ContractDetails";
+import type { Selection } from "../workflowTypes";
 import { Table } from "../components/WorkspacePrimitives";
 
 const BORNE_LABELS: Record<"company" | "supplier" | "customer", string> = {
@@ -16,7 +18,7 @@ const BORNE_LABELS: Record<"company" | "supplier" | "customer", string> = {
   customer: "客户承担",
 };
 
-export function OperationsView({ boot, onNavigateToBusinessDeal }: { boot: Bootstrap; onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void }) {
+export function OperationsView({ boot, onOpen, onNavigateToBusinessDeal }: { boot: Bootstrap; onOpen?: (selection: Selection) => void; onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void }) {
   const [query, setQuery] = useState("");
   const [businessPortfolioId, setBusinessPortfolioId] = useState("");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
@@ -29,7 +31,7 @@ export function OperationsView({ boot, onNavigateToBusinessDeal }: { boot: Boots
         titleHint="已执行数量来自订单；支持手填或 AI 识别，暂不支持 Excel 导入。"
       >
         <div className="richer-filters"><SearchField ariaLabel="搜索订单" placeholder="搜索业务路径或订单号" value={query} onValueChange={setQuery} /><ChoiceSelectControl label="业务组" allLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} selectedValues={businessPortfolioId ? [businessPortfolioId] : []} onSelectedValuesChange={(values) => setBusinessPortfolioId(values[0] ?? "")} sortOptions={false} /></div>
-        <ExecutionTable rows={executions} deals={boot.deals} legalContracts={boot.legalContracts} boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />
+        <ExecutionTable rows={executions} deals={boot.deals} legalContracts={boot.legalContracts} boot={boot} onOpen={onOpen} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />
       </Panel>
       <Panel
         title="运费与成本分摊"
@@ -91,12 +93,14 @@ function ExecutionTable({
   deals,
   legalContracts,
   boot,
+  onOpen,
   onNavigateToBusinessDeal,
 }: {
   rows: Execution[];
   deals: TradeDeal[];
   legalContracts: LegalContract[];
   boot?: Bootstrap;
+  onOpen?: (selection: Selection) => void;
   onNavigateToBusinessDeal?: (deal: TradeDeal, tab: BusinessMapTab) => void;
 }) {
   const contractRevisionLabel = (row: Execution) => {
@@ -129,7 +133,7 @@ function ExecutionTable({
           <tr key={row.id}>
             <td>{formatBusinessDate(row.executionDate)}</td>
             <td>{(() => { const deal = deals.find((item) => item.id === row.dealId); return deal && boot ? <>{dealBusinessPath(boot, deal)}<br />{onNavigateToBusinessDeal ? <TextAction onClick={() => onNavigateToBusinessDeal(deal, "orders")}>进入业务</TextAction> : null}</> : labelOfDeal(deals, row.dealId); })()}</td>
-            <td>{contractRevisionLabel(row)}</td>
+            <td>{onOpen && (row.purchaseContractId || row.saleContractId) ? <OrderContractLinks row={row} contracts={legalContracts} onOpen={onOpen} /> : contractRevisionLabel(row)}</td>
             <td>{formatQuantity(row.quantity)}</td>
             <td>{formatAmount(row.profitSnapshot.contributionMarginAmount, deals.find((deal) => deal.id === row.dealId)?.currency)}</td>
             <td>v{row.profitSnapshot.revision}</td>

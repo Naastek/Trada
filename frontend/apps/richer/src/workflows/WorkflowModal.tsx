@@ -13,6 +13,7 @@ export function WorkflowModal(props: {
   onOwnEntityCreated: (ownEntity: OwnEntity) => void;
   onCustomerGroupCreated: (customerGroup: CustomerGroup) => void;
   onSaved: (message: string, tone?: "success" | "error") => void;
+  onContractRegistered?: (draft: import("../inputDraftApi").InputDraft) => void;
   onDraftPersisted: (id: string) => void;
   onSwitchContractDirection: (direction: "purchase" | "sale") => void;
 }) {

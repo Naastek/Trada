@@ -243,7 +243,8 @@ const save = async () => {
     productEdit: "编辑产品",
     deal: "新建具体业务",
     dealEdit: "编辑业务",
-    legalContract: "新增一份合同",
+    legalContract: selection.deal ? "新增一份合同" : "登记合同电子档",
+    contractDetails: "合同电子档",
     contractRevision: "新增合同修订",
     contractLink: "建立背靠背关系",
     contractFile: "上传正式合同文件",
@@ -266,12 +267,12 @@ const save = async () => {
     contractSaveStatus.sale === "saved" ||
     contractSaveStatus.sale === "saved_missing_attachment"
   );
-  const closeWorkflow = async () => {
+  const closeWorkflow = async (saveSelectedContract = false) => {
     setFeedbackAction("leave");
     if (!draftEnabled) { clearFolioBinding(); if (hasSavedContract) onSaved(""); else onClose(); return; }
     if (pendingAttachmentCount && !await confirm({ title: "保存字段并离开？", message: "已保存的字段和附件会保留。尚未上传成功的本机文件无法随草稿恢复，下次需要重新选择。", confirmLabel: "保存字段并离开" })) return;
     setSaving(true);
-    try { if (inputDraft.dirty || inputDraft.draft) await inputDraft.save(); clearFolioBinding(); onClose(); }
+    try { if (inputDraft.dirty || inputDraft.draft || (saveSelectedContract && selection.kind === "execution" && (form.purchaseContractId || form.saleContractId))) await inputDraft.save(); clearFolioBinding(); onClose(); }
     catch (cause) { setError(errorMessage(cause)); }
     finally { setSaving(false); }
   };

@@ -33,6 +33,7 @@ export type ModalKind =
   | "productEdit"
   | "deal"
   | "dealEdit"
+  | "contractDetails"
   | "legalContract"
   | "contractRevision"
   | "contractLink"
@@ -53,6 +54,8 @@ export type ModalKind =
 
 export type Selection = {
   kind: ModalKind;
+  contractRevisionId?: string;
+  contractPriceIntervalId?: string;
   inputDraftId?: string;
   inputDraftBaseVersion?: string | null;
   contractDirection?: "purchase" | "sale";

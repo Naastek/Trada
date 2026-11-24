@@ -21,12 +21,14 @@ export function useWorkflowModalState({
   onClose,
   onSaved,
   onDraftPersisted,
+  onContractRegistered,
   onSwitchContractDirection,
 }: {
   boot: Bootstrap;
   selection: Selection;
   onClose: () => void;
   onSaved: (message: string, tone?: "success" | "error") => void;
+  onContractRegistered?: (draft: import("../inputDraftApi").InputDraft) => void;
   onDraftPersisted: (id: string) => void;
   onSwitchContractDirection: (direction: "purchase" | "sale") => void;
 }) {
@@ -132,11 +134,16 @@ export function useWorkflowModalState({
       next.customerGroupId = selection.businessPortfolio.customerGroupId;
       next.businessPortfolioId = selection.businessPortfolio.id;
     }
+    if (selection.kind === "legalContract" && !selection.deal) next.contractDealMode = "existing";
     if (selection.contractDirection) Object.assign(next, { contractDirection: selection.contractDirection });
     if (selection.ownEntity) Object.assign(next, { name: selection.ownEntity.name, shortName: selection.ownEntity.shortName ?? "", taxId: selection.ownEntity.taxId ?? "", masterStatus: selection.ownEntity.status });
     if (selection.category) Object.assign(next, { category: selection.category.name, masterStatus: selection.category.status });
     if (selection.product) Object.assign(next, { productCode: selection.product.code, productName: selection.product.name, productCategoryId: selection.product.categoryId, specification: selection.product.specification ?? "", masterStatus: selection.product.status });
     if (selection.contract) Object.assign(next, { contractNumber: selection.contract.contractNumber, ownEntityId: selection.contract.ownEntityId ?? "", contractPartyId: selection.contract.partyId, currency: selection.contract.currency ?? "CNY", quantity: selection.contract.quantity ?? "", quantityUnit: selection.contract.quantityUnit ?? "", pricingMode: selection.contract.pricingMode, unitPrice: selection.contract.unitPrice ?? "", totalAmount: selection.contract.totalAmount ?? "", taxBasis: selection.contract.taxBasis ?? "tax_inclusive", taxRate: selection.contract.taxRate ?? "13", priceBasis: selection.contract.priceBasis ?? "delivered", paymentDays: String(selection.contract.paymentDays ?? 0), start: selection.contract.executionStartDate ?? "", end: selection.contract.executionEndDate ?? "", directCosts: (selection.contract.directCosts ?? []).map((cost) => `${cost.label}=${cost.amount}`).join("\n"), contractDirection: selection.contract.direction, signedDate: selection.contract.signedDate ?? "", effectiveDate: selection.contract.effectiveDate ?? "", expiryDate: selection.contract.expiryDate ?? "", dealId: selection.contract.dealId, commercialTermsMode: selection.contract.contractStructure === "framework" ? "framework" : "priced", revisionDocumentKind: selection.contract.contractStructure === "framework" ? "addendum" : "main_contract" });
+    if (selection.kind === "execution" && selection.contract) {
+      const key = selection.contract.direction === "purchase" ? "purchaseContractId" : "saleContractId";
+      next[key] = selection.contract.id;
+    }
     if (selection.kind === "executionBasis" && selection.contract) Object.assign(next, { basisNumber: "", basisSourceType: "quotation", basisPurpose: selection.executionBasis ? "price_change" : "independent", targetBasisId: selection.executionBasis?.id ?? "", priceStartDate: "", priceEndDate: selection.executionBasis?.validTo ?? selection.contract.executionEndDate ?? "", basisSaveMode: "completed" });
     if (selection.kind === "contractAmount" && selection.contract) Object.assign(next, { financialEffect: selection.contract.direction === "sale" ? "increase_receivable" : "increase_payable", currency: selection.contract.currency ?? "CNY", occurredOn: "", legalEventId: (selection.contract.legalEvents ?? []).at(-1)?.id ?? "" });
     if (selection.kind === "otherCost" && selection.contractLink) {
@@ -203,6 +210,7 @@ export function useWorkflowModalState({
       setForm(current => restoreWorkflowForm(draft, current));
       try { const refs = typeof draft.fields.folioReferences === 'string' ? JSON.parse(draft.fields.folioReferences) : undefined; setDraftFolioReferences(Array.isArray(refs) ? refs as FolioReferenceSnapshot[] : undefined); } catch { setDraftFolioReferences(undefined); }
       const direction = draft.fields.contractDirection === "sale" ? "sale" : "purchase";
+      if (selection.kind === "legalContract") setSharedContractDealId(draft.dealId ?? "");
       if (Array.isArray(draft.fields.productIds)) setContractProductIds(current => ({ ...current, [direction]: draft.fields.productIds as string[] }));
       if (Array.isArray(draft.fields.executionIds)) setSelectedExecutionIds(draft.fields.executionIds as string[]);
       if (draft.fields.executionOrderDirection === "purchase" || draft.fields.executionOrderDirection === "sale") setExecutionOrderDirection(draft.fields.executionOrderDirection);
@@ -454,6 +462,18 @@ export function useWorkflowModalState({
   };
   const switchContractDirection = async (direction: "purchase" | "sale") => {
     if (direction === form.contractDirection) return;
+    if (!selection.deal && selection.kind === "legalContract") {
+      recognitionRequestIdRef.current += 1;
+      setRecognizing(false);
+      setContractRecognition(null);
+      setRecognitionError("");
+      setRecognitionApplied(false);
+      setRecognitionAppliedFields(new Set());
+      setRecognitionFieldValues({});
+      setContractProductIds(current => ({ ...current, [direction]: current[form.contractDirection === "sale" ? "sale" : "purchase"] }));
+      setForm(current => ({ ...current, contractDirection: direction, contractPartyId: "" }));
+      return;
+    }
     if (pendingAttachmentCount) { setError("请先重试或移除未上传的附件，再切换合同方向。"); return; }
     try {
       setSaving(true);
@@ -668,15 +688,17 @@ export function useWorkflowModalState({
     if (selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document)) {
       setShowContractValidation(true);
       validatedContractProductIds();
-      if (!draftContext.dealId || !required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError("请补齐合同编号、我方签约主体和往来主体；未完成时可保存草稿。", 400);
+      if (!draftContext.dealId && (form.contractDealMode !== "new" || !form.businessPortfolioId || (boot.capabilities.assignDealOwners && !form.ownerAuthUserId))) throw new ApiError("请选择合同所属业务，或补齐新业务的业务组和负责人。", 400);
+      if (!required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError("请补齐合同编号、我方签约主体和往来主体；未完成时可保存草稿。", 400);
       if (form.commercialTermsMode !== "framework" && (!required("currency", "quantity", "quantityUnit", "taxBasis", "taxRate", "priceBasis", "paymentDays", "start", "end") || !required(form.pricingMode === "total_amount" ? "totalAmount" : "unitPrice"))) throw new ApiError("请补齐报价和履行条款，或选择框架合同；未完成时可保存草稿。", 400);
-      if (selection.kind === "legalContract" && !currentDraftAttachments.length) throw new ApiError("请上传合同文件；文件还没准备好时可以先保存草稿。", 400);
+      if (selection.kind === "legalContract" && !currentDraftAttachments.some(attachment => attachment.role === "main_contract")) throw new ApiError("请上传正式合同文件（主件）；文件还没准备好时可以先保存草稿。", 400);
     }
     const action = workflowDraftSubmitAction(selection);
     const acceptsPrimary = ["revise_legal_contract", "create_execution_basis", "create_other_cost", "reconcile_other_cost"].includes(action);
     const needsPrimary = selection.kind === "executionBasis" || selection.kind === "otherCostReconcile" || (selection.kind === "otherCost" && form.costEntryType === "actual") || (action === "revise_legal_contract" && (Boolean(selection.document) || form.amendmentType === "content_update" || form.amendmentType === "renewal"));
     if (needsPrimary && !selectedDraftAttachment) throw new ApiError("请选择本次录入的主凭证，作为金额或修订的依据。", 400);
     const result = await inputDraft.submit(action, currentDraftAttachments.map(attachment => ({ attachmentId: attachment.id, usage: acceptsPrimary && attachment.id === selectedDraftAttachment?.id ? "primary_evidence" : "formal_document" })));
+    if (selection.kind === "legalContract" && onContractRegistered) { onContractRegistered(result.draft); return; }
     onSaved(result.replayed ? "已确认上次提交成功，未重复创建记录。" : selection.kind === "legalContract" ? "合同和附件已保存，可在合同与价格中继续核对并启用。" : "录入和附件已保存，业务数据已更新。");
   };
   const saveContractSide = async () => {

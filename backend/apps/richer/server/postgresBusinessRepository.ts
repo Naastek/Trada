@@ -198,6 +198,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         const purchaseBasis = purchase?.executionBases?.find(basis => basis.id === input.purchaseExecutionBasisId)
         const saleBasis = sale?.executionBases?.find(basis => basis.id === input.saleExecutionBasisId)
         if (!purchase || !sale || !purchaseBasis || !saleBasis || purchase.direction !== 'purchase' || sale.direction !== 'sale' || purchaseBasis.entryStatus !== 'completed' || saleBasis.entryStatus !== 'completed') throw new HttpError(400, '所选采购或销售执行依据与业务不匹配')
+        if ((input.purchaseContractId && purchase.id !== input.purchaseContractId) || (input.saleContractId && sale.id !== input.saleContractId)) throw new HttpError(400, '所选执行依据不属于订单关联合同')
         if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [sale.partyId, deal.customer_group_id])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
         if (!(await client.query('select 1 from contract_links where purchase_contract_id=$1 and sale_contract_id=$2 for key share', [purchase.id, sale.id])).rowCount) throw new HttpError(409, '请先在合同台账确认所选采购合同和销售合同的背靠背关系')
         const date = validDate(input.executionDate, '执行日期')
