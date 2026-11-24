@@ -1,9 +1,9 @@
 import { HttpError } from './httpError.js'
 import { CONTENT_UNITS, NET_WEIGHT_UNITS, normalizeContentUnit, normalizeNetWeightUnit, normalizeSkuPackaging } from './domain/skuPackaging.js'
 
-export const RECORD_KINDS = ['groups', 'entities', 'memberships', 'products', 'skus', 'locations'] as const
+export const RECORD_KINDS = ['groups', 'entities', 'memberships', 'products', 'skus', 'locations', 'contracts'] as const
 export type RecordKind = (typeof RECORD_KINDS)[number]
-export const ACTIVE_RECORD_KINDS = ['groups', 'entities', 'products', 'skus', 'locations'] as const
+export const ACTIVE_RECORD_KINDS = ['groups', 'entities', 'products', 'skus', 'locations', 'contracts'] as const
 export type ActiveRecordKind = (typeof ACTIVE_RECORD_KINDS)[number]
 export type FieldType = 'text' | 'number' | 'date' | 'select' | 'multiSelect' | 'link' | 'attachment'
 
@@ -29,6 +29,7 @@ const groupingDimensions = new Map([
   ['entities', ['主体用途', '往来角色', '所属集团']],
   ['products', ['品牌', '包装单位', '计量单位']],
   ['locations', ['所属集团', '所在地区']],
+  ['contracts', ['合同类型', '合同种类', '客户集团']],
 ])
 
 export function catalogGroupingFields(kind: string, unifiedProducts?: boolean) {
@@ -38,6 +39,10 @@ export function catalogGroupingFields(kind: string, unifiedProducts?: boolean) {
   return [...dimensions.filter(name => fields.some(field => field.name === name)), '资料状态']
 }
 
+export const CONTRACT_KIND_OPTIONS = ['采购合同', '销售合同', '运输合同', '三方协议', '合作/其他协议'] as const
+export const CONTRACT_NATURE_OPTIONS = ['正式合同', '框架合同', '补充协议', '报价单', '其他'] as const
+export const CONTRACT_CURRENCY_OPTIONS = ['CNY', 'USD', 'HKD', 'EUR'] as const
+
 export const CATALOGS: readonly Catalog[] = [
   { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [text('集团名称', true), text('简称'), multiSelect('往来角色', ['客户', '供应商']), select('资料状态', status)] },
   { key: 'entities', label: '主体', nameField: '全名', fields: [text('全名', true), text('简称'), multiSelect('主体用途', ['我方主体', '往来主体']), multiSelect('往来角色', ['客户', '供应商']), link('所属集团', 'groups', false, true), text('税号'), text('登记地址'), attachment('营业执照'), attachment('其他资质'), select('资料状态', status)] },
@@ -45,6 +50,31 @@ export const CATALOGS: readonly Catalog[] = [
   // 规格名称由包装事实生成；它不是另一个可编辑或同步冲突来源。
   { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [link('所属产品', 'products', true, true), { name: '规格名称', type: 'text', derived: true }, { name: '每包装净含量', type: 'number' }, select('计量单位', CONTENT_UNITS), select('包装单位', ['箱', '桶', '瓶', '袋', '罐', '托盘', '车', '件']), { name: '每包装净重', type: 'number' }, select('净重单位', NET_WEIGHT_UNITS), select('资料状态', status)] },
   { key: 'locations', label: '仓库', nameField: '仓库名称', fields: [text('仓库名称', true), link('所属集团', 'groups', false, true), text('所在地区'), text('详细地址'), text('联系人'), text('联系电话'), select('资料状态', status)] },
+  {
+    key: 'contracts',
+    label: '合同',
+    nameField: '合同名称',
+    fields: [
+      text('合同名称', true),
+      text('合同原编号'),
+      select('合同类型', CONTRACT_KIND_OPTIONS, true),
+      select('合同种类', CONTRACT_NATURE_OPTIONS, true),
+      link('我方主体', 'entities', true),
+      link('签约相对方', 'entities', true),
+      text('签约角色摘要'),
+      link('客户集团', 'groups', false, true),
+      link('涉及产品', 'products'),
+      link('前序合同', 'contracts', false, true),
+      date('签署日期'),
+      date('约定生效日'),
+      date('合同到期日'),
+      select('币种', CONTRACT_CURRENCY_OPTIONS),
+      { name: '合同约定金额', type: 'number' },
+      attachment('合同原件'),
+      text('备注'),
+      select('资料状态', status),
+    ],
+  },
 ]
 
 // Historical relationship records stay readable with their original schema and
@@ -122,6 +152,16 @@ export function normalizeFields(kind: RecordKind, input: unknown, unifiedProduct
         ? ''
         : `${packaging.contentAmount}${packaging.contentUnit === 'kg' ? 'KG' : packaging.contentUnit}${packaging.packageUnit ? `/${packaging.packageUnit}` : ''}`
       normalized['产品全名'] = [normalized['产品名称'], spec].filter(Boolean).join(' ')
+    }
+  }
+  if (kind === 'contracts') {
+    const effective = normalized['约定生效日']
+    const expiry = normalized['合同到期日']
+    if (typeof effective === 'string' && typeof expiry === 'string' && expiry < effective) {
+      throw new HttpError(400, '合同到期日不能早于约定生效日')
+    }
+    if (typeof normalized['合同约定金额'] === 'number' && !normalized['币种']) {
+      normalized['币种'] = 'CNY'
     }
   }
   return normalized

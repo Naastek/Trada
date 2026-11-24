@@ -136,6 +136,20 @@ export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
       { key: 'actions', width: 'actions' },
     ]
   }
+  if (catalog.key === 'contracts') {
+    return [
+      { key: 'code', width: 'content' },
+      { key: '合同名称', width: 'wide-content' },
+      { key: '合同类型', width: 'content' },
+      { key: '合同种类', width: 'content' },
+      { key: '我方主体', width: 'wide-content' },
+      { key: '签约相对方', width: 'wide-content' },
+      { key: '合同到期日', width: 'content' },
+      { key: '合同原件', width: 'status' },
+      { key: '资料状态', width: 'content' },
+      { key: 'actions', width: 'actions' },
+    ]
+  }
   if (catalog.key === 'locations') {
     return [
       { key: 'code', width: 'content' },

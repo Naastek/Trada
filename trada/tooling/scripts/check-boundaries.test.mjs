@@ -618,6 +618,11 @@ test('application-owned support packages keep their real consumers after the pub
     for (const app of ['platform', 'seal', 'expenses']) {
       await writeFixtureFile(fixtureRoot, `backend/apps/${app}/server/identity.ts`, "import type { SharedIdentity } from '@trada/feishu-identity'\n")
     }
+    for (const app of ['folio', 'richer', 'stoka', 'formdesk']) {
+      await writeFixtureFile(fixtureRoot, `backend/apps/${app}/server/coreDb.ts`, "import { ensureCoreSchema } from '@trada/core-db'\nexport { ensureCoreSchema }\n")
+    }
+    await writeFixtureFile(fixtureRoot, 'packages/trada-core-db/package.json', JSON.stringify({ name: '@trada/core-db', dependencies: { 'drizzle-orm': '^0.45.2', pg: '^8.16.3' } }))
+    await writeFixtureFile(fixtureRoot, 'packages/trada-core-db/src/index.ts', "export const ensureCoreSchema = async () => undefined\n")
     await writeFixtureFile(fixtureRoot, 'packages/feishu-identity/package.json', JSON.stringify({ name: '@trada/feishu-identity' }))
     await writeFixtureFile(fixtureRoot, 'packages/feishu-identity/src/store.ts', "import { DatabaseSync } from 'node:sqlite'\n")
     const allowed = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })

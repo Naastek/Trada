@@ -85,7 +85,11 @@ export async function repo_contractProductIds(this: PostgresRicherBusinessReposi
     if (productIds.some(id => !id)) throw new HttpError(400, '合同产品不能为空')
     if (new Set(productIds).size !== productIds.length) throw new HttpError(400, '同一个合同产品不能重复关联')
     if (productIds.length > 50) throw new HttpError(400, '一份合同最多关联 50 个产品')
-    const active = (await client.query<{ id: string }>("select id from products where id=any($1::text[]) and (status='active' or id=any($2::text[])) for update", [productIds, current?.productIds ?? []])).rows.map(row => row.id)
+    const active = (
+      current?.productIds?.length
+        ? await client.query<{ id: string }>("select id from products where id=any($1::text[]) and (status='active' or id=any($2::text[])) for update", [productIds, current.productIds])
+        : await client.query<{ id: string }>("select id from products where id=any($1::text[]) and status='active' for update", [productIds])
+    ).rows.map(row => row.id)
     if (active.length !== productIds.length) throw new HttpError(400, '请选择启用的合同产品')
     for (const productId of productIds) await this.assertFolioSourceAvailable(client, 'products', productId)
     return productIds

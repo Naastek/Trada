@@ -8,6 +8,7 @@ const appOwnedPackages = [
   { packageName: '@trada/document-text', root: 'packages/document-text', role: 'backend-shared', consumers: ['backend/apps/expenses', 'backend/apps/buttercheck'] },
   { packageName: '@trada/feishu-identity', root: 'packages/feishu-identity', role: 'backend-shared', consumers: ['backend/apps/platform', 'backend/apps/seal', 'backend/apps/expenses'] },
   { packageName: '@trada/feishu-ingress', root: 'backend/integrations/feishu-ingress', role: 'backend-shared', consumers: ['backend/apps/platform'] },
+  { packageName: '@trada/core-db', root: 'packages/trada-core-db', role: 'backend-shared', consumers: ['backend/apps/folio', 'backend/apps/richer', 'backend/apps/stoka', 'backend/apps/formdesk'] },
 ]
 const frontendProductIntegrationRoots = ['frontend/integrations/feishuIdentity', 'frontend/integrations/themePreference']
 const sharedSourceDescriptors = [

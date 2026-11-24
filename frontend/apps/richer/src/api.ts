@@ -50,7 +50,21 @@ export type PriceInterval = { id: string; basisId: string; originDraftBasisId: s
 export type ExecutionBasis = { id: string; contractId: string; basisNumber: string; sourceType: 'contract' | 'quotation' | 'addendum' | 'confirmed_order'; sourceDocumentId: string; contractRevisionId: string; purpose: 'independent' | 'price_change'; targetBasisId: string | null; entryStatus: 'draft' | 'completed' | 'applied'; quantity: string | null; quantityUnit: string | null; validFrom: string | null; validTo: string | null; consumedQuantity: string; remainingQuantity: string | null; priceIntervals: PriceInterval[]; createdByAuthUserId: string; completedAt: string | null; createdAt: string; updatedAt: string }
 export type ContractLegalEvent = { id: string; contractId: string; eventType: 'termination' | 'rescission'; lastExecutableDate: string; reason: string; evidenceDocumentId: string; createdByAuthUserId: string; createdAt: string }
 export type ContractAmountItem = { id: string; contractId: string; legalEventId: string | null; executionId: string | null; settlementPeriodId: string | null; amountType: 'compensation' | 'penalty' | 'price_difference' | 'discount_refund' | 'termination_compensation' | 'rescission_compensation' | 'other'; financialEffect: 'increase_receivable' | 'decrease_receivable' | 'increase_payable' | 'decrease_payable'; amount: string; currency: Currency; occurredOn: string; expectedPaymentDate: string | null; status: 'expected' | 'confirmed' | 'received' | 'paid'; reason: string; notes: string; evidenceDocumentId: string | null; createdByAuthUserId: string; createdAt: string; folioReferences?: FolioReferenceSnapshot[] }
-export type LegalContract = ContractCommercial & { id: string; dealId: string; productIds: string[]; direction: 'purchase' | 'sale'; contractStructure: 'complete' | 'framework'; contractNumber: string; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; entryStatus: 'draft' | 'completed'; dateStatus: 'pending' | 'active' | 'expired' | 'terminated' | 'rescinded'; executionStatus: 'no_basis' | 'no_current_price' | 'executable' | 'quantity_exhausted' | 'stopped'; scheduledLegalEvent: ContractLegalEvent | null; legalEvents: ContractLegalEvent[]; executionBases: ExecutionBasis[]; amountItems: ContractAmountItem[]; currentRevision: number; revisions: LegalContractRevision[]; createdAt: string; updatedAt: string }
+export type LegalContract = ContractCommercial & { id: string; dealId: string; productIds: string[]; direction: 'purchase' | 'sale'; contractStructure: 'complete' | 'framework'; contractNumber: string; folioContractId?: string | null; folioCode?: string | null; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; entryStatus: 'draft' | 'completed'; dateStatus: 'pending' | 'active' | 'expired' | 'terminated' | 'rescinded'; executionStatus: 'no_basis' | 'no_current_price' | 'executable' | 'quantity_exhausted' | 'stopped'; scheduledLegalEvent: ContractLegalEvent | null; legalEvents: ContractLegalEvent[]; executionBases: ExecutionBasis[]; amountItems: ContractAmountItem[]; currentRevision: number; revisions: LegalContractRevision[]; createdAt: string; updatedAt: string }
+export type FolioContractOption = {
+  id: string
+  code: string
+  title: string
+  originalContractNumber: string | null
+  contractKind: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other'
+  documentNature: 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
+  ownEntityIds: string[]
+  counterpartyEntityIds: string[]
+  signedDate: string | null
+  effectiveDate: string | null
+  expiryDate: string | null
+  files: Array<{ id: string; fileName: string; mimeType: string; byteSize: number; sha256: string }>
+}
 export type ContractLink = { id: string; dealId: string; purchaseContractId: string; saleContractId: string; createdByAuthUserId: string; createdAt: string }
 export type OtherCostType = 'freight' | 'warehousing' | 'handling' | 'customs' | 'inspection' | 'insurance' | 'commission' | 'other'
 export type OtherCostEntry = { id: string; costItemId: string; entryType: 'estimate' | 'actual' | 'offset'; amount: string; occurredOn: string; evidenceDocumentId: string | null; notes: string; createdByAuthUserId: string; createdAt: string }
@@ -241,7 +255,12 @@ export const richerApi = {
       : { dealId: payload.dealId, direction: payload.direction, documentType: payload.documentType, contractText: payload.contractText }
     return unwrap<ContractRecognition>(await request<unknown>('/contract-recognitions', { method: 'POST', body: JSON.stringify(body) }), 'recognition')
   },
-  createLegalContract: async (payload: ContractCommercialInput & { dealId: string; direction: 'purchase' | 'sale'; contractStructure: LegalContract['contractStructure']; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }) => unwrap<LegalContract>(await request<unknown>('/legal-contracts', { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),
+  folioContracts: async (direction?: 'purchase' | 'sale') =>
+    listEnvelope<FolioContractOption>(
+      await request<unknown>(direction ? `/folio-contracts?direction=${encodeURIComponent(direction)}` : '/folio-contracts'),
+      'contracts',
+    ),
+  createLegalContract: async (payload: ContractCommercialInput & { dealId: string; direction: 'purchase' | 'sale'; contractStructure: LegalContract['contractStructure']; contractNumber: string; folioContractId?: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }) => unwrap<LegalContract>(await request<unknown>('/legal-contracts', { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),
   updateDraftLegalContract: async (id: string, payload: ContractCommercialInput & { contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'legalContract'),
   reviseLegalContract: async (id: string, payload: Partial<ContractCommercialInput> & { amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; fileName?: string; mimeType?: string; base64?: string; documentKind?: 'main_contract' | 'quotation' | 'addendum' }) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(id)}/revisions`, { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),
   activateLegalContract: async (id: string) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(id)}/activate`, { method: 'POST' }), 'legalContract'),

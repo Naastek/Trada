@@ -11,7 +11,7 @@ import { MobileConnectionStatus, MobileAppSwitch, SidebarUserMenu, SidebarUserMe
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
-import { Boxes, Building2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
+import { Boxes, Building2, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -43,7 +43,7 @@ const DEFAULT_FROZEN_COLUMNS = ['code']
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('folio')
 const TOAST_EVENT = 'folio:toast'
 const toast = createToastDispatcher(TOAST_EVENT)
-const CATALOG_ICONS = { groups: UsersRound, entities: Building2, products: Package, skus: Boxes, locations: Warehouse } as const
+const CATALOG_ICONS = { groups: UsersRound, entities: Building2, products: Package, skus: Boxes, locations: Warehouse, contracts: FileCheck2 } as const
 const ACTIVITY_VIEWS = new Set(['history', 'tasks'])
 type View = string
 type Draft = Record<string, unknown>
@@ -842,6 +842,25 @@ export default function App() {
   const editorOpen = Boolean(catalog) && (selected !== null || Object.keys(draft).length > 0)
   const catalogCell = (record: FolioRecord, columnKey: string) => {
     if (columnKey === 'code') return record.code ?? '待编号'
+    if (record.kind === 'contracts') {
+      if (columnKey === '合同名称') {
+        const title = recordName(record, catalog)
+        const orig = typeof record.fields['合同原编号'] === 'string' && record.fields['合同原编号'].trim()
+          ? ` (${record.fields['合同原编号'].trim()})`
+          : ''
+        return `${title}${orig}`
+      }
+      if (columnKey === '合同到期日') {
+        const eff = typeof record.fields['约定生效日'] === 'string' ? record.fields['约定生效日'] : ''
+        const exp = typeof record.fields['合同到期日'] === 'string' ? record.fields['合同到期日'] : ''
+        if (eff && exp) return `${eff} ~ ${exp}`
+        return exp || eff || '—'
+      }
+      if (columnKey === '合同原件') {
+        const files = record.fields['合同原件']
+        return Array.isArray(files) && files.length > 0 ? `${files.length} 份` : '待补件'
+      }
+    }
     if (columnKey === 'sync') {
       if (primaryMode && record.kind === 'locations') return locationDeliveryLabel(record, boot.sync)
       return primaryMode ? '已保存' : syncStatusLabel(record.syncStatus)
@@ -971,7 +990,30 @@ export default function App() {
   const duplicateEntity = creatingEntity && handoffActive && entityName
     ? boot.records.find(record => record.kind === 'entities' && typeof record.fields.全名 === 'string' && record.fields.全名.trim() === entityName)
     : undefined
-  const renderEditorField = (field: CatalogField) => <DynamicField catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading || Boolean(selected?.readonlyFields.includes(field.name))} error={fieldErrors[field.name]} field={field} label={fieldLabel(catalog, field.name)} key={field.name} records={availableRecords} groupCombo={catalog?.key === 'locations'} value={draft[field.name]} onChange={(value) => updateDraft(field.name, value)} onFiles={(files) => void addFiles(field, files)} />
+  const renderEditorField = (field: CatalogField) => {
+    const fieldRecords =
+      catalog?.key === 'contracts' && field.name === '我方主体'
+        ? (() => {
+            const own = availableRecords.filter(
+              (r) => r.kind === 'entities' && Array.isArray(r.fields['主体用途']) && r.fields['主体用途'].includes('我方主体'),
+            )
+            return own.length ? own : availableRecords
+          })()
+        : catalog?.key === 'contracts' && field.name === '前序合同' && selected
+          ? availableRecords.filter((r) => r.id !== selected.id)
+          : availableRecords
+    return <DynamicField catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading || Boolean(selected?.readonlyFields.includes(field.name))} error={fieldErrors[field.name]} field={field} label={fieldLabel(catalog, field.name)} key={field.name} records={fieldRecords} groupCombo={catalog?.key === 'locations'} value={draft[field.name]} onChange={(value) => {
+      updateDraft(field.name, value)
+      if (catalog?.key === 'contracts' && field.name === '签约相对方' && Array.isArray(value) && value.length > 0) {
+        const currentGroup = draft['客户集团']
+        if (!Array.isArray(currentGroup) || currentGroup.length === 0) {
+          const matched = boot.records.find((r) => r.kind === 'entities' && r.id === value[0])
+          const groupIds = matched?.fields['所属集团']
+          if (Array.isArray(groupIds) && groupIds.length > 0) updateDraft('客户集团', [groupIds[0]])
+        }
+      }
+    }} onFiles={(files) => void addFiles(field, files)} />
+  }
   const showHistory = Boolean(selected) && hasCapability('history.view')
   const showContacts = selected?.kind === 'entities' && hasCapability('contacts.view')
   const editor = editingRow || !catalog || (!selected && Object.keys(draft).length === 0) ? null : <Modal className={selected ? "folio-editor folio-editor--detail" : creatingEntity ? "folio-editor folio-editor--entity-create" : "folio-editor"} open title={selected ? `${canEditMasterData ? '编辑' : '查看'}${editorLabel}` : `新建${editorLabel}`} onClose={() => void abandon()}>
@@ -996,7 +1038,7 @@ export default function App() {
       <summary>补充资料</summary>
       <div className="folio-entity-create__fields">{catalog.fields.filter(field => !['全名', '简称', '主体用途', '往来角色'].includes(field.name)).map(renderEditorField)}</div>
     </details>
-  </div> : catalog.key === 'entities' || catalog.key === 'locations' ? <CatalogEditorFields catalog={catalog} renderField={renderEditorField} /> : catalog.fields.map(renderEditorField)}</FormGrid>
+  </div> : catalog.key === 'entities' || catalog.key === 'locations' || catalog.key === 'contracts' ? <CatalogEditorFields catalog={catalog} draft={draft} renderField={renderEditorField} /> : catalog.fields.map(renderEditorField)}</FormGrid>
           {conflictRecord && selected && conflictRecord.id === selected.id && conflictRecord.kind === selected.kind ? <Stack><p className="inline-error">资料已被其他操作更新，当前填写内容已保留。</p>{catalog.fields.filter(field => JSON.stringify(conflictRecord.fields[field.name]) !== JSON.stringify(draft[field.name])).map(field => <DisplayField key={field.name} label={`最新${field.name}`} value={catalogFieldText(selected.kind, field.name, conflictRecord.fields[field.name])} />)}<Button onClick={() => { if (conflictRecord.id !== selected.id || conflictRecord.kind !== selected.kind) return; setSelected(conflictRecord); setConflictRecord(null); setError(''); setDirty(true) }}>以最新版本为基础保存当前填写</Button></Stack> : null}
           {selected?.readonlyFields.length ? <p>{selected.readonlyFields.includes('所属产品') ? '该规格已被应用使用，调整所属产品请新增规格。' : ''}{selected.readonlyFields.some((field) => SKU_PACKAGING_FIELDS.has(field)) ? isUnifiedProduct(catalog) ? '该产品已用于 Stoka，调整包装请新增产品。' : '该规格已用于 Stoka，调整包装请新增规格。' : ''}</p> : null}
         </Stack>
@@ -1018,7 +1060,8 @@ export default function App() {
     </ModalActions>
   </Modal>
   const uncertainModal = canEditMasterData && uncertain ? <Modal open title="核对新增结果" onClose={() => setUncertain(null)}><p>确认所选飞书记录就是这条资料，并采用其当前内容。</p>{uncertain.candidates.map((candidate) => { const targetCatalog = boot.catalogs.find((entry) => entry.key === uncertain.record.kind); const differences = targetCatalog?.fields.filter((field) => JSON.stringify(uncertain.record.fields[field.name]) !== JSON.stringify(candidate.fields[field.name])).map((field) => `${field.name}：${catalogFieldText(uncertain.record.kind, field.name, uncertain.record.fields[field.name])} → ${catalogFieldText(uncertain.record.kind, field.name, candidate.fields[field.name])}`) ?? []; return <section className="folio-uncertain-candidate" key={candidate.externalId}><strong>{candidate.code ?? '待编号'} {String(candidate.fields[targetCatalog?.nameField ?? ''] ?? '未命名资料')}</strong><p>{differences.length ? differences.join('；') : '未发现字段差异。'}</p><Button onClick={() => void resolveUncertain(candidate.externalId)}>确认关联此记录</Button></section> })}</Modal> : null
-  const syncReadout = <FloatingToolbar bare align="start" className="folio-workspace-toolbar" label="同步和资料操作">
+  const corePgMode = boot.masterDataMode === 'core-pg'
+  const syncReadout = corePgMode ? null : <FloatingToolbar bare align="start" className="folio-workspace-toolbar" label="同步和资料操作">
     {primaryMode ? <PrimaryDeliveryStatus jobs={boot.sync.primary?.deliveries ?? []} detailsSuspended={editorOpen || Boolean(uncertain)} /> : <FeishuSyncReadout detailsSuspended={editorOpen || Boolean(uncertain)} projection={projection} sync={boot.sync} />}
     <div className="folio-workspace-toolbar__actions">
       {!readonlyPreview ? <DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /> : null}

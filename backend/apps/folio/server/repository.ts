@@ -1,16 +1,23 @@
 import { catalogFor, normalizeLifecycleStatus, PRODUCT_PACKAGING_FIELDS } from './catalog.js'
 import { createConsumerReadiness } from './consumerReadiness.js'
 import { createCapabilityPermissions, type CapabilityPermissions } from './capabilityPermissions.js'
-import { assertReadModelPermit, type ReadModelStartupPermit } from './readModelPermit.js'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { createPrimaryStore, type PrimaryStore } from './primaryStore.js'
-import type { AutoNumberKind } from './feishuClient.js'
-import { assertPrimaryPermit } from './readModelPermit.js'
+import type { AutoNumberKind } from '@trada/core-db'
 
 import { getCatalog, normalizeFields, type AttachmentValue, type CatalogFields, type RecordKind } from './catalog.js'
 import { HttpError } from './httpError.js'
-import { createReadModelStore, type ReadModelStore, type ReadModelState } from './readModelStore.js'
+
+export type ReadModelState = { status: 'available' | 'archived' | 'missing' }
+export type ReadModelStore = { getState(recordId: string): ReadModelState | null }
+export type PrimaryStore = {
+  autoNumberKinds: readonly AutoNumberKind[]
+  readRequest(actorAuthUserId: string, key: string): unknown
+  execute<T>(actorAuthUserId: string, requestId: string | undefined, payload: unknown, fn: () => T): T
+  usesAutoNumber(kind: string): boolean
+  nextCode(kind: string): string
+  previousAutoNumberCode(recordId: string, kind: string): string | null
+}
 
 export type SyncStatus = 'pending' | 'synced' | 'conflict' | 'error' | 'missing' | 'uncertain'
 export type Availability = 'available' | 'archived'
@@ -201,34 +208,19 @@ function changedFields(before: Partial<CatalogFields>, after: Partial<CatalogFie
   return result
 }
 
-export function createRepository(sqlitePath: string, options: { readModel?: 'isolated'; primary?: boolean; primaryPermit?: ReadModelStartupPermit; autoNumberKinds?: readonly AutoNumberKind[] } | { readModel: 'production'; permit: ReadModelStartupPermit; primary?: never; primaryPermit?: never; autoNumberKinds?: never } = {}): Repository {
-  if (options.readModel !== undefined && options.readModel !== 'isolated' && options.readModel !== 'production') throw new Error('Unknown read-model mode')
-  if (options.readModel === 'isolated' && ['production', 'staging'].includes(process.env.NODE_ENV ?? '')) throw new Error('隔离读取模型禁止在生产或预发环境启用')
-  if (options.readModel === 'production') assertReadModelPermit(options.permit, { sqlitePath }); if (options.primaryPermit) assertPrimaryPermit(options.primaryPermit, { sqlitePath }); else if (options.primary && ['production', 'staging'].includes(process.env.NODE_ENV ?? '')) throw new Error('Primary startup permit required')
+export function createRepository(sqlitePath: string, options: { readModel?: 'isolated' | 'production'; primary?: boolean; autoNumberKinds?: readonly AutoNumberKind[] } = {}): Repository {
   const db = new DatabaseSync(sqlitePath)
-  if (!options.readModel && !(options.primary && options.primaryPermit) && db.prepare("select 1 from sqlite_master where type='table' and name='folio_read_model_batches'").get()) {
-    db.close()
-    throw new Error('此资料库已启用读取模型，必须显式使用有许可的 production 或隔离验收模式打开')
-  }
-  if (options.primary && options.readModel) { db.close(); throw new Error('正式资料模式不能接入只读采集') }
-  if (!options.primary && db.prepare("select 1 from sqlite_master where type='table' and name='folio_primary_settings'").get()) {
-    db.close(); throw new Error('此资料库已启用 Folio 正式资料模式，禁止重新接入来源写入器')
-  }
   const catalogVersion = Number((db.prepare('pragma user_version').get() as DbRow).user_version)
   const hasRecordsTable = Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='folio_records'").get())
   const hasExistingRecords = hasRecordsTable && Boolean(db.prepare('select 1 from folio_records limit 1').get())
   const unifiedProducts = catalogVersion === 4
-  if (unifiedProducts && (!options.primary || !db.prepare("select 1 from sqlite_master where type='table' and name='folio_legacy_product_skus'").get())) {
-    db.close()
-    throw new Error('统一产品资料需要完整的正式资料库及历史规格索引')
-  }
   if (catalogVersion > 4 || catalogVersion < 3 && hasExistingRecords) {
     db.close()
     throw new Error('Folio 资料库仍使用旧字段；请先执行经核对的 SKU 包装字段离线迁移至 catalog v3')
   }
   db.exec(`
     pragma journal_mode = WAL; pragma foreign_keys = on;
-    create table if not exists folio_records (id text primary key, kind text not null check(kind in ('groups','entities','memberships','products','skus','locations')), code text, external_id text unique, fields_json text not null, version integer not null check(version > 0), sync_status text not null check(sync_status in ('pending','synced','conflict','error','missing','uncertain')), availability text not null default 'available' check(availability in ('available','archived')), sync_error text, created_at text not null, updated_at text not null);
+    create table if not exists folio_records (id text primary key, kind text not null check(kind in ('groups','entities','memberships','products','skus','locations','contracts')), code text, external_id text unique, fields_json text not null, version integer not null check(version > 0), sync_status text not null check(sync_status in ('pending','synced','conflict','error','missing','uncertain')), availability text not null default 'available' check(availability in ('available','archived')), sync_error text, created_at text not null, updated_at text not null);
     create table if not exists folio_contacts (id text primary key, entity_id text not null references folio_records(id), name text not null, phone text not null, status text not null check(status in ('使用中','停用')), version integer not null check(version > 0), created_at text not null, updated_at text not null);
     create index if not exists idx_folio_contacts_entity on folio_contacts(entity_id, status);
     create table if not exists folio_contact_revisions (contact_id text not null references folio_contacts(id), version integer not null check(version > 0), snapshot_json text not null, actor_auth_user_id text not null, actor_display_name text, recorded_at text not null, primary key(contact_id,version));
@@ -337,8 +329,9 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
     db.exec(outerTransaction ? 'savepoint repository_write' : 'begin immediate'); transactionDepth += 1
     try { const value = callback(); db.exec(outerTransaction ? 'release repository_write' : 'commit'); return value } catch (error) { try { db.exec(outerTransaction ? 'rollback to repository_write; release repository_write' : 'rollback') } catch { /* Original transaction error remains authoritative. */ } throw error } finally { transactionDepth -= 1 }
   }
-  const primary = options.primary ? createPrimaryStore(db, options.autoNumberKinds) : undefined
-  const readModel = options.readModel ? createReadModelStore(db, transactional) : undefined
+  void options
+  const primary = undefined as PrimaryStore | undefined
+  const readModel = undefined as ReadModelStore | undefined
   const withReadModelState = <T extends { id: string; availability: Availability }>(record: T): T => {
     const state = readModel?.getState(record.id)
     return state ? { ...record, availability: state.status === 'available' ? record.availability : 'archived', readModelState: state } : record

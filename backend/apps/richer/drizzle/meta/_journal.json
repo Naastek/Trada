@@ -239,6 +239,13 @@
       "when": 1793865600000,
       "tag": "0033_folio_automatic_intake",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795500000000,
+      "tag": "0034_core_db_folio_contracts",
+      "breakpoints": true
     }
   ]
 }

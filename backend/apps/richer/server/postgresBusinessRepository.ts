@@ -36,14 +36,9 @@ import { type ContributionSourceData } from './verifiedProfit.js'
 export class PostgresRicherBusinessRepository implements RicherBusinessRepository {
   constructor(readonly pool: Pool | PoolClient) {}
 
-   async assertFolioSourceAvailable(client: Queryable, sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products', sourceId: string) {
-    if ((await client.query('select 1 from folio_intake_sources where source_table=$1 and source_id=$2 and business_ready=false', [sourceTable, sourceId])).rowCount) throw new HttpError(409, '该共同资料尚缺业务配置，不能用于新业务')
-    const [availability, pending] = await Promise.all([
-      client.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', [sourceTable, sourceId]),
-      client.query("select 1 from folio_source_bindings where source_table=$1 and source_id=$2 and status=$3 and coalesce(field_bindings->>'origin','')<>'existing'", [sourceTable, sourceId, 'pending']),
-    ])
-    if (availability.rows[0]?.availability === 'archived') throw new HttpError(409, '该共同资料已在 Folio 归档，不能用于新业务')
-    if (pending.rowCount) throw new HttpError(409, '该共同资料正在登记 Folio，完成前不能用于新业务')
+   async assertFolioSourceAvailable(_client: Queryable, _sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products', _sourceId: string) {
+    // Master data lives directly in the unified Core PG database; no cross-DB intake/polling gate.
+    void _client; void _sourceTable; void _sourceId
   }
 
    async insertContractEvidence(client: PoolClient, contractId: string, revisionId: string, input: ContractEvidenceDocumentInput, actor: RicherActor) {

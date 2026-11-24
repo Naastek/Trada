@@ -1,4 +1,3 @@
-import { FolioIntakePanel } from '../FolioIntakePanel'
 import { useDeferredValue, useEffect, useState, type ReactNode } from "react"
 import { Plus } from "lucide-react"
 import { Button, TextAction } from "@trada/ui/controls"
@@ -102,8 +101,7 @@ export function MasterDataView({
     <WorkspaceTabsPage title="基础档案" label="基础档案分类" options={MASTER_DATA_SECTIONS.map((item) => ({ ...item, label: `${item.label}${counts[item.value]}` }))} value={section} onChange={selectSection} actions={actions}>
     <Stack>
       {notices}
-      {section !== "categories" ? <FolioIntakePanel resource={section === "entities" ? "own_entities" : section === "customerGroups" ? "customer_groups" : section} categories={boot.categories} canConfigure={section === "products" && boot.capabilities.createProducts} /> : null}
-      <Panel title="基础档案（与 Folio 同步）" titleHint="我方主体、往来集团、往来主体与产品由 Folio 统一建档并自动同步到 Richer；品类在本地维护。">
+      <Panel title="基础档案（与 Folio 同库共享）" titleHint="我方主体、往来集团、往来主体与产品由 Folio 统一建档并与 Richer 同库共享；品类在本地维护。">
         <div className="richer-master-summary">
           {MASTER_DATA_SECTIONS.filter((item) => item.value !== "parties").map((item) => <Metric key={item.value} label={item.label} value={`${counts[item.value]} 条`} />)}
         </div>

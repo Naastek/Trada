@@ -1,0 +1,437 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
+import express from 'express'
+import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
+import { getTradaApp } from '@trada/shared/appManifest'
+import { AUTO_NUMBER_KINDS } from '@trada/core-db'
+import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
+import { requiredCapabilities } from './capabilityPolicy.js'
+import { catalogGroupingFields, isActiveRecordKind, isRecordKind, normalizeFields, unifiedCatalogs } from './catalog.js'
+import type { FolioAccountDirectoryEntry } from './createApp.js'
+import { HttpError } from './httpError.js'
+import type { PostgresFolioRepository } from './postgresRepository.js'
+
+const appDefinition = getTradaApp('folio')
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const ALLOWED_ATTACHMENT_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
+
+export interface CreateCoreFolioAppOptions extends AuthOptions {
+  labelToken?: string
+  actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]>
+}
+
+function parseVersion(value: unknown, label = '版本号') {
+  if (!Number.isInteger(value) || Number(value) < 1) throw new HttpError(400, `${label}无效`)
+  return Number(value)
+}
+
+function parseKind(value: string) {
+  if (!isRecordKind(value)) throw new HttpError(404, '资料类别不存在')
+  return value
+}
+
+function parseEditableKind(value: string) {
+  if (!isActiveRecordKind(value) || value === 'skus') throw new HttpError(404, '资料类别不存在')
+  return value
+}
+
+function fieldsForCreate(recordKind: ReturnType<typeof parseKind>, value: unknown) {
+  const raw: Record<string, unknown> | unknown =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? { ...(value as Record<string, unknown>) }
+      : value
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    const fields = raw as Record<string, unknown>
+    if (fields['资料状态'] == null) fields['资料状态'] = '正常'
+  }
+  return normalizeFields(recordKind, raw, true)
+}
+
+export function createCoreFolioApp(repository: PostgresFolioRepository, options: CreateCoreFolioAppOptions = {}) {
+  const app = express()
+  app.use((request, response, next) => {
+    if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store')
+    next()
+  })
+  app.disable('x-powered-by')
+
+  app.get('/api/health', (_request, response) => {
+    response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled, storage: 'core-pg' })
+  })
+
+  // Narrow Label catalog endpoint reading directly from Core PG
+  app.get('/internal/label/catalog', async (request, response, next) => {
+    try {
+      const provided = request.get('x-folio-service-token')
+      const expected = options.labelToken
+      const a = Buffer.from(provided ?? '')
+      const b = Buffer.from(expected ?? '')
+      if (!a.length || !b.length || a.length !== b.length || !timingSafeEqual(a, b)) {
+        throw new HttpError(401, 'Folio 服务认证失败')
+      }
+      const [records, allContacts] = await Promise.all([repository.listRecords(), repository.listContacts()])
+      const entities = records
+        .filter((r) => r.kind === 'entities' && r.availability === 'available' && r.fields['资料状态'] === '正常' && typeof r.fields['全名'] === 'string' && r.fields['全名'].trim())
+        .map((r) => ({
+          id: r.id,
+          version: r.version,
+          code: r.code,
+          name: String(r.fields['全名']),
+          usage: Array.isArray(r.fields['主体用途']) ? r.fields['主体用途'] : [],
+        }))
+      const available = new Map(entities.map((e) => [e.id, e.version]))
+      const contacts = allContacts.flatMap((contact) => {
+        const entityVersion = available.get(contact.entityId)
+        if (contact.status !== '正常' || entityVersion === undefined) return []
+        const base = { version: contact.version, name: contact.name, entityId: contact.entityId, entityVersion }
+        const roles = (contact.rolePhones ?? []).map(({ role, phone }) => ({
+          ...base,
+          role,
+          phone,
+          id: createHash('sha256').update(JSON.stringify([contact.id, role])).digest('hex'),
+        }))
+        return contact.phone ? [{ ...base, id: contact.id, phone: contact.phone }, ...roles] : roles
+      })
+      response.json({ entities, contacts })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // Internal PassAuth capability routes
+  const capRouter = express.Router()
+  capRouter.use('/users/:authUserId/capabilities', (request, _response, next) => {
+    if (!hasValidInternalPlatformToken(request.get(INTERNAL_PLATFORM_TOKEN_HEADER), options.internalToken ?? '')) {
+      next(new HttpError(401, '内部管理认证失败'))
+      return
+    }
+    next()
+  })
+  capRouter.use(express.json({ limit: '16kb' }))
+  capRouter.get('/users/:authUserId/capabilities', async (request, response, next) => {
+    try {
+      if (request.query.targetIsPlatformAdmin !== 'true' && request.query.targetIsPlatformAdmin !== 'false') {
+        throw new HttpError(400, '账号类型无效')
+      }
+      const state = await repository.getCapabilityState(
+        String(request.params.authUserId),
+        request.query.targetIsPlatformAdmin === 'true',
+      )
+      response.json(state)
+    } catch (error) {
+      next(error)
+    }
+  })
+  capRouter.put('/users/:authUserId/capabilities', async (request, response, next) => {
+    try {
+      const state = await repository.setCapabilityState(String(request.params.authUserId), request.body)
+      response.json(state)
+    } catch (error) {
+      next(error)
+    }
+  })
+  app.use('/internal/platform', capRouter)
+
+  app.use('/api', express.json({ limit: '256kb' }))
+  app.use('/api', async (request, _response, next) => {
+    try {
+      await attachActor(request as AuthenticatedRequest, options)
+      next()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/capabilities', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const state = await repository.getCapabilityState(actor.authUserId, actor.isPlatformAdmin)
+      response.json({ permissionKeys: state.effectivePermissionKeys })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.use('/api', async (request, _response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      for (const key of requiredCapabilities(request)) {
+        await repository.assertCapability(actor, key)
+      }
+      next()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/bootstrap', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const capState = await repository.getCapabilityState(actor.authUserId, actor.isPlatformAdmin)
+      const canView = capState.effectivePermissionKeys.includes('records.view')
+      const records = canView ? await repository.listRecords() : []
+      response.json({
+        masterDataMode: 'core-pg',
+        autoNumberKinds: [...AUTO_NUMBER_KINDS],
+        actor: {
+          authUserId: actor.authUserId,
+          displayName: actor.displayName,
+          isPlatformAdmin: actor.isPlatformAdmin,
+          canEdit: actor.canEdit,
+          permissionKeys: capState.effectivePermissionKeys,
+        },
+        catalogs: unifiedCatalogs,
+        records,
+        sync: { configured: false, running: false, conflicts: [], counts: {} },
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/catalog-grouping/:kind', async (request, response, next) => {
+    try {
+      const fields = catalogGroupingFields(String(request.params.kind), true)
+      const field = await repository.getCatalogGrouping(String(request.params.kind))
+      response.set('Cache-Control', 'no-store').json({ field: fields.includes(field) ? field : '' })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/api/catalog-grouping/:kind', async (request, response, next) => {
+    try {
+      requireEditor(request as AuthenticatedRequest)
+      const fields = catalogGroupingFields(String(request.params.kind), true)
+      const field: unknown = request.body?.field
+      if (typeof field !== 'string' || (field !== '' && !fields.includes(field))) {
+        throw new HttpError(400, '分组字段无效')
+      }
+      await repository.setCatalogGrouping(String(request.params.kind), field)
+      response.json({ field })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/records/:kind/:id', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const record = await repository.getRecord(parseKind(String(request.params.kind)), String(request.params.id))
+      response.json({ record })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/records/:kind/:id/impact', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const recordKind = parseKind(String(request.params.kind))
+      const id = String(request.params.id)
+      const [references, contacts] = await Promise.all([
+        repository.listReferences(id),
+        recordKind === 'entities' ? repository.listContacts(id) : Promise.resolve([]),
+      ])
+      response.json({
+        references: [
+          ...references,
+          ...contacts.map((c) => ({ id: c.id, kind: 'contacts', code: null, label: c.name })),
+        ],
+        sourceMappings: [],
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/records/:kind/:id/history', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const recordKind = parseKind(String(request.params.kind))
+      const id = String(request.params.id)
+      const [revisions, changes] = await Promise.all([
+        repository.listRecordRevisions(recordKind, id),
+        repository.listRecordChanges(recordKind, id),
+      ])
+      response.json({ revisions, changes })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/history', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const q = request.query
+      const page = await repository.listHistory({
+        kind: typeof q.kind === 'string' ? parseKind(q.kind) : undefined,
+        recordId: typeof q.recordId === 'string' ? q.recordId : undefined,
+        limit: typeof q.limit === 'string' ? Number(q.limit) : undefined,
+      })
+      response.json(page)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/records/:kind', async (request, response, next) => {
+    try {
+      const actor = requireEditor(request as AuthenticatedRequest)
+      const recordKind = parseEditableKind(String(request.params.kind))
+      const record = await repository.createRecord({
+        kind: recordKind,
+        fields: fieldsForCreate(recordKind, request.body?.fields),
+        actorAuthUserId: actor.authUserId,
+        actorDisplayName: actor.displayName,
+      })
+      response.status(201).json({ record })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/api/records/:kind/:id', async (request, response, next) => {
+    try {
+      const actor = requireEditor(request as AuthenticatedRequest)
+      const recordKind = parseEditableKind(String(request.params.kind))
+      const id = String(request.params.id)
+      const expectedVersion = parseVersion(request.body?.version)
+      const fields = normalizeFields(recordKind, request.body?.fields, true, true)
+      if (fields['资料状态'] === null) {
+        const current = await repository.getRecord(recordKind, id)
+        fields['资料状态'] = current.availability === 'archived' ? '归档' : '正常'
+      }
+      const record = await repository.updateRecord({
+        kind: recordKind,
+        id,
+        fields,
+        expectedVersion,
+        actorAuthUserId: actor.authUserId,
+        actorDisplayName: actor.displayName,
+      })
+      response.json({ record, projection: { status: 'unconfigured', errors: 0, conflicts: 0 } })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/contacts', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const entityId = typeof request.query.entityId === 'string' ? request.query.entityId : undefined
+      response.json({ contacts: await repository.listContacts(entityId) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/contacts/:id/revisions', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      response.json({ revisions: await repository.listContactRevisions(String(request.params.id)) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/contacts', async (request, response, next) => {
+    try {
+      const actor = requireEditor(request as AuthenticatedRequest)
+      const input = request.body ?? {}
+      const contact = await repository.createContact({
+        entityId: input.entityId,
+        name: input.name,
+        phone: input.phone,
+        rolePhones: input.rolePhones,
+        status: input.status ?? '正常',
+        actorAuthUserId: actor.authUserId,
+        actorDisplayName: actor.displayName,
+      })
+      response.status(201).json({ contact })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/api/contacts/:id', async (request, response, next) => {
+    try {
+      const actor = requireEditor(request as AuthenticatedRequest)
+      const input = request.body ?? {}
+      const contact = await repository.updateContact(String(request.params.id), parseVersion(input.version), {
+        entityId: input.entityId,
+        name: input.name,
+        phone: input.phone,
+        rolePhones: input.rolePhones,
+        status: input.status ?? '正常',
+        actorAuthUserId: actor.authUserId,
+        actorDisplayName: actor.displayName,
+      })
+      response.json({ contact })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/tasks', (_request, response) => {
+    response.json({ tasks: [], counts: { pending: 0, unread: 0 } })
+  })
+  app.get('/api/tasks/counts', (_request, response) => {
+    response.json({ counts: { pending: 0, unread: 0 } })
+  })
+  app.get('/api/sync', (_request, response) => {
+    response.json({ configured: false, running: false, conflicts: [], counts: {} })
+  })
+
+  app.post('/api/attachments', express.raw({ type: '*/*', limit: `${MAX_ATTACHMENT_BYTES}b` }), async (request, response, next) => {
+    try {
+      const actor = requireEditor(request as AuthenticatedRequest)
+      const encoded = request.header('x-file-name')
+      if (!encoded) throw new HttpError(400, '缺少 x-file-name')
+      let name = ''
+      try {
+        name = decodeURIComponent(encoded).trim()
+      } catch {
+        throw new HttpError(400, 'x-file-name 无效')
+      }
+      if (!name || name.length > 255 || /[\\/\0]/.test(name)) throw new HttpError(400, '附件名称无效')
+      const type = (request.header('content-type') ?? '').split(';')[0].trim().toLowerCase()
+      if (!ALLOWED_ATTACHMENT_TYPES.has(type)) throw new HttpError(400, '不支持的附件类型')
+      if (!Buffer.isBuffer(request.body) || request.body.length === 0 || request.body.length > MAX_ATTACHMENT_BYTES) {
+        throw new HttpError(400, '附件大小无效')
+      }
+      const attachment = await repository.uploadAttachment({
+        data: request.body,
+        name,
+        type,
+        actorAuthUserId: actor.authUserId,
+      })
+      response.status(201).json({ attachment })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // Per user's confirmed scope: all authenticated Folio users with records.view can view/download contract originals
+  app.get('/api/attachments/:fileToken', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const downloaded = await repository.downloadAttachment(String(request.params.fileToken))
+      response.type(downloaded.type)
+      response.setHeader('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(downloaded.name)}`)
+      response.send(Buffer.from(downloaded.data))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.use((error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
+    void _next
+    const status = error instanceof HttpError ? error.status : 500
+    if (status === 500) console.error('folio.request_failed', error instanceof Error ? error.name : 'unknown')
+    response.status(status).json({
+      message: error instanceof Error && status < 500 ? error.message : 'Folio 服务暂时不可用',
+    })
+  })
+
+  return app
+}

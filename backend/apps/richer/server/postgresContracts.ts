@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type PoolClient,type QueryResultRow } from 'pg'
+import { upsertFolioContractFromRicher } from '@trada/core-db'
 import type { ContractEvidenceDocumentInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateLegalContractInput,CreateOtherCostInput,ExecutionBasisInput,ReconcileOtherCostInput,ReviseLegalContractInput,UpdateDraftLegalContractInput } from './businessRepository.js'
 import type { LegalContract,RicherActor,RicherDocument,TradeDeal } from './domain.js'
 import { HttpError } from './httpError.js'
@@ -172,16 +173,92 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
       if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
       const id = randomUUID()
       const revisionId = randomUUID()
-      const contractNumber = required(input.contractNumber, '合同编号', 120)
+      const rawContractNumber = input.contractNumber?.trim() ?? ''
+      if (!rawContractNumber && contractStructure !== 'framework') {
+        throw new HttpError(400, '合同编号不能为空')
+      }
+      if (rawContractNumber.length > 120) throw new HttpError(400, '合同编号长度不能超过 120')
       const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null
       const effectiveDate = input.effectiveDate ? validDate(input.effectiveDate, '生效日期') : null
       const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
       const productIds = await this.contractProductIds(client, input.productIds, deal)
+
+      // Same-DB single-transaction write/bind to folio.contracts when Core PG folio schema is present
+      let folioContractId: string | null = input.folioContractId?.trim() || null
+      let folioCode: string | null = null
+      let inheritedFolioFile: { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string } | null = null
+      const hasFolioContracts = await client.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
+      if (hasFolioContracts && (folioContractId || (commercial.ownEntityId && commercial.partyId))) {
+        const canAutoCreate = folioContractId
+          ? true
+          : Boolean(
+              (await client.query('select 1 from folio.records where id=$1', [commercial.ownEntityId])).rowCount &&
+              (await client.query('select 1 from folio.records where id=$1', [commercial.partyId])).rowCount,
+            )
+        if (canAutoCreate) {
+          const validFolioProducts: string[] = []
+          for (const pid of productIds) {
+            if ((await client.query('select 1 from folio.records where id=$1', [pid])).rowCount) validFolioProducts.push(pid)
+          }
+          const validFolioGroup = deal.customerGroupId && (await client.query('select 1 from folio.records where id=$1', [deal.customerGroupId])).rowCount
+            ? deal.customerGroupId
+            : null
+          const folioContract = await upsertFolioContractFromRicher(client, {
+            folioContractId,
+            direction: input.direction,
+            contractStructure,
+            title: rawContractNumber
+              ? `${input.direction === 'purchase' ? '采购' : '销售'}${contractStructure === 'framework' ? '框架' : '正式'}合同 ${rawContractNumber}`
+              : `${input.direction === 'purchase' ? '采购' : '销售'}${contractStructure === 'framework' ? '框架' : '正式'}合同`,
+            originalContractNumber: rawContractNumber || null,
+            ownEntityId: commercial.ownEntityId!,
+            counterpartyEntityId: commercial.partyId,
+            customerGroupId: validFolioGroup,
+            productIds: validFolioProducts,
+            signedDate,
+            effectiveDate,
+            expiryDate,
+            currency: commercial.currency ?? null,
+            totalAmount: commercial.totalAmount != null ? Number(commercial.totalAmount) : null,
+            mainFile: input.mainDocument
+              ? {
+                  fileName: input.mainDocument.fileName,
+                  mimeType: input.mainDocument.mimeType,
+                  byteSize: input.mainDocument.byteSize,
+                  sha256: input.mainDocument.sha256,
+                  storageKey: input.mainDocument.storageKey,
+                  ownerAuthUserId: actor.authUserId,
+                }
+              : null,
+            actorAuthUserId: actor.authUserId,
+            actorDisplayName: actor.displayName,
+          })
+          folioContractId = folioContract.id
+          folioCode = folioContract.code
+          if (!input.mainDocument && folioContract.files.length > 0) {
+            const f = folioContract.files[0]!
+            inheritedFolioFile = {
+              fileName: f.fileName,
+              mimeType: f.mimeType,
+              byteSize: f.byteSize,
+              sha256: f.sha256,
+              storageKey: f.storageKey,
+            }
+          }
+        }
+      }
+
+      const contractNumber = rawContractNumber || folioCode || `FW-${id.slice(0, 8)}`
       const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
       try {
-        await client.query('insert into legal_contracts(id,deal_id,direction,contract_structure,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,owner_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)', [id, deal.id, input.direction, contractStructure, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
+        await client.query('insert into legal_contracts(id,deal_id,direction,contract_structure,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,owner_auth_user_id,folio_contract_id,folio_code) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)', [id, deal.id, input.direction, contractStructure, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId, folioContractId, folioCode])
         await client.query("insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,1,'initial','初始版本',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,'draft',$22)", [revisionId, id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
+        if (input.mainDocument) {
+          await this.insertContractEvidence(client, id, revisionId, { ...input.mainDocument, documentKind: input.mainDocument.documentKind ?? 'main_contract' }, actor)
+        } else if (inheritedFolioFile) {
+          await this.insertContractEvidence(client, id, revisionId, { ...inheritedFolioFile, documentKind: 'main_contract' }, actor)
+        }
         for (const [sortOrder, productId] of productIds.entries()) {
           await client.query('insert into legal_contract_products(contract_id,product_id,sort_order) values($1,$2,$3)', [id, productId, sortOrder])
           await client.query('insert into legal_contract_revision_products(contract_revision_id,product_id,sort_order) values($1,$2,$3)', [revisionId, productId, sortOrder])

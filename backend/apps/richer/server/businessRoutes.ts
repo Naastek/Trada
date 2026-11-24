@@ -322,7 +322,12 @@ function parseSettlementPeriod(value: unknown): CreateSettlementPeriodInput {
 
 function parseLegalContract(value: unknown): CreateLegalContractInput {
   const body = objectValue(value)
-  return { dealId: stringValue(body.dealId, 'dealId')!, productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractStructure: enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
+  const contractStructure = enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const)
+  const contractNumber = contractStructure === 'framework'
+    ? (stringValue(body.contractNumber, 'contractNumber', { required: false, max: 120 }) ?? '')
+    : stringValue(body.contractNumber, 'contractNumber', { max: 120 })!
+  const folioContractId = stringValue(body.folioContractId, 'folioContractId', { required: false, max: 120 })
+  return { dealId: stringValue(body.dealId, 'dealId')!, productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractStructure, contractNumber, ...(folioContractId ? { folioContractId } : {}), ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
 }
 
 function parseDraftLegalContract(value: unknown): UpdateDraftLegalContractInput {

@@ -106,7 +106,7 @@ export type ContractCommercialInput = {
   executionEndDate?: string
   directCosts?: Array<{ label: string; amount: string }>
 }
-export type CreateLegalContractInput = ContractCommercialInput & { dealId: string; productIds?: string[]; direction: 'purchase' | 'sale'; contractStructure: LegalContract['contractStructure']; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
+export type CreateLegalContractInput = ContractCommercialInput & { dealId: string; productIds?: string[]; direction: 'purchase' | 'sale'; contractStructure: LegalContract['contractStructure']; contractNumber: string; folioContractId?: string; mainDocument?: ContractMainDocumentInput; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
 export type UpdateDraftLegalContractInput = ContractCommercialInput & { productIds?: string[]; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
 export type ReviseLegalContractInput = Partial<ContractCommercialInput> & { productIds?: string[]; amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
 export type ContractMainDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; documentKind?: 'main_contract' | 'quotation' | 'addendum' }

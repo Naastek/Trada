@@ -123,6 +123,8 @@ export type LegalContract = {
   partyId: string
   customerTitleId: string | null
   contractNumber: string
+  folioContractId?: string | null
+  folioCode?: string | null
   currency: Currency | null
   quantity: string | null
   quantityUnit: string | null

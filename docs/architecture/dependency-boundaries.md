@@ -18,6 +18,9 @@ backend/apps/*
 backend/apps/expenses and backend/apps/buttercheck
   -> packages/document-text for business-neutral PDF/image text extraction
 
+backend/apps/folio, backend/apps/richer, backend/apps/stoka, and backend/apps/formdesk
+  -> packages/trada-core-db for shared Core PostgreSQL schema, native FG/FE/FP/FL/FC sequences, and same-DB contract transactions
+
 trada/foundation/backend-kit
   -> trada/foundation/shared pure utilities
   -> trada/foundation/contracts wire DTOs

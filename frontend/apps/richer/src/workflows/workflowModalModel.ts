@@ -173,6 +173,7 @@ export function recognizedContractEntries(recognition: ContractRecognition) {
 export function emptyWorkflowForm(): Record<string, string> {
   return {
     primaryAttachmentId: "",
+    folioContractId: "",
     replacesDocumentId: "",
     name: "",
     roles: "customer",

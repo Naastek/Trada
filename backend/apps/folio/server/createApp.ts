@@ -9,7 +9,7 @@ import { CATALOGS, catalogGroupingFields, unifiedCatalogs, isActiveRecordKind, i
 import { HttpError } from './httpError.js'
 import type { ProjectionStatus, ResolveProjectionConflictInput, ResolveProjectionConflictResult } from './projectionService.js'
 import type { FolioTaskStatus, Repository } from './repository.js'
-import type { DeliveryJob } from './primaryStore.js'
+type DeliveryJob = { recordId: string; kind: string; version: number; target: string; state: string; error: string | null; finishedAt: string | null }
 import { createDeletionNoticeRoutes } from './deletionNoticeRoutes.js'
 
 const appDefinition = getTradaApp('folio')

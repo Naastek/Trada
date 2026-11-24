@@ -577,6 +577,8 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
       ...commercial(row, currentRevision?.id),
       partyId: row.party_id,
       contractNumber: row.contract_number,
+      folioContractId: (row as ContractRow & { folio_contract_id?: string | null }).folio_contract_id ?? null,
+      folioCode: (row as ContractRow & { folio_code?: string | null }).folio_code ?? null,
       signedDate: row.signed_date,
       effectiveDate: row.effective_date,
       expiryDate: row.expiry_date,

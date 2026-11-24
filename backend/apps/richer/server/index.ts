@@ -1,5 +1,6 @@
 import { createApp } from './createApp.js'
 import pg from 'pg'
+import { ensureCoreSchema } from '@trada/core-db'
 
 import { PostgresProfileRepository } from './profileRepository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
@@ -13,6 +14,7 @@ import { PostgresInputDraftRepository } from './inputDraftRepository.js'
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 const pool = new pg.Pool({ connectionString: config.databaseUrl })
+await ensureCoreSchema(pool)
 const profileRepository = new PostgresProfileRepository(pool)
 const businessRepository = new PostgresRicherBusinessRepository(pool)
 const inputDraftRepository = new PostgresInputDraftRepository(pool)
@@ -29,10 +31,7 @@ await runPendingDocumentCleanup(businessRepository, documentStorage)
 
 const server = createApp({
   internalPlatformToken: config.internalPlatformToken,
-  folioServiceToken: config.folioServiceToken,
-  folioApiBaseUrl: config.folioApiBaseUrl,
-  folioManagedSourcesPath: config.folioManagedSourcesPath,
-  folioProjectionPool: pool,
+  coreDbPool: pool,
   profileRepository,
   businessRepository,
   documentStorage,
