@@ -1,8 +1,6 @@
 import { PageActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { HelpTip } from '@trada/ui/surfaces'
-import { FolioNumber } from '../../components/FolioNumber'
-import { FolioBindingDialog } from '../../components/FolioBindingDialog'
 import { goToFolioCreate } from '../../components/folioNavigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
@@ -84,7 +82,6 @@ function productFallback(productId: string): Product {
 const supplyPriorityHelp = '备选产品配置仅保留为参考。当前库存预测和缺口计算按各产品独立计算，不自动替代。'
 
 export function CustomerCenterPage({ data, reload, title = '客户中心', canManage = true }: { data: AppData; reload: () => Promise<void>; title?: string; canManage?: boolean }) {
-  const [associateCustomer, setAssociateCustomer] = useState(false)
   const [selectedCustomerId, setSelectedCustomerId] = useState(() => {
     const requestedCustomerId = readCustomerId()
     return data.customers.some((row) => row.id === requestedCustomerId) ? requestedCustomerId : data.customers[0]?.id ?? ''
@@ -429,7 +426,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
   }
 
   return (
-    <><FolioBindingDialog sourceTable="customers" open={associateCustomer} existing={selectedCustomer ? { sourceId: selectedCustomer.id, name: selectedCustomer.customer_name, fields: { customerName: selectedCustomer.customer_name } } : undefined} onClose={() => setAssociateCustomer(false)} onSaved={reload} />
     <WorkspaceTabsPage
       title={title}
       label="客户配置"
@@ -469,7 +465,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                 titleHint="当前客户的配置会保存在客户维度，不会影响其他客户。"
 
               >
-                <div>Folio 资料编号：<FolioNumber table="customers" sourceId={selectedCustomer.id} onAssociate={canManage ? () => setAssociateCustomer(true) : undefined} /></div>
                 <div className="customer-management-summary" aria-label={`${selectedCustomer.customer_name} 配置摘要`}>
                   <span><small>供应产品</small><strong>{selectedBindings.length}</strong></span>
                   <span><small>备选产品</small><strong>{acceptedDrafts.reduce((sum, draft) => sum + draft.substituteProductIds.length, 0)}</strong></span>
@@ -495,10 +490,10 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                   </Button>
                 </FormActions></div> : null}
               </Panel> : null}
-            </> : <EmptyState title="还没有客户" message="请在 Folio 新增有效客户集团，应用同步后按已有客户权限自动显示。" />}
+            </> : <EmptyState title="还没有客户" message="请在 Folio 新增有效客户集团后在核心库中选用。" />}
         </div>
       </Stack>
-    </WorkspaceTabsPage></>
+    </WorkspaceTabsPage>
   )
 }
 

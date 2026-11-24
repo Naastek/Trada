@@ -74,12 +74,10 @@ const envSchema = z.object({
   NODE_ENV: z.string().default(''),
   PORT: z.coerce.number().default(3000),
   DATABASE_URL: z.string().default('postgres://stoka:stoka@localhost:5432/stoka'),
+  STOKA_DB_SCHEMA: z.string().regex(/^[a-z_][a-z0-9_]*$/).default('stoka'),
   SESSION_SECRET: z.string().default(devSessionSecret),
   AUTH_BRIDGE_SECRET: z.string().optional(),
   TRADA_INTERNAL_TOKEN: z.string().optional(),
-  FOLIO_SERVICE_TOKEN: z.string().optional(),
-  FOLIO_API_BASE_URL: z.string().optional(),
-  FOLIO_MANAGED_SOURCES_PATH: z.string().optional(),
   PLATFORM_AUTH_MODE: z.enum(['off', 'bridge', 'required']).default('bridge'),
   PLATFORM_AUTH_VERIFY_URL: z.string().optional(),
   PLATFORM_SESSION_COOKIE_NAME: z.string().default('passauth_session'),
@@ -103,9 +101,6 @@ const parsedEnv = envSchema.parse(process.env)
 const sessionSecret = process.env.SESSION_SECRET?.trim()
 const authBridgeSecret = process.env.AUTH_BRIDGE_SECRET?.trim()
 const internalToken = process.env.TRADA_INTERNAL_TOKEN?.trim()
-const folioServiceToken = process.env.FOLIO_SERVICE_TOKEN?.trim()
-const folioApiBaseUrl = process.env.FOLIO_API_BASE_URL?.trim()
-const folioManagedSourcesPath = process.env.FOLIO_MANAGED_SOURCES_PATH?.trim()
 const initialAdminPassword = process.env.INITIAL_ADMIN_PASSWORD?.trim()
 const platformAuthMode = process.env.PLATFORM_AUTH_MODE?.trim()
 const feishuAppId = process.env.STOKA_FEISHU_APP_ID?.trim()
@@ -115,9 +110,6 @@ if (isProductionLikeEnvironment(parsedEnv.NODE_ENV)) {
   assertStrongProductionSecret('SESSION_SECRET', sessionSecret)
   assertStrongProductionSecret('AUTH_BRIDGE_SECRET', authBridgeSecret)
   assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalToken)
-  if (folioServiceToken) assertStrongProductionSecret('FOLIO_SERVICE_TOKEN', folioServiceToken)
-  if (folioServiceToken && !folioManagedSourcesPath) throw new Error('FOLIO_MANAGED_SOURCES_PATH 在启用 Folio 投影时必须配置')
-  if (folioManagedSourcesPath && !folioManagedSourcesPath.startsWith('/')) throw new Error('FOLIO_MANAGED_SOURCES_PATH 在生产环境必须是绝对路径')
 
   if (initialAdminPassword) {
     assertStrongProductionSecret('INITIAL_ADMIN_PASSWORD', initialAdminPassword)
@@ -155,9 +147,6 @@ export const env = {
   ...parsedEnv,
   AUTH_BRIDGE_SECRET: parsedEnv.AUTH_BRIDGE_SECRET?.trim() || parsedEnv.SESSION_SECRET,
   TRADA_INTERNAL_TOKEN: parsedEnv.TRADA_INTERNAL_TOKEN?.trim() || 'dev-internal-token',
-  FOLIO_SERVICE_TOKEN: folioServiceToken || undefined,
-  FOLIO_API_BASE_URL: folioApiBaseUrl || undefined,
-  FOLIO_MANAGED_SOURCES_PATH: folioManagedSourcesPath || undefined,
   PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
   COMPAT_USER_PASSWORDS_JSON: compatUserPasswordsJson,
   STOKA_FEISHU_APP_ID: feishuAppId || undefined,

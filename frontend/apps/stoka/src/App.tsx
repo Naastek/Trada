@@ -1,4 +1,3 @@
-import { FolioIntakePanel } from './components/FolioIntakePanel'
 import { readStoredRestoreReloginMarker, writeStoredRestoreReloginMarker, clearStoredRestoreReloginMarker } from './restoreReloginMarker'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
@@ -12,7 +11,7 @@ import { dataReadActivity } from './api/dataReadActivity'
 import { StokaBackendReadStatus } from './components/StokaBackendReadStatus'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { LogOut, Ellipsis } from 'lucide-react'
+import { LogOut } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { replaceSearchParams } from '@trada/shared/navigationState'
@@ -44,7 +43,6 @@ import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { HelpTip } from '@trada/ui/surfaces'
 import { FloatingToolbar } from '@trada/ui/floating'
 import { SyncStatusBar } from '@trada/ui/syncStatus'
-import { DeletionNoticeCenter, type DeletionNoticeAdapter } from '@trada/ui/deletionNotices'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
@@ -265,12 +263,6 @@ function StokaWorkspace({
   const { data, loading, loadError, commonDataError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: eventsReady })
   const [personalPlanActive, setPersonalPlanActive] = useState(false)
   const planPublication = usePlanPublication(user.id, eventsReady && !isReadOnlyPreviewActive())
-  const deletionNoticeAdapter = useMemo<DeletionNoticeAdapter>(() => ({
-    load: (signal) => requestJson('/trada/folio/api/deletion-notices?app=stoka', { signal }),
-    markRead: (id) => requestJson(`/trada/folio/api/deletion-notices/${encodeURIComponent(id)}/read?app=stoka`, { method: 'POST', body: JSON.stringify({}) }),
-    restore: (id, version) => requestJson(`/trada/folio/api/deletions/${encodeURIComponent(id)}/restore`, { method: 'POST', body: JSON.stringify({ version }) }),
-    bindRestore: (id, version, externalId) => requestJson(`/trada/folio/api/deletions/${encodeURIComponent(id)}/restore-binding`, { method: 'POST', body: JSON.stringify({ version, externalId, confirmed: true }) }),
-  }), [])
   useEffect(() => {
     const handleSharedChange = () => setPersonalPlanActive(Boolean(getPlanViewToken()))
     const reset = (event: Event) => {
@@ -864,14 +856,12 @@ function StokaWorkspace({
             onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
           />
         ) : null}
-        <div className="stoka-plan-toolbar__notices"><DeletionNoticeCenter identityKey={isReadOnlyPreviewActive() ? null : user.id} adapter={deletionNoticeAdapter} mobileTrigger={{ label: '更多', icon: <Ellipsis aria-hidden="true" size={16} /> }} /></div>
         </div>
       </FloatingToolbar>
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
         <Suspense fallback={<PageLoadingFallback />}>
           <div className="stoka-common-data-notices">
             {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}
-            {activeView !== 'products' && activeView !== 'warehouses' ? <FolioIntakePanel resource="all" canConfigure={false} /> : null}
           </div>
           {renderActiveView()}
         </Suspense>

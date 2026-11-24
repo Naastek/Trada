@@ -5,10 +5,14 @@ import { ensureCoreSchema, syncSequencesToMax, type AutoNumberKind } from './seq
 import { createFolioContract, upsertFolioFile } from './contracts.js'
 
 export interface MigrationOptions {
-  /** Path to the read-only folio.sqlite snapshot (optional if migrating Richer contracts only). */
+  /** Path to the read-only folio.sqlite snapshot (optional if migrating Richer/Stoka only). */
   folioSqlitePath?: string
-  /** Target unified Core PostgreSQL pool (hosts both `folio` and `richer` tables). */
+  /** Target unified Core PostgreSQL pool (hosts `folio`, `public` Richer, and `stoka` tables). */
   pool: Pool
+  /** Optional read-only source pool for standalone Stoka PostgreSQL (migrates real feishuSheets inventory/shipment/config tables into `stoka` schema; skips mock customer_plans / actual_pickups). */
+  stokaSourcePool?: Pool
+  /** Target schema for Stoka tables inside Core PostgreSQL (default: `stoka`). */
+  stokaTargetSchema?: string
   /** When true, runs inside a rolled-back transaction and returns the full reconciliation report without modifying data. */
   dryRun?: boolean
   /** Actor ID recorded on migration-created contract rows. */
@@ -26,6 +30,12 @@ export interface ContractMergeGroupReport {
   mainFileName: string | null
 }
 
+export interface StokaTableMigrationStats {
+  inserted: number
+  unchanged: number
+  conflicted: number
+}
+
 export interface CoreMigrationReport {
   dryRun: boolean
   folioRecordsMigrated: number
@@ -38,6 +48,7 @@ export interface CoreMigrationReport {
   richerContractsMergedIntoFolio: number
   richerContractsBound: number
   contractMergeGroups: ContractMergeGroupReport[]
+  stokaTablesMigrated: Record<string, StokaTableMigrationStats>
   sequenceWatermarks: Record<AutoNumberKind, number>
 }
 
@@ -457,15 +468,234 @@ async function migrateRicherContractsIntoFolio(client: PoolClient, actorAuthUser
 }
 
 /**
+ * Real Stoka operational tables to migrate from standalone Stoka PostgreSQL into Core PG `stoka` schema.
+ * Explicitly excludes unlaunched mock `customer_plans` / `actual_pickups`.
+ * Preserves weekly 《Stoka库存与船期》 (`feishuSheets`) inventory, shipment, config, and legacy `folio_source_bindings`
+ * identity bridge rows so existing Stoka IDs resolve live names & statuses from `folio.records`.
+ */
+const STOKA_REAL_TABLES = [
+  'users',
+  'products',
+  'product_units',
+  'pending_product_specifications',
+  'customers',
+  'user_customer_scopes',
+  'user_permission_overrides',
+  'user_preferences',
+  'user_default_managed_customers',
+  'user_responsible_customers',
+  'product_customer_bindings',
+  'product_customer_substitutions',
+  'warehouses',
+  'folio_source_bindings',
+  'business_calendar_days',
+  'parameters',
+  'inventories',
+  'inventory_snapshots',
+  'shipment_schedule_snapshots',
+  'shipment_schedule_lines',
+  'feishu_inventory_settings',
+  'shipments',
+  'shipment_import_mapping_revisions',
+  'shipment_import_mappings',
+  'folio_business_snapshots',
+] as const
+
+const STOKA_JSON_COLUMNS: Readonly<Record<string, ReadonlySet<string>>> = {
+  folio_source_bindings: new Set(['field_bindings', 'record_versions']),
+  shipment_schedule_snapshots: new Set(['sheet_sources', 'warnings']),
+  feishu_inventory_settings: new Set(['source_rules']),
+  shipment_import_mapping_revisions: new Set(['mappings']),
+  folio_business_snapshots: new Set(['references', 'fields']),
+}
+
+function normalizeComparableValue(value: unknown): unknown {
+  if (value === null || value === undefined) return null
+  if (value instanceof Date) return value.toISOString()
+  if (typeof value === 'bigint') return value.toString()
+  if (typeof value === 'number') return String(value)
+  if (Array.isArray(value)) return value.map(normalizeComparableValue)
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    return Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((k) => [k, normalizeComparableValue(record[k])]),
+    )
+  }
+  return value
+}
+
+function sameRowValues(
+  cols: string[],
+  sourceRow: Record<string, unknown>,
+  existingRow: Record<string, unknown>,
+): boolean {
+  for (const col of cols) {
+    const left = JSON.stringify(normalizeComparableValue(sourceRow[col]))
+    const right = JSON.stringify(normalizeComparableValue(existingRow[col]))
+    if (left !== right) return false
+  }
+  return true
+}
+
+async function inspectTargetTableColumns(
+  targetPool: Pool,
+  targetSchema: string,
+  table: string,
+): Promise<Map<string, string>> {
+  const colTypes = new Map<string, string>()
+  try {
+    const info = await targetPool.query<QueryResultRow & { column_name: string; data_type: string }>(
+      `SELECT column_name, data_type
+       FROM information_schema.columns
+       WHERE table_schema = $1 AND table_name = $2`,
+      [targetSchema, table],
+    )
+    for (const row of info.rows) {
+      colTypes.set(row.column_name, String(row.data_type).toLowerCase())
+    }
+  } catch {
+    // Fallback below for pg-mem
+  }
+  // Always probe the target table directly — if it does not exist, this throws explicitly!
+  const probe = await targetPool.query(`SELECT * FROM "${targetSchema}"."${table}" LIMIT 0`)
+  for (const field of probe.fields ?? []) {
+    if (!colTypes.has(field.name)) {
+      const knownJson = STOKA_JSON_COLUMNS[table]?.has(field.name)
+      colTypes.set(field.name, knownJson ? 'jsonb' : 'unknown')
+    }
+  }
+  return colTypes
+}
+
+async function migrateStokaPostgresIntoCore(
+  sourcePool: Pool,
+  targetPool: Pool,
+  targetClient: PoolClient,
+  targetSchema: string,
+): Promise<Record<string, StokaTableMigrationStats>> {
+  if (!/^[a-z_][a-z0-9_]*$/.test(targetSchema)) {
+    throw new Error(`Invalid Stoka target schema: ${targetSchema}`)
+  }
+  await targetClient.query(`CREATE SCHEMA IF NOT EXISTS "${targetSchema}"`)
+  const migrated: Record<string, StokaTableMigrationStats> = {}
+
+  for (const table of STOKA_REAL_TABLES) {
+    let srcRows: Array<Record<string, unknown>>
+    let srcCols: string[]
+    try {
+      const srcResult = await sourcePool.query<Record<string, unknown>>(`SELECT * FROM "public"."${table}"`)
+      srcRows = srcResult.rows
+      srcCols = (srcResult.fields ?? []).map((f) => f.name)
+    } catch {
+      // Source table may not exist in older standalone snapshots or minimal test fixtures
+      continue
+    }
+
+    // Fail loudly if target table in Core PG `stoka` schema has not been created yet!
+    let targetColTypes: Map<string, string>
+    try {
+      targetColTypes = await inspectTargetTableColumns(targetPool, targetSchema, table)
+    } catch (error) {
+      throw new Error(
+        `Required target table "${targetSchema}"."${table}" is missing or unreadable in Core PostgreSQL; run Stoka migrations before data migration (${error instanceof Error ? error.message : String(error)})`,
+      )
+    }
+
+    const missingCols = srcCols.filter((col) => targetColTypes.size > 0 && !targetColTypes.has(col))
+    if (missingCols.length > 0) {
+      throw new Error(
+        `Target table "${targetSchema}"."${table}" is missing required columns: ${missingCols.join(', ')}`,
+      )
+    }
+
+    const stats: StokaTableMigrationStats = { inserted: 0, unchanged: 0, conflicted: 0 }
+    const knownCols = new Set([
+      ...targetColTypes.keys(),
+      ...srcCols,
+      ...(srcRows[0] ? Object.keys(srcRows[0]) : []),
+    ])
+    const pkCol = knownCols.has('id')
+      ? 'id'
+      : knownCols.has('user_id')
+        ? 'user_id'
+        : knownCols.has('key')
+          ? 'key'
+          : knownCols.has('business_date')
+            ? 'business_date'
+            : null
+
+    for (const row of srcRows) {
+      const cols = Object.keys(row)
+      if (!cols.length) continue
+
+      if (pkCol && row[pkCol] !== undefined) {
+        const existingRes = await targetClient.query<Record<string, unknown>>(
+          `SELECT * FROM "${targetSchema}"."${table}" WHERE "${pkCol}" = $1`,
+          [row[pkCol]],
+        )
+        const existingRow = existingRes.rows[0]
+        if (existingRow) {
+          if (sameRowValues(cols, row, existingRow)) {
+            stats.unchanged++
+            continue
+          }
+          stats.conflicted++
+          throw new Error(
+            `Conflicting row in "${targetSchema}"."${table}" for ${pkCol}=${String(row[pkCol])}: target row differs from source`,
+          )
+        }
+      }
+
+      const colList = cols.map((c) => `"${c}"`).join(', ')
+      const placeholders: string[] = []
+      const values: unknown[] = []
+
+      for (let idx = 0; idx < cols.length; idx++) {
+        const col = cols[idx]!
+        const rawVal = row[col]
+        const dataType = targetColTypes.get(col)
+        const isJsonCol = dataType === 'jsonb' || dataType === 'json' || Boolean(STOKA_JSON_COLUMNS[table]?.has(col))
+        if (isJsonCol) {
+          // Always JSON.stringify JSON/JSONB values (especially JS arrays like sheet_sources)
+          // so node-pg never encodes them as PostgreSQL array literals.
+          placeholders.push(dataType === 'json' ? `$${idx + 1}::json` : `$${idx + 1}::jsonb`)
+          values.push(rawVal === null || rawVal === undefined ? null : JSON.stringify(rawVal))
+        } else {
+          placeholders.push(`$${idx + 1}`)
+          values.push(rawVal)
+        }
+      }
+
+      const insertRes = await targetClient.query(
+        `INSERT INTO "${targetSchema}"."${table}" (${colList}) VALUES (${placeholders.join(', ')}) ON CONFLICT DO NOTHING`,
+        values,
+      )
+      if ((insertRes.rowCount ?? 0) > 0) {
+        stats.inserted++
+      } else {
+        stats.unchanged++
+      }
+    }
+    migrated[table] = stats
+  }
+
+  return migrated
+}
+
+/**
  * Runs the idempotent, lossless migration into the unified Core PostgreSQL database.
  * - Preserves all 114 real Folio master records (UUIDs + FG/FE/FP/FL codes) without copying sync logs.
  * - Does NOT import the 2 Demo Feishu contracts or the 21 archived Feishu scanned contracts.
  * - Merges Richer's existing physical contracts (1:N) into `folio.contracts` with SHA-256 file dedup.
+ * - Optionally migrates real Stoka operational tables (`feishuSheets` inventory/shipments/config) into `stoka` schema.
  * - Advances `FG/FE/FP/FL/FC` native sequences strictly past all existing max numbers.
  */
 export async function runCoreDbMigration(options: MigrationOptions): Promise<CoreMigrationReport> {
   const dryRun = options.dryRun === true
   const actorAuthUserId = options.actorAuthUserId ?? 'system:core-db-migration'
+  const stokaTargetSchema = options.stokaTargetSchema ?? 'stoka'
   const client = await options.pool.connect()
 
   try {
@@ -478,6 +708,9 @@ export async function runCoreDbMigration(options: MigrationOptions): Promise<Cor
 
     await syncSequencesToMax(client)
     const richerResult = await migrateRicherContractsIntoFolio(client, actorAuthUserId)
+    const stokaTablesMigrated = options.stokaSourcePool
+      ? await migrateStokaPostgresIntoCore(options.stokaSourcePool, options.pool, client, stokaTargetSchema)
+      : {}
     const sequenceWatermarks = await syncSequencesToMax(client)
 
     if (dryRun) {
@@ -498,6 +731,7 @@ export async function runCoreDbMigration(options: MigrationOptions): Promise<Cor
       richerContractsMergedIntoFolio: richerResult.merged,
       richerContractsBound: richerResult.bound,
       contractMergeGroups: richerResult.groups,
+      stokaTablesMigrated,
       sequenceWatermarks,
     }
   } catch (error) {

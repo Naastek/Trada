@@ -16,10 +16,9 @@ ResolvedDeliveryDocument,
 UserRecord
 } from '../shared/types.js'
 import {
-folioCatalogForUser,
 type FolioConsumerCatalog
-} from './folioConsumerRoutes.js'
-import { folioPreferenceFieldText,folioPreferenceLabel } from './folioPreferencePresentation.js'
+} from './coreFolioReader.js'
+import { folioPreferenceLabel } from './folioPreferencePresentation.js'
 import type { FormDeskPermissionKey } from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
@@ -395,46 +394,23 @@ export function completeUserMasterDataPreferenceOptions(
 
   managedResources.forEach((resource) => {
     if (!catalog) return
-    const view = folioCatalogForUser(repository, resource, user, catalog)
-    const boundIds = new Set(view.boundRecordIds)
-    options[resource] = options[resource].map((option) => {
-      const localId = option.keys.find((key) => key.startsWith('local:'))?.slice('local:'.length)
-      const folioKeys = view.bindings
-        .filter((binding) => binding.sourceRecordId === localId)
-        .flatMap((binding) => {
-          const record = view.records.find(record => record.id === binding.folioRecordId)
-          return [binding.folioRecordId, ...(record?.legacySkuRecordIds ?? [])].map(id => `folio:${id}`)
-        })
-      return { ...option, keys: [...new Set([...option.keys, ...folioKeys])] }
-    })
+    const localIds = new Set(repository.listRecords(resource, user).map((row) => row.id))
+    const activeRecords = catalog.records.filter(
+      (record) => record.availability === 'available' && !['停用', '归档'].includes(String(record.fields['资料状态'])),
+    )
 
     if (resource === 'products') {
-      view.records.filter((record) => record.kind === 'products').forEach((product) => {
-        if (typeof product.fields['产品全名'] === 'string') {
-          if (!boundIds.has(product.id) && product.availability === 'available' && !['停用', '归档'].includes(String(product.fields['资料状态']))) {
-            options.products.push({ keys: [product.id, ...(product.legacySkuRecordIds ?? [])].map(id => `folio:${id}`), label: folioPreferenceLabel('products', product) })
-          }
-          return
-        }
-        const skus = view.records.filter((record) => record.kind === 'skus' &&
-          Array.isArray(record.fields['所属产品']) && record.fields['所属产品'].length === 1 &&
-          record.fields['所属产品'][0] === product.id)
-        if (skus.length === 0 && !boundIds.has(product.id)) {
+      activeRecords
+        .filter((record) => record.kind === 'products' && !localIds.has(record.id))
+        .forEach((product) => {
           options.products.push({ keys: [`folio:${product.id}`], label: folioPreferenceLabel('products', product) })
-        } else {
-          skus.filter((sku) => !boundIds.has(sku.id)).forEach((sku) => {
-            const productName = folioPreferenceFieldText(product, '产品名称') || '未命名产品'
-            const specification = folioPreferenceFieldText(sku, '规格名称') || '规格未填写'
-            options.products.push({ keys: [`folio:${sku.id}`], label: `${productName}（${specification}，共同资料）` })
-          })
-        }
-      })
+        })
       return
     }
 
     const expectedKind = resource === 'warehouses' ? 'locations' : 'entities'
-    view.records
-      .filter((record) => record.kind === expectedKind && !boundIds.has(record.id))
+    activeRecords
+      .filter((record) => record.kind === expectedKind && !localIds.has(record.id))
       .forEach((record) => options[resource].push({
         keys: [`folio:${record.id}`],
         label: folioPreferenceLabel(resource, record),

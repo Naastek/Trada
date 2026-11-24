@@ -19,6 +19,9 @@ const toolPaths = Object.freeze([
 // receive an explicit reviewed App/storage/component binding here. Changing
 // only release-coverage.json cannot make an old daily script cover a new App.
 const reviewedToolCoverage = Object.freeze({
+  // Policy v5: unified Core PostgreSQL (folio + stoka + richer) + folio-attachments + formdesk.sqlite.
+  '81e3e800f7a0548fdba09272b2f4426b85cde700820a8813fb21ce31a0bdfd3d:7c504e85ac66773d07d11f103dd7d091fdcf795b6b224c0db7d28127543f01aa:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235':
+    '9cfb8fa6225a3933f906f99fdd0d64625d34b448728f55a48cfbe6c5fb6f7d89',
   // Expenses 文字备份；历史混合点仍可安全读取。
   '9cf206284a94eaaa8e2ed7fbebb04d4c1ec001ad5bd9a2f197b027ed7e2ab952:7c504e85ac66773d07d11f103dd7d091fdcf795b6b224c0db7d28127543f01aa:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235': 'a4b986363269890f693a5bd73b347f81c1f4f0bb73393f027433e22a4df792c0',
   // Capability-storage candidate: Buttercheck grants only; session materials remain ephemeral.
@@ -93,7 +96,7 @@ export function validateReleaseCoverage(manifest, profile, {
   }
   assertExactKeys(profile, ['schemaVersion', 'dailyPolicyVersion', 'apps', 'sidecars', 'installedTools'], 'Release coverage profile')
   if (profile.schemaVersion !== 2) throw new Error('Unsupported release coverage profile version')
-  if (profile.dailyPolicyVersion !== 4) throw new Error('Trada daily policy v4 coverage is required; legacy v3 is incomplete')
+  if (profile.dailyPolicyVersion !== 5) throw new Error('Trada daily policy v5 coverage is required; legacy v3/v4 is incomplete')
   if (!isRecord(profile.apps)) throw new Error('Release coverage Apps are invalid')
 
   const active = []

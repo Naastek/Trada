@@ -244,8 +244,15 @@ const dailyBaseFiles = [
   'calculator.sqlite', 'folio.sqlite', 'label.sqlite', 'stoka.dump',
   'seal-files.tar.gz', 'expenses-uploads.tar.gz', 'metadata.env',
 ]
+const dailyV5BaseFiles = [
+  'passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite',
+  'calculator.sqlite', 'label.sqlite', 'core.dump', 'folio-attachments.tar.gz',
+  'seal-files.tar.gz', 'expenses-uploads.tar.gz', 'metadata.env',
+]
 const dailyBaseComponents = 'passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments'
 const dailyIdentityComponents = 'passauth,feishu-identity,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments'
+const dailyV5BaseComponents = 'passauth,formdesk,seal,expenses,calculator,label,buttercheck,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
+const dailyV5IdentityComponents = 'passauth,feishu-identity,formdesk,seal,expenses,calculator,label,buttercheck,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
 const dailyStates = new Set(['disabled-uninitialized', 'disabled-existing', 'enabled-existing'])
 
 function privateText(filePath, label) {
@@ -270,23 +277,31 @@ function parseDailyMetadata(text, date) {
     metadata[match[1]] = match[2]
   }
   const textOnly = Object.hasOwn(metadata, 'expenses_attachments')
+  const policyVersion = metadata.policy_version
   if (!keysExactly(metadata, [
     ...(textOnly ? ['expenses_attachments'] : []),
     'policy_version', 'project', 'kind', 'retention_key', 'created_at',
     'source_release', 'components', 'feishu_identity_state',
-  ]) || (textOnly && metadata.expenses_attachments !== 'excluded') || metadata.policy_version !== '4' || metadata.project !== 'trada' ||
+  ]) || (textOnly && metadata.expenses_attachments !== 'excluded') || (policyVersion !== '4' && policyVersion !== '5') || metadata.project !== 'trada' ||
       metadata.kind !== 'daily' || metadata.retention_key !== `trada:daily:${date}` ||
       !releasePattern.test(metadata.source_release) ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(metadata.created_at) ||
       !dailyStates.has(metadata.feishu_identity_state)) {
-    fail('Trada policy v4 daily metadata identity mismatch')
+    fail('Trada policy daily metadata identity mismatch')
   }
   const hasIdentity = metadata.feishu_identity_state !== 'disabled-uninitialized'
+  if (policyVersion === '5') {
+    const expectedV5 = hasIdentity ? dailyV5IdentityComponents : dailyV5BaseComponents
+    if (metadata.components !== expectedV5) {
+      fail('Trada policy v5 daily component list is inconsistent with identity state')
+    }
+    return { policyVersion: 5, hasIdentity, hasCapabilities: true, textOnly, state: metadata.feishu_identity_state }
+  }
   const hasCapabilities = metadata.components === (hasIdentity ? dailyIdentityComponents : dailyBaseComponents).replace(',label,', ',label,buttercheck,')
   if (!hasCapabilities && metadata.components !== (hasIdentity ? dailyIdentityComponents : dailyBaseComponents)) {
     fail('Trada policy v4 daily component list is inconsistent with identity state')
   }
-  return { hasIdentity, hasCapabilities, textOnly, state: metadata.feishu_identity_state }
+  return { policyVersion: 4, hasIdentity, hasCapabilities, textOnly, state: metadata.feishu_identity_state }
 }
 
 function verifyIdentitySqlite(filePath) {
@@ -347,12 +362,15 @@ function verifyIdentityMarker(filePath, databasePath) {
 
 function verifyTradaDaily(root) {
   const name = path.basename(root.absolute)
-  const match = /^daily-(\d{8})-v4(?:-r(?:[2-9]|[1-9][0-9]+))?$/.exec(name) ||
-    /^\.stage-daily-(\d{8})-v4-[0-9]+$/.exec(name)
-  if (!match) fail('Trada policy v4 daily directory name is invalid')
+  const match = /^daily-(\d{8})-v([45])(?:-r(?:[2-9]|[1-9][0-9]+))?$/.exec(name) ||
+    /^\.stage-daily-(\d{8})-v([45])-[0-9]+$/.exec(name)
+  if (!match) fail('Trada policy daily directory name is invalid')
   const date = match[1]
-  const { hasIdentity, hasCapabilities, textOnly, state } = parseDailyMetadata(privateText(path.join(root.absolute, 'metadata.env'), 'Trada daily metadata'), date)
-  const files = dailyBaseFiles.filter(file => !textOnly || file !== 'expenses-uploads.tar.gz')
+  const dirPolicyVersion = Number(match[2])
+  const { policyVersion, hasIdentity, hasCapabilities, textOnly, state } = parseDailyMetadata(privateText(path.join(root.absolute, 'metadata.env'), 'Trada daily metadata'), date)
+  if (policyVersion !== dirPolicyVersion) fail('Trada daily directory policy version differs from metadata')
+  const baseList = policyVersion === 5 ? dailyV5BaseFiles : dailyBaseFiles
+  const files = baseList.filter(file => !textOnly || file !== 'expenses-uploads.tar.gz')
   const richerName = `trada-richer-daily-${date}`
   const richerFiles = ['database.dump', 'attachments.tar', 'attachments-manifest.json', 'backup-manifest.json']
   const expected = [...files, ...(hasCapabilities ? ['buttercheck.sqlite'] : []), ...(hasIdentity ? ['feishu-identity.sqlite', identityMarkerFilename] : []),
@@ -388,7 +406,7 @@ function verifyTradaDaily(root) {
     verifyIdentitySqlite(path.join(root.absolute, 'feishu-identity.sqlite'))
     verifyIdentityMarker(path.join(root.absolute, identityMarkerFilename), path.join(root.absolute, 'feishu-identity.sqlite'))
   }
-  return { date, state }
+  return { date, policyVersion, state }
 }
 
 const [mode, directory, ...extra] = process.argv.slice(2)
@@ -405,6 +423,6 @@ if (mode === 'trada') {
     process.stdout.write(`verified|richer|${path.basename(root.absolute)}\n`)
   } else {
     const result = verifyTradaDaily(root)
-    process.stdout.write(`verified|trada-daily|${result.date}|v4|${result.state}\n`)
+    process.stdout.write(`verified|trada-daily|${result.date}|v${result.policyVersion}|${result.state}\n`)
   }
 }

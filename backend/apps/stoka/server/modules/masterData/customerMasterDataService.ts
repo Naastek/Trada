@@ -3,7 +3,7 @@ import { createId } from '../../shared/ids.js'
 import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { cleanStringList, type AcceptedProductConfig } from './acceptedProductSequence.js'
-import { assertNoBlockingBinding } from './folioExistingBinding.js'
+import { isFolioRecordArchived } from './coreFolioCatalog.js'
 import { assertProductActive, purgeLegacySoftDeletedOperationalRows, rejectRetiredSubstitutionFields, withTransaction } from './masterDataShared.js'
 
 function rejectCustomerSupplyStatus(value: unknown): void {
@@ -55,9 +55,7 @@ export async function assertCustomerProductBinding(
   customerId: string,
   productId: string,
 ): Promise<void> {
-  const availability = await pool.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', ['customers', customerId])
-  if (availability.rows[0]?.availability === 'archived') badRequest('该客户已在 Folio 归档，不能用于新业务')
-  await assertNoBlockingBinding(pool, 'customers', customerId, '该客户正在登记 Folio 资料，完成前不能用于业务')
+  if (await isFolioRecordArchived(pool, customerId, 'customers')) badRequest('该客户已在 Folio 归档，不能用于新业务')
   const result = await pool.query(
     `select 1
 	     from product_customer_bindings pcb

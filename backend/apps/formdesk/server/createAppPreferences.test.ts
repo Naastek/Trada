@@ -269,14 +269,9 @@ describe('createApp', () => {
       listAssignableUsers: async () => [
         { authUserId: 'auth-jessie', username: 'jessie', name: 'Jessie' },
       ],
-      folioApiBaseUrl: 'https://folio.test',
-      folioServiceToken: 'folio-test-token',
-      folioFetch: async () => new Response(JSON.stringify({
-        records: [boundFolioProduct, unboundFolioProduct],
-        mappings: [
-          { sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: localProduct.id, recordId: boundFolioProduct.id },
-        ],
-      }), { status: 200, headers: { 'content-type': 'application/json' } }),
+      corePool: {
+        query: async (sql: string) => (sql.includes('from folio.contracts') ? { rows: [] } : { rows: [boundFolioProduct, unboundFolioProduct] }),
+      } as never,
     })
     const admin = request(app)
 
@@ -316,15 +311,6 @@ describe('createApp', () => {
       .set('Cookie', 'passauth_test=admin-session')
       .set('X-FormDesk-Preview-User', jessie.id)
       .expect(200)
-    const previewCatalog = await admin.get('/api/folio-catalog?resource=products')
-      .set('Cookie', 'passauth_test=admin-session')
-      .set('X-FormDesk-Preview-User', jessie.id)
-      .expect(200)
-    expect(previewCatalog.body.records).toEqual([boundFolioProduct, unboundFolioProduct])
-    expect(previewCatalog.body.bindings).toEqual([
-      { folioRecordId: boundFolioProduct.id, sourceRecordId: localProduct.id },
-    ])
-    expect(previewCatalog.body.records).toContainEqual(expect.objectContaining({ id: unboundFolioProduct.id }))
     await admin.put('/api/master-data-preferences/products')
       .set('Cookie', 'passauth_test=admin-session')
       .set('X-FormDesk-Preview-User', jessie.id)

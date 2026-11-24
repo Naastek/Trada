@@ -94,6 +94,7 @@ const FEISHU_IDENTITY_COLUMNS = Object.freeze({
 // create a backup adapter. The release coverage gate rejects missing adapters.
 export const deploymentBackupCapabilities = Object.freeze({
   ...Object.fromEntries(Object.entries(SQLITE_SPECS).map(([app, spec]) => [app, Object.freeze({ kind: 'sqlite', requiredTable: spec.requiredTable })])),
+  folio: Object.freeze({ kind: 'postgresql' }),
   stoka: Object.freeze({ kind: 'postgresql' }),
   richer: Object.freeze({ kind: 'postgresql' }),
 })

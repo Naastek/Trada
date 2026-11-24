@@ -1660,34 +1660,6 @@ preflight_expenses_production_env
 preflight_richer_production_env
 sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge env must exist before deployment' >&2; exit 1; }
 sudo test -s "$seal_auth_bridge_env_file" || { echo 'Seal auth bridge env must exist before deployment' >&2; exit 1; }
-sudo bash -c '
-set -euo pipefail
-set -a
-source "$1"
-FOLIO_PREFLIGHT_FORMDESK_TOKEN="${FOLIO_SERVICE_TOKEN:-}"
-FOLIO_PREFLIGHT_FORMDESK_MANAGED="${FOLIO_MANAGED_SOURCES_PATH:-}"
-source "$2"
-FOLIO_PREFLIGHT_STOKA_TOKEN="${FOLIO_SERVICE_TOKEN:-}"
-FOLIO_PREFLIGHT_STOKA_MANAGED="${FOLIO_MANAGED_SOURCES_PATH:-}"
-source "$3"
-FOLIO_PREFLIGHT_RICHER_TOKEN="${FOLIO_SERVICE_TOKEN:-}"
-FOLIO_PREFLIGHT_RICHER_MANAGED="${FOLIO_MANAGED_SOURCES_PATH:-}"
-source "$4"
-export FOLIO_PREFLIGHT_FORMDESK_TOKEN FOLIO_PREFLIGHT_FORMDESK_MANAGED
-export FOLIO_PREFLIGHT_STOKA_TOKEN FOLIO_PREFLIGHT_STOKA_MANAGED
-export FOLIO_PREFLIGHT_RICHER_TOKEN FOLIO_PREFLIGHT_RICHER_MANAGED
-export FOLIO_PREFLIGHT_PROJECTIONS="${FOLIO_PROJECTION_CONFIG_PATH:-}"
-for managed_file in "$FOLIO_PREFLIGHT_FORMDESK_MANAGED" "$FOLIO_PREFLIGHT_STOKA_MANAGED" "$FOLIO_PREFLIGHT_RICHER_MANAGED"; do
-  [[ -n "$managed_file" && "$managed_file" == /* ]]
-  sudo -u ubuntu test -r "$managed_file"
-done
-sudo -u ubuntu test -r "$6"
-cd "$5"
-node trada/tooling/scripts/ops/folio-production-preflight.mjs "$6"
-' bash "$formdesk_auth_bridge_env_file" "$stoka_env_file" "$richer_env_file" "$folio_env_file" "$release_root" "$folio_sqlite_path" || {
-  echo 'Folio production projection identity preflight failed; no application data or service changed.' >&2
-  exit 1
-}
 command -v soffice >/dev/null 2>&1 || { echo 'LibreOffice soffice is required before deployment' >&2; exit 1; }
 
 sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" init-static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"

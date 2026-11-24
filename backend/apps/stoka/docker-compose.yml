@@ -1,23 +1,4 @@
 services:
-  postgres:
-    image: postgres:16
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    environment:
-      POSTGRES_USER: stoka
-      POSTGRES_PASSWORD: ${STOKA_POSTGRES_PASSWORD:?STOKA_POSTGRES_PASSWORD is required}
-      POSTGRES_DB: stoka
-    volumes:
-      - db-data:/var/lib/postgresql/data
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U stoka -d stoka"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
   app:
     build:
       context: ../../..
@@ -27,13 +8,11 @@ services:
     environment:
       NODE_ENV: production
       PORT: ${STOKA_PORT:-3000}
-      DATABASE_URL: postgres://stoka:${STOKA_POSTGRES_PASSWORD:?STOKA_POSTGRES_PASSWORD is required}@postgres:5432/stoka
+      DATABASE_URL: ${CORE_DATABASE_URL:-${DATABASE_URL:?DATABASE_URL or CORE_DATABASE_URL is required}}
+      STOKA_DB_SCHEMA: ${STOKA_DB_SCHEMA:-stoka}
       SESSION_SECRET: ${STOKA_SESSION_SECRET:?STOKA_SESSION_SECRET is required}
       AUTH_BRIDGE_SECRET: ${AUTH_BRIDGE_SECRET:?AUTH_BRIDGE_SECRET is required}
       TRADA_INTERNAL_TOKEN: ${TRADA_INTERNAL_TOKEN:?TRADA_INTERNAL_TOKEN is required}
-      FOLIO_SERVICE_TOKEN: ${FOLIO_SERVICE_TOKEN:-}
-      FOLIO_API_BASE_URL: ${FOLIO_API_BASE_URL:-}
-      FOLIO_MANAGED_SOURCES_PATH: ${FOLIO_MANAGED_SOURCES_PATH:+/app/config/folio-managed-sources.json}
       PLATFORM_AUTH_MODE: ${PLATFORM_AUTH_MODE:?PLATFORM_AUTH_MODE is required}
       PLATFORM_AUTH_VERIFY_URL: ${PLATFORM_AUTH_VERIFY_URL:-http://host.docker.internal/internal/passauth}
       PLATFORM_SESSION_COOKIE_NAME: ${PLATFORM_SESSION_COOKIE_NAME:-passauth_session}
@@ -53,17 +32,8 @@ services:
       - "127.0.0.1:${STOKA_PORT:-3000}:${STOKA_PORT:-3000}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    depends_on:
-      postgres:
-        condition: service_healthy
     volumes:
       - backups:/app/backups
-      - type: bind
-        source: ${FOLIO_MANAGED_SOURCES_PATH:-/dev/null}
-        target: /app/config/folio-managed-sources.json
-        read_only: true
-        bind:
-          create_host_path: false
       - type: bind
         source: ${STOKA_STATIC_PARENT:?STOKA_STATIC_PARENT is required}
         target: /app/frontend-static
@@ -78,5 +48,4 @@ services:
       retries: 12
       start_period: 30s
 volumes:
-  db-data:
   backups:

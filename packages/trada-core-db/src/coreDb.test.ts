@@ -216,4 +216,92 @@ describe('@trada/core-db', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('migrates real Stoka feishuSheets inventory/shipment/config tables (including JSONB arrays) into stoka schema, fails on missing tables or conflicts, and excludes mock plans/orders', async () => {
+    const sourcePool = createTestPool()
+    const targetPool = createTestPool()
+
+    const multiSheetSources = [
+      { sheetName: '华东大仓', rowCount: 18 },
+      { sheetName: '华南大仓', rowCount: 11 },
+    ]
+
+    await sourcePool.query(`
+      CREATE TABLE feishu_inventory_settings (id text primary key, spreadsheet_token text, source_rules jsonb);
+      CREATE TABLE inventories (id text primary key, qty numeric);
+      CREATE TABLE shipment_schedule_snapshots (id text primary key, sheet_sources jsonb not null, warnings jsonb not null);
+      CREATE TABLE customer_plans (id text primary key, note text);
+      INSERT INTO feishu_inventory_settings VALUES ('cfg-1', 'sht-real-token', '{"totalRowPolicy":"skip"}'::jsonb);
+      INSERT INTO inventories VALUES ('inv-1', 42.5);
+      INSERT INTO shipment_schedule_snapshots VALUES
+        ('snap-multi', '${JSON.stringify(multiSheetSources)}'::jsonb, '[]'::jsonb),
+        ('snap-empty', '[]'::jsonb, '[]'::jsonb);
+      INSERT INTO customer_plans VALUES ('mock-plan-1', 'unlaunched mock');
+    `)
+
+    // 1. Fails explicitly when target tables are missing (never silently skips!)
+    await expect(
+      runCoreDbMigration({
+        pool: targetPool,
+        stokaSourcePool: sourcePool,
+        stokaTargetSchema: 'stoka',
+        dryRun: false,
+      }),
+    ).rejects.toThrow(/Required target table "stoka"\."/)
+
+    // 2. Create target tables and run migration
+    await targetPool.query(`
+      CREATE SCHEMA IF NOT EXISTS stoka;
+      CREATE TABLE stoka.feishu_inventory_settings (id text primary key, spreadsheet_token text, source_rules jsonb);
+      CREATE TABLE stoka.inventories (id text primary key, qty numeric);
+      CREATE TABLE stoka.shipment_schedule_snapshots (id text primary key, sheet_sources jsonb not null, warnings jsonb not null);
+      CREATE TABLE stoka.customer_plans (id text primary key, note text);
+    `)
+
+    const report = await runCoreDbMigration({
+      pool: targetPool,
+      stokaSourcePool: sourcePool,
+      stokaTargetSchema: 'stoka',
+      dryRun: false,
+    })
+
+    expect(report.stokaTablesMigrated.feishu_inventory_settings).toEqual({ inserted: 1, unchanged: 0, conflicted: 0 })
+    expect(report.stokaTablesMigrated.inventories).toEqual({ inserted: 1, unchanged: 0, conflicted: 0 })
+    expect(report.stokaTablesMigrated.shipment_schedule_snapshots).toEqual({ inserted: 2, unchanged: 0, conflicted: 0 })
+    expect(report.stokaTablesMigrated.customer_plans).toBeUndefined()
+
+    // Verify JSONB arrays (both multi-sheet array and empty []) survived intact without PG array corruption
+    const snaps = (
+      await targetPool.query<{ id: string; sheet_sources: unknown; warnings: unknown }>(
+        `SELECT id, sheet_sources, warnings FROM stoka.shipment_schedule_snapshots ORDER BY id`,
+      )
+    ).rows
+    expect(snaps).toEqual([
+      { id: 'snap-empty', sheet_sources: [], warnings: [] },
+      { id: 'snap-multi', sheet_sources: multiSheetSources, warnings: [] },
+    ])
+
+    // 3. Re-running idempotently reports unchanged (not inserted)
+    const rerun = await runCoreDbMigration({
+      pool: targetPool,
+      stokaSourcePool: sourcePool,
+      stokaTargetSchema: 'stoka',
+      dryRun: false,
+    })
+    expect(rerun.stokaTablesMigrated.inventories).toEqual({ inserted: 0, unchanged: 1, conflicted: 0 })
+
+    // 4. Conflicting target row fails explicitly instead of silently counting as migrated
+    await targetPool.query(`UPDATE stoka.inventories SET qty = 999 WHERE id = 'inv-1'`)
+    await expect(
+      runCoreDbMigration({
+        pool: targetPool,
+        stokaSourcePool: sourcePool,
+        stokaTargetSchema: 'stoka',
+        dryRun: false,
+      }),
+    ).rejects.toThrow(/Conflicting row in "stoka"\."inventories"/)
+
+    const plans = (await targetPool.query(`SELECT id FROM stoka.customer_plans`)).rows
+    expect(plans).toHaveLength(0)
+  })
 })

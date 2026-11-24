@@ -1,5 +1,5 @@
 import type { BootstrapPayload } from '../shared/types.js'
-import type { FolioConsumerCatalog } from './folioConsumerRoutes.js'
+import type { FolioConsumerCatalog } from './coreFolioReader.js'
 
 /** Identity-only join. It does not grant customer, contract, or export access. */
 export function receivingRelations(bootstrap: BootstrapPayload, catalog: FolioConsumerCatalog) {

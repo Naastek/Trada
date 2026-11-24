@@ -120,7 +120,8 @@ export function useDraftWorkbenchBase({
   const folioCaptureGenerations = useRef(new Map<string, number>())
   const [pendingFolioSnapshots, setPendingFolioSnapshots] = useState(0)
   const [folioSnapshotErrors, setFolioSnapshotErrors] = useState<Set<string>>(() => new Set())
-  const [bindingFolioResource, setBindingFolioResource] = useState<FolioViewResource | null>(null)
+  const [bindingFolioResource] = useState<FolioViewResource | null>(null)
+  void onBootstrapChange
   const bindingFolioResourceRef = useRef<FolioViewResource | null>(null)
   const directFolioResources = useMemo(
     () => DIRECT_FOLIO_RESOURCES.filter((resource) => (
@@ -414,7 +415,7 @@ export function useDraftWorkbenchBase({
     ],
   }
 
-  async function bindFolioRecord(resource: FolioViewResource, value: string, settings?: Record<string, string>) {
+  async function bindFolioRecord(resource: FolioViewResource, value: string, settings?: Record<string, string>): Promise<{ record: BoundFolioRecord; bootstrap: BootstrapPayload } | null> {
     if (!canDirectlyBindFolio(resource)) {
       return null
     }
@@ -423,47 +424,9 @@ export function useDraftWorkbenchBase({
     }
     const folioId = directFolioId(resource, value)
     if (!folioId) return null
-    const selected = folioCatalogs[resource].records.find((record) => record.id === folioId && isDirectFolioRecord(resource, record))
-    if (!selected) {
-      onToast('共同资料已变化，请刷新后重试。', 'error')
-      return null
-    }
-
-    bindingFolioResourceRef.current = resource
-    setBindingFolioResource(resource)
-    try {
-      const result = await requestJson<{ record?: BoundFolioRecord }>(`/api/folio-bindings/${resource}`, {
-        method: 'POST',
-        body: JSON.stringify({
-          folioRecordId: selected.id,
-          recordVersion: selected.version,
-          ...(settings ? { settings } : {}),
-        }),
-      })
-      if (!result.record?.id) {
-        throw new Error('共同资料接入失败。')
-      }
-      const boundSourceId = result.record.id
-      const refreshed = await requestJson<BootstrapPayload>('/api/bootstrap')
-      onBootstrapChange(refreshed)
-      setFolioCatalogs((current) => ({
-        ...current,
-        [resource]: {
-          ...current[resource],
-          boundRecordIds: [...new Set([...current[resource].boundRecordIds, selected.id])],
-          bindings: [...(current[resource].bindings ?? []).filter(binding => binding.folioRecordId !== selected.id || binding.sourceRecordId !== boundSourceId), { folioRecordId: selected.id, sourceRecordId: boundSourceId }],
-        },
-      }))
-      return { record: result.record, bootstrap: refreshed }
-    } catch (error) {
-      onToast(requestErrorMessage(error, '共同资料接入失败，请重试。'), 'error')
-      return null
-    } finally {
-      if (bindingFolioResourceRef.current === resource) {
-        bindingFolioResourceRef.current = null
-        setBindingFolioResource(null)
-      }
-    }
+    void settings
+    onToast('共同资料已直接从核心库读取，请直接选择对应资料。', 'info')
+    return null
   }
 
   function bootstrapWithPreferences(source = bootstrap) {

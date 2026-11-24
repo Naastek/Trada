@@ -6,9 +6,14 @@ import { AUTO_NUMBER_KINDS } from '@trada/core-db'
 import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { requiredCapabilities } from './capabilityPolicy.js'
 import { catalogGroupingFields, isActiveRecordKind, isRecordKind, normalizeFields, unifiedCatalogs } from './catalog.js'
-import type { FolioAccountDirectoryEntry } from './createApp.js'
 import { HttpError } from './httpError.js'
 import type { PostgresFolioRepository } from './postgresRepository.js'
+
+export interface FolioAccountDirectoryEntry {
+  id: string
+  displayName: string
+  isPlatformAdmin?: boolean
+}
 
 const appDefinition = getTradaApp('folio')
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024

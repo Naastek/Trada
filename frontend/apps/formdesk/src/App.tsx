@@ -11,7 +11,6 @@ import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { ContentRefreshTransition } from "@trada/ui/motion"
 import { FloatingToolbar } from "@trada/ui/floating"
-import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
 import { Button } from "@trada/ui/controls"
 import { useConfirmDialog } from "@trada/ui/surfaces"
 import { ErrorState, FullscreenState, LoadingState } from "@trada/ui/states"
@@ -352,12 +351,6 @@ export default function App() {
   const { confirm, confirmDialog } = useConfirmDialog()
   const sessionExpired = useSessionGuard(Boolean(bootstrap) && !needsLogin && !loggingOut)
   useLiveBootstrap(bootstrap, setBootstrap, !loading && !loggingOut && !sessionExpired && !needsLogin && !previewSwitchBusy)
-  const deletionNoticeAdapter = useMemo<DeletionNoticeAdapter>(() => ({
-    load: (signal) => requestJson('/trada/folio/api/deletion-notices?app=formdesk', { signal }),
-    markRead: (id) => requestJson(`/trada/folio/api/deletion-notices/${encodeURIComponent(id)}/read?app=formdesk`, { method: 'POST', body: JSON.stringify({}) }),
-    restore: (id, version) => requestJson(`/trada/folio/api/deletions/${encodeURIComponent(id)}/restore`, { method: 'POST', body: JSON.stringify({ version }) }),
-    bindRestore: (id, version, externalId) => requestJson(`/trada/folio/api/deletions/${encodeURIComponent(id)}/restore-binding`, { method: 'POST', body: JSON.stringify({ version, externalId, confirmed: true }) }),
-  }), [])
 
   function pushToast(text: string, tone: ToastTone = 'info') {
     dispatchFormDeskToast(text, tone)
@@ -644,7 +637,7 @@ export default function App() {
   const previewActor = bootstrap.authenticatedUser ?? bootstrap.currentUser
   const localPreviewAvailable = !previewChrome?.onOpenPreview && !bootstrap.permissionDebug && !previewUserId()
     && !isReadOnlyPreviewActive() && previewActor.modulePermissions?.locked !== true && canManageUserPreferences(previewActor)
-  const workspaceTools = <>{userPreviewControl}{!previewUserId() && !isReadOnlyPreviewActive() ? <DeletionNoticeCenter identityKey={bootstrap.currentUser.id} adapter={deletionNoticeAdapter} /> : null}</>
+  const workspaceTools = <>{userPreviewControl}</>
 
   return (
     <AccountThemeProvider toastEventName="formdesk:toast" authUserId={bootstrap.authUserId ?? null} preview={Boolean(previewUserId())}><MasterDataPreferencesProvider key={`${bootstrap.currentUser.id}:${previewUserId()}`} canManage={canManageUserPreferences(bootstrap.currentUser) && !previewUserId() && !bootstrap.permissionDebug}>

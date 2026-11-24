@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { ensureCoreSchema } from '@trada/core-db'
+import { env } from '../env.js'
 import { createPool } from './client.js'
 import type { Queryable } from '../shared/types.js'
 
@@ -45,6 +47,19 @@ function splitMigration(sql: string): string[] {
     .filter(Boolean)
 }
 
+/**
+ * Rewrites explicit `"public".` table qualifiers in Stoka's historical Drizzle
+ * migrations to the target Stoka schema (e.g. `"stoka".`) so foreign keys and
+ * DDL target the Stoka schema inside the unified Core PostgreSQL database.
+ */
+export function rewriteStokaMigrationSqlForSchema(sql: string, schema: string): string {
+  if (!schema || schema === 'public') return sql
+  if (!/^[a-z_][a-z0-9_]*$/.test(schema)) {
+    throw new Error(`Invalid Stoka DB schema: ${schema}`)
+  }
+  return sql.replaceAll('"public".', `"${schema}".`)
+}
+
 async function readMigrationJournal(): Promise<MigrationJournal> {
   const journalPath = path.join(migrationsDir, 'meta', '_journal.json')
   return JSON.parse(await readFile(journalPath, 'utf8')) as MigrationJournal
@@ -63,7 +78,7 @@ async function hasLegacyRuntimeSchema(pool: Queryable): Promise<boolean> {
   const result = await pool.query<{ table_name: string }>(
     `select table_name
      from information_schema.tables
-     where table_schema = 'public' and table_name = any($1)`,
+     where table_schema = current_schema() and table_name = any($1)`,
     [initialRuntimeTables],
   )
   return result.rows.length === initialRuntimeTables.length
@@ -325,6 +340,14 @@ export async function applySchema(
   pool: Queryable = createPool(),
   options: SchemaMigrationOptions = {},
 ): Promise<void> {
+  if (!isPgMemPool(pool)) {
+    const schema = env.STOKA_DB_SCHEMA
+    if (schema && schema !== 'public') {
+      await pool.query(`create schema if not exists "${schema}"`)
+      await pool.query(`set search_path to "${schema}", public`)
+    }
+    await ensureCoreSchema(pool as unknown as Parameters<typeof ensureCoreSchema>[0])
+  }
   await createMigrationTable(pool)
   const journal = await readMigrationJournal()
   const legacySchemaAlreadyPresent = await hasLegacyRuntimeSchema(pool)
@@ -344,7 +367,10 @@ export async function applySchema(
       continue
     }
 
-    const migrationSql = await readFile(path.join(migrationsDir, migrationName), 'utf8')
+    const rawMigrationSql = await readFile(path.join(migrationsDir, migrationName), 'utf8')
+    const migrationSql = !isPgMemPool(pool)
+      ? rewriteStokaMigrationSqlForSchema(rawMigrationSql, env.STOKA_DB_SCHEMA)
+      : rawMigrationSql
     await pool.query('begin')
     try {
       for (const statement of splitMigration(migrationSql)) {

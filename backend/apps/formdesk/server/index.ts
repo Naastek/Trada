@@ -1,3 +1,5 @@
+import pg from 'pg'
+import { assertCoreFolioReadable } from './coreFolioReader.js'
 import { createApp } from './createApp.js'
 import { closePdfRenderer } from './documentPdfRenderer.js'
 import { createRepository } from './repository.js'
@@ -8,12 +10,14 @@ const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 
 const repository = createRepository({ sqlitePath: config.sqlitePath, evidenceDeduplicationEnabled: config.evidenceDeduplicationEnabled })
+const corePool = config.coreDatabaseUrl ? new pg.Pool({ connectionString: config.coreDatabaseUrl }) : undefined
+if (corePool) {
+  await assertCoreFolioReadable(corePool)
+}
 const app = createApp(repository, {
   authBridgeSecret: config.authBridgeSecret,
   internalPlatformToken: config.internalPlatformToken,
-  folioServiceToken: config.folioServiceToken,
-  folioApiBaseUrl: config.folioApiBaseUrl,
-  folioManagedSourcesPath: config.folioManagedSourcesPath,
+  corePool,
   platformAuthMode: config.platformAuthMode,
   platformAuthVerifyUrl: config.platformAuthVerifyUrl,
   platformSessionCookieName: config.platformSessionCookieName,
@@ -45,6 +49,7 @@ function shutdown() {
       try {
         await closePdfRenderer()
       } finally {
+        await corePool?.end().catch(() => {})
         repository.close()
         process.exit(0)
       }

@@ -1,6 +1,6 @@
 import express from 'express'
 import { receivingRelations } from './receivingRelations.js'
-import type { FolioConsumerCatalog } from './folioConsumerRoutes.js'
+import { overlayCoreMasterData, type CoreQueryable, type FolioConsumerCatalog } from './coreFolioReader.js'
 import { createAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
 import { buildBootstrap,effectiveUser,isPlainObject,requirePermissions,requireUser,type AuthenticatedRequest } from './formdeskFields.js'
@@ -10,6 +10,7 @@ import type { Repository } from './repository.js'
 export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
   repository: Repository
   authBridgeSecret: string
+  corePool?: CoreQueryable
   loadReceivingCatalog?: () => Promise<FolioConsumerCatalog>
 }) {
   const { repository, authBridgeSecret } = ctx
@@ -46,21 +47,34 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
       response.setHeader('Cache-Control', 'private, no-store')
     }
 
-    if (!ctx.loadReceivingCatalog && !authRequest.previewUser && !authRequest.readonlyPreview && request.headers['if-none-match'] === etag) {
+    if (!ctx.corePool && !ctx.loadReceivingCatalog && !authRequest.previewUser && !authRequest.readonlyPreview && request.headers['if-none-match'] === etag) {
       response.status(304).send()
       return
     }
 
-    const bootstrap = buildBootstrap(repository, authRequest)
-    if (ctx.loadReceivingCatalog) {
+    const baseBootstrap = buildBootstrap(repository, authRequest)
+    if (ctx.corePool || ctx.loadReceivingCatalog) {
       response.removeHeader('ETag')
       response.setHeader('Cache-Control', 'private, no-store')
       try {
-        response.json({ ...bootstrap, receivingRelations: receivingRelations(bootstrap, await ctx.loadReceivingCatalog()) })
+        const bootstrap = ctx.corePool
+          ? {
+              ...baseBootstrap,
+              masterData: await overlayCoreMasterData(ctx.corePool, baseBootstrap.masterData, {
+                repository,
+                user: currentUser,
+              }),
+            }
+          : baseBootstrap
+        if (ctx.loadReceivingCatalog) {
+          response.json({ ...bootstrap, receivingRelations: receivingRelations(bootstrap, await ctx.loadReceivingCatalog()) })
+        } else {
+          response.json(bootstrap)
+        }
       } catch {
-        response.json({ ...bootstrap, receivingRelations: [], receivingRelationsError: '收货资料关系加载失败，请稍后重试。' })
+        response.json({ ...baseBootstrap, receivingRelations: [], receivingRelationsError: '收货资料关系加载失败，请稍后重试。' })
       }
-    } else response.json(bootstrap)
+    } else response.json(baseBootstrap)
   })
 
   app.put('/api/account/signature', (request, response) => {

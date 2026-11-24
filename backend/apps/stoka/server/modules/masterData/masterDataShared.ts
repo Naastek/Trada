@@ -2,7 +2,7 @@ import { badRequest, HttpError } from '../../shared/errors.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
 import type { Queryable } from '../../shared/types.js'
 import { assertProductWeightConfigured } from '../shared/productPackaging.js'
-import { assertNoBlockingBinding } from './folioExistingBinding.js'
+import { isFolioRecordArchived } from './coreFolioCatalog.js'
 
 export function warehouseText(value: unknown, label: string, maxLength = 100): string {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
@@ -80,10 +80,7 @@ export async function purgeLegacySoftDeletedOperationalRows(pool: Queryable): Pr
 }
 
 export async function assertProductActive(pool: Queryable, productId: string): Promise<void> {
-  if ((await pool.query('select 1 from folio_intake_sources where source_table=$1 and source_id=$2 and business_ready=false', ['products', productId])).rowCount) badRequest('该共同资料尚缺业务配置，不能用于新业务')
-  const availability = await pool.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', ['products', productId])
-  if (availability.rows[0]?.availability === 'archived') badRequest('该产品已在 Folio 归档，不能用于新业务')
-  await assertNoBlockingBinding(pool, 'products', productId, '该产品正在登记 Folio 资料，完成前不能用于业务')
+  if (await isFolioRecordArchived(pool, productId, 'products')) badRequest('该产品已在 Folio 归档，不能用于新业务')
   const result = await pool.query<{box_weight_kg: unknown}>("select box_weight_kg from products where id = $1 and status = 'active' for share", [productId])
   if (result.rowCount === 0) {
     const pending = await pool.query("select id from pending_product_specifications where id = $1 and lifecycle = 'pending'", [productId])

@@ -2,7 +2,7 @@ import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
-import { assertNoBlockingBinding } from './folioExistingBinding.js'
+import { isFolioRecordArchived } from './coreFolioCatalog.js'
 import { purgeLegacySoftDeletedOperationalRows, statusValue, warehouseText, withTransaction } from './masterDataShared.js'
 
 const ownedWarehouseType = '普通仓库'
@@ -16,10 +16,7 @@ function warehouseNameFromPort(portName: unknown): string {
 }
 
 export async function assertWarehouseActive(pool: Queryable, warehouseId: string): Promise<void> {
-  if ((await pool.query('select 1 from folio_intake_sources where source_table=$1 and source_id=$2 and business_ready=false', ['warehouses', warehouseId])).rowCount) badRequest('该共同资料尚缺业务配置，不能用于新业务')
-  const availability = await pool.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', ['warehouses', warehouseId])
-  if (availability.rows[0]?.availability === 'archived') badRequest('该仓库已在 Folio 归档，不能用于新业务')
-  await assertNoBlockingBinding(pool, 'warehouses', warehouseId, '该仓库正在登记 Folio 资料，完成前不能用于业务')
+  if (await isFolioRecordArchived(pool, warehouseId, 'warehouses')) badRequest('该仓库已在 Folio 归档，不能用于新业务')
   const result = await pool.query("select 1 from warehouses where id = $1 and status = 'active'", [warehouseId])
   if (result.rowCount === 0) {
     badRequest('仓库已停用')

@@ -273,14 +273,13 @@ describe('inventory audit transactions', () => {
     expect(events.filter((event) => event.endsWith(':commit'))).toHaveLength(2)
   })
 
-  it('rejects new inventory for archived or pending Folio warehouse identities before creating snapshots', async () => {
+  it('rejects new inventory for archived Core PG Folio warehouse identities before creating snapshots', async () => {
     const { pool } = await createSeededTestApp()
     const input = { warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10 }
     const before = await pool.query('select count(*)::text as count from inventory_snapshots')
-    await pool.query("insert into folio_source_availability(source_table,source_id,availability) values('warehouses','WH-001','archived')")
-    await expect(upsertInventory(pool, 'USER-ADMIN', input)).rejects.toThrow('仓库')
-    await pool.query("delete from folio_source_availability where source_table='warehouses' and source_id='WH-001'")
-    await pool.query("insert into folio_source_bindings(id,source_table,source_id,folio_record_id,field_bindings,record_versions,status) values('fixture-binding','warehouses','WH-001','fixture-folio','{}','{}','pending')")
+    await pool.query('create schema if not exists folio')
+    await pool.query(`create table if not exists folio.records (id text primary key, kind text not null, availability text not null)`)
+    await pool.query(`insert into folio.records(id, kind, availability) values('WH-001', 'locations', 'archived')`)
     await expect(upsertInventory(pool, 'USER-ADMIN', input)).rejects.toThrow('仓库')
     const after = await pool.query('select count(*)::text as count from inventory_snapshots')
     expect(after.rows).toEqual(before.rows)

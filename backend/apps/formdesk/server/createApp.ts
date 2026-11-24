@@ -16,14 +16,11 @@ ExportDocumentSide
 import { createDocumentFolioSnapshotResolver } from './documentFolioSnapshots.js'
 import { renderDocumentPdf } from './documentPdfRenderer.js'
 import {
-createFolioConsumerRoutes,
-fetchFolioConsumerCatalog,
+fetchCoreFolioCatalog,
+type CoreQueryable,
 type FolioConsumerCatalog
-} from './folioConsumerRoutes.js'
-import { createFolioDocumentSnapshotClient } from './folioDocumentSnapshots.js'
-import { loadFolioManagedSources } from './folioManagedSources.js'
-import { createFolioProjectionRoutes } from './folioProjectionRoutes.js'
-import { bridgeAuthErrorStatus,frameworkRequestError,isLocalAuthCompatibilityPath,isRetiredApiPath,masterDataPermissionKeys,parseCookies,repositoryUserForRequest,requirePermissions,requirePreferenceAdministrator,requireUser,shouldRecoverBrowserAuthNavigation,type AuthenticatedRequest } from './formdeskFields.js'
+} from './coreFolioReader.js'
+import { bridgeAuthErrorStatus,frameworkRequestError,isLocalAuthCompatibilityPath,isRetiredApiPath,parseCookies,requirePreferenceAdministrator,requireUser,shouldRecoverBrowserAuthNavigation,type AuthenticatedRequest } from './formdeskFields.js'
 import { HttpError } from './httpError.js'
 import { requestTimingMiddleware } from './metrics.js'
 import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
@@ -34,7 +31,6 @@ import { registerFormdeskDocumentRoutes } from './registerFormdeskDocumentRoutes
 import { registerFormdeskMasterDataRoutes } from './registerFormdeskMasterDataRoutes.js'
 import { registerFormdeskPreferenceRoutes } from './registerFormdeskPreferenceRoutes.js'
 import type { Repository } from './repository.js'
-import { createAutomaticFolioRoutes } from './automaticFolioRoutes.js'
 
 
 export interface CreateAppOptions {
@@ -46,10 +42,7 @@ export interface CreateAppOptions {
   platformAuthVerifyUrl?: string
   platformSessionCookieName?: string
   internalPlatformToken?: string
-  folioServiceToken?: string
-  folioApiBaseUrl?: string
-  folioFetch?: typeof fetch
-  folioManagedSourcesPath?: string
+  corePool?: CoreQueryable
   verifyPlatformAccess?: VerifyPlatformModuleAccess
   listAssignableUsers?: () => Promise<AssignableUserAccount[]>
   renderPdf?: (input: ReturnType<typeof resolveDocument>, side: ExportDocumentSide) => Promise<Buffer>
@@ -76,48 +69,15 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   )
   const renderPdf = options.renderPdf ?? renderDocumentPdf
   const listAssignableUsers = options.listAssignableUsers
-  const folioManagedSources = loadFolioManagedSources(options.folioManagedSourcesPath)
-  const folioDocumentSnapshots = createDocumentFolioSnapshotResolver(
-    repository,
-    createFolioDocumentSnapshotClient({
-      baseUrl: options.folioApiBaseUrl,
-      token: options.folioServiceToken,
-      fetcher: options.folioFetch,
-    }),
-    folioManagedSources.get('customers'),
-  )
-  const folioConnection = {
-    baseUrl: options.folioApiBaseUrl,
-    token: options.folioServiceToken,
-    fetcher: options.folioFetch,
-  }
-  async function loadPreferenceFolioCatalog(request: AuthenticatedRequest): Promise<FolioConsumerCatalog | undefined> {
-    if (!options.folioApiBaseUrl || !options.folioServiceToken) return undefined
-    const platformSessionToken = parseCookies(request.headers.cookie)[platformSessionCookieName]
-    if (!verifyPlatformAccess || !platformSessionToken || !request.platformAccess) {
-      return undefined
-    }
-    let access: Awaited<ReturnType<VerifyPlatformModuleAccess>>
-    try {
-      access = await verifyPlatformAccess({ moduleKey: 'folio', sessionToken: platformSessionToken, previewToken: parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE] || undefined })
-    } catch (error) {
-      const normalized = error instanceof HttpError ? error : normalizePlatformModuleAccessError(error)
-      // A FormDesk administrator without a Folio grant can still manage local
-      // choices and restore already-saved hidden keys. Connectivity and
-      // service failures remain visible and must not look like a complete list.
-      if (normalized.status === 403) return undefined
-      throw new HttpError(normalized.status, normalized.message)
-    }
-    if (request.platformAccess.accountId !== access.accountId || request.readonlyPreview?.id !== access.readonlyPreview?.id) {
-      throw new HttpError(403, 'Folio 登录身份不一致')
-    }
-    return fetchFolioConsumerCatalog(folioConnection)
+  const corePool = options.corePool
+  const folioDocumentSnapshots = createDocumentFolioSnapshotResolver(repository, corePool)
+  async function loadPreferenceFolioCatalog(): Promise<FolioConsumerCatalog | undefined> {
+    if (!corePool) return undefined
+    return fetchCoreFolioCatalog(corePool, repository)
   }
 
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
-  app.use('/internal/folio', createFolioProjectionRoutes(repository, options.folioServiceToken, folioManagedSources))
-  app.use('/internal/folio', createAutomaticFolioRoutes(repository, folioConnection, folioManagedSources))
   app.use('/internal', createModuleAdminRoutes(repository, internalPlatformToken))
   app.use('/api', (request, response, next) => {
     if (isRetiredApiPath(request.path)) {
@@ -269,31 +229,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     next()
   })
 
-  app.use('/api', createFolioConsumerRoutes(repository, {
-    baseUrl: options.folioApiBaseUrl, token: options.folioServiceToken, fetcher: options.folioFetch, authorizeDraft: request => repositoryUserForRequest(requirePermissions(repository, request as AuthenticatedRequest, ['formdesk.page.draft'])),
-    async authorize(request, resource, write) {
-      const actor = request as AuthenticatedRequest
-      const user = requirePermissions(repository, actor, [masterDataPermissionKeys[resource].page, write ? masterDataPermissionKeys[resource].write : masterDataPermissionKeys[resource].read], { mutable: write })
-      const sessionToken = parseCookies(request.headers.cookie)[platformSessionCookieName]
-      if (!verifyPlatformAccess || !sessionToken) throw new HttpError(403, '请先开通 Folio 访问权限')
-      try {
-        const access = await verifyPlatformAccess({ moduleKey: 'folio', sessionToken, previewToken: parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE] || undefined })
-        if (access.readonlyPreview?.id !== actor.readonlyPreview?.id) throw new HttpError(403, 'Folio 模拟身份不一致')
-        if (actor.platformAccess?.accountId !== access.accountId) throw new HttpError(403, 'Folio 登录身份不一致')
-      } catch (error) {
-        if (error instanceof HttpError) throw error
-        const normalized = normalizePlatformModuleAccessError(error)
-        throw new HttpError(normalized.status, normalized.status === 403 ? '请先开通 Folio 访问权限' : normalized.message)
-      }
-      return repositoryUserForRequest(user)
-    },
-  }))
-
-  registerFormdeskAccountRoutes(app, { repository, authBridgeSecret, ...(folioConnection.baseUrl && folioConnection.token ? { loadReceivingCatalog: () => fetchFolioConsumerCatalog(folioConnection) } : {}) })
+  registerFormdeskAccountRoutes(app, { repository, authBridgeSecret, corePool, ...(corePool ? { loadReceivingCatalog: () => fetchCoreFolioCatalog(corePool, repository) } : {}) })
 
   registerFormdeskPreferenceRoutes(app, { repository, listAssignableUsers, loadPreferenceFolioCatalog })
 
-  registerFormdeskMasterDataRoutes(app, { repository, folioManagedSources })
+  registerFormdeskMasterDataRoutes(app, { repository, corePool })
 
   registerFormdeskDocumentRoutes(app, { repository, renderPdf, folioDocumentSnapshots })
 

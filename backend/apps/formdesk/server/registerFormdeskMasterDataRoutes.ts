@@ -4,15 +4,15 @@ CreateRecordInputMap,
 SigningPresetInput,
 UpdateRecordInputMap
 } from '../shared/types.js'
-import { createFolioManagedSourceGuard,loadFolioManagedSources } from './folioManagedSources.js'
+import { overlayCoreMasterData, type CoreQueryable } from './coreFolioReader.js'
 import { extractResource,isFolioManagedMasterDataResource,masterDataPermissionKeys,repositoryUserForRequest,requirePermissions,retiredMasterDataWriteError,type AuthenticatedRequest } from './formdeskFields.js'
 import type { Repository } from './repository.js'
 
 export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
   repository: Repository
-  folioManagedSources: ReturnType<typeof loadFolioManagedSources>
+  corePool?: CoreQueryable
 }) {
-  const { repository, folioManagedSources } = ctx
+  const { repository, corePool } = ctx
   app.use('/api/master-data/:resource/:id', (request, _response, next) => {
     try {
       if (request.method === 'PUT' || request.method === 'DELETE') {
@@ -24,18 +24,23 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
       }
       next()
     } catch (error) { next(error) }
-  }, createFolioManagedSourceGuard(repository, folioManagedSources))
+  })
 
-  app.get('/api/master-data/:resource', (request, response) => {
-    const authRequest = request as AuthenticatedRequest
-    const resource = extractResource(request.params.resource)
-    const currentUser = requirePermissions(
-      repository,
-      authRequest,
-      [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].read],
-    )
+  app.get('/api/master-data/:resource', async (request, response, next) => {
+    try {
+      const authRequest = request as AuthenticatedRequest
+      const resource = extractResource(request.params.resource)
+      const currentUser = requirePermissions(
+        repository,
+        authRequest,
+        [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].read],
+      )
 
-    response.json(repository.listSharedCatalog(repositoryUserForRequest(currentUser))[resource])
+      const accessUser = repositoryUserForRequest(currentUser)
+      const local = repository.listSharedCatalog(accessUser)
+      const catalog = corePool ? await overlayCoreMasterData(corePool, local, { repository, user: accessUser }) : local
+      response.json(catalog[resource])
+    } catch (error) { next(error) }
   })
 
   app.post('/api/master-data/:resource', (request, response) => {

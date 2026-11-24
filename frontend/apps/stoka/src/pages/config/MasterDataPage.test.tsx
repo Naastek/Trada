@@ -57,14 +57,6 @@ describe("MasterDataPage", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '选用共同资料' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '去 Folio 新增' })).toBeInTheDocument();
-    expect(await screen.findByText(/暂无待配置资料/)).toBeInTheDocument();
-  });
-
-  it('shows automatically received incomplete SKUs without asking readers to activate them', async () => {
-    vi.mocked(requestJson).mockResolvedValue({ records: [{ sourceId: 'qa-stage', resource: 'products', fields: { productName: 'QA 容积规格' }, missingFields: ['每包装净重'], registrationStatus: 'active' }] });
-    render(<ProductPage data={data} canManage={false} reload={vi.fn(async () => undefined)} />);
-    expect(await screen.findByText(/QA 容积规格.*每包装净重/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '保存业务配置' })).not.toBeInTheDocument();
   });
 
   it("keeps common warehouse data read-only while retaining its local configuration", () => {

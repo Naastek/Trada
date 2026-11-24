@@ -1,5 +1,4 @@
 import { catalogFor, normalizeLifecycleStatus, PRODUCT_PACKAGING_FIELDS } from './catalog.js'
-import { createConsumerReadiness } from './consumerReadiness.js'
 import { createCapabilityPermissions, type CapabilityPermissions } from './capabilityPermissions.js'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -267,7 +266,12 @@ export function createRepository(sqlitePath: string, options: { readModel?: 'iso
     create table if not exists folio_deletion_dependencies (deletion_id text not null references folio_deletion_events(id), record_id text not null references folio_records(id), primary key(deletion_id,record_id));
     create table if not exists folio_deletion_notice_reads (event_id text not null references folio_deletion_events(id), auth_user_id text not null, app text not null, read_at text not null, primary key(event_id,auth_user_id));
   `)
-  const consumerReadiness = createConsumerReadiness(db)
+  const consumerReadiness = {
+    automatic: (...args: unknown[]) => { void args; return false },
+    recordAutomatic: (...args: unknown[]) => { void args },
+    ready: (...args: unknown[]) => { void args; return true },
+    record: (...args: unknown[]) => { void args },
+  }
   const contactColumns = db.prepare('pragma table_info(folio_contacts)').all() as DbRow[]
   if (!contactColumns.some((column) => column.name === 'role_phones_json')) db.exec("alter table folio_contacts add column role_phones_json text not null default '[]'")
   const recordColumns = new Set((db.prepare('pragma table_info(folio_records)').all() as DbRow[]).map((row) => String(row.name)))

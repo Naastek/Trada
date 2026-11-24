@@ -13,9 +13,7 @@ export interface RuntimeConfig {
   authBridgeSecret: string
   host: string
   internalPlatformToken: string
-  folioServiceToken?: string
-  folioApiBaseUrl?: string
-  folioManagedSourcesPath?: string
+  coreDatabaseUrl?: string
   port: number
   platformAuthMode: PlatformAuthMode
   platformAuthVerifyUrl?: string
@@ -40,8 +38,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
   const port = Number.parseInt(env.PORT ?? '8791', 10)
   const authBridgeSecret = env.AUTH_BRIDGE_SECRET?.trim()
   const internalPlatformToken = env.TRADA_INTERNAL_TOKEN?.trim()
-  const folioServiceToken = env.FOLIO_SERVICE_TOKEN?.trim()
-  const folioManagedSourcesPath = env.FOLIO_MANAGED_SOURCES_PATH?.trim()
+  const coreDatabaseUrl = env.CORE_DATABASE_URL?.trim() || env.DATABASE_URL?.trim()
   const isProductionLike = isProductionLikeEnvironment(env.NODE_ENV)
   const platformAuthModeValue = env.PLATFORM_AUTH_MODE?.trim()
   const secureSessionCookie = env.SESSION_COOKIE_SECURE == null
@@ -55,9 +52,9 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
   if (isProductionLike) {
     assertStrongProductionSecret('AUTH_BRIDGE_SECRET', authBridgeSecret)
     assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalPlatformToken)
-    if (folioServiceToken) assertStrongProductionSecret('FOLIO_SERVICE_TOKEN', folioServiceToken)
-    if (folioServiceToken && !folioManagedSourcesPath) throw new Error('FOLIO_MANAGED_SOURCES_PATH 在启用 Folio 投影时必须配置')
-    if (folioManagedSourcesPath && !isAbsolute(folioManagedSourcesPath)) throw new Error('FOLIO_MANAGED_SOURCES_PATH 在生产环境必须是绝对路径')
+    if (!coreDatabaseUrl) {
+      throw new Error('生产类环境（含 staging/qa）必须配置 CORE_DATABASE_URL 或 DATABASE_URL 连接统一核心 PostgreSQL 数据库')
+    }
 
     if (!platformAuthModeValue) {
       throw new Error('生产类环境（含 staging/qa）必须显式设置 PLATFORM_AUTH_MODE')
@@ -81,9 +78,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     authBridgeSecret: authBridgeSecret || 'dev-session-secret',
     host: env.HOST?.trim() || '127.0.0.1',
     internalPlatformToken: internalPlatformToken || 'dev-internal-token',
-    folioServiceToken,
-    folioApiBaseUrl: env.FOLIO_API_BASE_URL?.trim(),
-    folioManagedSourcesPath,
+    coreDatabaseUrl,
     port,
     platformAuthMode,
     platformAuthVerifyUrl,

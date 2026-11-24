@@ -60,12 +60,12 @@ it('keeps order references on a normal update and audits an explicit warehouse c
   expect((await pool.query("select id from operation_logs where object_type='folio_business_reference' and object_id=$1", [order.id])).rows).toHaveLength(1)
 })
 
-it('rolls back a new business record when its managed reference cannot be resolved', async () => {
+it('rolls back a new business record when its Core PG Folio record is archived', async () => {
   const fixture = await createSnapshotCapableTestPool(true)
   const pool = fixture.pool
-  await pool.query("insert into folio_source_bindings(id,source_table,source_id,folio_record_id,field_bindings,record_versions,status) values('QA-MANAGED','customers','CUST-001','QA-GROUP','{}'::jsonb,'{}'::jsonb,'active')")
-  // pg-mem accepts transaction statements but does not implement rollback.
-  // Model rollback only when the production service actually issues it.
+  await pool.query('create schema if not exists folio')
+  await pool.query(`create table if not exists folio.records (id text primary key, kind text not null, version integer not null default 1, availability text not null, fields jsonb not null default '{}'::jsonb, updated_at timestamptz not null default now())`)
+  await pool.query(`insert into folio.records(id, kind, availability) values('CUST-001', 'groups', 'archived')`)
   const checkpoint = fixture.snapshot()
   const events: string[] = []
   const connect = pool.connect.bind(pool)
@@ -80,7 +80,7 @@ it('rolls back a new business record when its managed reference cannot be resolv
     }
     return client
   }
-  await expect(createCustomerPlan(pool, 'USER-ADMIN', planInput('QA-ROLLBACK'))).rejects.toMatchObject({ status: 503 })
+  await expect(createCustomerPlan(pool, 'USER-ADMIN', planInput('QA-ROLLBACK'))).rejects.toMatchObject({ status: 400 })
   expect(events).toContain('rollback')
   expect(events).not.toContain('commit')
   expect((await pool.query("select id from customer_plans where id='QA-ROLLBACK'")).rows).toEqual([])

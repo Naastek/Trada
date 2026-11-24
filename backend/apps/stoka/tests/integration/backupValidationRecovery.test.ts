@@ -526,14 +526,6 @@ describe('backup api', () => {
     }
   })
 
-  it('rejects a restore when its Folio identity set differs from the current protected bindings', async () => {
-    const { app, pool } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-    const backup = await agent.post('/api/backups').send({}).expect(201)
-    await pool.query("insert into folio_source_bindings(id,source_table,source_id,folio_record_id,field_bindings,record_versions,status) values('BIND-BACKUP','products','SKU-001','folio-sku-1','{}'::jsonb,'{}'::jsonb,'active')")
-    await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(409, { message: '备份中的 Folio 资料身份与当前资料不一致，请先在资料中心核对后再恢复' })
-  })
-
   it('backs up and restores pinned business evidence and refuses older backups that would discard it', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -549,17 +541,5 @@ describe('backup api', () => {
     const legacy = await agent.post('/api/backups/import').attach('file', Buffer.from(JSON.stringify(payload)), 'before-business-versions.json').expect(201)
     await agent.post(`/api/backups/${legacy.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(409, { message: '此备份没有业务资料版本记录，不能覆盖已有历史引用' })
     expect((await pool.query('select fields from folio_business_snapshots where id=$1', ['QA-PIN-BACKUP'])).rows[0].fields).toMatchObject({ warehouseName: 'QA 当时仓库' })
-  })
-
-  it('rejects an orphaned Folio availability source and never re-enables an archived source from a backup', async () => {
-    const { app, pool } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-    await pool.query("insert into folio_source_availability(source_table,source_id,availability) values('products','SKU-001','available')")
-    const backup = await agent.post('/api/backups').send({}).expect(201)
-    await pool.query("update folio_source_availability set availability='archived' where source_table='products' and source_id='SKU-001'")
-    await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
-    expect((await pool.query("select availability from folio_source_availability where source_table='products' and source_id='SKU-001'")).rows[0]).toMatchObject({ availability: 'archived' })
-    await pool.query("insert into folio_source_availability(source_table,source_id,availability) values('products','missing-source','archived')")
-    await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(409, { message: '备份缺少当前 Folio 受管来源资料，请先在资料中心核对后再恢复' })
   })
 })

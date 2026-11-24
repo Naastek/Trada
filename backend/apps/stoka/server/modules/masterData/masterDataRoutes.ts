@@ -3,6 +3,13 @@ import { HttpError } from '../../shared/errors.js'
 import { assertCanAccessCustomer, customerScopeQuery, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
+  adoptCoreFolioRecord,
+  enrichCustomersWithCoreFolio,
+  enrichProductsWithCoreFolio,
+  enrichWarehousesWithCoreFolio,
+  listCoreFolioCatalog,
+} from './coreFolioCatalog.js'
+import {
   bindProductToCustomer,
   createProductUnit,
   listProductUnits,
@@ -64,7 +71,8 @@ export function createMasterDataRoutes() {
          from pending_product_specifications where lifecycle = 'pending'
          order by product_code`,
       )
-      response.json({ rows: result.rows })
+      const rows = await enrichProductsWithCoreFolio(request.pool, result.rows as Record<string, unknown>[])
+      response.json({ rows })
     } catch (error) {
       next(error)
     }
@@ -100,7 +108,8 @@ export function createMasterDataRoutes() {
          order by customer_code`,
         scope.params,
       )
-      response.json({ rows: result.rows })
+      const rows = await enrichCustomersWithCoreFolio(request.pool, result.rows as Record<string, unknown>[])
+      response.json({ rows })
     } catch (error) {
       next(error)
     }
@@ -216,7 +225,8 @@ export function createMasterDataRoutes() {
   router.get('/warehouses', requireAuth, async (request, response, next) => {
     try {
       const result = await request.pool.query('select * from warehouses order by warehouse_code')
-      response.json({ rows: result.rows })
+      const rows = await enrichWarehousesWithCoreFolio(request.pool, result.rows as Record<string, unknown>[])
+      response.json({ rows })
     } catch (error) {
       next(error)
     }
@@ -230,6 +240,29 @@ export function createMasterDataRoutes() {
   })
   router.patch('/warehouses/:id', ...manageMasterData, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，请在资料中心修改')) })
   router.delete('/warehouses/:id', ...manageMasterData, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，不能在 Stoka 删除')) })
+
+  router.get('/folio-catalog', requireAuth, async (request, response, next) => {
+    try {
+      response.json(await listCoreFolioCatalog(request.pool))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/folio-catalog/:resource/adopt', ...manageMasterData, async (request, response, next) => {
+    try {
+      const resource = String(request.params.resource)
+      if (resource !== 'customers' && resource !== 'products' && resource !== 'warehouses') {
+        throw new HttpError(400, '不支持的资料类别')
+      }
+      const recordId = typeof request.body?.recordId === 'string' ? request.body.recordId.trim() : ''
+      if (!recordId) throw new HttpError(400, '缺少 Folio 资料 ID')
+      response.status(201).json(await withAutomaticCalculation(request, async (client) => ({
+        row: await adoptCoreFolioRecord(client, request.currentUser?.id, resource, recordId, request.body?.configuration ?? {}),
+      })))
+    } catch (error) {
+      next(error)
+    }
+  })
 
   return router
 }

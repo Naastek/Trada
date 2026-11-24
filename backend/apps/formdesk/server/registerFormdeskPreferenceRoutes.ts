@@ -7,7 +7,7 @@ WarehouseSettingsInput
 } from '../shared/types.js'
 import {
 type FolioConsumerCatalog
-} from './folioConsumerRoutes.js'
+} from './coreFolioReader.js'
 import { completeUserMasterDataPreferenceOptions,extractResource,favoriteValue,isPlainObject,masterDataPermissionKeys,masterDataPreferenceKeysValue,masterDataPreferenceKeyValue,masterDataPreferenceVisibleValue,preferenceAuditActor,repositoryUserForRequest,requireMasterDataPreferenceAccess,requirePermissions,requirePreferenceAdministrator,userIdsValue,visibilityResourceValue,type AuthenticatedRequest } from './formdeskFields.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'

@@ -7,10 +7,11 @@ import { getTradaApp } from '@trada/shared/appManifest'
 import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { CATALOGS, catalogGroupingFields, unifiedCatalogs, isActiveRecordKind, isRecordKind, normalizeFields, type AttachmentValue } from './catalog.js'
 import { HttpError } from './httpError.js'
-import type { ProjectionStatus, ResolveProjectionConflictInput, ResolveProjectionConflictResult } from './projectionService.js'
-import type { FolioTaskStatus, Repository } from './repository.js'
+import type { FolioTaskStatus, Repository, TaskProjectionInput } from './repository.js'
 type DeliveryJob = { recordId: string; kind: string; version: number; target: string; state: string; error: string | null; finishedAt: string | null }
-import { createDeletionNoticeRoutes } from './deletionNoticeRoutes.js'
+type ProjectionStatus = { configured: boolean; running: boolean; lastRun?: { status: string; finishedAt: string | null } | null; conflicts: TaskProjectionInput[] }
+type ResolveProjectionConflictInput = { sourceSystem: string; sourceTable: string; sourceRecordId: string; fieldName: string; version: number; baselineVersion: number; recordVersion: number; choice: 'folio' | 'source'; actorAuthUserId: string; actorDisplayName: string }
+type ResolveProjectionConflictResult = Record<string, unknown>
 
 const appDefinition = getTradaApp('folio')
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
@@ -127,14 +128,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (allowed) { next(); return }
     try { await attachActor(request as AuthenticatedRequest, options); requireActor(request as AuthenticatedRequest); throw new HttpError(409, '共同资料为只读，请在来源中维护') } catch (error) { next(error) }
   })
-  app.use('/api', createDeletionNoticeRoutes({
-    authorizeFolioRead: (actor) => repository.permissions.assert(actor, 'records.view'),
-    list: (authUserId, appKey) => repository.listDeletionNotices(authUserId, appKey),
-    read: (id, authUserId, appKey) => repository.ackDeletionNotice(id, authUserId, appKey),
-    canRestore: !options.readModel && !repository.primary,
-    restore: options.sync?.restoreDeletion,
-    bindRestore: options.sync?.resolveUncertainDeletionRestore,
-  }, options))
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
   app.get('/api/capabilities', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)

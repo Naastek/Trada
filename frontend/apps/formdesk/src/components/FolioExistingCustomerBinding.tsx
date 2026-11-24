@@ -5,7 +5,6 @@ import { EmptyState } from '@trada/ui/states'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import type { ToastTone } from '@trada/ui/toast'
 import type { CustomerRecord } from '../../shared/types'
-import { requestErrorMessage, requestJson } from '../api/client'
 import { folioPurposeMatches, folioFieldText, type FolioCatalogPayload } from './folioCatalog'
 
 export function FolioExistingCustomerBinding({
@@ -23,7 +22,7 @@ export function FolioExistingCustomerBinding({
 }) {
   const [open, setOpen] = useState(false)
   const [selectedId, setSelectedId] = useState('')
-  const [saving, setSaving] = useState(false)
+  const saving = false
   const candidates = useMemo(() => {
     const boundIds = new Set(catalog.boundRecordIds)
     const pendingIds = new Set(catalog.pendingBindings
@@ -56,25 +55,10 @@ export function FolioExistingCustomerBinding({
   async function bind() {
     const selected = catalog.records.find((record) => record.id === selectedId)
     if (!selected || saving) return
-    setSaving(true)
-    try {
-      await requestJson('/api/folio-bindings/customers', {
-        method: 'POST',
-        body: JSON.stringify({
-          sourceRecordId: customer.id,
-          folioRecordId: selected.id,
-          recordVersion: selected.version,
-        }),
-      })
-      await onBound()
-      setOpen(false)
-      setSelectedId('')
-      onToast('客户共同资料已关联。', 'success')
-    } catch (error) {
-      onToast(requestErrorMessage(error, '客户资料关联失败，请核对后重试。'), 'error')
-    } finally {
-      setSaving(false)
-    }
+    await onBound()
+    setOpen(false)
+    setSelectedId('')
+    onToast('共同资料已直接由核心库提供，无需单独绑定。', 'info')
   }
 
   return (

@@ -1,5 +1,4 @@
 import { PageActions } from '@trada/ui/layout'
-import { FolioIntakePanel } from '../../components/FolioIntakePanel'
 import { WarehouseFeishuMappings } from './WarehouseFeishuMappings'
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { replaceSearchParams } from '@trada/shared/navigationState'
@@ -10,8 +9,6 @@ import { Button, DataTable, Field, FormActions, FormGrid, Modal, Page, Panel, St
 import { Badge, SupplyBadge } from '../../components/Badge'
 import { EmptyState, ErrorState } from '@trada/ui/states'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
-import { FolioNumber } from '../../components/FolioNumber'
-import { FolioBindingDialog } from '../../components/FolioBindingDialog'
 import { goToFolioCreate } from '../../components/folioNavigation'
 import { requestErrorMessage, patchJson, requestErrorStatus } from '../../api/client'
 import './productManagement.css'
@@ -42,12 +39,6 @@ type BusinessSettingsTarget =
   | { kind: 'warehouse'; row: WarehouseRow }
 
 function MasterDataPage({ data, reload, section, canManage = true }: { data: AppData; reload: () => Promise<void>; section: MasterDataSection; canManage?: boolean }) {
-  const [existing, setExisting] = useState<{ sourceId: string; name: string; fields: Record<string, string | null> }>();
-  const associate = (table: MasterDataSection, row: Product | WarehouseRow) => {
-    const fields: Record<string, string | null> = table === 'products' ? { productName: (row as Product).product_name } : { warehouseName: (row as WarehouseRow).warehouse_name, region: (row as WarehouseRow).region ?? '' };
-    setExisting({ sourceId: row.id, name: table === 'products' ? (row as Product).product_name : (row as WarehouseRow).warehouse_name, fields }); setBindingTable(table);
-  };
-  const [bindingTable, setBindingTable] = useState<MasterDataSection | null>(null)
   const [businessSettingsTarget, setBusinessSettingsTarget] = useState<BusinessSettingsTarget | null>(null)
   const [selectedProductId, setSelectedProductId] = useState(() => resolveProductSelection(data.products, readSelectedProductId(), readProductFamily()).id)
   const [activeProductFamily, setActiveProductFamily] = useState(() => resolveProductSelection(data.products, readSelectedProductId(), readProductFamily()).family)
@@ -79,23 +70,20 @@ function MasterDataPage({ data, reload, section, canManage = true }: { data: App
 
   const actions = canManage ? <PageActions><Button onClick={() => goToFolioCreate(section === 'products' ? 'products' : 'warehouses')}>去 Folio 新增</Button></PageActions> : undefined
   const pageContent = <Stack>
-    <FolioIntakePanel resource={section} canConfigure={canManage} />
-    <FolioBindingDialog existing={existing} sourceTable={bindingTable} open={Boolean(bindingTable)} onClose={() => { setBindingTable(null); setExisting(undefined); }} onSaved={reload} onBound={section === 'products' ? setSelectedProductId : undefined} />
     <BusinessSettingsDialog target={businessSettingsTarget} open={Boolean(businessSettingsTarget)} onClose={() => setBusinessSettingsTarget(null)} onSaved={reload} />
     {section === 'products' ? <div className="product-management-workspace">
       {visibleProductRows.length ? <ul className="product-management-cards" aria-label="产品列表">{visibleProductRows.map((row) => {
         const active = row.id === selectedProductId
         return <li key={row.id}><button aria-current={active ? 'true' : undefined} className={active ? 'product-management-card product-management-card--active' : 'product-management-card'} type="button" onClick={() => setSelectedProductId(row.id)}><span className="product-management-card__copy"><strong>{row.product_name}</strong><small>{productSpecification(row)}</small></span>{row.storage_state === 'pending' ? <Badge value="待配置" /> : <SupplyBadge value={row.status} />}</button></li>
-      })}</ul> : <EmptyState title="还没有产品" message="请在 Folio 新增有效资料，应用同步后自动加入。" />}
+      })}</ul> : <EmptyState title="还没有产品" message="请在 Folio 新增有效资料后在核心库中选用。" />}
       <div className="product-management-detail">{selectedProduct ? <>
         <Panel title={selectedProduct.product_name}>
-          <dl className="product-management-detail-grid"><div><dt>Folio 产品编号</dt><dd><FolioNumber table="products" sourceId={selectedProduct.id} kind="products" onAssociate={canManage ? () => associate('products', selectedProduct) : undefined} /></dd></div><div><dt>业务产品编号</dt><dd>{selectedProduct.product_code}</dd></div><div><dt>规格说明</dt><dd>{productSpecification(selectedProduct)}</dd></div><div><dt>每包装数值</dt><dd>{kg(productQuantityText(selectedProduct))}</dd></div><div><dt>计量单位</dt><dd>{selectedProduct.measure_unit || '待配置'}</dd></div><div><dt>包装单位</dt><dd>{productPackageUnit(selectedProduct)}</dd></div></dl>
+          <dl className="product-management-detail-grid"><div><dt>业务产品编号</dt><dd>{selectedProduct.product_code}</dd></div><div><dt>规格说明</dt><dd>{productSpecification(selectedProduct)}</dd></div><div><dt>每包装数值</dt><dd>{kg(productQuantityText(selectedProduct))}</dd></div><div><dt>计量单位</dt><dd>{selectedProduct.measure_unit || '待配置'}</dd></div><div><dt>包装单位</dt><dd>{productPackageUnit(selectedProduct)}</dd></div></dl>
         </Panel>
         <Panel title="Stoka 业务资料" actions={canManage ? <Button disabled={selectedProduct.storage_state === 'pending'} onClick={() => setBusinessSettingsTarget({ kind: 'product', row: selectedProduct })}>编辑业务资料</Button> : undefined}><dl className="product-management-detail-grid"><div><dt>产品系列</dt><dd>{selectedProduct.product_family || '待配置'}</dd></div><div><dt>供应情况</dt><dd>{selectedProduct.storage_state === 'pending' ? <Badge value="待配置产品资料" /> : <SupplyBadge value={selectedProduct.status} />}</dd></div><div><dt>规格备注</dt><dd>{selectedProduct.specification_notes || '-'}</dd></div><div><dt>保质期</dt><dd>{selectedProduct.shelf_life_days ? `${selectedProduct.shelf_life_days} 天` : '-'}</dd></div><div><dt>最小生产量</dt><dd>{selectedProduct.min_production_qty ? `${selectedProduct.min_production_qty} 吨` : '-'}</dd></div><div><dt>包装单位/吨</dt><dd>{n(selectedProduct.box_weight_kg) > 0 ? boxRate(1000 / n(selectedProduct.box_weight_kg)) : '待配置'}</dd></div></dl></Panel>
       </> : null}</div>
     </div> : null}
     {section === 'warehouses' ? <Panel title="仓库列表" actions={actions}><DataTable rows={data.warehouses as unknown as Record<string, unknown>[]} columns={[
-      { key: 'folioCode', title: 'Folio 资料编号', width: 'identity', render: (row) => <FolioNumber table="warehouses" sourceId={String(row.id)} onAssociate={canManage ? () => associate('warehouses', row as unknown as WarehouseRow) : undefined} /> },
       { key: 'code', title: '业务仓库编号', width: 'identity', render: (row) => String(row.warehouse_code || '—') },
       { key: 'name', title: '仓库名称', width: 'identity', render: (row) => formatWarehouseName(row as unknown as WarehouseRow) },
       { key: 'port', title: '港口', width: 'content', render: (row) => String(row.port_name || '待配置') },

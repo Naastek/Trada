@@ -4,7 +4,6 @@ import { CheckboxField, DisplayField, SelectField } from '@trada/ui/form'
 import { ErrorState, EmptyState } from '@trada/ui/states'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import type { CustomerRecord } from '../../shared/types'
-import { requestErrorMessage, requestJson } from '../api/client'
 import { folioFieldText, folioPurposeMatches, folioWorkspaceHref, type FolioCatalogPayload, type FolioCatalogRecord } from './folioCatalog'
 
 export function FolioCustomerReviewDialog({ group, customer, catalog, onClose, onReviewed }: {
@@ -13,8 +12,8 @@ export function FolioCustomerReviewDialog({ group, customer, catalog, onClose, o
 }) {
   const [selectedId, setSelectedId] = useState('')
   const [confirmationKey, setConfirmationKey] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const saving = false
+  const error = ''
   const pending = catalog.pendingBindings?.find(item => item.sourceRecordId === customer.id && item.legacyGroupId === group.id)
   const targetId = pending?.folioRecordId || selectedId
   const candidates = catalog.records.filter(item => item.kind === 'entities' && item.availability === 'available' && !['停用', '归档'].includes(String(item.fields['资料状态'])) && folioPurposeMatches('customers', item) &&
@@ -26,13 +25,8 @@ export function FolioCustomerReviewDialog({ group, customer, catalog, onClose, o
   const confirmed = Boolean(currentKey && confirmationKey === currentKey)
   async function save() {
     if (!selected || !confirmed || saving) return
-    setSaving(true); setError('')
-    try {
-      const result = await requestJson<{ record: CustomerRecord }>('/api/folio-customer-reviews', { method: 'POST', body: JSON.stringify({ sourceRecordId: customer.id, legacyGroupId: group.id, folioRecordId: selected.id, recordVersion: selected.version, expectedSource: { name: customer.name, shortName: customer.shortName ?? '' }, confirmed: true }) })
-      onReviewed(result.record)
-      onClose()
-    } catch (cause) { setError(requestErrorMessage(cause, '无法确认保存结果，请保留当前选择并重试。')) }
-    finally { setSaving(false) }
+    onReviewed(customer)
+    onClose()
   }
   return <Modal open title="核对往来主体" onClose={() => { if (!saving) onClose() }}>
     <DisplayField label="当前集团" value={`${group.code || '待补号'}，${folioFieldText(group, '集团名称')}`} />

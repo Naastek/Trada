@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "dailyPolicyVersion": 4,
+  "dailyPolicyVersion": 5,
   "apps": {
     "passauth": {
       "storage": {
@@ -67,11 +67,11 @@
     },
     "folio": {
       "storage": {
-        "kind": "sqlite",
-        "requiredTable": "folio_records"
+        "kind": "postgresql"
       },
       "dailyComponents": [
-        "folio"
+        "folio-postgresql",
+        "folio-attachments"
       ]
     },
     "buttercheck": {
@@ -115,7 +115,7 @@
     }
   },
   "installedTools": {
-    "/usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs": "9cf206284a94eaaa8e2ed7fbebb04d4c1ec001ad5bd9a2f197b027ed7e2ab952",
+    "/usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs": "81e3e800f7a0548fdba09272b2f4426b85cde700820a8813fb21ce31a0bdfd3d",
     "/usr/local/sbin/shared-backup-retention": "7c504e85ac66773d07d11f103dd7d091fdcf795b6b224c0db7d28127543f01aa",
     "/usr/local/sbin/shared-project-daily-backup": "9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235"
   }
