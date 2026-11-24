@@ -12,6 +12,8 @@ services:
       POSTGRES_DB: ${RICHER_DATABASE_NAME:-richer}
       POSTGRES_USER: ${RICHER_DATABASE_USER:-richer_app}
       POSTGRES_PASSWORD: ${RICHER_POSTGRES_PASSWORD:?RICHER_POSTGRES_PASSWORD is required}
+    ports:
+      - "127.0.0.1:${TRADA_CORE_PG_HOST_PORT:-5433}:5432"
     volumes:
       - richer-postgres-data:/var/lib/postgresql/data
     restart: unless-stopped

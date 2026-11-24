@@ -75,7 +75,10 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
       }
       const [records, allContacts] = await Promise.all([repository.listRecords(), repository.listContacts()])
       const entities = records
-        .filter((r) => r.kind === 'entities' && r.availability === 'available' && r.fields['资料状态'] === '正常' && typeof r.fields['全名'] === 'string' && r.fields['全名'].trim())
+        .filter((r) => {
+          const status = typeof r.fields['资料状态'] === 'string' ? r.fields['资料状态'].trim() : ''
+          return r.kind === 'entities' && r.availability === 'available' && !['停用', '归档'].includes(status) && typeof r.fields['全名'] === 'string' && r.fields['全名'].trim()
+        })
         .map((r) => ({
           id: r.id,
           version: r.version,

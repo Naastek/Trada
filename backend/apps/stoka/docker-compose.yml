@@ -32,6 +32,9 @@ services:
       - "127.0.0.1:${STOKA_PORT:-3000}:${STOKA_PORT:-3000}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    networks:
+      - default
+      - core_pg
     volumes:
       - backups:/app/backups
       - type: bind
@@ -49,3 +52,7 @@ services:
       start_period: 30s
 volumes:
   backups:
+networks:
+  core_pg:
+    external: true
+    name: ${TRADA_CORE_PG_NETWORK:-richer_default}

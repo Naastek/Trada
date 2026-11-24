@@ -169,13 +169,39 @@ async function migrateFolioSqliteIntoPg(sqlitePath: string, client: PoolClient) 
     }
 
     if (tableNames.has('folio_record_changes')) {
-      const rows = db
-        .prepare(
-          `SELECT id, record_id, kind, code, label, version, action, origin_system, origin_app, actor_auth_user_id, actor_display_name, occurred_at, detected_at, field_changes_json, evidence_json FROM folio_record_changes`,
-        )
-        .all() as Array<Record<string, unknown>>
+      const changeCols = new Set(
+        (db.prepare(`PRAGMA table_info(folio_record_changes)`).all() as Array<{ name: string }>).map((c) => c.name),
+      )
+      const rows = db.prepare(`SELECT * FROM folio_record_changes`).all() as Array<Record<string, unknown>>
 
       for (const row of rows) {
+        let fieldChanges: unknown = []
+        if (changeCols.has('field_changes_json') && row.field_changes_json != null) {
+          fieldChanges = parseJsonSafe(row.field_changes_json, [])
+        } else if (changeCols.has('before_fields_json') || changeCols.has('after_fields_json')) {
+          const before = parseJsonSafe<Record<string, unknown>>(row.before_fields_json, {})
+          const after = parseJsonSafe<Record<string, unknown>>(row.after_fields_json, {})
+          const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+          const diffs: Array<{ field: string; before: unknown; after: unknown }> = []
+          for (const key of keys) {
+            if (JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)) {
+              diffs.push({ field: key, before: before[key] ?? null, after: after[key] ?? null })
+            }
+          }
+          fieldChanges = diffs
+        }
+
+        const evidence =
+          changeCols.has('evidence_json') && row.evidence_json != null
+            ? parseJsonSafe(row.evidence_json, {})
+            : {
+                ...(row.evidence_kind != null ? { evidenceKind: row.evidence_kind } : {}),
+                ...(row.event_id != null ? { eventId: row.event_id } : {}),
+                ...(row.action_index != null ? { actionIndex: row.action_index } : {}),
+                ...(row.exact_field_evidence != null ? { exactFieldEvidence: Boolean(row.exact_field_evidence) } : {}),
+                ...(row.note != null ? { note: row.note } : {}),
+              }
+
         await client.query(
           `INSERT INTO folio.record_changes (
              id, record_id, kind, code, label, version, action, origin_system, origin_app,
@@ -195,9 +221,9 @@ async function migrateFolioSqliteIntoPg(sqlitePath: string, client: PoolClient) 
             row.actor_auth_user_id ? String(row.actor_auth_user_id) : null,
             row.actor_display_name ? String(row.actor_display_name) : null,
             row.occurred_at ? String(row.occurred_at) : null,
-            String(row.detected_at ?? new Date().toISOString()),
-            JSON.stringify(parseJsonSafe(row.field_changes_json, [])),
-            JSON.stringify(parseJsonSafe(row.evidence_json, {})),
+            String(row.detected_at ?? row.created_at ?? new Date().toISOString()),
+            JSON.stringify(fieldChanges),
+            JSON.stringify(evidence),
           ],
         )
         counts.changes++
@@ -231,18 +257,25 @@ async function migrateFolioSqliteIntoPg(sqlitePath: string, client: PoolClient) 
     }
 
     if (tableNames.has('folio_capability_overrides')) {
-      const rows = db
-        .prepare(`SELECT auth_user_id, allow_json, deny_json, updated_at FROM folio_capability_overrides`)
-        .all() as Array<Record<string, unknown>>
+      const capCols = new Set(
+        (db.prepare(`PRAGMA table_info(folio_capability_overrides)`).all() as Array<{ name: string }>).map((c) => c.name),
+      )
+      const rows = db.prepare(`SELECT * FROM folio_capability_overrides`).all() as Array<Record<string, unknown>>
       for (const row of rows) {
+        const allow = capCols.has('allow_json') ? parseJsonSafe(row.allow_json, []) : []
+        const deny = capCols.has('deny_json')
+          ? parseJsonSafe(row.deny_json, [])
+          : capCols.has('denied_keys_json')
+            ? parseJsonSafe(row.denied_keys_json, [])
+            : []
         await client.query(
           `INSERT INTO folio.capability_overrides (auth_user_id, allow, deny, updated_at)
            VALUES ($1, $2::jsonb, $3::jsonb, $4::timestamptz)
            ON CONFLICT (auth_user_id) DO NOTHING`,
           [
             String(row.auth_user_id),
-            JSON.stringify(parseJsonSafe(row.allow_json, [])),
-            JSON.stringify(parseJsonSafe(row.deny_json, [])),
+            JSON.stringify(allow),
+            JSON.stringify(deny),
             String(row.updated_at ?? new Date().toISOString()),
           ],
         )

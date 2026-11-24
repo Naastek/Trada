@@ -35,27 +35,27 @@ export function extractSequenceNumber(prefix: string, code: string | null | unde
  * Idempotent and compatible with both PostgreSQL 16+ and pg-mem.
  */
 export async function ensureCoreSchema(client: Queryable): Promise<void> {
+  await client.query(`CREATE SCHEMA IF NOT EXISTS folio`)
+
+  for (const { sequenceName } of Object.values(FOLIO_SEQUENCE_MAP)) {
+    const exists = await client.query(
+      `SELECT 1 FROM information_schema.sequences WHERE sequence_schema = 'public' AND sequence_name = $1 LIMIT 1`,
+      [sequenceName],
+    ).catch(() => ({ rowCount: 0 }))
+    if (!exists.rowCount) {
+      await client.query(`CREATE SEQUENCE IF NOT EXISTS public.${sequenceName}`).catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error)
+        if (!msg.includes('already exists') && !msg.includes('checkAstCoverage') && !msg.includes('.options')) throw error
+      })
+    }
+  }
+
   const alreadyReady = await client
     .query(`SELECT 1 FROM folio.contracts LIMIT 0`)
     .then(() => true)
     .catch(() => false)
   if (alreadyReady) {
     return
-  }
-
-  await client.query(`CREATE SCHEMA IF NOT EXISTS folio`)
-
-  for (const { sequenceName } of Object.values(FOLIO_SEQUENCE_MAP)) {
-    const exists = await client.query(
-      `SELECT 1 FROM information_schema.sequences WHERE sequence_name = $1 LIMIT 1`,
-      [sequenceName],
-    ).catch(() => ({ rowCount: 0 }))
-    if (!exists.rowCount) {
-      await client.query(`CREATE SEQUENCE IF NOT EXISTS ${sequenceName}`).catch((error: unknown) => {
-        const msg = error instanceof Error ? error.message : String(error)
-        if (!msg.includes('already exists') && !msg.includes('checkAstCoverage') && !msg.includes('.options')) throw error
-      })
-    }
   }
 
   await client.query(`

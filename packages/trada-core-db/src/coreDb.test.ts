@@ -150,6 +150,18 @@ describe('@trada/core-db', () => {
           id text primary key, entity_id text not null, name text not null, phone text not null,
           role_phones_json text not null, status text not null, version integer not null, created_at text not null, updated_at text not null
         );
+        CREATE TABLE folio_record_changes (
+          id text primary key, record_id text not null, kind text not null, version integer,
+          action text not null, origin_system text not null, actor_auth_user_id text,
+          detected_at text not null, before_fields_json text, after_fields_json text, note text
+        );
+        CREATE TABLE folio_capability_overrides (
+          auth_user_id text primary key, denied_keys_json text not null, version integer not null, updated_at text not null
+        );
+        INSERT INTO folio_record_changes VALUES
+          ('chg-1', 'own-1', 'entities', 1, 'updated', 'folio', 'user-1', '2026-01-02T00:00:00Z', '{"全名":"旧名"}', '{"全名":"恒伟实创（上海）"}', 'rename');
+        INSERT INTO folio_capability_overrides VALUES
+          ('user-2', '["records.write"]', 1, '2026-01-02T00:00:00Z');
         INSERT INTO folio_records VALUES
           ('grp-1', 'groups', 'FG-000005', '{"集团名称":"正新集团"}', 1, 'available', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
           ('own-1', 'entities', 'FE-000010', '{"全名":"恒伟实创（上海）","主体用途":["我方主体"]}', 1, 'available', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
