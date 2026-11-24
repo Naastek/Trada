@@ -179,7 +179,7 @@ describe('Richer management accounting workspace', () => {
     mockApi()
     render(<App />)
     await screen.findByText('合同资金与利润摘要')
-    expect(screen.getByRole('button', { name: '合同录入与草稿' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '登记合同' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '资金与利润' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '业务总览' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '合同台账' })).toBeInTheDocument()

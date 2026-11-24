@@ -64,7 +64,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   }
   if (completedResourceType === "other_cost") return business(boot.otherCosts.find((row) => row.id === completedResourceId)?.dealId, "orders", "其他成本记录");
   if (completedResourceType === "settlement_period") return business(boot.settlementPeriods.find((row) => row.id === completedResourceId)?.dealId, "settlements", "对账记录");
-  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "entry", label: "合同录入与草稿" };
+  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "entry", label: "登记合同" };
   return null;
 }
 
@@ -80,7 +80,7 @@ const NAV: Array<{
   group: NavGroup;
   gated?: "audit" | "systemSettings";
 }> = [
-  { view: "entry", label: "合同录入与草稿", icon: FilePenLine, group: "业务录入" },
+  { view: "entry", label: "登记合同", icon: FilePenLine, group: "业务录入" },
   { view: "analysis", label: "资金与利润", icon: Gauge, group: "业务查看" },
   { view: "business", label: "业务总览", icon: BookOpenCheck, group: "业务查看" },
   { view: "globalLedger", label: "合同台账", icon: FileText, group: "业务查看" },
@@ -443,7 +443,7 @@ export default function App() {
     if (target.kind === "categories") openWorkflow({ kind: "categoryEdit", category: boot.categories.find(row => row.id === target.id) });
     if (target.kind === "entities") openWorkflow({ kind: "ownEntityEdit", ownEntity: boot.ownEntities.find(row => row.id === target.id) });
   };
-  const usesWorkspaceTabsPage = view === "globalLedger";
+  const usesWorkspaceTabsPage = view === "globalLedger" || view === "entry";
   const showDeletionNotices = !isReadOnlyPreviewActive();
   const showWorkflowActions = view !== "settings" && !(view === "business" && (boot.businessPortfoliosSupported || businessMapDealSelected));
   const pageActions = showDeletionNotices || showWorkflowActions ? (
@@ -462,6 +462,18 @@ export default function App() {
     {draftResumeError ? <ErrorState message={draftResumeError} action={<Button onClick={() => { setDraftResumeError(""); setDraftsOpen(true); }}>查看我的草稿</Button>} /> : null}
     {draftCompletionMessage ? <SuccessState message={draftCompletionMessage} /> : null}
   </>;
+  const handleBusinessPortfolioCreated = (portfolio: Bootstrap["businessPortfolios"][number]) => {
+    setBoot((current) => current ? {
+      ...current,
+      businessPortfolios: [...current.businessPortfolios.filter((item) => item.id !== portfolio.id), portfolio],
+    } : current);
+  };
+  const handleDealCreated = (deal: TradeDeal) => {
+    setBoot((current) => current ? {
+      ...current,
+      deals: [...current.deals.filter((item) => item.id !== deal.id), deal],
+    } : current);
+  };
   const resumeDraft = (draft: InputDraft) => {
     try {
       openWorkflow(selectionFromInputDraft(draft, boot));
@@ -487,6 +499,9 @@ export default function App() {
     onOpen={openWorkflow}
     onResumeDraft={resumeDraft}
     onViewCompletedDraft={(draft) => { void recoverCompletedDraft(draft); }}
+    onContractRegistered={(draft) => { void recoverCompletedDraft(draft); }}
+    onBusinessPortfolioCreated={handleBusinessPortfolioCreated}
+    onDealCreated={handleDealCreated}
     onReload={load}
     onMasterDataReload={async () => { setBoot(await richerApi.bootstrap()); }}
     pageActions={usesWorkspaceTabsPage ? pageActions : undefined}
@@ -567,6 +582,8 @@ export default function App() {
           ...current,
           customerGroups: [...current.customerGroups.filter((item) => item.id !== customerGroup.id), customerGroup],
         } : current)}
+        onBusinessPortfolioCreated={handleBusinessPortfolioCreated}
+        onDealCreated={handleDealCreated}
         onSaved={(message, tone = "success") => {
           closeWorkflow();
           if (message) notify(message, tone);

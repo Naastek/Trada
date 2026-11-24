@@ -50,3 +50,4 @@
 
 .richer-input-workspace__fields--split .richer-contract-intake { display: grid; grid-template-columns: minmax(0, 1fr); }
 .richer-input-workspace__files .richer-draft-attachment { align-items: start; flex-direction: column; }
+.richer-inline-contract-panel .richer-input-workspace__footer { bottom: 0; }

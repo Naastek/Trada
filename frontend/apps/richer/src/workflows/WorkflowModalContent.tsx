@@ -37,12 +37,14 @@ function summarizeContractRecognitionWarnings(warnings: string[], direction: "pu
   ];
 }
 
+import { InlineDealCreateModal, InlinePortfolioCreateModal } from "./InlineBusinessCreateModals";
 import { useWorkflowModalContent } from "./useWorkflowModalContent";
 
-export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalContent>[0]) {
-  const state = useWorkflowModalContent(props);
+export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalContent>[0] & { inline?: boolean }) {
+  const { inline = false, ...hookProps } = props;
+  const state = useWorkflowModalContent(hookProps);
   if (!state) return null;
-  const { addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseOwnEntity, chooseParty, clearFolioBinding, closeWorkflow, confirmDialog, confirmRecognizedIdentity, contractDocumentTypes, contractFiles, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, draftEnabled, draftFolioReferences, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioCreate, form, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onContractTabKeyDown, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeDeal, save, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, sharedContractDealId, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, title } = state;
+  const { addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolios, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseContractBusinessPortfolio, chooseContractDeal, chooseOwnEntity, chooseParty, clearFolioBinding, closeWorkflow, confirmDialog, confirmRecognizedIdentity, contractBusinessPortfolioOptions, contractDealOptions, contractDocumentTypes, contractFiles, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, creatingBusinessPortfolio, creatingDeal, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, draftEnabled, draftFolioReferences, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioCreate, form, handleInlineDealCreated, handleInlinePortfolioCreated, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onContractTabKeyDown, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, products, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeDeal, save, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedContractProductIds, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractFiles, setContractRecognition, setCreatingBusinessPortfolio, setCreatingDeal, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, sharedContractDealId, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, title } = state;
   const createOwnEntityAction = boot.capabilities.manageMasterData ? {
     label: "新增我方主体",
     onSelect: () => openFolioCreateModal({
@@ -86,12 +88,19 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
     </>;
 
   if (!selection.kind) return null;
-return (
-    <>
-    <Modal className={draftEnabled ? "richer-input-workspace" : selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document) ? "richer-contract-modal" : undefined} open closeOnEscape={!saving && !inlineSaving} hideCloseButton={saving || inlineSaving} title={selection.kind === "contractRevision" && selection.document ? "更新正式合同文件" : selection.kind === "contractRevision" && selection.contract?.status === "draft" ? "编辑合同草稿" : selection.kind === "contractRevision" ? "编辑正式合同" : selection.kind === "executionBasis" && selection.executionBasis ? "调整执行价格" : title[selection.kind]} onClose={() => void closeWorkflow()}>
+  const modalTitle = selection.kind === "contractRevision" && selection.document
+    ? "更新正式合同文件"
+    : selection.kind === "contractRevision" && selection.contract?.status === "draft"
+      ? "编辑合同草稿"
+      : selection.kind === "contractRevision"
+        ? "编辑正式合同"
+        : selection.kind === "executionBasis" && selection.executionBasis
+          ? "调整执行价格"
+          : title[selection.kind];
+  const workspaceBody = (
       <div onSubmit={(event) => event.preventDefault()}>
       <Stack compact>
-        {draftEnabled ? <div className="richer-input-workspace__summary"><p>可以先上传资料，也可以先填写。未完成的内容会自动保存到“我的草稿”。</p><InputDraftSaveStatus state={inputDraft.saveState} savedAt={inputDraft.draft?.updatedAt} error={inputDraft.error} pendingAttachmentCount={pendingAttachmentCount} /></div> : null}
+        {draftEnabled ? <div className="richer-input-workspace__summary"><p>可以先上传资料，也可以先填写。未完成的内容会自动保存到“待续填草稿”。</p><InputDraftSaveStatus state={inputDraft.saveState} savedAt={inputDraft.draft?.updatedAt} error={inputDraft.error} pendingAttachmentCount={pendingAttachmentCount} /></div> : null}
         <fieldset className={`richer-input-workspace__fields${draftEnabled && ["legalContract", "contractRevision", "executionBasis", "document", "contractFile"].includes(selection.kind) ? " richer-input-workspace__fields--split" : ""}`} disabled={saving || inlineSaving || inputDraft.saveState === "loading"}>
         {draftEnabled ? <aside className="richer-input-workspace__files"><details className="richer-input-workspace__attachments" open={selection.kind !== "deal" && selection.kind !== "dealEdit"}>
           <summary>附件资料{currentDraftAttachments.length ? `，${currentDraftAttachments.length} 份已保存` : "，支持拖拽、粘贴和多选"}</summary>
@@ -144,27 +153,43 @@ return (
             <fieldset className="richer-form-section">
               <legend>业务归属</legend>
               <FormGrid>
-              {!selection.deal && boot.capabilities.createDeals && boot.businessPortfoliosSupported ? <SelectField
-                label="归属方式"
-                options={[{ value: "existing", label: "选择已有业务" }, { value: "new", label: "没有合适业务，在此新建" }]}
-                value={form.contractDealMode} onChange={(value) => {
-                  recognitionRequestIdRef.current += 1;
-                  setRecognizing(false);
-                  setContractRecognition(null);
-                  setRecognitionError("");
-                  setSharedContractDealId("");
-                  setForm(current => ({ ...current, contractDealMode: value, dealId: "" }));
-                }} sortOptions={false}
-              /> : null}
-              {form.contractDealMode === "new" ? <>
-                <SelectField label="新业务的业务组" required options={boot.businessPortfolios.filter(row => row.status === "active").map(row => ({
-                  value: row.id, label: [boot.customerGroups.find(group => group.id === row.customerGroupId)?.name, row.name].filter(Boolean).join(" / "),
-                }))} value={form.businessPortfolioId} onChange={set("businessPortfolioId")} />
-                {boot.capabilities.assignDealOwners ? <SelectField label="业务负责人" required options={ownerOptions} value={form.ownerAuthUserId} onChange={set("ownerAuthUserId")} /> : <DisplayField label="业务负责人" value={boot.actor.displayName} />}
-                <p className="richer-guidance">新业务使用首个合同产品作为品名，登记电子档时一并建立。</p>
-              </> : selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="沿用当前业务归属" /> : <SelectField label="关联业务" required options={boot.deals.filter(row => row.status === "active").map(row => ({
-                value: row.id, label: `${dealBusinessPath(boot, row)} · ${row.productName ?? row.category}`,
-              }))} value={sharedContractDealId} onChange={(value) => { const dealProductId = boot.deals.find((deal) => deal.id === value)?.productId ?? ""; recognitionRequestIdRef.current += 1; setSharedContractDealId(value); setContractProductIds(current => ({ purchase: current.purchase.some(Boolean) ? current.purchase : [dealProductId], sale: current.sale.some(Boolean) ? current.sale : [dealProductId] })); setRecognizing(false); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value }, sale: { ...current.sale, dealId: value } })); setForm((current) => ({ ...current, dealId: value })); }} />}
+                {selection.deal ? (
+                  <>
+                    {boot.businessPortfoliosSupported && selection.deal.businessPortfolioName ? (
+                      <DisplayField label="业务组" value={selection.deal.businessPortfolioName} />
+                    ) : null}
+                    <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="沿用当前业务归属" />
+                  </>
+                ) : (
+                  <>
+                    {boot.businessPortfoliosSupported ? (
+                      <SelectField
+                        label="业务组"
+                        options={contractBusinessPortfolioOptions}
+                        value={form.businessPortfolioId}
+                        onChange={chooseContractBusinessPortfolio}
+                        createAction={boot.capabilities.createBusinessPortfolios ? {
+                          label: "新建业务组",
+                          onSelect: () => setCreatingBusinessPortfolio(true),
+                        } : undefined}
+                        wrapOptionLabels
+                      />
+                    ) : null}
+                    <SelectField
+                      label="关联业务"
+                      required
+                      highlight={missingContractField("dealId")}
+                      options={contractDealOptions}
+                      value={sharedContractDealId}
+                      onChange={(value) => chooseContractDeal(value)}
+                      createAction={boot.capabilities.createDeals ? {
+                        label: "新建业务",
+                        onSelect: () => setCreatingDeal(true),
+                      } : undefined}
+                      wrapOptionLabels
+                    />
+                  </>
+                )}
                 {selectedContractDeal ? <DisplayField label={form.contractDirection === "sale" ? "业务往来集团" : "往来集团"} value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定往来集团"} /> : null}
                 {selectedContractDeal && !selection.deal ? <DisplayField label="业务负责人" value={labelOfOwner(boot, selectedContractDeal.ownerAuthUserId)} /> : null}
               </FormGrid>
@@ -633,12 +658,35 @@ return (
             {draftEnabled ? selection.kind === "legalContract" && !selection.deal ? "登记电子档" : "完成录入" : selection.kind === "legalContract" && contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved" ? `${form.contractDirection === "purchase" ? "采购" : "销售"}合同已保存` : selection.kind === "legalContract" && contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved_missing_attachment" ? "合同已保存，正式合同文件待补" : selection.kind === "legalContract" ? `保存${form.contractDirection === "purchase" ? "采购" : "销售"}合同草稿` : "保存"}
           </Button>
           <Button disabled={saving || inlineSaving} onClick={() => { setFeedbackAction("leave"); void closeWorkflow(true); }} loading={saving && feedbackAction === "leave"}>
-            {draftEnabled ? "保存并离开" : selection.kind === "legalContract" && (contractSaveStatus.purchase !== "idle" || contractSaveStatus.sale !== "idle") ? "完成" : "取消"}
+            {inline ? "新建空白合同" : draftEnabled ? "保存并离开" : selection.kind === "legalContract" && (contractSaveStatus.purchase !== "idle" || contractSaveStatus.sale !== "idle") ? "完成" : "取消"}
           </Button>
         </ModalActions>
       </Stack>
       </div>
-    </Modal>
+  );
+  return (
+    <>
+    {inline ? (
+      <div className="richer-inline-contract-panel">
+        <Panel
+          title={selection.inputDraftId ? "继续填写合同草稿" : "登记合同电子档"}
+          titleHint="直接选择合同方向、所属业务组和业务，上传合同并填写条款；录完后即可在「资金与利润」查看预计资金需求与利润。"
+        >
+          {workspaceBody}
+        </Panel>
+      </div>
+    ) : (
+      <Modal
+        className={draftEnabled ? "richer-input-workspace" : selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document) ? "richer-contract-modal" : undefined}
+        open
+        closeOnEscape={!saving && !inlineSaving}
+        hideCloseButton={saving || inlineSaving}
+        title={modalTitle}
+        onClose={() => void closeWorkflow()}
+      >
+        {workspaceBody}
+      </Modal>
+    )}
     <FolioBindingDialog
       key={folioBinding?.generation ?? "no-folio-binding"}
       boot={boot}
@@ -660,6 +708,33 @@ return (
         if (folioCreate) await folioCreate.onCreated(sourceId);
       }}
     />
+    {creatingBusinessPortfolio ? (
+      <InlinePortfolioCreateModal
+        open
+        boot={boot}
+        customerGroups={customerGroups}
+        onCustomerGroupsChange={setCustomerGroups}
+        onClose={() => setCreatingBusinessPortfolio(false)}
+        onCreated={handleInlinePortfolioCreated}
+      />
+    ) : null}
+    {creatingDeal ? (
+      <InlineDealCreateModal
+        open
+        boot={boot}
+        customerGroups={customerGroups}
+        businessPortfolios={businessPortfolios}
+        products={products}
+        ownerOptions={ownerOptions}
+        initialPortfolioId={form.businessPortfolioId || undefined}
+        initialProductId={selectedContractProductIds.find(Boolean)}
+        onCustomerGroupsChange={setCustomerGroups}
+        onPortfolioCreated={handleInlinePortfolioCreated}
+        onProductsChange={setProducts}
+        onClose={() => setCreatingDeal(false)}
+        onCreated={handleInlineDealCreated}
+      />
+    ) : null}
     {confirmDialog}
     </>
   );

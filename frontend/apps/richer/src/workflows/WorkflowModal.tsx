@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { type Bootstrap,type CustomerGroup,type OwnEntity } from "../api";
+import { type Bootstrap,type BusinessPortfolio,type CustomerGroup,type OwnEntity,type TradeDeal } from "../api";
 import { FolioCreateModal } from "../FolioCreateModal";
 import { openFolioDirectory,type RicherBindingTable } from "../folioNavigation";
 import { MasterDataWorkflowModal } from "../MasterDataWorkflowModal";
@@ -13,6 +13,8 @@ export function WorkflowModal(props: {
   onClose: () => void;
   onOwnEntityCreated: (ownEntity: OwnEntity) => void;
   onCustomerGroupCreated: (customerGroup: CustomerGroup) => void;
+  onBusinessPortfolioCreated?: (portfolio: BusinessPortfolio) => void;
+  onDealCreated?: (deal: TradeDeal) => void;
   onSaved: (message: string, tone?: "success" | "error") => void;
   onContractRegistered?: (draft: import("../inputDraftApi").InputDraft) => void;
   onDraftPersisted: (id: string) => void;

@@ -1,5 +1,5 @@
 import { type ReactNode } from "react"
-import { type Bootstrap, type TradeDeal } from "../api"
+import { type Bootstrap, type BusinessPortfolio, type TradeDeal } from "../api"
 import { type InputDraft } from "../inputDraftApi"
 import { type Selection } from "../workflowTypes"
 import { type View, type BusinessLedgerView, type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab } from "../workspaceModel"
@@ -26,6 +26,9 @@ export function ViewContent({
   onOpen,
   onResumeDraft,
   onViewCompletedDraft,
+  onContractRegistered,
+  onBusinessPortfolioCreated,
+  onDealCreated,
   onReload,
   onMasterDataReload,
   pageActions,
@@ -46,6 +49,9 @@ export function ViewContent({
   onOpen: (selection: Selection) => void
   onResumeDraft: (draft: InputDraft) => void
   onViewCompletedDraft: (draft: InputDraft) => void
+  onContractRegistered: (draft: InputDraft) => void
+  onBusinessPortfolioCreated: (portfolio: BusinessPortfolio) => void
+  onDealCreated: (deal: TradeDeal) => void
   onReload: () => void
   onMasterDataReload: () => Promise<void>
   pageActions?: ReactNode
@@ -58,8 +64,13 @@ export function ViewContent({
         onOpen={onOpen}
         onResumeDraft={onResumeDraft}
         onViewCompletedDraft={onViewCompletedDraft}
+        onContractRegistered={onContractRegistered}
+        onBusinessPortfolioCreated={onBusinessPortfolioCreated}
+        onDealCreated={onDealCreated}
         onNavigateToBusinessDeal={onNavigateToBusinessDeal}
         onReload={onReload}
+        actions={pageActions}
+        notices={pageNotices}
       />
     )
   }

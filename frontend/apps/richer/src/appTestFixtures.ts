@@ -21,8 +21,8 @@ export function selectContractBusiness() {
   fireEvent.click(selector)
   fireEvent.click(screen.getByRole('option', { name: /广州往来集团，铜精矿，标准铜精矿/ }))
 }
-export function navButton(name: '合同录入与草稿' | '资金与利润' | '业务总览' | '合同台账' | '基础档案' | '业务地图' | '全局台账') {
-  const mapped = name === '业务地图' ? '业务总览' : name === '全局台账' ? '合同台账' : name
+export function navButton(name: '登记合同' | '合同录入与草稿' | '资金与利润' | '业务总览' | '合同台账' | '基础档案' | '业务地图' | '全局台账') {
+  const mapped = name === '合同录入与草稿' ? '登记合同' : name === '业务地图' ? '业务总览' : name === '全局台账' ? '合同台账' : name
   return within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: mapped })
 }
 export function openBusinessLedger() {

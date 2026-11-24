@@ -717,20 +717,6 @@
 
 .richer-scope-management { display: flex; justify-content: flex-end; padding: 16px; border-top: 1px solid var(--color-divider); }
 
-.richer-entry-folio-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: var(--radius-md, 10px);
-  background: var(--color-surface-subtle, rgba(15, 23, 42, 0.03));
-  border: 1px solid var(--color-border);
-  font-size: 0.875rem;
-  color: var(--color-text-secondary);
-}
-
 .richer-currency-overview {
   display: grid;
   gap: 12px;

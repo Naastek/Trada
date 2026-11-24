@@ -342,7 +342,7 @@ describe('Richer management accounting workspace', () => {
     const base = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
     const source = { id: 'qa-auto-supplier', name: 'Folio 华东供应商', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
     mockApi({ [`${API}/bootstrap`]: { ...base, actor: salesActor, capabilities: { ...base.capabilities, manageMasterData: false, createParties: false, assignDealOwners: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false } }, [`${API}/parties`]: { parties: [...(responses[`${API}/parties`] as { parties: unknown[] }).parties, source] } })
-    render(<App />); await screen.findByRole('heading', { name: '合同录入与草稿' }); openGlobalLedger(); openContractEntry(); selectContractBusiness()
+    render(<App />); await screen.findByRole('heading', { name: '登记合同' }); openGlobalLedger(); openContractEntry(); selectContractBusiness()
     fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来主体' }))
     expect(screen.getByRole('option', { name: source.name })).toBeInTheDocument()
   })
@@ -361,7 +361,7 @@ describe('Richer management accounting workspace', () => {
     }
     mockApi({ [`${API}/bootstrap`]: { ...defaultBootstrap, actor: salesActor, capabilities: salesCapabilities } })
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '合同录入与草稿' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '登记合同' })).toBeInTheDocument()
 
     expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增往来主体' })).not.toBeInTheDocument()
@@ -410,7 +410,7 @@ describe('Richer management accounting workspace', () => {
   })
   it('organizes Richer around 业务录入 and 业务查看 instead of separate object pages', async () => {
     mockApi(); render(<App />); await screen.findByText('合同资金与利润摘要')
-    expect(screen.getByRole('button', { name: '合同录入与草稿' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '登记合同' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '资金与利润' })).toBeInTheDocument()
     expect(navButton('业务总览')).toBeInTheDocument()
     expect(navButton('合同台账')).toBeInTheDocument()
@@ -473,10 +473,12 @@ describe('Richer management accounting workspace', () => {
   })
   it('gives sales an owner-scoped journey without settlement writes', async () => {
     const salesActor = { ...actor, authUserId: 'u-sales', displayName: '销售甲', role: 'sales' as const }; const salesCapabilities = { manageMasterData: false, createCustomers: true, createParties: true, createProducts: true, createDeals: true, createBusinessPortfolios: false, manageBusinessPortfolios: false, assignDealOwners: false, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false }
-    const fetch = mockApi({ [`${API}/bootstrap`]: { ...(responses[`${API}/bootstrap`] as object), actor: salesActor, capabilities: salesCapabilities, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true }, [`${API}/reporting/summary`]: { summary: { ...reportingSummary, scope: 'owner' as const } } }); render(<App />); expect(await screen.findByRole('heading', { name: '合同录入与草稿' })).toBeInTheDocument()
+    const fetch = mockApi({ [`${API}/bootstrap`]: { ...(responses[`${API}/bootstrap`] as object), actor: salesActor, capabilities: salesCapabilities, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true }, [`${API}/reporting/summary`]: { summary: { ...reportingSummary, scope: 'owner' as const } } }); render(<App />); expect(await screen.findByRole('heading', { name: '登记合同' })).toBeInTheDocument()
     expect(fetch.mock.calls.map(([input]) => String(input))).not.toContain(`${API}/audit`); expect(screen.queryByRole('button', { name: '权限与审计' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '提交核对' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '新增往来主体' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来主体' }))
+    expect(screen.getByRole('button', { name: '新增供应商' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择供应产品 1' }))
     expect(screen.getByRole('button', { name: '新增产品' })).toBeInTheDocument()
   })
   it('hides every write entry point when its capability is disabled', async () => {

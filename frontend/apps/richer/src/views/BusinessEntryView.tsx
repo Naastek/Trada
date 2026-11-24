@@ -1,18 +1,25 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react"
-import { Archive, CheckCircle2, FilePenLine, Plus, RefreshCw } from "lucide-react"
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react"
+import { Archive, CheckCircle2, FilePenLine, RefreshCw } from "lucide-react"
 import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
-import { PageActions, Stack } from "@trada/ui/layout"
+import { PageActions } from "@trada/ui/layout"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
 import { Panel, useConfirmDialog } from "@trada/ui/surfaces"
-import { richerApi, type Bootstrap, type LegalContract, type TradeDeal } from "../api"
+import { WorkspaceTabsPage } from "@trada/ui/workspaceTabs"
+import {
+  richerApi,
+  type Bootstrap,
+  type BusinessPortfolio,
+  type LegalContract,
+  type TradeDeal,
+} from "../api"
 import { Status, Table } from "../components/WorkspacePrimitives"
-import { FolioCreateModal } from "../FolioCreateModal"
-import type { RicherBindingTable } from "../folioNavigation"
 import { inputDraftApi, type InputDraft, type InputDraftFormKind } from "../inputDraftApi"
 import { notify } from "../toast"
+import { selectionFromInputDraft } from "../workflowDraftState"
+import { WorkflowModalContent } from "../workflows/WorkflowModalContent"
 import type { Selection } from "../workflowTypes"
 import {
   dealBusinessPath,
@@ -25,6 +32,8 @@ import {
   labelOfProduct,
   type BusinessMapTab,
 } from "../workspaceModel"
+
+type EntryTab = "register" | "drafts" | "contracts"
 
 const FORM_KIND_LABELS: Record<InputDraftFormKind, string> = {
   trade_deal: "新建业务",
@@ -82,17 +91,33 @@ export function BusinessEntryView({
   onOpen,
   onResumeDraft,
   onViewCompletedDraft,
+  onContractRegistered,
+  onBusinessPortfolioCreated,
+  onDealCreated,
   onNavigateToBusinessDeal,
   onReload,
+  actions,
+  notices,
 }: {
   boot: Bootstrap
   onOpen: (selection: Selection) => void
   onResumeDraft: (draft: InputDraft) => void
   onViewCompletedDraft: (draft: InputDraft) => void
+  onContractRegistered: (draft: InputDraft) => void
+  onBusinessPortfolioCreated: (portfolio: BusinessPortfolio) => void
+  onDealCreated: (deal: TradeDeal) => void
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
   onReload: () => void
+  actions?: ReactNode
+  notices?: ReactNode
 }) {
   const readOnlyPreview = isReadOnlyPreviewActive()
+  const [entryTab, setEntryTab] = useState<EntryTab>("register")
+  const [inlineSessionKey, setInlineSessionKey] = useState(0)
+  const [inlineSelection, setInlineSelection] = useState<Selection>({
+    kind: "legalContract",
+    contractDirection: "purchase",
+  })
   const [drafts, setDrafts] = useState<InputDraft[]>([])
   const [draftsLoading, setDraftsLoading] = useState(!readOnlyPreview)
   const [draftsError, setDraftsError] = useState("")
@@ -100,7 +125,6 @@ export function BusinessEntryView({
   const [directionFilter, setDirectionFilter] = useState<"" | "purchase" | "sale">("")
   const [statusFilter, setStatusFilter] = useState<"" | "draft" | "gaps">("")
   const [query, setQuery] = useState("")
-  const [folioCreateTable, setFolioCreateTable] = useState<RicherBindingTable | null>(null)
   const deferredQuery = useDeferredValue(query.trim().toLowerCase())
   const { confirm, confirmDialog } = useConfirmDialog()
 
@@ -182,6 +206,26 @@ export function BusinessEntryView({
       .sort((left, right) => right.contract.updatedAt.localeCompare(left.contract.updatedAt))
   }, [boot, deferredQuery, directionFilter, mainDocContractIds, statusFilter])
 
+  const resetInlineContract = useCallback(() => {
+    setInlineSelection({ kind: "legalContract", contractDirection: "purchase" })
+    setInlineSessionKey(current => current + 1)
+    void loadDrafts()
+  }, [loadDrafts])
+
+  const handleResumeDraft = (draft: InputDraft) => {
+    try {
+      const next = selectionFromInputDraft(draft, boot)
+      if (next.kind === "legalContract" && !readOnlyPreview && boot.capabilities.manageContracts) {
+        setInlineSelection(next)
+        setEntryTab("register")
+        return
+      }
+      onResumeDraft(draft)
+    } catch (cause) {
+      notify(errorMessage(cause), "error")
+    }
+  }
+
   const archiveDraft = async (draft: InputDraft) => {
     const accepted = await confirm({
       title: "移除这份草稿？",
@@ -194,6 +238,7 @@ export function BusinessEntryView({
     try {
       await inputDraftApi.archive(draft.id, { expectedVersion: draft.version })
       setDrafts(current => current.filter(item => item.id !== draft.id))
+      if (inlineSelection.inputDraftId === draft.id) resetInlineContract()
     } catch (cause) {
       setDraftsError(errorMessage(cause))
     } finally {
@@ -218,214 +263,231 @@ export function BusinessEntryView({
     }
   }
 
+  const tabs = useMemo(() => [
+    { value: "register" as const, label: "登记合同" },
+    {
+      value: "drafts" as const,
+      label: editableDrafts.length ? `待续填草稿（${editableDrafts.length}）` : "待续填草稿",
+    },
+    { value: "contracts" as const, label: `已登记合同（${activeContracts.length}）` },
+  ], [activeContracts.length, editableDrafts.length])
+
   return (
-    <Stack>
-      <Panel
-        title="登记合同电子档"
-        titleHint="拿到已确定的采购或销售合同时直接录电子档：填清产品、数量、价格、税率、账期、履行/生效时间与签件；录完后即可在左侧「业务查看 → 资金与利润」查看预计资金需求与利润。"
-      >
-        <Stack compact>
-          <PageActions>
-            {boot.capabilities.manageContracts && !readOnlyPreview ? (
-              <>
-                <Button variant="primary" icon={<Plus size={15} />} onClick={() => onOpen({ kind: "legalContract", contractDirection: "purchase" })}>
-                  登记采购合同
-                </Button>
-                <Button variant="primary" icon={<Plus size={15} />} onClick={() => onOpen({ kind: "legalContract", contractDirection: "sale" })}>
-                  登记销售合同
-                </Button>
-              </>
-            ) : null}
-            {boot.capabilities.createDeals && !readOnlyPreview ? (
-              <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "deal" })}>
-                新建业务
-              </Button>
-            ) : null}
-            {boot.capabilities.createBusinessPortfolios && !readOnlyPreview ? (
-              <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "businessPortfolio" })}>
-                新建业务组
-              </Button>
-            ) : null}
-          </PageActions>
-          {!readOnlyPreview && (boot.capabilities.createParties || boot.capabilities.createProducts || boot.capabilities.createCustomers || boot.capabilities.manageMasterData) ? (
-            <div className="richer-entry-folio-bar">
-              <span>缺少客户、供应商、我方公司或产品？可直接在此新增并写入 Folio 资料库：</span>
-              <PageActions>
-                {boot.capabilities.createParties ? <Button icon={<Plus size={14} />} onClick={() => setFolioCreateTable("parties")}>新增往来主体</Button> : null}
-                {boot.capabilities.createProducts ? <Button icon={<Plus size={14} />} onClick={() => setFolioCreateTable("products")}>新增产品</Button> : null}
-                {boot.capabilities.createCustomers ? <Button icon={<Plus size={14} />} onClick={() => setFolioCreateTable("customer_groups")}>新增往来集团</Button> : null}
-                {boot.capabilities.manageMasterData ? <Button icon={<Plus size={14} />} onClick={() => setFolioCreateTable("own_entities")}>新增我方主体</Button> : null}
-              </PageActions>
-            </div>
-          ) : null}
-        </Stack>
-      </Panel>
-
-      <Panel
-        title={`我的待续填草稿${editableDrafts.length ? `（${editableDrafts.length}）` : ""}`}
-        titleHint="未录完的合同或业务会自动保存在草稿里，随时可以接着填；刚提交成功的记录也可直接点开电子档。"
-        actions={!readOnlyPreview ? <Button icon={<RefreshCw size={14} />} onClick={() => void loadDrafts()}>刷新草稿</Button> : undefined}
-      >
-        {readOnlyPreview ? (
-          <EmptyState title="只读预览模式不展示私人草稿" message="退出只读预览后可查看并续填本账号的录入草稿。" />
-        ) : draftsLoading ? (
-          <LoadingState message="正在加载待续填草稿…" />
-        ) : draftsError ? (
-          <ErrorState message={draftsError} action={<Button onClick={() => void loadDrafts()}>重试</Button>} />
-        ) : !editableDrafts.length && !completedDrafts.length ? (
-          <EmptyState title="暂无待续填草稿" message="登记合同时中途关闭或保存的内容会出现在这里，方便下次接着填。" />
-        ) : (
-          <div className="richer-input-draft-list__rows">
-            {editableDrafts.map(draft => (
-              <article className="richer-input-draft-row" key={draft.id}>
-                <div>
-                  <strong>{FORM_KIND_LABELS[draft.formKind]}</strong>
-                  <span>{labelForDraft(draft, boot)}</span>
-                  <small>最近编辑：{formatEditedAt(draft.updatedAt)}</small>
-                </div>
-                {draft.status === "submitting" ? (
-                  <p className="richer-input-draft-row__submitting">正在提交，请稍候…</p>
-                ) : (
-                  <PageActions>
-                    <Button variant="primary" icon={<FilePenLine size={15} />} onClick={() => onResumeDraft(draft)}>继续填写</Button>
-                    <Button variant="danger" disabled={archivingId === draft.id} icon={<Archive size={15} />} onClick={() => void archiveDraft(draft)}>移除</Button>
-                  </PageActions>
-                )}
-              </article>
-            ))}
-            {completedDrafts.map(draft => (
-              <article className="richer-input-draft-row richer-input-draft-row--completed" key={draft.id}>
-                <div>
-                  <strong>{FORM_KIND_LABELS[draft.formKind]}（已提交）</strong>
-                  <span>{labelForDraft(draft, boot)}</span>
-                  <small>提交时间：{formatEditedAt(draft.updatedAt)}</small>
-                </div>
-                <PageActions>
-                  <Button icon={<CheckCircle2 size={15} />} onClick={() => onViewCompletedDraft(draft)}>查看电子档</Button>
-                </PageActions>
-              </article>
-            ))}
-          </div>
-        )}
-      </Panel>
-
-      <Panel
-        title={`已登记合同（${activeContracts.length}）`}
-        titleHint="集中核对已录入的采购与销售合同，快速补全签件、税率、账期或履行日期。"
-        actions={
-          <div className="richer-analysis-tools">
-            <SearchField clearable ariaLabel="搜索已登记合同" placeholder="搜合同号、客户、产品" value={query} onValueChange={setQuery} />
-            <ChoiceSelectControl
-              label="方向"
-              allLabel="全部方向"
-              options={[{ value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]}
-              selectedValues={directionFilter ? [directionFilter] : []}
-              onSelectedValuesChange={values => setDirectionFilter((values[0] as "" | "purchase" | "sale") ?? "")}
-              sortOptions={false}
-            />
-            <ChoiceSelectControl
-              label="核对状态"
-              allLabel="全部状态"
-              options={[{ value: "draft", label: "仅待核对草稿" }, { value: "gaps", label: "仅存在缺口" }]}
-              selectedValues={statusFilter ? [statusFilter] : []}
-              onSelectedValuesChange={values => setStatusFilter((values[0] as "" | "draft" | "gaps") ?? "")}
-              sortOptions={false}
-            />
-          </div>
-        }
-      >
-        {activeContracts.length ? (
-          <Table label="已登记合同清单">
-            <thead>
-              <tr>
-                <th>合同 / 方向</th>
-                <th>所属业务与往来方</th>
-                <th>产品与数量</th>
-                <th>金额 / 税率</th>
-                <th>账期与履行日期</th>
-                <th>状态与缺口</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {activeContracts.map(({ contract, deal, hasMainDoc, commercialComplete, gaps }) => (
-                <tr key={contract.id}>
-                  <td>
-                    <TextAction onClick={() => onOpen({ kind: "contractDetails", contract })}>
-                      <strong>{contract.contractNumber}</strong>
-                    </TextAction>
-                    <div className="richer-cell-muted">
-                      {contract.direction === "purchase" ? "采购" : "销售"} · {contract.contractStructure === "framework" ? "框架合同" : "完整合同"}
-                    </div>
-                  </td>
-                  <td>
-                    <div>{deal ? dealBusinessPath(boot, deal) : "业务不可见"}</div>
-                    <div className="richer-cell-muted">{labelOfParty(boot.parties, contract.partyId)}</div>
-                  </td>
-                  <td>
-                    <div>{contractProductsText(boot, contract, deal)}</div>
-                    <div className="richer-cell-muted">
-                      {contract.quantity && contract.quantityUnit ? `${formatQuantity(contract.quantity)} ${contract.quantityUnit}` : "数量待补"}
-                    </div>
-                  </td>
-                  <td>
-                    <div><strong>{contractAmountText(contract)}</strong></div>
-                    <div className="richer-cell-muted">{taxLabel(contract)}</div>
-                  </td>
-                  <td>
-                    <div>{contract.paymentDays !== null ? `账期 ${contract.paymentDays} 天` : "账期未填"}</div>
-                    <div className="richer-cell-muted">
-                      {contract.executionStartDate
-                        ? `${formatBusinessDate(contract.executionStartDate)} ~ ${formatBusinessDate(contract.executionEndDate ?? undefined)}`
-                        : contract.effectiveDate
-                          ? `生效 ${formatBusinessDate(contract.effectiveDate)}`
-                          : "日期未填"}
-                    </div>
-                  </td>
-                  <td>
-                    <div className="richer-attention-labels">
-                      <Status tone={contract.status === "effective" ? "positive" : "warning"}>
-                        {contract.status === "effective" ? "已生效" : "待核对"}
-                      </Status>
-                      {gaps.map(gap => <Status key={gap} tone="warning">{gap}</Status>)}
-                    </div>
-                  </td>
-                  <td>
-                    <div className="richer-row-actions">
-                      {boot.capabilities.uploadDocuments && !hasMainDoc && !readOnlyPreview ? (
-                        <TextAction onClick={() => onOpen({ kind: "contractFile", contract })}>上传签件</TextAction>
-                      ) : null}
-                      {boot.capabilities.manageContracts && contract.status === "draft" && !readOnlyPreview ? (
-                        <TextAction onClick={() => onOpen({ kind: "contractRevision", contract })}>编辑条款</TextAction>
-                      ) : null}
-                      {boot.capabilities.settle && contract.status === "draft" && hasMainDoc && commercialComplete && !readOnlyPreview ? (
-                        <TextAction onClick={() => void activateContract(contract)}>核对生效</TextAction>
-                      ) : null}
-                      {deal ? (
-                        <TextAction onClick={() => onNavigateToBusinessDeal(deal, "contracts")}>进入业务</TextAction>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        ) : (
+    <WorkspaceTabsPage
+      title="登记合同"
+      label="合同登记视图"
+      options={tabs}
+      value={entryTab}
+      onChange={setEntryTab}
+      actions={actions}
+      beforeTabs={notices}
+    >
+      {entryTab === "register" ? (
+        readOnlyPreview ? (
           <EmptyState
-            title="暂无符合条件的合同"
-            message="点击上方「登记采购合同」或「登记销售合同」开始录入第一份合同电子档。"
+            title="只读预览模式不支持登记合同"
+            message="退出只读预览后可直接登记合同电子档，当前可切换至「已登记合同」查看。"
           />
-        )}
-      </Panel>
-      <FolioCreateModal
-        table={folioCreateTable}
-        onClose={() => setFolioCreateTable(null)}
-        onCreated={() => {
-          notify("已写入 Folio 资料库，可立即选用", "success")
-          onReload()
-        }}
-      />
+        ) : !boot.capabilities.manageContracts ? (
+          <EmptyState
+            title="当前账号暂无合同登记权限"
+            message="如需登记合同电子档，请联系管理员开通合同管理权限。"
+          />
+        ) : (
+          <WorkflowModalContent
+            key={`inline-entry:${inlineSessionKey}:${inlineSelection.inputDraftId ?? "new"}`}
+            inline
+            boot={boot}
+            selection={inlineSelection}
+            onClose={resetInlineContract}
+            onBusinessPortfolioCreated={onBusinessPortfolioCreated}
+            onDealCreated={onDealCreated}
+            onDraftPersisted={() => {
+              void loadDrafts()
+            }}
+            onContractRegistered={(draft) => {
+              resetInlineContract()
+              onContractRegistered(draft)
+            }}
+            onSwitchContractDirection={(direction) => {
+              setInlineSelection(current => ({
+                ...current,
+                inputDraftId: undefined,
+                inputDraftBaseVersion: undefined,
+                contractDirection: direction,
+              }))
+            }}
+            onSaved={(message, tone = "success") => {
+              if (message) notify(message, tone)
+              resetInlineContract()
+              onReload()
+            }}
+          />
+        )
+      ) : null}
+
+      {entryTab === "drafts" ? (
+        <Panel
+          title={`我的待续填草稿${editableDrafts.length ? `（${editableDrafts.length}）` : ""}`}
+          titleHint="未录完的合同会自动保存在草稿里，点「继续填写」会直接回到登记页面接着填；刚提交成功的记录也可直接点开电子档。"
+          actions={!readOnlyPreview ? <Button icon={<RefreshCw size={14} />} onClick={() => void loadDrafts()}>刷新草稿</Button> : undefined}
+        >
+          {readOnlyPreview ? (
+            <EmptyState title="只读预览模式不展示私人草稿" message="退出只读预览后可查看并续填本账号的录入草稿。" />
+          ) : draftsLoading ? (
+            <LoadingState message="正在加载待续填草稿…" />
+          ) : draftsError ? (
+            <ErrorState message={draftsError} action={<Button onClick={() => void loadDrafts()}>重试</Button>} />
+          ) : !editableDrafts.length && !completedDrafts.length ? (
+            <EmptyState title="暂无待续填草稿" message="在「登记合同」中填写一半或保存草稿的内容会出现在这里，方便下次接着填。" />
+          ) : (
+            <div className="richer-input-draft-list__rows">
+              {editableDrafts.map(draft => (
+                <article className="richer-input-draft-row" key={draft.id}>
+                  <div>
+                    <strong>{FORM_KIND_LABELS[draft.formKind]}</strong>
+                    <span>{labelForDraft(draft, boot)}</span>
+                    <small>最近编辑：{formatEditedAt(draft.updatedAt)}</small>
+                  </div>
+                  {draft.status === "submitting" ? (
+                    <p className="richer-input-draft-row__submitting">正在提交，请稍候…</p>
+                  ) : (
+                    <PageActions>
+                      <Button variant="primary" icon={<FilePenLine size={15} />} onClick={() => handleResumeDraft(draft)}>继续填写</Button>
+                      <Button variant="danger" disabled={archivingId === draft.id} icon={<Archive size={15} />} onClick={() => void archiveDraft(draft)}>移除</Button>
+                    </PageActions>
+                  )}
+                </article>
+              ))}
+              {completedDrafts.map(draft => (
+                <article className="richer-input-draft-row richer-input-draft-row--completed" key={draft.id}>
+                  <div>
+                    <strong>{FORM_KIND_LABELS[draft.formKind]}（已提交）</strong>
+                    <span>{labelForDraft(draft, boot)}</span>
+                    <small>提交时间：{formatEditedAt(draft.updatedAt)}</small>
+                  </div>
+                  <PageActions>
+                    <Button icon={<CheckCircle2 size={15} />} onClick={() => onViewCompletedDraft(draft)}>查看电子档</Button>
+                  </PageActions>
+                </article>
+              ))}
+            </div>
+          )}
+        </Panel>
+      ) : null}
+
+      {entryTab === "contracts" ? (
+        <Panel
+          title={`已登记合同（${activeContracts.length}）`}
+          titleHint="集中核对已录入的采购与销售合同，快速补全签件、税率、账期或履行日期。"
+          actions={
+            <div className="richer-analysis-tools">
+              <SearchField clearable ariaLabel="搜索已登记合同" placeholder="搜合同号、客户、产品" value={query} onValueChange={setQuery} />
+              <ChoiceSelectControl
+                label="方向"
+                allLabel="全部方向"
+                options={[{ value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]}
+                selectedValues={directionFilter ? [directionFilter] : []}
+                onSelectedValuesChange={values => setDirectionFilter((values[0] as "" | "purchase" | "sale") ?? "")}
+                sortOptions={false}
+              />
+              <ChoiceSelectControl
+                label="核对状态"
+                allLabel="全部状态"
+                options={[{ value: "draft", label: "仅待核对草稿" }, { value: "gaps", label: "仅存在缺口" }]}
+                selectedValues={statusFilter ? [statusFilter] : []}
+                onSelectedValuesChange={values => setStatusFilter((values[0] as "" | "draft" | "gaps") ?? "")}
+                sortOptions={false}
+              />
+            </div>
+          }
+        >
+          {activeContracts.length ? (
+            <Table label="已登记合同清单">
+              <thead>
+                <tr>
+                  <th>合同 / 方向</th>
+                  <th>所属业务与往来方</th>
+                  <th>产品与数量</th>
+                  <th>金额 / 税率</th>
+                  <th>账期与履行日期</th>
+                  <th>状态与缺口</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeContracts.map(({ contract, deal, hasMainDoc, commercialComplete, gaps }) => (
+                  <tr key={contract.id}>
+                    <td>
+                      <TextAction onClick={() => onOpen({ kind: "contractDetails", contract })}>
+                        <strong>{contract.contractNumber}</strong>
+                      </TextAction>
+                      <div className="richer-cell-muted">
+                        {contract.direction === "purchase" ? "采购" : "销售"} · {contract.contractStructure === "framework" ? "框架合同" : "完整合同"}
+                      </div>
+                    </td>
+                    <td>
+                      <div>{deal ? dealBusinessPath(boot, deal) : "业务不可见"}</div>
+                      <div className="richer-cell-muted">{labelOfParty(boot.parties, contract.partyId)}</div>
+                    </td>
+                    <td>
+                      <div>{contractProductsText(boot, contract, deal)}</div>
+                      <div className="richer-cell-muted">
+                        {contract.quantity && contract.quantityUnit ? `${formatQuantity(contract.quantity)} ${contract.quantityUnit}` : "数量待补"}
+                      </div>
+                    </td>
+                    <td>
+                      <div><strong>{contractAmountText(contract)}</strong></div>
+                      <div className="richer-cell-muted">{taxLabel(contract)}</div>
+                    </td>
+                    <td>
+                      <div>{contract.paymentDays !== null ? `账期 ${contract.paymentDays} 天` : "账期未填"}</div>
+                      <div className="richer-cell-muted">
+                        {contract.executionStartDate
+                          ? `${formatBusinessDate(contract.executionStartDate)} ~ ${formatBusinessDate(contract.executionEndDate ?? undefined)}`
+                          : contract.effectiveDate
+                            ? `生效 ${formatBusinessDate(contract.effectiveDate)}`
+                            : "日期未填"}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="richer-attention-labels">
+                        <Status tone={contract.status === "effective" ? "positive" : "warning"}>
+                          {contract.status === "effective" ? "已生效" : "待核对"}
+                        </Status>
+                        {gaps.map(gap => <Status key={gap} tone="warning">{gap}</Status>)}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="richer-row-actions">
+                        {boot.capabilities.uploadDocuments && !hasMainDoc && !readOnlyPreview ? (
+                          <TextAction onClick={() => onOpen({ kind: "contractFile", contract })}>上传签件</TextAction>
+                        ) : null}
+                        {boot.capabilities.manageContracts && contract.status === "draft" && !readOnlyPreview ? (
+                          <TextAction onClick={() => onOpen({ kind: "contractRevision", contract })}>编辑条款</TextAction>
+                        ) : null}
+                        {boot.capabilities.manageContracts && contract.status === "draft" && hasMainDoc && commercialComplete && !readOnlyPreview ? (
+                          <TextAction onClick={() => void activateContract(contract)}>核对生效</TextAction>
+                        ) : null}
+                        {deal ? (
+                          <TextAction onClick={() => onNavigateToBusinessDeal(deal, "contracts")}>查看业务</TextAction>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <EmptyState
+              title={query || directionFilter || statusFilter ? "没有匹配的合同" : "还没有已登记合同"}
+              message={query || directionFilter || statusFilter ? "放宽搜索条件或筛选后再试。" : "切换至「登记合同」即可直接录入第一份合同电子档。"}
+            />
+          )}
+        </Panel>
+      ) : null}
+
       {confirmDialog}
-    </Stack>
+    </WorkspaceTabsPage>
   )
 }
