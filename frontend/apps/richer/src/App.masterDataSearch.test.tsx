@@ -25,8 +25,8 @@ it('preserves search and the mounted master-data page after automatic directory 
   window.history.replaceState(null, '', '/trada/richer/?source=qa#records')
   mockApi()
   render(<App />)
-  await screen.findByText('预估经营毛利')
-  fireEvent.click(screen.getByRole('button', { name: '资料中心' }))
+  await screen.findByText('合同资金与利润摘要')
+  fireEvent.click(screen.getByRole('button', { name: '基础档案' }))
   fireEvent.click(screen.getByRole('tab', { name: /我方主体/ }))
   const search = screen.getByRole('searchbox', { name: '搜索我方主体' })
   fireEvent.change(search, { target: { value: '上海' } })
@@ -79,7 +79,7 @@ it('keeps master-data context and the dialog visible when refresh after saving f
 
 it('keeps an unsaved contract field while refreshed directories add another product', async () => {
   mockApi(); render(<App />)
-  await screen.findByText('预估经营毛利')
+  await screen.findByText('合同资金与利润摘要')
   openContractEntry()
   const number = await screen.findByLabelText('合同编号')
   fireEvent.change(number, { target: { value: 'QA-UNSAVED-123' } })

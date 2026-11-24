@@ -13,7 +13,7 @@ import { repo_createBusinessPortfolio,repo_createCustomerGroup,repo_createCustom
 import { repo_contributionReport,repo_contributionSourceData,repo_createCategory,repo_createVerifiedProfitDeclaration,repo_deleteCategory,repo_listAudit,repo_listCategories,repo_listVerifiedProfitDeclarations,repo_loadVerifiedProfitDeclarations,repo_rebuildReporting,repo_recordAudit,repo_updateCategory,repo_verifiedProfitReview } from './postgresReports.js'
 import { audit,businessProfitSnapshot,dec,directCostAllocations,effectiveContractUnitPrice,ExecutionBasisRow,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,loadOtherCosts,normalizedReportingFilters,normalizeExecutionBasisInput,previousDate,PriceIntervalRow,Queryable,recordIdempotency,requestFingerprint,required,totalPriceAllocations,validDate,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 import { repo_addAdjustment,repo_assertDocumentTarget,repo_assertDocumentTargetWith,repo_completeDocumentCleanup,repo_confirmSettlement,repo_failDocumentCleanup,repo_getDocument,repo_insertDocument,repo_listDocuments,repo_listPendingDocumentCleanup,repo_listSettlementPeriods,repo_loadDocuments,repo_loadSettlementPeriods,repo_markSettlementUnderReview,repo_reopenSettlement } from './postgresSettlementsDocuments.js'
-import { buildContractAmountSummary,buildFullCyclePortfolio,buildReportingAnalytics,calculateContributionMarginRate,deriveCashBaseDates } from './reporting.js'
+import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,calculateContributionMarginRate,deriveCashBaseDates } from './reporting.js'
 import { type ContributionSourceData } from './verifiedProfit.js'
 
 
@@ -563,6 +563,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       contractAmountSummary,
       executionCount: executions.length,
       fullCyclePortfolio: buildFullCyclePortfolio(deals, visibleContracts, otherCostContexts),
+      contractAnalysis: buildContractAnalysis(deals, visibleContracts, otherCostContexts, { month }),
       ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts),
       generatedAt: new Date().toISOString()
     }

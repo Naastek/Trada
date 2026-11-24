@@ -99,11 +99,11 @@ export function MasterDataView({
     <>
     <FolioBindingDialog boot={boot} existing={existing} table={bindingTable} onClose={() => { setBindingTable(null); setExisting(undefined); }} onSaved={onReload} />
     <RicherBusinessSettingsDialog boot={boot} target={businessSettingsTarget} onClose={() => setBusinessSettingsTarget(null)} onSaved={onReload} />
-    <WorkspaceTabsPage title="资料中心" label="基础资料分类" options={MASTER_DATA_SECTIONS.map((item) => ({ ...item, label: `${item.label}${counts[item.value]}` }))} value={section} onChange={selectSection} actions={actions}>
+    <WorkspaceTabsPage title="基础档案" label="基础档案分类" options={MASTER_DATA_SECTIONS.map((item) => ({ ...item, label: `${item.label}${counts[item.value]}` }))} value={section} onChange={selectSection} actions={actions}>
     <Stack>
       {notices}
       {section !== "categories" ? <FolioIntakePanel resource={section === "entities" ? "own_entities" : section === "customerGroups" ? "customer_groups" : section} categories={boot.categories} canConfigure={section === "products" && boot.capabilities.createProducts} /> : null}
-      <Panel title="资料中心">
+      <Panel title="基础档案（与 Folio 同步）" titleHint="我方主体、往来集团、往来主体与产品由 Folio 统一建档并自动同步到 Richer；品类在本地维护。">
         <div className="richer-master-summary">
           {MASTER_DATA_SECTIONS.filter((item) => item.value !== "parties").map((item) => <Metric key={item.value} label={item.label} value={`${counts[item.value]} 条`} />)}
         </div>

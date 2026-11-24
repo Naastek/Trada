@@ -2,6 +2,8 @@ import type {
   ApiSettingsStatus,
   Bootstrap,
   BusinessHealth,
+  ContractAnalysisSummary,
+  Currency,
   ReportingSummary,
   TradeDeal,
 } from './api'
@@ -72,6 +74,101 @@ export function analysisSummaryItems(reporting: ReportingSummary, attentionDealC
     { id: 'cash', label: '预计最大现金占用', value: amount(cash.peakAmount, cash.currency), description: cash.peakDate ? `预计峰值 ${cash.peakDate}` : '当前无可确认的峰值日期', severity: cash.coverage === 'partial' ? 'warning' : 'normal', state: cash.coverage === 'partial' ? 'unknown' : 'ready', statusLabel: '待核对', active: cash.coverage === 'partial', dueAt: cash.peakDate ?? undefined, priority: 2 },
     { id: 'executions', label: '已登记订单', value: `${reporting.executionCount} 笔`, description: '利润与现金测算的当前执行范围', severity: 'info', priority: 3 },
     { id: 'generated', label: '结果生成时间', value: reporting.generatedAt ? summaryDateTimeFormatter.format(new Date(reporting.generatedAt)) : '待核对', description: '服务端经营结果生成时间', severity: 'normal', state: reporting.generatedAt ? 'ready' : 'unknown', statusLabel: '待核对', active: !reporting.generatedAt, priority: 4 },
+  ]
+}
+
+export function contractAnalysisSummaryItems(
+  analysis: ContractAnalysisSummary,
+  selectedCurrency: Currency | '',
+): RicherSummaryItem[] {
+  const buckets = selectedCurrency
+    ? analysis.byCurrency.filter(item => item.currency === selectedCurrency)
+    : analysis.byCurrency
+  const single = buckets.length === 1 ? buckets[0]! : null
+  const mixed = buckets.length > 1
+
+  const marginKnown = Boolean(single && single.estimatedContributionMarginAmount !== null)
+  const marginLoss = marginKnown && /^-/.test(single!.estimatedContributionMarginAmount!.trim())
+  const cashReady = Boolean(single && single.cash.coverage !== 'unavailable')
+  const cashPartial = Boolean(single && single.cash.coverage === 'partial')
+  const purchaseKnown = Boolean(single && single.estimatedPurchaseCostAmount !== null)
+
+  return [
+    {
+      id: 'contract-peak-cash',
+      label: '预计最大资金占用',
+      value: mixed
+        ? '多币种分列'
+        : cashReady
+          ? amount(single!.cash.peakCashOccupationAmount, single!.currency)
+          : '待补日期/账期',
+      description: mixed
+        ? '请在下方切换单一币种查看峰值'
+        : cashReady
+          ? single!.cash.peakDate ? `预计峰值日 ${single!.cash.peakDate}` : '当前时间线无资金垫付峰值'
+          : '缺少履行/生效日期或账期',
+      severity: cashPartial ? 'warning' : !cashReady && analysis.totalContractCount > 0 ? 'attention' : 'normal',
+      state: mixed || !cashReady ? 'unknown' : 'ready',
+      statusLabel: mixed ? '多币种' : '待补齐',
+      active: cashPartial || (!cashReady && analysis.totalContractCount > 0),
+      dueAt: single?.cash.peakDate ?? undefined,
+      priority: 0,
+    },
+    {
+      id: 'contract-purchase-outflow',
+      label: '预计采购资金需求',
+      value: mixed
+        ? '多币种分列'
+        : single
+          ? amount(single.cash.totalPurchaseOutflowAmount, single.currency)
+          : '—',
+      description: mixed
+        ? '不同币种不合并汇总'
+        : purchaseKnown
+          ? `含税采购流出（合同采购额 ${amount(single!.estimatedPurchaseCostAmount!, single!.currency)}）`
+          : '暂无已计价采购合同',
+      severity: 'info',
+      state: mixed || !single ? 'unknown' : 'ready',
+      priority: 1,
+    },
+    {
+      id: 'contract-margin',
+      label: '预计合同毛利',
+      value: mixed
+        ? '多币种分列'
+        : marginKnown
+          ? amount(single!.estimatedContributionMarginAmount!, single!.currency)
+          : '待配齐采销',
+      description: mixed
+        ? '不同币种不可直接相加'
+        : marginKnown
+          ? single!.estimatedContributionMarginRate ? `预计毛利率 ${single!.estimatedContributionMarginRate}%` : '按已配齐采销合同测算'
+          : '需同时具备采购与销售合同条款',
+      severity: marginLoss ? 'critical' : !marginKnown && analysis.totalContractCount > 0 ? 'attention' : 'normal',
+      state: marginKnown ? 'ready' : 'unknown',
+      statusLabel: mixed ? '多币种' : '待配齐',
+      active: marginLoss,
+      priority: 2,
+    },
+    {
+      id: 'contract-count',
+      label: '已登记合同',
+      value: `${analysis.totalContractCount} 份`,
+      description: `已生效 ${analysis.effectiveContractCount} · 待核对 ${analysis.draftContractCount}${analysis.frameworkContractCount ? ` · 框架 ${analysis.frameworkContractCount}` : ''}`,
+      severity: 'info',
+      priority: 3,
+    },
+    {
+      id: 'contract-gaps',
+      label: '存在条款/日期缺口',
+      value: `${analysis.gapContractCount} 份`,
+      description: analysis.unscheduledContracts.length
+        ? `${analysis.unscheduledContracts.length} 份暂无法排入资金时间线`
+        : '所有已登记合同均可进入测算',
+      severity: analysis.gapContractCount ? 'warning' : 'normal',
+      active: analysis.gapContractCount > 0,
+      priority: 4,
+    },
   ]
 }
 

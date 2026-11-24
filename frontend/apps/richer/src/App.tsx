@@ -9,15 +9,14 @@ import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { AccessDeniedScreen,PassAuthRedirectScreen,SessionExpiredDialog } from "@trada/ui/authScreens"
 import { Button } from "@trada/ui/controls"
 import { SummaryPreferencesProvider } from "@trada/ui/dynamicSummary"
-import { SelectField } from "@trada/ui/form"
 import { PageActions } from "@trada/ui/layout"
 import { notifySessionRevoked,useIdleSessionGuard } from "@trada/ui/sessionGuard"
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
-import { Modal, Panel, Page } from "@trada/ui/surfaces"
+import { Page } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
-import { BarChart3,BookOpenCheck,Building2,FileText,Gauge,LogOut,Plus,RefreshCw,Settings,ShieldCheck } from "lucide-react"
+import { BarChart3,BookOpenCheck,Building2,FilePenLine,FileText,Gauge,LogOut,Plus,RefreshCw,Settings,ShieldCheck } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
 import { DeleteResolutionProvider } from "./DeleteResolution"
@@ -70,7 +69,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   return null;
 }
 
-const NAV_GROUPS = ["经营分析", "业务中心", "资料与治理"] as const;
+const NAV_GROUPS = ["业务录入", "业务查看", "资料与设置"] as const;
 const RICHER_APP_SWITCH_OPTIONS = appSwitchOptionsFor("richer");
 
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -82,12 +81,13 @@ const NAV: Array<{
   group: NavGroup;
   gated?: "audit" | "systemSettings";
 }> = [
-  { view: "analysis", label: "经营看板", icon: Gauge, group: "经营分析" },
-  { view: "business", label: "业务地图", icon: BookOpenCheck, group: "业务中心" },
-  { view: "globalLedger", label: "全局台账", icon: FileText, group: "业务中心" },
-  { view: "masterData", label: "资料中心", icon: Building2, group: "资料与治理" },
-  { view: "access", label: "权限与审计", icon: ShieldCheck, group: "资料与治理", gated: "audit" },
-  { view: "settings", label: "系统设置", icon: Settings, group: "资料与治理", gated: "systemSettings" },
+  { view: "entry", label: "合同录入与草稿", icon: FilePenLine, group: "业务录入" },
+  { view: "analysis", label: "资金与利润", icon: Gauge, group: "业务查看" },
+  { view: "business", label: "业务总览", icon: BookOpenCheck, group: "业务查看" },
+  { view: "globalLedger", label: "合同台账", icon: FileText, group: "业务查看" },
+  { view: "masterData", label: "基础档案", icon: Building2, group: "资料与设置" },
+  { view: "access", label: "权限与审计", icon: ShieldCheck, group: "资料与设置", gated: "audit" },
+  { view: "settings", label: "系统设置", icon: Settings, group: "资料与设置", gated: "systemSettings" },
 ];
 
 const DEFAULT_NAVIGATION_SUBVIEWS: NavigationSubviews = {
@@ -174,7 +174,7 @@ function roleSummary(actor: Bootstrap['actor']) {
 }
 
 function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
-  return role === "sales" ? "business" : "analysis";
+  return role === "sales" ? "entry" : "analysis";
 }
 
 function allowed(boot: Bootstrap, item: (typeof NAV)[number]) {
@@ -199,7 +199,6 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [selection, setSelection] = useState<Selection>({ kind: null });
-  const [orderContractPickerOpen, setOrderContractPickerOpen] = useState(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [draftResumeError, setDraftResumeError] = useState("");
   const [draftCompletionMessage, setDraftCompletionMessage] = useState("");
@@ -409,11 +408,9 @@ export default function App() {
     const items = nav.filter((item) => item.group === group);
     return items.length ? <section className="richer-nav-group" key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(item => navigationItem(item))}</section> : null;
   });
-  const draftsButton = (mobile = false) => <button className={mobile ? "mobile-menu__item" : "nav-item"} type="button" disabled={isReadOnlyPreviewActive()} onClick={() => { setDraftsOpen(true); setMenuOpen(false); }}><FileText size={17} /><span>{isReadOnlyPreviewActive() ? "私人草稿不可模拟" : "我的草稿"}</span></button>;
   const navigation = (
     <nav aria-label="Richer 主导航" className="nav-list richer-nav">
       {navigationGroups}
-      <section className="richer-nav-group">{draftsButton()}</section>
     </nav>
   );
   const title = NAV.find((item) => item.view === view)?.label ?? "Richer";
@@ -479,16 +476,15 @@ export default function App() {
     {draftResumeError ? <ErrorState message={draftResumeError} action={<Button onClick={() => { setDraftResumeError(""); setDraftsOpen(true); }}>查看我的草稿</Button>} /> : null}
     {draftCompletionMessage ? <SuccessState message={draftCompletionMessage} /> : null}
   </>;
-  const showDailyWork = !isReadOnlyPreviewActive() && (view === "business" && !businessMapDealSelected || view === "analysis");
-  const orderContracts = orderContractPickerOpen ? boot.legalContracts.filter(contract =>
-    contract.executionStatus !== "stopped" && boot.deals.some(deal => deal.id === contract.dealId && deal.status === "active")) : [];
-  const dailyWork = showDailyWork ? <Panel title="日常办理">
-    <PageActions>
-      {boot.capabilities.manageContracts ? <Button variant="primary" onClick={() => openWorkflow({ kind: "legalContract" })}>登记合同电子档</Button> : null}
-      {boot.capabilities.recordExecutions ? <Button onClick={() => setOrderContractPickerOpen(true)}>已有合同再下单</Button> : null}
-      <Button onClick={() => setDraftsOpen(true)}>我的待续填</Button>
-    </PageActions>
-  </Panel> : null;
+  const resumeDraft = (draft: InputDraft) => {
+    try {
+      openWorkflow(selectionFromInputDraft(draft, boot));
+      setDraftsOpen(false);
+      setDraftResumeError("");
+    } catch (cause) {
+      setDraftResumeError(errorMessage(cause));
+    }
+  };
   const viewContent = <ViewContent
     boot={boot}
     view={view}
@@ -505,6 +501,8 @@ export default function App() {
     onNavigateToGlobalLedger={navigateToGlobalLedger}
     onBusinessMapDealSelectedChange={setBusinessMapDealSelected}
     onOpen={openWorkflow}
+    onResumeDraft={resumeDraft}
+    onViewCompletedDraft={(draft) => { void recoverCompletedDraft(draft); }}
     onReload={load}
     onMasterDataReload={async () => { setBoot(await richerApi.bootstrap()); }}
     pageActions={usesWorkspaceTabsPage ? pageActions : undefined}
@@ -536,7 +534,6 @@ export default function App() {
         menu: (
           <>
             {nav.map(item => navigationItem(item, true))}
-            {draftsButton(true)}
             <MobileAppSwitch options={RICHER_APP_SWITCH_OPTIONS} />
             <MobileMenuLogoutAction
                 disabled={loggingOut}
@@ -561,22 +558,8 @@ export default function App() {
         </>
       }
     >
-      {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{dailyWork}{viewContent}</Page>}
-      <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={(draft) => {
-        try { openWorkflow(selectionFromInputDraft(draft, boot)); setDraftsOpen(false); setDraftResumeError(""); }
-        catch (cause) { setDraftResumeError(errorMessage(cause)); }
-      }} onViewCompleted={(draft) => { void recoverCompletedDraft(draft); }} />
-      {orderContractPickerOpen ? <Modal open title="已有合同再下单" onClose={() => setOrderContractPickerOpen(false)}>
-        {orderContracts.length ? <SelectField label="选择关联合同" value="" options={orderContracts.map(contract => ({
-          value: contract.id,
-          label: `${contract.direction === "purchase" ? "采购" : "销售"} · ${contract.contractNumber} · ${boot.deals.find(deal => deal.id === contract.dealId)?.code ?? ""} · ${boot.parties.find(party => party.id === contract.partyId)?.name ?? ""}`,
-        }))} onChange={value => {
-          const contract = orderContracts.find(row => row.id === value);
-          if (!contract) return;
-          setOrderContractPickerOpen(false);
-          openWorkflow({ kind: "execution", contract, deal: boot.deals.find(row => row.id === contract.dealId) });
-        }} /> : <p>当前没有可用于办理订单的合同。</p>}
-      </Modal> : null}
+      {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
+      <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={resumeDraft} onViewCompleted={(draft) => { void recoverCompletedDraft(draft); }} />
       {selection.kind === "contractDetails" && selection.contract ? <ContractDetails
         boot={boot} contract={selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}
         onClose={closeWorkflow} onOpen={openWorkflow} onGoToBusiness={deal => { closeWorkflow(); navigateToBusinessDeal(deal, "contracts"); }}

@@ -27,14 +27,14 @@ export function OrderContractLinks({ row, contracts, onOpen }: {
   });
 }
 
-export function ContractDetails({ boot, contract, revisionId, priceIntervalId, onClose, onOpen, onGoToBusiness }: {
+export function ContractDetails({ boot, contract, revisionId, priceIntervalId, onClose, onGoToBusiness }: {
   boot: Bootstrap;
   contract: LegalContract;
   revisionId?: string;
   priceIntervalId?: string;
   onClose: () => void;
   onGoToBusiness: (deal: TradeDeal) => void;
-  onOpen: (selection: Selection) => void;
+  onOpen?: (selection: Selection) => void;
 }) {
   const deal = boot.deals.find(item => item.id === contract.dealId);
   const revision = contract.revisions?.find(item => item.id === revisionId);
@@ -45,7 +45,6 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
     && (revisionId ? item.contractRevisionId === revisionId || item.id === interval?.sourceDocumentId : item.isCurrent));
   const orders = boot.executions.filter(item => item.dealId === contract.dealId
     && (item.purchaseContractId === contract.id || item.saleContractId === contract.id));
-  const canRecord = boot.capabilities.recordExecutions && deal?.status === "active" && contract.executionStatus !== "stopped";
 
   return <Modal open title={`${contract.direction === "purchase" ? "采购" : "销售"}合同 ${terms.contractNumber}`} onClose={onClose}>
     <Stack>
@@ -66,15 +65,16 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
           <TextAction onClick={() => void downloadDocument(document)}>{document.fileName} · 文件 v{document.version}</TextAction>
         </li>)}</ul> : <p>本版本暂无可查看的合同文件。</p>}
       </section>
-      <section aria-label="关联履行订单">
-        <h3>关联履行订单 · {orders.length} 笔</h3>
-        {orders.length ? <ul>{orders.map(row => <li key={row.id}>
-          {[row.reference, formatBusinessDate(row.executionDate), formatQuantity(row.quantity)].filter(Boolean).join(" · ")}
-        </li>)}</ul> : null}
-      </section>
+      {orders.length ? (
+        <section aria-label="关联履行订单">
+          <h3>关联履行订单 · {orders.length} 笔</h3>
+          <ul>{orders.map(row => <li key={row.id}>
+            {[row.reference, formatBusinessDate(row.executionDate), formatQuantity(row.quantity)].filter(Boolean).join(" · ")}
+          </li>)}</ul>
+        </section>
+      ) : null}
     </Stack>
     <ModalActions>
-      {canRecord ? <Button variant="primary" onClick={() => onOpen({ kind: "execution", deal, contract })}>在本合同下登记订单</Button> : null}
       {deal ? <Button onClick={() => onGoToBusiness(deal)}>进入所属业务</Button> : null}
       <Button onClick={onClose}>关闭</Button>
     </ModalActions>

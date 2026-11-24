@@ -432,6 +432,7 @@ export type ReportingSummary = {
   executionCount: number
   portfolio: PortfolioHealthRow[]
   fullCyclePortfolio: FullCycleProjectionRow[]
+  contractAnalysis: ContractAnalysisSummary
   marginTrend: MarginTrendPoint[]
   estimatedPeakCashOccupation: EstimatedPeakCashOccupation
   generatedAt: string
@@ -667,6 +668,182 @@ export type FullCycleProjectionRow = {
   notes: string[]
   warnings: string[]
   cashOccupation: BusinessCashOccupation
+}
+
+export type ContractCashBaseDateSource = 'execution_start' | 'effective_date' | 'none'
+
+export type ContractAnalysisContractRow = {
+  contractId: string
+  dealId: string
+  dealCode: string
+  contractNumber: string
+  direction: 'purchase' | 'sale'
+  contractStructure: 'complete' | 'framework'
+  status: LegalContract['status']
+  entryStatus: ContractEntryStatus
+  customerGroupId: string | null
+  customerGroupName: string | null
+  partyId: string
+  productIds: string[]
+  productName: string | null
+  category: string
+  ownerAuthUserId: string
+  currency: Currency | null
+  quantity: string | null
+  quantityUnit: string | null
+  pricingMode: 'unit_price' | 'total_amount'
+  unitPrice: string | null
+  totalAmount: string | null
+  taxBasis: TaxBasis | null
+  taxRate: string | null
+  priceBasis: PriceBasis | null
+  paymentDays: number | null
+  executionStartDate: string | null
+  executionEndDate: string | null
+  effectiveDate: string | null
+  expiryDate: string | null
+  signedDate: string | null
+  contractAmount: string | null
+  cashAmount: string | null
+  taxExclusiveAmount: string | null
+  cashBaseDate: string | null
+  cashBaseDateSource: ContractCashBaseDateSource
+  expectedCashDate: string | null
+  cashTimingReady: boolean
+  gaps: string[]
+}
+
+export type ContractCashEvent = {
+  contractId: string
+  contractNumber: string
+  dealId: string
+  dealCode: string
+  customerGroupId: string | null
+  customerGroupName: string | null
+  direction: 'outflow' | 'inflow'
+  date: string
+  amount: string
+  currency: Currency
+  status: 'effective' | 'draft'
+}
+
+export type ContractCurrencyCashSummary = {
+  currency: Currency
+  peakCashOccupationAmount: string
+  peakDate: string | null
+  totalPurchaseOutflowAmount: string
+  totalSaleInflowAmount: string
+  netCashFlowAmount: string
+  observationStartDate: string | null
+  observationEndDate: string | null
+  timeline: CashTimelinePoint[]
+  events: ContractCashEvent[]
+  includedContractCount: number
+  excludedContractCount: number
+  coverage: 'complete' | 'partial' | 'unavailable'
+  warnings: string[]
+}
+
+export type ContractCurrencyOverview = {
+  currency: Currency
+  contractCount: number
+  purchaseContractCount: number
+  saleContractCount: number
+  effectiveContractCount: number
+  draftContractCount: number
+  frameworkContractCount: number
+  gapContractCount: number
+  estimatedRevenueAmount: string | null
+  estimatedPurchaseCostAmount: string | null
+  estimatedDirectCostAmount: string
+  estimatedContributionMarginAmount: string | null
+  estimatedContributionMarginRate: string | null
+  cash: ContractCurrencyCashSummary
+  warnings: string[]
+}
+
+export type ContractDealRow = {
+  dealId: string
+  code: string
+  category: string
+  productId: string | null
+  productName: string | null
+  customerGroupId: string | null
+  customerGroupName: string | null
+  ownerAuthUserId: string
+  currency: Currency
+  quantityUnit: string | null
+  purchaseContractCount: number
+  saleContractCount: number
+  purchaseQuantity: string | null
+  saleQuantity: string | null
+  revenueAmount: string | null
+  purchaseCostAmount: string | null
+  directCostAmount: string
+  contributionMarginAmount: string | null
+  marginRate: string | null
+  health: BusinessHealth | null
+  peakCashOccupationAmount: string | null
+  peakDate: string | null
+  cashCoverage: 'complete' | 'partial' | 'unavailable'
+  coverage: 'complete' | 'partial'
+  notes: string[]
+  warnings: string[]
+}
+
+export type ContractCustomerRow = {
+  customerGroupId: string | null
+  customerGroupName: string
+  currency: Currency
+  dealCount: number
+  contractCount: number
+  purchaseContractCount: number
+  saleContractCount: number
+  frameworkContractCount: number
+  gapContractCount: number
+  estimatedRevenueAmount: string | null
+  estimatedPurchaseCostAmount: string | null
+  estimatedDirectCostAmount: string
+  estimatedContributionMarginAmount: string | null
+  estimatedContributionMarginRate: string | null
+  health: BusinessHealth | null
+  totalPurchaseOutflowAmount: string
+  totalSaleInflowAmount: string
+  peakCashOccupationAmount: string | null
+  peakDate: string | null
+  cashCoverage: 'complete' | 'partial' | 'unavailable'
+  warnings: string[]
+}
+
+export type ContractMonthRow = {
+  month: string
+  currency: Currency
+  contractCount: number
+  purchaseOutflowAmount: string
+  saleInflowAmount: string
+  netCashFlowAmount: string
+  monthPeakCashOccupationAmount: string
+  monthPeakDate: string | null
+  estimatedRevenueAmount: string
+  estimatedPurchaseCostAmount: string
+  estimatedDirectCostAmount: string
+  estimatedContributionMarginAmount: string | null
+  warnings: string[]
+}
+
+export type ContractAnalysisSummary = {
+  availableMonths: string[]
+  totalContractCount: number
+  effectiveContractCount: number
+  draftContractCount: number
+  frameworkContractCount: number
+  gapContractCount: number
+  byCurrency: ContractCurrencyOverview[]
+  byDeal: ContractDealRow[]
+  byCustomer: ContractCustomerRow[]
+  byMonth: ContractMonthRow[]
+  contracts: ContractAnalysisContractRow[]
+  unscheduledContracts: ContractAnalysisContractRow[]
 }
 
 export type MarginTrendPoint = {

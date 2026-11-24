@@ -3,9 +3,10 @@ import { errorMessage } from "./errorMessage";
 import { notify } from "./toast";
 
 export type View =
+  | "entry"
+  | "analysis"
   | "business"
   | "globalLedger"
-  | "analysis"
   | "masterData"
   | "access"
   | "settings";

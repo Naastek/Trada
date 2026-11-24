@@ -21,15 +21,16 @@ export function selectContractBusiness() {
   fireEvent.click(selector)
   fireEvent.click(screen.getByRole('option', { name: /广州往来集团，铜精矿，标准铜精矿/ }))
 }
-export function navButton(name: '业务地图' | '全局台账') {
-  return within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name })
+export function navButton(name: '合同录入与草稿' | '资金与利润' | '业务总览' | '合同台账' | '基础档案' | '业务地图' | '全局台账') {
+  const mapped = name === '业务地图' ? '业务总览' : name === '全局台账' ? '合同台账' : name
+  return within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: mapped })
 }
 export function openBusinessLedger() {
-  fireEvent.click(navButton('业务地图'))
+  fireEvent.click(navButton('业务总览'))
   fireEvent.click(screen.getByRole('button', { name: '经营汇总' }))
 }
 export function openContractEntry() {
-  fireEvent.click(navButton('业务地图'))
+  fireEvent.click(navButton('业务总览'))
   const fullMap = screen.queryByRole('button', { name: '查看完整地图' })
   if (fullMap) fireEvent.click(fullMap)
   const group = screen.getByRole('button', { name: /广州往来集团 (展开|收起)/ })
@@ -46,7 +47,7 @@ export function openBusinessContractActions(contractNumber = 'PO-001') {
   return screen.getByRole('menu', { name: `合同 ${contractNumber} 操作` })
 }
 export function openOrderEntry() {
-  fireEvent.click(navButton('业务地图'))
+  fireEvent.click(navButton('业务总览'))
   const group = screen.getByRole('button', { name: /广州往来集团 (展开|收起)/ })
   if (group.getAttribute('aria-expanded') !== 'true') fireEvent.click(group)
   const portfolio = screen.getByRole('button', { name: /华南现货 (展开|收起)/ })
@@ -56,8 +57,9 @@ export function openOrderEntry() {
   fireEvent.click(screen.getByRole('button', { name: '登记订单' }))
 }
 export function openGlobalLedger(tab: '合同' | '订单' | '对账' = '合同') {
-  fireEvent.click(navButton('全局台账'))
-  fireEvent.click(screen.getByRole('tab', { name: tab }))
+  fireEvent.click(navButton('合同台账'))
+  const tabEl = screen.queryByRole('tab', { name: tab })
+  if (tabEl) fireEvent.click(tabEl)
 }
 export function getBusinessAnalysisRow(code = 'TD-001') {
   return within(screen.getByRole('table', { name: '业务当前进度' })).getByRole('row', { name: `业务 ${code} 操作` })
@@ -112,6 +114,94 @@ const reportingSummary = {
   generatedAt: '2026-08-02T00:00:00Z',
   portfolio: [{ dealId: 'd-1', code: 'TD-001', customerGroupId: 'cg-1', customerGroupName: '广州往来集团', customerPartyId: null, customerName: null, productId: 'prod-1', productName: '标准铜精矿', category: '铜精矿', ownerAuthUserId: 'u-1', currency: 'CNY' as const, quantityUnit: '吨', quantity: '10.000', revenueAmount: '1300.00', purchaseCostAmount: '1000.00', freightCostAmount: '0.00', directCostAmount: '0.00', contributionMarginAmount: '300.00', marginRate: '23.08', unitMargin: '30.00', health: 'healthy' as const, cashOccupation: { currency: 'CNY' as const, peakAmount: '1000.00', peakDate: '2026-08-02', coverage: 'partial' as const, warnings: ['当前阶段尚无结构化特殊单现金事件'] } }],
   fullCyclePortfolio: [{ dealId: 'd-1', code: 'TD-001', customerGroupId: 'cg-1', customerGroupName: '广州往来集团', productId: 'prod-1', productName: '标准铜精矿', category: '铜精矿', ownerAuthUserId: 'u-1', currency: 'CNY' as const, quantityUnit: '吨', purchaseQuantity: '100.000', saleQuantity: '100.000', revenueAmount: '13000.00', purchaseCostAmount: '10000.00', directCostAmount: '200.00', contributionMarginAmount: '2800.00', marginRate: '21.54', health: 'healthy' as const, coverage: 'partial' as const, notes: ['均为到货价，不产生运费'], warnings: ['缺少预计执行日期或分批计划，暂无法测算全周期最大资金占用'], cashOccupation: { currency: 'CNY' as const, peakAmount: null, peakDate: null, coverage: 'execution_plan_required' as const, warnings: ['缺少预计执行日期或分批计划，暂无法测算全周期最大资金占用'] } }],
+  contractAnalysis: {
+    availableMonths: ['2026-08'],
+    totalContractCount: 2,
+    effectiveContractCount: 2,
+    draftContractCount: 0,
+    frameworkContractCount: 0,
+    gapContractCount: 0,
+    byCurrency: [{
+      currency: 'CNY' as const,
+      contractCount: 2,
+      purchaseContractCount: 1,
+      saleContractCount: 1,
+      effectiveContractCount: 2,
+      draftContractCount: 0,
+      frameworkContractCount: 0,
+      gapContractCount: 0,
+      estimatedRevenueAmount: '13000.00',
+      estimatedPurchaseCostAmount: '10000.00',
+      estimatedDirectCostAmount: '200.00',
+      estimatedContributionMarginAmount: '2800.00',
+      estimatedContributionMarginRate: '21.54',
+      cash: {
+        currency: 'CNY' as const,
+        peakCashOccupationAmount: '10000.00',
+        peakDate: '2026-08-01',
+        totalPurchaseOutflowAmount: '10000.00',
+        totalSaleInflowAmount: '13000.00',
+        netCashFlowAmount: '3000.00',
+        observationStartDate: '2026-08-01',
+        observationEndDate: '2026-08-31',
+        timeline: [{ date: '2026-08-01', netFlowAmount: '-10000.00', cumulativePosition: '-10000.00' }, { date: '2026-08-31', netFlowAmount: '13000.00', cumulativePosition: '3000.00' }],
+        events: [
+          { contractId: 'lc-1', contractNumber: 'PO-001', dealId: 'd-1', dealCode: 'TD-001', customerGroupId: 'cg-1', customerGroupName: '广州往来集团', direction: 'outflow' as const, date: '2026-08-01', amount: '10000.00', currency: 'CNY' as const, status: 'effective' as const },
+          { contractId: 'lc-2', contractNumber: 'SO-001', dealId: 'd-1', dealCode: 'TD-001', customerGroupId: 'cg-1', customerGroupName: '广州往来集团', direction: 'inflow' as const, date: '2026-08-31', amount: '13000.00', currency: 'CNY' as const, status: 'effective' as const },
+        ],
+        includedContractCount: 2,
+        excludedContractCount: 0,
+        coverage: 'complete' as const,
+        warnings: [],
+      },
+      warnings: [],
+    }],
+    byDeal: [{
+      dealId: 'd-1', code: 'TD-001', category: '铜精矿', productId: 'prod-1', productName: '标准铜精矿',
+      customerGroupId: 'cg-1', customerGroupName: '广州往来集团', ownerAuthUserId: 'u-1', currency: 'CNY' as const,
+      quantityUnit: '吨', purchaseContractCount: 1, saleContractCount: 1, purchaseQuantity: '100.000', saleQuantity: '100.000',
+      revenueAmount: '13000.00', purchaseCostAmount: '10000.00', directCostAmount: '200.00', contributionMarginAmount: '2800.00',
+      marginRate: '21.54', health: 'healthy' as const, peakCashOccupationAmount: '10000.00', peakDate: '2026-08-01',
+      cashCoverage: 'complete' as const, coverage: 'complete' as const, notes: ['均为到货价，不产生运费'], warnings: [],
+    }],
+    byCustomer: [{
+      customerGroupId: 'cg-1', customerGroupName: '广州往来集团', currency: 'CNY' as const, dealCount: 1, contractCount: 2,
+      purchaseContractCount: 1, saleContractCount: 1, frameworkContractCount: 0, gapContractCount: 0,
+      estimatedRevenueAmount: '13000.00', estimatedPurchaseCostAmount: '10000.00', estimatedDirectCostAmount: '200.00',
+      estimatedContributionMarginAmount: '2800.00', estimatedContributionMarginRate: '21.54', health: 'healthy' as const,
+      totalPurchaseOutflowAmount: '10000.00', totalSaleInflowAmount: '13000.00', peakCashOccupationAmount: '10000.00', peakDate: '2026-08-01',
+      cashCoverage: 'complete' as const, warnings: [],
+    }],
+    byMonth: [{
+      month: '2026-08', currency: 'CNY' as const, contractCount: 2, purchaseOutflowAmount: '10000.00', saleInflowAmount: '13000.00',
+      netCashFlowAmount: '3000.00', monthPeakCashOccupationAmount: '10000.00', monthPeakDate: '2026-08-01',
+      estimatedRevenueAmount: '13000.00', estimatedPurchaseCostAmount: '10000.00', estimatedDirectCostAmount: '200.00',
+      estimatedContributionMarginAmount: '2800.00', warnings: [],
+    }],
+    contracts: [
+      {
+        contractId: 'lc-1', dealId: 'd-1', dealCode: 'TD-001', contractNumber: 'PO-001', direction: 'purchase' as const, contractStructure: 'complete' as const,
+        status: 'effective' as const, entryStatus: 'completed' as const, customerGroupId: 'cg-1', customerGroupName: '广州往来集团', partyId: 'p-s',
+        productIds: ['prod-1'], productName: '标准铜精矿', category: '铜精矿', ownerAuthUserId: 'u-1', currency: 'CNY' as const,
+        quantity: '100.000', quantityUnit: '吨', pricingMode: 'unit_price' as const, unitPrice: '100.00', totalAmount: null,
+        taxBasis: 'tax_inclusive' as const, taxRate: '13.00', priceBasis: 'delivered' as const, paymentDays: 0,
+        executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31', signedDate: '2026-07-25',
+        contractAmount: '10000.00', cashAmount: '10000.00', taxExclusiveAmount: '8849.56', cashBaseDate: '2026-08-01', cashBaseDateSource: 'execution_start' as const,
+        expectedCashDate: '2026-08-01', cashTimingReady: true, gaps: [],
+      },
+      {
+        contractId: 'lc-2', dealId: 'd-1', dealCode: 'TD-001', contractNumber: 'SO-001', direction: 'sale' as const, contractStructure: 'complete' as const,
+        status: 'effective' as const, entryStatus: 'completed' as const, customerGroupId: 'cg-1', customerGroupName: '广州往来集团', partyId: 'p-c',
+        productIds: ['prod-1'], productName: '标准铜精矿', category: '铜精矿', ownerAuthUserId: 'u-1', currency: 'CNY' as const,
+        quantity: '100.000', quantityUnit: '吨', pricingMode: 'unit_price' as const, unitPrice: '130.00', totalAmount: null,
+        taxBasis: 'tax_inclusive' as const, taxRate: '13.00', priceBasis: 'delivered' as const, paymentDays: 30,
+        executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31', signedDate: '2026-07-25',
+        contractAmount: '13000.00', cashAmount: '13000.00', taxExclusiveAmount: '11504.42', cashBaseDate: '2026-08-01', cashBaseDateSource: 'execution_start' as const,
+        expectedCashDate: '2026-08-31', cashTimingReady: true, gaps: [],
+      },
+    ],
+    unscheduledContracts: [],
+  },
   marginTrend: [{ date: '2026-08-01', currency: 'CNY' as const, quantityUnit: '吨', quantity: '5.000', contributionMarginAmount: '160.00', unitMargin: '32.00' }, { date: '2026-08-02', currency: 'CNY' as const, quantityUnit: '吨', quantity: '5.000', contributionMarginAmount: '140.00', unitMargin: '28.00' }],
   estimatedPeakCashOccupation: { currency: 'CNY' as const, timezone: 'Asia/Shanghai' as const, dateConvention: 'confirmed_settlement_period_end_else_execution_date_then_payment_days_calendar_day_end_netting' as const, coverage: 'partial' as const, observationStartDate: '2026-08-02', observationEndDate: '2026-09-01', peakAmount: '1000.00', peakDate: '2026-08-02', timeline: [{ date: '2026-08-02', netFlowAmount: '-1000.00', cumulativePosition: '-1000.00' }, { date: '2026-09-01', netFlowAmount: '1300.00', cumulativePosition: '300.00' }], peakComponents: [{ executionId: 'e-1', dealId: 'd-1', component: 'purchase_cost' as const, date: '2026-08-02', amount: '1000.00', direction: 'outflow' as const, status: 'estimated' as const }], includedComponents: ['purchase_cost' as const, 'sales_receipt' as const], excludedComponents: [{ component: 'freight' as const, amount: '0.00', reason: '运费未记录预计支付日期' }], warnings: ['运费未记录预计支付日期，未进入现金峰值计算。'] },
 }

@@ -25,7 +25,7 @@ import { isGlobalReader } from './domain.js'
 import { HttpError } from './httpError.js'
 import { cleanText,dateValue,decimal,normalizedReportingFilters } from './memoryRepositoryHelpers.js'
 import { otherCostForReportingMonth } from './otherCosts.js'
-import { buildContractAmountSummary,buildFullCyclePortfolio,buildReportingAnalytics,calculateContributionMarginRate,deriveCashBaseDates } from './reporting.js'
+import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,calculateContributionMarginRate,deriveCashBaseDates } from './reporting.js'
 import { decimalString } from './validation.js'
 import { buildContributionReport,buildVerifiedProfitReview,prepareVerifiedProfitComponents,type ContributionSourceData } from './verifiedProfit.js'
 
@@ -308,7 +308,7 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
       estimatedFreightCostAmount: mixed ? null : sum((row) => row.profitSnapshot.freightCostAmount), estimatedDirectCostAmount: mixed ? null : DecimalValue.parse(sum((row) => row.profitSnapshot.allocatedDirectCostAmount)).add(DecimalValue.parse(otherCostAmount!)).toString(2), estimatedContributionMarginAmount, estimatedContributionMarginRate,
       estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedReceivable.map((value) => DecimalValue.parse(value)).concat(confirmedPayable.map((value) => DecimalValue.parse(value).multiply(DecimalValue.parse('-1')))).concat(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).concat(DecimalValue.parse(otherCostAmount!).multiply(DecimalValue.parse('-1')))).toString(2),
       contractAmountSummary,
-      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts, otherCostContexts), ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts), generatedAt: new Date().toISOString(),
+      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts, otherCostContexts), contractAnalysis: buildContractAnalysis(deals, contracts, otherCostContexts, { month }), ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts), generatedAt: new Date().toISOString(),
     } satisfies ReportingSummary
   }
 

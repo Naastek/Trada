@@ -716,3 +716,79 @@
 .richer-business-cell > .text-action { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 
 .richer-scope-management { display: flex; justify-content: flex-end; padding: 16px; border-top: 1px solid var(--color-divider); }
+
+.richer-entry-folio-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md, 10px);
+  background: var(--color-surface-subtle, rgba(15, 23, 42, 0.03));
+  border: 1px solid var(--color-border);
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+.richer-currency-overview {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 10px);
+  background: var(--color-surface);
+}
+
+.richer-currency-overview__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.richer-currency-overview__head span {
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+.richer-dimension-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.richer-dimension-tab {
+  appearance: none;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  border-radius: var(--radius-sm, 8px);
+  padding: 6px 12px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.richer-dimension-tab:hover {
+  color: var(--color-text);
+  border-color: var(--color-border-strong, var(--color-border));
+}
+
+.richer-dimension-tab.is-active {
+  background: var(--color-accent-soft, rgba(37, 99, 235, 0.1));
+  border-color: var(--color-accent, #2563eb);
+  color: var(--color-accent, #2563eb);
+}
+
+.richer-section-heading {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.richer-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

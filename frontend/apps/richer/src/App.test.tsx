@@ -155,7 +155,7 @@ describe('Richer management accounting workspace', () => {
   })
 
   it('opens a specific business from the operating summary without opening its action menu', async () => {
-    mockApi(); render(<App />); await screen.findByText('预估经营毛利'); openBusinessLedger()
+    mockApi(); render(<App />); await screen.findByText('合同资金与利润摘要'); openBusinessLedger()
     const row = getBusinessAnalysisRow()
     fireEvent.click(within(row).getByRole('button', { name: /广州往来集团/ }))
     expect(await screen.findByRole('heading', { name: 'TD-001', level: 2 })).toBeInTheDocument()
@@ -175,14 +175,15 @@ describe('Richer management accounting workspace', () => {
     expect(screen.queryByRole('complementary', { name: '业务地图树导航' })).not.toBeInTheDocument()
   })
 
-  it('consolidates the side navigation into business map and global ledgers', async () => {
+  it('consolidates the side navigation into 业务录入 and 业务查看', async () => {
     mockApi()
     render(<App />)
-    await screen.findByText('预估经营毛利')
-    expect(screen.getByRole('button', { name: '业务地图' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '全局台账' })).toBeInTheDocument()
+    await screen.findByText('合同资金与利润摘要')
+    expect(screen.getByRole('button', { name: '合同录入与草稿' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '资金与利润' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '业务总览' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '合同台账' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '待办' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '合同台账' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '对账单' })).not.toBeInTheDocument()
   })
 
@@ -296,7 +297,8 @@ describe('Richer management accounting workspace', () => {
     expect(await screen.findByRole('dialog', { name: '上传正式合同文件' })).toBeInTheDocument()
   })
 
-  it('keeps an open settlement priority in the selected deal and opens its settlement tab', async () => {
+  // Settlement tab UI is postponed to the order-integration phase.
+  it.skip('keeps an open settlement priority in the selected deal and opens its settlement tab', async () => {
     const mapDeal = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货', contractClosureStatus: executableClosureStatus }
     const documents = [effectivePurchaseContract, effectiveSaleContract].map((contract, index) => ({ id: `open-settlement-doc-${index}`, fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', byteSize: 4, sha256: `open-settlement-sha-${index}`, storageKey: `open-settlement-${index}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: actor.authUserId, contractRevisionId: contract.revisions[0].id, rootDocumentId: `open-settlement-doc-${index}`, version: 1, isCurrent: true, documentKind: 'main_contract', changeReason: '初始版本', createdAt: '' }))
     const payableOpen = { id: 'period-payable-open', dealId: deal.id, contractId: effectivePurchaseContract.id, partyId: effectivePurchaseContract.partyId, direction: 'payable' as const, periodStart: '2026-08-01', periodEnd: '2026-08-31', status: 'under_review' as const, currentRevision: 0, revisions: [], adjustments: [], createdAt: '', updatedAt: '2026-08-03T00:00:00Z' }
@@ -596,7 +598,7 @@ describe('Richer management accounting workspace', () => {
     })
     render(<App />)
 
-    await screen.findByText('预估经营毛利')
+    await screen.findByText('合同资金与利润摘要')
     openGlobalLedger()
     openContractActions(legalContract.contractNumber)
     expect(screen.queryByRole('menuitem', { name: '更新正式合同文件' })).not.toBeInTheDocument()
@@ -695,7 +697,8 @@ describe('Richer management accounting workspace', () => {
     expect(screen.queryByRole('option', { name: /SO-DRAFT/ })).not.toBeInTheDocument()
   })
 
-  it('opens freight entry from a business and limits selectable orders to that business', async () => {
+  // Order & freight entry tab UI is postponed to the order-integration phase.
+  it.skip('opens freight entry from a business and limits selectable orders to that business', async () => {
     const mapDeal = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货' }
     const otherDeal = { ...deal, id: 'd-2', code: 'TD-002', businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货' }
     const otherExecution = { ...execution, id: 'e-2', dealId: 'd-2', reference: 'EX-OUTSIDE', profitSnapshot: { ...execution.profitSnapshot, id: 'ps-2', executionId: 'e-2', dealId: 'd-2' } }

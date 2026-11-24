@@ -1,4 +1,5 @@
 import { DecimalValue, sumDecimals } from './decimal.js'
+export { buildContractAnalysis } from './contractAnalysis.js'
 import type {
   BusinessHealth,
   ContractAmountItem,
