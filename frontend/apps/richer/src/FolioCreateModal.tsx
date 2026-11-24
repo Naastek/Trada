@@ -51,6 +51,7 @@ export function FolioCreateModal({ table, role, title, onClose, onCreated }: Fol
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState("");
   const [pendingRecord, setPendingRecord] = useState<CreatedRecordPayload | null>(null);
+  const [frameHeight, setFrameHeight] = useState<number | null>(null);
 
   useEffect(() => {
     if (!table) return;
@@ -58,6 +59,7 @@ export function FolioCreateModal({ table, role, title, onClose, onCreated }: Fol
     setSyncing(false);
     setSyncError("");
     setPendingRecord(null);
+    setFrameHeight(null);
   }, [table, role]);
 
   const iframeSrc = useMemo(
@@ -99,6 +101,12 @@ export function FolioCreateModal({ table, role, title, onClose, onCreated }: Fol
       if (!data || typeof data !== "object" || data.ticket !== ticket) return;
       if (data.type === "folio:embed-close") {
         if (!syncing) onClose();
+        return;
+      }
+      if (data.type === "folio:embed-resize") {
+        if (typeof data.height === "number" && Number.isFinite(data.height) && data.height > 0) {
+          setFrameHeight(Math.ceil(data.height));
+        }
         return;
       }
       if (data.type === "folio:embed-created") {
@@ -144,6 +152,7 @@ export function FolioCreateModal({ table, role, title, onClose, onCreated }: Fol
             ref={iframeRef}
             className="richer-folio-create-modal__frame"
             src={iframeSrc}
+            style={frameHeight !== null ? { height: `${frameHeight}px` } : undefined}
             title={resolvedTitle}
           />
         )}

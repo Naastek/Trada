@@ -198,8 +198,20 @@
 .folio-entity-editor h3 { margin: 0 0 12px; font-size: 14px; }
 .folio-entity-editor__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 16px; }
 .folio-entity-editor__fields > * { min-width: 0; max-width: none; }
+.folio-entity-editor__fields > .folio-sku-field-pair,
+.folio-entity-editor__fields > .field--display { grid-column: 1 / -1; }
 @media (max-width: 600px) {
   .folio-entity-editor__fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+.folio-editor .modal-panel__viewport > .modal-actions {
+  position: sticky;
+  bottom: -16px;
+  z-index: 1;
+  margin-inline: -16px;
+  margin-bottom: -16px;
+  padding: 12px 16px 16px;
+  background: var(--color-surface);
 }
 
 .folio-editor__identity { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 8px; color: var(--color-text-secondary); font-size: 12px; }
@@ -553,9 +565,26 @@
 }
 
 .folio-embed-create {
-  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
   background: var(--color-surface);
 }
-.folio-embed-create__panel {
+.folio-embed-create__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.folio-embed-create__viewport {
+  height: 100%;
+}
+.folio-embed-create__body {
   padding: 16px 20px 20px;
+}
+.folio-embed-create__footer {
+  flex: 0 0 auto;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
 }

@@ -74,4 +74,20 @@ describe("FolioCreateModal", () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("resizes iframe height when Folio embed sends folio:embed-resize", () => {
+    render(<FolioCreateModal table="products" onClose={vi.fn()} onCreated={vi.fn()} />);
+
+    const iframe = screen.getByTitle("新增产品") as HTMLIFrameElement;
+    const url = new URL(iframe.src);
+    const ticket = url.searchParams.get("hostTicket");
+
+    fireEvent(window, new MessageEvent("message", {
+      origin: new URL(folioOrigin()).origin,
+      source: iframe.contentWindow,
+      data: { type: "folio:embed-resize", ticket, height: 438 },
+    }));
+
+    expect(iframe.style.height).toBe("438px");
+  });
 });

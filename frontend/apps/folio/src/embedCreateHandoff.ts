@@ -5,6 +5,7 @@ import type { FolioRecord } from './api'
 export type EmbedCreateHandoff = {
   notifyCreated: (record: FolioRecord) => void
   notifyClosed: () => void
+  notifyResize: (height: number) => void
 }
 
 export function createEmbedCreateHandoff(params: URLSearchParams): EmbedCreateHandoff | null {
@@ -28,6 +29,10 @@ export function createEmbedCreateHandoff(params: URLSearchParams): EmbedCreateHa
     },
     notifyClosed() {
       parent.postMessage({ type: 'folio:embed-close', ticket }, origin)
+    },
+    notifyResize(height: number) {
+      if (!Number.isFinite(height) || height <= 0) return
+      parent.postMessage({ type: 'folio:embed-resize', ticket, height: Math.ceil(height) }, origin)
     },
   }
 }

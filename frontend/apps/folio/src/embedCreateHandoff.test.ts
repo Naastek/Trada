@@ -43,6 +43,13 @@ describe('createEmbedCreateHandoff', () => {
       { type: 'folio:embed-close', ticket: 'ticket-123' },
       window.location.origin,
     )
+    handoff!.notifyResize(412.4)
+    expect(postMessage).toHaveBeenCalledWith(
+      { type: 'folio:embed-resize', ticket: 'ticket-123', height: 413 },
+      window.location.origin,
+    )
+    handoff!.notifyResize(0)
+    expect(postMessage).toHaveBeenCalledTimes(3)
   })
 
   it('rejects untrusted host origins', () => {

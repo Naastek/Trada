@@ -283,6 +283,8 @@ export default function App() {
     return params.get('embed') === '1' && params.get('action') === 'create'
   })
   const embedCreateHandoff = useRef<ReturnType<typeof createEmbedCreateHandoff>>(null)
+  const embedBodyRef = useRef<HTMLDivElement>(null)
+  const embedFooterRef = useRef<HTMLDivElement>(null)
   const displayCatalogs = useMemo(() => boot?.catalogs.map(item =>
     item.key === 'locations' ? { ...item, label: '地点' } : item) ?? [], [boot?.catalogs])
   const catalog = displayCatalogs.find(item => item.key === (selected?.kind ?? view)) ?? (ACTIVITY_VIEWS.has(view) ? undefined : displayCatalogs[0])
@@ -296,6 +298,23 @@ export default function App() {
     return () => media.removeEventListener('change', update)
   }, [])
   const currentRecords = boot?.records
+  useEffect(() => {
+    if (!embedCreateMode) return
+    const handoff = embedCreateHandoff.current
+    if (!handoff) return
+    const measure = () => {
+      const bodyHeight = embedBodyRef.current?.getBoundingClientRect().height ?? 0
+      const footerHeight = embedFooterRef.current?.getBoundingClientRect().height ?? 0
+      const total = Math.ceil(bodyHeight + footerHeight)
+      if (total > 0) handoff.notifyResize(total)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    if (embedBodyRef.current) observer.observe(embedBodyRef.current)
+    if (embedFooterRef.current) observer.observe(embedFooterRef.current)
+    return () => observer.disconnect()
+  }, [embedCreateMode, boot, catalog, canCreateMasterData, error, draft, fieldErrors])
   useEffect(() => {
     if (!focusInvalidOnSave.current) return
     focusInvalidOnSave.current = false
@@ -1026,36 +1045,44 @@ export default function App() {
   const activityHeader = <>{syncReadout}{secondaryActions}{activityErrors}</>
   const content = view === 'history' ? <FolioHistoryPage header={activityHeader} boot={boot} onOpenRecord={openActivityRecord} /> : view === 'tasks' && readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : view === 'tasks' ? <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load(); void loadTaskCounts() }} /> : workspace
   if (embedCreateMode) {
-    return <ScrollArea as="main" className="folio-embedded folio-embed-create" viewportClassName="folio-embedded__viewport">
+    return <main className="folio-embedded folio-embed-create">
       {!canCreateMasterData || !catalog ? (
-        <Stack>
-          <ErrorState
-            title="暂无资料新增权限"
-            message={readModelMode ? '当前资料中心为只读模式，无法新增资料。' : '当前账号在 Folio 资料中心没有新增权限，请联系管理员开通。'}
-            action={<Button onClick={() => embedCreateHandoff.current?.notifyClosed()}>关闭</Button>}
-          />
-        </Stack>
-      ) : (
-        <div className="folio-embed-create__panel">
+        <div className="folio-embed-create__body" ref={embedBodyRef}>
           <Stack>
-            {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
-            <FormGrid id={editorFormId} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>
-              {(catalog.key === 'skus' || isUnifiedProduct(catalog))
-                ? <SkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} />
-                : catalog.key === 'entities'
-                  ? <CatalogEditorFields catalog={catalog} renderField={renderEditorField} />
-                  : catalog.fields.map(renderEditorField)}
-            </FormGrid>
+            <ErrorState
+              title="暂无资料新增权限"
+              message={readModelMode ? '当前资料中心为只读模式，无法新增资料。' : '当前账号在 Folio 资料中心没有新增权限，请联系管理员开通。'}
+              action={<Button onClick={() => embedCreateHandoff.current?.notifyClosed()}>关闭</Button>}
+            />
+          </Stack>
+        </div>
+      ) : (
+        <>
+          <ScrollArea className="folio-embed-create__scroll" viewportClassName="folio-embed-create__viewport">
+            <div className="folio-embed-create__body" ref={embedBodyRef}>
+              <Stack>
+                {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
+                <FormGrid id={editorFormId} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>
+                  {(catalog.key === 'skus' || isUnifiedProduct(catalog))
+                    ? <SkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} />
+                    : catalog.key === 'entities'
+                      ? <CatalogEditorFields catalog={catalog} renderField={renderEditorField} />
+                      : catalog.fields.map(renderEditorField)}
+                </FormGrid>
+              </Stack>
+            </div>
+          </ScrollArea>
+          <div className="folio-embed-create__footer" ref={embedFooterRef}>
             <ModalActions align="end">
               <Button type="submit" form={editorFormId} disabled={uploading || contactsDirty || contactBusy || Boolean(conflictRecord || duplicateEntity)} loading={saving} loadingLabel="正在保存…" icon={<Save size={15} />} variant="primary">保存到 Folio</Button>
               <Button disabled={saving || uploading} onClick={() => void abandon()}>取消</Button>
             </ModalActions>
-          </Stack>
-        </div>
+          </div>
+        </>
       )}
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />
       {confirmDialog}
-    </ScrollArea>
+    </main>
   }
   return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{content}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Folio', subtitle: '资料中心' }} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
@@ -1089,18 +1116,32 @@ function SkuEditorFields({ catalog, draft, records, catalogs, disabled, readonly
     if (isGeneratedSkuName(catalog, current) || current.derived) { const generatedName = draft[current.name]; return <DisplayField key={name} label={isUnifiedProduct(catalog) && name === '规格名称' ? '原规格描述' : current.name} value={typeof generatedName === 'string' ? generatedName : ''} emptyText="保存后自动生成" /> }
     return <DynamicField catalogs={catalogs} disabled={disabled || readonlyFields.includes(current.name)} error={errors[current.name]} field={current} label={editorFieldLabel(catalog, name)} key={current.name} records={records} value={draft[current.name]} onChange={value => onChange(name, value)} onFiles={(files) => onFiles(current, files)} />
   }
-  return <>
-    {input('产品名称')}
-    {input('品牌')}
-    {input('所属产品')}
-    {input('产品全名')}
-    <div className="folio-sku-field-pair">{input('每包装净含量')}{input('计量单位')}</div>
-    {input('包装单位')}
-    {input('规格名称')}
-    {!usesDerivedNetWeight(catalog, draft['计量单位']) && <div className="folio-sku-field-pair">{input('每包装净重')}{input('净重单位')}</div>}
-    {input('资料状态')}
-    {catalog.fields.filter((item) => !rendered.has(item.name) && !(isUnifiedProduct(catalog) && ['规格名称', '每包装净重', '净重单位'].includes(item.name))).map((item) => input(item.name))}
-  </>
+  const basicFields = [input('产品名称'), input('品牌'), input('所属产品'), input('产品全名')].filter(Boolean)
+  const netContentPair = (field('每包装净含量') || field('计量单位'))
+    ? <div key="net-content" className="folio-sku-field-pair">{input('每包装净含量')}{input('计量单位')}</div>
+    : null
+  const netWeightPair = (!usesDerivedNetWeight(catalog, draft['计量单位']) && (field('每包装净重') || field('净重单位')))
+    ? <div key="net-weight" className="folio-sku-field-pair">{input('每包装净重')}{input('净重单位')}</div>
+    : null
+  const specFields = [netContentPair, netWeightPair, input('规格名称')].filter(Boolean)
+  const packagingStatusFields = [input('包装单位'), input('资料状态')].filter(Boolean)
+  const extraFields = catalog.fields
+    .filter((item) => !rendered.has(item.name) && !(isUnifiedProduct(catalog) && ['规格名称', '每包装净重', '净重单位'].includes(item.name)))
+    .map((item) => input(item.name))
+    .filter(Boolean)
+  const sections = [
+    { title: '基本信息', items: basicFields },
+    { title: '重量规格', items: specFields },
+    { title: '包装与状态', items: packagingStatusFields },
+    { title: '其他资料', items: extraFields },
+  ].filter((section) => section.items.length > 0)
+
+  return <div className="folio-entity-editor">
+    {sections.map((section) => <section key={section.title} aria-label={section.title}>
+      <h3>{section.title}</h3>
+      <div className="folio-entity-editor__fields">{section.items}</div>
+    </section>)}
+  </div>
 }
 
 function DynamicField({ field, label = field.name, value, records, catalogs, disabled, error, inline, groupCombo, openGroup, onChange, onFiles }: { field: CatalogField; label?: string; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; error?: string; inline?: boolean; groupCombo?: boolean; openGroup?: boolean; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {

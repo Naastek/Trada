@@ -1622,4 +1622,38 @@ describe('Folio catalog navigation state', () => {
     expect(params.has('status')).toBe(false); expect(params.has('sort')).toBe(false); expect(params.has('order')).toBe(false)
     expect(params.get('record')).toBe('group-1'); expect(params.get('q')).toBe('华东'); expect(params.get('keep')).toBe('qa')
   })
+  it('renders unified product create form in grouped sections with fixed footer in embedCreateMode', async () => {
+    const unifiedProduct = {
+      key: 'products',
+      label: '产品',
+      nameField: '产品全名',
+      fields: [
+        { name: '产品全名', type: 'text', derived: true },
+        { name: '产品名称', type: 'text', required: true },
+        { name: '品牌', type: 'text' },
+        { name: '每包装净含量', type: 'number' },
+        { name: '计量单位', type: 'select', options: ['kg', 'g', 'mL', 'L'] },
+        { name: '包装单位', type: 'select', options: ['箱', '瓶'] },
+        { name: '每包装净重', type: 'number' },
+        { name: '净重单位', type: 'select', options: ['g', 'kg'] },
+        { name: '资料状态', type: 'select', options: ['正常', '归档'] },
+      ],
+    }
+    const unifiedBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'products' && item.key !== 'skus'), unifiedProduct] }
+    window.history.replaceState(null, '', '/trada/folio/?view=products&action=create&embed=1&hostTicket=t-1&hostOrigin=' + encodeURIComponent(window.location.origin))
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(unifiedBoot) : json({ record }))
+    renderFolio()
+    const basicSection = await screen.findByRole('region', { name: '基本信息' })
+    const specSection = screen.getByRole('region', { name: '重量规格' })
+    const packagingSection = screen.getByRole('region', { name: '包装与状态' })
+    expect(within(basicSection).getByLabelText(/产品名称/)).toBeInTheDocument()
+    expect(within(basicSection).getByLabelText('品牌')).toBeInTheDocument()
+    expect(within(specSection).getByLabelText('每包装净含量')).toBeInTheDocument()
+    expect(within(specSection).getByRole('combobox', { name: '选择净含量单位' })).toBeInTheDocument()
+    expect(within(packagingSection).getByRole('combobox', { name: '选择包装单位' })).toBeInTheDocument()
+    expect(within(packagingSection).getByRole('combobox', { name: '选择资料状态' })).toBeInTheDocument()
+    const saveButton = screen.getByRole('button', { name: '保存到 Folio' })
+    expect(saveButton.closest('.folio-embed-create__footer')).not.toBeNull()
+    expect(saveButton.closest('.folio-embed-create__scroll')).toBeNull()
+  })
 })
