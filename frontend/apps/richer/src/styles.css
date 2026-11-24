@@ -792,3 +792,23 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.richer-folio-create-modal {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.richer-folio-create-modal__frame {
+  width: 100%;
+  min-height: 520px;
+  height: min(68vh, 640px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-surface);
+}
+
+.richer-settings-legacy-details summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  padding: 4px 0;
+}

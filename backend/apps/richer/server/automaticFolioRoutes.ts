@@ -5,6 +5,7 @@ import { Router } from 'express'
 import type { Pool, PoolClient } from 'pg'
 import { HttpError } from './httpError.js'
 import { requireRicherActor, type RicherAuthenticatedRequest } from './auth.js'
+import { canManageMasterData } from './domain.js'
 import { hasRicherPermission } from './permissions.js'
 import { describeSource, materializeSource, refreshPendingSource, assertPendingSourceSnapshot, type SourceRecord } from './automaticFolioDomain.js'
 
@@ -46,21 +47,30 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
       if (!Array.isArray(catalog.records) || !Array.isArray(catalog.mappings)) throw new HttpError(503, 'Folio 目录无效')
       const record = catalog.records.find(row => row.id === id)
       if (!record || record.version !== version || record.availability !== 'available' || ['停用', '归档'].includes(String(record.fields['资料状态']))) throw new HttpError(409, 'Folio 资料版本或可用状态已变化')
+      if (resource === 'parties' && record.kind === 'entities' && (record.fields['往来角色'] as string[] | undefined)?.includes('客户')) {
+        const groups = record.fields['所属集团'] as string[] | undefined
+        if (Array.isArray(groups) && groups.length === 1) {
+          const group = catalog.records.find(row => row.id === groups[0] && row.kind === 'groups' && row.availability === 'available' && !['停用', '归档'].includes(String(row.fields['资料状态'])) && (row.fields['往来角色'] as string[] | undefined)?.includes('客户'))
+          if (group) {
+            try { await ensure('customer_groups', group.id, group.version) } catch { /* Best-effort prerequisite sync; describeSource will validate actual readiness. */ }
+          }
+        }
+      }
       const staged = await sql(async client => {
         const description = await describeSource(client, catalog.records, resource, record, {}, catalog.mappings)
         const existing = (await client.query<Binding>('select * from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [resource, id])).rows[0]
         const mapping = catalog.mappings.find(row => row.sourceTable === resource && row.recordId === id && row.kind === record.kind)
         // Historical registered sources retain their IDs, ownership and existing baseline.
-        if (mapping && !existing) return { sourceId: mapping.sourceRecordId, active: true }
+        if (mapping && !existing) return { sourceId: mapping.sourceRecordId, active: true, businessReady: true, missingFields: [] as string[] }
         if (mapping && existing && mapping.sourceRecordId !== existing.source_id) throw new HttpError(409, '历史身份映射冲突，请核对旧资料')
         if (existing && existing.field_bindings.origin !== 'automatic') {
           if (existing.status !== 'active') throw new HttpError(409, '已有人工待登记资料，请由原维护人核对')
-          return { sourceId: existing.source_id, active: true }
+          return { sourceId: existing.source_id, active: true, businessReady: true, missingFields: [] as string[] }
         }
         const sourceId = existing?.source_id ?? `FOLIO-${createHash('sha256').update(`${app}:${resource}:${id}`).digest('hex').slice(0, 28)}`
         const intake = (await client.query('select * from folio_intake_sources where source_id=$1 for update', [sourceId])).rows[0]
         // Active local configuration is never reconstructed or overwritten on a retry.
-        if (intake?.business_ready && existing?.status === 'active') return { sourceId, active: true }
+        if (intake?.business_ready && existing?.status === 'active') return { sourceId, active: true, businessReady: true, missingFields: [] as string[] }
         const plan = intake ? await describeSource(client, catalog.records, resource, record, intake.configuration, catalog.mappings) : description
         if (existing && !isDeepStrictEqual(existing.field_bindings.fields, plan.fieldBindings)) throw new HttpError(409, '自动登记的共同身份已变化，请核对')
         const canonical = intake && (await client.query(`select id from ${resource} where id=$1 for update`, [sourceId])).rows[0]
@@ -78,8 +88,8 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
         if (!existing) await client.query(`insert into folio_source_bindings(id,source_table,source_id,folio_record_id,field_bindings,record_versions,binding_fingerprint,status) values($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,'pending')`, [randomUUID(), resource, sourceId, id, JSON.stringify(metadata), JSON.stringify(plan.recordVersions), fingerprint])
         else await client.query("update folio_source_bindings set field_bindings=$3::jsonb,record_versions=$4::jsonb,binding_fingerprint=$5,status='pending',updated_at=now() where source_table=$1 and source_id=$2", [resource, sourceId, JSON.stringify(metadata), JSON.stringify(plan.recordVersions), fingerprint])
         await client.query(`insert into folio_intake_sources(source_id,source_table,fields,configuration,missing_fields,business_ready) values($1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6)
-          on conflict(source_id) do update set fields=excluded.fields,missing_fields=excluded.missing_fields,business_ready=excluded.business_ready,updated_at=now()`, [sourceId, resource, JSON.stringify(plan.fields), JSON.stringify(intake?.configuration ?? {}), JSON.stringify(plan.missingFields), !plan.missingFields.length])
-        return { sourceId, active: false, plan, fingerprint, snapshot: metadata.automaticSnapshot }
+          on conflict(source_id) do update set fields=excluded.fields,configuration=excluded.configuration,missing_fields=excluded.missing_fields,business_ready=excluded.business_ready,updated_at=now()`, [sourceId, resource, JSON.stringify(plan.fields), JSON.stringify(plan.configuration), JSON.stringify(plan.missingFields), !plan.missingFields.length])
+        return { sourceId, active: false, businessReady: !plan.missingFields.length, missingFields: plan.missingFields, plan, fingerprint, snapshot: metadata.automaticSnapshot }
       }, true)
       if (!staged.active && staged.plan) {
         const receipt = await folio(`/internal/consumers/${app}/bindings`, { sourceTable: resource, sourceRecordId: staged.sourceId, fields: staged.plan.fields, fieldBindings: staged.plan.fieldBindings, recordLinks: staged.plan.recordLinks, recordVersions: staged.plan.recordVersions })
@@ -92,7 +102,7 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
           if (!result.rowCount) throw new HttpError(409, '登记期间资料发生变化，请重试')
         }, true)
       }
-      return { app, resource, sourceTable: resource, sourceRecordId: staged.sourceId, folioRecordId: id, recordVersion: version, state: 'active' }
+      return { app, resource, sourceTable: resource, sourceRecordId: staged.sourceId, folioRecordId: id, recordVersion: version, state: 'active', businessReady: staged.businessReady, missingFields: staged.missingFields }
     })
   }
   internal.post('/ensure/:resource', async (request, response, next) => {
@@ -127,6 +137,22 @@ export function createAutomaticFolioRoutes(options: { token?: string; baseUrl?: 
       }, true)
       if (!handled) { next(); return }
       response.json({ app, collection: request.params.resource, sourceId: request.params.sourceId, folioRecordId: request.body.folioRecordId })
+    } catch (error) { next(error) }
+  })
+  api.post('/folio-intake/ensure', async (request: RicherAuthenticatedRequest, response, next) => {
+    try {
+      const actor = requireRicherActor(request)
+      const body = request.body
+      const resource = typeof body?.resource === 'string' ? body.resource : ''
+      if (!['customer_groups', 'own_entities', 'parties', 'products'].includes(resource)) throw new HttpError(400, '资料类型无效')
+      if (resource === 'customer_groups' && !hasRicherPermission(actor, 'master_data.customer_groups.create')) throw new HttpError(403, '没有往来集团新增权限')
+      if (resource === 'parties' && !hasRicherPermission(actor, 'master_data.parties.create')) throw new HttpError(403, '没有往来主体新增权限')
+      if (resource === 'products' && !hasRicherPermission(actor, 'master_data.products.create')) throw new HttpError(403, '没有产品新增权限')
+      if (resource === 'own_entities' && !canManageMasterData(actor)) throw new HttpError(403, '没有我方主体维护权限')
+      if (!body || typeof body.folioRecordId !== 'string' || !body.folioRecordId.trim() || !Number.isSafeInteger(body.recordVersion) || body.recordVersion < 1) {
+        throw new HttpError(400, 'Folio 接入请求无效')
+      }
+      response.json(await ensure(resource, body.folioRecordId.trim(), body.recordVersion))
     } catch (error) { next(error) }
   })
   api.get('/folio-intake', async (request: RicherAuthenticatedRequest, response, next) => {

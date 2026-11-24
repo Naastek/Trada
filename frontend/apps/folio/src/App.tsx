@@ -1,6 +1,7 @@
 import { FloatingToolbar } from '@trada/ui/floating'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { CatalogEditorFields } from './EntityEditorFields'
+import { createEmbedCreateHandoff } from './embedCreateHandoff'
 import { receiveFormDeskEntityDraft } from './formDeskEntityDraft'
 import { PrimaryDeliveryStatus } from './PrimaryDeliveryStatus'
 import { ScrollArea } from '@trada/ui/scrollArea'
@@ -111,7 +112,7 @@ function catalogLocation(catalog: Catalog | undefined, records: FolioRecord[]): 
 function updateLocation(view: string, record?: string | null, mode: 'replace' | 'push' = 'replace', filters?: CatalogLocation) {
   const params = new URLSearchParams(window.location.search)
   params.set('view', view); params.delete('kind'); params.delete('action')
-  for (const key of ['sourceApp', 'sourceTable', 'sourceId', 'sourceKind', 'formdeskTicket', 'formdeskOrigin']) params.delete(key)
+  for (const key of ['sourceApp', 'sourceTable', 'sourceId', 'sourceKind', 'formdeskTicket', 'formdeskOrigin', 'hostOrigin', 'hostTicket']) params.delete(key)
   if (record) params.set('record', record); else params.delete('record')
   if (view !== 'locations' || filters?.warehouseGroup === '') params.delete('group')
   else if (filters?.warehouseGroup) params.set('group', filters.warehouseGroup)
@@ -276,7 +277,12 @@ export default function App() {
   useEffect(() => invalidateSourceLookup, [invalidateSourceLookup])
   const { confirm, confirmDialog } = useConfirmDialog()
   const sessionExpired = useIdleSessionGuard({ checkSession: checkPassAuthSession, enabled: Boolean(boot?.actor.authUserId) && !loggingOut, passAuthKeepAlive: folioApi.refreshPassAuthSession, sessionExpiredEventName: FOLIO_SESSION_EXPIRED_EVENT })
-  const embedded = new URLSearchParams(window.location.search).get('embed') === '1'
+  const [embedded] = useState(() => new URLSearchParams(window.location.search).get('embed') === '1')
+  const [embedCreateMode] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('embed') === '1' && params.get('action') === 'create'
+  })
+  const embedCreateHandoff = useRef<ReturnType<typeof createEmbedCreateHandoff>>(null)
   const displayCatalogs = useMemo(() => boot?.catalogs.map(item =>
     item.key === 'locations' ? { ...item, label: '地点' } : item) ?? [], [boot?.catalogs])
   const catalog = displayCatalogs.find(item => item.key === (selected?.kind ?? view)) ?? (ACTIVITY_VIEWS.has(view) ? undefined : displayCatalogs[0])
@@ -446,7 +452,19 @@ export default function App() {
       }).catch(() => {
         if (request === sourceLookupRequest.current) { updateLocation(resolvedView); setError('联系人定位失败，请重试。') }
       })
-    } else if (requested) { const record = boot.records.find((item) => (item.id === requested || item.legacySkuRecordIds?.includes(requested)) && boot.catalogs.some((catalog) => catalog.key === item.kind)); if (record) openRecord(record, 'replace'); else updateLocation(resolvedView, null) } else if (sourceApp && sourceTable && sourceId) { const request = ++sourceLookupRequest.current; void folioApi.source(sourceApp, sourceTable, sourceId, sourceKind).then(({ record }) => { if (request !== sourceLookupRequest.current) return; setView(record.kind); updateLocation(record.kind, record.id); openRecord(record, 'replace') }).catch((cause: unknown) => { if (request === sourceLookupRequest.current) setError(cause instanceof ApiError && cause.status === 404 ? '未找到对应的资料记录。' : '资料定位失败，请重试。') }) } else if (action === 'create' && canEditMasterData) { const target = boot.catalogs.find((item) => item.key === resolvedView); if (target) { beginCreate(target, { params, group: filters.warehouseGroup ?? '' }); if (target.key === 'entities') { formDeskDraft.current = receiveFormDeskEntityDraft(params, (name, shortName) => setDraft(current => ({ ...current, 全名: current.全名 || name, 简称: current.简称 || shortName }))); setHandoffActive(Boolean(formDeskDraft.current)) } } } else if (requestedView !== resolvedView) updateLocation(resolvedView) // eslint-disable-next-line react-hooks/exhaustive-deps
+    } else if (requested) { const record = boot.records.find((item) => (item.id === requested || item.legacySkuRecordIds?.includes(requested)) && boot.catalogs.some((catalog) => catalog.key === item.kind)); if (record) openRecord(record, 'replace'); else updateLocation(resolvedView, null) } else if (sourceApp && sourceTable && sourceId) { const request = ++sourceLookupRequest.current; void folioApi.source(sourceApp, sourceTable, sourceId, sourceKind).then(({ record }) => { if (request !== sourceLookupRequest.current) return; setView(record.kind); updateLocation(record.kind, record.id); openRecord(record, 'replace') }).catch((cause: unknown) => { if (request === sourceLookupRequest.current) setError(cause instanceof ApiError && cause.status === 404 ? '未找到对应的资料记录。' : '资料定位失败，请重试。') }) } else if (action === 'create') {
+      if (embedCreateMode) embedCreateHandoff.current = createEmbedCreateHandoff(params)
+      if (canCreateMasterData) {
+        const target = boot.catalogs.find((item) => item.key === resolvedView)
+        if (target) {
+          beginCreate(target, { params, group: filters.warehouseGroup ?? '', inline: embedCreateMode ? false : target.key === 'locations' })
+          if (target.key === 'entities' && !embedCreateMode) {
+            formDeskDraft.current = receiveFormDeskEntityDraft(params, (name, shortName) => setDraft(current => ({ ...current, 全名: current.全名 || name, 简称: current.简称 || shortName })))
+            setHandoffActive(Boolean(formDeskDraft.current))
+          }
+        }
+      }
+    } else if (requestedView !== resolvedView) updateLocation(resolvedView) // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boot, invalidateSourceLookup])
   function openRecord(record: FolioRecord, mode: 'replace' | 'push' = 'push') {
     if (editingRow || saving || uploading || contactsDirty || contactBusy) return
@@ -606,7 +624,7 @@ export default function App() {
     }
     return confirmed
   }
-  async function abandon() { if (saving || uploading || contactBusy) return false; if ((dirty || contactsDirty) && !(await confirmCatalogChange({ title: '放弃未保存修改', message: '当前修改尚未保存。', impact: ['放弃后，本次修改不会保留。'], confirmLabel: '放弃修改' }))) return false; formDeskDraft.current?.dispose(); formDeskDraft.current = null; setHandoffActive(false); invalidateSourceLookup(); if (editingRow && selected) setBatchIds(current => current.filter(id => id !== selected.id)); setEditingRow(false); setSelected(null); setDraft({}); setFieldErrors({}); setError(''); setDirty(false); setContactsDirty(false); updateLocation(view); return true }
+  async function abandon() { if (saving || uploading || contactBusy) return false; if ((dirty || contactsDirty) && !(await confirmCatalogChange({ title: '放弃未保存修改', message: '当前修改尚未保存。', impact: ['放弃后，本次修改不会保留。'], confirmLabel: '放弃修改' }))) return false; formDeskDraft.current?.dispose(); formDeskDraft.current = null; setHandoffActive(false); invalidateSourceLookup(); if (editingRow && selected) setBatchIds(current => current.filter(id => id !== selected.id)); setEditingRow(false); setSelected(null); setDraft({}); setFieldErrors({}); setError(''); setDirty(false); setContactsDirty(false); updateLocation(view); if (embedCreateMode) embedCreateHandoff.current?.notifyClosed(); return true }
   async function chooseView(next: View) { if (!(await abandon())) return; setContactsDirty(false); setView(next); setWarehouseGroup(''); setQuery(''); setStatusScope('active'); setSort(null); setMenuOpen(false); updateLocation(next, null, 'push', { query: '', statusScope: 'active', sort: null, warehouseGroup: '' }) }
   async function chooseWarehouseGroup(group: string) {
     if (group === activeWarehouseGroup || !(await abandon())) return
@@ -737,6 +755,10 @@ export default function App() {
       setDraft(editingRow ? {} : editableFields(saved))
       setFieldErrors({})
       setDirty(false)
+      if (embedCreateMode && embedCreateHandoff.current) {
+        embedCreateHandoff.current.notifyCreated(saved)
+        return
+      }
       if (saved.kind === 'entities' && formDeskDraft.current) {
         if (formDeskDraft.current.canReturn(saved)) setReturnToFormDeskId(saved.id)
         else { setError('主体已保存，但暂不可选用。请核对主体用途、往来角色和资料状态。'); return }
@@ -1003,6 +1025,38 @@ export default function App() {
   const activityErrors = ACTIVITY_VIEWS.has(view) ? <>{logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && !editorOpen ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}</> : null
   const activityHeader = <>{syncReadout}{secondaryActions}{activityErrors}</>
   const content = view === 'history' ? <FolioHistoryPage header={activityHeader} boot={boot} onOpenRecord={openActivityRecord} /> : view === 'tasks' && readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : view === 'tasks' ? <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load(); void loadTaskCounts() }} /> : workspace
+  if (embedCreateMode) {
+    return <ScrollArea as="main" className="folio-embedded folio-embed-create" viewportClassName="folio-embedded__viewport">
+      {!canCreateMasterData || !catalog ? (
+        <Stack>
+          <ErrorState
+            title="暂无资料新增权限"
+            message={readModelMode ? '当前资料中心为只读模式，无法新增资料。' : '当前账号在 Folio 资料中心没有新增权限，请联系管理员开通。'}
+            action={<Button onClick={() => embedCreateHandoff.current?.notifyClosed()}>关闭</Button>}
+          />
+        </Stack>
+      ) : (
+        <div className="folio-embed-create__panel">
+          <Stack>
+            {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
+            <FormGrid id={editorFormId} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>
+              {(catalog.key === 'skus' || isUnifiedProduct(catalog))
+                ? <SkuEditorFields catalog={catalog} catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading} draft={draft} errors={fieldErrors} records={availableRecords} readonlyFields={selected?.readonlyFields ?? []} onChange={updateDraft} onFiles={addFiles} />
+                : catalog.key === 'entities'
+                  ? <CatalogEditorFields catalog={catalog} renderField={renderEditorField} />
+                  : catalog.fields.map(renderEditorField)}
+            </FormGrid>
+            <ModalActions align="end">
+              <Button type="submit" form={editorFormId} disabled={uploading || contactsDirty || contactBusy || Boolean(conflictRecord || duplicateEntity)} loading={saving} loadingLabel="正在保存…" icon={<Save size={15} />} variant="primary">保存到 Folio</Button>
+              <Button disabled={saving || uploading} onClick={() => void abandon()}>取消</Button>
+            </ModalActions>
+          </Stack>
+        </div>
+      )}
+      <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />
+      {confirmDialog}
+    </ScrollArea>
+  }
   return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{content}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Folio', subtitle: '资料中心' }} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileAppSwitch options={APP_SWITCH_OPTIONS} /><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{content}{editor}</AppShell></FeishuSettingsProvider></AccountThemeProvider>

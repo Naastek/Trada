@@ -16,7 +16,7 @@ import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { Page } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
-import { BarChart3,BookOpenCheck,Building2,FilePenLine,FileText,Gauge,LogOut,Plus,RefreshCw,Settings,ShieldCheck } from "lucide-react"
+import { BarChart3,BookOpenCheck,FilePenLine,FileText,Gauge,LogOut,Plus,RefreshCw,Settings,ShieldCheck } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
 import { DeleteResolutionProvider } from "./DeleteResolution"
@@ -29,19 +29,18 @@ import { ViewContent } from "./views/ViewContent"
 import { selectionFromInputDraft } from "./workflowDraftState"
 import { WorkflowModal } from "./workflows/WorkflowModal"
 import { type Selection } from "./workflowTypes"
-import { downloadDocument, errorMessage, readBusinessMapLocation, replaceBusinessMapLocation, type BusinessLedgerView, type BusinessMapTab, type ContractViewMode, type GlobalLedgerTab, type MasterDataSection, type View } from "./workspaceModel";
+import { downloadDocument, errorMessage, readBusinessMapLocation, replaceBusinessMapLocation, type BusinessLedgerView, type BusinessMapTab, type ContractViewMode, type GlobalLedgerTab, type View } from "./workspaceModel";
 
 type NavigationSubviews = {
   business: BusinessLedgerView;
   globalLedger: GlobalLedgerTab;
   contracts: ContractViewMode;
-  masterData: MasterDataSection;
 };
 
 type CompletedDraftDestination =
   | { kind: "business"; deal: TradeDeal; tab: BusinessMapTab; label: string }
   | { kind: "globalLedger"; tab: GlobalLedgerTab; label: string }
-  | { kind: "masterData"; section: MasterDataSection; label: string };
+  | { kind: "entry"; label: string };
 
 function completedDraftDestination(draft: InputDraft, boot: Bootstrap): CompletedDraftDestination | null {
   const completedResourceType = draft.completedResourceType;
@@ -65,11 +64,11 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   }
   if (completedResourceType === "other_cost") return business(boot.otherCosts.find((row) => row.id === completedResourceId)?.dealId, "orders", "其他成本记录");
   if (completedResourceType === "settlement_period") return business(boot.settlementPeriods.find((row) => row.id === completedResourceId)?.dealId, "settlements", "对账记录");
-  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "masterData", section: "parties", label: "往来主体资料" };
+  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "entry", label: "合同录入与草稿" };
   return null;
 }
 
-const NAV_GROUPS = ["业务录入", "业务查看", "资料与设置"] as const;
+const NAV_GROUPS = ["业务录入", "业务查看", "系统管理"] as const;
 const RICHER_APP_SWITCH_OPTIONS = appSwitchOptionsFor("richer");
 
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -85,16 +84,14 @@ const NAV: Array<{
   { view: "analysis", label: "资金与利润", icon: Gauge, group: "业务查看" },
   { view: "business", label: "业务总览", icon: BookOpenCheck, group: "业务查看" },
   { view: "globalLedger", label: "合同台账", icon: FileText, group: "业务查看" },
-  { view: "masterData", label: "基础档案", icon: Building2, group: "资料与设置" },
-  { view: "access", label: "权限与审计", icon: ShieldCheck, group: "资料与设置", gated: "audit" },
-  { view: "settings", label: "系统设置", icon: Settings, group: "资料与设置", gated: "systemSettings" },
+  { view: "access", label: "权限与审计", icon: ShieldCheck, group: "系统管理", gated: "audit" },
+  { view: "settings", label: "系统设置", icon: Settings, group: "系统管理", gated: "systemSettings" },
 ];
 
 const DEFAULT_NAVIGATION_SUBVIEWS: NavigationSubviews = {
   business: "current",
   globalLedger: "contracts",
   contracts: "ledger",
-  masterData: "customerGroups",
 };
 
 const BUSINESS_LEDGER_VIEWS = new Set<BusinessLedgerView>(["current", "full_cycle"]);
@@ -103,14 +100,14 @@ const GLOBAL_LEDGER_TABS = new Set<GlobalLedgerTab>(["contracts", "orders", "rec
 
 const CONTRACT_VIEW_MODES = new Set<ContractViewMode>(["calendar", "ledger"]);
 
-const MASTER_DATA_SECTION_VALUES = new Set<MasterDataSection>(["entities", "customerGroups", "parties", "categories", "products"]);
-
 function readNavigationState(): { requestedView: View | null; subviews: NavigationSubviews; legacyTasksBookmark: boolean } {
   const params = new URLSearchParams(window.location.search);
   const requestedViewValue = params.get("view");
   const legacyTasksBookmark = requestedViewValue === "tasks";
   const requestedView = legacyTasksBookmark
     ? "business"
+    : requestedViewValue === "masterData"
+      ? "settings"
     : requestedViewValue === "contracts" || requestedViewValue === "operations" || requestedViewValue === "settlements"
       ? "globalLedger"
       : NAV.some((item) => item.view === requestedViewValue) ? requestedViewValue as View : null;
@@ -128,9 +125,6 @@ function readNavigationState(): { requestedView: View | null; subviews: Navigati
       contracts: (requestedViewValue === "contracts" || requestedView === "globalLedger" || requestedView === "business") && CONTRACT_VIEW_MODES.has(requestedLedgerView as ContractViewMode)
         ? requestedLedgerView as ContractViewMode
         : DEFAULT_NAVIGATION_SUBVIEWS.contracts,
-      masterData: requestedView === "masterData" && MASTER_DATA_SECTION_VALUES.has(requestedSubview as MasterDataSection)
-        ? requestedSubview as MasterDataSection
-        : DEFAULT_NAVIGATION_SUBVIEWS.masterData,
     },
   };
 }
@@ -147,7 +141,6 @@ function replaceNavigationState(view: View, subviews: NavigationSubviews) {
     if (subviews.globalLedger === "contracts") params.set("ledgerView", subviews.contracts);
     else params.delete("ledgerView");
   }
-  else if (view === "masterData") params.set("subview", subviews.masterData);
   else params.delete("subview");
   if (view !== "globalLedger" && view !== "business") params.delete("ledgerView");
   if (view !== "business") {
@@ -180,7 +173,7 @@ function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
 function allowed(boot: Bootstrap, item: (typeof NAV)[number]) {
   return !item.gated ||
     (item.gated === "audit" && boot.capabilities.viewAudit) ||
-    (item.gated === "systemSettings" && (boot.capabilities.manageApiSettings || boot.capabilities.rebuildReporting));
+    (item.gated === "systemSettings" && (boot.capabilities.manageApiSettings || boot.capabilities.rebuildReporting || boot.capabilities.manageMasterData));
 }
 
 function apiStatus(cause: unknown) {
@@ -194,7 +187,6 @@ export default function App() {
   const [businessLedgerView, setBusinessLedgerView] = useState<BusinessLedgerView>(initialNavigation.subviews.business);
   const [globalLedgerTab, setGlobalLedgerTab] = useState<GlobalLedgerTab>(initialNavigation.subviews.globalLedger);
   const [contractViewMode, setContractViewMode] = useState<ContractViewMode>(initialNavigation.subviews.contracts);
-  const [masterDataSection, setMasterDataSection] = useState<MasterDataSection>(initialNavigation.subviews.masterData);
   const [businessMapDealSelected, setBusinessMapDealSelected] = useState(() => Boolean(readBusinessMapLocation().dealId));
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -258,8 +250,7 @@ export default function App() {
     business: businessLedgerView,
     globalLedger: globalLedgerTab,
     contracts: contractViewMode,
-    masterData: masterDataSection,
-  }), [businessLedgerView, contractViewMode, globalLedgerTab, masterDataSection]);
+  }), [businessLedgerView, contractViewMode, globalLedgerTab]);
   const navigateToView = useCallback((nextView: View) => {
     setView(nextView);
     replaceNavigationState(nextView, navigationSubviews);
@@ -284,10 +275,6 @@ export default function App() {
   const changeContractViewMode = useCallback((nextView: ContractViewMode) => {
     setContractViewMode(nextView);
     if (view === "globalLedger" || view === "business") replaceNavigationState(view, { ...navigationSubviews, contracts: nextView });
-  }, [navigationSubviews, view]);
-  const changeMasterDataSection = useCallback((nextSection: MasterDataSection) => {
-    setMasterDataSection(nextSection);
-    if (view === "masterData") replaceNavigationState(view, { ...navigationSubviews, masterData: nextSection });
   }, [navigationSubviews, view]);
   const recoverCompletedDraft = useCallback(async (draft: InputDraft) => {
     try {
@@ -322,9 +309,8 @@ export default function App() {
         replaceNavigationState("globalLedger", { ...navigationSubviews, globalLedger: destination.tab });
         return;
       }
-      setMasterDataSection(destination.section);
-      setView("masterData");
-      replaceNavigationState("masterData", { ...navigationSubviews, masterData: destination.section });
+      setView("entry");
+      replaceNavigationState("entry", navigationSubviews);
     } catch (cause) {
       setDraftResumeError(errorMessage(cause));
     }
@@ -457,7 +443,7 @@ export default function App() {
     if (target.kind === "categories") openWorkflow({ kind: "categoryEdit", category: boot.categories.find(row => row.id === target.id) });
     if (target.kind === "entities") openWorkflow({ kind: "ownEntityEdit", ownEntity: boot.ownEntities.find(row => row.id === target.id) });
   };
-  const usesWorkspaceTabsPage = view === "globalLedger" || view === "masterData";
+  const usesWorkspaceTabsPage = view === "globalLedger";
   const showDeletionNotices = !isReadOnlyPreviewActive();
   const showWorkflowActions = view !== "settings" && !(view === "business" && (boot.businessPortfoliosSupported || businessMapDealSelected));
   const pageActions = showDeletionNotices || showWorkflowActions ? (
@@ -491,11 +477,9 @@ export default function App() {
     businessLedgerView={businessLedgerView}
     globalLedgerTab={globalLedgerTab}
     contractViewMode={contractViewMode}
-    masterDataSection={masterDataSection}
     onBusinessLedgerViewChange={changeBusinessLedgerView}
     onGlobalLedgerTabChange={changeGlobalLedgerTab}
     onContractViewModeChange={changeContractViewMode}
-    onMasterDataSectionChange={changeMasterDataSection}
     onNavigate={navigateToView}
     onNavigateToBusinessDeal={navigateToBusinessDeal}
     onNavigateToGlobalLedger={navigateToGlobalLedger}
@@ -603,6 +587,5 @@ function WorkflowActions({ view, boot, onOpen }: { view: View; boot: Bootstrap; 
         {boot.capabilities.createDeals ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>{boot.businessPortfoliosSupported ? "新建具体业务" : "新建业务"}</Button> : null}
       </>
     );
-  if (view === "masterData") return null;
   return null;
 }

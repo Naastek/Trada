@@ -21,44 +21,20 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('preserves search and the mounted master-data page after automatic directory refresh', async () => {
-  window.history.replaceState(null, '', '/trada/richer/?source=qa#records')
+it('redirects legacy masterData bookmarks to settings and keeps legacy maintenance collapsed by default', async () => {
+  window.history.replaceState(null, '', '/trada/richer/?view=masterData&subview=entities&source=qa#records')
   mockApi()
   render(<App />)
-  await screen.findByText('合同资金与利润摘要')
-  fireEvent.click(screen.getByRole('button', { name: '基础档案' }))
-  fireEvent.click(screen.getByRole('tab', { name: /我方主体/ }))
-  const search = screen.getByRole('searchbox', { name: '搜索我方主体' })
-  fireEvent.change(search, { target: { value: '上海' } })
-  responses[`${API}/own-entities`] = { ownEntities: [{ id: 'oe-qa', name: '上海 QA 主体', shortName: null, taxId: null, status: 'active', createdAt: '', updatedAt: '' }] }
-  await act(async () => { window.dispatchEvent(new Event('focus')) })
-  expect(await screen.findByText('上海 QA 主体')).toBeInTheDocument()
-  expect(screen.getByRole('searchbox', { name: '搜索我方主体' })).toBe(search)
-  expect(search).toHaveValue('上海')
+  expect(await screen.findByRole('heading', { name: '产品品类维护' })).toBeInTheDocument()
+  expect(new URLSearchParams(window.location.search).get('view')).toBe('settings')
   expect(new URLSearchParams(window.location.search).get('source')).toBe('qa')
   expect(window.location.hash).toBe('#records')
-  expect(screen.queryByRole('button', { name: '从 Folio 选用' })).not.toBeInTheDocument()
+  expect(screen.queryByText('待配置的共同资料')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
 })
 
-it('restores master-data searches independently for each section and browser history', async () => {
-  window.history.replaceState(null, '', '/trada/richer/?view=masterData&masterData=entities&masterSearch.entities=上海&source=qa#records')
-  mockApi(); render(<App />)
-  fireEvent.click(await screen.findByRole('tab', { name: /我方主体/ }))
-  expect(screen.getByRole('searchbox', { name: '搜索我方主体' })).toHaveValue('上海')
-  fireEvent.click(screen.getByRole('tab', { name: /往来主体/ }))
-  const parties = screen.getByRole('searchbox', { name: '搜索往来主体' })
-  expect(parties).toHaveValue('')
-  fireEvent.change(parties, { target: { value: '广州' } })
-  fireEvent.click(screen.getByRole('tab', { name: /我方主体/ }))
-  expect(screen.getByRole('searchbox', { name: '搜索我方主体' })).toHaveValue('上海')
-  const url = new URL(window.location.href); url.searchParams.set('masterSearch.entities', '其他')
-  window.history.replaceState(null, '', url)
-  act(() => window.dispatchEvent(new PopStateEvent('popstate')))
-  expect(screen.getByRole('searchbox', { name: '搜索我方主体' })).toHaveValue('其他')
-})
-
-it('keeps master-data context and the dialog visible when refresh after saving fails', async () => {
-  window.history.replaceState(null, '', '/trada/richer/?view=masterData&subview=entities&masterSearch.entities=上海')
+it('keeps the settings dialog visible when refresh after saving legacy business settings fails', async () => {
+  window.history.replaceState(null, '', '/trada/richer/?view=settings')
   let bootstrapCalls = 0
   const ownEntity = (responses[`${API}/own-entities`] as { ownEntities: unknown[] }).ownEntities[0]
   mockApi({
@@ -66,14 +42,12 @@ it('keeps master-data context and the dialog visible when refresh after saving f
     [`PATCH ${API}/own-entities/oe-1/business-settings`]: { ownEntity },
   })
   render(<App />)
-  fireEvent.click(await screen.findByRole('tab', { name: /我方主体/ }))
-  const search = screen.getByRole('searchbox', { name: '搜索我方主体' })
+  fireEvent.click(await screen.findByText('展开历史旧资料关联与本地业务配置'))
+  fireEvent.click(screen.getByRole('tab', { name: /我方主体/ }))
   fireEvent.click(screen.getByRole('button', { name: '编辑业务资料' }))
   const dialog = await screen.findByRole('dialog', { name: '编辑 Richer 我方主体业务资料' })
   fireEvent.click(within(dialog).getByRole('button', { name: '保存业务资料' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('QA 刷新暂不可用')
-  expect(screen.getByRole('searchbox', { name: '搜索我方主体' })).toBe(search)
-  expect(search).toHaveValue('上海')
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('QA 刷新暂不可用')
   expect(dialog).toBeInTheDocument()
 })
 

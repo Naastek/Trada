@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react"
-import { Archive, CheckCircle2, ExternalLink, FilePenLine, Plus, RefreshCw } from "lucide-react"
+import { Archive, CheckCircle2, FilePenLine, Plus, RefreshCw } from "lucide-react"
 import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, TextAction } from "@trada/ui/controls"
@@ -9,7 +9,8 @@ import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
 import { Panel, useConfirmDialog } from "@trada/ui/surfaces"
 import { richerApi, type Bootstrap, type LegalContract, type TradeDeal } from "../api"
 import { Status, Table } from "../components/WorkspacePrimitives"
-import { openFolioCreate } from "../folioNavigation"
+import { FolioCreateModal } from "../FolioCreateModal"
+import type { RicherBindingTable } from "../folioNavigation"
 import { inputDraftApi, type InputDraft, type InputDraftFormKind } from "../inputDraftApi"
 import { notify } from "../toast"
 import type { Selection } from "../workflowTypes"
@@ -99,6 +100,7 @@ export function BusinessEntryView({
   const [directionFilter, setDirectionFilter] = useState<"" | "purchase" | "sale">("")
   const [statusFilter, setStatusFilter] = useState<"" | "draft" | "gaps">("")
   const [query, setQuery] = useState("")
+  const [folioCreateTable, setFolioCreateTable] = useState<RicherBindingTable | null>(null)
   const deferredQuery = useDeferredValue(query.trim().toLowerCase())
   const { confirm, confirmDialog } = useConfirmDialog()
 
@@ -245,14 +247,17 @@ export function BusinessEntryView({
               </Button>
             ) : null}
           </PageActions>
-          <div className="richer-entry-folio-bar">
-            <span>缺少客户、供应商、我方公司或产品？这些基础档案统一在 Folio 维护并自动同步到 Richer：</span>
-            <PageActions>
-              <Button icon={<ExternalLink size={14} />} onClick={() => openFolioCreate("parties")}>去 Folio 建往来主体</Button>
-              <Button icon={<ExternalLink size={14} />} onClick={() => openFolioCreate("products")}>去 Folio 建产品</Button>
-              <Button icon={<ExternalLink size={14} />} onClick={() => openFolioCreate("customer_groups")}>去 Folio 建客户集团</Button>
-            </PageActions>
-          </div>
+          {!readOnlyPreview && (boot.capabilities.createParties || boot.capabilities.createProducts || boot.capabilities.createCustomers || boot.capabilities.manageMasterData) ? (
+            <div className="richer-entry-folio-bar">
+              <span>缺少客户、供应商、我方公司或产品？可直接在此新增并写入 Folio 资料库：</span>
+              <PageActions>
+                {boot.capabilities.createParties ? <Button icon={<Plus size={14} />} onClick={() => setFolioCreateTable("parties")}>新增往来主体</Button> : null}
+                {boot.capabilities.createProducts ? <Button icon={<Plus size={14} />} onClick={() => setFolioCreateTable("products")}>新增产品</Button> : null}
+                {boot.capabilities.createCustomers ? <Button icon={<Plus size={14} />} onClick={() => setFolioCreateTable("customer_groups")}>新增往来集团</Button> : null}
+                {boot.capabilities.manageMasterData ? <Button icon={<Plus size={14} />} onClick={() => setFolioCreateTable("own_entities")}>新增我方主体</Button> : null}
+              </PageActions>
+            </div>
+          ) : null}
         </Stack>
       </Panel>
 
@@ -412,6 +417,14 @@ export function BusinessEntryView({
           />
         )}
       </Panel>
+      <FolioCreateModal
+        table={folioCreateTable}
+        onClose={() => setFolioCreateTable(null)}
+        onCreated={() => {
+          notify("已写入 Folio 资料库，可立即选用", "success")
+          onReload()
+        }}
+      />
       {confirmDialog}
     </Stack>
   )

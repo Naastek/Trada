@@ -8,6 +8,7 @@ import { ApiError,richerApi,type ContractRecognition,type LinkedType,type Recogn
 import { DraftAttachmentPreview } from "../DraftAttachmentPreview";
 import { DraftAttachments } from "../DraftAttachments";
 import { FolioBindingDialog } from "../FolioBindingDialog";
+import { FolioCreateModal } from "../FolioCreateModal";
 import { folioReferenceLabel } from '../folioReferenceLabel';
 import { type InputDraftAttachmentRole } from "../inputDraftApi";
 import { InputDraftSaveStatus } from "../InputDraftList";
@@ -41,11 +42,46 @@ import { useWorkflowModalContent } from "./useWorkflowModalContent";
 export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalContent>[0]) {
   const state = useWorkflowModalContent(props);
   if (!state) return null;
-  const { addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseOwnEntity, chooseParty, clearFolioBinding, closeWorkflow, confirmDialog, confirmRecognizedIdentity, contractDocumentTypes, contractFiles, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, draftEnabled, draftFolioReferences, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, form, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onContractTabKeyDown, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeDeal, save, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setForm, setNewCategory, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, sharedContractDealId, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, title } = state;
+  const { addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseOwnEntity, chooseParty, clearFolioBinding, closeWorkflow, confirmDialog, confirmRecognizedIdentity, contractDocumentTypes, contractFiles, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, draftEnabled, draftFolioReferences, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioCreate, form, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onContractTabKeyDown, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeDeal, save, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, sharedContractDealId, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, title } = state;
+  const createOwnEntityAction = boot.capabilities.manageMasterData ? {
+    label: "新增我方主体",
+    onSelect: () => openFolioCreateModal({
+      table: "own_entities",
+      onCreated: async (sourceId) => {
+        setOwnEntities(await richerApi.ownEntities());
+        set("ownEntityId")(sourceId);
+        notify("我方主体已写入 Folio 并自动选中", "success");
+      },
+    }),
+  } : undefined;
+  const createSupplierAction = boot.capabilities.createParties ? {
+    label: "新增供应商",
+    onSelect: () => openFolioCreateModal({
+      table: "parties",
+      role: "供应商",
+      onCreated: async (sourceId) => {
+        setParties(await richerApi.parties());
+        set("contractPartyId")(sourceId);
+        notify("供应商已写入 Folio 并自动选中", "success");
+      },
+    }),
+  } : undefined;
+  const createCustomerAction = boot.capabilities.createParties ? {
+    label: "新增客户",
+    onSelect: () => openFolioCreateModal({
+      table: "parties",
+      role: "客户",
+      onCreated: async (sourceId) => {
+        setParties(await richerApi.parties());
+        set("contractPartyId")(sourceId);
+        notify("客户已写入 Folio 并自动选中", "success");
+      },
+    }),
+  } : undefined;
   const contractCounterpartyField = form.contractDirection === "purchase"
-    ? <SelectField label="供应商往来主体" required highlight={missingContractField("contractPartyId")} options={supplierOptionsWithFolio} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["supplier"])} />
+    ? <SelectField label="供应商往来主体" required highlight={missingContractField("contractPartyId")} options={supplierOptionsWithFolio} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["supplier"])} createAction={createSupplierAction} />
     : <>
-      <SelectField label="客户往来主体" required highlight={missingContractField("contractPartyId")} options={customerPartyOptions} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["customer"])} wrapOptionLabels />
+      <SelectField label="客户往来主体" required highlight={missingContractField("contractPartyId")} options={customerPartyOptions} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["customer"])} createAction={createCustomerAction} wrapOptionLabels />
       <DisplayField label="合同往来集团" value={contractCustomerGroup} hint={contractCustomerGroupHint} />
     </>;
 
@@ -69,9 +105,9 @@ return (
               <legend>客户与产品</legend>
               <p className="richer-guidance">{selection.kind === "dealEdit" && !selection.deal?.customerGroupId ? "历史业务未绑定集团；管理员或财务可补绑，编码不变。" : selection.kind === "dealEdit" ? "业务可在同一往来集团的进行中业务组之间调整；销售合同按签约主体带入集团。" : "保存后生成业务编号；签约主体在销售合同中选择。"}</p>
               <FormGrid>
-                {selection.businessPortfolio ? <DisplayField label="往来集团" value={folioReferenceLabel(draftFolioReferences, 'customer_groups', selection.businessPortfolio?.customerGroupId ?? null) ?? customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "已绑定往来集团"} hint="从业务组内新建，不可修改" /> : selection.deal?.customerGroupId ? <DisplayField label="往来集团" value={selection.deal.customerGroupName ?? "已绑定往来集团"} hint="业务组必须属于该集团" /> : <SelectField label="往来集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("customerGroupId")(value); set("businessPortfolioId")(""); return; } void bindFolioDirect("customer_groups", selected, {}, async (sourceId) => { setCustomerGroups(await richerApi.customerGroups()); set("customerGroupId")(sourceId); set("businessPortfolioId")(""); }); }} />}
+                {selection.businessPortfolio ? <DisplayField label="往来集团" value={folioReferenceLabel(draftFolioReferences, 'customer_groups', selection.businessPortfolio?.customerGroupId ?? null) ?? customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "已绑定往来集团"} hint="从业务组内新建，不可修改" /> : selection.deal?.customerGroupId ? <DisplayField label="往来集团" value={selection.deal.customerGroupName ?? "已绑定往来集团"} hint="业务组必须属于该集团" /> : <SelectField label="往来集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("customerGroupId")(value); set("businessPortfolioId")(""); return; } void bindFolioDirect("customer_groups", selected, {}, async (sourceId) => { setCustomerGroups(await richerApi.customerGroups()); set("customerGroupId")(sourceId); set("businessPortfolioId")(""); }); }} createAction={boot.capabilities.createCustomers ? { label: "新增往来集团", onSelect: () => openFolioCreateModal({ table: "customer_groups", onCreated: async (sourceId) => { setCustomerGroups(await richerApi.customerGroups()); set("customerGroupId")(sourceId); set("businessPortfolioId")(""); notify("往来集团已写入 Folio 并自动选中", "success"); } }) } : undefined} />}
                 {boot.businessPortfoliosSupported ? selection.businessPortfolio ? <DisplayField label="业务组" value={selection.businessPortfolio.name} hint="具体业务将归入当前业务组" /> : <SelectField label="业务组" required options={businessPortfolioOptions} value={form.businessPortfolioId} onChange={set("businessPortfolioId")} sortOptions={false} /> : null}
-                <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("productId")(value); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); set("productId")(sourceId); }, undefined, selected); }} sortOptions={false} />
+                <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("productId")(value); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); set("productId")(sourceId); }, undefined, selected); }} createAction={boot.capabilities.createProducts ? { label: "新增产品", onSelect: () => openFolioCreateModal({ table: "products", onCreated: async (sourceId) => { setProducts(await richerApi.products()); set("productId")(sourceId); notify("产品已写入 Folio 并自动选中", "success"); } }) } : undefined} sortOptions={false} />
                 <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
               </FormGrid>
               {addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()} loading={inlineSaving}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}
@@ -212,7 +248,7 @@ return (
               </div>
             </fieldset>
             <div className="richer-contract-sections">
-            <fieldset className="richer-form-section"><legend>签约信息</legend><div className="richer-contract-subsection"><h3>签约双方</h3><FormGrid><SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptionsWithFrozen} value={form.ownEntityId} onChange={chooseOwnEntity} />{contractCounterpartyField}</FormGrid></div>
+            <fieldset className="richer-form-section"><legend>签约信息</legend><div className="richer-contract-subsection"><h3>签约双方</h3><FormGrid><SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptionsWithFrozen} value={form.ownEntityId} onChange={chooseOwnEntity} createAction={createOwnEntityAction} />{contractCounterpartyField}</FormGrid></div>
             <div className="richer-contract-subsection"><h3>合同日期</h3><FormGrid><Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} /><Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} /><Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} /></FormGrid></div></fieldset>
             <fieldset className="richer-form-section"><legend>商业条款</legend><SelectField label="合同结构" options={CONTRACT_STRUCTURE_OPTIONS} value={form.commercialTermsMode} onChange={set("commercialTermsMode")} sortOptions={false} wrapOptionLabels />{form.commercialTermsMode === "framework" ? <p className="richer-guidance">可以先登记框架合同主件。登记订单前需核对并补齐有效的采销执行依据。</p> : <><FormGrid><SelectField label="币种" required highlight={missingContractField("currency")} options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} /><Field label="合同数量" required highlight={missingContractField("quantity")} inputMode="decimal" value={form.quantity} onChange={set("quantity")} /><SelectField label="数量单位" required highlight={missingContractField("quantityUnit")} options={quantityUnitOptions} value={form.quantityUnit} onChange={set("quantityUnit")} sortOptions={false} createAction={{ label: "新增数量单位", onSelect: () => setAddingQuantityUnit(true) }} /><SelectField label="计价方式" required options={[{ value: "unit_price", label: "按单价计价" }, { value: "total_amount", label: "仅约定合同总价" }]} value={form.pricingMode} onChange={set("pricingMode")} sortOptions={false} />{form.pricingMode === "total_amount" ? <Field label="合同总价" required highlight={missingContractField("totalAmount")} inputMode="decimal" value={form.totalAmount} onChange={set("totalAmount")} /> : <Field label="合同单价" required highlight={missingContractField("unitPrice")} inputMode="decimal" value={form.unitPrice} onChange={set("unitPrice")} />}<SelectField label="当前报价是否含税" required highlight={missingContractField("taxBasis")} options={TAX_OPTIONS} value={form.taxBasis} onChange={set("taxBasis")} sortOptions={false} /><SelectField label="增值税率" required highlight={missingContractField("taxRate")} options={taxRateOptions(form.taxRate)} value={form.taxRate} onChange={set("taxRate")} sortOptions={false} createAction={{ label: "新增增值税率", onSelect: () => setAddingTaxRate(form.contractDirection as "purchase" | "sale") }} /><SelectField label="报价交付方式" required highlight={missingContractField("priceBasis")} options={PRICE_OPTIONS} value={form.priceBasis} onChange={set("priceBasis")} sortOptions={false} /></FormGrid>{inlineQuantityUnitEditor}<p className="richer-guidance">总价按履行数量分摊；不反算合同单价。到货价不另计运费；出厂价如由本公司承担运输，应另行登记运费。</p></>}</fieldset>
             {form.commercialTermsMode === "priced" ? <fieldset className="richer-form-section"><legend>履行与账期</legend><div className="richer-contract-subsection"><FormGrid><Field label={paymentTermsLabel(form.contractDirection as "purchase" | "sale")} required highlight={missingContractField("paymentDays")} inputMode="numeric" value={form.paymentDays} onChange={set("paymentDays")} /><Field label="履行开始日期" required highlight={missingContractField("start")} type="date" value={form.start} onChange={set("start")} /><Field label="履行结束日期" required highlight={missingContractField("end")} type="date" value={form.end} onChange={set("end")} /></FormGrid><p className="richer-guidance">{paymentTermsHelp(form.contractDirection as "purchase" | "sale")} 运输、仓储等其他成本请在合同建立背靠背关系后单独追加。</p></div></fieldset> : null}
@@ -228,7 +264,7 @@ return (
               <FormGrid>
                 <DisplayField label="合同方向" value={selection.contract.direction === "purchase" ? "采购合同" : "销售合同"} />
                 <DisplayField label="合同结构" value={selection.contract.contractStructure === "framework" ? "框架合同" : "完整合同"} />
-                <SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptionsWithFrozen} value={form.ownEntityId} onChange={chooseOwnEntity} />
+                <SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptionsWithFrozen} value={form.ownEntityId} onChange={chooseOwnEntity} createAction={createOwnEntityAction} />
                 {contractCounterpartyField}
                 <Field label="合同编号" required highlight={missingContractField("contractNumber")} value={form.contractNumber} onChange={set("contractNumber")} />
                 <Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} />
@@ -614,6 +650,15 @@ return (
       }}
       onBound={folioBinding?.onBound}
       onSaved={async () => undefined}
+    />
+    <FolioCreateModal
+      table={folioCreate?.table ?? null}
+      role={folioCreate?.role}
+      title={folioCreate?.title}
+      onClose={() => setFolioCreate(null)}
+      onCreated={async (sourceId) => {
+        if (folioCreate) await folioCreate.onCreated(sourceId);
+      }}
     />
     {confirmDialog}
     </>

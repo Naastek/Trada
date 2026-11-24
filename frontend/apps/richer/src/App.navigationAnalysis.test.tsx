@@ -200,7 +200,7 @@ describe('Richer management accounting workspace', () => {
       [`${API}/bootstrap`]: {
         ...base,
         actor: { ...actor, role: 'sales' as const },
-        capabilities: { ...base.capabilities, manageApiSettings: false, rebuildReporting: false },
+        capabilities: { ...base.capabilities, manageApiSettings: false, rebuildReporting: false, manageMasterData: false },
       },
     })
     render(<App />)
@@ -237,20 +237,19 @@ describe('Richer management accounting workspace', () => {
     expect(await screen.findByText('经营分析数据已重新生成')).toBeInTheDocument()
   })
 
-  it('keeps the selected master-data section after saving and reloading its data', async () => {
+  it('keeps legacy party business settings editable inside 系统设置 without a duplicate sidebar page', async () => {
     const supplier = { id: 'p-s', name: '上海供应商', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
     const fetch = mockApi({
       [`PATCH ${API}/parties/p-s/business-settings`]: { party: supplier },
     })
     render(<App />); await screen.findByText('合同资金与利润摘要')
-    fireEvent.click(screen.getByRole('button', { name: '基础档案' })); fireEvent.click(screen.getByRole('tab', { name: /往来主体/ }))
-    expect(screen.getByRole('toolbar', { name: '基础档案分类切换' })).toBeInTheDocument()
-    expect(window.location.search).toContain('view=masterData'); expect(window.location.search).toContain('subview=parties')
+    fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
+    expect(await screen.findByText('展开历史旧资料关联与本地业务配置')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('展开历史旧资料关联与本地业务配置'))
     fireEvent.click(within(screen.getByRole('row', { name: /上海供应商/ })).getByRole('button', { name: '编辑业务资料' }))
     const dialog = await screen.findByRole('dialog', { name: '编辑 Richer 往来主体业务资料' }); fireEvent.click(within(dialog).getByRole('button', { name: '保存业务资料' }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/parties/p-s/business-settings`, expect.objectContaining({ method: 'PATCH' })))
-    await waitFor(() => expect(screen.getByRole('tab', { name: /往来主体/ })).toHaveAttribute('aria-selected', 'true'))
-    expect(screen.getByRole('table', { name: '往来主体' })).toBeInTheDocument(); expect(screen.queryByRole('table', { name: '业务清单' })).not.toBeInTheDocument()
+    expect(screen.getByRole('table', { name: '历史往来主体' })).toBeInTheDocument()
   })
 
   it('never treats a result from an older analysis filter as current', () => {
@@ -315,12 +314,12 @@ describe('Richer management accounting workspace', () => {
     const navigation = screen.getByRole('navigation', { name: 'Richer 主导航' })
     expect(navigation).toHaveClass('nav-list')
     expect(navigation).toHaveClass('richer-nav')
-    expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual(['合同录入与草稿', '资金与利润', '业务总览', '合同台账', '基础档案', '权限与审计', '系统设置'])
+    expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual(['合同录入与草稿', '资金与利润', '业务总览', '合同台账', '权限与审计', '系统设置'])
     expect(within(within(navigation).getByRole('region', { name: '业务录入' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['合同录入与草稿'])
     const businessView = within(navigation).getByRole('region', { name: '业务查看' })
     expect(businessView).toHaveClass('richer-nav-group')
     expect(within(businessView).getAllByRole('button').map((button) => button.textContent)).toEqual(['资金与利润', '业务总览', '合同台账'])
-    expect(within(within(navigation).getByRole('region', { name: '资料与设置' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['基础档案', '权限与审计', '系统设置'])
+    expect(within(within(navigation).getByRole('region', { name: '系统管理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['权限与审计', '系统设置'])
     const footer = container.querySelector('.sidebar-footer')
     expect(footer?.querySelectorAll('.sidebar-user-menu__trigger')).toHaveLength(1)
     expect(footer?.querySelector('strong')).toHaveTextContent('林可')
@@ -451,7 +450,8 @@ describe('Richer management accounting workspace', () => {
   it('keeps backend write failures visible instead of reporting success', async () => {
     const fetch = mockApi({ [`PATCH ${API}/parties/p-s/business-settings`]: new Response(JSON.stringify({ message: '业务资料版本已更新，请刷新后重试' }), { status: 409, headers: { 'content-type': 'application/json' } }) })
     render(<App />); await screen.findByText('合同资金与利润摘要')
-    fireEvent.click(screen.getByRole('button', { name: '基础档案' })); fireEvent.click(screen.getByRole('tab', { name: /往来主体/ }))
+    fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
+    fireEvent.click(await screen.findByText('展开历史旧资料关联与本地业务配置'))
     fireEvent.click(within(screen.getByRole('row', { name: /上海供应商/ })).getByRole('button', { name: '编辑业务资料' }))
     fireEvent.click((await screen.findByRole('dialog', { name: '编辑 Richer 往来主体业务资料' })).querySelector('button.primary-button')!)
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/parties/p-s/business-settings`, expect.objectContaining({ method: 'PATCH' })))

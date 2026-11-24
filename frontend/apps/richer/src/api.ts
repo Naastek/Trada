@@ -200,6 +200,8 @@ export const richerApi = {
   profiles: async (signal?: AbortSignal) => listEnvelope<OwnerProfile>(await request<unknown>('/profiles', { signal }), 'profiles'),
   folioCatalog: async (sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products') => request<FolioCatalog>(`/folio-catalog?${new URLSearchParams({ sourceTable })}`),
   createFolioBinding: async (payload: { sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products'; folioRecordId: string; folioSkuRecordId?: string; configuration: Record<string, unknown> }) => request<{ sourceTable: string; sourceId: string; status: 'active' }>('/folio-bindings', { method: 'POST', body: JSON.stringify(payload) }),
+  ensureFolioRecord: async (payload: { resource: 'customer_groups' | 'own_entities' | 'parties' | 'products'; folioRecordId: string; recordVersion: number }) =>
+    request<{ app: string; resource: string; sourceTable: string; sourceRecordId: string; folioRecordId: string; recordVersion: number; state: 'active'; businessReady?: boolean; missingFields?: string[] }>('/folio-intake/ensure', { method: 'POST', body: JSON.stringify(payload) }),
   parties: async (signal?: AbortSignal) => listEnvelope<Party>(await request<unknown>('/parties', { signal }), 'parties'),
   customerGroups: async (signal?: AbortSignal) => listEnvelope<CustomerGroup>(await request<unknown>('/customer-groups', { signal }), 'customerGroups'),
   businessPortfolios: async (signal?: AbortSignal) => listEnvelope<BusinessPortfolio>(await request<unknown>('/business-portfolios', { signal }), 'businessPortfolios'),

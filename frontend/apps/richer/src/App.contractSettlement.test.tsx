@@ -47,7 +47,7 @@ describe('Richer management accounting workspace', () => {
   it('provides a contract-center loop and multi-role Party business settings editing', async () => {
   const party = { id: 'p-s', name: '上海供应商', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
   const fetch = mockApi({ [`PATCH ${API}/parties/p-s/business-settings`]: { party: { ...party, roles: ['supplier', 'customer'] } } }); render(<App />); await screen.findByText('合同资金与利润摘要'); openGlobalLedger(); expect(await screen.findByRole('heading', { name: '合同台账', level: 2 })).toBeInTheDocument(); expect(screen.getByRole('table', { name: '合同台账' })).toBeInTheDocument(); openContractActions(); fireEvent.click(screen.getByRole('menuitem', { name: '编辑合同草稿' })); expect(await screen.findByRole('heading', { name: '编辑合同草稿' })).toBeInTheDocument(); expect(screen.getByLabelText('合同编号')).toHaveValue('PO-001'); fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
-  fireEvent.click(screen.getByRole('button', { name: '基础档案' })); fireEvent.click(screen.getByRole('tab', { name: /往来主体/ })); fireEvent.click(within(screen.getByRole('row', { name: /上海供应商/ })).getByRole('button', { name: '编辑业务资料' })); const dialog = await screen.findByRole('dialog', { name: '编辑 Richer 往来主体业务资料' }); fireEvent.click(within(dialog).getByRole('combobox', { name: '选择往来角色' })); fireEvent.click(screen.getByRole('option', { name: '客户' })); fireEvent.click(within(dialog).getByRole('button', { name: '保存业务资料' })); await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/parties/p-s/business-settings`, expect.objectContaining({ method: 'PATCH' })))
+  fireEvent.click(screen.getByRole('button', { name: '系统设置' })); fireEvent.click(await screen.findByText('展开历史旧资料关联与本地业务配置')); fireEvent.click(within(screen.getByRole('row', { name: /上海供应商/ })).getByRole('button', { name: '编辑业务资料' })); const dialog = await screen.findByRole('dialog', { name: '编辑 Richer 往来主体业务资料' }); fireEvent.click(within(dialog).getByRole('combobox', { name: '选择往来角色' })); fireEvent.click(screen.getByRole('option', { name: '客户' })); fireEvent.click(within(dialog).getByRole('button', { name: '保存业务资料' })); await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/parties/p-s/business-settings`, expect.objectContaining({ method: 'PATCH' })))
 })
   it('deletes draft and formal contracts only after explicit confirmation while retaining archive', async () => {
     const fetch = mockApi({ [`${API}/executions`]: { executions: [] }, [`DELETE ${API}/legal-contracts/${legalContract.id}`]: { ok: true } })
@@ -296,18 +296,24 @@ describe('Richer management accounting workspace', () => {
     expect(screen.queryByRole('combobox', { name: '选择客户往来主体' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('合同单价')).not.toBeInTheDocument()
   })
-  it('shows customer groups as rollups and customer legal entities as parties', async () => {
-  mockApi(); render(<App />); await screen.findByText('合同资金与利润摘要'); fireEvent.click(screen.getByRole('button', { name: '基础档案' })); expect(screen.getAllByRole('tab')).toHaveLength(5); expect(screen.getByRole('tabpanel')).toHaveAccessibleName('往来集团1'); fireEvent.keyDown(screen.getByRole('tab', { name: /往来集团/ }), { key: 'ArrowRight' }); expect(screen.getByRole('tab', { name: /往来主体/ })).toHaveAttribute('tabindex', '0')
-  fireEvent.click(screen.getByRole('tab', { name: /我方主体/ })); expect(screen.getByText('上海自有贸易有限公司')).toBeInTheDocument(); expect(screen.getByRole('button', { name: '去 Folio 新增' })).toBeInTheDocument(); fireEvent.click(screen.getByRole('tab', { name: /往来集团/ })); const row = within(screen.getByRole('table', { name: '往来集团' })).getByRole('row', { name: /广州往来集团/ }); expect(row).toHaveTextContent('1 个'); expect(row).toHaveTextContent('1 笔'); expect(within(row).getByRole('button', { name: '编辑业务资料' })).toBeInTheDocument(); fireEvent.click(screen.getByRole('tab', { name: /往来主体/ })); expect(screen.getByRole('row', { name: /广州客户华南分公司/ })).toHaveTextContent('广州往来集团'); fireEvent.click(screen.getByRole('tab', { name: /品类/ })); expect(screen.getByText('铜精矿')).toBeInTheDocument(); fireEvent.click(screen.getByRole('tab', { name: /产品/ })); expect(screen.getByText('CU-001')).toBeInTheDocument()
-})
+  it('moves legacy master data maintenance into 系统设置 and removes the duplicate 基础档案 nav', async () => {
+    mockApi(); render(<App />); await screen.findByText('合同资金与利润摘要')
+    expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
+    expect(await screen.findByText('铜精矿')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('展开历史旧资料关联与本地业务配置'))
+    fireEvent.click(screen.getByRole('tab', { name: /我方主体/ })); expect(screen.getByText('上海自有贸易有限公司')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /往来集团/ })); expect(screen.getByText('广州往来集团')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /产品/ })); expect(screen.getByText(/标准铜精矿/)).toBeInTheDocument()
+  })
   it('keeps business-group creation while retiring customer-group deletion from Richer', async () => {
     window.history.replaceState({}, '', '/trada/richer/?view=business&customerGroup=cg-1&layout=tree'); mockApi(); render(<App />)
     expect(await screen.findByRole('button', { name: '新建业务组' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '删除往来集团' })).not.toBeInTheDocument()
   })
-  it('keeps unused products viewable but removes local product deletion', async () => {
+  it('keeps unused products viewable in settings legacy section without local product deletion', async () => {
     const unusedProduct = { id: 'prod-unused', code: 'PRD-000099', name: '未使用产品', categoryId: 'cat-1', specification: null, status: 'active' as const, createdAt: '', updatedAt: '' }
     const fetch = mockApi({ [`${API}/products`]: { products: [...(responses[`${API}/products`] as { products: unknown[] }).products, unusedProduct] } }); render(<App />); await screen.findByText('合同资金与利润摘要')
-    fireEvent.click(screen.getByRole('button', { name: '基础档案' })); fireEvent.click(screen.getByRole('tab', { name: /产品/ })); const row = screen.getByRole('row', { name: /未使用产品/ })
+    fireEvent.click(screen.getByRole('button', { name: '系统设置' })); fireEvent.click(await screen.findByText('展开历史旧资料关联与本地业务配置')); fireEvent.click(screen.getByRole('tab', { name: /产品/ })); const row = screen.getByRole('row', { name: /未使用产品/ })
     expect(within(row).getByRole('button', { name: '编辑业务资料' })).toBeInTheDocument(); expect(within(row).queryByRole('button', { name: '删除' })).not.toBeInTheDocument(); expect(fetch.mock.calls.some(([input, init]) => String(input).includes('/products/prod-unused') && init?.method === 'DELETE')).toBe(false)
   })
   it('derives the sale contract group when switching between linked and ungrouped parties', async () => {
@@ -357,15 +363,14 @@ describe('Richer management accounting workspace', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '合同录入与草稿' })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '基础档案' }))
-    fireEvent.click(screen.getByRole('tab', { name: /往来主体/ }))
+    expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增往来主体' })).not.toBeInTheDocument()
 
     openGlobalLedger()
     openContractEntry()
     selectContractBusiness()
     fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来主体' }))
-    expect(screen.queryByRole('button', { name: '新增供应商往来主体' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增供应商' })).not.toBeInTheDocument()
   })
   it('ignores an in-flight recognition result after switching contract direction', async () => {
     const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
@@ -470,19 +475,20 @@ describe('Richer management accounting workspace', () => {
     const salesActor = { ...actor, authUserId: 'u-sales', displayName: '销售甲', role: 'sales' as const }; const salesCapabilities = { manageMasterData: false, createCustomers: true, createParties: true, createProducts: true, createDeals: true, createBusinessPortfolios: false, manageBusinessPortfolios: false, assignDealOwners: false, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false }
     const fetch = mockApi({ [`${API}/bootstrap`]: { ...(responses[`${API}/bootstrap`] as object), actor: salesActor, capabilities: salesCapabilities, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true }, [`${API}/reporting/summary`]: { summary: { ...reportingSummary, scope: 'owner' as const } } }); render(<App />); expect(await screen.findByRole('heading', { name: '合同录入与草稿' })).toBeInTheDocument()
     expect(fetch.mock.calls.map(([input]) => String(input))).not.toContain(`${API}/audit`); expect(screen.queryByRole('button', { name: '权限与审计' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '提交核对' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '基础档案' })); fireEvent.click(screen.getByRole('tab', { name: /往来主体/ })); expect(screen.getByRole('button', { name: '去 Folio 新增' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增往来主体' })).not.toBeInTheDocument(); fireEvent.click(screen.getByRole('tab', { name: /产品/ })); expect(screen.getByRole('button', { name: '去 Folio 新增' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增往来主体' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增产品' })).toBeInTheDocument()
   })
   it('hides every write entry point when its capability is disabled', async () => {
     const noWrites = { manageMasterData: false, createCustomers: true, createParties: true, createProducts: true, createDeals: false, assignDealOwners: false, recordExecutions: false, recordFreight: false, manageContracts: false, uploadDocuments: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: true }
     mockApi({ [`${API}/bootstrap`]: { ...(responses[`${API}/bootstrap`] as object), actor, capabilities: noWrites, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true } }); render(<App />)
     await screen.findByText('合同资金与利润摘要'); fireEvent.click(navButton('业务地图')); expect(screen.queryByRole('button', { name: '新建具体业务' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增采购合同' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增销售合同' })).not.toBeInTheDocument(); openBusinessLedger(); expect(screen.queryByRole('button', { name: '新建业务' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增条款版本' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新建合同' })).not.toBeInTheDocument()
     openGlobalLedger('订单'); expect(screen.queryByRole('button', { name: '登记订单' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '录入运费' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '基础档案' })); fireEvent.click(screen.getByRole('tab', { name: /往来主体/ })); expect(screen.getByRole('button', { name: '去 Folio 新增' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增往来主体' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '上传资料' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '上传资料' })).not.toBeInTheDocument()
   })
-  it('keeps local category creation available while product creation moves to Folio', async () => {
+  it('keeps local category creation available in 系统设置 while product creation uses embedded Folio modal', async () => {
     const newCategory = { id: 'cat-new', name: '精炼铜', status: 'active' as const }; const fetch = mockApi({ [`POST ${API}/categories`]: { category: newCategory } }); render(<App />); await screen.findByText('合同资金与利润摘要')
-    fireEvent.click(screen.getByRole('button', { name: '基础档案' })); fireEvent.click(screen.getByRole('tab', { name: /品类/ })); fireEvent.click(screen.getByRole('button', { name: '新增品类' })); const dialog = await screen.findByRole('dialog', { name: '新增品类' }); fireEvent.change(within(dialog).getByLabelText('品类名称'), { target: { value: newCategory.name } }); fireEvent.click(within(dialog).getByRole('button', { name: '保存' })); await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/categories`, expect.objectContaining({ method: 'POST' })))
-    fireEvent.click(screen.getByRole('tab', { name: /产品/ })); expect(screen.getByRole('button', { name: '去 Folio 新增' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增产品' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '系统设置' })); fireEvent.click(await screen.findByRole('button', { name: '新增品类' })); const dialog = await screen.findByRole('dialog', { name: '新增品类' }); fireEvent.change(within(dialog).getByLabelText('品类名称'), { target: { value: newCategory.name } }); fireEvent.click(within(dialog).getByRole('button', { name: '保存' })); await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/categories`, expect.objectContaining({ method: 'POST' })))
   })
   // Reconciliation UI tab is postponed to the order-integration phase.
   it.skip('confirms only the selected contract executions and excludes legacy executions without a terms version', async () => {

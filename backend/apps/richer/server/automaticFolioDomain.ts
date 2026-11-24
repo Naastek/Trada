@@ -6,6 +6,33 @@ import { nextProductCode } from './productCode.js'
 
 export type SourceRecord = { id: string; kind: string; version: number; availability: string; fields: Record<string, unknown>; legacySkuRecordIds?: string[] }
 export type SourcePlan = { fields: Record<string, string | null>; fieldBindings: Record<string, { recordId: string; fieldName: string }>; recordLinks: Array<{ recordId: string; kind: string }>; recordVersions: Record<string, number>; missingFields: string[]; configuration: Record<string, unknown> }
+
+export const DEFAULT_PRODUCT_CATEGORY_ID = 'cat-default'
+export const DEFAULT_PRODUCT_CATEGORY_NAME = '未分类'
+
+async function resolveDefaultCategoryId(client: PoolClient): Promise<string> {
+  const byId = await client.query<{ id: string }>("select id from categories where id=$1 and status='active' for share", [DEFAULT_PRODUCT_CATEGORY_ID])
+  if (byId.rows[0]?.id) return byId.rows[0].id
+  const byName = await client.query<{ id: string }>("select id from categories where name=$1 and status='active' order by id limit 1 for share", [DEFAULT_PRODUCT_CATEGORY_NAME])
+  if (byName.rows[0]?.id) return byName.rows[0].id
+  const inserted = await client.query<{ id: string }>(
+    "insert into categories(id,name,status) values($1,$2,'active') on conflict do nothing returning id",
+    [DEFAULT_PRODUCT_CATEGORY_ID, DEFAULT_PRODUCT_CATEGORY_NAME],
+  )
+  if (inserted.rows[0]?.id) return inserted.rows[0].id
+  const recheck = await client.query<{ id: string }>("select id from categories where (id=$1 or name=$2) and status='active' order by id limit 1 for share", [DEFAULT_PRODUCT_CATEGORY_ID, DEFAULT_PRODUCT_CATEGORY_NAME])
+  if (recheck.rows[0]?.id) return recheck.rows[0].id
+  const fallbackId = `cat-default-${randomUUID().slice(0, 8)}`
+  const fallbackName = `${DEFAULT_PRODUCT_CATEGORY_NAME}（默认）`
+  const fallback = await client.query<{ id: string }>(
+    "insert into categories(id,name,status) values($1,$2,'active') on conflict do nothing returning id",
+    [fallbackId, fallbackName],
+  )
+  if (fallback.rows[0]?.id) return fallback.rows[0].id
+  const anyActive = await client.query<{ id: string }>("select id from categories where status='active' order by id limit 1 for share")
+  if (anyActive.rows[0]?.id) return anyActive.rows[0].id
+  throw new HttpError(409, '缺少可用的默认产品品类')
+}
 export async function describeSource(client: PoolClient, records: SourceRecord[], resource: string, record: SourceRecord, configuration: Record<string, unknown>, sourceMappings: Array<{ sourceTable: string; recordId: string; sourceRecordId: string; kind: string }> = []): Promise<SourcePlan> {
   const fields: SourcePlan['fields'] = {}, fieldBindings: SourcePlan['fieldBindings'] = {}, recordVersions = { [record.id]: record.version }, recordLinks: SourcePlan['recordLinks'] = [], missingFields: string[] = []
   const bind = (name: string, source: SourceRecord, fieldName: string) => { fields[name] = typeof source.fields[fieldName] === 'string' ? source.fields[fieldName] as string : null; fieldBindings[name] = { recordId: source.id, fieldName }; recordVersions[source.id] = source.version }
@@ -45,7 +72,12 @@ export async function describeSource(client: PoolClient, records: SourceRecord[]
       if (!parent) throw new HttpError(409, 'Folio 规格所属产品不可用')
       bind('name', parent, '产品名称'); bind('specification', record, '规格名称'); recordLinks.push({ recordId: record.id, kind: 'skus' })
     }
-    if (typeof configuration.categoryId !== 'string' || !(await client.query("select id from categories where id=$1 and status='active' for share", [configuration.categoryId])).rowCount) missingFields.push('品类')
+    const hasValidCategory = typeof configuration.categoryId === 'string'
+      && Boolean((await client.query("select id from categories where id=$1 and status='active' for share", [configuration.categoryId])).rowCount)
+    if (!hasValidCategory) {
+      const categoryId = await resolveDefaultCategoryId(client)
+      configuration = { ...configuration, categoryId }
+    }
   } else throw new HttpError(409, 'Folio 类型或用途角色不符合 Richer 契约')
   return { fields, fieldBindings, recordVersions, recordLinks, missingFields, configuration }
 }

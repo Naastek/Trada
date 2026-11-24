@@ -94,13 +94,13 @@ describe('Richer management accounting workspace', () => {
     expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith('/submit') && init?.method === 'POST')).toBe(false)
   })
 
-  it('renders a failed draft-resume notice inside the master-data workspace page', async () => {
+  it('redirects legacy masterData bookmark to settings and still renders a failed draft-resume notice', async () => {
     window.history.replaceState({}, '', '/trada/richer/?view=masterData&subview=customerGroups&inputDraftId=missing-draft')
     mockApi({ [`GET ${API}/input-drafts/missing-draft`]: () => json({ message: '草稿读取失败' }, 500) })
     render(<App />)
 
-    const notice = await screen.findByText('草稿读取失败')
-    expect(notice.closest('.trada-workspace-tabs-page')).not.toBeNull()
+    expect(await screen.findByText('草稿读取失败')).toBeInTheDocument()
+    expect(window.location.search).toContain('view=settings')
   })
 
   it('opens both map panes immediately and keeps the same navigation node through group, portfolio and deal selection', async () => {

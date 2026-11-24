@@ -49,12 +49,12 @@ describe('Richer workspace restructure (业务录入 / 业务查看 + zero-order
     const nav = screen.getByRole('navigation', { name: 'Richer 主导航' })
     expect(within(nav).getByText('业务录入')).toBeInTheDocument()
     expect(within(nav).getByText('业务查看')).toBeInTheDocument()
-    expect(within(nav).getByText('资料与设置')).toBeInTheDocument()
+    expect(within(nav).getByText('系统管理')).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '合同录入与草稿' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '资金与利润' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '业务总览' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '合同台账' })).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: '基础档案' })).toBeInTheDocument()
+    expect(within(nav).queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
 
     // Top 日常办理 panel and order-creation buttons are removed
     expect(screen.queryByText('日常办理')).not.toBeInTheDocument()
@@ -186,9 +186,12 @@ describe('Richer workspace restructure (业务录入 / 业务查看 + zero-order
     expect(await screen.findByRole('heading', { name: '合同录入与草稿' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '登记采购合同' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '登记销售合同' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '去 Folio 建往来主体' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '去 Folio 建产品' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增往来主体' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增产品' })).toBeInTheDocument()
     expect(await screen.findByText(/PO-DRAFT-99/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '新增往来主体' }))
+    const iframe = await screen.findByTitle('新增往来主体') as HTMLIFrameElement
+    expect(iframe.src).toContain('/trada/folio/?embed=1&kind=entities&action=create')
   })
 
   it('hides order and settlement tabs in 业务总览 and 合同台账', async () => {
