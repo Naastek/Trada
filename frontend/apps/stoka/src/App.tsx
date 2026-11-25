@@ -46,7 +46,7 @@ import { SyncStatusBar } from '@trada/ui/syncStatus'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { MobileAppSwitch, SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
+import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
@@ -808,7 +808,6 @@ function StokaWorkspace({
                 )
               }),
             )}
-            <MobileAppSwitch options={APP_SWITCH_OPTIONS} />
             <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void logout()} />
           </>
         ),

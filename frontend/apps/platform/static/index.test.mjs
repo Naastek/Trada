@@ -422,28 +422,23 @@ test('desktop sidebars implement the required unified collapse control', () => {
   assert.doesNotMatch(platformApp, /PanelLeftClose|PanelLeftOpen/)
 })
 
-test('mobile menus keep app switching available when desktop sidebars are hidden', () => {
+test('mobile menus keep app switching available as a dedicated header control when desktop sidebars are hidden', () => {
   assertManifestSwitchParity(TRADA_APP_SWITCH_OPTIONS)
   assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
-  // FormDesk supplies the mobile menu content (incl. app switching) via the shared AppShell mobile.menu slot.
-  assert.match(
-    formDeskApp,
-    /<MobileAppSwitch options=\{APP_SWITCH_OPTIONS\} \/>/,
-  )
+  assert.doesNotMatch(formDeskApp, /<MobileAppSwitch\b/)
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   assert.match(
     stokaApp,
-    /menu: \([\s\S]*visibleNavGroups\.flatMap\(\(group\) =>[\s\S]*className=\{activeNavView === item\.id \? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'\}[\s\S]*<MobileAppSwitch options=\{APP_SWITCH_OPTIONS\} \/>/,
+    /menu: \([\s\S]*visibleNavGroups\.flatMap\(\(group\) =>[\s\S]*className=\{activeNavView === item\.id \? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'\}/,
   )
-  // Seal's mobile header + mobile-nav wrapper are rendered by the shared AppShell; Seal supplies the
-  // mobile menu content (incl. app switching) via the AppShell `mobile.menu` slot.
+  assert.doesNotMatch(stokaApp, /<MobileAppSwitch\b/)
+  // Shared AppShell owns both the independent mobile app-switch button/panel and the mobile nav menu.
   assert.match(uiShell, /<header className="mobile-header"/)
+  assert.match(uiShell, /className="mobile-app-switch-toggle"/)
+  assert.match(uiShell, /className="mobile-menu mobile-app-switch-panel"[\s\S]*<MobileAppSwitch options=\{appSwitchOptions\} standalone/)
   assert.match(uiShell, /<ScrollArea as="nav" aria-label=\{mobile\.navLabel \?\? '手机导航'\} className="mobile-menu" viewportClassName="mobile-menu__viewport"/)
   assert.match(sealApp, /<AppShell/)
-  assert.match(
-    sealApp,
-    /menu: \([\s\S]*<MobileAppSwitch options=\{APP_SWITCH_OPTIONS\} \/>/,
-  )
+  assert.doesNotMatch(sealApp, /<MobileAppSwitch\b/)
   const sharedMobileSidebarRules = mobileSidebarRules(uiShellStyles)
   assert.equal(sharedMobileSidebarRules.length, 1)
   assert.match(sharedMobileSidebarRules[0].body, /(?:^|[;\n])\s*display\s*:\s*none\s*(?:;|$)/)
@@ -451,7 +446,11 @@ test('mobile menus keep app switching available when desktop sidebars are hidden
   assert.deepEqual(rulesTargetingClass(sealStyles, '.sidebar'), [])
   assert.match(
     platformApp,
-    /<ScrollArea as="nav" aria-label="手机导航"[\s\S]*<MobileAppSwitch options=\{PLATFORM_SWITCH_OPTIONS\} \/>/,
+    /className="mobile-app-switch-toggle"[\s\S]*className="mobile-menu mobile-app-switch-panel"[\s\S]*<MobileAppSwitch options=\{PLATFORM_SWITCH_OPTIONS\} standalone/,
+  )
+  assert.doesNotMatch(
+    platformApp,
+    /<ScrollArea as="nav" aria-label="手机导航"[\s\S]*<MobileAppSwitch/,
   )
 })
 

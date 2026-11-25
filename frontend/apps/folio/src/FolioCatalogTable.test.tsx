@@ -68,4 +68,51 @@ describe('Folio catalog search and row activation', () => {
     fireEvent.click(code)
     expect(onOpen).not.toHaveBeenCalled()
   })
+
+  it('toggles compact mobile search disclosure and keeps batch edit in overflow menu', () => {
+    const selectCatalog: Catalog = {
+      key: 'contracts',
+      label: '合同',
+      nameField: '合同名称',
+      fields: [
+        { name: '合同名称', type: 'text' },
+        { name: '合同类型', type: 'select', options: ['采购合同', '销售合同'] },
+      ],
+    }
+    const contractRecord: FolioRecord = {
+      ...record,
+      kind: 'contracts',
+      code: 'FC-000001',
+      fields: { 合同名称: '测试合同', 合同类型: '销售合同' },
+    }
+    const { container } = render(
+      <FolioCatalogTable
+        catalog={selectCatalog}
+        query=""
+        onQueryChange={vi.fn()}
+        statusScope="active"
+        onStatusScopeChange={vi.fn()}
+        onResetFilters={vi.fn()}
+        sort={null}
+        onSort={vi.fn()}
+        rows={[contractRecord]}
+        emptyKind={null}
+        disabled={false}
+        onOpen={vi.fn()}
+        onStageSelect={vi.fn()}
+        renderCell={(_rec, column) => column === '合同名称' ? '测试合同' : '销售合同'}
+      />,
+    )
+    const searchWrap = container.querySelector('.folio-catalog-search')!
+    const searchToggle = screen.getByRole('button', { name: '搜索合同' })
+    expect(searchWrap).toHaveAttribute('data-expanded', 'false')
+    expect(screen.getByRole('button', { name: '更多操作' })).toBeInTheDocument()
+
+    fireEvent.click(searchToggle)
+    expect(searchWrap).toHaveAttribute('data-expanded', 'true')
+    expect(screen.getByRole('searchbox', { name: '搜索合同' })).toHaveFocus()
+
+    fireEvent.click(screen.getByRole('button', { name: '收起搜索' }))
+    expect(searchWrap).toHaveAttribute('data-expanded', 'false')
+  })
 })

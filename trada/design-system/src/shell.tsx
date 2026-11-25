@@ -1,5 +1,5 @@
-import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
+import { useContext, useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, LogOut, Menu, X } from 'lucide-react'
 import { formatAppReleaseVersionLabel, RELEASE_METADATA } from '@trada/shared/releaseVersions'
 import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
@@ -22,20 +22,24 @@ const MOBILE_NAVIGATION_FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), [
 export function useMobileNavigationDisclosure({
   open,
   onClose,
+  returnFocusSelector = '.mobile-menu-toggle',
 }: {
   open: boolean
   onClose: () => void
+  returnFocusSelector?: string
 }) {
   const headerRef = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLElement>(null)
   const onCloseRef = useRef(onClose)
+  const returnFocusSelectorRef = useRef(returnFocusSelector)
   const wasOpenRef = useRef(false)
   onCloseRef.current = onClose
+  returnFocusSelectorRef.current = returnFocusSelector
 
   useEffect(() => {
     if (!open) {
       if (wasOpenRef.current) {
-        headerRef.current?.querySelector<HTMLElement>('.mobile-menu-toggle')?.focus({ preventScroll: true })
+        headerRef.current?.querySelector<HTMLElement>(returnFocusSelectorRef.current)?.focus({ preventScroll: true })
       }
       wasOpenRef.current = false
       return undefined
@@ -201,21 +205,56 @@ export function MobileMenuSection({ label, children }: { label: string; children
   </section>
 }
 
-export function MobileAppSwitch({ options }: { options: readonly AppSwitchMenuOption[] }) {
+export function MobileAppSwitch({
+  options,
+  onSelect,
+  standalone = false,
+}: {
+  options: readonly AppSwitchMenuOption[]
+  onSelect?: () => void
+  standalone?: boolean
+}) {
   const headingId = useId()
-  return <nav aria-labelledby={headingId} className="mobile-menu__section mobile-app-switch">
-    <h2 id={headingId}>切换软件</h2>
+  const [pendingKey, setPendingKey] = useState<string | null>(null)
+
+  useEffect(() => {
+    const clearPending = () => setPendingKey(null)
+    window.addEventListener('pageshow', clearPending)
+    return () => window.removeEventListener('pageshow', clearPending)
+  }, [])
+
+  function handleOptionClick(event: ReactMouseEvent<HTMLAnchorElement>, option: AppSwitchMenuOption) {
+    if (option.current) {
+      event.preventDefault()
+      onSelect?.()
+      return
+    }
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return
+    }
+    event.preventDefault()
+    if (pendingKey) return
+    setPendingKey(option.key)
+    window.location.assign(option.href)
+  }
+
+  return <nav aria-labelledby={headingId} className={standalone ? 'mobile-app-switch mobile-app-switch--standalone' : 'mobile-menu__section mobile-app-switch'}>
+    <h2 id={headingId} className={standalone ? 'mobile-menu__heading' : undefined}>切换软件</h2>
     {groupAppSwitchOptions(options).map((group) => (
       <section aria-label={group.label} className="mobile-app-switch__group" key={group.key}>
         <h3>{group.label}</h3>
-        {group.options.map((option) => (
-          <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
-            className={`mobile-menu__item mobile-app-switch__option${option.current ? ' mobile-menu__item--active' : ''}`} href={option.href} key={option.key}
-            onClick={option.current ? (event) => event.preventDefault() : undefined}>
-            <strong>{option.description}</strong>
-            <span>{option.label}</span>
-          </a>
-        ))}
+        {group.options.map((option) => {
+          const isPending = pendingKey === option.key
+          return (
+            <a aria-busy={isPending || undefined} aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
+              className={`mobile-menu__item mobile-app-switch__option${option.current ? ' mobile-menu__item--active' : ''}${isPending ? ' mobile-app-switch__option--pending' : ''}`}
+              data-navigating={isPending || undefined} href={option.href} key={option.key}
+              onClick={(event) => handleOptionClick(event, option)}>
+              <strong>{option.description}</strong>
+              <span>{isPending ? <><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</> : option.label}</span>
+            </a>
+          )
+        })}
       </section>
     ))}
   </nav>
@@ -377,10 +416,39 @@ export function AppShell({
   const mobileTitle = mobile.title ?? brand.title
   const previewChrome = useContext(PreviewChromeContext)
   const mobileSubtitle = mobile.subtitle ?? brand.subtitle
+  const [appSwitchOpen, setAppSwitchOpen] = useState(false)
+  const lastMobileTriggerRef = useRef('.mobile-menu-toggle')
+  const hasAppSwitch = appSwitchOptions.length > 0
+  const anyMobileOpen = mobile.menuOpen || (hasAppSwitch && appSwitchOpen)
+
+  useEffect(() => {
+    if (mobile.menuOpen) {
+      lastMobileTriggerRef.current = '.mobile-menu-toggle'
+      setAppSwitchOpen(false)
+    }
+  }, [mobile.menuOpen])
+
   const { headerRef: mobileHeaderRef, menuRef: mobileMenuRef } = useMobileNavigationDisclosure({
-    open: mobile.menuOpen,
-    onClose: mobile.onToggleMenu,
+    open: anyMobileOpen,
+    onClose: () => {
+      if (mobile.menuOpen) mobile.onToggleMenu()
+      if (appSwitchOpen) setAppSwitchOpen(false)
+    },
+    returnFocusSelector: lastMobileTriggerRef.current,
   })
+
+  function handleToggleAppSwitch() {
+    lastMobileTriggerRef.current = '.mobile-app-switch-toggle'
+    if (!appSwitchOpen && mobile.menuOpen) mobile.onToggleMenu()
+    setAppSwitchOpen((value) => !value)
+  }
+
+  function handleToggleMenu() {
+    lastMobileTriggerRef.current = '.mobile-menu-toggle'
+    if (!mobile.menuOpen && appSwitchOpen) setAppSwitchOpen(false)
+    mobile.onToggleMenu()
+  }
+
   const shellClassName = collapsed
     ? ['app-shell', 'app-shell--sidebar-collapsed', collapsedModifier].filter(Boolean).join(' ')
     : 'app-shell'
@@ -391,14 +459,34 @@ export function AppShell({
           <strong>{mobileTitle}</strong>
           {mobileSubtitle != null ? <span>{mobileSubtitle}</span> : null}
         </div>
-        <IconButton
-          aria-expanded={mobile.menuOpen}
-          className="mobile-menu-toggle"
-          icon={mobile.menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
-          label={mobile.menuOpen ? mobile.closeLabel ?? '关闭导航菜单' : mobile.openLabel ?? '打开导航菜单'}
-          light={mobile.light ?? false}
-          onClick={mobile.onToggleMenu}
-        />
+        <div className="mobile-header__actions">
+          {hasAppSwitch ? (
+            <IconButton
+              aria-expanded={appSwitchOpen}
+              className="mobile-app-switch-toggle"
+              icon={appSwitchOpen ? <X aria-hidden="true" size={18} /> : <ArrowLeftRight aria-hidden="true" size={18} />}
+              label={appSwitchOpen ? '关闭软件切换' : '打开软件切换'}
+              light={true}
+              onClick={handleToggleAppSwitch}
+            />
+          ) : null}
+          <IconButton
+            aria-expanded={mobile.menuOpen}
+            className="mobile-menu-toggle"
+            icon={mobile.menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
+            label={mobile.menuOpen ? mobile.closeLabel ?? '关闭导航菜单' : mobile.openLabel ?? '打开导航菜单'}
+            light={mobile.light ?? false}
+            onClick={handleToggleMenu}
+          />
+        </div>
+        {hasAppSwitch && appSwitchOpen ? (
+          <>
+            <div className="mobile-menu__scrim" aria-hidden="true" onClick={() => setAppSwitchOpen(false)} />
+            <div className="mobile-menu mobile-app-switch-panel" ref={node => { mobileMenuRef.current = node }}>
+              <MobileAppSwitch options={appSwitchOptions} standalone onSelect={() => setAppSwitchOpen(false)} />
+            </div>
+          </>
+        ) : null}
         {mobile.menuOpen ? (
           <>
             <div className="mobile-menu__scrim" aria-hidden="true" onClick={mobile.onToggleMenu} />

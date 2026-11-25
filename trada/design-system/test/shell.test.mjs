@@ -164,3 +164,72 @@ test('every runtime App explicitly supplies product actions while shared chrome 
     assert.equal(nodes(text, n => ts.isStringLiteral(n) && (n.text.includes('feishu-identities') || n.text.includes('identity-connections'))).length, 0)
   }
 })
+
+test('mobile header exposes an independent app switcher with explicit navigation and pending state', async () => {
+  await withDom(async (render, win) => {
+    const navigated = []
+    let menuOpen = false
+    const options = [
+      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料中心', current: true },
+      { key: 'formdesk', href: '/trada/formdesk/', label: 'FormDesk', description: '制单', current: false },
+    ]
+    const renderShell = () => render(h(AppShell, {
+      ...shellProps(),
+      appSwitchOptions: options,
+      mobile: {
+        menuOpen,
+        onToggleMenu() {
+          menuOpen = !menuOpen
+          void renderShell()
+        },
+        menu: h('button', { type: 'button', className: 'mobile-menu__item' }, '应用内菜单'),
+      },
+    }, '内容'))
+
+    const originalWindow = globalThis.window
+    globalThis.window = new Proxy(win, {
+      get(target, prop) {
+        if (prop === 'location') return { assign: href => navigated.push(href) }
+        const value = Reflect.get(target, prop, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+
+    try {
+      await renderShell()
+      const switchToggle = document.querySelector('.mobile-app-switch-toggle')
+      const menuToggle = document.querySelector('.mobile-menu-toggle')
+      assert.ok(switchToggle, 'dedicated mobile app switch toggle must render')
+      assert.equal(switchToggle.getAttribute('aria-expanded'), 'false')
+
+      await act(async () => switchToggle.click())
+      assert.equal(switchToggle.getAttribute('aria-expanded'), 'true')
+      const panel = document.querySelector('.mobile-app-switch-panel')
+      assert.ok(panel, 'app switch panel must open independently')
+      assert.equal(panel.classList.contains('trada-scroll-area'), false, 'app switch panel must not use ScrollArea overlay tracks')
+
+      // Opening app nav menu closes the app switcher.
+      await act(async () => menuToggle.click())
+      assert.equal(document.querySelector('.mobile-app-switch-panel'), null)
+      assert.ok(document.querySelector('.mobile-menu__viewport'))
+
+      // Re-open app switcher (closes nav menu) and tap current app -> closes without navigating.
+      await act(async () => switchToggle.click())
+      assert.equal(menuOpen, false)
+      const currentLink = document.querySelector('.mobile-app-switch-panel a[aria-current="page"]')
+      await act(async () => currentLink.click())
+      assert.deepEqual(navigated, [])
+      assert.equal(document.querySelector('.mobile-app-switch-panel'), null)
+
+      // Re-open and tap another app -> shows pending state and calls location.assign.
+      await act(async () => switchToggle.click())
+      const targetLink = document.querySelector('.mobile-app-switch-panel a[href="/trada/formdesk/"]')
+      await act(async () => targetLink.click())
+      assert.deepEqual(navigated, ['/trada/formdesk/'])
+      assert.equal(targetLink.getAttribute('data-navigating'), 'true')
+      assert.match(targetLink.textContent, /正在打开/)
+    } finally {
+      globalThis.window = originalWindow
+    }
+  })
+})
