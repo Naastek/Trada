@@ -48,8 +48,8 @@ export const APP_OWNED_PACKAGES = Object.freeze([
     root: 'packages/trada-core-db',
     role: 'backend-shared',
     frontendApps: Object.freeze([]),
-    backendApps: Object.freeze(['folio', 'richer', 'stoka', 'formdesk']),
-    consumers: Object.freeze(['backend/apps/folio', 'backend/apps/richer', 'backend/apps/stoka', 'backend/apps/formdesk']),
+    backendApps: Object.freeze(['folio', 'richer', 'stoka', 'formdesk', 'seal']),
+    consumers: Object.freeze(['backend/apps/folio', 'backend/apps/richer', 'backend/apps/stoka', 'backend/apps/formdesk', 'backend/apps/seal']),
     hasSchemaMigrations: true,
   }),
 ])
@@ -84,7 +84,7 @@ export const FRONTEND_PRODUCT_INTEGRATIONS = Object.freeze([
     path: 'frontend/integrations/folioCatalog',
     kind: 'dir',
     scope: 'apps',
-    frontendApps: Object.freeze(['folio', 'formdesk', 'richer', 'stoka', 'label']),
+    frontendApps: Object.freeze(['folio', 'formdesk', 'richer', 'stoka', 'label', 'seal']),
   }),
   Object.freeze({
     path: 'frontend/integrations/passAuthSession.ts',

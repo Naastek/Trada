@@ -1,6 +1,7 @@
 import express from 'express'
 import { receivingRelations } from './receivingRelations.js'
 import { canonicalizeBootstrapForCore, overlayCoreMasterData, type CoreQueryable, type FolioConsumerCatalog } from './coreFolioReader.js'
+import { listCoreFormDeskSigningPresets } from './coreSigningAssets.js'
 import { createAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
 import { buildBootstrap,effectiveUser,isPlainObject,requirePermissions,requireUser,type AuthenticatedRequest } from './formdeskFields.js'
@@ -75,10 +76,22 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
         const hiddenServiceCompanyIds = coreMasterData.serviceCompanies
           .filter((company) => hiddenHeaders.includes(`local:${company.id}`) || hiddenHeaders.includes(`folio:${company.id}`))
           .map((company) => company.id)
+        const visibleServiceCompanyIds = new Set(coreMasterData.serviceCompanies.map((company) => company.id))
+        const signingPresets = baseBootstrap.signingPresets.length > 0 || repository.hasUserPermission(currentUser.id, 'formdesk.signingPresets.read', {
+          locked: authRequest.previewUser ? false : authRequest.platformAccess?.isPlatformAdmin === true,
+        })
+          ? await listCoreFormDeskSigningPresets(ctx.corePool, currentUser, {
+              authUserId: authRequest.previewUser ? undefined : authRequest.platformAccess?.accountId,
+              sharedOnly: Boolean(authRequest.readonlyPreview),
+              visibleServiceCompanyIds,
+              fallbackPresets: baseBootstrap.signingPresets,
+            })
+          : []
         const overlaidBootstrap = {
           ...baseBootstrap,
           hiddenServiceCompanyIds,
           masterData: coreMasterData,
+          signingPresets,
         }
         const bootstrap = catalog
           ? canonicalizeBootstrapForCore(overlaidBootstrap, catalog)

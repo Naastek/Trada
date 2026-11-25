@@ -8,6 +8,11 @@ import {
   overlayCoreMasterData,
   type CoreQueryable,
 } from './coreFolioReader.js'
+import {
+  createCoreFormDeskSigningPreset,
+  deleteCoreFormDeskSigningPreset,
+  updateCoreFormDeskSigningPreset,
+} from './coreSigningAssets.js'
 import { extractResource, isFolioManagedMasterDataResource, masterDataPermissionKeys, repositoryUserForRequest, requirePermissions, retiredMasterDataWriteError, type AuthenticatedRequest } from './formdeskFields.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
@@ -133,49 +138,74 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
     response.status(204).send()
   })
 
-  app.post('/api/signing-presets', (request, response) => {
-    const authRequest = request as AuthenticatedRequest
-    const currentUser = requirePermissions(
-      repository,
-      authRequest,
-      ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
-      { mutable: true },
-    )
-
-    response.status(201).json(
-      repository.createSigningPreset(request.body as SigningPresetInput, repositoryUserForRequest(currentUser)),
-    )
+  app.post('/api/signing-presets', async (request, response, next) => {
+    try {
+      const authRequest = request as AuthenticatedRequest
+      const currentUser = requirePermissions(
+        repository,
+        authRequest,
+        ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
+        { mutable: true },
+      )
+      const accessUser = repositoryUserForRequest(currentUser)
+      if (corePool) {
+        const created = await createCoreFormDeskSigningPreset(corePool, request.body as SigningPresetInput, accessUser, authRequest.platformAccess?.accountId)
+        response.status(201).json(created)
+        return
+      }
+      response.status(201).json(
+        repository.createSigningPreset(request.body as SigningPresetInput, accessUser),
+      )
+    } catch (error) { next(error) }
   })
 
-  app.put('/api/signing-presets/:id', (request, response) => {
-    const authRequest = request as AuthenticatedRequest
-    const currentUser = requirePermissions(
-      repository,
-      authRequest,
-      ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
-      { mutable: true },
-    )
-
-    response.json(
-      repository.updateSigningPreset(
-        request.params.id,
-        request.body as SigningPresetInput,
-        repositoryUserForRequest(currentUser),
-      ),
-    )
+  app.put('/api/signing-presets/:id', async (request, response, next) => {
+    try {
+      const authRequest = request as AuthenticatedRequest
+      const currentUser = requirePermissions(
+        repository,
+        authRequest,
+        ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
+        { mutable: true },
+      )
+      const accessUser = repositoryUserForRequest(currentUser)
+      if (corePool) {
+        const updated = await updateCoreFormDeskSigningPreset(corePool, request.params.id, request.body as SigningPresetInput, accessUser, authRequest.platformAccess?.accountId)
+        if (updated) {
+          response.json(updated)
+          return
+        }
+      }
+      response.json(
+        repository.updateSigningPreset(
+          request.params.id,
+          request.body as SigningPresetInput,
+          accessUser,
+        ),
+      )
+    } catch (error) { next(error) }
   })
 
-  app.delete('/api/signing-presets/:id', (request, response) => {
-    const authRequest = request as AuthenticatedRequest
-    const currentUser = requirePermissions(
-      repository,
-      authRequest,
-      ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
-      { mutable: true },
-    )
-
-    repository.deleteSigningPreset(request.params.id, repositoryUserForRequest(currentUser))
-    response.status(204).send()
+  app.delete('/api/signing-presets/:id', async (request, response, next) => {
+    try {
+      const authRequest = request as AuthenticatedRequest
+      const currentUser = requirePermissions(
+        repository,
+        authRequest,
+        ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
+        { mutable: true },
+      )
+      const accessUser = repositoryUserForRequest(currentUser)
+      if (corePool) {
+        const deleted = await deleteCoreFormDeskSigningPreset(corePool, request.params.id, accessUser, authRequest.platformAccess?.accountId)
+        if (deleted) {
+          response.status(204).send()
+          return
+        }
+      }
+      repository.deleteSigningPreset(request.params.id, accessUser)
+      response.status(204).send()
+    } catch (error) { next(error) }
   })
 
 }

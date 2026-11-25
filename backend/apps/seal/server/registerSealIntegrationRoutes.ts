@@ -5,6 +5,7 @@ FeishuCompanyOptionMapping,
 FeishuStampOptionMapping
 } from '../shared/types.js'
 import { requireActor,type AuthenticatedRequest } from './auth.js'
+import type { SealCoreSigningAssetStore } from './coreSigningAssets.js'
 import type { CreateAppOptions } from './createApp.js'
 import { HttpError } from './httpError.js'
 import type { PassAuthSealUser } from './passauthUsers.js'
@@ -17,15 +18,24 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
   options: CreateAppOptions
   isSealAdmin: (actor: SealActor) => boolean
   eligibleTransferUsers: () => Promise<(PassAuthSealUser & { isAdmin: boolean })[]>
+  coreSigningAssets?: SealCoreSigningAssetStore
 }) {
-  const { repository, options, isSealAdmin, eligibleTransferUsers } = ctx
+  const { repository, options, isSealAdmin, eligibleTransferUsers, coreSigningAssets } = ctx
   app.get('/api/bootstrap', async (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage']), canTransferCases = repository.hasPermission(actor, 'page.drafts') && repository.hasPermission(actor, 'case.update')
     let feishuImportFailuresIncomplete=false; const feishuImportFailures=options.feishuImporter ? await options.feishuImporter.listTerminalImportFailures(actor,{allowPartial:true,onPartial:()=>{feishuImportFailuresIncomplete=true}}) : []
+    const canReadAssets = repository.hasPermission(actor, 'asset.read')
+    const sharedOnly = Boolean((request as AuthenticatedRequest).readonlyPreview)
+    const assetFolders = canReadAssets
+      ? (coreSigningAssets ? await coreSigningAssets.listFolders() : repository.listAssetFolders(actor))
+      : []
+    const assets = canReadAssets
+      ? (coreSigningAssets ? await coreSigningAssets.listAssets(actor, { sharedOnly }) : repository.listAssets(actor, { sharedOnly })).map(publicAsset)
+      : []
     response.json({
       currentUser: actor,
-      assetFolders: repository.hasPermission(actor, 'asset.read') ? repository.listAssetFolders(actor) : [],
-      assets: repository.hasPermission(actor, 'asset.read') ? repository.listAssets(actor, { sharedOnly: Boolean((request as AuthenticatedRequest).readonlyPreview) }).map(publicAsset) : [],
+      assetFolders,
+      assets,
       cases: repository.hasPermission(actor, 'case.read')
         ? repository.listCases({}, actor)
         : [],

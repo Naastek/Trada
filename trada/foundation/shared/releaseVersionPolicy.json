@@ -23,13 +23,15 @@
       "formdesk",
       "richer",
       "stoka",
-      "label"
+      "label",
+      "seal"
     ],
     "packages/trada-core-db/": [
       "folio",
       "formdesk",
       "richer",
-      "stoka"
+      "stoka",
+      "seal"
     ],
     "packages/document-text/": [
       "expenses",

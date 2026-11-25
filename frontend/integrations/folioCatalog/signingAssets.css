@@ -1,0 +1,235 @@
+.folio-signing-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.folio-signing-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.folio-signing-tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.08));
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.16));
+}
+
+.folio-signing-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary, inherit);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.folio-signing-tab--active {
+  background: var(--surface-elevated, #ffffff);
+  color: var(--text-primary, inherit);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.folio-signing-search {
+  min-width: 200px;
+  max-width: 280px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.25));
+  background: var(--surface-elevated, transparent);
+  color: inherit;
+  font-size: 13px;
+}
+
+.folio-signing-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 840px) {
+  .folio-signing-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.folio-signing-folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.folio-signing-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.folio-signing-folder-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folio-signing-folder-btn:hover {
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.08));
+}
+
+.folio-signing-folder-btn--active {
+  background: var(--accent-soft, rgba(37, 99, 235, 0.12));
+  color: var(--accent, #2563eb);
+  font-weight: 600;
+}
+
+.folio-signing-folder-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary, inherit);
+  cursor: pointer;
+}
+
+.folio-signing-folder-edit:hover {
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.12));
+}
+
+.folio-signing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.folio-signing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.2));
+  background: var(--surface-elevated, transparent);
+}
+
+.folio-signing-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 124px;
+  padding: 10px;
+  border-radius: 8px;
+  background:
+    repeating-conic-gradient(rgba(128, 128, 128, 0.08) 0% 25%, transparent 0% 50%)
+    50% / 14px 14px;
+  overflow: hidden;
+}
+
+.folio-signing-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.folio-signing-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.folio-signing-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+}
+
+.folio-signing-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.12));
+  color: inherit;
+}
+
+.folio-signing-badge--default {
+  background: var(--accent-soft, rgba(37, 99, 235, 0.14));
+  color: var(--accent, #2563eb);
+  font-weight: 600;
+}
+
+.folio-signing-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.14));
+}
+
+.folio-signing-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.folio-signing-sides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.folio-signing-sides label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.folio-signing-upload-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-subtle, rgba(128, 128, 128, 0.3));
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.05));
+}
+
+.folio-signing-upload-preview img {
+  max-width: 180px;
+  max-height: 110px;
+  object-fit: contain;
+}

@@ -2,6 +2,7 @@ import express from 'express'
 import { randomUUID } from 'node:crypto'
 import { mkdir,readFile,rm,writeFile } from 'node:fs/promises'
 import { dirname,join } from 'node:path'
+import type { SealCoreSigningAssetStore } from './coreSigningAssets.js'
 import type { CreateAppOptions } from './createApp.js'
 import { HttpError } from './httpError.js'
 import { publicFeishuBatch,publicFeishuBatchFinalizeResponse } from './publicResponse.js'
@@ -14,8 +15,9 @@ export function registerSealFinalizeRoutes(app: express.Express, ctx: {
   repository: Repository
   options: CreateAppOptions
   pdfRenderer: typeof renderSealedPdf
+  coreSigningAssets?: SealCoreSigningAssetStore
 }) {
-  const { repository, options, pdfRenderer } = ctx
+  const { repository, options, pdfRenderer, coreSigningAssets } = ctx
   app.get('/api/feishu/batches/:batchId', (request, response) => {
     const actor = actorWithPermission(request, repository, 'case.read')
     response.json({ batch: publicFeishuBatch(repository.getFeishuBatchWorkbench(stringParam(request, 'batchId'), actor, 'read')) })
@@ -58,7 +60,9 @@ export function registerSealFinalizeRoutes(app: express.Express, ctx: {
         if (item.record.status === 'archived') continue
         const pdfBytes = await readFile(item.record.normalizedPdfPath)
         if (!await isA4WorkingPaper(pdfBytes)) throw new HttpError(409, '请重新打开工作台，完成 A4 工作文档准备后再归档')
-        const validatedLayers = repository.requireLayerAssetsForActor(item.record.layers, actor, item.record.id)
+        const validatedLayers = coreSigningAssets
+          ? await coreSigningAssets.requireLayerAssetsForActor(item.record.layers, actor)
+          : repository.requireLayerAssetsForActor(item.record.layers, actor, item.record.id)
         const sealed = await pdfRenderer({ pdfBytes, layers: validatedLayers.layers, assetVersions: validatedLayers.assetVersions, coordinateBox: 'media' })
         const path = join(pendingDirectory, `${item.record.id}.pdf`)
         await writeFile(path, sealed)
@@ -105,7 +109,9 @@ export function registerSealFinalizeRoutes(app: express.Express, ctx: {
 
       const pdfBytes = await readFile(record.normalizedPdfPath)
       if (!await isA4WorkingPaper(pdfBytes)) throw new HttpError(409, '请重新打开工作台，完成 A4 工作文档准备后再归档')
-      const validatedLayers = repository.requireLayerAssetsForActor(record.layers, actor, record.id)
+      const validatedLayers = coreSigningAssets
+        ? await coreSigningAssets.requireLayerAssetsForActor(record.layers, actor)
+        : repository.requireLayerAssetsForActor(record.layers, actor, record.id)
       const sealed = await pdfRenderer({
         pdfBytes,
         layers: validatedLayers.layers,

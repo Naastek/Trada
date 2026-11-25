@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { parseDataUrlBytes } from '@trada/core-db'
 
 import {
   clip, endPath, PDFDocument, popGraphicsState,
@@ -156,7 +157,10 @@ export async function renderSealedPdf({
 
     let image = images.get(asset.id)
     if (!image) {
-      const imageBytes = await sharp(await readFile(asset.imagePath)).rotate().png().toBuffer()
+      const sourceBytes = asset.imagePath.startsWith('data:')
+        ? (parseDataUrlBytes(asset.imagePath)?.bytes ?? Buffer.alloc(0))
+        : await readFile(asset.imagePath)
+      const imageBytes = await sharp(sourceBytes).rotate().png().toBuffer()
       image = await pdf.embedPng(imageBytes)
       images.set(asset.id, image)
     }

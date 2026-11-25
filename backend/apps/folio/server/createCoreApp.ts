@@ -8,6 +8,7 @@ import { requiredCapabilities } from './capabilityPolicy.js'
 import { catalogGroupingFields, isActiveRecordKind, isRecordKind, normalizeFields, unifiedCatalogs } from './catalog.js'
 import { HttpError } from './httpError.js'
 import type { PostgresFolioRepository } from './postgresRepository.js'
+import { registerSigningAssetRoutes } from './registerSigningAssetRoutes.js'
 
 export interface FolioAccountDirectoryEntry {
   id: string
@@ -136,7 +137,13 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
   })
   app.use('/internal/platform', capRouter)
 
-  app.use('/api', express.json({ limit: '256kb' }))
+  app.use('/api', (request, response, next) => {
+    if (request.path.startsWith('/signing-assets')) {
+      next()
+      return
+    }
+    express.json({ limit: '256kb' })(request, response, next)
+  })
   app.use('/api', async (request, _response, next) => {
     try {
       await attachActor(request as AuthenticatedRequest, options)
@@ -386,6 +393,8 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
   app.get('/api/sync', (_request, response) => {
     response.json({ configured: false, running: false, conflicts: [], counts: {} })
   })
+
+  registerSigningAssetRoutes(app, repository, { actorDirectory: options.actorDirectory })
 
   app.post('/api/attachments', express.raw({ type: '*/*', limit: `${MAX_ATTACHMENT_BYTES}b` }), async (request, response, next) => {
     try {

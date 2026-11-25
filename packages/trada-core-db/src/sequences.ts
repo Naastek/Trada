@@ -55,6 +55,7 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
     .then(() => true)
     .catch(() => false)
   if (alreadyReady) {
+    await ensureSigningAssetSchema(client)
     return
   }
 
@@ -250,6 +251,71 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
       updated_at timestamptz NOT NULL DEFAULT now()
     )
   `)
+
+  await ensureSigningAssetSchema(client)
+}
+
+export async function ensureSigningAssetSchema(client: Queryable): Promise<void> {
+  const ready = await client
+    .query(`SELECT 1 FROM folio.signing_assets LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (ready) return
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS folio.signing_asset_folders (
+      id text PRIMARY KEY,
+      kind text NOT NULL DEFAULT 'stamp' CHECK (kind IN ('stamp')),
+      name text NOT NULL,
+      entity_id text REFERENCES folio.records(id),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `)
+  await client.query(
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_folio_signing_asset_folders_kind_name ON folio.signing_asset_folders (kind, name)`,
+  )
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS folio.signing_assets (
+      id text PRIMARY KEY,
+      asset_id text NOT NULL,
+      kind text NOT NULL CHECK (kind IN ('stamp', 'signature')),
+      name text NOT NULL,
+      folder_id text NOT NULL DEFAULT '',
+      entity_id text NOT NULL DEFAULT '',
+      owner_auth_user_id text NOT NULL DEFAULT '',
+      image_data text NOT NULL,
+      image_hash text NOT NULL DEFAULT '',
+      image_size_bytes integer NOT NULL DEFAULT 0,
+      width_px integer NOT NULL DEFAULT 0,
+      height_px integer NOT NULL DEFAULT 0,
+      default_rotation integer NOT NULL DEFAULT 0,
+      document_sides jsonb NOT NULL DEFAULT '["pickup","delivery"]'::jsonb,
+      default_layers jsonb,
+      is_default boolean NOT NULL DEFAULT false,
+      enabled boolean NOT NULL DEFAULT true,
+      crop_source_version_id text,
+      source_app text NOT NULL DEFAULT 'folio',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `)
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_folio_signing_assets_asset_created ON folio.signing_assets (asset_id, created_at)`,
+  )
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_folio_signing_assets_kind_enabled ON folio.signing_assets (kind, enabled)`,
+  )
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_folio_signing_assets_owner ON folio.signing_assets (owner_auth_user_id)`,
+  )
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_folio_signing_assets_entity ON folio.signing_assets (entity_id)`,
+  )
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_folio_signing_assets_folder ON folio.signing_assets (folder_id)`,
+  )
 }
 
 /**

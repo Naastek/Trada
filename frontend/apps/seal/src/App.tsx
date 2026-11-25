@@ -21,12 +21,13 @@ import { SelectField } from '@trada/ui/form'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
-import { AppShell,MobileMenuLogoutAction,SidebarUserMenu,SidebarUserMenuAction } from '@trada/ui/shell'
+import { AppShell,MobileMenuLogoutAction,SidebarFolioGroup,SidebarUserMenu,SidebarUserMenuAction } from '@trada/ui/shell'
+import { FolioSigningAssetsWorkspace } from '../../../integrations/folioCatalog'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { EmptyState,ErrorState,FullscreenState,LoadingState } from '@trada/ui/states'
 import { Modal,ModalActions,Page,useConfirmDialog } from '@trada/ui/surfaces'
 import { ToastMessage } from '@trada/ui/toast'
-import { Archive,CheckCircle2,FileSignature,FolderPlus,Inbox,Link2,LogOut,Plus,Save,Stamp } from 'lucide-react'
+import { Archive,CheckCircle2,FileSignature,Inbox,Link2,LogOut,Plus,Save,Stamp } from 'lucide-react'
 import { useCallback,useEffect,useMemo,useRef,useState,} from 'react'
 import { FeishuSettingsMobileAction,FeishuSettingsProvider,FeishuSettingsSidebarAction,useFeishuSettings } from '../../../integrations/feishuIdentity'
 import { feishuIntegrationHref } from '../../../integrations/feishuIdentity/navigation'
@@ -537,7 +538,7 @@ export default function App() {
 
   const { bindFeishuConnection, skipCurrentFeishuBinding } = useFeishuConnections({ feishuBindings, feishuSettingsRef, pendingFeishuBindings, setBootstrap, setError, setFeishuBindingModalOpen, setIsSaving })
 
-  const { closeAssetDialog, openNewFolderDialog, openEditFolderDialog, openNewStampDialog, submitAssetFolder, submitStampAsset, startEditingAsset, saveAssetMetadata, openAssetImageSettings, deleteAssetFromLibrary, replaceAssetImageFromLibrary, pasteAssetImageFromLibrary } = useStampLibrary({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, activeView, assetFolders, bootstrap, confirm, editingAssetFolderId, editingAssetName, editingFolderId, isSaving, newFolderName, newStampDefaultRotation, newStampFile, newStampFolderId, newStampName, replaceAsset, replaceAssetVersion, selectedAssetId, selectedLibraryAsset, selectedStampFolderId, setAssetDialog, setBootstrap, setEditingAssetFolderId, setEditingAssetId, setEditingAssetName, setEditingFolderId, setEditingImageAssetId, setError, setIsSaving, setNewFolderName, setNewStampDefaultRotation, setNewStampFile, setNewStampFolderId, setNewStampName, setSelectedAssetId, setSelectedLibraryAssetId, setSelectedStampFolderId })
+  const { closeAssetDialog, openEditFolderDialog, submitAssetFolder, submitStampAsset, startEditingAsset, saveAssetMetadata, openAssetImageSettings, deleteAssetFromLibrary, replaceAssetImageFromLibrary, pasteAssetImageFromLibrary } = useStampLibrary({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, activeView, assetFolders, bootstrap, confirm, editingAssetFolderId, editingAssetName, editingFolderId, isSaving, newFolderName, newStampDefaultRotation, newStampFile, newStampFolderId, newStampName, replaceAsset, replaceAssetVersion, selectedAssetId, selectedLibraryAsset, selectedStampFolderId, setAssetDialog, setBootstrap, setEditingAssetFolderId, setEditingAssetId, setEditingAssetName, setEditingFolderId, setEditingImageAssetId, setError, setIsSaving, setNewFolderName, setNewStampDefaultRotation, setNewStampFile, setNewStampFolderId, setNewStampName, setSelectedAssetId, setSelectedLibraryAssetId, setSelectedStampFolderId })
 
   const { addNormalLayer, addSignatureLayer, addConsecutiveLayerGroup, addDate, placeDroppedTool, dragTool, updateLayer, selectAssetForTool, removeSelectedLayer, selectedLayerWidth } = usePdfLayers({ activeCase, activePreviewPageIndex, canPlaceTools, documentPageCount, enabledAssets, layers, pageSizes, selectedAsset, selectedLayer, selectedLayerId, setLayers, setLayersDirty, setSelectedAssetId, setSelectedLayerId })
 
@@ -608,7 +609,7 @@ export default function App() {
       version={getAppReleaseVersion('seal')}
       nav={
         <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
-          {visibleNavItems.map(({ view, label, icon: Icon }) => {
+          {visibleNavItems.filter((item) => item.view !== 'assets' && item.view !== 'feishu').map(({ view, label, icon: Icon }) => {
             const allowed = canOpenView(view)
             return (
             <button
@@ -622,6 +623,42 @@ export default function App() {
               <Icon size={16} />
               <span className="nav-item__label">{navigationLabel(view, label)}</span>
               {view === 'drafts' ? <PendingCountBadge count={visibleFeishuImportFailures.filter(failure => !failure.acknowledged).length} label="审批通知" /> : null}
+            </button>
+            )
+          })}
+          {visibleNavItems.some((item) => item.view === 'assets') ? (
+            <SidebarFolioGroup label="Folio">
+              {visibleNavItems.filter((item) => item.view === 'assets').map(({ view, label, icon: Icon }) => {
+                const allowed = canOpenView(view)
+                return (
+                <button
+                  className={activeView === view ? 'nav-item active' : 'nav-item'}
+                  disabled={!allowed}
+                  key={view}
+                  title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅 Seal 管理员可进入' : '当前账号无进入权限'}
+                  type="button"
+                  onClick={() => requestLeave({ type: 'view', view })}
+                >
+                  <Icon size={16} />
+                  <span className="nav-item__label">{navigationLabel(view, label)}</span>
+                </button>
+                )
+              })}
+            </SidebarFolioGroup>
+          ) : null}
+          {visibleNavItems.filter((item) => item.view === 'feishu').map(({ view, label, icon: Icon }) => {
+            const allowed = canOpenView(view)
+            return (
+            <button
+              className={activeView === view ? 'nav-item active' : 'nav-item'}
+              disabled={!allowed}
+              key={view}
+              title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅 Seal 管理员可进入' : '当前账号无进入权限'}
+              type="button"
+              onClick={() => requestLeave({ type: 'view', view })}
+            >
+              <Icon size={16} />
+              <span className="nav-item__label">{navigationLabel(view, label)}</span>
             </button>
             )
           })}
@@ -688,18 +725,17 @@ export default function App() {
       }
     >
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
+        {activeView === 'assets' && activeViewAccessible ? (
+          <FolioSigningAssetsWorkspace
+            title="印章与签名"
+            sourceApp="seal"
+            toastEventName="seal:toast"
+            onAssetMutated={() => void loadBootstrap(true)}
+          />
+        ) : (
         <Page
           title={activeViewTitle}
-          action={!activeViewAccessible ? null : activeView === 'assets' ? (
-            <>
-              <Button disabled={!canManageStampAssets || isSaving} icon={<Stamp size={15} />} onClick={openNewStampDialog}>
-                新增印章
-              </Button>
-              <Button disabled={!canManageAssetFolders || isSaving} icon={<FolderPlus size={15} />} variant="primary" onClick={openNewFolderDialog}>
-                新增文件夹
-              </Button>
-            </>
-          ) : activeView === 'workbench' ? (
+          action={!activeViewAccessible ? null : activeView === 'workbench' ? (
             <>
               {canCreateCases ? (
                 <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
@@ -983,6 +1019,7 @@ export default function App() {
           </ModalActions>
         </Modal>
         </Page>
+        )}
       </ContentRefreshTransition>
     </AppShell>}</FeishuSettingsProvider></AccountThemeProvider>
   )

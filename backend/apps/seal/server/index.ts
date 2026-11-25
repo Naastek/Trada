@@ -1,4 +1,6 @@
 import { createIdentityBridge } from '@trada/feishu-identity/client'
+import pg from 'pg'
+import { ensureCoreSchema } from '@trada/core-db'
 import { createApp } from './createApp.js'
 import { ensureDefaultSealAssets } from './defaultAssets.js'
 import { createPdfConverter } from './documentConverter.js'
@@ -13,6 +15,10 @@ const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 
 const repository = createRepository({ sqlitePath: config.sqlitePath, storageDir: config.storageDir })
+const corePool = config.coreDatabaseUrl ? new pg.Pool({ connectionString: config.coreDatabaseUrl }) : undefined
+if (corePool) {
+  await ensureCoreSchema(corePool)
+}
 const listEligibleSealUsers = config.platformAuthVerifyUrl
   ? () => fetchPassAuthSealUsers({
       internalToken: config.internalPlatformToken,
@@ -53,6 +59,7 @@ const feishuRetryTimer = setInterval(() => {
 }, 60_000)
 feishuRetryTimer.unref()
 const app = createApp(repository, {
+  corePool,
   internalPlatformToken: config.internalPlatformToken,
   pdfConverter,
   previewPdfRenderer,
@@ -78,9 +85,11 @@ function shutdown() {
   isShuttingDown = true
   clearInterval(feishuRetryTimer)
   server.close(() => {
-    feishuStore.close()
-    repository.close()
-    process.exit(0)
+    void Promise.resolve(corePool?.end()).catch(() => {}).finally(() => {
+      feishuStore.close()
+      repository.close()
+      process.exit(0)
+    })
   })
 }
 

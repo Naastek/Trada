@@ -1,4 +1,5 @@
 import { SharedIdentityError } from '@trada/feishu-identity'
+import type { Queryable } from '@trada/core-db'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 import express from 'express'
@@ -8,6 +9,7 @@ import type {
 SealCaseRecord
 } from '../shared/types.js'
 import { attachActor,requireActor,type AuthenticatedRequest,type AuthOptions } from './auth.js'
+import { SealCoreSigningAssetStore } from './coreSigningAssets.js'
 import { createPdfConverter,type PdfConverter } from './documentConverter.js'
 import { FeishuApprovalImporter } from './feishuIntegration.js'
 import { HttpError } from './httpError.js'
@@ -27,6 +29,7 @@ import { renderSealedPdf } from './sealPdf.js'
 
 
 export interface CreateAppOptions extends AuthOptions {
+  corePool?: Queryable
   internalPlatformToken?: string
   pdfConverter?: PdfConverter
   pdfRenderer?: typeof renderSealedPdf
@@ -154,13 +157,15 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
   registerSealFeishuIdentityRoutes(app,repository,options.feishuImporter)
 
-  registerSealIntegrationRoutes(app, { repository, options, isSealAdmin, eligibleTransferUsers })
+  const coreSigningAssets = options.corePool ? new SealCoreSigningAssetStore(options.corePool, repository) : undefined
+
+  registerSealIntegrationRoutes(app, { repository, options, isSealAdmin, eligibleTransferUsers, coreSigningAssets })
 
   registerSealCaseRoutes(app, { repository, options, pdfConverter, isSealAdmin, eligibleTransferUsers, refreshFeishuPreview, requireManualUploads })
 
-  registerSealFinalizeRoutes(app, { repository, options, pdfRenderer })
+  registerSealFinalizeRoutes(app, { repository, options, pdfRenderer, coreSigningAssets })
 
-  registerSealAssetRoutes(app, { repository })
+  registerSealAssetRoutes(app, { repository, coreSigningAssets })
 
   app.use('/api', (_request, response) => {
     response.status(404).json({ message: '接口不存在' })

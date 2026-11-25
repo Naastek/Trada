@@ -9,6 +9,8 @@ ExportDocumentInput,
 FolioDocumentSnapshotReference
 } from '../shared/types.js'
 import type { CreateAppOptions } from './createApp.js'
+import type { CoreQueryable } from './coreFolioReader.js'
+import { listCoreFormDeskSigningPresets } from './coreSigningAssets.js'
 import { createDocumentFolioSnapshotResolver } from './documentFolioSnapshots.js'
 import { documentExportFingerprint,documentExportId,frozenDocumentExportFilename,knownRequestError,permissionOptions,readDeliveryIndex,repositoryUserForRequest,requirePermissions,sideFromParam,type AuthenticatedRequest } from './formdeskFields.js'
 import { HttpError } from './httpError.js'
@@ -18,8 +20,20 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
   repository: Repository
   renderPdf: NonNullable<CreateAppOptions["renderPdf"]>
   folioDocumentSnapshots: ReturnType<typeof createDocumentFolioSnapshotResolver>
+  corePool?: CoreQueryable
 }) {
-  const { repository, renderPdf, folioDocumentSnapshots } = ctx
+  const { repository, renderPdf, folioDocumentSnapshots, corePool } = ctx
+  async function loadSigningPresets(authRequest: AuthenticatedRequest, user: ReturnType<typeof repositoryUserForRequest>, serviceCompanyIds: string[]) {
+    const sharedOnly = Boolean(authRequest.readonlyPreview)
+    const localPresets = repository.listSigningPresets(user, { sharedOnly })
+    if (!corePool) return localPresets
+    return listCoreFormDeskSigningPresets(corePool, user, {
+      authUserId: authRequest.previewUser ? undefined : authRequest.platformAccess?.accountId,
+      sharedOnly,
+      visibleServiceCompanyIds: new Set(serviceCompanyIds),
+      fallbackPresets: localPresets,
+    })
+  }
   app.post('/api/folio-document-snapshots', async (request, response, next) => {
     try {
       const authRequest = request as AuthenticatedRequest
@@ -49,7 +63,11 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
           operatorName: currentUser.name,
           operatorPhone: currentUser.phone,
         },
-        signingPresets: repository.listSigningPresets(dataAccessUser, { sharedOnly: Boolean((request as AuthenticatedRequest).readonlyPreview) }),
+        signingPresets: await loadSigningPresets(
+          request as AuthenticatedRequest,
+          dataAccessUser,
+          snapshots.masterData.serviceCompanies.map((c) => c.id),
+        ),
       }
 
       response.json(
@@ -119,7 +137,11 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
             operatorName: currentUser.name,
             operatorPhone: currentUser.phone,
           },
-          signingPresets: repository.listSigningPresets(dataAccessUser, { sharedOnly: Boolean((request as AuthenticatedRequest).readonlyPreview) }),
+          signingPresets: await loadSigningPresets(
+          request as AuthenticatedRequest,
+          dataAccessUser,
+          snapshots.masterData.serviceCompanies.map((c) => c.id),
+        ),
         }
         if (
           draftRequiresContract(snapshots.resolvedDraft, bootstrap.masterData.products) &&

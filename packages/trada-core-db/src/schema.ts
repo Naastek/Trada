@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
+  boolean,
   check,
   date,
   index,
@@ -272,6 +273,55 @@ export const folioAuditLogs = folioSchema.table(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('idx_folio_audit_logs_target').on(table.targetType, table.targetId)],
+)
+
+export const folioSigningAssetFolders = folioSchema.table(
+  'signing_asset_folders',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').notNull().default('stamp'),
+    name: text('name').notNull(),
+    entityId: text('entity_id').references(() => folioRecords.id),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('uq_folio_signing_asset_folders_kind_name').on(table.kind, table.name),
+    check('chk_folio_signing_asset_folders_kind', sql`${table.kind} in ('stamp')`),
+  ],
+)
+
+export const folioSigningAssets = folioSchema.table(
+  'signing_assets',
+  {
+    id: text('id').primaryKey(),
+    assetId: text('asset_id').notNull(),
+    kind: text('kind').notNull(),
+    name: text('name').notNull(),
+    folderId: text('folder_id').notNull().default(''),
+    entityId: text('entity_id').notNull().default(''),
+    ownerAuthUserId: text('owner_auth_user_id').notNull().default(''),
+    imageData: text('image_data').notNull(),
+    imageHash: text('image_hash').notNull().default(''),
+    imageSizeBytes: integer('image_size_bytes').notNull().default(0),
+    widthPx: integer('width_px').notNull().default(0),
+    heightPx: integer('height_px').notNull().default(0),
+    defaultRotation: integer('default_rotation').notNull().default(0),
+    documentSides: jsonb('document_sides').$type<string[]>().notNull().default(['pickup', 'delivery']),
+    defaultLayers: jsonb('default_layers').$type<Record<string, unknown> | null>(),
+    isDefault: boolean('is_default').notNull().default(false),
+    enabled: boolean('enabled').notNull().default(true),
+    cropSourceVersionId: text('crop_source_version_id'),
+    sourceApp: text('source_app').notNull().default('folio'),
+    ...timestamps,
+  },
+  (table) => [
+    index('idx_folio_signing_assets_asset_created').on(table.assetId, table.createdAt),
+    index('idx_folio_signing_assets_kind_enabled').on(table.kind, table.enabled),
+    index('idx_folio_signing_assets_owner').on(table.ownerAuthUserId),
+    index('idx_folio_signing_assets_entity').on(table.entityId),
+    index('idx_folio_signing_assets_folder').on(table.folderId),
+    check('chk_folio_signing_assets_kind', sql`${table.kind} in ('stamp', 'signature')`),
+  ],
 )
 
 /**

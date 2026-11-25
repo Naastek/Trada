@@ -11,7 +11,7 @@ import { MobileConnectionStatus, SidebarUserMenu, SidebarUserMenuAction } from '
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
-import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
+import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, Stamp, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -36,6 +36,7 @@ import { FolioGroupComboBox } from './FolioGroupComboBox'
 import { FolioHistory } from './FolioHistory'
 import { FolioHistoryPage } from './FolioHistoryPage'
 import { FolioTasksPage } from './FolioTasksPage'
+import { FolioSigningAssetsWorkspace } from '../../../integrations/folioCatalog'
 import { EntityContacts } from './EntityContacts'
 import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
 
@@ -45,7 +46,7 @@ const APP_SWITCH_OPTIONS = appSwitchOptionsFor('folio')
 const TOAST_EVENT = 'folio:toast'
 const toast = createToastDispatcher(TOAST_EVENT)
 const CATALOG_ICONS = { groups: UsersRound, entities: Building2, products: Package, skus: Boxes, locations: Warehouse, contracts: FileCheck2 } as const
-const ACTIVITY_VIEWS = new Set(['history', 'tasks'])
+const ACTIVITY_VIEWS = new Set(['history', 'tasks', 'signing-assets'])
 type View = string
 type Draft = Record<string, unknown>
 type RowDraft = {
@@ -820,7 +821,7 @@ export default function App() {
     const active = view === item.key
     const className = mobile ? `mobile-menu__item${active ? ' mobile-menu__item--active' : ''}` : `nav-item${active ? ' nav-item--active' : ''}`
     return <button aria-current={active ? 'page' : undefined} className={className} disabled={saving || uploading} key={item.key} title={item.label} type="button" onClick={() => void chooseView(item.key)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{item.label}</span></button>
-  })}{[{ key: 'history', label: '修改记录', Icon: History }, { key: 'tasks', label: '待处理事项', Icon: ListTodo }].map(({ key, label, Icon }) => {
+  })}{[{ key: 'signing-assets', label: '印章与签名', Icon: Stamp }, { key: 'history', label: '修改记录', Icon: History }, { key: 'tasks', label: '待处理事项', Icon: ListTodo }].map(({ key, label, Icon }) => {
     const active = view === key
     const className = mobile ? `mobile-menu__item${active ? ' mobile-menu__item--active' : ''}` : `nav-item${active ? ' nav-item--active' : ''}`
     return <button aria-current={active ? 'page' : undefined} className={className} disabled={saving || uploading} key={key} title={key === 'tasks' && taskCountsError ? '待处理事项，数量暂未更新' : label} type="button" onClick={() => void chooseView(key)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span>{key === 'tasks' && taskCounts ? <PendingCountBadge count={taskCounts.pending} label="事项" /> : null}</button>
@@ -1084,7 +1085,9 @@ export default function App() {
   }
   const activityErrors = ACTIVITY_VIEWS.has(view) ? <>{logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && !editorOpen ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}</> : null
   const activityHeader = <>{syncReadout}{secondaryActions}{activityErrors}</>
-  const content = view === 'history' ? <FolioHistoryPage header={activityHeader} boot={boot} onOpenRecord={openActivityRecord} /> : view === 'tasks' && readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : view === 'tasks' ? <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load(); void loadTaskCounts() }} /> : workspace
+  const content = view === 'signing-assets'
+    ? <FolioSigningAssetsWorkspace title="印章与签名" sourceApp="folio" toastEventName={TOAST_EVENT} />
+    : view === 'history' ? <FolioHistoryPage header={activityHeader} boot={boot} onOpenRecord={openActivityRecord} /> : view === 'tasks' && readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : view === 'tasks' ? <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load(); void loadTaskCounts() }} /> : workspace
   if (embedCreateMode) {
     return <main className="folio-embedded folio-embed-create">
       {!canCreateMasterData || !catalog ? (

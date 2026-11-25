@@ -240,7 +240,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   registerFormdeskMasterDataRoutes(app, { repository, corePool })
 
-  registerFormdeskDocumentRoutes(app, { repository, renderPdf, folioDocumentSnapshots })
+  registerFormdeskDocumentRoutes(app, { repository, renderPdf, folioDocumentSnapshots, corePool })
 
   app.use('/api', (_request, response) => {
     response.status(404).json({ message: '接口不存在' })

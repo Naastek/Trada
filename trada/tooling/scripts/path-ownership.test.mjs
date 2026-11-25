@@ -55,7 +55,7 @@ test('verify.mjs maps frontend integrations, docs/ops contracts, config-presets 
   const folioCatalogPlan = plan('frontend/integrations/folioCatalog/api.ts')
   assert.equal(folioCatalogPlan.scope, 'affected')
   assert.deepEqual(folioCatalogPlan.unmapped, [])
-  for (const ws of ['frontend/apps/folio', 'frontend/apps/formdesk', 'frontend/apps/richer', 'frontend/apps/stoka', 'frontend/apps/label']) {
+  for (const ws of ['frontend/apps/folio', 'frontend/apps/formdesk', 'frontend/apps/richer', 'frontend/apps/stoka', 'frontend/apps/label', 'frontend/apps/seal']) {
     assert.ok(folioCatalogPlan.workspaces.includes(ws), `expected ${ws} in folioCatalog plan`)
   }
   assert.ok(!folioCatalogPlan.workspaces.includes('frontend/apps/calculator'))
@@ -100,7 +100,7 @@ test('app-release-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-
 
   const folioCatalogResult = planAppRelease(base, makeCandidate('frontend/integrations/folioCatalog/api.ts'), manifest)
   assert.equal(folioCatalogResult.mode, 'frontend')
-  assert.deepEqual([...folioCatalogResult.apps].sort(), ['folio', 'formdesk', 'label', 'richer', 'stoka'])
+  assert.deepEqual([...folioCatalogResult.apps].sort(), ['folio', 'formdesk', 'label', 'richer', 'seal', 'stoka'])
   assert.ok(!folioCatalogResult.reasons.includes('unknown-path-changed'))
 
   const passAuthSessionResult = planAppRelease(base, makeCandidate('frontend/integrations/passAuthSession.ts'), manifest)
@@ -114,5 +114,5 @@ test('app-release-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-
   assert.equal(coreDbMigrationResult.mode, 'full')
   assert.equal(coreDbMigrationResult.requiresConfirmation, true)
   assert.ok(coreDbMigrationResult.reasons.includes('migration-review-required'))
-  assert.deepEqual([...coreDbMigrationResult.apps].sort(), ['folio', 'formdesk', 'richer', 'stoka'])
+  assert.deepEqual([...coreDbMigrationResult.apps].sort(), ['folio', 'formdesk', 'richer', 'seal', 'stoka'])
 })

@@ -13,6 +13,7 @@ import { localHttpOrigin, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopolog
 import type { FeishuConnectionConfig } from './feishuIntegration.js'
 
 export interface RuntimeConfig {
+  coreDatabaseUrl?: string
   host: string
   internalPlatformToken: string
   libreOfficeBin: string
@@ -145,6 +146,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
   )
 
   return {
+    coreDatabaseUrl: env.CORE_DATABASE_URL?.trim() || env.DATABASE_URL?.trim() || undefined,
     host: env.HOST?.trim() || '127.0.0.1',
     internalPlatformToken: internalPlatformToken || 'dev-internal-token',
     libreOfficeBin: env.LIBREOFFICE_BIN?.trim() || 'soffice',

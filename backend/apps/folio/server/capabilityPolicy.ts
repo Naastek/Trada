@@ -15,16 +15,26 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
     if (path === '/history' || /^\/records\/[^/]+\/[^/]+\/history$/.test(path)) return ['history.view']
     if (/^\/contacts(?:\/[^/]+\/revisions)?$/.test(path)) return ['contacts.view']
     if (/^\/tasks(?:\/[^/]+\/assignees|\/counts)?$/.test(path)) return ['tasks.view']
+    if (path === '/signing-assets' || path === '/signing-asset-folders' || /^\/signing-assets\/[^/]+\/image$/.test(path)) return ['records.view']
     if (path === '/source' || path === '/sync' || /^\/(?:records\/[^/]+\/[^/]+(?:\/impact)?|attachments\/[^/]+|requests\/[^/]+)$/.test(path)) return ['records.view']
   }
   if (method === 'POST') {
     if (path === '/contacts') return ['contacts.create']
+    if (path === '/signing-asset-folders') return ['records.edit']
+    if (path === '/signing-assets' || /^\/signing-assets\/[^/]+\/replacement$/.test(path)) return ['records.view']
     if (/^\/records\/[^/]+$/.test(path)) return ['records.create']
     if (/^\/tasks\/[^/]+\/read$/.test(path)) return ['tasks.view']
     if (/^\/tasks\/[^/]+\/(assign|transfer)$/.test(path)) return ['tasks.manage']
     if (/^\/tasks\/[^/]+\/resolve$/.test(path)) return ['tasks.manage', 'records.edit']
     if (path === '/attachments') return ['attachments.upload']
     if (path === '/read-model/run' || path === '/sync/run' || /^\/sync\/(?:missing\/[^/]+\/archive|uncertain\/[^/]+\/resolve|conflicts\/[^/]+\/resolve)$/.test(path)) return ['sync.run']
+  }
+  if (method === 'PATCH') {
+    if (/^\/signing-asset-folders\/[^/]+$/.test(path)) return ['records.edit']
+    if (/^\/signing-assets\/[^/]+$/.test(path)) return ['records.view']
+  }
+  if (method === 'DELETE') {
+    if (/^\/signing-assets\/[^/]+$/.test(path)) return ['records.view']
   }
   if (method === 'PUT' && /^\/contacts\/[^/]+$/.test(path)) return ['contacts.edit']
   if (method === 'PUT' && /^\/records\/[^/]+\/[^/]+$/.test(path)) return ['records.edit']
