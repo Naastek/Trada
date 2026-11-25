@@ -106,20 +106,38 @@ describe('createApp', () => {
       { name: '当前主体', shortName: '当前' },
       { name: 'folio-service-freeze', shortName: 'folio-service-freeze' },
     )
-    repository.activateFolioRecord('serviceCompanies', provision.record.id)
+    repository.archiveLegacyFolioAlias('serviceCompanies', provision.record.id, 'folio-service-freeze')
     const renderPdf = vi.fn<PdfRenderer>(async () => Buffer.from('%PDF-1.4 frozen'))
+    const draft = buildExportDraft({ serviceCompanyId: provision.record.id, pickupServiceCompanyId: provision.record.id, deliveryServiceCompanyId: provision.record.id })
+    const coreRows = [
+      {
+        id: 'folio-service-freeze',
+        kind: 'entities',
+        code: 'ENT-7',
+        version: 7,
+        availability: 'available',
+        fields: { 全名: '冻结主体', 简称: '冻结', 主体用途: ['我方主体'], 资料状态: '正常' },
+      },
+      {
+        id: draft.customerId,
+        kind: 'entities',
+        code: 'ENT-CUST-1',
+        version: 1,
+        availability: 'available',
+        fields: { 全名: '默认客户', 简称: '默认客户', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '正常' },
+      },
+      {
+        id: draft.productId,
+        kind: 'products',
+        code: 'PROD-1',
+        version: 1,
+        availability: 'available',
+        fields: { 产品全名: '默认产品', 产品名称: '默认产品', 规格名称: '10kg/箱', 资料状态: '正常' },
+      },
+    ]
     const coreQuery = vi.fn(async (sql: string) => {
       if (sql.includes('from folio.contracts')) return { rows: [] }
-      return {
-        rows: [{
-          id: 'folio-service-freeze',
-          kind: 'entities',
-          code: 'ENT-7',
-          version: 7,
-          availability: 'available',
-          fields: { 全名: '冻结主体', 简称: '冻结', 主体用途: ['我方主体'], 资料状态: '正常' },
-        }],
-      }
+      return { rows: coreRows }
     })
     const app = await createTestApp(repository, {
       renderPdf,
@@ -129,7 +147,6 @@ describe('createApp', () => {
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
     const exportId = 'export-freeze-batch-0001'
-    const draft = buildExportDraft({ serviceCompanyId: provision.record.id, pickupServiceCompanyId: provision.record.id, deliveryServiceCompanyId: provision.record.id })
 
     await agent.post('/api/document-export/pdf/pickup').send({ draft, exportId, signatureLayers: { pickup: [], delivery: [] } }).expect(200)
     await agent.post('/api/document-export/pdf/delivery').send({ draft, exportId, signatureLayers: { pickup: [], delivery: [] } }).expect(200)
@@ -142,7 +159,7 @@ describe('createApp', () => {
     expect(evidence.actor_user_id).toBe(repository.getUserByUsername(adminUsername)?.id)
     expect(JSON.parse(evidence.resolved_json).pickupDocument.serviceCompanyName).toBe('冻结主体')
     expect(files).toEqual([{ side: 'delivery' }, { side: 'pickup' }])
-    repository.setFolioAvailability('serviceCompanies', provision.record.id, 'archived', { name: 'folio-service-freeze', shortName: 'folio-service-freeze' })
+    coreRows[0].availability = 'archived'
     await agent.post('/api/document-export/pdf/pickup').send({ draft, exportId, signatureLayers: { pickup: [], delivery: [] } }).expect(403)
     expect(renderPdf).toHaveBeenCalledTimes(2)
   })

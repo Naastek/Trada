@@ -541,6 +541,72 @@ export function createBlankDraftValues(
   return syncDraftFromLineItems(applyCustomerServiceCompanyDefaults(values, bootstrap), bootstrap)
 }
 
+const DRAFT_BUSINESS_CONTENT_FIELDS = [
+  'productId',
+  'pickupWarehouseName',
+  'originName',
+  'destinationName',
+  'receiverWarehouseName',
+  'receiverName',
+  'receiverPhone',
+  'receiverAddress',
+  'vehicleNumber',
+  'vehicleType',
+  'driverName',
+  'driverPhone',
+  'driverIdCard',
+  'pickupTonnage',
+  'deliveryTonnage',
+  'pickupQuantity',
+  'deliveryQuantity',
+  'shipmentQuantity',
+  'batch',
+  'upstreamContractNumber',
+  'downstreamContractNumber',
+  'customerReceivingTime',
+  'pickupNotes',
+  'deliveryNotes',
+] as const
+
+const LINE_ITEM_BUSINESS_CONTENT_FIELDS = [
+  'productId',
+  'destinationName',
+  'receiverWarehouseName',
+  'receiverName',
+  'receiverPhone',
+  'receiverAddress',
+  'customerReceivingTime',
+  'vehicleNumber',
+  'vehicleType',
+  'driverName',
+  'driverPhone',
+  'driverIdCard',
+  'pickupTonnage',
+  'deliveryTonnage',
+  'pickupQuantity',
+  'deliveryQuantity',
+  'shipmentQuantity',
+  'batch',
+  'pickupNotes',
+  'deliveryNotes',
+] as const
+
+export function hasDraftBusinessContent(values: DraftFormValues | null | undefined): boolean {
+  if (!values) {
+    return false
+  }
+
+  for (const field of DRAFT_BUSINESS_CONTENT_FIELDS) {
+    if (values[field].trim() !== '') {
+      return true
+    }
+  }
+
+  return values.lineItems.some((item) =>
+    LINE_ITEM_BUSINESS_CONTENT_FIELDS.some((field) => (item[field] ?? '').trim() !== ''),
+  )
+}
+
 export function draftRequiresContract(
   values: DraftFormValues,
   products?: ProductRecord[],

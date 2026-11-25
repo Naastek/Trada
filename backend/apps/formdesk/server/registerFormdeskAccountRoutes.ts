@@ -31,7 +31,7 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
     response.json({ user: { id: user.id, username: user.username, name: user.name, role: user.role } })
   })
 
-  app.get('/api/bootstrap', async (request, response) => {
+  app.get('/api/bootstrap', async (request, response, next) => {
     const authRequest = request as AuthenticatedRequest
     const authenticatedUser = requireUser(authRequest)
     const currentUser = effectiveUser(authRequest)
@@ -52,23 +52,35 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
       return
     }
 
-    const baseBootstrap = buildBootstrap(repository, authRequest)
-    if (ctx.corePool || ctx.loadReceivingCatalog) {
+    if (ctx.corePool) {
       response.removeHeader('ETag')
       response.setHeader('Cache-Control', 'private, no-store')
       try {
+        const baseBootstrap = buildBootstrap(repository, authRequest, { skipLocalMasterData: true })
         const catalog = ctx.loadReceivingCatalog ? await ctx.loadReceivingCatalog() : undefined
-        const overlaidBootstrap = ctx.corePool
-          ? {
-              ...baseBootstrap,
-              masterData: await overlayCoreMasterData(ctx.corePool, baseBootstrap.masterData, {
-                repository,
-                user: currentUser,
-                catalog,
-              }),
-            }
-          : baseBootstrap
-        const bootstrap = ctx.corePool && catalog
+        const emptyMasterData = {
+          customers: [],
+          serviceCompanies: [],
+          upstreamCompanies: [],
+          products: [],
+          contracts: [],
+          warehouses: [],
+        }
+        const coreMasterData = await overlayCoreMasterData(ctx.corePool, emptyMasterData, {
+          repository,
+          user: currentUser,
+          catalog,
+        })
+        const hiddenHeaders = repository.listUserMasterDataPreferenceHiddenKeys(currentUser.id).serviceCompanies
+        const hiddenServiceCompanyIds = coreMasterData.serviceCompanies
+          .filter((company) => hiddenHeaders.includes(`local:${company.id}`) || hiddenHeaders.includes(`folio:${company.id}`))
+          .map((company) => company.id)
+        const overlaidBootstrap = {
+          ...baseBootstrap,
+          hiddenServiceCompanyIds,
+          masterData: coreMasterData,
+        }
+        const bootstrap = catalog
           ? canonicalizeBootstrapForCore(overlaidBootstrap, catalog)
           : overlaidBootstrap
         if (catalog) {
@@ -76,6 +88,19 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
         } else {
           response.json(bootstrap)
         }
+      } catch (error) {
+        next(error instanceof HttpError ? error : new HttpError(503, 'Folio 核心资料库暂不可用，请稍后重试。'))
+      }
+      return
+    }
+
+    const baseBootstrap = buildBootstrap(repository, authRequest)
+    if (ctx.loadReceivingCatalog) {
+      response.removeHeader('ETag')
+      response.setHeader('Cache-Control', 'private, no-store')
+      try {
+        const catalog = await ctx.loadReceivingCatalog()
+        response.json({ ...baseBootstrap, receivingRelations: receivingRelations(baseBootstrap, catalog) })
       } catch {
         response.json({ ...baseBootstrap, receivingRelations: [], receivingRelationsError: '收货资料关系加载失败，请稍后重试。' })
       }

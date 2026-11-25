@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -9,7 +9,7 @@ import { resolveDocument } from '../shared/documentResolver'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers'
 import { type BootstrapPayload, type SignatureLayer, type SignatureLayerState } from '../shared/types'
 import { selectChoice } from './testChoice'
-import { render, createBootstrap, installAppTestMocks, appStyles, sharedComponentStyles } from '../tests/fixtures/appTestFixtures'
+import { render, createBootstrap, installAppTestMocks, appStyles } from '../tests/fixtures/appTestFixtures'
 
 describe('App', () => {
   let bootstrap: BootstrapPayload
@@ -78,24 +78,6 @@ function SigningPreviewHarness() {
   )
 }
 
-  it('routes shared-data maintenance to Folio and keeps contracts local', async () => {
-    const { container } = render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '产品' }))
-    expect(screen.getByRole('link', { name: '查看产品资料' })).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=products'))
-    expect(screen.queryByRole('button', { name: '新建产品' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '选用 Folio 产品' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '在 Folio 新建产品' })).not.toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '产品名称' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '我的常用' })).toBeInTheDocument()
-    expect(screen.queryByRole('columnheader', { name: '可见用户' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /删除产品/ })).not.toBeInTheDocument()
-    expect(container.querySelector('.settings-form-panel')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '合同' }))
-    expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
-    expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]).includes('/trada/richer'))).toBe(false)
-  })
-
   it('defaults product selection to personal favourites and can show all products', async () => {
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       if (String(input).endsWith('/api/bootstrap')) {
@@ -129,279 +111,6 @@ function SigningPreviewHarness() {
     expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('食用油（特级食用油）')
   })
 
-  it('lets a user select an unbound Folio product from the document flow and binds its stable ID once', async () => {
-    const folioProduct = {
-      id: 'folio-product-direct',
-      kind: 'products',
-      version: 7,
-      availability: 'available',
-      fields: { 产品名称: '共同资料起酥油', 资料状态: '使用中' },
-    }
-    const boundProduct = {
-      id: 'product-folio-direct',
-      officialName: '共同资料起酥油',
-      aliasName: '',
-      specification: '',
-      unit: '',
-      requiresContract: true,
-    }
-    const refreshed = {
-      ...bootstrap,
-      masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, boundProduct] },
-    }
-    const fetchMock = vi.mocked(fetch)
-    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url.includes('/api/folio-catalog?resource=products')) {
-        return new Response(JSON.stringify({ records: [folioProduct], boundRecordIds: [], bindings: [] }), { status: 200 })
-      }
-      if (url.endsWith('/api/folio-bindings/products') && init?.method === 'POST') {
-        return new Response(JSON.stringify({ record: boundProduct }), { status: 201 })
-      }
-      if (url.endsWith('/api/bootstrap')) {
-        return new Response(JSON.stringify(refreshed), { status: 200 })
-      }
-      if (url.includes('/api/folio-catalog')) {
-        return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }), { status: 200 })
-      }
-      return new Response('{}', { status: 200 })
-    })
-
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
-    await userEvent.click(await screen.findByRole('option', { name: '共同资料起酥油（共同资料）' }))
-
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('共同资料起酥油'))
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/trada/formdesk/api/folio-bindings/products',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ folioRecordId: folioProduct.id, recordVersion: folioProduct.version }),
-      }),
-    )
-  })
-
-  it('does not load or show unbound Folio products when product write permission is absent', async () => {
-    const limitedBootstrap: BootstrapPayload = {
-      ...bootstrap,
-      currentUser: {
-        ...bootstrap.currentUser,
-        modulePermissions: {
-          mode: 'role-defaults-plus-overrides', role: 'admin', locked: false,
-          defaultPermissionKeys: [], overrides: { allow: [], deny: [] },
-          effectivePermissionKeys: ['formdesk.page.draft', 'formdesk.masterData.products.read'],
-        },
-      },
-    }
-    const folioProduct = { id: 'folio-product-read-only', kind: 'products', version: 1, availability: 'available', fields: { 产品名称: '不可接入产品', 资料状态: '使用中' } }
-    const fetchMock = vi.mocked(fetch)
-    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.endsWith('/api/bootstrap')) return new Response(JSON.stringify(limitedBootstrap), { status: 200 })
-      if (url.includes('/api/folio-catalog?resource=products')) return new Response(JSON.stringify({ records: [folioProduct], boundRecordIds: [], bindings: [] }), { status: 200 })
-      return new Response('{}', { status: 200 })
-    })
-
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
-
-    expect(screen.queryByRole('option', { name: '不可接入产品（共同资料）' })).not.toBeInTheDocument()
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/folio-catalog?resource=products'))).toBe(false)
-  })
-
-  it('offers an unbound SKU separately from its already-bound sibling', async () => {
-    const product = {
-      id: 'folio-product-sku',
-      kind: 'products',
-      version: 2,
-      availability: 'available',
-      fields: { 产品名称: '共同资料起酥油', 资料状态: '使用中' },
-    }
-    const skuA = {
-      id: 'folio-sku-a',
-      kind: 'skus',
-      version: 3,
-      availability: 'available',
-      fields: { 所属产品: [product.id], 规格名称: '16kg/箱', 资料状态: '使用中' },
-    }
-    const skuB = {
-      id: 'folio-sku-b',
-      kind: 'skus',
-      version: 4,
-      availability: 'available',
-      fields: { 所属产品: [product.id], 规格名称: '8kg/箱', 资料状态: '使用中' },
-    }
-    const boundProduct = { id: 'product-folio-sku-b', officialName: '共同资料起酥油', aliasName: '', specification: '8kg/箱', unit: '', requiresContract: true }
-    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url.includes('/api/folio-catalog?resource=products')) {
-        return new Response(JSON.stringify({ records: [product, skuA, skuB], boundRecordIds: [skuA.id], bindings: [] }), { status: 200 })
-      }
-      if (url.includes('/api/folio-catalog?resource=customers')) return new Response('{}', { status: 403 })
-      if (url.endsWith('/api/folio-bindings/products') && init?.method === 'POST') {
-        return new Response(JSON.stringify({ record: boundProduct }), { status: 201 })
-      }
-      if (url.endsWith('/api/bootstrap')) {
-        return new Response(JSON.stringify({ ...bootstrap, masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, boundProduct] } }), { status: 200 })
-      }
-      if (url.includes('/api/folio-catalog')) return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }), { status: 200 })
-      return new Response('{}', { status: 200 })
-    })
-
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
-    expect(await screen.findByRole('option', { name: '共同资料起酥油（8kg/箱，共同资料）' })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: '共同资料起酥油（16kg/箱，共同资料）' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('option', { name: '共同资料起酥油（8kg/箱，共同资料）' }))
-
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('共同资料起酥油'))
-    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      '/trada/formdesk/api/folio-bindings/products',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ folioRecordId: skuB.id, recordVersion: skuB.version }) }),
-    )
-  })
-
-  it('selects a single canonical product and shows its complete name after binding', async () => {
-    const product = { id: 'folio-product-8', kind: 'products', version: 3, availability: 'available', legacySkuRecordIds: ['old-sku-8'],
-      fields: { 产品名称: '共同资料起酥油', 产品全名: '共同资料起酥油 8KG/箱', 规格名称: '8KG/箱' } }
-    const sibling = { ...product, id: 'folio-product-16', legacySkuRecordIds: ['old-sku-16'],
-      fields: { ...product.fields, 产品全名: '共同资料起酥油 16KG/箱', 规格名称: '16KG/箱' } }
-    const boundProduct = { id: 'local-product-8', officialName: '共同资料起酥油', aliasName: '', specification: '8KG/箱', unit: '箱', requiresContract: true }
-    let bound = false
-    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url.includes('/api/folio-catalog?resource=products')) return Response.json({
-        records: [product, sibling],
-        boundRecordIds: bound ? [product.id] : [],
-        bindings: bound ? [{ folioRecordId: product.id, sourceRecordId: boundProduct.id }] : [],
-      })
-      if (url.endsWith('/api/folio-bindings/products') && init?.method === 'POST') {
-        bound = true
-        return Response.json({ record: boundProduct }, { status: 201 })
-      }
-      if (url.endsWith('/api/bootstrap')) return Response.json({
-        ...bootstrap,
-        masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, ...(bound ? [boundProduct] : [])] },
-      })
-      if (url.includes('/api/folio-catalog')) return Response.json({ records: [], boundRecordIds: [], bindings: [] })
-      return Response.json({})
-    })
-
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
-    expect(await screen.findByRole('option', { name: '共同资料起酥油 16KG/箱（共同资料）' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('option', { name: '共同资料起酥油 8KG/箱（共同资料）' }))
-
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('共同资料起酥油 8KG/箱'))
-    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      '/trada/formdesk/api/folio-bindings/products',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ folioRecordId: product.id, recordVersion: product.version }) }),
-    )
-  })
-
-  it('retains a hidden SKU preference when binding creates a local product', async () => {
-    const product = {
-      id: 'folio-product-sku',
-      kind: 'products',
-      version: 2,
-      availability: 'available',
-      fields: { 产品名称: '共同资料起酥油', 资料状态: '使用中' },
-    }
-    const skuA = {
-      id: 'folio-sku-a',
-      kind: 'skus',
-      version: 3,
-      availability: 'available',
-      fields: { 所属产品: [product.id], 规格名称: '16kg/箱', 资料状态: '使用中' },
-    }
-    const skuB = {
-      id: 'folio-sku-b',
-      kind: 'skus',
-      version: 4,
-      availability: 'available',
-      fields: { 所属产品: [product.id], 规格名称: '8kg/箱', 资料状态: '使用中' },
-    }
-    const boundProduct = { id: 'product-folio-sku-b', officialName: '共同资料起酥油', aliasName: '', specification: '8kg/箱', unit: '', requiresContract: true }
-    let newlyBound = false
-    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url.endsWith('/api/master-data-preferences')) return new Response(JSON.stringify({ hiddenKeys: { customers: [], serviceCompanies: [], upstreamCompanies: [], products: ['folio:folio-sku-b'], contracts: [], warehouses: [] } }))
-      if (url.includes('/api/folio-catalog?resource=products')) {
-        return new Response(JSON.stringify({ records: [product, skuA, skuB], boundRecordIds: [skuA.id, ...(newlyBound ? [skuB.id] : [])], bindings: newlyBound ? [{ folioRecordId: skuB.id, sourceRecordId: boundProduct.id }] : [] }), { status: 200 })
-      }
-      if (url.includes('/api/folio-catalog?resource=customers')) return new Response('{}', { status: 403 })
-      if (url.endsWith('/api/folio-bindings/products') && init?.method === 'POST') {
-        newlyBound = true
-        return new Response(JSON.stringify({ record: boundProduct }), { status: 201 })
-      }
-      if (url.endsWith('/api/bootstrap')) {
-        return new Response(JSON.stringify({ ...bootstrap, masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, boundProduct] } }), { status: 200 })
-      }
-      if (url.includes('/api/folio-catalog')) return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }), { status: 200 })
-      return new Response('{}', { status: 200 })
-    })
-
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '产品' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: '显示全部资料' }))
-    await userEvent.click(screen.getByRole('button', { name: '制单台' }))
-    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
-    expect(await screen.findByRole('option', { name: '共同资料起酥油（8kg/箱，共同资料）' })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: '共同资料起酥油（16kg/箱，共同资料）' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('option', { name: '共同资料起酥油（8kg/箱，共同资料）' }))
-
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('共同资料起酥油'))
-    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      '/trada/formdesk/api/folio-bindings/products',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ folioRecordId: skuB.id, recordVersion: skuB.version }) }),
-    )
-    await userEvent.click(screen.getByRole('button', { name: '产品' }))
-    await userEvent.click(screen.getByRole('button', { name: '放弃并继续' }))
-    await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
-    expect(within(screen.getByRole('dialog', { name: '显示偏好' })).getByRole('checkbox', { name: '共同资料起酥油，8kg/箱' })).not.toBeChecked()
-  })
-
-  it('keeps a later tonnage edit when an in-flight Folio product binding completes', async () => {
-    const folioProduct = {
-      id: 'folio-product-deferred',
-      kind: 'products',
-      version: 1,
-      availability: 'available',
-      fields: { 产品名称: '共同资料延迟产品', 资料状态: '使用中' },
-    }
-    const boundProduct = { id: 'product-folio-deferred', officialName: '共同资料延迟产品', aliasName: '', specification: '', unit: '', requiresContract: true }
-    let resolveBinding: ((response: Response) => void) | undefined
-    const binding = new Promise<Response>((resolve) => { resolveBinding = resolve })
-    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url.includes('/api/folio-catalog?resource=products')) return new Response(JSON.stringify({ records: [folioProduct], boundRecordIds: [], bindings: [] }), { status: 200 })
-      if (url.endsWith('/api/folio-bindings/products') && init?.method === 'POST') return binding
-      if (url.endsWith('/api/bootstrap')) return new Response(JSON.stringify({ ...bootstrap, masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, boundProduct] } }), { status: 200 })
-      if (url.includes('/api/folio-catalog')) return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }), { status: 200 })
-      return new Response('{}', { status: 200 })
-    })
-
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
-    await userEvent.click(screen.getByLabelText('第1车货物1产品'))
-    await userEvent.click(await screen.findByRole('option', { name: '共同资料延迟产品（共同资料）' }))
-    await waitFor(() => expect(resolveBinding).toBeTypeOf('function'))
-    expect(screen.getByRole('combobox', { name: '客户' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('第1车货物1提货吨数'), { target: { value: '12.5吨' } })
-    await waitFor(() => expect(screen.getByLabelText('第1车货物1提货吨数')).toHaveValue('12.5吨'))
-
-    await act(async () => { resolveBinding?.(new Response(JSON.stringify({ record: boundProduct }), { status: 201 })) })
-
-    await waitFor(() => expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent('共同资料延迟产品'))
-    expect(screen.getByLabelText('第1车货物1提货吨数')).toHaveValue('12.5吨')
-  })
-
   it('keeps the product scope switch available in multi-vehicle mode', async () => {
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       if (String(input).endsWith('/api/bootstrap')) {
@@ -421,63 +130,6 @@ function SigningPreviewHarness() {
     expect(screen.getByRole('button', { name: '仅看常用产品' })).toBeInTheDocument()
   })
 
-  it('lets admins adjust customer assignees directly on the customer page', async () => {
-    const fetchMock = vi.mocked(fetch)
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-
-    await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
-
-    const tastientRow = (await screen.findByText('塔斯汀餐饮管理有限公司')).closest('tr')
-    expect(tastientRow).not.toBeNull()
-    expect(within(tastientRow!).getByRole('checkbox', { name: 'Jessie' })).toBeChecked()
-    expect(within(tastientRow!).getByRole('checkbox', { name: '李子钊' })).not.toBeChecked()
-
-    await userEvent.click(within(tastientRow!).getByRole('checkbox', { name: '李子钊' }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/trada/formdesk/api/customer-assignments/customer-tastient',
-      expect.objectContaining({
-        method: 'PUT',
-        body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }),
-      }),
-    )
-    expect(await screen.findByText('客户权限已更新。')).toBeInTheDocument()
-  })
-
-  it('keeps subject visibility administration and product favourites separate', async () => {
-    const fetchMock = vi.mocked(fetch)
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '我方主体' }))
-    const subjectRow = (await screen.findByText('吉维尼（上海）实业发展有限公司')).closest('tr')!
-    expect(within(subjectRow).queryByRole('checkbox', { name: '李子钊' })).not.toBeInTheDocument()
-    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/api/master-data-visibility/serviceCompanies/'), expect.objectContaining({ method: 'PUT' }))
-    await userEvent.click(screen.getByRole('button', { name: '产品' }))
-    const favorite = screen.getAllByRole('checkbox', { name: '设为常用产品' })[0]!
-    await userEvent.click(favorite)
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/product-preferences/'), expect.objectContaining({ method: 'PUT', body: JSON.stringify({ favorite: true }) }))
-  })
-  it('does not offer local deletion for Folio-managed customer records', async () => {
-    const customer = bootstrap.masterData.customers.find(row => row.name === '塔斯汀餐饮管理有限公司')!
-    const fetchMock = vi.mocked(fetch)
-    const original = fetchMock.getMockImplementation()!
-    fetchMock.mockImplementation((input, init) => String(input).includes('/api/folio-catalog?resource=customers')
-      ? Promise.resolve(Response.json({
-        records: [{ id: 'managed-entity', kind: 'entities', code: 'FOL-E-000001', version: 1, availability: 'available', fields: { 全名: customer.name, 主体用途: ['往来主体'], 往来角色: ['客户'] } }],
-        bindings: [{ sourceRecordId: customer.id, folioRecordId: 'managed-entity' }], boundRecordIds: ['managed-entity'],
-      }))
-      : original(input, init))
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
-    expect(screen.queryByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '查看往来主体资料' })).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=entities'))
-    expect(screen.queryByRole('button', { name: '选用 Folio 往来主体' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '在 Folio 新建客户' })).not.toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '主体名称' })).toBeInTheDocument()
-    expect(await screen.findByRole('link', { name: 'Folio' })).toHaveAttribute('href', expect.stringContaining('record=managed-entity'))
-  })
   it('uses the shared confirmation Modal and preserves signing assets when deletion fails', async () => {
     const fetchMock = vi.mocked(fetch)
     const baseImplementation = fetchMock.getMockImplementation()!
@@ -525,49 +177,14 @@ function SigningPreviewHarness() {
     expect(screen.queryByText('签章素材已保存。')).not.toBeInTheDocument()
   })
 
-  it('keeps dense desktop tables from squeezing phone and action columns', async () => {
-    const { container } = render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-
-    await userEvent.click(screen.getByRole('button', { name: '仓库' }))
-
-    const warehouseTable = container.querySelector('.settings-data-table--warehouses')
-    expect(warehouseTable).toBeInTheDocument()
-    expect(warehouseTable?.querySelectorAll('col')).toHaveLength(10)
-    expect(screen.getByRole('columnheader', { name: '仓库名称' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '服务客户' })).toBeInTheDocument()
-    expect(warehouseTable?.querySelector('.settings-data-table__col--phone')).toBeInTheDocument()
-    const phoneCell = screen.getByText('19306220816').closest('td')
-    expect(phoneCell).toHaveClass('data-table__cell--nowrap')
-    expect(phoneCell).toHaveAttribute('data-label', '联系电话')
-    expect(warehouseTable?.querySelector('.settings-data-table__col--actions')).toBeInTheDocument()
-    expect(container.querySelector('td[data-label="详细地址"]')).not.toHaveClass('data-table__cell--nowrap')
-
-    expect(warehouseTable?.parentElement).toHaveClass('table-viewport', 'settings-table-viewport')
-    expect(sharedComponentStyles).toMatch(/\.table-viewport\s*\{[^}]*overflow:\s*auto/s)
-    expect(sharedComponentStyles).toMatch(/\.table-viewport\s*>\s*table\s*\{[^}]*width:\s*max-content/s)
-    expect(appStyles).toMatch(/\.data-table th,\s*\.data-table td\s*\{[^}]*word-break:\s*normal/s)
-    expect(appStyles).not.toMatch(/\.data-table th,\s*\.data-table td\s*\{[^}]*word-break:\s*(?:break-all|break-word)/s)
-    expect(appStyles).toContain('.data-table__cell--nowrap')
-    expect(appStyles).toContain('word-break: keep-all')
-    expect(appStyles).toContain('.settings-data-table--warehouses')
-    expect(appStyles).toMatch(/\.settings-data-table--warehouses\s*\{[^}]*min-width:\s*1280px/s)
-
-    await userEvent.click(screen.getByRole('button', { name: '账号' }))
-
-    expect(screen.getByRole('heading', { name: '当前账号' })).toBeInTheDocument()
-    expect(container.querySelector('.accounts-table')).not.toBeInTheDocument()
-    expect(appStyles).toContain('.account-profile-list')
-  })
-
   it('exports only FormDesk contracts, business settings and signing data from app settings', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '设置' }))
+    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
+    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: '数据导出' }))
 
-    expect(screen.getByRole('heading', { name: '设置' })).toBeInTheDocument()
-    expect(screen.queryByText('应用设置')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '数据导出' })).toBeInTheDocument()
     expect(screen.getByText('客户配置 2')).toBeInTheDocument()
     expect(screen.getByText('签章 3')).toBeInTheDocument()
@@ -744,19 +361,6 @@ function SigningPreviewHarness() {
     expect(screen.queryByRole('option', { name: '默认图章（默认）' })).not.toBeInTheDocument()
   })
 
-  it('keeps one-time stamp choices in the workbench while subjects open in Folio', async () => {
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
-    expect(screen.getByRole('checkbox', { name: '提货单使用主体用章' })).toBeChecked()
-    await userEvent.click(screen.getByRole('button', { name: '我方主体' }))
-    expect(screen.getByRole('link', { name: '查看我方主体资料' })).toHaveAttribute('href', expect.stringContaining('/trada/folio/?view=entities'))
-    expect(screen.queryByRole('button', { name: '新建主体' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '选用 Folio 主体' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '在 Folio 新建主体' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /编辑主体/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '用章图片上传区' })).not.toBeInTheDocument()
-  })
   it('preserves one-time stamp choices when recognizing pasted text', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })

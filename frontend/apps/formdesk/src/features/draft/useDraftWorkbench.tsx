@@ -7,11 +7,8 @@ import { createSignatureLayerFromPreset,getSigningPresetDefaultLayers } from "..
 import type { BootstrapPayload,ContractRecord,DraftFormValues,DraftLineItem,ResolvedDocumentDraft,SignatureLayer,SignatureLayerState,SigningPresetKind,SigningPresetRecord } from "../../../shared/types"
 import { downloadDocumentPdfs,requestErrorMessage,requestJson } from "../../api/client"
 import { type PreviewEditableField } from "../../components/DocumentPreview"
-import { type FolioViewResource } from "../../components/folioCatalog"
-import { directFolioId } from "../../components/folioSelectionOptions"
 import { signingKindLabel,type DocumentSide } from "../../workspaceModel"
 import { formatContractOptionLabel,formatUpstreamCompanyName,pickSigningPreset } from "./draftChoicePresentation"
-import { retainFolioSnapshots } from "./draftFolioSnapshots"
 import {
 applyMultiLineRawInputTemplates,
 applyVehicleKeys,
@@ -91,6 +88,7 @@ export function useDraftWorkbench({
   resolved: liveResolved,
   signatureLayers,
   onDraftChange,
+  onDraftAutoSync,
   onBootstrapChange,
   onDraftReset,
   onRawInputDirtyChange,
@@ -103,6 +101,7 @@ export function useDraftWorkbench({
   resolved: ResolvedDocumentDraft
   signatureLayers: SignatureLayerState
   onDraftChange: (draft: DraftFormValues) => void
+  onDraftAutoSync?: (draft: DraftFormValues) => void
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onDraftReset: () => void
   onRawInputDirtyChange: (dirty: boolean) => void
@@ -115,25 +114,25 @@ export function useDraftWorkbench({
     vehicleRawInputs, isMultiLineMode, recognitionVehicleGroups, createVehicleKey,
     bootstrap, setRawInputs, setVehicleRawInputs, setIsMultiLineMode,
     setExpandedLineItems, recognitionMode, upstreamCompanySelectValue, visibleLocal,
-    bindFolioRecord, latestDraftRef, syncRawInputProduct, setFolioSnapshots,
-    captureFolioSnapshot, selectFolioProduct, selectFolioCustomer, selectFolioPrimaryServiceCompany,
+    latestDraftRef, syncRawInputProduct, setFolioSnapshots,
+    captureFolioSnapshot, selectFolioProduct, selectFolioCustomer,
     updateVehicleFields, updateLineItem, updateDraft, setUnrecognizedItems,
     setRecognitionMode, signaturePresets, stampPresets, selectedSignaturePresetId,
     selectedStampPresetId, signingTargetSide, setSelectedSignatureLayer, selectedSignatureLayer,
     selectedLayer, canExport, exportBlockers, missingFields, resolved,
     folioSnapshots, setFolioSnapshotErrors, firstIncompleteField, hasLineMissing,
-    bindingFolioResource, selectableProductOptions, selectableWarehouseOptions, directFolioOptions, hasMissingField,
+    selectableProductOptions, selectableWarehouseOptions, directFolioOptions, hasMissingField,
     setProductSelectionScope, productSelectionScope, expandedLineItems, unrecognizedItems,
-    directFolioResources, folioCatalogErrors, isSummaryOpen, summaryTriggerRef,
+    isSummaryOpen, summaryTriggerRef,
     setSummaryInitialFocus, setIsSummaryOpen, isSigningOpen, setIsSigningOpen,
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, draftInfoPanelClassName,
     highlightMissing, selectFolioServiceCompany, selectFolioUpstreamCompany, contractRequired,
-    upstreamContracts, customerIdentityCatalog, customerIdentityError, legacyGroupCustomer,
-    legacyCustomerName, selectFolioWarehouse, downstreamContracts, arrivalOffsetInput,
+    upstreamContracts,
+    selectFolioWarehouse, downstreamContracts, arrivalOffsetInput,
     updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays, setSigningTargetSide,
     setSelectedSignaturePresetId, setSelectedStampPresetId, activePreviewField, previewFieldOptions,
     previewFieldValues, setActivePreviewField,
-  } = useDraftWorkbenchBase({ notices, bootstrap: liveBootstrap, draft, resolved: liveResolved, signatureLayers, onDraftChange, onBootstrapChange, onDraftReset, onRawInputDirtyChange, onSignatureLayersChange, onToast })
+  } = useDraftWorkbenchBase({ notices, bootstrap: liveBootstrap, draft, resolved: liveResolved, signatureLayers, onDraftChange, onDraftAutoSync, onBootstrapChange, onDraftReset, onRawInputDirtyChange, onSignatureLayersChange, onToast })
   function addCargoToVehicle(vehicleKey: string, primaryIndexOverride?: number) {
     if (isReadOnly) return
     const group = vehicleGroups.find((candidate) => candidate.key === vehicleKey)
@@ -406,40 +405,6 @@ export function useDraftWorkbench({
     }
 
     const lineMatch = slot?.match(/(?:pickup|delivery)-row-(\d+)-/)
-
-    const directResource: FolioViewResource | null =
-      field === 'productId'
-        ? 'products'
-        : field === 'customerId'
-          ? 'customers'
-          : field === 'serviceCompanyId'
-            ? 'serviceCompanies'
-            : null
-    if (directResource && directFolioId(directResource, value)) {
-      if (directResource === 'products' && lineMatch) {
-        const index = Number.parseInt(lineMatch[1], 10) - 1
-        void bindFolioRecord('products', value).then((bound) => {
-          if (!bound) return
-          const currentDraft = latestDraftRef.current
-          if (index < 0 || index >= currentDraft.lineItems.length) return
-          syncRawInputProduct(index, bound.record.id, bound.bootstrap)
-          const lineItems = [...currentDraft.lineItems]
-          lineItems[index] = { ...(lineItems[index] ?? createEmptyLineItem()), productId: bound.record.id }
-          const next = syncDraftFromLineItems({ ...currentDraft, lineItems }, bound.bootstrap)
-          latestDraftRef.current = next
-          setFolioSnapshots(current => retainFolioSnapshots(current, next))
-          onDraftChange(next)
-          void captureFolioSnapshot('products', bound.record.id, next)
-        })
-      } else if (directResource === 'products') {
-        selectFolioProduct(value)
-      } else if (directResource === 'customers') {
-        selectFolioCustomer(value)
-      } else {
-        selectFolioPrimaryServiceCompany(value)
-      }
-      return
-    }
 
     if (lineMatch) {
       const index = Number.parseInt(lineMatch[1], 10) - 1
@@ -881,13 +846,13 @@ export function useDraftWorkbench({
   return {
     confirmDialog,
     hasLineMissing, isReadOnly, isMultiLineMode, handleMultiLineModeToggle,
-    recognitionMode, bindingFolioResource, selectableProductOptions, selectableWarehouseOptions, directFolioOptions,
+    recognitionMode, selectableProductOptions, selectableWarehouseOptions, directFolioOptions,
     selectFolioProduct, hasMissingField, setProductSelectionScope, productSelectionScope,
     vehicleGroups, expandedLineItems, toggleLineItemExpanded, updateVehicleFields,
-    updateLineItem, captureFolioSnapshot, bindFolioRecord, syncRawInputProduct,
+    updateLineItem, captureFolioSnapshot, syncRawInputProduct,
     latestDraftRef, setFolioSnapshots, commitLineItem, removeCargoFromVehicle,
     addCargoToVehicle, removeVehicle, addVehicle, unrecognizedItems,
-    setUnrecognizedItems, directFolioResources, folioCatalogErrors, isSummaryOpen,
+    setUnrecognizedItems, isSummaryOpen,
     missingFields, summaryTriggerRef, setSummaryInitialFocus, setIsSummaryOpen,
     isSigningOpen, setIsSigningOpen, canExport, exportBlockers, handleExport,
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, firstIncompleteField,
@@ -896,8 +861,8 @@ export function useDraftWorkbench({
     updateRawInput, draftInfoPanelClassName, highlightMissing, visibleLocal,
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,
     contractRequired, contractOptions, upstreamContracts, updateDraft,
-    bootstrap: bootstrapWithPreferences(), customerIdentityCatalog, customerIdentityError, legacyGroupCustomer,
-    legacyCustomerName, selectFolioCustomer, selectFolioWarehouse, downstreamContracts,
+    bootstrap: bootstrapWithPreferences(),
+    selectFolioCustomer, selectFolioWarehouse, downstreamContracts,
     arrivalOffsetInput, updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays,
     signingTargetSide, setSigningTargetSide, signaturePresets, selectedSignaturePresetId,
     setSelectedSignaturePresetId, addSignatureLayer, stampPresets, selectedStampPresetId,

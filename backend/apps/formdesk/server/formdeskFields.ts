@@ -9,16 +9,15 @@ import { resolveDocument,VehicleGroupConflictError } from '../shared/documentRes
 import type {
 ExportDocumentInput,
 ExportDocumentSide,
-FolioManagedMasterDataResource,
 MasterDataResourceName,
 MasterDataVisibilityResource,
 ResolvedDeliveryDocument,
 UserRecord
 } from '../shared/types.js'
 import {
-type FolioConsumerCatalog
+  applyCoreMasterDataOverlay,
+  type FolioConsumerCatalog,
 } from './coreFolioReader.js'
-import { folioPreferenceLabel } from './folioPreferencePresentation.js'
 import type { FormDeskPermissionKey } from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
@@ -248,13 +247,16 @@ export function buildBootstrapForUsers(
   modulePermissionOptions: { locked?: boolean } = {},
   authenticatedPermissionOptions: { locked?: boolean } = modulePermissionOptions,
   readonlyPreview = false,
+  options: { skipLocalMasterData?: boolean } = {},
 ) {
   const currentUserWithPermissions = withModulePermissions(repository, currentUser, modulePermissionOptions)
   const authenticatedUserWithPermissions = authenticatedUser.id === currentUser.id
     ? currentUserWithPermissions
     : withModulePermissions(repository, authenticatedUser, authenticatedPermissionOptions)
   const dataAccessUser = repositoryAccessUser(currentUser)
-  const masterData = repository.listSharedCatalog(dataAccessUser)
+  const masterData = options.skipLocalMasterData
+    ? { customers: [], serviceCompanies: [], upstreamCompanies: [], products: [], contracts: [], warehouses: [] }
+    : repository.listSharedCatalog(dataAccessUser)
   const hiddenHeaders = repository.listUserMasterDataPreferenceHiddenKeys(currentUser.id).serviceCompanies
   const hiddenServiceCompanyIds = masterData.serviceCompanies.filter(company => {
     const binding = repository.getFolioBindingMetadata('serviceCompanies', company.id)
@@ -283,7 +285,11 @@ export function buildBootstrapForUsers(
   }
 }
 
-export function buildBootstrap(repository: Repository, request: AuthenticatedRequest) {
+export function buildBootstrap(
+  repository: Repository,
+  request: AuthenticatedRequest,
+  options: { skipLocalMasterData?: boolean } = {},
+) {
   const authenticatedUser = requireUser(request)
   const currentUser = effectiveUser(request)
 
@@ -296,6 +302,7 @@ export function buildBootstrap(repository: Repository, request: AuthenticatedReq
     permissionOptions(request),
     { locked: request.platformAccess?.isPlatformAdmin === true },
     Boolean(request.readonlyPreview),
+    options,
     ),
     ...(request.previewUser
       ? { preview: { userId: request.previewUser.id, name: request.previewUser.name } }
@@ -387,35 +394,43 @@ export function completeUserMasterDataPreferenceOptions(
   user: UserRecord,
   catalog?: FolioConsumerCatalog,
 ) {
-  const options = repository.listUserMasterDataPreferenceOptions(user.id)
-  const managedResources: FolioManagedMasterDataResource[] = [
-    'customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'warehouses',
-  ]
-
-  managedResources.forEach((resource) => {
-    if (!catalog) return
-    const localIds = new Set(repository.listRecords(resource, user).map((row) => row.id))
-    const activeRecords = catalog.records.filter(
-      (record) => record.availability === 'available' && !['停用', '归档'].includes(String(record.fields['资料状态'])),
-    )
-
-    if (resource === 'products') {
-      activeRecords
-        .filter((record) => record.kind === 'products' && !localIds.has(record.id))
-        .forEach((product) => {
-          options.products.push({ keys: [`folio:${product.id}`], label: folioPreferenceLabel('products', product) })
-        })
-      return
-    }
-
-    const expectedKind = resource === 'warehouses' ? 'locations' : 'entities'
-    activeRecords
-      .filter((record) => record.kind === expectedKind && !localIds.has(record.id))
-      .forEach((record) => options[resource].push({
-        keys: [`folio:${record.id}`],
-        label: folioPreferenceLabel(resource, record),
-      }))
-  })
+  const options = catalog
+    ? (() => {
+        const overlaid = applyCoreMasterDataOverlay(
+          catalog,
+          [],
+          { customers: [], serviceCompanies: [], upstreamCompanies: [], products: [], contracts: [], warehouses: [] },
+          { repository, user },
+        )
+        const empty: Record<MasterDataResourceName, Array<{ keys: string[]; label: string }>> = {
+          customers: overlaid.customers.map((record) => ({
+            keys: [`local:${record.id}`, `folio:${record.id}`],
+            label: record.name || record.shortName || record.id,
+          })),
+          serviceCompanies: overlaid.serviceCompanies.map((record) => ({
+            keys: [`local:${record.id}`, `folio:${record.id}`],
+            label: record.name || record.shortName || record.id,
+          })),
+          upstreamCompanies: overlaid.upstreamCompanies.map((record) => ({
+            keys: [`local:${record.id}`, `folio:${record.id}`],
+            label: record.name || record.shortName || record.id,
+          })),
+          products: overlaid.products.map((record) => ({
+            keys: [`local:${record.id}`, `folio:${record.id}`],
+            label: [record.aliasName || record.officialName, record.specification].filter(Boolean).join('，') || record.id,
+          })),
+          contracts: overlaid.contracts.map((record) => ({
+            keys: [`local:${record.id}`, `folio:${record.id}`],
+            label: record.contractNumber || record.description || record.id,
+          })),
+          warehouses: overlaid.warehouses.map((record) => ({
+            keys: [`local:${record.id}`, `folio:${record.id}`],
+            label: record.warehouseName || record.destinationName || record.id,
+          })),
+        }
+        return empty
+      })()
+    : repository.listUserMasterDataPreferenceOptions(user.id)
 
   const hiddenKeys = repository.listUserMasterDataPreferenceHiddenKeys(user.id)
   masterDataPreferenceResources.forEach((resource) => {

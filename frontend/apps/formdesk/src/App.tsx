@@ -1,11 +1,11 @@
-import { PersonalPreferences } from './components/PersonalPreferences'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
+import { FolioCatalogWorkspace, type FolioCatalogKey, type FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
 import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, Settings, SlidersHorizontal, Signature, UserRound, Warehouse } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, SlidersHorizontal, Signature, Warehouse } from "lucide-react"
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
@@ -24,21 +24,35 @@ import { resolveDocument } from "../shared/documentResolver"
 import { applyAutomaticSigningLayers, createEmptySignatureLayers } from "../shared/signingLayers"
 import { clearCachedBootstrap, clearLegacyBridgeBootstrapHandoff, fetchBootstrapWithCache, requestErrorMessage, requestErrorStatus, requestJson, refreshPassAuthSession, revokePassAuthSession, SESSION_EXPIRED_EVENT } from "./api/client"
 import { dispatchFormDeskToast } from "./components/toastEvents"
-import { AccountsWorkspace } from "./features/accounts/AccountsWorkspace"
-import { AppSettingsWorkspace } from "./features/settings/AppSettingsWorkspace"
 import type { BootstrapPayload, DraftFormValues, SignatureLayerState, UserRecord } from "../shared/types"
-import { type ViewKey, type FormDeskPagePermissionKey, settingsPanelLabels, type SettingsPanel, canAccessFormDeskPermission, canAccessFormDeskView } from "./workspaceModel"
+import { type ViewKey, type FormDeskPagePermissionKey, settingsPanelLabels, canAccessFormDeskPermission, canAccessFormDeskView } from "./workspaceModel"
 import { MasterDataPreferencesProvider } from "./components/MasterDataPreferencesProvider"
 import { LegacyUserPreviewNotice } from "./components/LegacyUserPreviewNotice"
 import { LocalUserPreviewDialog } from "./components/LocalUserPreviewDialog"
 import { previewUserId, setPreviewUserId } from "./api/userPreview"
 import { DraftWorkbench } from "./features/draft/DraftWorkbench"
+import { PreferencesHubWorkspace, type PreferencesHubTab } from "./features/preferences/PreferencesHubWorkspace"
 import { SettingsWorkspace } from "./features/settings/SettingsWorkspace"
 import { useLiveBootstrap } from './useLiveBootstrap'
 
-type NavItem = { id: ViewKey; label: string; icon: typeof FileText; permissionKey: FormDeskPagePermissionKey }
+type NavGroup = 'draft' | 'folio' | 'settings'
+type NavItem = { id: ViewKey; label: string; icon: typeof FileText; permissionKey: FormDeskPagePermissionKey; group: NavGroup }
 
 type LocationHashMode = 'push' | 'replace'
+
+type FolioCatalogViewConfig = {
+  catalogKey: FolioCatalogKey
+  presetFilter?: FolioEntityPresetFilter
+  title: string
+}
+
+const FOLIO_CATALOG_VIEWS: Partial<Record<ViewKey, FolioCatalogViewConfig>> = {
+  customers: { catalogKey: 'entities', presetFilter: 'counterparty', title: '往来主体' },
+  serviceCompanies: { catalogKey: 'entities', presetFilter: 'own', title: '我方主体' },
+  products: { catalogKey: 'products', title: '产品' },
+  warehouses: { catalogKey: 'locations', title: '仓库' },
+  contracts: { catalogKey: 'contracts', title: '合同' },
+}
 
 const viewKeys: readonly ViewKey[] = [
   'draft',
@@ -73,12 +87,25 @@ function parseViewHash(hash: string): ViewKey | null {
   return viewKeys.includes(value as ViewKey) ? (value as ViewKey) : null
 }
 
-function getInitialActiveView(): ViewKey {
+function normalizeViewAndTab(raw: ViewKey | null): { view: ViewKey; preferencesTab?: PreferencesHubTab; redirected: boolean } {
+  if (!raw) return { view: 'draft', redirected: false }
+  if (raw === 'upstreamCompanies') return { view: 'customers', redirected: true }
+  if (raw === 'settings') return { view: 'preferences', preferencesTab: 'export', redirected: true }
+  if (raw === 'accounts') return { view: 'preferences', preferencesTab: 'account', redirected: true }
+  return { view: raw, redirected: false }
+}
+
+function getInitialRoute(): { view: ViewKey; preferencesTab: PreferencesHubTab } {
   if (typeof window === 'undefined') {
-    return 'draft'
+    return { view: 'draft', preferencesTab: 'personal' }
   }
 
-  return parseViewHash(window.location.hash) ?? 'draft'
+  const parsed = parseViewHash(window.location.hash)
+  const normalized = normalizeViewAndTab(parsed)
+  if (normalized.redirected) {
+    writeActiveViewHash(normalized.view, 'replace')
+  }
+  return { view: normalized.view, preferencesTab: normalized.preferencesTab ?? 'personal' }
 }
 
 function writeActiveViewHash(view: ViewKey, mode: LocationHashMode = 'push') {
@@ -130,53 +157,33 @@ function hasManualSignatureLayers(layers: SignatureLayerState): boolean {
   return layers.pickup.length > 0 || layers.delivery.length > 0
 }
 
-const settingsNavItems: NavItem[] = [
-  { id: 'customers', label: settingsPanelLabels.customers, icon: BookUser, permissionKey: 'formdesk.page.customers' },
-  { id: 'serviceCompanies', label: settingsPanelLabels.serviceCompanies, icon: Building2, permissionKey: 'formdesk.page.serviceCompanies' },
-  { id: 'upstreamCompanies', label: settingsPanelLabels.upstreamCompanies, icon: BookUser, permissionKey: 'formdesk.page.upstreamCompanies' },
-  { id: 'products', label: settingsPanelLabels.products, icon: Package, permissionKey: 'formdesk.page.products' },
-  { id: 'contracts', label: settingsPanelLabels.contracts, icon: ScrollText, permissionKey: 'formdesk.page.contracts' },
-  { id: 'warehouses', label: settingsPanelLabels.warehouses, icon: Warehouse, permissionKey: 'formdesk.page.warehouses' },
-  { id: 'signingPresets', label: settingsPanelLabels.signingPresets, icon: Signature, permissionKey: 'formdesk.page.signingPresets' },
-]
+function isFolioCatalogView(view: ViewKey): boolean {
+  return Boolean(FOLIO_CATALOG_VIEWS[view])
+}
 
-function isSettingsPanel(view: ViewKey): view is SettingsPanel {
-  return view !== 'draft' && view !== 'settings' && view !== 'accounts' && view !== 'preferences'
+function createNavigationItems(user: UserRecord): NavItem[] {
+  const items: NavItem[] = [
+    { id: 'draft', label: '制单台', icon: FileText, permissionKey: 'formdesk.page.draft', group: 'draft' },
+    { id: 'customers', label: '往来主体', icon: BookUser, permissionKey: 'formdesk.page.customers', group: 'folio' },
+    { id: 'serviceCompanies', label: '我方主体', icon: Building2, permissionKey: 'formdesk.page.serviceCompanies', group: 'folio' },
+    { id: 'products', label: '产品', icon: Package, permissionKey: 'formdesk.page.products', group: 'folio' },
+    { id: 'warehouses', label: '仓库', icon: Warehouse, permissionKey: 'formdesk.page.warehouses', group: 'folio' },
+    { id: 'contracts', label: '合同', icon: ScrollText, permissionKey: 'formdesk.page.contracts', group: 'folio' },
+    { id: 'signingPresets', label: '签章', icon: Signature, permissionKey: 'formdesk.page.signingPresets', group: 'settings' },
+    { id: 'preferences', label: '权限与偏好', icon: SlidersHorizontal, permissionKey: 'formdesk.page.accounts', group: 'settings' },
+  ]
+
+  return items.filter((item) => canAccessFormDeskPermission(user, item.permissionKey))
 }
 
 function firstAccessibleFormDeskView(user: UserRecord): ViewKey {
   return createNavigationItems(user)[0]?.id ?? 'draft'
 }
 
-function createNavigationItems(user: UserRecord): NavItem[] {
-  const items: NavItem[] = [
-    { id: 'draft', label: '制单台', icon: FileText, permissionKey: 'formdesk.page.draft' },
-    ...settingsNavItems,
-    { id: 'settings', label: '设置', icon: Settings, permissionKey: 'formdesk.page.settings' },
-    { id: 'preferences', label: '个人偏好', icon: SlidersHorizontal, permissionKey: 'formdesk.page.accounts' },
-    { id: 'accounts', label: '账号', icon: UserRound, permissionKey: 'formdesk.page.accounts' },
-  ]
-
-  const visible = items.filter((item) => canAccessFormDeskPermission(user, item.permissionKey))
-  const counterparty = visible.find((item) => item.id === 'customers' || item.id === 'upstreamCompanies')
-  return visible.filter((item) => !isCounterpartyView(item.id) || item === counterparty)
-    .map((item) => item === counterparty ? { ...item, label: '往来主体', icon: BookUser } : item)
-}
-
-function isCounterpartyView(view: ViewKey): boolean {
-  return view === 'customers' || view === 'upstreamCompanies'
-}
-
-function isNavigationActive(view: ViewKey, target: ViewKey): boolean {
-  return view === target || (isCounterpartyView(view) && isCounterpartyView(target))
-}
-
 function viewLabel(view: ViewKey): string {
-  if (isCounterpartyView(view)) return '往来主体'
   if (view === 'draft') return '制单台'
-  if (view === 'settings') return '设置'
-  if (view === 'preferences') return '个人偏好'
-  if (view === 'accounts') return '账号'
+  if (view === 'customers' || view === 'upstreamCompanies') return '往来主体'
+  if (view === 'preferences' || view === 'settings' || view === 'accounts') return '权限与偏好'
   return settingsPanelLabels[view]
 }
 
@@ -198,17 +205,20 @@ function FormDeskSidebarNav({
   onNavigate: (view: ViewKey) => Promise<boolean>
 }) {
   const navItems = createNavigationItems(user)
-  const mainNavItems = navItems.filter((item) => item.id !== 'accounts')
-  const accountItem = navItems.find((item) => item.id === 'accounts')
+  const draftItems = navItems.filter((item) => item.group === 'draft')
+  const folioItems = navItems.filter((item) => item.group === 'folio')
+  const settingItems = navItems.filter((item) => item.group === 'settings')
+
   const renderItem = (item: NavItem) => {
     const Icon = item.icon
+    const active = activeView === item.id
 
     return (
       <button
         key={item.id}
-        aria-current={isNavigationActive(activeView, item.id) ? 'page' : undefined}
-        className={isNavigationActive(activeView, item.id) ? 'nav-item nav-item--active' : 'nav-item'}
-        onClick={() => void onNavigate(isNavigationActive(activeView, item.id) ? activeView : item.id)}
+        aria-current={active ? 'page' : undefined}
+        className={active ? 'nav-item nav-item--active' : 'nav-item'}
+        onClick={() => void onNavigate(item.id)}
         type="button"
       >
         <Icon aria-hidden="true" size={16} />
@@ -218,18 +228,23 @@ function FormDeskSidebarNav({
   }
 
   return (
-    <>
-      <nav aria-label="主导航" className="nav-list sidebar-main-nav">
-        {mainNavItems[0] ? renderItem(mainNavItems[0]) : null}
-        {mainNavItems.length > 1 ? <div aria-hidden="true" className="nav-separator" /> : null}
-        {mainNavItems.slice(1).map(renderItem)}
-      </nav>
-      {accountItem ? (
-        <nav aria-label="账号导航" className="nav-list sidebar-account-nav">
-          {renderItem(accountItem)}
-        </nav>
+    <nav aria-label="主导航" className="nav-list sidebar-main-nav">
+      {draftItems.map(renderItem)}
+      {folioItems.length > 0 ? (
+        <>
+          <div aria-hidden="true" className="nav-separator" />
+          <div className="nav-group-label" role="presentation">共同资料 · Folio</div>
+          {folioItems.map(renderItem)}
+        </>
       ) : null}
-    </>
+      {settingItems.length > 0 ? (
+        <>
+          <div aria-hidden="true" className="nav-separator" />
+          <div className="nav-group-label" role="presentation">制单设置</div>
+          {settingItems.map(renderItem)}
+        </>
+      ) : null}
+    </nav>
   )
 }
 
@@ -247,25 +262,27 @@ function FormDeskMobileMenu({
   onNavigate: (view: ViewKey) => Promise<void>
 }) {
   const navItems = createNavigationItems(user)
-  const accountViews = new Set<ViewKey>(['settings', 'preferences', 'accounts'])
+  const draftItems = navItems.filter((item) => item.group === 'draft')
+  const folioItems = navItems.filter((item) => item.group === 'folio')
+  const settingItems = navItems.filter((item) => item.group === 'settings')
   const renderItem = (item: NavItem) => {
     const Icon = item.icon
-    const active = isNavigationActive(activeView, item.id)
+    const active = activeView === item.id
     return (
       <button key={item.id} aria-current={active ? 'page' : undefined}
         className={active ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-        onClick={() => void onNavigate(active ? activeView : item.id)} type="button">
+        onClick={() => void onNavigate(item.id)} type="button">
         <Icon aria-hidden="true" size={16} />
         <span>{item.label}</span>
       </button>
     )
   }
-  const accountItems = navItems.filter(item => accountViews.has(item.id))
 
   return (
     <>
-      {navItems.filter(item => !accountViews.has(item.id)).map(renderItem)}
-      {accountItems.length ? <MobileMenuSection label="设置与账号">{accountItems.map(renderItem)}</MobileMenuSection> : null}
+      {draftItems.map(renderItem)}
+      {folioItems.length ? <MobileMenuSection label="共同资料 · Folio">{folioItems.map(renderItem)}</MobileMenuSection> : null}
+      {settingItems.length ? <MobileMenuSection label="制单设置">{settingItems.map(renderItem)}</MobileMenuSection> : null}
       <MobileMenuLogoutAction disabled={logoutDisabled} onLogout={onLogout} />
     </>
   )
@@ -305,12 +322,6 @@ function PermissionDebugFloatingNotice({
   )
 }
 
-/**
- * 会话守卫：
- * - 用户在页面上有真实操作（点击、键盘、滚动、触摸）时，定期向服务端发心跳，
- *   让共享登录会话按"最近操作时间"滑动续期；无操作则不续期，服务端按空闲超时自动过期。
- * - 任何请求返回 401（notifySessionExpired 派发 SESSION_EXPIRED_EVENT）即标记会话过期。
- */
 function useSessionGuard(enabled: boolean) {
   return useIdleSessionGuard({
     checkSession: checkPassAuthSession,
@@ -325,12 +336,19 @@ export default function App() {
   const previewChrome = usePreviewChrome()
   const [localPreviewOpen, setLocalPreviewOpen] = useState(false)
   const [initialAppState] = useState(createInitialAppState)
+  const [initialRoute] = useState(getInitialRoute)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(initialAppState.bootstrap)
   const [draft, setDraft] = useState<DraftFormValues | null>(initialAppState.draft)
   const [cleanDraftSnapshot, setCleanDraftSnapshot] = useState(initialAppState.cleanDraftSnapshot)
   const [rawInputDirty, setRawInputDirty] = useState(false)
+  const [folioWorkspaceDirty, setFolioWorkspaceDirty] = useState(false)
+  const draftRef = useRef<DraftFormValues | null>(draft)
+  draftRef.current = draft
+  const cleanDraftSnapshotRef = useRef(cleanDraftSnapshot)
+  cleanDraftSnapshotRef.current = cleanDraftSnapshot
   const [signatureLayers, setSignatureLayers] = useState<SignatureLayerState>(() => createEmptySignatureLayers())
-  const [activeView, setActiveView] = useState<ViewKey>(() => getInitialActiveView())
+  const [activeView, setActiveView] = useState<ViewKey>(initialRoute.view)
+  const [preferencesTab, setPreferencesTab] = useState<PreferencesHubTab>(initialRoute.preferencesTab)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [loading, setLoading] = useState(initialAppState.loading)
@@ -355,6 +373,16 @@ export default function App() {
     dispatchFormDeskToast(text, tone)
   }
 
+  const refreshBootstrapCatalog = useCallback(async () => {
+    clearCachedBootstrap()
+    try {
+      const payload = await fetchBootstrapWithCache()
+      setBootstrap(payload)
+    } catch {
+      // Non-blocking background refresh; live bootstrap polling will also pick up updates.
+    }
+  }, [])
+
   function replaceBootstrapForActiveUser(payload: BootstrapPayload) {
     const nextDraft = createDraftWithBootstrap(payload)
 
@@ -374,16 +402,10 @@ export default function App() {
       setLoading(true)
       try {
         const payload = await fetchBootstrapWithCache()
+        const nextDraft = createDraftWithBootstrap(payload)
         setBootstrap(payload)
-        setDraft((current) => {
-          if (current) {
-            return current
-          }
-
-          const nextDraft = createDraftWithBootstrap(payload)
-          setCleanDraftSnapshot(serializeDraftState(nextDraft))
-          return nextDraft
-        })
+        setDraft((current) => current ?? nextDraft)
+        setCleanDraftSnapshot((current) => current || serializeDraftState(nextDraft))
         setNeedsLogin(false)
         setAccessDeniedMessage('')
       } catch (error) {
@@ -397,19 +419,26 @@ export default function App() {
       }
     }
 
-      void loadBootstrap()
+    void loadBootstrap()
   }, [loading])
 
   useEffect(() => {
     function handleHashChange() {
-      const requestedView = parseViewHash(window.location.hash) ?? 'draft'
-      if (bootstrap && !canAccessFormDeskView(bootstrap.currentUser, requestedView)) {
+      const parsed = parseViewHash(window.location.hash)
+      const normalized = normalizeViewAndTab(parsed)
+      if (normalized.preferencesTab) {
+        setPreferencesTab(normalized.preferencesTab)
+      }
+      if (bootstrap && !canAccessFormDeskView(bootstrap.currentUser, normalized.view)) {
         const fallbackView = firstAccessibleFormDeskView(bootstrap.currentUser)
         setActiveView(fallbackView)
         writeActiveViewHash(fallbackView, 'replace')
         return
       }
-      setActiveView(requestedView)
+      if (normalized.redirected) {
+        writeActiveViewHash(normalized.view, 'replace')
+      }
+      setActiveView(normalized.view)
     }
 
     window.addEventListener('hashchange', handleHashChange)
@@ -426,8 +455,27 @@ export default function App() {
     writeActiveViewHash(fallbackView, 'replace')
   }, [activeView, bootstrap])
 
+  const handleDraftAutoSync = useCallback((nextDraft: DraftFormValues) => {
+    const wasClean = Boolean(
+      draftRef.current &&
+      cleanDraftSnapshotRef.current &&
+      serializeDraftState(draftRef.current) === cleanDraftSnapshotRef.current,
+    )
+    draftRef.current = nextDraft
+    setDraft(nextDraft)
+    if (wasClean) {
+      const nextSerialized = serializeDraftState(nextDraft)
+      cleanDraftSnapshotRef.current = nextSerialized
+      setCleanDraftSnapshot(nextSerialized)
+    }
+  }, [])
+
   const hasUnsavedDraftWork =
-    Boolean(draft && cleanDraftSnapshot && serializeDraftState(draft) !== cleanDraftSnapshot) ||
+    Boolean(
+      draft &&
+        cleanDraftSnapshot &&
+        serializeDraftState(draft) !== cleanDraftSnapshot,
+    ) ||
     rawInputDirty ||
     hasManualSignatureLayers(signatureLayers)
   const effectiveSignatureLayers = useMemo(() => {
@@ -472,12 +520,36 @@ export default function App() {
     })
   }
 
-  async function handleNavigate(view: ViewKey): Promise<boolean> {
-    if (view === activeView) {
+  async function confirmFolioCatalogExit(): Promise<boolean> {
+    if (!folioWorkspaceDirty) {
       return true
     }
 
-    if (!bootstrap || !canAccessFormDeskView(bootstrap.currentUser, view)) {
+    return confirm({
+      title: '放弃未保存修改',
+      message: '当前共同资料修改尚未保存。继续操作会丢失这些修改。',
+      confirmLabel: '放弃修改',
+    })
+  }
+
+  async function confirmWorkspaceExit(): Promise<boolean> {
+    if (!(await confirmDraftExit())) {
+      return false
+    }
+    return confirmFolioCatalogExit()
+  }
+
+  async function handleNavigate(view: ViewKey): Promise<boolean> {
+    const normalized = normalizeViewAndTab(view)
+    if (normalized.preferencesTab) {
+      setPreferencesTab(normalized.preferencesTab)
+    }
+    const targetView = normalized.view
+    if (targetView === activeView) {
+      return true
+    }
+
+    if (!bootstrap || !canAccessFormDeskView(bootstrap.currentUser, targetView)) {
       return false
     }
 
@@ -485,8 +557,12 @@ export default function App() {
       return false
     }
 
-    setActiveView(view)
-    writeActiveViewHash(view)
+    if (isFolioCatalogView(activeView) && !(await confirmFolioCatalogExit())) {
+      return false
+    }
+
+    setActiveView(targetView)
+    writeActiveViewHash(targetView)
     return true
   }
 
@@ -529,7 +605,7 @@ export default function App() {
       }
 
       if (!logoutProgressRef.current.draftExitConfirmed) {
-        if (!(await confirmDraftExit())) {
+        if (!(await confirmWorkspaceExit())) {
           return
         }
         logoutProgressRef.current.draftExitConfirmed = true
@@ -576,7 +652,7 @@ export default function App() {
   }
 
   async function handlePermissionDebugExit() {
-    if (!(await confirmDraftExit())) {
+    if (!(await confirmWorkspaceExit())) {
       return
     }
 
@@ -598,7 +674,7 @@ export default function App() {
   }
 
   async function changeUserPreview(id: string) {
-    if (!(await confirmDraftExit())) return
+    if (!(await confirmWorkspaceExit())) return
     const previousId = previewUserId()
     setPreviewSwitchBusy(true)
     setPreviewUserId(id)
@@ -637,6 +713,7 @@ export default function App() {
   const localPreviewAvailable = !previewChrome?.onOpenPreview && !bootstrap.permissionDebug && !previewUserId()
     && !isReadOnlyPreviewActive() && previewActor.modulePermissions?.locked !== true && canManageUserPreferences(previewActor)
   const workspaceTools = <>{userPreviewControl}</>
+  const activeFolioCatalog = FOLIO_CATALOG_VIEWS[activeView]
 
   return (
     <AccountThemeProvider toastEventName="formdesk:toast" authUserId={bootstrap.authUserId ?? null} preview={Boolean(previewUserId())}><MasterDataPreferencesProvider key={`${bootstrap.currentUser.id}:${previewUserId()}`} canManage={canManageUserPreferences(bootstrap.currentUser) && !previewUserId() && !bootstrap.permissionDebug}>
@@ -661,14 +738,13 @@ export default function App() {
                 return { displayName: currentUser.name, role: effectiveRole, note: roleRemark }
               })()}>
           {localPreviewAvailable ? <SidebarUserMenuAction label="只读模拟用户" icon={<Eye aria-hidden="true" size={16} />} onClick={() => setLocalPreviewOpen(true)} /> : null}
-<SidebarUserMenuAction
+          <SidebarUserMenuAction
             disabled={loggingOut}
             icon={<LogOut aria-hidden="true" size={16} />}
             label="退出登录"
-
             onClick={() => void handleLogout()}
           />
-</SidebarUserMenu>
+        </SidebarUserMenu>
       }
       mobile={{ productActions: <FeishuSettingsMobileAction />,
         menuOpen: mobileMenuOpen,
@@ -710,7 +786,7 @@ export default function App() {
             permissionDebug={bootstrap.permissionDebug}
           />
         ) : null}
-        {activeView !== 'draft' && !isSettingsPanel(activeView) ? <FloatingToolbar bare label="资料变更通知">{workspaceTools}</FloatingToolbar> : null}
+        {activeView !== 'draft' && activeView !== 'signingPresets' && !isFolioCatalogView(activeView) ? <FloatingToolbar bare label="资料变更通知">{workspaceTools}</FloatingToolbar> : null}
         <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
           {activeView === 'draft' ? (
             <DraftWorkbench
@@ -720,6 +796,7 @@ export default function App() {
               resolved={resolved}
               signatureLayers={effectiveSignatureLayers}
               onDraftChange={setDraft}
+              onDraftAutoSync={handleDraftAutoSync}
               onBootstrapChange={setBootstrap}
               onDraftReset={resetDraftWorkbench}
               onRawInputDirtyChange={setRawInputDirty}
@@ -727,26 +804,30 @@ export default function App() {
               onToast={pushToast}
             />
           ) : null}
-          {isSettingsPanel(activeView) ? (
+          {activeFolioCatalog ? (
+            <FolioCatalogWorkspace
+              catalogKey={activeFolioCatalog.catalogKey}
+              presetFilter={activeFolioCatalog.presetFilter}
+              title={activeFolioCatalog.title}
+              headerActions={workspaceTools}
+              toastEventName="formdesk:toast"
+              onDirtyChange={setFolioWorkspaceDirty}
+              onRecordMutated={() => void refreshBootstrapCatalog()}
+            />
+          ) : null}
+          {activeView === 'signingPresets' ? (
             <SettingsWorkspace
               actions={workspaceTools}
-              activePanel={activeView}
-              onNavigate={handleNavigate}
+              activePanel="signingPresets"
               bootstrap={bootstrap}
               onBootstrapChange={setBootstrap}
               onToast={pushToast}
             />
           ) : null}
-          {activeView === 'settings' ? (
-            <AppSettingsWorkspace
+          {activeView === 'preferences' ? (
+            <PreferencesHubWorkspace
               bootstrap={bootstrap}
-              onToast={pushToast}
-            />
-          ) : null}
-          {activeView === 'preferences' ? <PersonalPreferences key={bootstrap.currentUser.id} bootstrap={bootstrap} onBootstrapChange={replaceBootstrapForActiveUser} /> : null}
-          {activeView === 'accounts' ? (
-            <AccountsWorkspace
-              bootstrap={bootstrap}
+              initialTab={preferencesTab}
               onBootstrapChange={replaceBootstrapForActiveUser}
               onToast={pushToast}
             />

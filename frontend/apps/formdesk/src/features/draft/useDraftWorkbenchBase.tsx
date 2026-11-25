@@ -6,13 +6,10 @@ import { resolveDocument } from "../../../shared/documentResolver"
 import { applyCustomerServiceCompanyDefaults,calculateArrivalDate,createEmptyLineItem,DEFAULT_ARRIVAL_OFFSET_DAYS,receiverFields,syncReceiverFields,draftRequiresContract,findReceiverWarehouseMatch,getDraftAttentionMissingFields,getDraftExportMissingFields,readArrivalOffsetDays,syncDraftFromLineItems,syncReceiverWarehouseFromMasterData } from "../../../shared/draftModel"
 import { getProductFormalName,getProductInternalName } from "../../../shared/productDisplay"
 import type { BootstrapPayload,ContractRecord,DraftFormValues,DraftLineItem,ResolvedDocumentDraft,SignatureLayerState } from "../../../shared/types"
-import { requestErrorMessage,requestErrorStatus,requestJson } from "../../api/client"
+import { requestErrorMessage,requestJson } from "../../api/client"
 import { type PreviewEditableField,type PreviewFieldOption,type PreviewFieldValues } from "../../components/DocumentPreview"
-import { emptyFolioCatalog,folioFieldText,folioRecordForLocalId,folioSourceTable,type FolioCatalogPayload,type FolioViewResource } from "../../components/folioCatalog"
-import { directFolioId,isLegacyGroupCustomer,localFolioCustomerOptions } from "../../components/folioSelectionOptions"
 import { isPreferenceVisible,localPreferenceKeys,useMasterDataPreferences } from "../../components/masterDataPreferences"
-import { observeFolioCatalog } from '../../components/observeFolioCatalog'
-import { canAccessFormDeskPermission,isSigningPresetVisibleForUser,sortContractsByAddedDateDesc,type DocumentSide } from "../../workspaceModel"
+import { canAccessFormDeskPermission,formatCustomerName,isSigningPresetVisibleForUser,sortContractsByAddedDateDesc,type DocumentSide } from "../../workspaceModel"
 import { retainFolioSnapshots,selectedFolioSourceKeys,type CapturedFolioSnapshot } from "./draftFolioSnapshots"
 import {
 createEmptyRawInputs,
@@ -21,22 +18,16 @@ vehicleKeyForLine,
 type DraftVehicleGroup,
 type RecognitionMode
 } from "./rawInput"
-import { useDraftCustomerCatalog } from './useDraftCustomerCatalog'
 type FieldHighlight = false | 'required' | 'optional'
 
 type ProductSelectionScope = 'favorites' | 'all'
 
 type RecognitionVehicleGroup = DraftVehicleGroup & { isPlaceholder: boolean }
 
-type BoundFolioRecord = { id: string; name?: string }
-
-const DIRECT_FOLIO_RESOURCES: readonly FolioViewResource[] = ['customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'warehouses']
-const directFolioWritePermissionKeys: Record<FolioViewResource, string> = {
-  customers: 'formdesk.masterData.customers.write',
-  serviceCompanies: 'formdesk.masterData.serviceCompanies.write',
-  upstreamCompanies: 'formdesk.masterData.upstreamCompanies.write',
-  products: 'formdesk.masterData.products.write',
-  warehouses: 'formdesk.masterData.warehouses.write',
+const FOLIO_SOURCE_TABLE: Record<'customers' | 'serviceCompanies' | 'products', string> = {
+  customers: 'customers',
+  serviceCompanies: 'service_companies',
+  products: 'products',
 }
 
 function filterContracts(
@@ -56,6 +47,7 @@ export function useDraftWorkbenchBase({
   resolved: liveResolved,
   signatureLayers,
   onDraftChange,
+  onDraftAutoSync,
   onBootstrapChange,
   onRawInputDirtyChange,
   onToast,
@@ -66,6 +58,7 @@ export function useDraftWorkbenchBase({
   resolved: ResolvedDocumentDraft
   signatureLayers: SignatureLayerState
   onDraftChange: (draft: DraftFormValues) => void
+  onDraftAutoSync?: (draft: DraftFormValues) => void
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onDraftReset: () => void
   onRawInputDirtyChange: (dirty: boolean) => void
@@ -108,28 +101,10 @@ export function useDraftWorkbenchBase({
   const [arrivalOffsetInput, setArrivalOffsetInput] = useState(String(DEFAULT_ARRIVAL_OFFSET_DAYS))
   const [isSummaryOpen, setIsSummaryOpen] = useState(false)
   const [isSigningOpen, setIsSigningOpen] = useState(false)
-  const [folioCatalogs, setFolioCatalogs] = useState<Record<FolioViewResource, FolioCatalogPayload>>(() => ({
-    customers: emptyFolioCatalog(),
-    serviceCompanies: emptyFolioCatalog(),
-    upstreamCompanies: emptyFolioCatalog(),
-    products: emptyFolioCatalog(),
-    warehouses: emptyFolioCatalog(),
-  }))
-  const { catalog: customerIdentityCatalog, error: customerIdentityError } = useDraftCustomerCatalog(bootstrap.currentUser.id)
-  const [folioCatalogErrors, setFolioCatalogErrors] = useState<Partial<Record<FolioViewResource, string>>>({})
   const folioCaptureGenerations = useRef(new Map<string, number>())
   const [pendingFolioSnapshots, setPendingFolioSnapshots] = useState(0)
   const [folioSnapshotErrors, setFolioSnapshotErrors] = useState<Set<string>>(() => new Set())
-  const [bindingFolioResource] = useState<FolioViewResource | null>(null)
   void onBootstrapChange
-  const bindingFolioResourceRef = useRef<FolioViewResource | null>(null)
-  const directFolioResources = useMemo(
-    () => DIRECT_FOLIO_RESOURCES.filter((resource) => (
-      canAccessFormDeskPermission(bootstrap.currentUser, directFolioWritePermissionKeys[resource]) &&
-      (bootstrap.currentUser.role === 'admin' || (resource !== 'customers' && resource !== 'serviceCompanies'))
-    )),
-    [bootstrap.currentUser],
-  )
   const [summaryInitialFocus, setSummaryInitialFocus] = useState(false)
   const summaryTriggerRef = useRef<HTMLButtonElement>(null)
   const latestDraftRef = useRef(draft)
@@ -141,8 +116,6 @@ export function useDraftWorkbenchBase({
   const attentionMissingFields = getDraftAttentionMissingFields(draft, bootstrap.masterData.products)
   const exportBlockers = [
     ...(isReadOnly ? ['当前为只读模式'] : []),
-    ...(!customerIdentityCatalog ? [customerIdentityError || '客户身份正在核对，请稍后重试'] : []),
-    ...(isLegacyGroupCustomer(customerIdentityCatalog, draft.customerId) ? ['请选择具体客户公司，集团仅作为归属线索'] : []),
     ...(!canAccessFormDeskPermission(bootstrap.currentUser, 'formdesk.document.exportPdf') ? ['当前账号没有单据导出权限'] : []),
     ...(pendingFolioSnapshots > 0 ? ['正在获取共同目录资料，请稍后重试'] : []),
     ...([...folioSnapshotErrors].some(key => selectedFolioSourceKeys(draft).has(key)) ? ['共同目录资料获取失败，请重新选择相关资料'] : []),
@@ -206,7 +179,7 @@ export function useDraftWorkbenchBase({
         : resource === 'upstreamCompanies' ? 'name' in record && record.name === draft.upstreamCompanyName
         : resource === 'contracts' ? 'contractNumber' in record && [draft.upstreamContractNumber, draft.downstreamContractNumber].includes(record.contractNumber)
         : false
-      return selected || isPreferenceVisible(preferences.hiddenKeys, resource, localPreferenceKeys(record.id, resource === 'contracts' ? null : folioCatalogs[resource as FolioViewResource]))
+      return selected || isPreferenceVisible(preferences.hiddenKeys, resource, localPreferenceKeys(record.id))
     }) as BootstrapPayload['masterData'][K]
   }
   const upstreamContracts = filterContracts(visibleLocal('contracts'), 'upstream')
@@ -214,11 +187,10 @@ export function useDraftWorkbenchBase({
   const favoriteProductIds = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
   const selectedProductIds = new Set([draft.productId, ...draft.lineItems.map(item => item.productId)])
   function productNameForDraft(product: BootstrapPayload['masterData']['products'][number], products = bootstrap.masterData.products) {
-    const fullName = folioFieldText(folioRecordForLocalId(folioCatalogs.products, product.id, 'products'), '产品全名')
     const name = getProductFormalName(product)
     const specification = product.specification.trim()
     const duplicateName = products.some(other => other.id !== product.id && getProductFormalName(other) === name)
-    return fullName || (duplicateName && name && specification ? `${name} ${specification}` : name)
+    return duplicateName && name && specification ? `${name} ${specification}` : name
   }
   const selectableProductOptions = visibleLocal('products')
     .filter(product => preferences.showAll || productSelectionScope === 'all' || favoriteProductIds.size === 0 || favoriteProductIds.has(product.id) || selectedProductIds.has(product.id))
@@ -299,21 +271,6 @@ export function useDraftWorkbenchBase({
   }, [draft])
 
   useEffect(() => {
-    const stop = directFolioResources.map((resource) => observeFolioCatalog(resource,
-      (catalog) => {
-        setFolioCatalogs((current) => ({ ...current, [resource]: catalog }))
-        setFolioCatalogErrors((current) => ({ ...current, [resource]: undefined }))
-      },
-      (error) => {
-        if ([401, 403].includes(requestErrorStatus(error) ?? 0)) setFolioCatalogs((current) => ({ ...current, [resource]: emptyFolioCatalog() }))
-        // Lack of a Folio grant leaves local FormDesk selection available.
-        setFolioCatalogErrors((current) => ({ ...current, [resource]: [401, 403].includes(requestErrorStatus(error) ?? 0) ? undefined : 'Folio 资料加载失败，正在重试。' }))
-      },
-    ))
-    return () => stop.forEach((dispose) => dispose())
-  }, [directFolioResources])
-
-  useEffect(() => {
     const defaultSignature = signaturePresets.find((preset) => preset.isDefault) ?? signaturePresets[0]
     const defaultStamp = stampPresets.find((preset) => preset.isDefault) ?? stampPresets[0]
 
@@ -375,23 +332,12 @@ export function useDraftWorkbenchBase({
     }
   }
 
-  function canDirectlyBindFolio(resource: FolioViewResource) {
-    if (!canAccessFormDeskPermission(bootstrap.currentUser, directFolioWritePermissionKeys[resource])) {
-      return false
-    }
-    return bootstrap.currentUser.role === 'admin' || (resource !== 'customers' && resource !== 'serviceCompanies')
-  }
-
-  function directFolioOptions(_resource: FolioViewResource) {
-    // Core PG mode serves all authorized Folio records directly in bootstrap.masterData;
-    // do not concatenate legacy `folio:*` options or trigger retired SQLite binding calls.
+  function directFolioOptions(_resource?: string) {
     void _resource
     return [] as Array<{ value: string; label: string }>
   }
-  const legacyGroupCustomer = isLegacyGroupCustomer(customerIdentityCatalog, draft.customerId)
-  const legacyCustomerName = bootstrap.masterData.customers.find(customer => customer.id === draft.customerId)?.name || '集团'
   const availableCustomerWarehouses = useMemo(() => {
-    if (!draft.customerId || legacyGroupCustomer || bootstrap.receivingRelationsError) return []
+    if (!draft.customerId || bootstrap.receivingRelationsError) return []
     const effective = bootstrapWithPreferences()
     const hidden = new Set(effective.hiddenWarehouseIds ?? [])
     const relation = effective.receivingRelations?.find((row) => row.customerId === draft.customerId)
@@ -402,7 +348,7 @@ export function useDraftWorkbenchBase({
     ))
     return [...new Map(allowed.map((row) => [row.id, row])).values()]
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bootstrap, draft.customerId, legacyGroupCustomer, preferences.hiddenKeys, preferences.loading])
+  }, [bootstrap, draft.customerId, preferences.hiddenKeys, preferences.loading])
   const selectableWarehouseOptions = useMemo(
     () => availableCustomerWarehouses.map((warehouse) => {
       const name = warehouse.warehouseName || warehouse.destinationName
@@ -418,7 +364,7 @@ export function useDraftWorkbenchBase({
     ],
     customerId: [
       { label: '请选择', value: '' },
-      ...localFolioCustomerOptions(visibleLocal('customers'), customerIdentityCatalog),
+      ...visibleLocal('customers').map((customer) => ({ label: formatCustomerName(customer), value: customer.id })),
     ],
     productId: [
       { label: '请选择', value: '' },
@@ -426,24 +372,10 @@ export function useDraftWorkbenchBase({
     ],
   }
 
-  async function bindFolioRecord(resource: FolioViewResource, value: string, settings?: Record<string, string>): Promise<{ record: BoundFolioRecord; bootstrap: BootstrapPayload } | null> {
-    if (!canDirectlyBindFolio(resource)) {
-      return null
-    }
-    if (bindingFolioResourceRef.current) {
-      return null
-    }
-    const folioId = directFolioId(resource, value)
-    if (!folioId) return null
-    void settings
-    onToast('共同资料已直接从核心库读取，请直接选择对应资料。', 'info')
-    return null
-  }
-
   function bootstrapWithPreferences(source = bootstrap) {
     if (preferences.loading) return source
-    const hiddenServiceCompanyIds = source.masterData.serviceCompanies.filter(row => !isPreferenceVisible(preferences.hiddenKeys, 'serviceCompanies', [...localPreferenceKeys(row.id, folioCatalogs.serviceCompanies), ...(preferences.options?.serviceCompanies.find(option => option.keys.includes(`local:${row.id}`))?.keys ?? [])])).map(row => row.id)
-    const hiddenWarehouseIds = source.masterData.warehouses.filter(row => !isPreferenceVisible(preferences.hiddenKeys, 'warehouses', [...localPreferenceKeys(row.id, folioCatalogs.warehouses), ...(preferences.options?.warehouses.find(option => option.keys.includes(`local:${row.id}`))?.keys ?? [])])).map(row => row.id)
+    const hiddenServiceCompanyIds = source.masterData.serviceCompanies.filter(row => !isPreferenceVisible(preferences.hiddenKeys, 'serviceCompanies', [...localPreferenceKeys(row.id), ...(preferences.options?.serviceCompanies.find(option => option.keys.includes(`local:${row.id}`))?.keys ?? [])])).map(row => row.id)
+    const hiddenWarehouseIds = source.masterData.warehouses.filter(row => !isPreferenceVisible(preferences.hiddenKeys, 'warehouses', [...localPreferenceKeys(row.id), ...(preferences.options?.warehouses.find(option => option.keys.includes(`local:${row.id}`))?.keys ?? [])])).map(row => row.id)
     return { ...source, hiddenServiceCompanyIds, hiddenWarehouseIds }
   }
 
@@ -453,7 +385,7 @@ export function useDraftWorkbenchBase({
     const next = syncReceiverWarehouseFromMasterData(current, bootstrapWithPreferences())
     if (JSON.stringify(next) !== JSON.stringify(current)) {
       latestDraftRef.current = next
-      onDraftChange(next)
+      ;(onDraftAutoSync ?? onDraftChange)(next)
     }
     // Reconcile only when the directory or personal visibility changes, not on typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -553,8 +485,9 @@ export function useDraftWorkbenchBase({
   }
 
   async function captureFolioSnapshot(resource: 'customers' | 'serviceCompanies' | 'products', sourceId: string, values: DraftFormValues) {
-    if (folioSnapshots.some(snapshot => snapshot.sourceTable === folioSourceTable(resource) && snapshot.sourceRecordId === sourceId)) return
-    const key = `${folioSourceTable(resource)}:${sourceId}`
+    const sourceTable = FOLIO_SOURCE_TABLE[resource]
+    if (folioSnapshots.some(snapshot => snapshot.sourceTable === sourceTable && snapshot.sourceRecordId === sourceId)) return
+    const key = `${sourceTable}:${sourceId}`
     const generation = (folioCaptureGenerations.current.get(key) ?? 0) + 1
     folioCaptureGenerations.current.set(key, generation)
     const isCurrentSelection = () => {
@@ -573,7 +506,7 @@ export function useDraftWorkbenchBase({
         method: 'POST',
         body: JSON.stringify({
           draft: values,
-          sources: [{ sourceTable: folioSourceTable(resource), sourceRecordId: sourceId }],
+          sources: [{ sourceTable, sourceRecordId: sourceId }],
         }),
       })
       if (!isCurrentSelection()) return
@@ -594,67 +527,26 @@ export function useDraftWorkbenchBase({
     }
   }
   async function selectFolioProduct(value: string) {
-    if (!directFolioId('products', value)) {
-      const next = await updateDraft('productId', value)
-      if (next) void captureFolioSnapshot('products', value, next)
-      return
-    }
-    void bindFolioRecord('products', value).then(async (bound) => {
-      if (!bound) return
-      const next = await updateDraft('productId', bound.record.id, bound.bootstrap)
-      if (next) void captureFolioSnapshot('products', bound.record.id, next)
-    })
+    const next = await updateDraft('productId', value)
+    if (next) void captureFolioSnapshot('products', value, next)
   }
   async function selectFolioCustomer(value: string) {
-    if (!customerIdentityCatalog) { onToast('客户身份尚未核对完成，请稍后重试。', 'error'); return }
-    if (isLegacyGroupCustomer(customerIdentityCatalog, value)) { onToast('集团仅表示归属，请选择具体客户公司。', 'error'); return }
-    if (!directFolioId('customers', value)) {
-      const next = await updateDraft('customerId', value)
-      if (next) void captureFolioSnapshot('customers', value, next)
-      return
-    }
-    void bindFolioRecord('customers', value).then(async (bound) => {
-      if (!bound) return
-      const next = await updateDraft('customerId', bound.record.id, bound.bootstrap)
-      if (next) void captureFolioSnapshot('customers', bound.record.id, next)
-    })
+    const next = await updateDraft('customerId', value)
+    if (next) void captureFolioSnapshot('customers', value, next)
   }
 
   async function selectFolioServiceCompany(value: string, field: 'pickupServiceCompanyId' | 'deliveryServiceCompanyId') {
-    if (!directFolioId('serviceCompanies', value)) {
-      const next = await updateDraft(field, value)
-      if (next) void captureFolioSnapshot('serviceCompanies', value, next)
-      return
-    }
-    void bindFolioRecord('serviceCompanies', value).then(async (bound) => {
-      if (!bound) return
-      const next = await updateDraft(field, bound.record.id, bound.bootstrap)
-      if (next) void captureFolioSnapshot('serviceCompanies', bound.record.id, next)
-    })
+    const next = await updateDraft(field, value)
+    if (next) void captureFolioSnapshot('serviceCompanies', value, next)
   }
 
   async function selectFolioPrimaryServiceCompany(value: string) {
-    if (!directFolioId('serviceCompanies', value)) {
-      const next = await updateDraft('serviceCompanyId', value)
-      if (next) void captureFolioSnapshot('serviceCompanies', value, next)
-      return
-    }
-    void bindFolioRecord('serviceCompanies', value).then(async (bound) => {
-      if (!bound) return
-      const next = await updateDraft('serviceCompanyId', bound.record.id, bound.bootstrap)
-      if (next) void captureFolioSnapshot('serviceCompanies', bound.record.id, next)
-    })
+    const next = await updateDraft('serviceCompanyId', value)
+    if (next) void captureFolioSnapshot('serviceCompanies', value, next)
   }
 
   function selectFolioUpstreamCompany(value: string) {
-    if (!directFolioId('upstreamCompanies', value)) {
-      applyUpstreamCompany(value)
-      return
-    }
-    void bindFolioRecord('upstreamCompanies', value).then(async (bound) => {
-      if (!bound?.record.name) return
-      updateDraft('upstreamCompanyName', bound.record.name, bound.bootstrap)
-    })
+    applyUpstreamCompany(value)
   }
 
   function selectFolioWarehouse(warehouseId: string) {
@@ -830,21 +722,21 @@ export function useDraftWorkbenchBase({
     vehicleRawInputs, isMultiLineMode, recognitionVehicleGroups, createVehicleKey,
     bootstrap, setRawInputs, setVehicleRawInputs, setIsMultiLineMode,
     setExpandedLineItems, recognitionMode, upstreamCompanySelectValue, visibleLocal,
-    bindFolioRecord, latestDraftRef, syncRawInputProduct, setFolioSnapshots,
+    latestDraftRef, syncRawInputProduct, setFolioSnapshots,
     captureFolioSnapshot, selectFolioProduct, selectFolioCustomer, selectFolioPrimaryServiceCompany,
     updateVehicleFields, updateLineItem, updateDraft, setUnrecognizedItems,
     setRecognitionMode, signaturePresets, stampPresets, selectedSignaturePresetId,
     selectedStampPresetId, signingTargetSide, setSelectedSignatureLayer, selectedSignatureLayer,
     selectedLayer, canExport, exportBlockers, missingFields, resolved,
     folioSnapshots, setFolioSnapshotErrors, firstIncompleteField, hasLineMissing,
-    bindingFolioResource, selectableProductOptions, selectableWarehouseOptions, directFolioOptions, hasMissingField,
+    selectableProductOptions, selectableWarehouseOptions, directFolioOptions, hasMissingField,
     setProductSelectionScope, productSelectionScope, expandedLineItems, unrecognizedItems,
-    directFolioResources, folioCatalogErrors, isSummaryOpen, summaryTriggerRef,
+    isSummaryOpen, summaryTriggerRef,
     setSummaryInitialFocus, setIsSummaryOpen, isSigningOpen, setIsSigningOpen,
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, draftInfoPanelClassName,
     highlightMissing, selectFolioServiceCompany, selectFolioUpstreamCompany, contractRequired,
-    upstreamContracts, customerIdentityCatalog, customerIdentityError, legacyGroupCustomer,
-    legacyCustomerName, selectFolioWarehouse, downstreamContracts, arrivalOffsetInput,
+    upstreamContracts,
+    selectFolioWarehouse, downstreamContracts, arrivalOffsetInput,
     updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays, setSigningTargetSide,
     setSelectedSignaturePresetId, setSelectedStampPresetId, activePreviewField, previewFieldOptions,
     previewFieldValues, setActivePreviewField,

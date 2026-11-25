@@ -51,16 +51,26 @@ function canonicalizeDraftForResolve(
   }
 }
 
+const EMPTY_MASTER_DATA = {
+  customers: [],
+  serviceCompanies: [],
+  upstreamCompanies: [],
+  products: [],
+  contracts: [],
+  warehouses: [],
+}
+
 export function createDocumentFolioSnapshotResolver(repository: Repository, corePool?: CoreQueryable) {
   function assertVisibleAccess(draft: DraftFormValues, user: UserRecord, coreCatalog?: FolioConsumerCatalog) {
-    const localMasterData = repository.listMasterData(user)
     const masterData = coreCatalog
-      ? applyCoreMasterDataOverlay(coreCatalog, [], localMasterData, { repository, user })
-      : localMasterData
+      ? applyCoreMasterDataOverlay(coreCatalog, [], EMPTY_MASTER_DATA, { repository, user })
+      : repository.listMasterData(user)
     for (const resource of Object.values(tableResources) as FolioManagedMasterDataResource[]) {
       const visible = new Set(masterData[resource].map((record) => record.id))
       for (const sourceId of selectedSourceIds(draft, resource)) {
-        const canonicalId = coreCatalog ? canonicalizeFolioId(coreCatalog, resource, sourceId) : sourceId
+        const canonicalId = coreCatalog
+          ? canonicalizeFolioId(coreCatalog, resource, sourceId)
+          : sourceId
         if (!visible.has(canonicalId)) throw new HttpError(403, '无权使用当前制单资料')
       }
     }
@@ -85,15 +95,16 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, core
       ) {
         throw new HttpError(409, '集团关联待核对，请先选用具体往来主体')
       }
-      const localMasterData = repository.listMasterData(user)
       const coreCatalog = corePool ? await fetchCoreFolioCatalog(corePool, repository) : undefined
       const masterData = corePool
-        ? await overlayCoreMasterData(corePool, localMasterData, { repository, user, catalog: coreCatalog })
-        : localMasterData
+        ? await overlayCoreMasterData(corePool, EMPTY_MASTER_DATA, { repository, user, catalog: coreCatalog })
+        : repository.listMasterData(user)
       for (const resource of Object.values(tableResources) as FolioManagedMasterDataResource[]) {
         const visible = new Set(masterData[resource].map((record) => record.id))
         for (const sourceId of selectedSourceIds(draft, resource)) {
-          const canonicalId = coreCatalog ? canonicalizeFolioId(coreCatalog, resource, sourceId) : sourceId
+          const canonicalId = coreCatalog
+            ? canonicalizeFolioId(coreCatalog, resource, sourceId)
+            : sourceId
           if (!visible.has(canonicalId)) throw new HttpError(403, '无权使用当前制单资料')
         }
       }

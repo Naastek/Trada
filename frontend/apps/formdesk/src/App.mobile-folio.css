@@ -305,7 +305,9 @@
 }
 
 .folio-record-modal {
-  width: min(880px, calc(100vw - 32px));
+  width: fit-content;
+  min-width: min(340px, calc(100vw - 32px));
+  max-width: min(880px, calc(100vw - 32px));
   overflow: hidden;
 }
 

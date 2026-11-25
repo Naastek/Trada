@@ -138,7 +138,7 @@ button.trada-dynamic-summary__metric:focus-visible {
 .trada-dynamic-summary__notice { margin: 0; padding: 8px 12px 12px; color: var(--color-text-secondary); }
 .trada-dynamic-summary__attention { margin: 0 12px 8px; color: var(--color-warning); }
 
-.modal-panel.trada-summary-settings { width: min(720px, calc(100vw - 28px)); }
+.modal-panel.trada-summary-settings { width: fit-content; min-width: min(360px, calc(100vw - 28px)); max-width: min(720px, calc(100vw - 28px)); }
 .trada-summary-settings__context {
   display: flex;
   align-items: center;

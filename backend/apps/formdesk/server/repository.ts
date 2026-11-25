@@ -558,6 +558,30 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
   })
 
   relaxLegacyPreferenceForeignKeys(db)
+  ensureLegacyFolioIdAliases(db)
+}
+
+function ensureLegacyFolioIdAliases(db: DatabaseSync) {
+  db.exec(`
+    create table if not exists legacy_folio_id_aliases (
+      resource_type text not null,
+      legacy_source_id text not null,
+      folio_record_id text not null,
+      archived_at text not null,
+      primary key (resource_type, legacy_source_id)
+    );
+  `)
+  const hasBindingsTable = Boolean(
+    db.prepare("select 1 from sqlite_master where type = 'table' and name = 'folio_source_bindings'").get(),
+  )
+  if (hasBindingsTable) {
+    db.prepare(`
+      insert or ignore into legacy_folio_id_aliases (resource_type, legacy_source_id, folio_record_id, archived_at)
+      select resource_type, source_id, folio_record_id, coalesce(updated_at, created_at, ?)
+      from folio_source_bindings
+      where source_id is not null and folio_record_id is not null and source_id <> folio_record_id
+    `).run(nowIso())
+  }
 }
 
 function relaxLegacyPreferenceForeignKeys(db: DatabaseSync) {
@@ -772,6 +796,9 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     listWarehouseCustomerLinks: runtime.listWarehouseCustomerLinks.bind(runtime),
     upsertWarehouseCustomerLink: runtime.upsertWarehouseCustomerLink.bind(runtime),
     listContractCustomerLinks: runtime.listContractCustomerLinks.bind(runtime),
+    listLegacyFolioAliases: runtime.listLegacyFolioAliases.bind(runtime),
+    resolveLegacyFolioAlias: runtime.resolveLegacyFolioAlias.bind(runtime),
+    archiveLegacyFolioAlias: runtime.archiveLegacyFolioAlias.bind(runtime),
     provisionFolioRecord: runtime.provisionFolioRecord.bind(runtime),
     provisionExistingFolioRecord: runtime.provisionExistingFolioRecord.bind(runtime),
     findFolioBindingSource: runtime.findFolioBindingSource.bind(runtime),

@@ -137,6 +137,9 @@ export interface Repository {
   listWarehouseCustomerLinks(): Record<string, string>
   upsertWarehouseCustomerLink(warehouseId: string, customerId: string): void
   listContractCustomerLinks(): Record<string, string>
+  listLegacyFolioAliases(): Array<{ resourceType: FolioManagedMasterDataResource; legacySourceId: string; folioRecordId: string }>
+  resolveLegacyFolioAlias(resource: FolioManagedMasterDataResource, legacySourceId: string): string | null
+  archiveLegacyFolioAlias(resource: FolioManagedMasterDataResource, legacySourceId: string, folioRecordId: string): void
   provisionFolioRecord<K extends FolioManagedMasterDataResource>(
     resource: K,
     folioRecordId: string,

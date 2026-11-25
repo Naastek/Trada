@@ -25,10 +25,12 @@ export function AccountsWorkspace({
   bootstrap,
   onBootstrapChange,
   onToast,
+  embedded = false,
 }: {
   bootstrap: BootstrapPayload
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onToast: (text: string, tone?: ToastTone) => void
+  embedded?: boolean
 }) {
   const { readOnly } = useMasterDataPreferences()
   const account = readOnly ? bootstrap.currentUser : bootstrap.authenticatedUser ?? bootstrap.currentUser
@@ -81,25 +83,25 @@ export function AccountsWorkspace({
     }
   }
 
-  return (
-    <Page title="账号">
-      <div className="settings-layout settings-layout--single accounts-layout accounts-layout--single">
-        <section className="panel account-profile-panel" aria-labelledby="account-profile-title">
-          <div className="panel-heading"><h2 id="account-profile-title">当前账号</h2></div>
-          <dl className="account-profile-list">
-            <div><dt>用户名</dt><dd>{account.username}</dd></div>
-            <div><dt>姓名</dt><dd>{account.name || '/'}</dd></div>
-            <div><dt>角色</dt><dd>{userRoleLabel(account)}</dd></div>
-            <div><dt>客户权限</dt><dd>{renderCustomerPermissions()}</dd></div>
-          </dl>
-        </section>
-        <section className="panel account-signature-panel" aria-labelledby="account-signature-title">
-          <div className="panel-heading"><h2 id="account-signature-title">我的签名</h2></div>
-          <FileInput disabled={readOnly} accept="image/*" file={signatureFile} label="签名图片" placeholder="未选择图片" instruction="选择、拖拽或粘贴图片" onFileSelect={(file) => void readAccountSignatureFile(file)} onReject={(message) => onToast(message, 'error')} />
-          {signatureImage ? <div className="account-signature-preview"><img alt="当前账号签名" src={signatureImage} /><Button disabled={readOnly} variant="danger" onClick={() => setSignatureImage('')}>移除签名</Button></div> : <EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />}
-          <div className="form-actions"><Button variant="primary" disabled={isSaving || readOnly} onClick={() => void saveSignature()} loading={isSaving}>保存签名</Button></div>
-        </section>
-      </div>
-    </Page>
+  const content = (
+    <div className="settings-layout settings-layout--single accounts-layout accounts-layout--single">
+      <section className="panel account-profile-panel" aria-labelledby="account-profile-title">
+        <div className="panel-heading"><h2 id="account-profile-title">当前账号</h2></div>
+        <dl className="account-profile-list">
+          <div><dt>用户名</dt><dd>{account.username}</dd></div>
+          <div><dt>姓名</dt><dd>{account.name || '/'}</dd></div>
+          <div><dt>角色</dt><dd>{userRoleLabel(account)}</dd></div>
+          <div><dt>客户权限</dt><dd>{renderCustomerPermissions()}</dd></div>
+        </dl>
+      </section>
+      <section className="panel account-signature-panel" aria-labelledby="account-signature-title">
+        <div className="panel-heading"><h2 id="account-signature-title">我的签名</h2></div>
+        <FileInput disabled={readOnly} accept="image/*" file={signatureFile} label="签名图片" placeholder="未选择图片" instruction="选择、拖拽或粘贴图片" onFileSelect={(file) => void readAccountSignatureFile(file)} onReject={(message) => onToast(message, 'error')} />
+        {signatureImage ? <div className="account-signature-preview"><img alt="当前账号签名" src={signatureImage} /><Button disabled={readOnly} variant="danger" onClick={() => setSignatureImage('')}>移除签名</Button></div> : <EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />}
+        <div className="form-actions"><Button variant="primary" disabled={isSaving || readOnly} onClick={() => void saveSignature()} loading={isSaving}>保存签名</Button></div>
+      </section>
+    </div>
   )
+
+  return embedded ? content : <Page title="账号">{content}</Page>
 }

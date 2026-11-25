@@ -6,7 +6,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { canAccessFormDeskView } from './workspaceModel'
 import { type BootstrapPayload } from '../shared/types'
-import { selectChoice } from './testChoice'
 import { PreviewChromeContext } from '../../../../trada/design-system/src/previewContext'
 import { render, createBootstrap, installAppTestMocks, appStyles, appSource, workspaceSources, workspaceSource, documentPreviewSource, sharedShellStyles, sharedComponentStyles, sharedInputStyles, sharedFloatingStyles } from '../tests/fixtures/appTestFixtures'
 
@@ -23,21 +22,20 @@ describe('App', () => {
     installAppTestMocks(bootstrap)
   })
 
-  it('opens personal preferences from sidebar and mobile navigation without duplicate workspace entries', async () => {
+  it('opens preferences hub from sidebar and mobile navigation without duplicate workspace entries', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     const nav = screen.getByRole('navigation', { name: '主导航' })
-    await userEvent.click(within(nav).getByRole('button', { name: '个人偏好' }))
-    expect(await screen.findByRole('heading', { name: '个人偏好' })).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: '个人偏好' })).toHaveAttribute('aria-current', 'page')
+    await userEvent.click(within(nav).getByRole('button', { name: '权限与偏好' }))
+    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: '权限与偏好' })).toHaveAttribute('aria-current', 'page')
     expect(window.location.hash).toBe('#preferences')
     expect(screen.getByRole('button', { name: '保存我的默认' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '账号' }))
-    expect(screen.getAllByRole('button', { name: '个人偏好' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: '权限与偏好' })).toHaveLength(1)
     await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const mobile = screen.getByRole('navigation', { name: '手机导航' })
-    await userEvent.click(within(mobile).getByRole('button', { name: '个人偏好' }))
-    expect(await screen.findByRole('heading', { name: '个人偏好' })).toBeInTheDocument()
+    await userEvent.click(within(mobile).getByRole('button', { name: '权限与偏好' }))
+    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
   })
 
@@ -99,56 +97,6 @@ describe('App', () => {
     expect(window.location.hash).toBe('#products')
   })
 
-  it.each([
-    ['customers', '往来主体', 'customer-fresh', '鲜生活冷链有限公司'],
-    ['serviceCompanies', '我方主体', 'service-giverny', '吉维尼（上海）实业发展有限公司'],
-    ['upstreamCompanies', '上游主体', 'upstream-xingshuangyao', '星双耀食品供应链有限公司'],
-    ['products', '产品', 'product-butter', '维艺起酥油'],
-    ['contracts', '合同', 'contract-upstream', 'UP-2026-001'],
-    ['warehouses', '仓库', 'warehouse-xuzhou', '徐州'],
-  ])('applies %s personal display preferences without deleting records', async (resource, nav, id, label) => {
-    const base = vi.mocked(fetch).getMockImplementation()!
-    const hiddenKeys = { customers: [], serviceCompanies: [], upstreamCompanies: [], products: [], contracts: [], warehouses: [], [resource]: [`local:${id}`] }
-    vi.mocked(fetch).mockImplementation(async (input, init) => String(input).endsWith('/api/master-data-preferences')
-      ? new Response(JSON.stringify({ hiddenKeys })) : base(input, init))
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: resource === 'upstreamCompanies' ? '往来主体' : nav }))
-    if (resource === 'upstreamCompanies') await userEvent.click(screen.getByRole('tab', { name: '上游（供应商）' }))
-    await waitFor(() => expect(within(screen.getByRole('table')).queryByText(label, { exact: true })).not.toBeInTheDocument())
-    await userEvent.click(screen.getByRole('checkbox', { name: '显示全部资料' }))
-    expect(within(screen.getByRole('table')).getAllByText(label, { exact: true }).length).toBeGreaterThan(0)
-    await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
-    expect(within(screen.getByRole('dialog')).getByRole('checkbox', { name: resource === 'products' ? '起酥油（维艺起酥油），16kg/箱' : label })).not.toBeChecked()
-  })
-  it('persists personal visibility and keeps the currently selected customer in draft choices', async () => {
-    const base = vi.mocked(fetch).getMockImplementation()!
-    const hiddenKeys = { customers: [] as string[], serviceCompanies: [], upstreamCompanies: [], products: [], contracts: [], warehouses: [] }
-    vi.mocked(fetch).mockImplementation(async (input, init) => {
-      const url = String(input)
-      if (url.endsWith('/api/master-data-preferences/customers')) {
-        const body = JSON.parse(String(init?.body))
-        hiddenKeys.customers = body.visible ? [] : [body.key]
-        return new Response(JSON.stringify({ hiddenKeys }))
-      }
-      if (url.endsWith('/api/master-data-preferences')) return new Response(JSON.stringify({ hiddenKeys }))
-      return base(input, init)
-    })
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toBeEnabled())
-    selectChoice(screen.getByRole('combobox', { name: '客户' }), 'customer-tastient')
-    await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
-    await userEvent.click(screen.getByRole('button', { name: '放弃并继续' }))
-    await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
-    await userEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: '塔斯汀餐饮管理有限公司' }))
-    await waitFor(() => expect(hiddenKeys.customers).toEqual(['local:customer-tastient']))
-    await userEvent.click(screen.getByRole('button', { name: '完成' }))
-    await userEvent.click(screen.getByRole('button', { name: '制单台' }))
-    await userEvent.click(screen.getByRole('combobox', { name: '客户' }))
-    expect(await screen.findByRole('option', { name: '塔斯汀（塔斯汀餐饮管理有限公司）' })).toBeInTheDocument()
-  })
-
   it('keeps draft-only users focused on a single document toolbar without display preference controls', async () => {
     const base = vi.mocked(fetch).getMockImplementation()!
     const limited = { ...bootstrap, currentUser: { ...bootstrap.currentUser, modulePermissions: {
@@ -160,7 +108,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     expect(screen.getByRole('button', { name: '往来主体' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '个人偏好' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '权限与偏好' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '显示偏好' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '显示全部资料' })).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '资料变更通知' })).not.toBeInTheDocument()
@@ -272,25 +220,12 @@ describe('App', () => {
     expect(appStyles).not.toContain('.unrecognized-info-backdrop')
   })
 
-  it('opens Folio for shared master data and keeps the change-notice panel on shared tokens', () => {
-    const folioActions = readFileSync(resolve(__dirname, 'components/FolioMasterDataActions.tsx'), 'utf8')
-    const folioLink = readFileSync(resolve(__dirname, 'components/FolioSourceLink.tsx'), 'utf8')
-    const folioSurface = `${folioActions}\n${folioLink}\n${workspaceSource}`
-    expect(folioActions).toContain('folioWorkspaceHref')
-    expect(folioActions).not.toContain('createFolioRecord')
-    expect(folioActions).not.toContain('<Modal')
-    expect(folioSurface).not.toContain('选用 Folio')
-    expect(folioSurface).not.toContain('在 Folio 新建')
-    expect(folioSurface).not.toContain('制单设置')
-    expect(folioSurface).not.toMatch(/\/trada\/richer/)
-    expect(folioActions).not.toContain('/sync/run')
-    expect(folioLink).toContain('在 Folio 查看共同资料')
-    expect(folioLink).toContain("search.set('sourceApp', 'formdesk')")
-    expect(folioLink).toContain('<FolioMark')
-    expect(appStyles).toContain('.trada-deletion-notice {')
-    expect(appStyles).toContain('border-radius: var(--radius)')
-    expect(appStyles).toContain('padding: var(--panel-gap)')
-    expect(appStyles).toContain('.trada-deletion-notice-popover { display: grid; gap: var(--panel-gap); }')
+  it('mounts FolioCatalogWorkspace natively for shared master data without legacy bridge actions', () => {
+    expect(appSource).toContain('<FolioCatalogWorkspace')
+    expect(workspaceSource).not.toContain('选用 Folio')
+    expect(workspaceSource).not.toContain('在 Folio 新建')
+    expect(workspaceSource).not.toMatch(/\/trada\/richer/)
+    expect(appSource).not.toContain('/sync/run')
   })
 
   it('renders generic FormDesk action controls through shared control components', () => {
@@ -381,8 +316,8 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /编辑签章素材/ })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('素材类型')).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '设置' }))
-    expect(screen.queryByRole('button', { name: '导出合同、业务配置与签章' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
+    expect(screen.queryByRole('tab', { name: '数据导出' })).not.toBeInTheDocument()
   })
 
   it('keeps software switching available from the dedicated mobile header button', async () => {
@@ -452,7 +387,8 @@ describe('App', () => {
     vi.mocked(fetch).mockImplementation(async () => (
       new Response(JSON.stringify({ message: '请先登录' }), { status: 401 })
     ))
-    await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
+    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
+    await userEvent.click(screen.getByRole('tab', { name: '客户与产品配置' }))
 
     const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
     expect(within(dialog).getByText('登录已过期')).toBeInTheDocument()

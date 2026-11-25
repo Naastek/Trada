@@ -4,5 +4,9 @@
 .master-data-admin-preferences td { min-width: 140px; text-align: left; }
 .master-data-admin-preferences th:first-child,
 .master-data-admin-preferences td:first-child { min-width: 220px; }
-.formdesk-user-preferences-modal { width: min(1100px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
+.formdesk-user-preferences-modal {
+  width: fit-content;
+  min-width: min(360px, calc(100vw - 32px));
+  max-width: min(1100px, calc(100vw - 32px));
+}
 .formdesk-user-preview-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

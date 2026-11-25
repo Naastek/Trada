@@ -129,7 +129,8 @@ test('expired-session hard gate sits above every normal popover layer', async ()
 test('shared expired-session dialog uses compact responsive sizing', async () => {
   const components = await readCssBundle(componentsCssUrl)
 
-  assert.equal(declaration(components, '.session-expired-modal', 'width')?.replace(/\s+/g, ''), 'min(420px,100%)')
+  assert.equal(declaration(components, '.session-expired-modal', 'width')?.replace(/\s+/g, ''), 'fit-content')
+  assert.equal(declaration(components, '.session-expired-modal', 'max-width')?.replace(/\s+/g, ''), 'min(420px,calc(100vw-40px))')
   assert.equal(declaration(components, '.session-expired-modal .form-actions', 'justify-content'), 'center')
 })
 

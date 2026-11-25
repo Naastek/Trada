@@ -207,7 +207,8 @@ function validate(input) {
       const consumers = new Set()
       for (const adapter of module.adapters ?? []) {
         const app = runtimeApps.get(adapter.app)
-        if (!app || !adapter.source.startsWith(`${app.frontend.workspace}/`) || !input.exists(adapter.source)) { add('graph.member-adapter', `${path}: missing ${adapter.app}`); continue }
+        const ownedSource = app && (adapter.source.startsWith(`${app.frontend.workspace}/`) || (adapter.app === 'folio' && adapter.source.startsWith('frontend/integrations/folioCatalog/')))
+        if (!ownedSource || !input.exists(adapter.source)) { add('graph.member-adapter', `${path}: missing ${adapter.app}`); continue }
         const detail = inspect(adapter.source, input.read(adapter.source))
         if (!detail.namedImports.some(item => item.from === adapter.import && item.name === module.member) || !exportOrigins(resolveImport(adapter.source, adapter.import), module.member).has(path)) add('graph.member-adapter', `${adapter.source}: cannot import ${module.member} through ${adapter.import}`)
         consumers.add(adapter.app)
@@ -232,7 +233,8 @@ function validate(input) {
     const apps = new Set()
     for (const adapter of entry.adapters) {
       const app = runtimeApps.get(adapter.app)
-      if (!app || !adapter.source.startsWith(`${app.frontend.workspace}/`)) { add('catalog.adapter', `${entry.entry}: ${adapter.app}`); continue }
+      const ownedSource = app && (adapter.source.startsWith(`${app.frontend.workspace}/`) || (adapter.app === 'folio' && adapter.source.startsWith('frontend/integrations/folioCatalog/')))
+      if (!ownedSource) { add('catalog.adapter', `${entry.entry}: ${adapter.app}`); continue }
       apps.add(adapter.app)
       if (!input.exists(adapter.source)) { add('catalog.adapter', `missing ${adapter.source}`); continue }
       const imports = inspect(adapter.source, input.read(adapter.source)).imports

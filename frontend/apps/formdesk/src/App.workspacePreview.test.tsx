@@ -248,6 +248,37 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(appStyles).not.toContain('.toast {')
   })
 
+  it('does not trigger beforeunload or exit confirmation when the draft is blank and untouched', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const beforeUnloadEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(beforeUnloadEvent)
+    expect(beforeUnloadEvent.defaultPrevented).toBe(false)
+
+    await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    expect(screen.queryByRole('dialog', { name: '放弃未保存的制单内容？' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '签章' })).toBeInTheDocument()
+  })
+
+  it('triggers beforeunload and exit confirmation on date-only draft edits', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const arrivalInput = screen.getByLabelText('到货日期')
+    await userEvent.clear(arrivalInput)
+    await userEvent.type(arrivalInput, '2026-12-31')
+
+    const beforeUnloadEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(beforeUnloadEvent)
+    expect(beforeUnloadEvent.defaultPrevented).toBe(true)
+
+    await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    const dialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
+    await userEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
+  })
+
   it('uses shared async confirmation for internal navigation and reserves native confirmation for beforeunload', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
@@ -420,11 +451,11 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
     expect(within(mobileNavigation).getByRole('button', { name: '往来主体' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '签章' })).toBeInTheDocument()
-    expect(within(mobileNavigation).getByRole('button', { name: '账号' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '权限与偏好' })).toBeInTheDocument()
 
     await userEvent.click(within(mobileNavigation).getByRole('button', { name: '往来主体' }))
 
-    expect(screen.getByRole('heading', { name: '往来主体' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '往来主体' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
   })
 

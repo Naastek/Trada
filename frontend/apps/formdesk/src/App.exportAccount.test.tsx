@@ -654,14 +654,10 @@ describe('App', () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    expect(container.querySelector('.sidebar-account-nav')).toContainElement(
-      screen.getByRole('button', { name: '账号' }),
-    )
+    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
+    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: '账号与签名' }))
 
-    await userEvent.click(screen.getByRole('button', { name: '账号' }))
-
-    expect(await screen.findByRole('heading', { name: '账号' })).toHaveClass('sr-only')
-    expect(container.querySelector('.workspace-header__description')).not.toBeInTheDocument()
     expect(container.querySelector('.accounts-layout')).toHaveClass('accounts-layout--single')
     expect(screen.getByRole('heading', { name: '当前账号' })).toBeInTheDocument()
     expect(screen.getAllByText(accountBootstrap.currentUser.username).length).toBeGreaterThan(0)
@@ -717,9 +713,9 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '账号' }))
-
-    expect(await screen.findByRole('heading', { name: '账号' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
+    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: '账号与签名' }))
     expect(screen.getAllByText('Jessie').length).toBeGreaterThan(0)
     expect(screen.getByText('普通用户', { selector: 'dd' })).toBeInTheDocument()
     expect(screen.getByText(/塔斯汀/)).toBeInTheDocument()

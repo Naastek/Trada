@@ -21,6 +21,7 @@ function attr(node, name) { return node.attributes.properties.find(n => ts.isJsx
 function contains(node, predicate) { let found = false; function visit(n) { if (predicate(n)) found = true; ts.forEachChild(n, visit) }; if (node) visit(node); return found }
 function sources(app) {
   const pending = [new URL(`${app.frontend.workspace}/src/`, repoRoot)], result = []
+  if (app.key === 'folio') pending.push(new URL('frontend/integrations/folioCatalog/', repoRoot))
   while (pending.length) {
     const directory = pending.pop()
     for (const entry of readdirSync(directory, { withFileTypes: true })) {

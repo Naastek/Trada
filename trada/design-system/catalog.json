@@ -792,7 +792,7 @@
         },
         {
           "app": "folio",
-          "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
+          "source": "frontend/integrations/folioCatalog/FolioCatalogTable.tsx",
           "import": "@trada/ui/table"
         }
       ],
@@ -1769,7 +1769,7 @@
       "adapters": [
         {
           "app": "folio",
-          "source": "frontend/apps/folio/src/FolioCatalogTable.tsx",
+          "source": "frontend/integrations/folioCatalog/FolioCatalogTable.tsx",
           "import": "@trada/ui/form",
           "member": "SearchField"
         },
@@ -14383,7 +14383,7 @@
               "semantic": "code",
               "line": 68,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14394,7 +14394,7 @@
               "semantic": "identity",
               "line": 69,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14405,7 +14405,7 @@
               "semantic": "identity",
               "line": 70,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14416,7 +14416,7 @@
               "semantic": "quantity",
               "line": 71,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14427,7 +14427,7 @@
               "semantic": "unit",
               "line": 72,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14438,7 +14438,7 @@
               "semantic": "quantity",
               "line": 73,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14449,7 +14449,7 @@
               "semantic": "status",
               "line": 74,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14460,7 +14460,7 @@
               "semantic": "status",
               "line": 75,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14471,7 +14471,7 @@
               "semantic": "actions",
               "line": 76,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14735,7 +14735,7 @@
               "semantic": "code",
               "line": 91,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14746,7 +14746,7 @@
               "semantic": "identity",
               "line": 92,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14757,7 +14757,7 @@
               "semantic": "identity",
               "line": 93,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14768,7 +14768,7 @@
               "semantic": "location",
               "line": 94,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14779,7 +14779,7 @@
               "semantic": "status",
               "line": 95,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14790,7 +14790,7 @@
               "semantic": "status",
               "line": 96,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14801,7 +14801,7 @@
               "semantic": "actions",
               "line": 97,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -14917,9 +14917,9 @@
             ],
             "source": "backend/apps/folio/server/catalog.ts",
             "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
-            "frontendSource": "frontend/apps/folio/src/folioTable.ts",
+            "frontendSource": "frontend/integrations/folioCatalog/folioTable.ts",
             "frontendSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
-            "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
+            "labelSource": "frontend/integrations/folioCatalog/FolioCatalogTable.tsx",
             "labelSha256": "63f7aa029c6b7acfb8b4c3496d74c190ba66fbab787f699e0ef19105e6779c7a"
           }
         },
@@ -15052,7 +15052,7 @@
               "key": "th@70:1",
               "label": "字段",
               "semantic": "identity",
-              "source": "frontend/apps/folio/src/FolioChangeList.tsx",
+              "source": "frontend/integrations/folioCatalog/FolioChangeList.tsx",
               "sourceSha256": "bdabf56d1a3f828466c8d390971207eb4cd4dd5b9da250d58a399f1aea0c541c",
               "line": 70,
               "kind": "th-position"
@@ -15062,7 +15062,7 @@
               "key": "th@70:2",
               "label": "修改前",
               "semantic": "note",
-              "source": "frontend/apps/folio/src/FolioChangeList.tsx",
+              "source": "frontend/integrations/folioCatalog/FolioChangeList.tsx",
               "sourceSha256": "bdabf56d1a3f828466c8d390971207eb4cd4dd5b9da250d58a399f1aea0c541c",
               "line": 70,
               "kind": "th-position"
@@ -15072,7 +15072,7 @@
               "key": "th@70:3",
               "label": "修改后",
               "semantic": "note",
-              "source": "frontend/apps/folio/src/FolioChangeList.tsx",
+              "source": "frontend/integrations/folioCatalog/FolioChangeList.tsx",
               "sourceSha256": "bdabf56d1a3f828466c8d390971207eb4cd4dd5b9da250d58a399f1aea0c541c",
               "line": 70,
               "kind": "th-position"
@@ -15470,7 +15470,7 @@
               "semantic": "code",
               "line": 68,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15481,7 +15481,7 @@
               "semantic": "identity",
               "line": 69,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15492,7 +15492,7 @@
               "semantic": "identity",
               "line": 70,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15503,7 +15503,7 @@
               "semantic": "quantity",
               "line": 71,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15514,7 +15514,7 @@
               "semantic": "unit",
               "line": 72,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15525,7 +15525,7 @@
               "semantic": "quantity",
               "line": 73,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15536,7 +15536,7 @@
               "semantic": "status",
               "line": 74,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15547,7 +15547,7 @@
               "semantic": "status",
               "line": 75,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15558,7 +15558,7 @@
               "semantic": "actions",
               "line": 76,
               "variant": "skus",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15822,7 +15822,7 @@
               "semantic": "code",
               "line": 91,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15833,7 +15833,7 @@
               "semantic": "identity",
               "line": 92,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15844,7 +15844,7 @@
               "semantic": "identity",
               "line": 93,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15855,7 +15855,7 @@
               "semantic": "location",
               "line": 94,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15866,7 +15866,7 @@
               "semantic": "status",
               "line": 95,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15877,7 +15877,7 @@
               "semantic": "status",
               "line": 96,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -15888,7 +15888,7 @@
               "semantic": "actions",
               "line": 97,
               "variant": "locations",
-              "source": "frontend/apps/folio/src/folioTable.ts",
+              "source": "frontend/integrations/folioCatalog/folioTable.ts",
               "sourceSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
               "kind": "finite-generated"
             },
@@ -16004,9 +16004,9 @@
             ],
             "source": "backend/apps/folio/server/catalog.ts",
             "sourceSha256": "de43a02d14f64340bf78512101ad273d681e5e3cd8485d0a1d155ea76d7b0562",
-            "frontendSource": "frontend/apps/folio/src/folioTable.ts",
+            "frontendSource": "frontend/integrations/folioCatalog/folioTable.ts",
             "frontendSha256": "2d224c95e308e14e7029410a189c0b9ed2ef33b353910ee376ffb4067787eb06",
-            "labelSource": "frontend/apps/folio/src/FolioCatalogTable.tsx",
+            "labelSource": "frontend/integrations/folioCatalog/FolioCatalogTable.tsx",
             "labelSha256": "63f7aa029c6b7acfb8b4c3496d74c190ba66fbab787f699e0ef19105e6779c7a"
           }
         }

@@ -189,11 +189,11 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
   const fullMatrix = sourceFor('stoka/src/pages/workbench/FullMatrixPage.tsx')
   const formdeskApp = appSource('formdesk')
   const expensesRules = sourceFor('expenses/src/components/RuleWorkspace.tsx')
-  const folioApp = appSource('folio')
+  const folioCatalogTable = readFileSync(new URL('../../../frontend/integrations/folioCatalog/FolioCatalogTable.tsx', import.meta.url), 'utf8')
 
   for (const [name, text] of [
     ['PassAuth account search', platformIdentityManager], ['Seal draft/archive search', sealApp],
-    ['Stoka inventory search', inventoryPage], ['Stoka transit search', transitPanel], ['Folio catalog search', folioApp],
+    ['Stoka inventory search', inventoryPage], ['Stoka transit search', transitPanel], ['Folio catalog search', folioCatalogTable],
   ]) assert.ok(jsx(text, 'SearchField').length, `${name} must use the shared search seam`)
   const customerSearch = jsx(customerCenter, 'input').some(node => attrText(node, 'type') === 'search' || ['aria-label', 'placeholder'].some(key => attrText(node, key)?.includes('搜索')))
   if (customerSearch) assert.ok(jsx(customerCenter, 'SearchField').length)

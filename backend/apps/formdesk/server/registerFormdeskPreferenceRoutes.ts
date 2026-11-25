@@ -14,6 +14,15 @@ import { completeUserMasterDataPreferenceOptions,extractResource,favoriteValue,i
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
 
+const EMPTY_MASTER_DATA = {
+  customers: [],
+  serviceCompanies: [],
+  upstreamCompanies: [],
+  products: [],
+  contracts: [],
+  warehouses: [],
+}
+
 export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
   repository: Repository
   listAssignableUsers: CreateAppOptions["listAssignableUsers"]
@@ -30,7 +39,7 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     )
     const catalog = await loadPreferenceFolioCatalog(authRequest)
     const extraCustomerIds = catalog
-      ? applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(), { repository }).customers.map((c) => c.id)
+      ? applyCoreMasterDataOverlay(catalog, [], EMPTY_MASTER_DATA, { repository }).customers.map((c) => c.id)
       : undefined
     response.json(repository.listCustomerAssignments(await listAssignableUsers?.(), extraCustomerIds))
   })
@@ -48,7 +57,7 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     const eligibleAccounts = await listAssignableUsers?.()
     const catalog = await loadPreferenceFolioCatalog(authRequest)
     const extraCustomerIds = catalog
-      ? applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(), { repository }).customers.map((c) => c.id)
+      ? applyCoreMasterDataOverlay(catalog, [], EMPTY_MASTER_DATA, { repository }).customers.map((c) => c.id)
       : undefined
     response.json(repository.setCustomerAssignedUsers(request.params.customerId, userIdsValue(payload.userIds), eligibleAccounts, extraCustomerIds))
   })
@@ -64,17 +73,10 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     const payload = isPlainObject(request.body) ? request.body : {}
     const productId = request.params.productId
     const accessUser = repositoryUserForRequest(user)
-    const localProducts = repository.listRecords('products', accessUser)
-    let visibleProducts = localProducts
-    if (!localProducts.some((product) => product.id === productId)) {
-      const catalog = await loadPreferenceFolioCatalog(authRequest)
-      if (catalog) {
-        visibleProducts = applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(accessUser), {
-          repository,
-          user: accessUser,
-        }).products
-      }
-    }
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    const visibleProducts = catalog
+      ? applyCoreMasterDataOverlay(catalog, [], EMPTY_MASTER_DATA, { repository, user: accessUser }).products
+      : repository.listRecords('products', accessUser)
     if (!visibleProducts.some((product) => product.id === productId)) {
       throw new HttpError(404, '产品不存在')
     }
@@ -97,7 +99,7 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     const catalog = await loadPreferenceFolioCatalog(authRequest)
     const allowedIds = catalog
       ? (() => {
-          const overlaid = applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(), { repository })
+          const overlaid = applyCoreMasterDataOverlay(catalog, [], EMPTY_MASTER_DATA, { repository })
           return {
             customerIds: new Set(overlaid.customers.map((c) => c.id)),
             serviceCompanyIds: new Set(overlaid.serviceCompanies.map((c) => c.id)),
@@ -111,9 +113,14 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     response.json({ defaults: repository.listUserCustomerHeaderPreferences(user.id) })
   })
 
-  app.get('/api/master-data-preferences', (request, response) => {
-    const user = requireMasterDataPreferenceAccess(repository, request as AuthenticatedRequest)
-    response.json({ hiddenKeys: repository.listUserMasterDataPreferenceHiddenKeys(user.id), options: repository.listUserMasterDataPreferenceOptions(user.id) })
+  app.get('/api/master-data-preferences', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
+    const user = requireMasterDataPreferenceAccess(repository, authRequest)
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    response.json({
+      hiddenKeys: repository.listUserMasterDataPreferenceHiddenKeys(user.id),
+      options: completeUserMasterDataPreferenceOptions(repository, user, catalog),
+    })
   })
 
   app.get('/api/master-data-preferences/users', async (request, response) => {
@@ -188,14 +195,10 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     const visible = masterDataPreferenceVisibleValue(payload.visible)
     if (!visible && preference.kind === 'local') {
       const accessUser = repositoryUserForRequest(user)
-      const localShared = repository.listSharedCatalog(accessUser)
-      let visibleRecords = localShared[resource]
-      if (!visibleRecords.some((record) => record.id === preference.recordId)) {
-        const catalog = await loadPreferenceFolioCatalog(authRequest)
-        if (catalog) {
-          visibleRecords = applyCoreMasterDataOverlay(catalog, [], localShared, { repository, user: accessUser })[resource]
-        }
-      }
+      const catalog = await loadPreferenceFolioCatalog(authRequest)
+      const visibleRecords = catalog
+        ? applyCoreMasterDataOverlay(catalog, [], EMPTY_MASTER_DATA, { repository, user: accessUser })[resource]
+        : repository.listSharedCatalog(accessUser)[resource]
       if (!visibleRecords.some((record) => record.id === preference.recordId)) {
         throw new HttpError(404, '资料不存在或无权访问')
       }
@@ -219,16 +222,12 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     )
     const accessUser = repositoryUserForRequest(user)
     const body = request.body as ProductSettingsInput
-    const localExists = repository.listRecords('products', accessUser).some((p) => p.id === request.params.id)
-    if (localExists) {
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    if (!catalog) {
       response.json(repository.updateProductSettings(request.params.id, body, accessUser))
       return
     }
-    const catalog = await loadPreferenceFolioCatalog(authRequest)
-    if (!catalog) {
-      throw new HttpError(404, '产品不存在')
-    }
-    const overlaid = applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(accessUser), {
+    const overlaid = applyCoreMasterDataOverlay(catalog, [], EMPTY_MASTER_DATA, {
       repository,
       user: accessUser,
     })
@@ -255,16 +254,12 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     )
     const accessUser = repositoryUserForRequest(user)
     const body = request.body as WarehouseSettingsInput
-    const localExists = repository.listRecords('warehouses', accessUser).some((w) => w.id === request.params.id)
-    if (localExists) {
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    if (!catalog) {
       response.json(repository.updateWarehouseSettings(request.params.id, body, accessUser))
       return
     }
-    const catalog = await loadPreferenceFolioCatalog(authRequest)
-    if (!catalog) {
-      throw new HttpError(404, '仓库不存在')
-    }
-    const overlaid = applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(accessUser), {
+    const overlaid = applyCoreMasterDataOverlay(catalog, [], EMPTY_MASTER_DATA, {
       repository,
       user: accessUser,
     })
@@ -314,7 +309,7 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     const eligibleAccounts = await listAssignableUsers?.()
     const catalog = await loadPreferenceFolioCatalog(authRequest)
     const extraRecordIds = catalog
-      ? applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(), { repository })[resource].map((r) => r.id)
+      ? applyCoreMasterDataOverlay(catalog, [], EMPTY_MASTER_DATA, { repository })[resource].map((r) => r.id)
       : undefined
     const updated = repository.setMasterDataVisibleUsers(
       resource,

@@ -201,7 +201,6 @@ test('Platform and FormDesk reserve native confirmation for registered dirty bef
   const files = (await Promise.all(roots.map(root => collectFiles(root, name => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && name !== 'designMode.ts')))).flat()
   const allowed = new Map([
     ['frontend/apps/formdesk/src/App.tsx', ['hasUnsavedDraftWork', 'handleBeforeUnload']],
-    ['frontend/apps/formdesk/src/components/FolioRecordModal.tsx', ['dirty', 'warn']],
     ['frontend/apps/platform/src/routes/IdManager.tsx', ['hasUnsavedDetailChanges', 'handleBeforeUnload']],
   ])
   const violations = []

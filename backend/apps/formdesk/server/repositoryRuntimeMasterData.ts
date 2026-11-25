@@ -10,6 +10,58 @@ import { insertProduct,sameFolioFieldRecords,tableForResource,validateName,valid
 import { refreshAutomaticPending, warehouseTable } from './automaticFolioStorage.js'
 
 export class RepositoryRuntimeMasterData {
+listLegacyFolioAliases(this: FormDeskRuntimeRepository): Array<{
+    resourceType: FolioManagedMasterDataResource
+    legacySourceId: string
+    folioRecordId: string
+  }> {
+    return this.db
+      .prepare(
+        `select resource_type as resourceType, legacy_source_id as legacySourceId, folio_record_id as folioRecordId
+         from legacy_folio_id_aliases
+         order by resource_type asc, legacy_source_id asc`,
+      )
+      .all() as Array<{
+      resourceType: FolioManagedMasterDataResource
+      legacySourceId: string
+      folioRecordId: string
+    }>
+  }
+
+resolveLegacyFolioAlias(
+    this: FormDeskRuntimeRepository,
+    resource: FolioManagedMasterDataResource,
+    legacySourceId: string,
+  ): string | null {
+    const trimmed = legacySourceId.trim()
+    if (!trimmed) return null
+    const row = this.db
+      .prepare(
+        `select folio_record_id as folioRecordId
+         from legacy_folio_id_aliases
+         where resource_type = ? and legacy_source_id = ?`,
+      )
+      .get(resource, trimmed) as { folioRecordId: string } | undefined
+    return row?.folioRecordId ?? null
+  }
+
+archiveLegacyFolioAlias(
+    this: FormDeskRuntimeRepository,
+    resource: FolioManagedMasterDataResource,
+    legacySourceId: string,
+    folioRecordId: string,
+  ): void {
+    const source = legacySourceId.trim()
+    const target = folioRecordId.trim()
+    if (!source || !target || source === target) return
+    this.db
+      .prepare(
+        `insert or ignore into legacy_folio_id_aliases (resource_type, legacy_source_id, folio_record_id, archived_at)
+         values (?, ?, ?, ?)`,
+      )
+      .run(resource, source, target, nowIso())
+  }
+
 setUsersMasterDataPreferenceVisibility(this: FormDeskRuntimeRepository,
     userIds: string[],
     resource: MasterDataResourceName,

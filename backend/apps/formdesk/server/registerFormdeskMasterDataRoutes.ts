@@ -1,87 +1,41 @@
 import express from 'express'
 import type {
 CreateRecordInputMap,
-FolioManagedMasterDataResource,
 SigningPresetInput,
 UpdateRecordInputMap
 } from '../shared/types.js'
 import {
-applyCoreMasterDataOverlay,
-buildFolioCatalogForUser,
-fetchCoreFolioCatalog,
-overlayCoreMasterData,
-type CoreQueryable
+  overlayCoreMasterData,
+  type CoreQueryable,
 } from './coreFolioReader.js'
-import { extractResource,isFolioManagedMasterDataResource,masterDataPermissionKeys,repositoryUserForRequest,requirePermissions,retiredMasterDataWriteError,type AuthenticatedRequest } from './formdeskFields.js'
+import { extractResource, isFolioManagedMasterDataResource, masterDataPermissionKeys, repositoryUserForRequest, requirePermissions, retiredMasterDataWriteError, type AuthenticatedRequest } from './formdeskFields.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
+
+const EMPTY_MASTER_DATA = {
+  customers: [],
+  serviceCompanies: [],
+  upstreamCompanies: [],
+  products: [],
+  contracts: [],
+  warehouses: [],
+}
+
+const RETIRED_FOLIO_MAPPING_ERROR = '旧本地映射接口已退役，FormDesk 已直融 Folio 原生资料视图'
 
 export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
   repository: Repository
   corePool?: CoreQueryable
 }) {
   const { repository, corePool } = ctx
-  app.get('/api/draft-customer-catalog', async (request, response, next) => {
-    try {
-      const authRequest = request as AuthenticatedRequest
-      const currentUser = requirePermissions(repository, authRequest, ['formdesk.page.draft'])
-      response.setHeader('Cache-Control', 'private, no-store')
-      if (!corePool) {
-        response.json({ records: [], boundRecordIds: [], bindings: [] })
-        return
-      }
-      const accessUser = repositoryUserForRequest(currentUser)
-      const coreCatalog = await fetchCoreFolioCatalog(corePool, repository)
-      const catalog = buildFolioCatalogForUser(repository, 'customers', accessUser, coreCatalog)
-      const overlaidCustomers = applyCoreMasterDataOverlay(coreCatalog, [], repository.listSharedCatalog(accessUser), {
-        repository,
-        user: accessUser,
-      }).customers
-      const visible = new Set(overlaidCustomers.map((row) => row.id))
-      const bindings = catalog.bindings.filter((row) => visible.has(row.sourceRecordId))
-      const ids = new Set(bindings.map((row) => row.folioRecordId))
-      response.json({
-        bindings,
-        boundRecordIds: [...ids],
-        records: catalog.records
-          .filter((row) => ids.has(row.id))
-          .map((row) => ({
-            id: row.id,
-            kind: row.kind,
-            version: row.version,
-            availability: row.availability,
-            fields: {},
-          })),
-      })
-    } catch (error) { next(error) }
+  app.get('/api/draft-customer-catalog', (request) => {
+    requirePermissions(repository, request as AuthenticatedRequest, ['formdesk.page.draft'])
+    throw new HttpError(410, RETIRED_FOLIO_MAPPING_ERROR)
   })
 
-  app.get('/api/folio-catalog', async (request, response, next) => {
-    try {
-      const rawResource = typeof request.query.resource === 'string' ? request.query.resource : ''
-      let resource: FolioManagedMasterDataResource
-      try {
-        const extracted = extractResource(rawResource)
-        if (!isFolioManagedMasterDataResource(extracted)) throw new HttpError(404, '资料类型不存在')
-        resource = extracted as FolioManagedMasterDataResource
-      } catch {
-        throw new HttpError(404, '资料类型不存在')
-      }
-      const authRequest = request as AuthenticatedRequest
-      const currentUser = requirePermissions(
-        repository,
-        authRequest,
-        [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].read],
-      )
-      response.setHeader('Cache-Control', 'private, no-store')
-      if (!corePool) {
-        response.json({ records: [], boundRecordIds: [], bindings: [], pendingBindings: [], unmappedSourceIds: [] })
-        return
-      }
-      const accessUser = repositoryUserForRequest(currentUser)
-      const coreCatalog = await fetchCoreFolioCatalog(corePool, repository)
-      response.json(buildFolioCatalogForUser(repository, resource, accessUser, coreCatalog))
-    } catch (error) { next(error) }
+  app.get('/api/folio-catalog', (request) => {
+    requirePermissions(repository, request as AuthenticatedRequest, ['formdesk.page.draft'])
+    throw new HttpError(410, RETIRED_FOLIO_MAPPING_ERROR)
   })
   app.use('/api/master-data/:resource/:id', (request, _response, next) => {
     try {
@@ -110,8 +64,9 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
       )
 
       const accessUser = repositoryUserForRequest(currentUser)
-      const local = repository.listSharedCatalog(accessUser)
-      const catalog = corePool ? await overlayCoreMasterData(corePool, local, { repository, user: accessUser }) : local
+      const catalog = corePool
+        ? await overlayCoreMasterData(corePool, EMPTY_MASTER_DATA, { repository, user: accessUser })
+        : repository.listSharedCatalog(accessUser)
       response.json(catalog[resource])
     } catch (error) { next(error) }
   })

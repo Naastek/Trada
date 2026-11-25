@@ -10,7 +10,7 @@ import { useMasterDataPreferences, localPreferenceKeys, isPreferenceVisible, pre
 import { MasterDataPreferenceControls } from './MasterDataPreferenceControls'
 import { preferenceOptions } from './preferenceOptions'
 
-export function PersonalPreferences({ bootstrap, onBootstrapChange }: { bootstrap: BootstrapPayload; onBootstrapChange: (value: BootstrapPayload) => void }) {
+export function PersonalPreferences({ bootstrap, onBootstrapChange, embedded = false }: { bootstrap: BootstrapPayload; onBootstrapChange: (value: BootstrapPayload) => void; embedded?: boolean }) {
   const [query, setQuery] = useState('')
   const [customerId, setCustomerId] = useState('')
   const [pickup, setPickup] = useState('')
@@ -44,7 +44,7 @@ export function PersonalPreferences({ bootstrap, onBootstrapChange }: { bootstra
     } catch (cause) { const status = requestErrorStatus(cause); setError(status && status >= 400 && status < 500 ? requestErrorMessage(cause, '默认抬头保存失败，请重试。') : '默认抬头保存失败，请重试。') }
     finally { setSaving(false) }
   }
-  return <Page title="个人偏好">
+  const content = (
     <Stack>
       <Panel title="按客户设置默认抬头">
         <Stack>
@@ -66,5 +66,6 @@ export function PersonalPreferences({ bootstrap, onBootstrapChange }: { bootstra
         </Stack>
       </Panel>
     </Stack>
-  </Page>
+  )
+  return embedded ? content : <Page title="个人偏好">{content}</Page>
 }

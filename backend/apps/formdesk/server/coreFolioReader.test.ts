@@ -28,18 +28,8 @@ describe('FormDesk Core PG reader & authorization', () => {
       pickupServiceCompanyId: '',
       deliveryServiceCompanyId: '',
     })
-    // Simulate legacy binding where source_id !== folio_record_id
-    const adminUser = repository.getUserByUsername(adminUsername)!
-    repository.provisionExistingFolioRecord(
-      'customers',
-      custA.id,
-      'folio-ent-A',
-      { name: '核心库客户A全称', shortName: '核心A' },
-      { name: custA.name, shortName: custA.shortName },
-      { name: 'folio-ent-A', shortName: 'folio-ent-A' },
-      adminUser,
-    )
-    repository.activateFolioRecord('customers', custA.id, adminUser, { name: '核心库客户A全称', shortName: '核心A' })
+    // Simulate archived legacy_folio_id_aliases where legacy_source_id !== folio_record_id
+    repository.archiveLegacyFolioAlias('customers', custA.id, 'folio-ent-A')
 
     // Create restricted user authorized ONLY for custA
     const userA = repository.createUser({
@@ -185,6 +175,9 @@ describe('FormDesk Core PG reader & authorization', () => {
       unit: '箱',
       requiresContract: true,
     })
+
+    repository.archiveLegacyFolioAlias('customers', jiagui.id, 'fe-jiagui')
+    repository.upsertProductSettings('fp-ziweiyi', { aliasName: '紫维艺', unit: '箱', requiresContract: true })
 
     // Ordinary user authorized ONLY for 上海佳规 (NOT 正新集团, NOT 其他集团客户)
     const lizizhao = repository.createUser({
@@ -423,33 +416,11 @@ describe('FormDesk Core PG reader & authorization', () => {
     await adminAgent.put('/api/master-data-preferences/products').send({ key: 'local:fp-core-only-fallback', visible: true }).expect(200)
     await adminAgent.put('/api/product-preferences/fp-ziweiyi').send({ favorite: true }).expect(200)
 
-    // Settings Folio catalog returns real codes (eliminating false「关联待核对」)
-    const customerCatalog = await adminAgent.get('/api/folio-catalog?resource=customers').expect(200)
-    expect(customerCatalog.body.bindings).toEqual(expect.arrayContaining([
-      { sourceRecordId: 'fe-jiagui', folioRecordId: 'fe-jiagui' },
-    ]))
-    expect(customerCatalog.body.records).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'fe-jiagui', code: 'FE-000005' }),
-      expect.objectContaining({ id: 'fg-zhengxin', kind: 'groups', code: 'FG-000001' }),
-    ]))
-    expect(customerCatalog.body.unmappedSourceIds).not.toContain('fe-jiagui')
-
-    const productCatalog = await adminAgent.get('/api/folio-catalog?resource=products').expect(200)
-    expect(productCatalog.body.bindings).toContainEqual({ sourceRecordId: 'fp-ziweiyi', folioRecordId: 'fp-ziweiyi' })
-    expect(productCatalog.body.records).toContainEqual(expect.objectContaining({ id: 'fp-ziweiyi', code: 'FP-000003' }))
-
-    const warehouseCatalog = await adminAgent.get('/api/folio-catalog?resource=warehouses').expect(200)
-    expect(warehouseCatalog.body.bindings).toContainEqual({ sourceRecordId: 'fl-jinjiang', folioRecordId: 'fl-jinjiang' })
-    expect(warehouseCatalog.body.records).toContainEqual(expect.objectContaining({ id: 'fl-jinjiang', code: 'FL-000016' }))
-
-    // Draft customer identity catalog distinguishes real customer entities without leaking fields
-    const draftCustomerCatalog = await adminAgent.get('/api/draft-customer-catalog').expect(200)
-    expect(draftCustomerCatalog.body.bindings).toEqual(expect.arrayContaining([
-      { sourceRecordId: 'fe-jiagui', folioRecordId: 'fe-jiagui' },
-    ]))
-    expect(draftCustomerCatalog.body.records).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'fe-jiagui', kind: 'entities', fields: {} }),
-    ]))
+    // Legacy mapping routes (/api/folio-catalog, /api/draft-customer-catalog) are retired (410 Gone)
+    await adminAgent.get('/api/folio-catalog?resource=customers').expect(410)
+    await adminAgent.get('/api/folio-catalog?resource=products').expect(410)
+    await adminAgent.get('/api/folio-catalog?resource=warehouses').expect(410)
+    await adminAgent.get('/api/draft-customer-catalog').expect(410)
   })
 
   it('uses Folio Core PG as sole source for contracts/products/warehouses, enforces Stoka boundary, and persists FormDesk-only settings on Folio IDs', async () => {
@@ -460,6 +431,7 @@ describe('FormDesk Core PG reader & authorization', () => {
       pickupServiceCompanyId: '',
       deliveryServiceCompanyId: '',
     })
+    repository.archiveLegacyFolioAlias('customers', legacyCustomer.id, 'fe-bw')
     repository.createRecord('contracts', {
       customerId: legacyCustomer.id,
       contractNumber: 'LOCAL-ONLY-LEGACY',
@@ -709,7 +681,11 @@ describe('FormDesk Core PG reader & authorization', () => {
     await adminAgent.put('/api/customer-assignments/fe-jiagui').send({ userIds: [jessie.id, lizizhao.id] }).expect(200)
     await adminAgent.put('/api/customer-assignments/fe-other').send({ userIds: [johnson.id] }).expect(200)
 
-    // Explicitly configure 恒伟实创 on Folio UUID for jessie + lizizhao (leave 吉维尼 & 广荟 unconfigured)
+    // Explicitly configure 恒伟实创 (jessie + lizizhao) and 吉维尼 (jessie only) on Folio UUIDs (leave 广荟 unconfigured -> visible to all)
+    await adminAgent
+      .put('/api/master-data-visibility/serviceCompanies/fe-giverny')
+      .send({ userIds: [jessie.id] })
+      .expect(200)
     const putVis = await adminAgent
       .put('/api/master-data-visibility/serviceCompanies/fe-hengwei')
       .send({ userIds: [jessie.id, lizizhao.id] })
@@ -817,9 +793,57 @@ describe('FormDesk Core PG reader & authorization', () => {
       }),
     }).expect(403)
 
-    // 4. Explicit local archival via folio_source_availability is still respected
-    repository.setFolioAvailability('serviceCompanies', guanghui.id, 'archived', { name: guanghui.name, shortName: guanghui.shortName })
+    // 4. Archiving a service company in Core PG removes it from active bootstrap immediately
+    coreRecords.find((r) => r.id === 'fe-guanghui')!.availability = 'archived'
     const jessieBootAfterArchive = await jessieAgent.get('/api/bootstrap').expect(200)
     expect(jessieBootAfterArchive.body.masterData.serviceCompanies.map((c: { id: string }) => c.id)).not.toContain('fe-guanghui')
+  })
+
+  it('never falls back to local shadow tables when Core PG is empty or unavailable', async () => {
+    // Seed local shadow tables with data that MUST NOT leak when Core PG is empty or errors
+    repository.createRecord('customers', {
+      name: '影子表残留客户',
+      shortName: '影子客户',
+      pickupServiceCompanyId: '',
+      deliveryServiceCompanyId: '',
+    })
+    repository.createRecord('products', {
+      officialName: '影子表残留产品',
+      aliasName: '影子产品',
+      specification: '10kg/箱',
+      unit: '箱',
+      requiresContract: false,
+    })
+
+    let shouldFail = false
+    const corePool: CoreQueryable = {
+      query: (async () => {
+        if (shouldFail) {
+          throw new Error('connection refused')
+        }
+        return { rows: [] }
+      }) as CoreQueryable['query'],
+    }
+
+    const app = await createTestApp(repository, { corePool })
+    const adminAgent = request.agent(app)
+    await adminAgent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+
+    // 1. Empty Core PG must return empty arrays, never local shadow rows
+    const emptyBoot = await adminAgent.get('/api/bootstrap').expect(200)
+    expect(emptyBoot.body.masterData.customers).toEqual([])
+    expect(emptyBoot.body.masterData.products).toEqual([])
+    expect(emptyBoot.body.masterData.serviceCompanies).toEqual([])
+    expect(emptyBoot.body.masterData.warehouses).toEqual([])
+    expect(emptyBoot.body.masterData.contracts).toEqual([])
+
+    const emptyPrefs = await adminAgent.get('/api/master-data-preferences').expect(200)
+    expect(emptyPrefs.body.options.customers).toEqual([])
+    expect(emptyPrefs.body.options.products).toEqual([])
+
+    // 2. When Core PG fails, /api/bootstrap must fail with 503 instead of serving stale local shadow rows
+    shouldFail = true
+    const failedBoot = await adminAgent.get('/api/bootstrap').expect(503)
+    expect(failedBoot.body.message ?? failedBoot.body.error).toMatch(/Folio|核心资料库/)
   })
 })

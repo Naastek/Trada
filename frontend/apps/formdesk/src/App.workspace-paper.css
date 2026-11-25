@@ -584,7 +584,9 @@
 .unrecognized-info-dialog {
   display: grid;
   gap: 12px;
-  width: min(460px, 100%);
+  width: fit-content;
+  min-width: min(300px, 100%);
+  max-width: min(460px, calc(100vw - 40px));
 }
 
 .unrecognized-info-dialog .summary-copy {
@@ -741,7 +743,11 @@
 .unrecognized-info-dialog__viewport { height: auto; max-height: 220px; }
 
 .customer-row-actions { flex-wrap: nowrap; white-space: nowrap; }
-.customer-settings-modal { width: min(520px, calc(100vw - 32px)); }
+.customer-settings-modal {
+  width: fit-content;
+  min-width: min(320px, calc(100vw - 32px));
+  max-width: min(520px, calc(100vw - 32px));
+}
 
 /* 字段反馈不应将同一行其他输入框向下推。 */
 .draft-document-grid .form-grid {

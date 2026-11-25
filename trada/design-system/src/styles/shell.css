@@ -779,7 +779,7 @@
 .readonly-preview-banner__identity span { font-size: 12px; }
 .readonly-preview-banner__session { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .readonly-preview-banner__error { flex-basis: 100%; margin: 0; }
-.readonly-preview-dialog { width: min(440px, calc(100vw - 32px)); }
+.readonly-preview-dialog { width: fit-content; min-width: min(300px, calc(100vw - 32px)); max-width: min(440px, calc(100vw - 32px)); }
 
 /* Identity stays readable; account actions share one disclosure in every app. */
 .sidebar-user-menu__trigger {

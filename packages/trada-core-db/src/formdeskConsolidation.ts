@@ -127,6 +127,8 @@ interface SqliteCustomerRow {
   id: string
   name: string
   short_name: string
+  pickup_service_company_id?: string | null
+  delivery_service_company_id?: string | null
 }
 
 interface SqliteCompanyRow {
@@ -290,9 +292,16 @@ function readSqliteSnapshot(sqlitePath: string) {
     const allOrEmpty = <T>(table: string, sql: string): T[] =>
       tables.has(table) ? (db.prepare(sql).all() as T[]) : []
 
+    const customerCols = tables.has('customers')
+      ? new Set((db.prepare(`PRAGMA table_info(customers)`).all() as Array<{ name: string }>).map((c) => c.name))
+      : new Set<string>()
+    const hasCustomerServiceLinks =
+      customerCols.has('pickup_service_company_id') && customerCols.has('delivery_service_company_id')
     const customers = allOrEmpty<SqliteCustomerRow>(
       'customers',
-      `SELECT id, name, short_name FROM customers ORDER BY id ASC`,
+      hasCustomerServiceLinks
+        ? `SELECT id, name, short_name, pickup_service_company_id, delivery_service_company_id FROM customers ORDER BY id ASC`
+        : `SELECT id, name, short_name FROM customers ORDER BY id ASC`,
     )
     const serviceCompanies = allOrEmpty<SqliteCompanyRow>(
       'service_companies',
@@ -766,6 +775,7 @@ function buildSqliteAlignmentPlan(
   }
 
   const plannedVisibility: SqliteAlignmentPlan['plannedVisibility'] = []
+  const configuredServiceCompanyFolioIds = new Set<string>()
   for (const cfg of snapshot.visibilityConfigs) {
     const mapped =
       cfg.resource_type === 'serviceCompanies'
@@ -773,6 +783,9 @@ function buildSqliteAlignmentPlan(
         : cfg.resource_type === 'products'
           ? maps.products.get(cfg.record_id)
           : undefined
+    if (cfg.resource_type === 'serviceCompanies') {
+      configuredServiceCompanyFolioIds.add(mapped ?? cfg.record_id)
+    }
     if (mapped && mapped !== cfg.record_id) {
       plannedVisibility.push({
         resourceType: cfg.resource_type,
@@ -781,6 +794,45 @@ function buildSqliteAlignmentPlan(
         userIds: cfg.user_ids,
       })
     }
+  }
+
+  // Materialize legacy customer-linked serviceCompany restrictions onto Folio UUID visibility configs
+  // so retiring local customers.pickup_service_company_id / delivery_service_company_id never widens access.
+  const linkedServiceCompanyUsers = new Map<string, Set<string>>()
+  for (const customer of snapshot.customers) {
+    const linkedRawIds = [customer.pickup_service_company_id, customer.delivery_service_company_id]
+      .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    if (linkedRawIds.length === 0) continue
+
+    const custTarget = maps.customers.get(customer.id)
+    const matchingCustomerKeys = new Set<string>([customer.id])
+    if (custTarget) {
+      matchingCustomerKeys.add(custTarget.folioId)
+      if (custTarget.kind === 'groups') {
+        for (const memberId of maps.groupMemberEntityIds.get(custTarget.folioId) ?? []) {
+          matchingCustomerKeys.add(memberId)
+        }
+      }
+    }
+    const authorizedUsers = snapshot.userCustomerPermissions
+      .filter((perm) => matchingCustomerKeys.has(perm.customer_id))
+      .map((perm) => perm.user_id)
+
+    for (const rawServiceId of linkedRawIds) {
+      const serviceFolioId = maps.serviceCompanies.get(rawServiceId) ?? rawServiceId
+      if (configuredServiceCompanyFolioIds.has(serviceFolioId)) continue
+      const bucket = linkedServiceCompanyUsers.get(serviceFolioId) ?? new Set<string>()
+      for (const uid of authorizedUsers) bucket.add(uid)
+      linkedServiceCompanyUsers.set(serviceFolioId, bucket)
+    }
+  }
+  for (const [serviceFolioId, userSet] of linkedServiceCompanyUsers) {
+    plannedVisibility.push({
+      resourceType: 'serviceCompanies',
+      oldRecordId: '',
+      newRecordId: serviceFolioId,
+      userIds: JSON.stringify([...userSet].sort()),
+    })
   }
 
   const plannedHeaders: SqliteAlignmentPlan['plannedHeaders'] = []
@@ -887,11 +939,25 @@ function applySqliteAlignmentPlan(sqlitePath: string, plan: SqliteAlignmentPlan)
           customer_id text not null,
           updated_at text not null
         );
+        create table if not exists legacy_folio_id_aliases (
+          resource_type text not null,
+          legacy_source_id text not null,
+          folio_record_id text not null,
+          archived_at text not null,
+          primary key (resource_type, legacy_source_id)
+        );
       `)
 
       const now = new Date().toISOString()
 
       if (plan.plannedBindings.length > 0) {
+        const upsertAlias = db.prepare(`
+          insert into legacy_folio_id_aliases(resource_type, legacy_source_id, folio_record_id, archived_at)
+          values(?, ?, ?, ?)
+          on conflict(resource_type, legacy_source_id) do update set
+            folio_record_id = excluded.folio_record_id,
+            archived_at = excluded.archived_at
+        `)
         const upsertBinding = db.prepare(`
           insert into folio_source_bindings(
             resource_type, source_id, folio_record_id, creator_user_id, field_records_json,
@@ -905,7 +971,22 @@ function applySqliteAlignmentPlan(sqlitePath: string, plan: SqliteAlignmentPlan)
         `)
         for (const b of plan.plannedBindings) {
           upsertBinding.run(b.resourceType, b.sourceId, b.folioId, now, now, now)
+          if (b.sourceId !== b.folioId) {
+            upsertAlias.run(b.resourceType, b.sourceId, b.folioId, now)
+          }
         }
+      }
+
+      const hasBindingsTable = Boolean(
+        db.prepare("select 1 from sqlite_master where type = 'table' and name = 'folio_source_bindings'").get(),
+      )
+      if (hasBindingsTable) {
+        db.prepare(`
+          insert or ignore into legacy_folio_id_aliases (resource_type, legacy_source_id, folio_record_id, archived_at)
+          select resource_type, source_id, folio_record_id, coalesce(updated_at, created_at, ?)
+          from folio_source_bindings
+          where source_id is not null and folio_record_id is not null and source_id <> folio_record_id
+        `).run(now)
       }
 
       // Seed missing settings rows only — NEVER overwrite existing user-saved settings (including 0 / '')!
@@ -975,7 +1056,9 @@ function applySqliteAlignmentPlan(sqlitePath: string, plan: SqliteAlignmentPlan)
         )
         for (const vis of plan.plannedVisibility) {
           upsertVis.run(vis.resourceType, vis.newRecordId, vis.userIds)
-          deleteVis.run(vis.resourceType, vis.oldRecordId)
+          if (vis.oldRecordId) {
+            deleteVis.run(vis.resourceType, vis.oldRecordId)
+          }
         }
       }
 

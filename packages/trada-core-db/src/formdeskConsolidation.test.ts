@@ -415,4 +415,109 @@ describe('consolidateFormdeskToFolio', () => {
     const xsyRoles = (await pool.query<{ fields: Record<string, unknown> }>(`SELECT fields FROM folio.records WHERE id = 'fe-xsy'`)).rows[0]!.fields['往来角色']
     expect(xsyRoles).toEqual(['供应商'])
   })
+
+  it('materializes legacy customer-linked serviceCompany visibility onto Folio UUIDs and overrides stale SKU bindings in legacy_folio_id_aliases', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'formdesk-consolidation-vis-sku-'))
+    tempDirs.push(dir)
+    const sqlitePath = join(dir, 'formdesk.sqlite')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.exec(`
+        pragma foreign_keys = on;
+        create table users (id text primary key, username text not null);
+        create table customers (
+          id text primary key, name text not null, short_name text not null default '',
+          created_by_user_id text not null default '',
+          pickup_service_company_id text not null default '',
+          delivery_service_company_id text not null default ''
+        );
+        create table service_companies (id text primary key, name text not null, short_name text not null default '');
+        create table upstream_companies (id text primary key, name text not null, short_name text not null default '');
+        create table products (
+          id text primary key, official_name text not null, alias_name text not null default '',
+          specification text not null default '', unit text not null default '', requires_contract integer not null default 0
+        );
+        create table warehouses (
+          id text primary key, customer_id text not null, destination_name text not null,
+          warehouse_name text not null, receiver_name text not null default '',
+          receiver_phone text not null default '', receiver_address text not null default ''
+        );
+        create table folio_shared_warehouses (
+          id text primary key, customer_id text, destination_name text not null,
+          warehouse_name text not null, receiver_name text not null default '',
+          receiver_phone text not null default '', receiver_address text not null default ''
+        );
+        create table contracts (
+          id text primary key, customer_id text not null, contract_number text not null,
+          contract_type text not null, added_date text not null, description text not null default ''
+        );
+        create table folio_source_bindings (
+          resource_type text not null, source_id text not null, folio_record_id text not null,
+          creator_user_id text not null default '', field_records_json text not null default '{}',
+          status text not null default 'active', created_at text not null default '',
+          activated_at text, updated_at text not null default '',
+          binding_origin text not null default 'existing', pending_values_json text not null default '{}',
+          primary key (resource_type, source_id)
+        );
+        create table user_customer_permissions (
+          user_id text not null references users(id) on delete cascade,
+          customer_id text not null references customers(id) on delete cascade,
+          primary key (user_id, customer_id)
+        );
+        create table master_data_visibility_configurations (
+          resource_type text not null, record_id text not null, user_ids text not null,
+          primary key (resource_type, record_id)
+        );
+
+        insert into users values ('user-a', 'alice'), ('user-b', 'bob');
+        insert into service_companies values ('sc-hw', '恒伟实创（上海）食品科技有限公司', '恒伟实创');
+        -- cust-jg links sc-hw as pickup_service_company_id, and NO explicit master_data_visibility_configurations row exists for sc-hw
+        insert into customers values
+          ('cust-jg', '上海佳规供应链管理有限公司', '佳规', '', 'sc-hw', ''),
+          ('cust-bw', '贝沃（河南）食品有限公司', '贝沃', '', '', '');
+        insert into user_customer_permissions values ('user-a', 'cust-jg'), ('user-b', 'cust-bw');
+        -- Legacy product prod-zwy has a stale SKU binding in folio_source_bindings
+        insert into products values ('prod-zwy', '紫维艺起酥油', '紫维艺', '16kg/箱', '箱', 1);
+        insert into folio_source_bindings values ('products', 'prod-zwy', 'stale-sku-999', '', '{}', 'active', '', null, '', 'existing', '{}');
+      `)
+    } finally {
+      db.close()
+    }
+
+    const pool = await createMockCorePg()
+    const report = await consolidateFormdeskToFolio({ formdeskSqlitePath: sqlitePath, pool, dryRun: false })
+    expect(report.conflicts).toHaveLength(0)
+    expect(report.sqliteAlignment.applied).toBe(true)
+
+    const verifyDb = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      // Point 1: sc-hw visibility must be materialized on Folio UUID fe-hw restricted ONLY to user-a (NOT user-b)
+      const visRow = verifyDb.prepare(
+        `SELECT user_ids FROM master_data_visibility_configurations WHERE resource_type = 'serviceCompanies' AND record_id = 'fe-hw'`,
+      ).get() as { user_ids: string } | undefined
+      expect(visRow).toBeDefined()
+      expect(JSON.parse(visRow!.user_ids)).toEqual(['user-a'])
+
+      // Point 3: legacy_folio_id_aliases for prod-zwy must point to unified parent product fp-zwy, NOT stale-sku-999
+      const aliasRow = verifyDb.prepare(
+        `SELECT folio_record_id FROM legacy_folio_id_aliases WHERE resource_type = 'products' AND legacy_source_id = 'prod-zwy'`,
+      ).get() as { folio_record_id: string } | undefined
+      expect(aliasRow).toEqual({ folio_record_id: 'fp-zwy' })
+    } finally {
+      verifyDb.close()
+    }
+
+    // Re-running consolidation must keep both materialized visibility and parent product alias intact
+    const secondReport = await consolidateFormdeskToFolio({ formdeskSqlitePath: sqlitePath, pool, dryRun: false })
+    expect(secondReport.conflicts).toHaveLength(0)
+    const verifyDb2 = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      const aliasRow2 = verifyDb2.prepare(
+        `SELECT folio_record_id FROM legacy_folio_id_aliases WHERE resource_type = 'products' AND legacy_source_id = 'prod-zwy'`,
+      ).get() as { folio_record_id: string } | undefined
+      expect(aliasRow2).toEqual({ folio_record_id: 'fp-zwy' })
+    } finally {
+      verifyDb2.close()
+    }
+  })
 })

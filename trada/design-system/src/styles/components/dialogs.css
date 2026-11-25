@@ -15,7 +15,10 @@
 
 .modal-panel {
   --modal-body-gap: 16px;
-  width: min(880px, 100%);
+  width: fit-content;
+  min-width: min(320px, 100%);
+  max-width: min(880px, calc(100vw - 40px));
+  height: auto;
   max-height: calc(100dvh - 40px);
   overflow: hidden;
   border: 1px solid var(--color-border-panel);
@@ -24,7 +27,7 @@
   box-shadow: var(--shadow-floating);
 }
 
-.modal-panel__scroll { height: 100%; }
+.modal-panel__scroll { height: auto; max-height: 100%; }
 .modal-panel__viewport { height: auto; max-height: calc(100dvh - 42px); padding: 16px; overscroll-behavior: contain; }
 
 .modal-panel .stack,
@@ -53,7 +56,9 @@
 }
 
 .session-expired-modal {
-  width: min(420px, 100%);
+  width: fit-content;
+  min-width: min(300px, 100%);
+  max-width: min(420px, calc(100vw - 40px));
 }
 
 .session-expired-modal h2 {
@@ -112,7 +117,9 @@
 }
 
 .confirm-dialog {
-  width: min(520px, 100%);
+  width: fit-content;
+  min-width: min(300px, 100%);
+  max-width: min(520px, calc(100vw - 40px));
 }
 
 .confirm-dialog__message {
