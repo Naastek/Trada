@@ -835,6 +835,7 @@
             "ReadOnlyPreviewBoundary",
             "ReadOnlyPreviewDialog",
             "SidebarCollapseButton",
+            "SidebarFolioGroup",
             "SidebarPreviewAction",
             "SidebarReleaseVersion",
             "SidebarUserIdentity",

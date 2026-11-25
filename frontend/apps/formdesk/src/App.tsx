@@ -1,7 +1,7 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { FolioCatalogWorkspace, type FolioCatalogKey, type FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
-import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
+import { MobileMenuSection, SidebarFolioGroup, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -231,11 +231,9 @@ function FormDeskSidebarNav({
     <nav aria-label="主导航" className="nav-list sidebar-main-nav">
       {draftItems.map(renderItem)}
       {folioItems.length > 0 ? (
-        <>
-          <div aria-hidden="true" className="nav-separator" />
-          <div className="nav-group-label" role="presentation">共同资料 · Folio</div>
+        <SidebarFolioGroup label="Folio">
           {folioItems.map(renderItem)}
-        </>
+        </SidebarFolioGroup>
       ) : null}
       {settingItems.length > 0 ? (
         <>
@@ -281,7 +279,7 @@ function FormDeskMobileMenu({
   return (
     <>
       {draftItems.map(renderItem)}
-      {folioItems.length ? <MobileMenuSection label="共同资料 · Folio">{folioItems.map(renderItem)}</MobileMenuSection> : null}
+      {folioItems.length ? <MobileMenuSection label="Folio">{folioItems.map(renderItem)}</MobileMenuSection> : null}
       {settingItems.length ? <MobileMenuSection label="制单设置">{settingItems.map(renderItem)}</MobileMenuSection> : null}
       <MobileMenuLogoutAction disabled={logoutDisabled} onLogout={onLogout} />
     </>

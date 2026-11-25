@@ -46,7 +46,7 @@ import { SyncStatusBar } from '@trada/ui/syncStatus'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
+import { SidebarFolioGroup, SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
@@ -754,23 +754,37 @@ function StokaWorkspace({
       nav={
         <nav className="nav-list" aria-label="主导航">
           {visibleNavGroups.map((group) => (
-            <section className="nav-group" key={group.label} aria-label={group.label}>
-              <div className="nav-group-title">{group.label}</div>
-              <div className="nav-group-items">
+            group.variant === 'folio' ? (
+              <SidebarFolioGroup key={group.label} label={group.label}>
                 {group.items.map((item) => {
                   const Icon = item.icon
                   return (
-                    <div className={item.id === 'full_matrix' && showMatrixBadges ? 'nav-item-with-badges' : undefined} key={item.id}>
-                      <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} onClick={() => openViewFromNav(item.id)} type="button">
-                        <Icon size={17} />
-                        <span>{item.label}</span>
-                      </button>
-                      {item.id === 'full_matrix' ? matrixRiskControls : null}
-                    </div>
+                    <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} key={item.id} onClick={() => openViewFromNav(item.id)} type="button">
+                      <Icon size={17} />
+                      <span>{item.label}</span>
+                    </button>
                   )
                 })}
-              </div>
-            </section>
+              </SidebarFolioGroup>
+            ) : (
+              <section className="nav-group" key={group.label} aria-label={group.label}>
+                <div className="nav-group-title">{group.label}</div>
+                <div className="nav-group-items">
+                  {group.items.map((item) => {
+                    const Icon = item.icon
+                    return (
+                      <div className={item.id === 'full_matrix' && showMatrixBadges ? 'nav-item-with-badges' : undefined} key={item.id}>
+                        <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} onClick={() => openViewFromNav(item.id)} type="button">
+                          <Icon size={17} />
+                          <span>{item.label}</span>
+                        </button>
+                        {item.id === 'full_matrix' ? matrixRiskControls : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            )
           ))}
         </nav>
       }
@@ -857,7 +871,7 @@ function StokaWorkspace({
         ) : null}
         </div>
       </FloatingToolbar>
-      <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
+      <ContentRefreshTransition preserveScroll={false} transitionKey={`${activeView}:${activeView === 'full_matrix' ? workbenchSubview : ''}`}>
         <Suspense fallback={<PageLoadingFallback />}>
           <div className="stoka-common-data-notices">
             {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}

@@ -253,7 +253,7 @@ describe('Richer management accounting workspace', () => {
     const coreGroup = within(navigation).getByRole('region', { name: '核心业务' })
     expect(coreGroup).toHaveClass('richer-nav-group')
     expect(within(coreGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['登记合同', '资金与利润', '合同管理', '业务项目'])
-    expect(within(within(navigation).getByRole('region', { name: '共同资料 · Folio' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同原档'])
+    expect(within(within(navigation).getByRole('group', { name: 'Folio' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同原档'])
     expect(within(within(navigation).getByRole('region', { name: '系统管理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['权限与审计', '系统设置'])
     const footer = container.querySelector('.sidebar-footer')
     expect(footer?.querySelectorAll('.sidebar-user-menu__trigger')).toHaveLength(1)

@@ -24,6 +24,7 @@ import { FeishuMark, SyncStatusBar, SyncStatusReadout } from '@trada/ui/syncStat
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from '@trada/ui/deletionNotices'
 import { Chip, ChipList, Stack } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -1137,9 +1138,10 @@ export default function App() {
       {confirmDialog}
     </main>
   }
-  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{content}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Folio', subtitle: '资料中心' }} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
+  const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionKey={`${view}:${view === 'locations' ? activeWarehouseGroup : ''}`}>{content}</ContentRefreshTransition>
+  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Folio', subtitle: '资料中心' }} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{content}{editor}</AppShell></FeishuSettingsProvider></AccountThemeProvider>
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}{editor}</AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }
 
 async function downloadAttachment(attachment: Attachment) {

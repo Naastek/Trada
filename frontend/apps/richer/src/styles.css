@@ -190,6 +190,11 @@
   border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 16%, transparent);
 }
 
+.richer-nav-group + .sidebar-folio-group,
+.sidebar-folio-group + .richer-nav-group {
+  margin-top: 6px;
+}
+
 .richer-nav-group__label {
   padding: 0 10px;
   color: var(--color-sidebar-muted);

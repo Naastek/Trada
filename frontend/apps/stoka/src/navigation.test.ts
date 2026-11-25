@@ -43,9 +43,10 @@ describe('Stoka navigation', () => {
   })
 
   it('removes redundant inventory analysis from sidebar-level navigation', () => {
-    expect(navGroups.slice(0, 3).map((group) => group.label)).toEqual([
+    expect(navGroups.map((group) => group.label)).toEqual([
       '工作台',
       '数据录入',
+      'Folio',
       '配置系统',
     ])
 
@@ -215,12 +216,16 @@ describe('Stoka navigation', () => {
   })
 
   it('merges parameters into system settings while keeping operation logs separate', () => {
+    const folioGroup = navGroups.find((group) => group.label === 'Folio')
     const configGroup = navGroups.find((group) => group.label === '配置系统')
 
-    expect(configGroup?.items.map((item) => item.label)).toEqual([
+    expect(folioGroup?.variant).toBe('folio')
+    expect(folioGroup?.items.map((item) => item.label)).toEqual([
       '往来集团',
       '产品',
       '仓库',
+    ])
+    expect(configGroup?.items.map((item) => item.label)).toEqual([
       '系统设置',
       '操作日志',
     ])

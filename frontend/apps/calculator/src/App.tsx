@@ -11,6 +11,7 @@ import { Button } from '@trada/ui/controls'
 import { Field, FormGrid, SelectField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, FullscreenState, LoadingState, SuccessState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -117,6 +118,7 @@ export default function App() {
 </SidebarUserMenu>}
     mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`} />{confirmDialog}</>}>
+    <ContentRefreshTransition preserveScroll={false} transitionKey={selectedId ?? 'new'}>
     <Page title="盈利测算" action={<PageActions><Button disabled={saving || !result} icon={<Save size={15} />} variant="primary" onClick={() => void save()} loading={saving && feedbackAction === "save"}>{selectedId ? '更新记录' : '保存记录'}</Button></PageActions>}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{success ? <SuccessState message={success} /> : null}
       <Panel title="计算设置" titleHint="资金成本 = 占用金额 × 年利率 × 天数 ÷ 365">
@@ -183,5 +185,6 @@ export default function App() {
       </Panel>
       {selectedId ? <Panel title="记录管理"><Button disabled={saving} loading={saving && feedbackAction === 'delete'} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeRecord()}>删除记录</Button></Panel> : null}
     </Page>
+    </ContentRefreshTransition>
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }

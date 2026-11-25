@@ -166,7 +166,8 @@ describe('FormDesk single-sidebar Folio fusion', () => {
 
     // Single sidebar with 3 groups
     expect(container.querySelectorAll('aside.sidebar')).toHaveLength(1)
-    expect(screen.getByText('共同资料 · Folio')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Folio' })).toBeInTheDocument()
+    expect(screen.getByText('Folio')).toBeInTheDocument()
     expect(screen.getByText('制单设置')).toBeInTheDocument()
 
     // Navigate to 往来主体 -> mounts FolioCatalogWorkspace filtered to counterparty entities

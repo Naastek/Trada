@@ -298,7 +298,7 @@ describe('Richer management accounting workspace', () => {
     mockApi(); render(<App />); await screen.findByText('合同资金与利润摘要')
     expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Richer 主导航' })
-    const folioGroup = within(nav).getByRole('region', { name: '共同资料 · Folio' })
+    const folioGroup = within(nav).getByRole('group', { name: 'Folio' })
     expect(within(folioGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同原档'])
     fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
     expect(await screen.findByText('铜精矿')).toBeInTheDocument()

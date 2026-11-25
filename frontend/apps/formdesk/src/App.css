@@ -317,14 +317,14 @@ button {
 
 .nav-group-label {
   padding: 6px 10px 2px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: color-mix(in srgb, var(--color-sidebar-text) 56%, transparent);
   user-select: none;
 }
 
-.app-shell--collapsed .nav-group-label {
+.app-shell--sidebar-collapsed .nav-group-label {
   display: none;
 }
 

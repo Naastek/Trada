@@ -1,7 +1,8 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { folioApi, FOLIO_SESSION_EXPIRED_EVENT, FolioRecordEditorModal } from '../../../integrations/folioCatalog'
-import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { SidebarFolioGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
@@ -69,7 +70,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   return null;
 }
 
-const NAV_GROUPS = ["核心业务", "共同资料 · Folio", "系统管理"] as const;
+const NAV_GROUPS = ["核心业务", "Folio", "系统管理"] as const;
 const RICHER_APP_SWITCH_OPTIONS = appSwitchOptionsFor("richer");
 
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -85,11 +86,11 @@ const NAV: Array<{
   { view: "analysis", label: "资金与利润", icon: Gauge, group: "核心业务" },
   { view: "globalLedger", label: "合同管理", icon: FileText, group: "核心业务" },
   { view: "business", label: "业务项目", icon: BookOpenCheck, group: "核心业务" },
-  { view: "folioGroups", label: "往来集团", icon: Users, group: "共同资料 · Folio" },
-  { view: "folioCounterparties", label: "往来主体", icon: BookUser, group: "共同资料 · Folio" },
-  { view: "folioOwnEntities", label: "我方主体", icon: Building2, group: "共同资料 · Folio" },
-  { view: "folioProducts", label: "产品", icon: Package, group: "共同资料 · Folio" },
-  { view: "folioContracts", label: "合同原档", icon: ScrollText, group: "共同资料 · Folio" },
+  { view: "folioGroups", label: "往来集团", icon: Users, group: "Folio" },
+  { view: "folioCounterparties", label: "往来主体", icon: BookUser, group: "Folio" },
+  { view: "folioOwnEntities", label: "我方主体", icon: Building2, group: "Folio" },
+  { view: "folioProducts", label: "产品", icon: Package, group: "Folio" },
+  { view: "folioContracts", label: "合同原档", icon: ScrollText, group: "Folio" },
   { view: "access", label: "权限与审计", icon: ShieldCheck, group: "系统管理", gated: "audit" },
   { view: "settings", label: "系统设置", icon: Settings, group: "系统管理", gated: "systemSettings" },
 ];
@@ -468,7 +469,11 @@ export default function App() {
   );
   const navigationGroups = NAV_GROUPS.map((group) => {
     const items = nav.filter((item) => item.group === group);
-    return items.length ? <section className="richer-nav-group" key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(item => navigationItem(item))}</section> : null;
+    if (!items.length) return null;
+    if (group === "Folio") {
+      return <SidebarFolioGroup key={group} label={group}>{items.map(item => navigationItem(item))}</SidebarFolioGroup>;
+    }
+    return <section className="richer-nav-group" key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(item => navigationItem(item))}</section>;
   });
   const navigation = (
     <nav aria-label="Richer 主导航" className="nav-list richer-nav">
@@ -635,7 +640,12 @@ export default function App() {
         </>
       }
     >
-      {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
+      <ContentRefreshTransition
+        preserveScroll={false}
+        transitionKey={`${view}:${view === "globalLedger" ? globalLedgerTab : view === "business" ? businessLedgerView : ""}`}
+      >
+        {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
+      </ContentRefreshTransition>
       <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={resumeDraft} onViewCompleted={(draft) => { void recoverCompletedDraft(draft); }} />
       {selection.kind === "contractDetails" && selection.contract ? <ContractDetails
         boot={boot} contract={boot.legalContracts.find(item => item.id === selection.contract?.id) ?? selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}

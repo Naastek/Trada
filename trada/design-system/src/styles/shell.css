@@ -71,7 +71,12 @@
 
 .app-shell--sidebar-collapsed .brand-block,
 .app-shell--sidebar-collapsed .sidebar-user-menu__identity,
-.app-shell--sidebar-collapsed .sidebar-user-menu__chevron {
+.app-shell--sidebar-collapsed .sidebar-user-menu__chevron,
+.app-shell--sidebar-collapsed .sidebar-folio-group__legend,
+.app-shell--sidebar-collapsed .nav-group-label,
+.app-shell--sidebar-collapsed .nav-group-title,
+.app-shell--sidebar-collapsed .nav-group__label,
+.app-shell--sidebar-collapsed .richer-nav-group__label {
   display: none;
 }
 
@@ -140,6 +145,39 @@
   gap: 10px;
   overflow-y: auto;
   padding-right: 2px;
+}
+
+.sidebar-folio-group {
+  min-width: 0;
+  width: 100%;
+  margin: 4px 0 2px;
+  padding: 8px 6px 6px;
+  border: 1px solid color-mix(in srgb, var(--color-sidebar-text) 24%, transparent);
+  border-radius: var(--radius);
+  background: transparent;
+}
+
+.sidebar-folio-group__legend {
+  margin-left: 6px;
+  padding: 0 8px;
+  color: var(--color-sidebar-muted);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  user-select: none;
+}
+
+.sidebar-folio-group__items {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.app-shell--sidebar-collapsed .sidebar-folio-group {
+  margin: 2px 0;
+  padding: 4px 3px;
+  border-color: color-mix(in srgb, var(--color-sidebar-text) 20%, transparent);
 }
 
 .nav-item {

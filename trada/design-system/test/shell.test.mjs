@@ -12,7 +12,7 @@ const initialDom = new JSDOM('<!doctype html>')
 globalThis.window = initialDom.window
 globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
-const { AppShell, MobileMenuLogoutAction, SidebarReleaseVersion } = await tsImport('../src/shell.tsx', import.meta.url)
+const { AppShell, MobileMenuLogoutAction, SidebarFolioGroup, SidebarReleaseVersion } = await tsImport('../src/shell.tsx', import.meta.url)
 const h = React.createElement
 
 async function withDom(run) {
@@ -258,4 +258,136 @@ test('mobile header uses an opaque surface with a fixed safe-area backdrop to pr
   assert.match(backdropRule.body, /height:\s*env\(safe-area-inset-top,\s*0px\)\s*;/)
   assert.match(backdropRule.body, /background:\s*var\(--color-surface\)\s*;/)
   assert.match(backdropRule.body, /pointer-events:\s*none\s*;/)
+})
+
+test('SidebarFolioGroup frames Folio links with a rounded legend border and hides group labels when collapsed', async () => {
+  await withDom(async render => {
+    await render(h(SidebarFolioGroup, { label: 'Folio' }, h('button', { type: 'button', className: 'nav-item' }, '产品')))
+    const fieldset = document.querySelector('fieldset.sidebar-folio-group')
+    assert.ok(fieldset, 'SidebarFolioGroup must render a fieldset for a clean legend border break')
+    assert.equal(fieldset.getAttribute('aria-label'), 'Folio')
+    const legend = fieldset.querySelector('legend.sidebar-folio-group__legend')
+    assert.equal(legend?.textContent, 'Folio')
+    assert.equal(fieldset.querySelector('.sidebar-folio-group__items button')?.textContent, '产品')
+  })
+
+  const groupRule = rule(shellCss, '.sidebar-folio-group')
+  assert.equal(groupRule['border-radius'], 'var(--radius)')
+  const legendRule = rule(shellCss, '.sidebar-folio-group__legend')
+  assert.equal(legendRule.padding, '0 8px')
+  for (const selector of [
+    '.app-shell--sidebar-collapsed .sidebar-folio-group__legend',
+    '.app-shell--sidebar-collapsed .nav-group-label',
+    '.app-shell--sidebar-collapsed .nav-group-title',
+    '.app-shell--sidebar-collapsed .nav-group__label',
+    '.app-shell--sidebar-collapsed .richer-nav-group__label',
+  ]) {
+    assert.equal(rule(shellCss, selector).display, 'none')
+  }
+})
+
+test('every runtime-enabled app wires ContentRefreshTransition for unified smooth page transitions', async () => {
+  for (const app of apps) {
+    assert.ok(jsx(await appSource(app), 'ContentRefreshTransition').length, `${app.key} must wire ContentRefreshTransition`)
+  }
+})
+
+test('cross-app fallback fade activates when ::view-transition-new(root) is supported without cross-document transitions, and recovers if beforeunload cancels leaving', async () => {
+  await withDom(async (render, domWindow) => {
+    const originalWindow = globalThis.window
+    const originalCSS = globalThis.CSS
+    const navigated = []
+    let cancelLeave = true
+    const onBeforeUnload = event => { if (cancelLeave) event.preventDefault() }
+    domWindow.addEventListener('beforeunload', onBeforeUnload)
+    const mockWindow = new Proxy(domWindow, {
+      get(target, prop) {
+        if (prop === 'location') {
+          return {
+            assign(href) {
+              navigated.push(href)
+              const event = new domWindow.Event('beforeunload', { cancelable: true })
+              domWindow.dispatchEvent(event)
+            },
+          }
+        }
+        const value = target[prop]
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    globalThis.window = mockWindow
+    globalThis.CSS = { supports: () => true }
+
+    try {
+      const options = [
+        { key: 'formdesk', label: 'FormDesk', description: '制单', href: '/trada/formdesk/', category: 'tools', current: true },
+        { key: 'richer', label: 'Richer', description: '管理会计', href: '/trada/richer/', category: 'management', current: false },
+      ]
+      await render(h(AppShell, { ...shellProps(), appSwitchOptions: options }, '内容'))
+
+      // Open mobile app switcher and click Richer: browser supports ::view-transition-new(root)
+      // but lacks onpageswap/onpagereveal/CSSViewTransitionRule -> must use fallback fade.
+      await act(async () => document.querySelector('.mobile-app-switch-toggle').click())
+      const targetLink = document.querySelector('.mobile-app-switch-panel a[href="/trada/richer/"]')
+      await act(async () => targetLink.click())
+      assert.equal(document.documentElement.classList.contains('trada-app-navigating-out'), true)
+      assert.equal(targetLink.getAttribute('data-navigating'), 'true')
+
+      // Wait for fallback timer (120ms) + cancelled beforeunload recovery.
+      await act(async () => new Promise(resolve => setTimeout(resolve, 180)))
+      assert.deepEqual(navigated, ['/trada/richer/'])
+      assert.equal(document.documentElement.classList.contains('trada-app-navigating-out'), false)
+      assert.equal(targetLink.getAttribute('data-navigating'), null)
+
+      // Allow leaving and click again -> must be able to navigate a second time.
+      cancelLeave = false
+      await act(async () => targetLink.click())
+      await act(async () => new Promise(resolve => setTimeout(resolve, 180)))
+      assert.deepEqual(navigated, ['/trada/richer/', '/trada/richer/'])
+      // Simulate pagehide on successful leave.
+      await act(async () => domWindow.dispatchEvent(new domWindow.Event('pagehide')))
+    } finally {
+      domWindow.removeEventListener('beforeunload', onBeforeUnload)
+      globalThis.window = originalWindow
+      globalThis.CSS = originalCSS
+    }
+  })
+})
+
+test('cross-app switch skips fallback fade when cross-document View Transitions are supported', async () => {
+  await withDom(async (render, domWindow) => {
+    const originalWindow = globalThis.window
+    const originalCSS = globalThis.CSS
+    const navigated = []
+    Object.defineProperty(domWindow, 'onpagereveal', { value: null, configurable: true })
+    const mockWindow = new Proxy(domWindow, {
+      get(target, prop) {
+        if (prop === 'location') return { assign: href => navigated.push(href) }
+        const value = target[prop]
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+      has(target, prop) {
+        if (prop === 'onpagereveal') return true
+        return prop in target
+      },
+    })
+    globalThis.window = mockWindow
+    globalThis.CSS = { supports: () => true }
+
+    try {
+      const options = [
+        { key: 'formdesk', label: 'FormDesk', description: '制单', href: '/trada/formdesk/', category: 'tools', current: true },
+        { key: 'richer', label: 'Richer', description: '管理会计', href: '/trada/richer/', category: 'management', current: false },
+      ]
+      await render(h(AppShell, { ...shellProps(), appSwitchOptions: options }, '内容'))
+      await act(async () => document.querySelector('.mobile-app-switch-toggle').click())
+      const targetLink = document.querySelector('.mobile-app-switch-panel a[href="/trada/richer/"]')
+      await act(async () => targetLink.click())
+      assert.equal(document.documentElement.classList.contains('trada-app-navigating-out'), false)
+      assert.deepEqual(navigated, ['/trada/richer/'])
+    } finally {
+      globalThis.window = originalWindow
+      globalThis.CSS = originalCSS
+    }
+  })
 })

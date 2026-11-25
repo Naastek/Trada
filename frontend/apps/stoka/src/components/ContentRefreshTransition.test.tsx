@@ -75,18 +75,29 @@ describe('ContentRefreshTransition', () => {
     )
 
     expect(root).toHaveClass('trada-content-transition--animating')
+    expect(root).toHaveClass('trada-content-transition--pulse-b')
+
+    rerender(
+      <ContentRefreshTransition transitionKey="demands">
+        <section>计划与订单</section>
+      </ContentRefreshTransition>,
+    )
+
+    expect(root).toHaveClass('trada-content-transition--animating')
+    expect(root).toHaveClass('trada-content-transition--pulse-a')
 
     act(() => {
-      vi.advanceTimersByTime(220)
+      vi.advanceTimersByTime(260)
     })
 
     expect(root).not.toHaveClass('trada-content-transition--animating')
   })
 
-  it('keeps sidebar page switches visibly animated on the refreshed content surface', () => {
+  it('keeps sidebar page switches visibly animated without creating a fixed containing block', () => {
     expect(sharedMotionCss).toContain('.trada-content-transition--animating > *')
     expect(sharedMotionCss).toContain('@keyframes trada-motion-view-content-enter')
-    expect(sharedMotionCss).toContain('transform: translateY(10px) scale(0.992);')
+    expect(sharedMotionCss).not.toContain('will-change: opacity, transform;')
+    expect(sharedMotionCss).toContain('@view-transition')
   })
 
   it('provides a shared animated route-loading surface for lazy page fallbacks', () => {

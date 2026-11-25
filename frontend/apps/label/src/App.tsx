@@ -13,6 +13,7 @@ import { Button, TextAction } from '@trada/ui/controls'
 import { CheckboxField, Field, FormGrid, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -228,12 +229,14 @@ export default function App() {
         <ScrollArea as="section" className="label-editors-scroll-area" viewportClassName="label-editors" aria-label="当前样品编辑">
 
           <div className="label-modes" role="group" aria-label="标签内容模式">{([['different','每张不同'],['same','相同内容密铺']] as const).map(([mode,label]) => <Button key={mode} variant={(template.contentMode ?? 'same') === mode ? 'primary' : 'secondary'} aria-pressed={(template.contentMode ?? 'same') === mode} onClick={() => { change({...template,contentMode:mode,layout:mode === 'different' && quantityError ? {...template.layout,copies:1} : template.layout}); setActiveIndex(0) }}>{label}</Button>)}</div>
-          {(template.contentMode ?? 'same') === 'same' ? <><CheckboxField label="密铺一页" checked={template.layout.fillPage} onCheckedChange={fillPage => change({...template,layout:{...template.layout,fillPage,copies:fillPage && quantityError ? 1 : template.layout.copies}})} />{!template.layout.fillPage && <Field label="打印数量" type="number" value={String(template.layout.copies)} onChange={value => change({...template,layout:{...template.layout,copies:Number(value)}})} />}</> : null}
-          {template.contentMode === 'different' && <div className="label-samples">
-            <SelectField label="当前样品" value={String(activeIndex)} sortOptions={false} options={allContents.map((c,i) => ({value:String(i),label:`${i + 1}. ${c.fields.find(f => f.kind === 'title')?.value || '未命名样品'}`}))} onChange={value => setActiveIndex(Number(value))} />
-            <div className="label-sample-actions"><Button icon={<Plus size={14} />} disabled={allContents.length >= 50} onClick={() => addSample(false)}>新增样品</Button><Button aria-label="复制当前样品" icon={<Copy size={14} />} disabled={allContents.length >= 50} onClick={() => addSample(true)}>复制</Button><Button variant="danger" aria-label="删除当前样品" icon={<Trash2 size={14} />} disabled={allContents.length <= 1} onClick={() => setRemoveOpen(true)}>删除</Button></div>
+          <ContentRefreshTransition preserveScroll transitionKey={template.contentMode ?? 'same'}>
+            {(template.contentMode ?? 'same') === 'same' ? <><CheckboxField label="密铺一页" checked={template.layout.fillPage} onCheckedChange={fillPage => change({...template,layout:{...template.layout,fillPage,copies:fillPage && quantityError ? 1 : template.layout.copies}})} />{!template.layout.fillPage && <Field label="打印数量" type="number" value={String(template.layout.copies)} onChange={value => change({...template,layout:{...template.layout,copies:Number(value)}})} />}</> : null}
+            {template.contentMode === 'different' && <div className="label-samples">
+              <SelectField label="当前样品" value={String(activeIndex)} sortOptions={false} options={allContents.map((c,i) => ({value:String(i),label:`${i + 1}. ${c.fields.find(f => f.kind === 'title')?.value || '未命名样品'}`}))} onChange={value => setActiveIndex(Number(value))} />
+              <div className="label-sample-actions"><Button icon={<Plus size={14} />} disabled={allContents.length >= 50} onClick={() => addSample(false)}>新增样品</Button><Button aria-label="复制当前样品" icon={<Copy size={14} />} disabled={allContents.length >= 50} onClick={() => addSample(true)}>复制</Button><Button variant="danger" aria-label="删除当前样品" icon={<Trash2 size={14} />} disabled={allContents.length <= 1} onClick={() => setRemoveOpen(true)}>删除</Button></div>
 
-          </div>}
+            </div>}
+          </ContentRefreshTransition>
 
           <div className="label-sample-actions"><Button loading={catalogBusy} disabled={printing} onClick={() => void refreshCatalog()}>刷新主体和联系人</Button><Button icon={<Plus size={14} />} disabled={printing} onClick={() => setFolioEditor({ recordId: null })}>新建主体</Button></div>
           {catalogError && <ErrorState message={catalogError} action={<Button onClick={() => void refreshCatalog()}>重试资料</Button>} />}
@@ -263,52 +266,52 @@ export default function App() {
           </section>}
         </ScrollArea>
       </div>
-      <Modal title="打印 / PDF" open={outputOpen} onClose={closeOutput}>
-        <Panel title="输出确认">
-          <p>{`A4 ${template.layout.landscape ? '横向' : '纵向'}，${plan.columns} 列 × ${plan.rows} 行，${plan.total} 张，${plan.pages} 页`}</p>
-          <p>{`四边留白 ${template.layout.margin} mm，间距 ${template.layout.gap} mm，${borderOptions.find(([value]) => value === (template.layout.border ?? 'solid'))?.[1]}${template.layout.border !== 'none' && template.layout.rounded ? '，圆角' : ''}，不打印裁切参考线`}</p>
-          <p>系统打印请选择 A4、实际大小（100%），不叠加页边距，并关闭页眉页脚。选择“另存为 PDF”可保存文件。</p>
-        </Panel>
-        {printError && <ErrorState message={printError} />}
-        {printRequestError && <ErrorState message={printRequestError} />}
-        <ModalActions><Button onClick={closeOutput}>返回编辑</Button><Button variant="primary" icon={<Printer size={15} />} disabled={Boolean(printError) || printing || sessionExpired} onClick={() => void printLabels()}>打印 / 另存 PDF</Button></ModalActions>
-      </Modal>
-      <Modal title="删除当前样品" open={removeOpen} onClose={() => setRemoveOpen(false)}><p>将移除样品 {activeIndex + 1} 的内容，其余样品保留。</p><ModalActions><Button onClick={() => setRemoveOpen(false)}>取消</Button><Button variant="danger" onClick={removeSample}>删除样品</Button></ModalActions></Modal>
-      <FolioRecordEditorModal
-        open={Boolean(folioEditor)}
-        catalogKey="entities"
-        recordId={folioEditor?.recordId ?? null}
-        initialFields={folioEditor?.initialFields}
-        initialTab={folioEditor?.initialTab}
-        toastEventName={TOAST_EVENT}
-        onClose={() => {
-          setFolioEditor(null)
-          if (skipNextCloseRefresh.current) {
-            skipNextCloseRefresh.current = false
-            return
-          }
-          void refreshCatalog()
-        }}
-        onSaved={(record) => {
-          skipNextCloseRefresh.current = true
-          const targetFieldId = folioEditor?.targetFieldId
-          const isCreate = !folioEditor?.recordId
-          void refreshCatalog().then((latest) => {
-            if (!latest || !targetFieldId || !isCreate) return
-            const created = latest.entities.find((item) => item.id === record.id)
-            if (!created) return
-            const targetField = current.fields.find((field) => field.id === targetFieldId)
-            if (!targetField) return
-            if (targetField.kind === 'company' && !created.usage.includes('我方主体')) return
-            updateField(targetField.id, {
-              sourceId: created.id,
-              sourceVersion: created.version,
-              value: created.name,
-            })
-          })
-        }}
-      />
     </Page>
+    <Modal title="打印 / PDF" open={outputOpen} onClose={closeOutput}>
+      <Panel title="输出确认">
+        <p>{`A4 ${template.layout.landscape ? '横向' : '纵向'}，${plan.columns} 列 × ${plan.rows} 行，${plan.total} 张，${plan.pages} 页`}</p>
+        <p>{`四边留白 ${template.layout.margin} mm，间距 ${template.layout.gap} mm，${borderOptions.find(([value]) => value === (template.layout.border ?? 'solid'))?.[1]}${template.layout.border !== 'none' && template.layout.rounded ? '，圆角' : ''}，不打印裁切参考线`}</p>
+        <p>系统打印请选择 A4、实际大小（100%），不叠加页边距，并关闭页眉页脚。选择“另存为 PDF”可保存文件。</p>
+      </Panel>
+      {printError && <ErrorState message={printError} />}
+      {printRequestError && <ErrorState message={printRequestError} />}
+      <ModalActions><Button onClick={closeOutput}>返回编辑</Button><Button variant="primary" icon={<Printer size={15} />} disabled={Boolean(printError) || printing || sessionExpired} onClick={() => void printLabels()}>打印 / 另存 PDF</Button></ModalActions>
+    </Modal>
+    <Modal title="删除当前样品" open={removeOpen} onClose={() => setRemoveOpen(false)}><p>将移除样品 {activeIndex + 1} 的内容，其余样品保留。</p><ModalActions><Button onClick={() => setRemoveOpen(false)}>取消</Button><Button variant="danger" onClick={removeSample}>删除样品</Button></ModalActions></Modal>
+    <FolioRecordEditorModal
+      open={Boolean(folioEditor)}
+      catalogKey="entities"
+      recordId={folioEditor?.recordId ?? null}
+      initialFields={folioEditor?.initialFields}
+      initialTab={folioEditor?.initialTab}
+      toastEventName={TOAST_EVENT}
+      onClose={() => {
+        setFolioEditor(null)
+        if (skipNextCloseRefresh.current) {
+          skipNextCloseRefresh.current = false
+          return
+        }
+        void refreshCatalog()
+      }}
+      onSaved={(record) => {
+        skipNextCloseRefresh.current = true
+        const targetFieldId = folioEditor?.targetFieldId
+        const isCreate = !folioEditor?.recordId
+        void refreshCatalog().then((latest) => {
+          if (!latest || !targetFieldId || !isCreate) return
+          const created = latest.entities.find((item) => item.id === record.id)
+          if (!created) return
+          const targetField = current.fields.find((field) => field.id === targetFieldId)
+          if (!targetField) return
+          if (targetField.kind === 'company' && !created.usage.includes('我方主体')) return
+          updateField(targetField.id, {
+            sourceId: created.id,
+            sourceVersion: created.version,
+            value: created.name,
+          })
+        })
+      }}
+    />
     {printAuthorized && !sessionExpired ? createPortal(<div className="label-print-root" data-print-authorized="true"><style>{`@page { size: A4 ${template.layout.landscape ? 'landscape' : 'portrait'}; margin: 0; }`}</style><LabelPreview template={template} print /></div>, document.body) : null}
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }

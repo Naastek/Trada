@@ -14,6 +14,7 @@ import { Button } from '@trada/ui/controls'
 import { FileInput, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -230,11 +231,13 @@ export default function App() {
   return <AccountThemeProvider toastEventName="buttercheck:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Buttercheck', subtitle: '为了黄油！' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={<nav aria-label="为了黄油！主导航" className="nav-list butter-nav">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出并清除当前核对" onClick={() => void logout()} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: hasMaterials ? '当前资料' : '上传资料', menu: <>{navItem(true)}<p className="butter-exit-note">退出后清除当前核对</p><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} />{renderDialog()}</>}>
+    <ContentRefreshTransition preserveScroll={false} transitionKey={`${hasMaterials ? 'check' : 'upload'}:${batch?.id ?? ''}`}>
     <Page title="为了黄油！" action={hasMaterials ? <PageActions><Button disabled={busy} icon={<Upload size={15} />} onClick={() => setDialog({ kind: 'upload' })}>补充资料</Button><Button disabled={busy} variant="danger" onClick={() => { setError(''); setDialog({ kind: 'restart' }) }}>重新开始</Button></PageActions> : undefined}>
       {error && dialog?.kind !== 'restart' ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       {task && hasMaterials && backendGenerationValue ? <><AttachmentOverview task={task} busy={busy} onOpen={(material) => void openOriginal(material)} onRetry={(material) => void mutate(() => buttercheckApi.retry(task.id, task.revision, material.id, backendGenerationValue), '已重新开始处理资料')} /><Checks task={task} batch={batch} checks={checks} generation={backendGenerationValue} evidenceReady={evidenceReady} ready={(id, ok) => setEvidenceReady((current) => ({ ...current, [id]: ok }))} preview={(evidence, imageLabel) => void openEvidence(evidence, imageLabel)} associate={(source) => setDialog({ kind: 'associate', source })} busy={busy} setBatch={(id) => setBatchId(id)} /></> : <Panel title="上传核对资料">{renderUploadFields()}<PageActions><Button disabled={(!files.length && !pastedText.trim()) || busy} variant="primary" loading={busy} onClick={() => void uploadFiles()}>上传并识别</Button></PageActions></Panel>}
       {task ? <RecognitionProgress key={task.id} task={task} /> : null}
     </Page>
+    </ContentRefreshTransition>
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>
 
   function renderUploadFields() {

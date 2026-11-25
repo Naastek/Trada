@@ -106,6 +106,98 @@ export function SidebarCollapseButton({
   )
 }
 
+/** 共享侧栏 Folio 共同资料圆角框分组：展开态标题压在顶边且不断穿文字，折叠态自动隐藏文字。 */
+export function SidebarFolioGroup({
+  label = 'Folio',
+  className,
+  children,
+}: {
+  label?: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <fieldset
+      aria-label={label}
+      className={className ? `sidebar-folio-group ${className}` : 'sidebar-folio-group'}
+    >
+      <legend className="sidebar-folio-group__legend">{label}</legend>
+      <div className="sidebar-folio-group__items">{children}</div>
+    </fieldset>
+  )
+}
+
+const APP_EXIT_TRANSITION_MS = 120
+const APP_NAV_CANCEL_RECOVERY_MS = 3500
+
+function supportsCrossDocumentViewTransition(): boolean {
+  if (typeof window === 'undefined') return false
+  return 'onpageswap' in window || 'onpagereveal' in window || 'CSSViewTransitionRule' in window
+}
+
+function shouldUseFallbackAppExitTransition(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false
+  if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return false
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false
+  return !supportsCrossDocumentViewTransition()
+}
+
+function navigateWithAppTransition(href: string, onCancel?: () => void) {
+  if (typeof window === 'undefined') return
+  const useFallbackExit = shouldUseFallbackAppExitTransition()
+  let settled = false
+  let exitTimer: number | undefined
+  let recoveryTimer: number | undefined
+
+  const cleanup = () => {
+    if (exitTimer !== undefined) window.clearTimeout(exitTimer)
+    if (recoveryTimer !== undefined) window.clearTimeout(recoveryTimer)
+    window.removeEventListener('beforeunload', handleBeforeUnload)
+    window.removeEventListener('pagehide', handlePageHide)
+  }
+
+  const recoverCancelledNavigation = () => {
+    if (settled) return
+    settled = true
+    cleanup()
+    document.documentElement.classList.remove('trada-app-navigating-out')
+    onCancel?.()
+  }
+
+  const handlePageHide = () => {
+    settled = true
+    cleanup()
+  }
+
+  const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+    if (event.defaultPrevented || Boolean(event.returnValue)) {
+      document.documentElement.classList.remove('trada-app-navigating-out')
+      if (recoveryTimer !== undefined) window.clearTimeout(recoveryTimer)
+      recoveryTimer = window.setTimeout(recoverCancelledNavigation, 0)
+    }
+  }
+
+  const performAssign = () => {
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    window.addEventListener('pagehide', handlePageHide)
+    if (useFallbackExit) {
+      recoveryTimer = window.setTimeout(recoverCancelledNavigation, APP_NAV_CANCEL_RECOVERY_MS)
+    }
+    window.location.assign(href)
+  }
+
+  if (!useFallbackExit) {
+    performAssign()
+    return
+  }
+
+  document.documentElement.classList.add('trada-app-navigating-out')
+  exitTimer = window.setTimeout(() => {
+    exitTimer = undefined
+    performAssign()
+  }, APP_EXIT_TRANSITION_MS)
+}
+
 /** Shared desktop software switch for expanded and collapsed sidebars. */
 export function AppSwitchMenu({
   options,
@@ -149,7 +241,21 @@ export function AppSwitchMenu({
             {group.options.map((option) => (
               <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
                 className="sidebar-app-switch__option" role="menuitem" href={option.href} key={option.key}
-                onClick={option.current ? (event) => { event.preventDefault(); setOpen(false) } : undefined}>
+                onClick={(event) => {
+                  if (option.current) {
+                    event.preventDefault()
+                    setOpen(false)
+                    return
+                  }
+                  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                    return
+                  }
+                  if (shouldUseFallbackAppExitTransition()) {
+                    event.preventDefault()
+                    setOpen(false)
+                    navigateWithAppTransition(option.href)
+                  }
+                }}>
                 <span className="sidebar-app-switch__option-name">{option.description}</span>
                 <span className="sidebar-app-switch__action">{option.label}</span>
               </a>
@@ -218,7 +324,10 @@ export function MobileAppSwitch({
   const [pendingKey, setPendingKey] = useState<string | null>(null)
 
   useEffect(() => {
-    const clearPending = () => setPendingKey(null)
+    const clearPending = () => {
+      setPendingKey(null)
+      document.documentElement.classList.remove('trada-app-navigating-out')
+    }
     window.addEventListener('pageshow', clearPending)
     return () => window.removeEventListener('pageshow', clearPending)
   }, [])
@@ -235,7 +344,7 @@ export function MobileAppSwitch({
     event.preventDefault()
     if (pendingKey) return
     setPendingKey(option.key)
-    window.location.assign(option.href)
+    navigateWithAppTransition(option.href, () => setPendingKey(null))
   }
 
   return <nav aria-labelledby={headingId} className={standalone ? 'mobile-app-switch mobile-app-switch--standalone' : 'mobile-menu__section mobile-app-switch'}>
@@ -420,6 +529,15 @@ export function AppShell({
   const lastMobileTriggerRef = useRef('.mobile-menu-toggle')
   const hasAppSwitch = appSwitchOptions.length > 0
   const anyMobileOpen = mobile.menuOpen || (hasAppSwitch && appSwitchOpen)
+
+  useEffect(() => {
+    const clearTransitionClass = () => {
+      document.documentElement.classList.remove('trada-app-navigating-out')
+    }
+    clearTransitionClass()
+    window.addEventListener('pageshow', clearTransitionClass)
+    return () => window.removeEventListener('pageshow', clearTransitionClass)
+  }, [])
 
   useEffect(() => {
     if (mobile.menuOpen) {
