@@ -115,6 +115,9 @@ export interface ContractRecord {
   contractType: ContractType
   addedDate: string
   description: string
+  folioCode?: string
+  customerGroupId?: string | null
+  customerGroupName?: string
 }
 
 export interface WarehouseRecord {

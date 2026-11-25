@@ -134,19 +134,76 @@ updateProductSettings(this: FormDeskRuntimeRepository, id: string, input: Produc
       throw new HttpError(400, '制单产品设置无效')
     }
 
+    const aliasName = input.aliasName.trim()
+    const unit = input.unit.trim()
+    const requiresContract = input.requiresContract ? 1 : 0
     this.db.prepare(
       `update products
        set alias_name = ?, unit = ?, requires_contract = ?
        where id = ?`,
-    ).run(input.aliasName.trim(), input.unit.trim(), input.requiresContract ? 1 : 0, id)
+    ).run(aliasName, unit, requiresContract, id)
+    this.upsertProductSettings(id, { aliasName, unit, requiresContract: input.requiresContract })
 
     const updated = this.listProducts().find((product) => product.id === id)
     if (!updated) {
       throw new HttpError(404, '产品不存在')
     }
 
-    this.bumpDataVersion()
     return updated
+  }
+
+listProductSettings(this: FormDeskRuntimeRepository): Record<string, ProductSettingsInput> {
+    const rows = this.db
+      .prepare(`select product_id as productId, alias_name as aliasName, unit, requires_contract as requiresContract from formdesk_product_settings`)
+      .all() as Array<{ productId: string; aliasName: string; unit: string; requiresContract: number }>
+    return Object.fromEntries(
+      rows.map((row) => [
+        row.productId,
+        { aliasName: row.aliasName, unit: row.unit, requiresContract: Boolean(row.requiresContract) },
+      ]),
+    )
+  }
+
+upsertProductSettings(this: FormDeskRuntimeRepository, productId: string, input: ProductSettingsInput): void {
+    if (typeof input.aliasName !== 'string' || typeof input.unit !== 'string' || typeof input.requiresContract !== 'boolean') {
+      throw new HttpError(400, '制单产品设置无效')
+    }
+    this.db.prepare(
+      `insert into formdesk_product_settings(product_id, alias_name, unit, requires_contract, updated_at)
+       values(?, ?, ?, ?, ?)
+       on conflict(product_id) do update set
+         alias_name = excluded.alias_name,
+         unit = excluded.unit,
+         requires_contract = excluded.requires_contract,
+         updated_at = excluded.updated_at`,
+    ).run(productId, input.aliasName.trim(), input.unit.trim(), input.requiresContract ? 1 : 0, nowIso())
+    this.bumpDataVersion()
+  }
+
+listWarehouseCustomerLinks(this: FormDeskRuntimeRepository): Record<string, string> {
+    const rows = this.db
+      .prepare(`select warehouse_id as warehouseId, customer_id as customerId from formdesk_warehouse_customers`)
+      .all() as Array<{ warehouseId: string; customerId: string }>
+    return Object.fromEntries(rows.map((row) => [row.warehouseId, row.customerId]))
+  }
+
+listContractCustomerLinks(this: FormDeskRuntimeRepository): Record<string, string> {
+    const rows = this.db
+      .prepare(`select contract_id as contractId, customer_id as customerId from formdesk_contract_customers`)
+      .all() as Array<{ contractId: string; customerId: string }>
+    return Object.fromEntries(rows.map((row) => [row.contractId, row.customerId]))
+  }
+
+upsertWarehouseCustomerLink(this: FormDeskRuntimeRepository, warehouseId: string, customerId: string): void {
+    const normalizedCustomerId = validateName(customerId, '绑定客户不能为空')
+    this.db.prepare(
+      `insert into formdesk_warehouse_customers(warehouse_id, customer_id, updated_at)
+       values(?, ?, ?)
+       on conflict(warehouse_id) do update set
+         customer_id = excluded.customer_id,
+         updated_at = excluded.updated_at`,
+    ).run(warehouseId, normalizedCustomerId, nowIso())
+    this.bumpDataVersion()
   }
 
 updateWarehouseSettings(this: FormDeskRuntimeRepository, id: string, input: WarehouseSettingsInput, user?: UserRecord): WarehouseRecord {
@@ -157,9 +214,9 @@ updateWarehouseSettings(this: FormDeskRuntimeRepository, id: string, input: Ware
     const customerId = validateName(input.customerId, '绑定客户不能为空')
     this.assertCustomerAccess(user, customerId)
     this.db.prepare(`update ${warehouseTable(this.db, id)} set customer_id = ? where id = ?`).run(customerId, id)
+    this.upsertWarehouseCustomerLink(id, customerId)
     const updated = this.listWarehouses().find((warehouse) => warehouse.id === id)
     if (!updated) throw new HttpError(404, '仓库不存在')
-    this.bumpDataVersion()
     return updated
   }
 

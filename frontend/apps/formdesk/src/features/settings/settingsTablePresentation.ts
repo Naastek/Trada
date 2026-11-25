@@ -98,10 +98,11 @@ export const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColu
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   contracts: [
-    { label: '绑定客户', kind: 'customer' },
+    { label: 'Folio 编号', kind: 'code', nowrap: true },
+    { label: '客户 / 集团', kind: 'customer' },
     { label: '合同编号', kind: 'contract-number', nowrap: true },
     { label: '合同类型', kind: 'contract-type', nowrap: true },
-    { label: '添加日期', kind: 'date', nowrap: true },
+    { label: '签署日期', kind: 'date', nowrap: true },
     { label: '说明', kind: 'description' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
@@ -124,7 +125,7 @@ export const settingsTableEmptyCopy: Record<MasterDataSettingsPanel, { title: st
   serviceCompanies: { title: '暂无我方主体', message: '共同资料对所有用户可见，可在个人偏好整理选单；业务操作仍按原权限。' },
   upstreamCompanies: { title: '暂无上游主体', message: '共同资料对所有用户可见，可在个人偏好整理选单；业务操作仍按原权限。' },
   products: { title: '暂无产品', message: '新增产品后会显示在这里。' },
-  contracts: { title: '暂无合同', message: '新增合同后会显示在这里。' },
+  contracts: { title: '暂无合同', message: '在 Folio 维护合同后会自动同步到这里。' },
   warehouses: { title: '暂无仓库', message: '新增仓库后会显示在这里。' },
 }
 

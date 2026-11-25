@@ -20,26 +20,36 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
 }) {
   const { repository, listAssignableUsers, loadPreferenceFolioCatalog } = ctx
   app.get('/api/customer-assignments', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
     requirePermissions(
       repository,
-      request as AuthenticatedRequest,
+      authRequest,
       ['formdesk.page.customers', 'formdesk.customerAssignments.manage'],
       { mutable: true },
     )
-    response.json(repository.listCustomerAssignments(await listAssignableUsers?.()))
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    const extraCustomerIds = catalog
+      ? applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(), { repository }).customers.map((c) => c.id)
+      : undefined
+    response.json(repository.listCustomerAssignments(await listAssignableUsers?.(), extraCustomerIds))
   })
 
   app.put('/api/customer-assignments/:customerId', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
     requirePermissions(
       repository,
-      request as AuthenticatedRequest,
+      authRequest,
       ['formdesk.page.customers', 'formdesk.customerAssignments.manage'],
       { mutable: true },
     )
     const payload = isPlainObject(request.body) ? request.body : {}
 
     const eligibleAccounts = await listAssignableUsers?.()
-    response.json(repository.setCustomerAssignedUsers(request.params.customerId, userIdsValue(payload.userIds), eligibleAccounts))
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    const extraCustomerIds = catalog
+      ? applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(), { repository }).customers.map((c) => c.id)
+      : undefined
+    response.json(repository.setCustomerAssignedUsers(request.params.customerId, userIdsValue(payload.userIds), eligibleAccounts, extraCustomerIds))
   })
 
   app.put('/api/product-preferences/:productId', async (request, response) => {
@@ -67,7 +77,7 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     if (!visibleProducts.some((product) => product.id === productId)) {
       throw new HttpError(404, '产品不存在')
     }
-    response.json({ favoriteProductIds: repository.setUserFavoriteProduct(user.id, productId, favoriteValue(payload.favorite)) })
+    response.json({ favoriteProductIds: repository.setUserFavoriteProduct(user.id, productId, favoriteValue(payload.favorite), true) })
   })
 
   app.get('/api/customer-header-preferences', (request, response) => {
@@ -75,17 +85,28 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     response.json({ defaults: repository.listUserCustomerHeaderPreferences(user.id) })
   })
 
-  app.put('/api/customer-header-preferences/:customerId', (request, response) => {
-    const user = requireMasterDataPreferenceAccess(repository, request as AuthenticatedRequest)
+  app.put('/api/customer-header-preferences/:customerId', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
+    const user = requireMasterDataPreferenceAccess(repository, authRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
     if (Object.keys(payload).some(key => !['pickupServiceCompanyId', 'deliveryServiceCompanyId'].includes(key)) ||
         typeof payload.pickupServiceCompanyId !== 'string' || typeof payload.deliveryServiceCompanyId !== 'string') {
       throw new HttpError(400, '个人默认抬头格式无效')
     }
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    const allowedIds = catalog
+      ? (() => {
+          const overlaid = applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(), { repository })
+          return {
+            customerIds: new Set(overlaid.customers.map((c) => c.id)),
+            serviceCompanyIds: new Set(overlaid.serviceCompanies.map((c) => c.id)),
+          }
+        })()
+      : undefined
     repository.setUserCustomerHeaderPreference(user.id, request.params.customerId, {
       pickupServiceCompanyId: payload.pickupServiceCompanyId,
       deliveryServiceCompanyId: payload.deliveryServiceCompanyId,
-    })
+    }, allowedIds)
     response.json({ defaults: repository.listUserCustomerHeaderPreferences(user.id) })
   })
 
@@ -187,32 +208,78 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     throw new HttpError(410, '共享默认抬头已退役，请在个人偏好按客户设置本人的默认抬头')
   })
 
-  app.put('/api/product-settings/:id', (request, response) => {
+  app.put('/api/product-settings/:id', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
     const user = requirePermissions(
       repository,
-      request as AuthenticatedRequest,
+      authRequest,
       ['formdesk.page.products', 'formdesk.productSettings.write'],
       { mutable: true },
     )
-    response.json(repository.updateProductSettings(
-      request.params.id,
-      request.body as ProductSettingsInput,
-      repositoryUserForRequest(user),
-    ))
+    const accessUser = repositoryUserForRequest(user)
+    const body = request.body as ProductSettingsInput
+    const localExists = repository.listRecords('products', accessUser).some((p) => p.id === request.params.id)
+    if (localExists) {
+      response.json(repository.updateProductSettings(request.params.id, body, accessUser))
+      return
+    }
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    if (!catalog) {
+      throw new HttpError(404, '产品不存在')
+    }
+    const overlaid = applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(accessUser), {
+      repository,
+      user: accessUser,
+    })
+    const existing = overlaid.products.find((p) => p.id === request.params.id)
+    if (!existing) {
+      throw new HttpError(404, '产品不存在')
+    }
+    repository.upsertProductSettings(request.params.id, body)
+    response.json({
+      ...existing,
+      aliasName: body.aliasName.trim(),
+      unit: body.unit.trim() || existing.unit,
+      requiresContract: body.requiresContract,
+    })
   })
 
-  app.put('/api/warehouse-settings/:id', (request, response) => {
+  app.put('/api/warehouse-settings/:id', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
     const user = requirePermissions(
       repository,
-      request as AuthenticatedRequest,
+      authRequest,
       ['formdesk.page.warehouses', 'formdesk.warehouseSettings.write'],
       { mutable: true },
     )
-    response.json(repository.updateWarehouseSettings(
-      request.params.id,
-      request.body as WarehouseSettingsInput,
-      repositoryUserForRequest(user),
-    ))
+    const accessUser = repositoryUserForRequest(user)
+    const body = request.body as WarehouseSettingsInput
+    const localExists = repository.listRecords('warehouses', accessUser).some((w) => w.id === request.params.id)
+    if (localExists) {
+      response.json(repository.updateWarehouseSettings(request.params.id, body, accessUser))
+      return
+    }
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    if (!catalog) {
+      throw new HttpError(404, '仓库不存在')
+    }
+    const overlaid = applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(accessUser), {
+      repository,
+      user: accessUser,
+    })
+    const existing = overlaid.warehouses.find((w) => w.id === request.params.id)
+    if (!existing) {
+      throw new HttpError(404, '仓库不存在')
+    }
+    if (typeof body.customerId !== 'string' || !body.customerId.trim()) {
+      throw new HttpError(400, '绑定客户不能为空')
+    }
+    const customerId = body.customerId.trim()
+    if (!overlaid.customers.some((c) => c.id === customerId)) {
+      throw new HttpError(403, '无权访问该客户资料')
+    }
+    repository.upsertWarehouseCustomerLink(request.params.id, customerId)
+    response.json({ ...existing, customerId })
   })
 
   app.get('/api/master-data-visibility/:resource', async (request, response) => {

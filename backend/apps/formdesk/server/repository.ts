@@ -193,13 +193,13 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
 
     create table if not exists user_customer_permissions (
       user_id text not null references users(id) on delete cascade,
-      customer_id text not null references customers(id) on delete cascade,
+      customer_id text not null,
       primary key (user_id, customer_id)
     );
 
     create table if not exists user_product_preferences (
       user_id text not null references users(id) on delete cascade,
-      product_id text not null references products(id) on delete cascade,
+      product_id text not null,
       is_favorite integer not null check(is_favorite in (0, 1)),
       updated_at text not null,
       primary key (user_id, product_id)
@@ -207,11 +207,31 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
 
     create table if not exists user_customer_header_preferences (
       user_id text not null references users(id) on delete cascade,
-      customer_id text not null references customers(id) on delete cascade,
+      customer_id text not null,
       pickup_service_company_id text not null default '',
       delivery_service_company_id text not null default '',
       updated_at text not null,
       primary key (user_id, customer_id)
+    );
+
+    create table if not exists formdesk_product_settings (
+      product_id text primary key,
+      alias_name text not null default '',
+      unit text not null default '',
+      requires_contract integer not null default 0 check(requires_contract in (0, 1)),
+      updated_at text not null
+    );
+
+    create table if not exists formdesk_warehouse_customers (
+      warehouse_id text primary key,
+      customer_id text not null,
+      updated_at text not null
+    );
+
+    create table if not exists formdesk_contract_customers (
+      contract_id text primary key,
+      customer_id text not null,
+      updated_at text not null
     );
 
     create table if not exists user_master_data_preferences (
@@ -536,6 +556,77 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       updateCurrentAndInitialPassword.run(nextInitialPasswordHash, nextInitialPasswordHash, row.id)
     }
   })
+
+  relaxLegacyPreferenceForeignKeys(db)
+}
+
+function relaxLegacyPreferenceForeignKeys(db: DatabaseSync) {
+  const tableSql = (name: string): string => {
+    const row = db
+      .prepare(`select sql from sqlite_master where type = 'table' and name = ?`)
+      .get(name) as { sql?: string } | undefined
+    return row?.sql ?? ''
+  }
+
+  const needsCustomerPerms = /references\s+customers\s*\(/i.test(tableSql('user_customer_permissions'))
+  const needsProductPrefs = /references\s+products\s*\(/i.test(tableSql('user_product_preferences'))
+  const needsHeaderPrefs = /references\s+customers\s*\(/i.test(tableSql('user_customer_header_preferences'))
+  if (!needsCustomerPerms && !needsProductPrefs && !needsHeaderPrefs) return
+
+  db.exec('pragma foreign_keys = off;')
+  db.exec('begin immediate')
+  try {
+    if (needsCustomerPerms) {
+      db.exec(`
+        create table user_customer_permissions_next (
+          user_id text not null references users(id) on delete cascade,
+          customer_id text not null,
+          primary key (user_id, customer_id)
+        );
+        insert into user_customer_permissions_next(user_id, customer_id)
+        select user_id, customer_id from user_customer_permissions;
+        drop table user_customer_permissions;
+        alter table user_customer_permissions_next rename to user_customer_permissions;
+      `)
+    }
+    if (needsProductPrefs) {
+      db.exec(`
+        create table user_product_preferences_next (
+          user_id text not null references users(id) on delete cascade,
+          product_id text not null,
+          is_favorite integer not null check(is_favorite in (0, 1)),
+          updated_at text not null,
+          primary key (user_id, product_id)
+        );
+        insert into user_product_preferences_next(user_id, product_id, is_favorite, updated_at)
+        select user_id, product_id, is_favorite, updated_at from user_product_preferences;
+        drop table user_product_preferences;
+        alter table user_product_preferences_next rename to user_product_preferences;
+      `)
+    }
+    if (needsHeaderPrefs) {
+      db.exec(`
+        create table user_customer_header_preferences_next (
+          user_id text not null references users(id) on delete cascade,
+          customer_id text not null,
+          pickup_service_company_id text not null default '',
+          delivery_service_company_id text not null default '',
+          updated_at text not null,
+          primary key (user_id, customer_id)
+        );
+        insert into user_customer_header_preferences_next(user_id, customer_id, pickup_service_company_id, delivery_service_company_id, updated_at)
+        select user_id, customer_id, pickup_service_company_id, delivery_service_company_id, updated_at from user_customer_header_preferences;
+        drop table user_customer_header_preferences;
+        alter table user_customer_header_preferences_next rename to user_customer_header_preferences;
+      `)
+    }
+    db.exec('commit')
+  } catch (error) {
+    db.exec('rollback')
+    throw error
+  } finally {
+    db.exec('pragma foreign_keys = on;')
+  }
 }
 
 export function createBootstrapDataFingerprint(db: DatabaseSync): string {
@@ -675,6 +766,11 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     updateCustomerSettings: runtime.updateCustomerSettings.bind(runtime),
     updateProductSettings: runtime.updateProductSettings.bind(runtime),
     updateWarehouseSettings: runtime.updateWarehouseSettings.bind(runtime),
+    listProductSettings: runtime.listProductSettings.bind(runtime),
+    upsertProductSettings: runtime.upsertProductSettings.bind(runtime),
+    listWarehouseCustomerLinks: runtime.listWarehouseCustomerLinks.bind(runtime),
+    upsertWarehouseCustomerLink: runtime.upsertWarehouseCustomerLink.bind(runtime),
+    listContractCustomerLinks: runtime.listContractCustomerLinks.bind(runtime),
     provisionFolioRecord: runtime.provisionFolioRecord.bind(runtime),
     provisionExistingFolioRecord: runtime.provisionExistingFolioRecord.bind(runtime),
     findFolioBindingSource: runtime.findFolioBindingSource.bind(runtime),

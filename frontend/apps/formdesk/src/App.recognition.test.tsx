@@ -2,7 +2,6 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { todayInputValue } from '../shared/draftModel'
 import { type BootstrapPayload } from '../shared/types'
 import { selectChoice } from './testChoice'
 import { render, createBootstrap, installAppTestMocks } from '../tests/fixtures/appTestFixtures'
@@ -241,7 +240,7 @@ describe('App', () => {
     expect(screen.getByLabelText('收货地址')).toHaveValue('江苏省徐州市泉山区苏山街道二环北路西延线（万纬冷链物流园）')
   })
 
-  it('shows contract added dates in draft options and syncs preview-entered upstream contracts', async () => {
+  it('shows contract added dates in draft options and keeps preview-entered contracts draft-only without local contract CRUD', async () => {
     const fetchMock = vi.mocked(fetch)
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
@@ -257,33 +256,16 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '上游采购合同编号：/' }))
     const contractInput = screen.getByLabelText('快速填写-上游采购合同编号')
     await userEvent.type(contractInput, 'UP-2026-NEW')
-
-    expect(fetchMock.mock.calls.some((call) => call[0] === '/trada/formdesk/api/master-data/contracts')).toBe(false)
-
     await userEvent.tab()
 
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/trada/formdesk/api/master-data/contracts',
-        expect.objectContaining({ method: 'POST' }),
-      )
-    })
-
-    const createContractCall = fetchMock.mock.calls.find((call) => call[0] === '/trada/formdesk/api/master-data/contracts')
-    expect(JSON.parse(String(createContractCall?.[1]?.body))).toMatchObject({
-      customerId: 'customer-tastient',
-      contractNumber: 'UP-2026-NEW',
-      contractType: 'upstream',
-      addedDate: todayInputValue(),
-      description: '',
-    })
+    expect(fetchMock.mock.calls.some((call) => call[0] === '/trada/formdesk/api/master-data/contracts')).toBe(false)
 
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
     const leaveDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
     await userEvent.click(within(leaveDialog).getByRole('button', { name: '放弃并继续' }))
 
-    expect(await screen.findByRole('button', { name: '删除合同 UP-2026-NEW' })).toBeInTheDocument()
-    expect(screen.getByText(todayInputValue().replaceAll('-', '/'))).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '前往 Folio 管理合同' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存资料' })).not.toBeInTheDocument()
   })
 
   it('recognizes labeled driver text and explains extracted fields versus data matches', async () => {

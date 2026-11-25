@@ -100,13 +100,15 @@ describe('FormDesk Core PG reader & authorization', () => {
       }) as CoreQueryable['query'],
     }
 
-    const app = await createTestApp(repository, { corePool })
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 migrated-grant'))
+    const app = await createTestApp(repository, { corePool, renderPdf })
     const agentA = request.agent(app)
     await agentA.post('/api/auth/login').send({ username: userA.username, password: initialPasswordFor(userA.username) }).expect(200)
 
     const bootA = await agentA.get('/api/bootstrap').expect(200)
-    // Legacy binding resolved live name from Core PG
-    expect(bootA.body.masterData.customers.find((c: { id: string }) => c.id === custA.id)?.name).toBe('核心库客户A最新名')
+    // Core mode keys live master data by canonical Folio UUID
+    expect(bootA.body.masterData.customers.find((c: { id: string }) => c.id === 'folio-ent-A')?.name).toBe('核心库客户A最新名')
+    expect(bootA.body.masterData.customers.some((c: { id: string }) => c.id === custA.id)).toBe(false)
     // User A sees Customer A's contract, NEVER Customer B's contract number or title
     const contractNumbersA = bootA.body.masterData.contracts.map((c: { contractNumber: string }) => c.contractNumber)
     const contractDescsA = bootA.body.masterData.contracts.map((c: { description: string }) => c.description)
@@ -162,13 +164,13 @@ describe('FormDesk Core PG reader & authorization', () => {
         pickupServiceCompanyId: '',
         deliveryServiceCompanyId: '',
       })
-    const otherCustomer = repository.createRecord('customers', {
+    repository.createRecord('customers', {
       name: '其他集团客户有限公司',
       shortName: '其他客户',
       pickupServiceCompanyId: '',
       deliveryServiceCompanyId: '',
     })
-    const jinjiang = repository.createRecord('warehouses', {
+    repository.createRecord('warehouses', {
       customerId: legacyGroup.id,
       destinationName: '晋江',
       warehouseName: '晋江',
@@ -176,7 +178,7 @@ describe('FormDesk Core PG reader & authorization', () => {
       receiverPhone: '13000000000',
       receiverAddress: '旧地址',
     })
-    const ziweiyi = repository.createRecord('products', {
+    repository.createRecord('products', {
       officialName: '紫维艺起酥油',
       aliasName: '紫维艺',
       specification: '',
@@ -343,17 +345,17 @@ describe('FormDesk Core PG reader & authorization', () => {
     expect(userBoot.body.masterData.customers.filter((c: { name: string }) => c.name === '上海佳规供应链管理有限公司')).toHaveLength(1)
     expect(userBoot.body.masterData.warehouses.filter((w: { warehouseName: string }) => w.warehouseName === '晋江')).toHaveLength(1)
 
-    // Same-group warehouse match for 上海佳规 -> 晋江 (overlaid with live 联系人/联系电话/详细地址)
-    const matchedJinjiang = findReceiverWarehouseMatch(userBoot.body, jiagui.id, '晋江')
+    // Same-group warehouse match for 上海佳规 (canonical Folio ID fe-jiagui) -> 晋江 (canonical Folio ID fl-jinjiang)
+    const matchedJinjiang = findReceiverWarehouseMatch(userBoot.body, 'fe-jiagui', '晋江')
     expect(matchedJinjiang).toMatchObject({
-      id: jinjiang.id,
+      id: 'fl-jinjiang',
       warehouseName: '晋江',
       receiverName: '章海锋',
       receiverPhone: '18771561366',
       receiverAddress: '福建省晋江市永和镇侨晖路南星海冷库',
     })
     // Same-group newly created Core PG warehouse is also visible & matched for restricted user
-    const matchedQuanzhou = findReceiverWarehouseMatch(userBoot.body, jiagui.id, '泉州新仓')
+    const matchedQuanzhou = findReceiverWarehouseMatch(userBoot.body, 'fe-jiagui', '泉州新仓')
     expect(matchedQuanzhou).toMatchObject({
       id: 'fl-quanzhou-core-new',
       receiverName: '林仓管',
@@ -362,11 +364,12 @@ describe('FormDesk Core PG reader & authorization', () => {
     // Unrelated group's newly created Core PG warehouse is NOT exposed to restricted user
     expect(userBoot.body.masterData.warehouses.some((w: { id: string }) => w.id === 'fl-other-group-warehouse')).toBe(false)
 
-    // Product specification & tonnage calculation (1100 箱 * 16 kg = 17.6吨)
-    const overlaidZiweiyi = userBoot.body.masterData.products.find((p: { id: string }) => p.id === ziweiyi.id)
+    // Product specification & tonnage calculation (1100 箱 * 16 kg = 17.6吨) on canonical Folio product ID
+    const overlaidZiweiyi = userBoot.body.masterData.products.find((p: { id: string }) => p.id === 'fp-ziweiyi')
     expect(overlaidZiweiyi).toMatchObject({
       officialName: '紫维艺起酥油 16KG/箱',
       specification: '16 kg/箱',
+      aliasName: '紫维艺',
     })
     expect(calculatePickupTonnage(overlaidZiweiyi, '1100 箱')).toBe('17.6吨')
 
@@ -386,7 +389,7 @@ describe('FormDesk Core PG reader & authorization', () => {
     const adminBoot = await adminAgent.get('/api/bootstrap').expect(200)
 
     // Strict isolation: 其他集团客户 MUST NOT match 正新集团's 晋江 warehouse
-    expect(findReceiverWarehouseMatch(adminBoot.body, otherCustomer.id, '晋江')).toBeNull()
+    expect(findReceiverWarehouseMatch(adminBoot.body, 'fe-other', '晋江')).toBeNull()
 
     // Core-only customer + service company + product pass snapshot capture, export, and favorite preference
     const coreOnlyDraft = buildExportDraft({
@@ -418,37 +421,180 @@ describe('FormDesk Core PG reader & authorization', () => {
     }).expect(200)
     await adminAgent.put('/api/master-data-preferences/products').send({ key: 'local:fp-core-only-fallback', visible: false }).expect(200)
     await adminAgent.put('/api/master-data-preferences/products').send({ key: 'local:fp-core-only-fallback', visible: true }).expect(200)
-    await adminAgent.put(`/api/product-preferences/${ziweiyi.id}`).send({ favorite: true }).expect(200)
+    await adminAgent.put('/api/product-preferences/fp-ziweiyi').send({ favorite: true }).expect(200)
 
     // Settings Folio catalog returns real codes (eliminating false「关联待核对」)
     const customerCatalog = await adminAgent.get('/api/folio-catalog?resource=customers').expect(200)
     expect(customerCatalog.body.bindings).toEqual(expect.arrayContaining([
-      { sourceRecordId: jiagui.id, folioRecordId: 'fe-jiagui' },
-      { sourceRecordId: legacyGroup.id, folioRecordId: 'fg-zhengxin' },
+      { sourceRecordId: 'fe-jiagui', folioRecordId: 'fe-jiagui' },
     ]))
     expect(customerCatalog.body.records).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'fe-jiagui', code: 'FE-000005' }),
       expect.objectContaining({ id: 'fg-zhengxin', kind: 'groups', code: 'FG-000001' }),
     ]))
-    expect(customerCatalog.body.unmappedSourceIds).not.toContain(jiagui.id)
+    expect(customerCatalog.body.unmappedSourceIds).not.toContain('fe-jiagui')
 
     const productCatalog = await adminAgent.get('/api/folio-catalog?resource=products').expect(200)
-    expect(productCatalog.body.bindings).toContainEqual({ sourceRecordId: ziweiyi.id, folioRecordId: 'fp-ziweiyi' })
+    expect(productCatalog.body.bindings).toContainEqual({ sourceRecordId: 'fp-ziweiyi', folioRecordId: 'fp-ziweiyi' })
     expect(productCatalog.body.records).toContainEqual(expect.objectContaining({ id: 'fp-ziweiyi', code: 'FP-000003' }))
 
     const warehouseCatalog = await adminAgent.get('/api/folio-catalog?resource=warehouses').expect(200)
-    expect(warehouseCatalog.body.bindings).toContainEqual({ sourceRecordId: jinjiang.id, folioRecordId: 'fl-jinjiang' })
+    expect(warehouseCatalog.body.bindings).toContainEqual({ sourceRecordId: 'fl-jinjiang', folioRecordId: 'fl-jinjiang' })
     expect(warehouseCatalog.body.records).toContainEqual(expect.objectContaining({ id: 'fl-jinjiang', code: 'FL-000016' }))
 
-    // Draft customer identity catalog distinguishes legacy group vs real customer entity without leaking fields
+    // Draft customer identity catalog distinguishes real customer entities without leaking fields
     const draftCustomerCatalog = await adminAgent.get('/api/draft-customer-catalog').expect(200)
     expect(draftCustomerCatalog.body.bindings).toEqual(expect.arrayContaining([
-      { sourceRecordId: jiagui.id, folioRecordId: 'fe-jiagui' },
-      { sourceRecordId: legacyGroup.id, folioRecordId: 'fg-zhengxin' },
+      { sourceRecordId: 'fe-jiagui', folioRecordId: 'fe-jiagui' },
     ]))
     expect(draftCustomerCatalog.body.records).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'fe-jiagui', kind: 'entities', fields: {} }),
-      expect.objectContaining({ id: 'fg-zhengxin', kind: 'groups', fields: {} }),
     ]))
+  })
+
+  it('uses Folio Core PG as sole source for contracts/products/warehouses, enforces Stoka boundary, and persists FormDesk-only settings on Folio IDs', async () => {
+    // Seed a legacy local contract and archived product in SQLite — neither should leak once Core PG is active
+    const legacyCustomer = repository.createRecord('customers', {
+      name: '贝沃（河南）食品有限公司',
+      shortName: '贝沃',
+      pickupServiceCompanyId: '',
+      deliveryServiceCompanyId: '',
+    })
+    repository.createRecord('contracts', {
+      customerId: legacyCustomer.id,
+      contractNumber: 'LOCAL-ONLY-LEGACY',
+      contractType: 'upstream',
+      addedDate: '2026-01-01',
+      description: '不应混入核心库模式',
+    })
+    repository.createRecord('products', {
+      officialName: '奥尔良风味鸡腿排',
+      aliasName: '',
+      specification: '9.68 kg/箱',
+      unit: '箱',
+      requiresContract: true,
+    })
+
+    const userBeiwo = repository.createUser({
+      username: 'user-beiwo',
+      name: '贝沃专员',
+      role: 'user',
+      customerIds: [legacyCustomer.id],
+    })
+
+    const coreRecords = [
+      { id: 'fg-zx', kind: 'groups', code: 'FG-000001', version: 1, availability: 'available', fields: { 集团名称: '正新集团', 往来角色: ['客户'] } },
+      { id: 'fg-xsy', kind: 'groups', code: 'FG-000004', version: 1, availability: 'available', fields: { 集团名称: '星双耀集团', 往来角色: ['供应商'] } },
+      { id: 'fe-hw', kind: 'entities', code: 'FE-000001', version: 1, availability: 'available', fields: { 全名: '恒伟实创', 简称: '恒伟实创', 主体用途: ['我方主体'], 资料状态: '正常' } },
+      { id: 'fe-jg', kind: 'entities', code: 'FE-000005', version: 1, availability: 'available', fields: { 全名: '上海佳规供应链管理有限公司', 简称: '佳规', 主体用途: ['往来主体'], 往来角色: ['客户'], 所属集团: ['fg-zx'], 资料状态: '正常' } },
+      { id: 'fe-bw', kind: 'entities', code: 'FE-000017', version: 1, availability: 'available', fields: { 全名: '贝沃（河南）食品有限公司', 简称: '贝沃', 主体用途: ['往来主体'], 往来角色: ['客户'], 所属集团: [], 资料状态: '正常' } },
+      { id: 'fp-palm', kind: 'products', code: 'FP-000009', version: 1, availability: 'available', fields: { 产品全名: '棕榈液油', 产品名称: '棕榈液油', 规格名称: '散装', 资料状态: '正常' } },
+      { id: 'fp-arch', kind: 'products', code: 'FP-000008', version: 1, availability: 'archived', fields: { 产品全名: '奥尔良风味鸡腿排 9.68KG/箱', 产品名称: '奥尔良风味鸡腿排', 规格名称: '9.68 kg/箱', 资料状态: '归档' } },
+      { id: 'fl-bw', kind: 'locations', code: 'FL-000069', version: 1, availability: 'available', fields: { 仓库名称: '河南工厂', 所属集团: [], 所在地区: '河南工厂', 联系人: '冯海', 联系电话: '15937145804', 详细地址: '河南省周口市', 资料状态: '正常' } },
+      { id: 'fl-stoka', kind: 'locations', code: 'FL-000061', version: 1, availability: 'available', fields: { 仓库名称: '上海仓', 所属集团: ['fg-xsy'], 资料状态: '正常' } },
+    ]
+    const coreContracts = [
+      {
+        id: 'fc-zx-1',
+        code: 'FC-000005',
+        title: '采购合同 2026110502',
+        original_contract_number: '2026110502',
+        contract_kind: 'purchase',
+        customer_group_id: 'fg-zx',
+        signed_date: '2026-11-08',
+        created_at: '2026-11-08T00:00:00Z',
+        counterparty_entity_id: null,
+      },
+    ]
+
+    const corePool: CoreQueryable = {
+      query: (async (sql: string) => {
+        if (sql.includes('from folio.contracts')) return { rows: coreContracts }
+        return { rows: coreRecords }
+      }) as CoreQueryable['query'],
+    }
+
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 migrated-grant'))
+    const app = await createTestApp(repository, { corePool, renderPdf })
+    const adminAgent = request.agent(app)
+    await adminAgent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+
+    // Local contract CRUD is retired when Core PG is active
+    await adminAgent.post('/api/master-data/contracts').send({
+      customerId: legacyCustomer.id,
+      contractNumber: 'NEW-LOCAL',
+      contractType: 'upstream',
+      addedDate: '2026-11-25',
+      description: '',
+    }).expect(410)
+
+    // FormDesk-only settings on Folio-native IDs succeed
+    await adminAgent.put('/api/product-settings/fp-palm').send({ aliasName: '棕榈液油简称', unit: '吨', requiresContract: true }).expect(200)
+    await adminAgent.put('/api/warehouse-settings/fl-bw').send({ customerId: 'fe-bw' }).expect(200)
+    await adminAgent.put('/api/customer-assignments/fe-jg').send({ userIds: [userBeiwo.id] }).expect(200)
+    await adminAgent.put('/api/customer-header-preferences/fe-jg').send({ pickupServiceCompanyId: 'fe-hw', deliveryServiceCompanyId: 'fe-hw' }).expect(200)
+
+    const adminBoot = await adminAgent.get('/api/bootstrap').expect(200)
+    // Local-only legacy contract does NOT leak; Folio contract appears with folioCode & customerGroupName
+    expect(adminBoot.body.masterData.contracts).toEqual([
+      expect.objectContaining({
+        id: 'fc-zx-1',
+        contractNumber: '2026110502',
+        folioCode: 'FC-000005',
+        customerGroupId: 'fg-zx',
+        customerGroupName: '正新集团',
+      }),
+    ])
+    // Archived product is excluded; Folio-native product carries FormDesk-only settings
+    expect(adminBoot.body.masterData.products.some((p: { officialName: string }) => p.officialName.includes('奥尔良'))).toBe(false)
+    expect(adminBoot.body.masterData.products.find((p: { id: string }) => p.id === 'fp-palm')).toMatchObject({
+      aliasName: '棕榈液油简称',
+      unit: '吨',
+      requiresContract: true,
+    })
+    // Stoka supplier warehouse is excluded; 河南工厂 is linked to 贝沃 (canonical Folio UUID fe-bw)
+    expect(adminBoot.body.masterData.warehouses.some((w: { id: string }) => w.id === 'fl-stoka')).toBe(false)
+    expect(adminBoot.body.masterData.warehouses.find((w: { id: string }) => w.id === 'fl-bw')?.customerId).toBe('fe-bw')
+
+    // Restricted user authorized for 贝沃 + 正新集团's 上海佳规 sees 河南工厂 AND 正新集团's upstream contract
+    const userAgent = request.agent(app)
+    await userAgent.post('/api/auth/login').send({ username: userBeiwo.username, password: initialPasswordFor(userBeiwo.username) }).expect(200)
+    const userBoot = await userAgent.get('/api/bootstrap').expect(200)
+    expect(userBoot.body.masterData.warehouses.some((w: { id: string }) => w.id === 'fl-bw')).toBe(true)
+    expect(userBoot.body.masterData.contracts.map((c: { contractNumber: string }) => c.contractNumber)).toContain('2026110502')
+
+    // Point 3: Historical export with legacy customerId succeeds after grant migrates to Folio UUID, and returns 403 once revoked
+    const legacyDraft = buildExportDraft({
+      customerId: legacyCustomer.id,
+      serviceCompanyId: 'fe-hw',
+      pickupServiceCompanyId: 'fe-hw',
+      deliveryServiceCompanyId: 'fe-hw',
+      productId: 'fp-palm',
+    })
+    const histExportId = 'hist-migrated-grant-001'
+    await userAgent.post('/api/document-export/pdf/pickup').send({
+      exportId: histExportId,
+      draft: legacyDraft,
+      signatureLayers: { pickup: [], delivery: [] },
+    }).expect(200)
+
+    // Migrate userBeiwo's customer grant from legacyCustomer.id -> fe-bw (removing old customerId)
+    await adminAgent.put(`/api/customer-assignments/${legacyCustomer.id}`).send({ userIds: [] }).expect(200)
+    await adminAgent.put('/api/customer-assignments/fe-bw').send({ userIds: [userBeiwo.id] }).expect(200)
+
+    // Re-exporting the SAME historical exportId with legacy customerId STILL SUCCEEDS under the active migrated grant
+    await userAgent.post('/api/document-export/pdf/delivery').send({
+      exportId: histExportId,
+      draft: legacyDraft,
+      signatureLayers: { pickup: [], delivery: [] },
+    }).expect(200)
+
+    // Revoking the migrated grant on fe-bw MUST deny access (403)
+    await adminAgent.put('/api/customer-assignments/fe-bw').send({ userIds: [] }).expect(200)
+    await userAgent.post('/api/document-export/pdf/delivery').send({
+      exportId: histExportId,
+      draft: legacyDraft,
+      signatureLayers: { pickup: [], delivery: [] },
+    }).expect(403)
   })
 })

@@ -1,5 +1,6 @@
 import type pg from 'pg'
 import type {
+  BootstrapPayload,
   ContractRecord,
   CustomerRecord,
   FolioManagedMasterDataResource,
@@ -245,12 +246,12 @@ export async function fetchCoreFolioCatalog(pool: CoreQueryable, repository?: Re
       const officialName = product.officialName.trim()
       if (!officialName) continue
       const claimed = claimedFolio('products')
-      const nameMatches = activeRecords.filter(
-        (rec) =>
-          !claimed.has(rec.id) &&
-          rec.kind === 'products' &&
-          (str(rec.fields['产品全名']) === officialName || str(rec.fields['产品名称']) === officialName),
-      )
+      const matchName = (rec: CoreFolioRecord) =>
+        !claimed.has(rec.id) &&
+        rec.kind === 'products' &&
+        (str(rec.fields['产品全名']) === officialName || str(rec.fields['产品名称']) === officialName)
+      const activeNameMatches = activeRecords.filter(matchName)
+      const nameMatches = activeNameMatches.length > 0 ? activeNameMatches : records.filter(matchName)
       if (nameMatches.length === 1) {
         pushMapping('products', product.id, nameMatches[0].id, 'products')
         continue
@@ -325,6 +326,7 @@ export async function loadCoreContracts(pool: CoreQueryable): Promise<ContractRe
     title: string
     original_contract_number: string | null
     contract_kind: string
+    customer_group_id: string | null
     signed_date: string | Date | null
     created_at: string | Date
     counterparty_entity_id: string | null
@@ -335,6 +337,7 @@ export async function loadCoreContracts(pool: CoreQueryable): Promise<ContractRe
        c.title,
        c.original_contract_number,
        c.contract_kind,
+       c.customer_group_id,
        c.signed_date,
        c.created_at,
        (select cp.entity_id from folio.contract_parties cp where cp.contract_id = c.id and cp.party_side = 'counterparty' order by cp.sort_order asc limit 1) as counterparty_entity_id
@@ -353,6 +356,8 @@ export async function loadCoreContracts(pool: CoreQueryable): Promise<ContractRe
       contractType,
       addedDate,
       description: row.title,
+      folioCode: row.code,
+      customerGroupId: row.customer_group_id ?? null,
     }
   })
 }
@@ -384,6 +389,79 @@ function resolveFolioId(
   return mappingLookup.get(`${RESOURCE_TABLE[resource]}:${localId}`) ?? localId
 }
 
+export function canonicalizeFolioId(
+  catalog: FolioConsumerCatalog | undefined,
+  resource: FolioManagedMasterDataResource,
+  id: string,
+): string {
+  const trimmed = id.trim()
+  if (!trimmed || !catalog) return trimmed
+  const table = RESOURCE_TABLE[resource]
+  const match = catalog.mappings.find(
+    (m) => m.sourceSystem === 'formdesk' && m.sourceTable === table && m.sourceRecordId === trimmed,
+  )
+  return match?.recordId ?? trimmed
+}
+
+export function canonicalizeBootstrapForCore(
+  bootstrap: BootstrapPayload,
+  catalog: FolioConsumerCatalog,
+): BootstrapPayload {
+  const byId = new Map(catalog.records.map((rec) => [rec.id, rec]))
+  const mapId = (resource: FolioManagedMasterDataResource, id: string) =>
+    canonicalizeFolioId(catalog, resource, id)
+
+  const expandCustomerIds = (rawIds: string[] | undefined): string[] | undefined => {
+    if (!rawIds) return undefined
+    const resolved = new Set<string>()
+    for (const rawId of rawIds) {
+      const canonical = mapId('customers', rawId)
+      const rec = byId.get(canonical)
+      if (rec?.kind === 'groups') {
+        for (const candidate of catalog.records) {
+          if (isCustomerEntity(candidate) && isRecordActive(candidate) && groupIdsForRecord(candidate).includes(rec.id)) {
+            resolved.add(candidate.id)
+          }
+        }
+      } else {
+        resolved.add(canonical)
+      }
+    }
+    return [...resolved]
+  }
+
+  const canonicalHeaders: Record<string, { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }> = {}
+  for (const [custId, prefs] of Object.entries(bootstrap.customerHeaderDefaults ?? {})) {
+    const canonicalCust = mapId('customers', custId)
+    canonicalHeaders[canonicalCust] = {
+      pickupServiceCompanyId: prefs.pickupServiceCompanyId ? mapId('serviceCompanies', prefs.pickupServiceCompanyId) : '',
+      deliveryServiceCompanyId: prefs.deliveryServiceCompanyId ? mapId('serviceCompanies', prefs.deliveryServiceCompanyId) : '',
+    }
+  }
+
+  return {
+    ...bootstrap,
+    currentUser: {
+      ...bootstrap.currentUser,
+      ...(bootstrap.currentUser.customerIds ? { customerIds: expandCustomerIds(bootstrap.currentUser.customerIds) } : {}),
+      ...(bootstrap.currentUser.favoriteProductIds
+        ? {
+            favoriteProductIds: [
+              ...new Set(bootstrap.currentUser.favoriteProductIds.map((pid) => mapId('products', pid))),
+            ],
+          }
+        : {}),
+    },
+    signingPresets: bootstrap.signingPresets.map((preset) => ({
+      ...preset,
+      ...(preset.serviceCompanyId
+        ? { serviceCompanyId: mapId('serviceCompanies', preset.serviceCompanyId) }
+        : {}),
+    })),
+    ...(bootstrap.customerHeaderDefaults ? { customerHeaderDefaults: canonicalHeaders } : {}),
+  }
+}
+
 export function applyCoreMasterDataOverlay(
   catalog: FolioConsumerCatalog,
   coreContracts: ContractRecord[],
@@ -394,162 +472,234 @@ export function applyCoreMasterDataOverlay(
   const byId = new Map(catalog.records.map((record) => [record.id, record]))
   const mappingLookup = buildMappingLookup(catalog)
   const isRestrictedUser = Boolean(user && user.role !== 'admin')
-  const allowedCustomerIds = isRestrictedUser ? new Set(user?.customerIds ?? []) : null
 
-  // Map folio_record_id -> local customer id so contracts & permissions resolve across legacy bindings
-  const folioToLocalCustomerId = new Map<string, string>()
-  const boundCustomerFolioIds = new Set<string>()
+  // Reverse lookup: table:folioId -> local legacy IDs (for joining pre-migration FormDesk-only settings)
+  const folioToLegacyIds = new Map<string, string[]>()
+  for (const m of catalog.mappings) {
+    if (m.sourceSystem !== 'formdesk' || m.sourceRecordId === m.recordId) continue
+    const key = `${m.sourceTable}:${m.recordId}`
+    const list = folioToLegacyIds.get(key) ?? []
+    list.push(m.sourceRecordId)
+    folioToLegacyIds.set(key, list)
+  }
+
+  // Resolve restricted user's allowed customer IDs into canonical Folio entity UUIDs (expanding legacy group grants)
+  const allowedCustomerIds = isRestrictedUser ? new Set<string>() : null
   const allowedGroupIds = new Set<string>()
-
-  const customers: CustomerRecord[] = local.customers.map((customer) => {
-    const folioId = resolveFolioId(mappingLookup, repository, 'customers', customer.id)
-    folioToLocalCustomerId.set(folioId, customer.id)
-    folioToLocalCustomerId.set(customer.id, customer.id)
-    boundCustomerFolioIds.add(folioId)
-    const rec = byId.get(folioId)
-    if (allowedCustomerIds?.has(customer.id)) {
-      for (const gid of groupIdsForRecord(rec)) allowedGroupIds.add(gid)
+  if (allowedCustomerIds) {
+    for (const rawId of user?.customerIds ?? []) {
+      const canonical = resolveFolioId(mappingLookup, repository, 'customers', rawId)
+      const rec = byId.get(canonical)
+      if (rec?.kind === 'groups') {
+        allowedGroupIds.add(rec.id)
+        for (const candidate of catalog.records) {
+          if (isCustomerEntity(candidate) && isRecordActive(candidate) && groupIdsForRecord(candidate).includes(rec.id)) {
+            allowedCustomerIds.add(candidate.id)
+          }
+        }
+      } else {
+        allowedCustomerIds.add(canonical)
+        for (const gid of groupIdsForRecord(rec)) allowedGroupIds.add(gid)
+      }
     }
-    if (!rec) return customer
-    const name = str(rec.fields['全名'] ?? rec.fields['集团名称']) || customer.name
-    const shortName = str(rec.fields['简称']) || customer.shortName
-    return { ...customer, name, shortName }
-  })
+  }
 
-  // Append newly created Folio customer entities for admins, or for restricted users explicitly granted that Folio ID
-  for (const rec of catalog.records) {
-    if (!isCustomerEntity(rec) || !isRecordActive(rec) || boundCustomerFolioIds.has(rec.id)) continue
-    if (allowedCustomerIds && !allowedCustomerIds.has(rec.id)) continue
-    const name = str(rec.fields['全名'])
-    if (!name) continue
-    folioToLocalCustomerId.set(rec.id, rec.id)
-    if (allowedCustomerIds?.has(rec.id)) {
-      for (const gid of groupIdsForRecord(rec)) allowedGroupIds.add(gid)
+  // 1. Customers: purely active Folio customer entities keyed by Folio UUID
+  const hasCoreCustomers = catalog.records.some(isCustomerEntity)
+  const customers: CustomerRecord[] = []
+  if (hasCoreCustomers) {
+    for (const rec of catalog.records) {
+      if (!isCustomerEntity(rec) || !isRecordActive(rec)) continue
+      if (allowedCustomerIds && !allowedCustomerIds.has(rec.id)) continue
+      const name = str(rec.fields['全名'])
+      if (!name) continue
+      customers.push({
+        id: rec.id,
+        name,
+        shortName: str(rec.fields['简称']) || name,
+        pickupServiceCompanyId: '',
+        deliveryServiceCompanyId: '',
+      })
     }
-    customers.push({
-      id: rec.id,
-      name,
-      shortName: str(rec.fields['简称']) || name,
-      pickupServiceCompanyId: '',
-      deliveryServiceCompanyId: '',
-    })
+  } else {
+    customers.push(...local.customers)
   }
 
-  const boundServiceFolioIds = new Set<string>()
-  const serviceCompanies: ServiceCompanyRecord[] = local.serviceCompanies.map((company) => {
-    const folioId = resolveFolioId(mappingLookup, repository, 'serviceCompanies', company.id)
-    boundServiceFolioIds.add(folioId)
-    const rec = byId.get(folioId)
-    if (!rec) return company
-    const name = str(rec.fields['全名']) || company.name
-    const shortName = str(rec.fields['简称']) || company.shortName
-    return { ...company, name, shortName }
-  })
-  for (const rec of catalog.records) {
-    if (!isServiceCompanyEntity(rec) || !isRecordActive(rec) || boundServiceFolioIds.has(rec.id)) continue
-    const name = str(rec.fields['全名'])
-    if (!name) continue
-    serviceCompanies.push({ id: rec.id, name, shortName: str(rec.fields['简称']) || name })
+  // 2. Service companies: purely active Folio own entities keyed by Folio UUID, honoring visibility configs
+  const hasCoreServiceCompanies = catalog.records.some(isServiceCompanyEntity)
+  const localServiceIds = new Set(local.serviceCompanies.map((c) => c.id))
+  const serviceVisibility = isRestrictedUser && repository
+    ? repository.listMasterDataVisibility('serviceCompanies').assignments
+    : null
+  const serviceCompanies: ServiceCompanyRecord[] = []
+  if (hasCoreServiceCompanies) {
+    for (const rec of catalog.records) {
+      if (!isServiceCompanyEntity(rec) || !isRecordActive(rec)) continue
+      const name = str(rec.fields['全名'])
+      if (!name) continue
+      const legacyIds = folioToLegacyIds.get(`service_companies:${rec.id}`) ?? []
+      // Respect local folio_source_availability archival when a legacy binding exists and was archived locally
+      if (legacyIds.length > 0 && !legacyIds.some((id) => localServiceIds.has(id)) && repository?.getFolioBindingMetadata('serviceCompanies', legacyIds[0]!)?.status === 'active') {
+        if (repository.getFolioSourceRecord('serviceCompanies', legacyIds[0]!)) continue
+      }
+      if (serviceVisibility && user) {
+        const configuredKeys = [rec.id, ...legacyIds].filter((id) => Object.hasOwn(serviceVisibility, id) && serviceVisibility[id].length > 0)
+        if (configuredKeys.length > 0) {
+          const permitted = configuredKeys.some((id) => serviceVisibility[id].includes(user.id))
+          if (!permitted) continue
+        }
+      }
+      serviceCompanies.push({ id: rec.id, name, shortName: str(rec.fields['简称']) || name })
+    }
+  } else {
+    serviceCompanies.push(...local.serviceCompanies)
   }
 
-  const boundUpstreamFolioIds = new Set<string>()
-  const upstreamCompanies: UpstreamCompanyRecord[] = local.upstreamCompanies.map((company) => {
-    const folioId = resolveFolioId(mappingLookup, repository, 'upstreamCompanies', company.id)
-    boundUpstreamFolioIds.add(folioId)
-    const rec = byId.get(folioId)
-    if (!rec) return company
-    const name = str(rec.fields['全名']) || company.name
-    const shortName = str(rec.fields['简称']) || company.shortName
-    return { ...company, name, shortName }
-  })
-  for (const rec of catalog.records) {
-    if (!isUpstreamCompanyEntity(rec) || !isRecordActive(rec) || boundUpstreamFolioIds.has(rec.id)) continue
-    const name = str(rec.fields['全名'])
-    if (!name) continue
-    upstreamCompanies.push({ id: rec.id, name, shortName: str(rec.fields['简称']) || name })
+  // 3. Upstream companies: purely active Folio supplier entities keyed by Folio UUID
+  const hasCoreUpstream = catalog.records.some(isUpstreamCompanyEntity)
+  const upstreamCompanies: UpstreamCompanyRecord[] = []
+  if (hasCoreUpstream) {
+    for (const rec of catalog.records) {
+      if (!isUpstreamCompanyEntity(rec) || !isRecordActive(rec)) continue
+      const name = str(rec.fields['全名'])
+      if (!name) continue
+      upstreamCompanies.push({ id: rec.id, name, shortName: str(rec.fields['简称']) || name })
+    }
+  } else {
+    upstreamCompanies.push(...local.upstreamCompanies)
   }
 
-  const boundProductFolioIds = new Set<string>()
-  const products: ProductRecord[] = local.products.map((product) => {
-    const folioId = resolveFolioId(mappingLookup, repository, 'products', product.id)
-    boundProductFolioIds.add(folioId)
-    const rec = byId.get(folioId)
-    if (!rec) return product
-    const officialName = str(rec.fields['产品全名'] ?? rec.fields['产品名称']) || product.officialName
-    const specification = extractProductSpecification(rec.fields) || product.specification
-    const unit = product.unit || str(rec.fields['包装单位']) || '箱'
-    return { ...product, officialName, specification, unit }
-  })
-  for (const rec of catalog.records) {
-    if (rec.kind !== 'products' || !isRecordActive(rec) || boundProductFolioIds.has(rec.id)) continue
-    const officialName = str(rec.fields['产品全名'] ?? rec.fields['产品名称'])
-    if (!officialName) continue
-    products.push({
-      id: rec.id,
-      officialName,
-      aliasName: '',
-      specification: extractProductSpecification(rec.fields),
-      unit: str(rec.fields['包装单位']) || '箱',
-      requiresContract: false,
-    })
+  // 4. Products: purely active Folio products keyed by Folio UUID + FormDesk-only product settings
+  const hasCoreProducts = catalog.records.some((rec) => rec.kind === 'products')
+  const productSettings = repository?.listProductSettings?.() ?? {}
+  const localProductById = new Map(local.products.map((p) => [p.id, p]))
+  const products: ProductRecord[] = []
+  if (hasCoreProducts) {
+    for (const rec of catalog.records) {
+      if (rec.kind !== 'products' || !isRecordActive(rec)) continue
+      const officialName = str(rec.fields['产品全名'] ?? rec.fields['产品名称'])
+      if (!officialName) continue
+      const legacyIds = folioToLegacyIds.get(`products:${rec.id}`) ?? []
+      const legacyProduct = legacyIds.map((id) => localProductById.get(id)).find(Boolean)
+      const custom =
+        productSettings[rec.id] ??
+        legacyIds.map((id) => productSettings[id]).find(Boolean)
+      products.push({
+        id: rec.id,
+        officialName,
+        aliasName: custom ? custom.aliasName : (legacyProduct?.aliasName ?? ''),
+        specification: extractProductSpecification(rec.fields),
+        unit: (custom?.unit || legacyProduct?.unit) || str(rec.fields['包装单位']) || '箱',
+        requiresContract: custom ? custom.requiresContract : (legacyProduct?.requiresContract ?? false),
+      })
+    }
+  } else {
+    products.push(...local.products)
   }
 
-  const boundWarehouseFolioIds = new Set<string>()
-  const warehouses: WarehouseRecord[] = local.warehouses.map((warehouse) => {
-    const folioId = resolveFolioId(mappingLookup, repository, 'warehouses', warehouse.id)
-    boundWarehouseFolioIds.add(folioId)
-    const rec = byId.get(folioId)
-    if (!rec) return warehouse
-    const warehouseName = str(rec.fields['仓库名称']) || warehouse.warehouseName
-    const receiverName = str(rec.fields['联系人'] ?? rec.fields['收货联系人']) || warehouse.receiverName
-    const receiverPhone = str(rec.fields['联系电话'] ?? rec.fields['收货电话']) || warehouse.receiverPhone
-    const receiverAddress = str(rec.fields['详细地址']) || warehouse.receiverAddress
-    return { ...warehouse, warehouseName, receiverName, receiverPhone, receiverAddress }
-  })
-  for (const rec of catalog.records) {
-    if (rec.kind !== 'locations' || !isRecordActive(rec) || boundWarehouseFolioIds.has(rec.id)) continue
-    if (isRestrictedUser) {
+  // 5. Warehouses: purely active Folio customer-receiving locations (excluding Stoka supplier-only groups), keyed by Folio UUID
+  const hasCoreLocations = catalog.records.some((rec) => rec.kind === 'locations')
+  const warehouseCustomerLinks = repository?.listWarehouseCustomerLinks?.() ?? {}
+  const localWarehouseById = new Map(local.warehouses.map((w) => [w.id, w]))
+  const supplierOnlyGroupIds = new Set(
+    catalog.records
+      .filter(
+        (rec) =>
+          rec.kind === 'groups' &&
+          strArray(rec.fields['往来角色']).includes('供应商') &&
+          !strArray(rec.fields['往来角色']).includes('客户'),
+      )
+      .map((rec) => rec.id),
+  )
+
+  const warehouses: WarehouseRecord[] = []
+  if (hasCoreLocations) {
+    for (const rec of catalog.records) {
+      if (rec.kind !== 'locations' || !isRecordActive(rec)) continue
       const locationGroups = strArray(rec.fields['所属集团'])
-      if (!locationGroups.some((gid) => allowedGroupIds.has(gid))) continue
+      if (locationGroups.some((gid) => supplierOnlyGroupIds.has(gid))) continue
+      const legacyIds = folioToLegacyIds.get(`warehouses:${rec.id}`) ?? []
+      const legacyWh = legacyIds.map((id) => localWarehouseById.get(id)).find(Boolean)
+      const linkedRawCustomer =
+        warehouseCustomerLinks[rec.id] ??
+        legacyIds.map((id) => warehouseCustomerLinks[id]).find(Boolean) ??
+        legacyWh?.customerId ??
+        ''
+      let mappedCustomerId = ''
+      if (linkedRawCustomer) {
+        const canonicalCustomer = resolveFolioId(mappingLookup, repository, 'customers', linkedRawCustomer)
+        if (byId.get(canonicalCustomer)?.kind === 'entities') {
+          mappedCustomerId = canonicalCustomer
+        }
+      }
+      if (isRestrictedUser) {
+        const groupAllowed = locationGroups.some((gid) => allowedGroupIds.has(gid))
+        const directCustomerAllowed = Boolean(mappedCustomerId && allowedCustomerIds?.has(mappedCustomerId))
+        if (!groupAllowed && !directCustomerAllowed) continue
+      }
+      const warehouseName = str(rec.fields['仓库名称'])
+      if (!warehouseName) continue
+      warehouses.push({
+        id: rec.id,
+        customerId: mappedCustomerId,
+        destinationName: str(rec.fields['所在地区']) || warehouseName,
+        warehouseName,
+        receiverName: str(rec.fields['联系人'] ?? rec.fields['收货联系人']),
+        receiverPhone: str(rec.fields['联系电话'] ?? rec.fields['收货电话']),
+        receiverAddress: str(rec.fields['详细地址']),
+      })
     }
-    const warehouseName = str(rec.fields['仓库名称'])
-    if (!warehouseName) continue
-    warehouses.push({
-      id: rec.id,
-      customerId: '',
-      destinationName: str(rec.fields['所在地区']) || warehouseName,
-      warehouseName,
-      receiverName: str(rec.fields['联系人'] ?? rec.fields['收货联系人']),
-      receiverPhone: str(rec.fields['联系电话'] ?? rec.fields['收货电话']),
-      receiverAddress: str(rec.fields['详细地址']),
-    })
+  } else {
+    warehouses.push(...local.warehouses)
   }
 
-  const existingContractIds = new Set(local.contracts.map((c) => c.id))
-  const existingContractNumbers = new Set(local.contracts.map((c) => c.contractNumber))
+  // 6. Contracts: purely active Folio contracts keyed by Folio contract UUID
+  const contractCustomerLinks = repository?.listContractCustomerLinks?.() ?? {}
+  const groupToCustomerId = new Map<string, string>()
+  for (const customer of customers) {
+    const rec = byId.get(customer.id)
+    if (!rec || rec.kind !== 'entities') continue
+    for (const gid of groupIdsForRecord(rec)) {
+      if (!groupToCustomerId.has(gid)) groupToCustomerId.set(gid, customer.id)
+    }
+  }
+
   const authorizedCoreContracts = coreContracts
     .map((contract) => {
-      const mappedCustomerId = folioToLocalCustomerId.get(contract.customerId) ?? contract.customerId
-      return { ...contract, customerId: mappedCustomerId }
+      const directCounterparty = contract.customerId
+        ? resolveFolioId(mappingLookup, repository, 'customers', contract.customerId)
+        : ''
+      const linkedCustomer = contractCustomerLinks[contract.id]
+        ? resolveFolioId(mappingLookup, repository, 'customers', contractCustomerLinks[contract.id]!)
+        : ''
+      const mappedCustomerId =
+        directCounterparty ||
+        linkedCustomer ||
+        (contract.customerGroupId ? groupToCustomerId.get(contract.customerGroupId) ?? '' : '')
+      const groupRec = contract.customerGroupId ? byId.get(contract.customerGroupId) : undefined
+      const customerGroupName = groupRec ? str(groupRec.fields['集团名称']) : undefined
+      return {
+        ...contract,
+        customerId: mappedCustomerId,
+        ...(customerGroupName ? { customerGroupName } : {}),
+      }
     })
     .filter((contract) => {
-      if (existingContractIds.has(contract.id) || existingContractNumbers.has(contract.contractNumber)) {
-        return false
-      }
       if (allowedCustomerIds) {
-        return Boolean(contract.customerId) && allowedCustomerIds.has(contract.customerId)
+        const directOk = Boolean(contract.customerId) && allowedCustomerIds.has(contract.customerId)
+        const groupOk = Boolean(contract.customerGroupId) && allowedGroupIds.has(contract.customerGroupId!)
+        return directOk || groupOk
       }
       return true
     })
 
   return {
-    ...local,
     customers,
     serviceCompanies,
     upstreamCompanies,
     products,
     warehouses,
-    contracts: [...local.contracts, ...authorizedCoreContracts],
+    contracts: authorizedCoreContracts,
   }
 }
 

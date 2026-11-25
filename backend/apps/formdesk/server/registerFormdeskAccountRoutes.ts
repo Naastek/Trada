@@ -1,6 +1,6 @@
 import express from 'express'
 import { receivingRelations } from './receivingRelations.js'
-import { overlayCoreMasterData, type CoreQueryable, type FolioConsumerCatalog } from './coreFolioReader.js'
+import { canonicalizeBootstrapForCore, overlayCoreMasterData, type CoreQueryable, type FolioConsumerCatalog } from './coreFolioReader.js'
 import { createAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
 import { buildBootstrap,effectiveUser,isPlainObject,requirePermissions,requireUser,type AuthenticatedRequest } from './formdeskFields.js'
@@ -58,7 +58,7 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
       response.setHeader('Cache-Control', 'private, no-store')
       try {
         const catalog = ctx.loadReceivingCatalog ? await ctx.loadReceivingCatalog() : undefined
-        const bootstrap = ctx.corePool
+        const overlaidBootstrap = ctx.corePool
           ? {
               ...baseBootstrap,
               masterData: await overlayCoreMasterData(ctx.corePool, baseBootstrap.masterData, {
@@ -68,6 +68,9 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
               }),
             }
           : baseBootstrap
+        const bootstrap = ctx.corePool && catalog
+          ? canonicalizeBootstrapForCore(overlaidBootstrap, catalog)
+          : overlaidBootstrap
         if (catalog) {
           response.json({ ...bootstrap, receivingRelations: receivingRelations(bootstrap, catalog) })
         } else {

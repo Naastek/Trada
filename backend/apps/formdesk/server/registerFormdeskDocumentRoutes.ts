@@ -55,8 +55,8 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
       response.json(
         resolveDocument(
           bootstrap,
-          payload.draft,
-          applyAutomaticSigningLayers(bootstrap, payload.draft, payload.signatureLayers),
+          snapshots.resolvedDraft,
+          applyAutomaticSigningLayers(bootstrap, snapshots.resolvedDraft, payload.signatureLayers),
         ),
       )
     } catch (error) { next(knownRequestError(error)) }
@@ -122,15 +122,15 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
           signingPresets: repository.listSigningPresets(dataAccessUser, { sharedOnly: Boolean((request as AuthenticatedRequest).readonlyPreview) }),
         }
         if (
-          draftRequiresContract(payload.draft, bootstrap.masterData.products) &&
-          !payload.draft.upstreamContractNumber?.trim()
+          draftRequiresContract(snapshots.resolvedDraft, bootstrap.masterData.products) &&
+          !snapshots.resolvedDraft.upstreamContractNumber?.trim()
         ) {
           throw new HttpError(400, '该产品制单时必须填写合同编号')
         }
         resolved = resolveDocument(
           bootstrap,
-          payload.draft,
-          applyAutomaticSigningLayers(bootstrap, payload.draft, payload.signatureLayers),
+          snapshots.resolvedDraft,
+          applyAutomaticSigningLayers(bootstrap, snapshots.resolvedDraft, payload.signatureLayers),
         )
         folioSnapshots = snapshots.folioSnapshots
         serviceCompanyLabels = Object.fromEntries(bootstrap.masterData.serviceCompanies.map(company => [company.id, company.shortName || company.name]))

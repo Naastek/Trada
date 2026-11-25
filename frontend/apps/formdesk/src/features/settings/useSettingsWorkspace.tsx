@@ -3,7 +3,7 @@ import { Button,ButtonLink,TextActionLink } from '@trada/ui/controls'
 import { FilterGrid,SelectField,Field as TextField } from "@trada/ui/form"
 import { useConfirmDialog } from "@trada/ui/surfaces"
 import type { ToastTone } from "@trada/ui/toast"
-import { Pencil,Trash2 } from "lucide-react"
+import { Pencil } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { todayInputValue } from "../../../shared/draftModel"
 import { getSigningPresetDefaultLayers } from "../../../shared/signingLayers"
@@ -350,36 +350,6 @@ export function useSettingsWorkspace({
     }
   }
 
-  async function deleteRecord(resource: MasterDataSettingsPanel, id: string, label: string) {
-    if (previewReadOnly || !canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
-      return
-    }
-
-    const confirmed = await confirm({
-      title: `确认删除${recordActionLabel(resource)}`,
-      message: `确定删除 ${label}？`,
-      confirmLabel: '删除',
-    })
-
-    if (!confirmed) {
-      return
-    }
-
-    try {
-      await requestJson<void>(`/api/master-data/${resource}/${id}`, { method: 'DELETE' })
-      onBootstrapChange({
-        ...bootstrap,
-        masterData: {
-          ...bootstrap.masterData,
-          [resource]: bootstrap.masterData[resource].filter((record) => record.id !== id),
-        },
-      })
-      onToast('资料已删除。', 'success')
-    } catch (error) {
-      onToast(requestErrorMessage(error, '资料删除失败。'), 'error')
-    }
-  }
-
   function renderMasterDataFields(disabled = previewReadOnly) {
     return (
       <div className="settings-inline-grid"><FilterGrid>
@@ -633,10 +603,11 @@ export function useSettingsWorkspace({
     const contract = record as ContractRecord
     const customer = bootstrap.masterData.customers.find((item) => item.id === contract.customerId)
     const values: Record<string, string> = {
-      '绑定客户': formatCustomerName(customer),
+      'Folio 编号': contract.folioCode ?? '',
+      '客户 / 集团': contract.customerGroupName || formatCustomerName(customer),
       '合同编号': contract.contractNumber,
       '合同类型': contractTypeLabel(contract.contractType),
-      '添加日期': displayDate(contract.addedDate),
+      '签署日期': displayDate(contract.addedDate),
       '说明': contract.description,
     }
     return values[column.label] ?? ''
@@ -718,34 +689,16 @@ export function useSettingsWorkspace({
       )
     }
 
-    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
-      return <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作" />
-    }
-
     return (
       <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
         <div className="data-table__actions">
-          {resource !== 'contracts' ? <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} /> : null}
-          <button
-            aria-label={`编辑${actionLabel} ${label}`}
-            className="table-action"
-            disabled={previewReadOnly}
-            onClick={() => editRecord(resource, record)}
-            type="button"
-          >
-            <Pencil aria-hidden="true" size={14} />
-            编辑
-          </button>
-          <button
-            aria-label={`删除${actionLabel} ${label}`}
-            className="table-action table-action--danger"
-            disabled={previewReadOnly}
-            onClick={() => void deleteRecord(resource, record.id, label)}
-            type="button"
-          >
-            <Trash2 aria-hidden="true" size={14} />
-            删除
-          </button>
+          {previewReadOnly ? (
+            <Button disabled>Folio</Button>
+          ) : (
+            <ButtonLink href={folioWorkspaceHref(new URLSearchParams({ view: 'contracts', record: record.id }))} target="_blank" rel="noopener noreferrer">
+              Folio
+            </ButtonLink>
+          )}
         </div>
       </td>
     )
@@ -753,12 +706,10 @@ export function useSettingsWorkspace({
 
   function renderInlineEditRow(resource: MasterDataSettingsPanel, id: string, label: string) {
     const supportsLocalSettings = resource === 'customers' || resource === 'products' || resource === 'warehouses'
-    if (resource !== 'contracts' && !supportsLocalSettings) {
+    if (!supportsLocalSettings) {
       return null
     }
-    const canEdit = resource === 'contracts'
-      ? canWriteMasterDataPanel(bootstrap.currentUser, resource)
-      : canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
+    const canEdit = canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
     if (!canEdit) {
       return null
     }

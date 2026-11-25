@@ -20,10 +20,12 @@ listUserCustomerHeaderPreferences(this: FormDeskRuntimeRepository, userId: strin
   }
 
 setUserCustomerHeaderPreference(this: FormDeskRuntimeRepository, userId: string, customerId: string,
-    input: { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }) {
+    input: { pickupServiceCompanyId: string; deliveryServiceCompanyId: string },
+    allowedIds?: { customerIds?: Set<string>; serviceCompanyIds?: Set<string> }) {
     if (!this.getUserById(userId)) throw new HttpError(404, '用户不存在')
-    if (!this.listRecords('customers').some(item => item.id === customerId)) throw new HttpError(404, '客户不存在或已归档')
-    const companies = new Set(this.listRecords('serviceCompanies').map(item => item.id))
+    const validCustomers = allowedIds?.customerIds ?? new Set(this.listRecords('customers').map(item => item.id))
+    if (!validCustomers.has(customerId)) throw new HttpError(404, '客户不存在或已归档')
+    const companies = allowedIds?.serviceCompanyIds ?? new Set(this.listRecords('serviceCompanies').map(item => item.id))
     for (const id of [input.pickupServiceCompanyId, input.deliveryServiceCompanyId]) {
       if (typeof id !== 'string' || (id !== '' && !companies.has(id))) throw new HttpError(400, '抬头不存在或已归档')
     }
@@ -257,11 +259,15 @@ listAssignableUsers(this: FormDeskRuntimeRepository, eligibleAccounts?: Assignab
       .sort((left, right) => (left.name || left.username).localeCompare(right.name || right.username, 'zh-CN'))
   }
 
-listCustomerAssignments(this: FormDeskRuntimeRepository, eligibleAccounts?: AssignableUserAccount[]): CustomerAssignmentsPayload {
+listCustomerAssignments(this: FormDeskRuntimeRepository, eligibleAccounts?: AssignableUserAccount[], extraCustomerIds?: string[]): CustomerAssignmentsPayload {
     const users = this.listAssignableUsers(eligibleAccounts)
     const assignableUserIds = new Set(users.map((user) => user.id))
+    const allCustomerIds = new Set([
+      ...this.listCustomers().map((customer) => customer.id),
+      ...(extraCustomerIds ?? []),
+    ])
     const assignments: Record<string, string[]> = Object.fromEntries(
-      this.listCustomers().map((customer) => [customer.id, [] as string[]]),
+      [...allCustomerIds].map((id) => [id, [] as string[]]),
     )
     const rows = this.db
       .prepare(
@@ -284,8 +290,11 @@ setCustomerAssignedUsers(this: FormDeskRuntimeRepository,
     customerId: string,
     userIds: string[],
     eligibleAccounts?: AssignableUserAccount[],
+    extraCustomerIds?: string[],
   ): CustomerAssignmentsPayload {
-    const existingCustomer = this.db.prepare('select id from customers where id = ?').get(customerId)
+    const existingCustomer =
+      this.db.prepare('select id from customers where id = ?').get(customerId) ||
+      extraCustomerIds?.includes(customerId)
 
     if (!existingCustomer) {
       throw new HttpError(404, '客户不存在')
@@ -323,7 +332,7 @@ setCustomerAssignedUsers(this: FormDeskRuntimeRepository,
 
     this.bumpDataVersion()
 
-    return this.listCustomerAssignments(eligibleAccounts)
+    return this.listCustomerAssignments(eligibleAccounts, extraCustomerIds)
   }
 
 masterDataVisibilityTable(this: FormDeskRuntimeRepository, resource: MasterDataVisibilityResource): string {
@@ -478,13 +487,13 @@ setMasterDataVisibleUsers(this: FormDeskRuntimeRepository,
     return this.listMasterDataVisibility(resource, eligibleAccounts)
   }
 
-setUserFavoriteProduct(this: FormDeskRuntimeRepository, userId: string, productId: string, favorite: boolean): string[] {
+setUserFavoriteProduct(this: FormDeskRuntimeRepository, userId: string, productId: string, favorite: boolean, allowExternalProductId = false): string[] {
     const user = this.getUserById(userId)
     if (!user) {
       throw new HttpError(404, '账号不存在')
     }
 
-    const product = this.db.prepare('select id from products where id = ?').get(productId)
+    const product = allowExternalProductId ? { id: productId } : this.db.prepare('select id from products where id = ?').get(productId)
     if (!product) {
       throw new HttpError(404, '产品不存在')
     }

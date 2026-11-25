@@ -90,6 +90,9 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
         if (isFolioManagedMasterDataResource(resource)) {
           throw retiredMasterDataWriteError()
         }
+        if (resource === 'contracts' && corePool) {
+          throw new HttpError(410, '合同已统一归口至 Folio 核心库维护，请前往 Folio 管理合同')
+        }
         requirePermissions(repository, request as AuthenticatedRequest, [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].write], { mutable: true })
       }
       next()
@@ -119,6 +122,9 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
     if (isFolioManagedMasterDataResource(resource)) {
       throw retiredMasterDataWriteError()
     }
+    if (resource === 'contracts' && corePool) {
+      throw new HttpError(410, '合同已统一归口至 Folio 核心库维护，请前往 Folio 管理合同')
+    }
     const currentUser = requirePermissions(
       repository,
       authRequest,
@@ -135,6 +141,9 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
     const resource = extractResource(request.params.resource)
     if (isFolioManagedMasterDataResource(resource)) {
       throw retiredMasterDataWriteError()
+    }
+    if (resource === 'contracts' && corePool) {
+      throw new HttpError(410, '合同已统一归口至 Folio 核心库维护，请前往 Folio 管理合同')
     }
     const currentUser = requirePermissions(
       repository,
@@ -154,6 +163,9 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
     const resource = extractResource(request.params.resource)
     if (isFolioManagedMasterDataResource(resource)) {
       throw retiredMasterDataWriteError()
+    }
+    if (resource === 'contracts' && corePool) {
+      throw new HttpError(410, '合同已统一归口至 Folio 核心库维护，请前往 Folio 管理合同')
     }
     const currentUser = requirePermissions(
       repository,

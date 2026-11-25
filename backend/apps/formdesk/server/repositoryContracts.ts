@@ -102,13 +102,13 @@ export interface Repository {
   listMasterData(user?: UserRecord): MasterDataSet
   listSharedCatalog(user?: UserRecord): MasterDataSet
   listRecords<K extends MasterDataResourceName>(resource: K, user?: UserRecord): MasterDataSet[K]
-  listCustomerAssignments(eligibleAccounts?: AssignableUserAccount[]): CustomerAssignmentsPayload
-  setCustomerAssignedUsers(customerId: string, userIds: string[], eligibleAccounts?: AssignableUserAccount[]): CustomerAssignmentsPayload
+  listCustomerAssignments(eligibleAccounts?: AssignableUserAccount[], extraCustomerIds?: string[]): CustomerAssignmentsPayload
+  setCustomerAssignedUsers(customerId: string, userIds: string[], eligibleAccounts?: AssignableUserAccount[], extraCustomerIds?: string[]): CustomerAssignmentsPayload
   listMasterDataVisibility(resource: MasterDataVisibilityResource, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
   setMasterDataVisibleUsers(resource: MasterDataVisibilityResource, recordId: string, userIds: string[], actor: PermissionAuditActor, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
-  setUserFavoriteProduct(userId: string, productId: string, favorite: boolean): string[]
+  setUserFavoriteProduct(userId: string, productId: string, favorite: boolean, allowExternalProductId?: boolean): string[]
   listUserCustomerHeaderPreferences(userId: string): Record<string, { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }>
-  setUserCustomerHeaderPreference(userId: string, customerId: string, input: { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }): void
+  setUserCustomerHeaderPreference(userId: string, customerId: string, input: { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }, allowedIds?: { customerIds?: Set<string>; serviceCompanyIds?: Set<string> }): void
   listUserMasterDataPreferenceHiddenKeys(userId: string): Record<MasterDataResourceName, string[]>
   setUserMasterDataPreferenceVisibility(
     userId: string,
@@ -131,6 +131,11 @@ export interface Repository {
   updateCustomerSettings(id: string, input: CustomerSettingsInput, user?: UserRecord): CustomerRecord
   updateProductSettings(id: string, input: ProductSettingsInput, user?: UserRecord): ProductRecord
   updateWarehouseSettings(id: string, input: WarehouseSettingsInput, user?: UserRecord): WarehouseRecord
+  listProductSettings(): Record<string, ProductSettingsInput>
+  upsertProductSettings(productId: string, input: ProductSettingsInput): void
+  listWarehouseCustomerLinks(): Record<string, string>
+  upsertWarehouseCustomerLink(warehouseId: string, customerId: string): void
+  listContractCustomerLinks(): Record<string, string>
   provisionFolioRecord<K extends FolioManagedMasterDataResource>(
     resource: K,
     folioRecordId: string,

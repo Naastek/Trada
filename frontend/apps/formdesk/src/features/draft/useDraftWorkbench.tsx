@@ -2,14 +2,14 @@ import type { ToastTone } from "@trada/ui/toast"
 import { useState, type ReactNode } from "react"
 import { recognizeDraftFromRawInput } from "../../../shared/autoFill"
 import { DOCUMENT_DETAIL_LINE_COUNT } from "../../../shared/documentLines"
-import { createBlankDraftValues,createEmptyLineItem,syncDraftFromLineItems,todayInputValue } from "../../../shared/draftModel"
+import { createBlankDraftValues,createEmptyLineItem,syncDraftFromLineItems } from "../../../shared/draftModel"
 import { createSignatureLayerFromPreset,getSigningPresetDefaultLayers } from "../../../shared/signingLayers"
-import type { BootstrapPayload,ContractRecord,CreateRecordInputMap,DraftFormValues,DraftLineItem,ResolvedDocumentDraft,SignatureLayer,SignatureLayerState,SigningPresetKind,SigningPresetRecord } from "../../../shared/types"
+import type { BootstrapPayload,ContractRecord,DraftFormValues,DraftLineItem,ResolvedDocumentDraft,SignatureLayer,SignatureLayerState,SigningPresetKind,SigningPresetRecord } from "../../../shared/types"
 import { downloadDocumentPdfs,requestErrorMessage,requestJson } from "../../api/client"
 import { type PreviewEditableField } from "../../components/DocumentPreview"
 import { type FolioViewResource } from "../../components/folioCatalog"
 import { directFolioId } from "../../components/folioSelectionOptions"
-import { signingKindLabel,sortContractsByAddedDateDesc,type DocumentSide } from "../../workspaceModel"
+import { signingKindLabel,type DocumentSide } from "../../workspaceModel"
 import { formatContractOptionLabel,formatUpstreamCompanyName,pickSigningPreset } from "./draftChoicePresentation"
 import { retainFolioSnapshots } from "./draftFolioSnapshots"
 import {
@@ -390,51 +390,9 @@ export function useDraftWorkbench({
   }
 
   async function syncPreviewContractToMasterData(field: PreviewEditableField, value: string) {
-    if (isReadOnly) {
-      return
-    }
-
-    if (field !== 'upstreamContractNumber') {
-      return
-    }
-
-    const contractNumber = value.trim()
-
-    if (!contractNumber || !draft.customerId) {
-      return
-    }
-
-    const exists = bootstrap.masterData.contracts.some(
-      (contract) => contract.contractNumber.trim().toLowerCase() === contractNumber.toLowerCase(),
-    )
-
-    if (exists) {
-      return
-    }
-
-    try {
-      const saved = await requestJson<ContractRecord>('/api/master-data/contracts', {
-        method: 'POST',
-        body: JSON.stringify({
-          customerId: draft.customerId,
-          contractNumber,
-          contractType: 'upstream',
-          addedDate: todayInputValue(),
-          description: '',
-        } satisfies CreateRecordInputMap['contracts']),
-      })
-
-      onBootstrapChange({
-        ...bootstrap,
-        masterData: {
-          ...bootstrap.masterData,
-          contracts: sortContractsByAddedDateDesc([...bootstrap.masterData.contracts, saved]),
-        },
-      })
-      onToast('合同已同步到合同资料。', 'success')
-    } catch (error) {
-      onToast(requestErrorMessage(error, '合同同步失败。'), 'error')
-    }
+    void field
+    void value
+    // Contracts are maintained solely in Folio Core PG; freeform numbers entered in preview remain on the draft.
   }
 
   async function updatePreviewField(

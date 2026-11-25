@@ -1,6 +1,7 @@
 import type { DraftFormValues, FolioDocumentSnapshotReference, FolioManagedMasterDataResource, UserRecord } from '../shared/types.js'
 import {
   applyCoreMasterDataOverlay,
+  canonicalizeFolioId,
   fetchCoreFolioCatalog,
   overlayCoreMasterData,
   type CoreQueryable,
@@ -29,6 +30,27 @@ function selectedSourceIds(draft: DraftFormValues, resource: FolioManagedMasterD
   return new Set()
 }
 
+function canonicalizeDraftForResolve(
+  draft: DraftFormValues,
+  coreCatalog?: FolioConsumerCatalog,
+): DraftFormValues {
+  if (!coreCatalog) return draft
+  const map = (resource: FolioManagedMasterDataResource, value: string | undefined) =>
+    value ? canonicalizeFolioId(coreCatalog, resource, value) : value
+  return {
+    ...draft,
+    customerId: map('customers', draft.customerId) ?? '',
+    serviceCompanyId: map('serviceCompanies', draft.serviceCompanyId) ?? '',
+    pickupServiceCompanyId: map('serviceCompanies', draft.pickupServiceCompanyId) ?? '',
+    deliveryServiceCompanyId: map('serviceCompanies', draft.deliveryServiceCompanyId) ?? '',
+    productId: map('products', draft.productId) ?? '',
+    lineItems: draft.lineItems.map((item) => ({
+      ...item,
+      productId: map('products', item.productId) ?? '',
+    })),
+  }
+}
+
 export function createDocumentFolioSnapshotResolver(repository: Repository, corePool?: CoreQueryable) {
   function assertVisibleAccess(draft: DraftFormValues, user: UserRecord, coreCatalog?: FolioConsumerCatalog) {
     const localMasterData = repository.listMasterData(user)
@@ -38,7 +60,8 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, core
     for (const resource of Object.values(tableResources) as FolioManagedMasterDataResource[]) {
       const visible = new Set(masterData[resource].map((record) => record.id))
       for (const sourceId of selectedSourceIds(draft, resource)) {
-        if (!visible.has(sourceId)) throw new HttpError(403, '无权使用当前制单资料')
+        const canonicalId = coreCatalog ? canonicalizeFolioId(coreCatalog, resource, sourceId) : sourceId
+        if (!visible.has(canonicalId)) throw new HttpError(403, '无权使用当前制单资料')
       }
     }
   }
@@ -63,14 +86,22 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, core
         throw new HttpError(409, '集团关联待核对，请先选用具体往来主体')
       }
       const localMasterData = repository.listMasterData(user)
-      const masterData = corePool ? await overlayCoreMasterData(corePool, localMasterData, { repository, user }) : localMasterData
+      const coreCatalog = corePool ? await fetchCoreFolioCatalog(corePool, repository) : undefined
+      const masterData = corePool
+        ? await overlayCoreMasterData(corePool, localMasterData, { repository, user, catalog: coreCatalog })
+        : localMasterData
       for (const resource of Object.values(tableResources) as FolioManagedMasterDataResource[]) {
         const visible = new Set(masterData[resource].map((record) => record.id))
         for (const sourceId of selectedSourceIds(draft, resource)) {
-          if (!visible.has(sourceId)) throw new HttpError(403, '无权使用当前制单资料')
+          const canonicalId = coreCatalog ? canonicalizeFolioId(coreCatalog, resource, sourceId) : sourceId
+          if (!visible.has(canonicalId)) throw new HttpError(403, '无权使用当前制单资料')
         }
       }
-      return { masterData, folioSnapshots: supplied ?? [] }
+      return {
+        masterData,
+        folioSnapshots: supplied ?? [],
+        resolvedDraft: canonicalizeDraftForResolve(draft, coreCatalog),
+      }
     },
     async capture(
       draft: DraftFormValues,

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { canManageSigningPreset, isAdminUser } from './settingsPermissions'
 import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
-import { Button } from "@trada/ui/controls"
+import { Button, ButtonLink } from "@trada/ui/controls"
 import { FileInput,FilterGrid,SearchField,SelectField,Field as TextField } from "@trada/ui/form"
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState } from '@trada/ui/states'
@@ -15,7 +15,8 @@ import { getSigningPresetDefaultLayers } from "../../../shared/signingLayers"
 import type { BootstrapPayload,SigningPresetKind } from "../../../shared/types"
 import {
 folioDisplay,
-folioGroupName
+folioGroupName,
+folioWorkspaceHref
 } from "../../components/folioCatalog"
 import { FolioLegacyCustomerReview } from '../../components/FolioCustomerIdentityStatus'
 import { FolioMasterDataActions } from "../../components/FolioMasterDataActions"
@@ -50,7 +51,7 @@ export function SettingsWorkspace({
     folioCatalog, displayFolioCode, isFolioSourceUnmapped, renderCustomerAssignmentCell,
     renderRecordActions,  renderInlineEditRow, renderFavoriteProductCell,
     folioCatalogError, visibleRecords, canWriteActivePanel, setFolioCatalog,
-    isEditingCurrentPanel, renderMasterDataFields, saveRecord, setSigningQuery,
+    isEditingCurrentPanel, setSigningQuery,
     setSigningSort, toggleSigningSort, canWriteSigningPresets, signingEditorOpen,
     resetForms, setSigningEditorOpen, tableQuery, setTableQuery,
     warehouseCustomerFilter, setWarehouseCustomerFilter, tableSort, toggleTableSort,
@@ -284,14 +285,14 @@ export function SettingsWorkspace({
       return (
         <Fragment key={record.id}>
           <tr>
-            <td className={tableCellClassName(columns[0])} data-label="绑定客户">{formatCustomerName(customer) || '/'}</td>
-            <td className={tableCellClassName(columns[1])} data-label="合同编号">{record.contractNumber || '/'}</td>
-            <td className={tableCellClassName(columns[2])} data-label="合同类型">{contractTypeLabel(record.contractType)}</td>
-            <td className={tableCellClassName(columns[3])} data-label="添加日期">{displayDate(record.addedDate)}</td>
-            <td className={tableCellClassName(columns[4])} data-label="说明">{record.description || '/'}</td>
+            <td className={tableCellClassName(columns[0])} data-label="Folio 编号">{record.folioCode || '/'}</td>
+            <td className={tableCellClassName(columns[1])} data-label="客户 / 集团">{record.customerGroupName || formatCustomerName(customer) || '/'}</td>
+            <td className={tableCellClassName(columns[2])} data-label="合同编号">{record.contractNumber || '/'}</td>
+            <td className={tableCellClassName(columns[3])} data-label="合同类型">{contractTypeLabel(record.contractType)}</td>
+            <td className={tableCellClassName(columns[4])} data-label="签署日期">{displayDate(record.addedDate)}</td>
+            <td className={tableCellClassName(columns[5])} data-label="说明">{record.description || '/'}</td>
             {renderRecordActions('contracts', record, record.contractNumber)}
           </tr>
-          {renderInlineEditRow('contracts', record.id, record.contractNumber)}
         </Fragment>
       )
     })
@@ -301,21 +302,6 @@ export function SettingsWorkspace({
       {folioCatalogError ? <ErrorState message={folioCatalogError} /> : null}
       {activePanel === 'customers' ? <FolioLegacyCustomerReview customers={visibleRecords('customers')} catalog={folioCatalog} disabled={previewReadOnly} onReviewed={isAdminUser(bootstrap.currentUser) && canWriteActivePanel ? record => { setFolioCatalog(null); onBootstrapChange({ ...bootstrap, masterData: { ...bootstrap.masterData, customers: bootstrap.masterData.customers.map(item => item.id === record.id ? record : item) } }); onToast('公司主体已确认，后续制单使用所选公司。', 'success') } : undefined} /> : null}
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
-        {activePanel === 'contracts' && !isEditingCurrentPanel && canWriteActivePanel ? (
-          <section className="panel settings-create-panel">
-            <div className="panel-heading">
-              <h2>新增</h2>
-            </div>
-            <div className="settings-create-form">
-              {renderMasterDataFields()}
-              <div className="form-actions">
-                <Button disabled={previewReadOnly} variant="primary" onClick={() => void saveRecord(activePanel)}>
-                  保存资料
-                </Button>
-              </div>
-            </div>
-          </section>
-        ) : null}
         <section className="panel settings-table-panel">
           {activePanel === 'signingPresets' ? (
             <div className="settings-table-toolbar">
@@ -353,7 +339,11 @@ export function SettingsWorkspace({
               <div className="settings-table-toolbar__actions">
                 {activePanel !== 'contracts' ? (
                   <FolioMasterDataActions disabled={previewReadOnly} resource={activePanel} selection={!previewReadOnly && canWriteActivePanel && (!(['customers', 'serviceCompanies'].includes(activePanel)) || isAdminUser(bootstrap.currentUser)) ? { bootstrap, onSaved: onBootstrapChange } : undefined} />
-                ) : null}
+                ) : previewReadOnly ? (
+                  <Button disabled>前往 Folio 管理合同</Button>
+                ) : (
+                  <ButtonLink href={folioWorkspaceHref(new URLSearchParams({ view: 'contracts' }))} target="_blank" rel="noopener noreferrer">前往 Folio 管理合同</ButtonLink>
+                )}
                 <MasterDataPreferenceControls resource={activePanel} options={preferenceOptions(activePanel, bootstrap.masterData, folioCatalog)} />
               </div>
             </div>
