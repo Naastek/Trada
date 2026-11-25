@@ -77,7 +77,7 @@
       "adapters": [
         {
           "app": "richer",
-          "source": "frontend/apps/richer/src/views/DealsView.tsx",
+          "source": "frontend/apps/richer/src/views/BusinessMapView.tsx",
           "import": "@trada/ui/dynamicSummary"
         },
         {
@@ -260,8 +260,8 @@
           "import": "@trada/ui/deletionNotices"
         },
         {
-          "app": "stoka",
-          "source": "frontend/apps/stoka/src/App.tsx",
+          "app": "richer",
+          "source": "frontend/apps/richer/src/App.tsx",
           "import": "@trada/ui/deletionNotices"
         }
       ],
@@ -1481,7 +1481,7 @@
       "adapters": [
         {
           "app": "richer",
-          "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "source": "frontend/apps/richer/src/views/BusinessEntryView.tsx",
           "import": "@trada/ui/workspaceTabs"
         },
         {
@@ -1781,7 +1781,7 @@
         },
         {
           "app": "richer",
-          "source": "frontend/apps/richer/src/views/MasterDataView.tsx",
+          "source": "frontend/apps/richer/src/views/DealsView.tsx",
           "import": "@trada/ui/form",
           "member": "SearchField"
         }

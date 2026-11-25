@@ -782,7 +782,7 @@
 }
 
 .account-detail-dialog .modal-panel__viewport { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: auto; max-height: calc(100dvh - 42px); overflow: hidden; padding: 16px 0 0; }
-.account-detail-dialog-body-scroll-area { min-height: 0; max-height: 100%; display: grid; }
+.account-detail-dialog-body-scroll-area { min-height: 0; height: 100%; display: grid; }
 .account-detail-dialog-body { height: 100%; max-height: 100%; min-height: 0; overflow: auto; }
 .account-detail-tabs { height: auto; }
 

@@ -1,17 +1,11 @@
+import type { CapabilityAppDto, CapabilityStateDto } from '@trada/contracts/platform'
 import { DEFAULT_MODULE_HTTP_TIMEOUT_MS } from '@trada/shared/moduleAccess'
 import { defaultModuleInternalBaseUrl } from '@trada/shared/runtimeTopology'
 import { ModuleAdminHttpError, requestJsonWithTimeout } from './moduleAdminClient.js'
 
-export const CAPABILITY_APPS = ['folio', 'expenses', 'calculator', 'buttercheck', 'label'] as const
-export type CapabilityApp = typeof CAPABILITY_APPS[number]
-export interface CapabilityState {
-  catalog: Array<{ key: string; label: string; group: string; requires?: string[]; adminOnly?: boolean }>
-  defaultPermissionKeys: string[]
-  effectivePermissionKeys: string[]
-  deniedKeys: string[]
-  version: number
-  locked: boolean
-}
+export const CAPABILITY_APPS = ['folio', 'expenses', 'calculator', 'buttercheck', 'label'] as const satisfies readonly CapabilityAppDto[]
+export type CapabilityApp = CapabilityAppDto
+export type CapabilityState = CapabilityStateDto
 export interface CapabilityAdminClient {
   get(app: CapabilityApp, authUserId: string, isPlatformAdmin: boolean): Promise<CapabilityState>
   set(app: CapabilityApp, authUserId: string, input: { deniedKeys: string[]; version: number; actorAuthUserId: string; targetIsPlatformAdmin: boolean }): Promise<CapabilityState>

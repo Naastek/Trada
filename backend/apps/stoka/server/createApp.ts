@@ -245,6 +245,7 @@ export function createApp(options: CreateAppOptions = {}) {
         ? undefined
         : new PgSession({
             conString: env.DATABASE_URL,
+            schemaName: env.STOKA_DB_SCHEMA,
             createTableIfMissing: true,
           }),
       secret: env.SESSION_SECRET,

@@ -366,7 +366,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.match(formDeskApp, /brand=\{\{ title: APP_NAME/)
   assert.match(formDeskApp, /appSwitchOptions=\{APP_SWITCH_OPTIONS\}/)
   assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
-  assert.match(formDeskApp, /className="nav-list sidebar-account-nav"/)
+  assert.match(formDeskApp, /<SidebarUserMenu/)
   assert.doesNotMatch(formDeskApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(formDeskApp, /app-switch-menu/)
   assert.doesNotMatch(formDeskApp, /className="brand brand-switcher__summary"/)
@@ -418,7 +418,7 @@ test('desktop sidebars implement the required unified collapse control', () => {
   // Seal routes collapse state through the shared AppShell, which renders the shared SidebarCollapseButton.
   assert.match(uiShell, /<SidebarCollapseButton[\s\S]*?collapsed=\{collapsed\}[\s\S]*?onToggle=\{onToggleCollapsed\}/)
   assert.match(sealApp, /<AppShell[\s\S]*?collapsed=\{sidebarCollapsed\}/)
-  assert.match(platformApp, /<SidebarCollapseButton[\s\S]*?collapseLabel="折叠菜单"[\s\S]*?expandLabel="展开菜单"/)
+  assert.match(platformApp, /<AppShell[\s\S]*?collapsed=\{sidebarCollapsed\}/)
   assert.doesNotMatch(platformApp, /PanelLeftClose|PanelLeftOpen/)
 })
 
@@ -444,14 +444,8 @@ test('mobile menus keep app switching available as a dedicated header control wh
   assert.match(sharedMobileSidebarRules[0].body, /(?:^|[;\n])\s*display\s*:\s*none\s*(?:;|$)/)
 
   assert.deepEqual(rulesTargetingClass(sealStyles, '.sidebar'), [])
-  assert.match(
-    platformApp,
-    /className="mobile-app-switch-toggle"[\s\S]*className="mobile-menu mobile-app-switch-panel"[\s\S]*<MobileAppSwitch options=\{PLATFORM_SWITCH_OPTIONS\} standalone/,
-  )
-  assert.doesNotMatch(
-    platformApp,
-    /<ScrollArea as="nav" aria-label="手机导航"[\s\S]*<MobileAppSwitch/,
-  )
+  assert.match(platformApp, /<AppShell/)
+  assert.doesNotMatch(platformApp, /<MobileAppSwitch\b/)
 })
 
 test('mobile sidebar CSS guard keeps media and selector ownership boundaries exact', () => {

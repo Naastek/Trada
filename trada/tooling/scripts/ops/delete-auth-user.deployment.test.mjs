@@ -550,7 +550,7 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/lib/Seal O'Hare/uploads",
     "/etc/Seal-O'Hare/auth-bridge.env",
     "/etc/nginx/sites-available/Trada O'Hare",
-    "/etc/nginx/sites-available/Trada O'Hare.bak",
+    `${path.join(tmpdir, "-Trada-O'Hare;exit91")}/nginx-site.bak`,
     '1',
   ]
   const expensesValues = [

@@ -270,7 +270,20 @@ describe('createApp', () => {
         { authUserId: 'auth-jessie', username: 'jessie', name: 'Jessie' },
       ],
       corePool: {
-        query: async (sql: string) => (sql.includes('from folio.contracts') ? { rows: [] } : { rows: [boundFolioProduct, unboundFolioProduct] }),
+        query: async (sql: string) => (sql.includes('from folio.contracts') ? { rows: [] } : {
+          rows: [
+            boundFolioProduct,
+            unboundFolioProduct,
+            {
+              id: jessieCustomer!.id, kind: 'entities', version: 1, availability: 'available', code: null,
+              fields: { '全名': jessieCustomer!.name, '简称': jessieCustomer!.shortName, '主体用途': ['往来主体'], '往来角色': ['客户'], '资料状态': '启用' },
+            },
+            {
+              id: otherCustomer!.id, kind: 'entities', version: 1, availability: 'available', code: null,
+              fields: { '全名': otherCustomer!.name, '简称': otherCustomer!.shortName, '主体用途': ['往来主体'], '往来角色': ['客户'], '资料状态': '启用' },
+            },
+          ],
+        }),
       } as never,
     })
     const admin = request(app)
@@ -288,14 +301,14 @@ describe('createApp', () => {
     expect(preview.body.masterData.customers).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: jessieCustomer!.id }),
     ]))
-    expect(preview.body.masterData.customers).toContainEqual(expect.objectContaining({ id: otherCustomer!.id }))
+    expect(preview.body.masterData.customers).not.toContainEqual(expect.objectContaining({ id: otherCustomer!.id }))
 
     const preferenceDetail = await admin.get(`/api/master-data-preferences/users/${jessie.id}`)
       .set('Cookie', 'passauth_test=admin-session')
       .expect(200)
     expect(preferenceDetail.body.options.products).toContainEqual({
-      keys: [`folio:${unboundFolioProduct.id}`],
-      label: '管理员未绑定产品（共同资料）',
+      keys: [`local:${unboundFolioProduct.id}`, `folio:${unboundFolioProduct.id}`],
+      label: '管理员未绑定产品',
     })
     await admin.put('/api/master-data-preferences/batch')
       .set('Cookie', 'passauth_test=admin-session')

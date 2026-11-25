@@ -341,9 +341,11 @@ export default function App() {
   const [rawInputDirty, setRawInputDirty] = useState(false)
   const [folioWorkspaceDirty, setFolioWorkspaceDirty] = useState(false)
   const draftRef = useRef<DraftFormValues | null>(draft)
-  draftRef.current = draft
   const cleanDraftSnapshotRef = useRef(cleanDraftSnapshot)
-  cleanDraftSnapshotRef.current = cleanDraftSnapshot
+  useEffect(() => {
+    draftRef.current = draft
+    cleanDraftSnapshotRef.current = cleanDraftSnapshot
+  }, [draft, cleanDraftSnapshot])
   const [signatureLayers, setSignatureLayers] = useState<SignatureLayerState>(() => createEmptySignatureLayers())
   const [activeView, setActiveView] = useState<ViewKey>(initialRoute.view)
   const [preferencesTab, setPreferencesTab] = useState<PreferencesHubTab>(initialRoute.preferencesTab)

@@ -18,8 +18,8 @@ const appEntryHtml = Object.fromEntries(
   ),
 )
 const selectorInlineScript = selectorHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1]
-assert.ok(selectorInlineScript, 'expected selector inline script')
-const selectorScriptHash = `sha256-${createHash('sha256').update(selectorInlineScript).digest('base64')}`
+assert.equal(selectorInlineScript, undefined, 'expected selector to use external /trada/install.js without inline scripts')
+assert.match(selectorHtml, /<script type="module" src="\/trada\/install\.js"><\/script>/)
 
 function locationBlock(path) {
   const escapedPath = path.replaceAll('/', '\\/')
@@ -370,7 +370,7 @@ test('baseline security headers are present at server scope and on HTML shells',
   assert.match(config, /add_header\s+Strict-Transport-Security\s+"max-age=31536000"\s+always;/)
   assert.match(config, /add_header\s+Content-Security-Policy\s+"default-src 'self';[^\n]+object-src 'none';[^\n]+frame-ancestors 'self';[^\n]+"\s+always;/)
   assert.match(config, /add_header\s+Permissions-Policy\s+"camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)"\s+always;/)
-  assert.match(config, new RegExp(`script-src 'self' '${selectorScriptHash.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}';`))
+  assert.match(config, /script-src 'self'/)
 
   // Nginx does not merge add_header across levels, so HTML shells that set their
   // own Cache-Control header must also repeat the clickjacking/sniffing headers.

@@ -109,7 +109,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
 
   useEffect(() => { onRegisterLeaveGuard?.(persistDraft); return () => onRegisterLeaveGuard?.(null) }, [onRegisterLeaveGuard, persistDraft])
 
-  useUnsavedChangesGuard(isPlatformAdmin && isEditingConnection && draftSignature(draft) !== lastSavedDraftSignatureRef.current)
+  useUnsavedChangesGuard(() => isPlatformAdmin && isEditingConnection && draftSignature(draftRef.current) !== lastSavedDraftSignatureRef.current)
 
   const load = useCallback(async () => {
     const sequence = ++loadSequenceRef.current

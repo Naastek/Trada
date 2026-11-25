@@ -22,8 +22,6 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(summarySql, /user_permission_overrides/)
   assert.match(summarySql, /'user_responsible_customers'.*from user_responsible_customers where user_id in \(select id from target\)/s)
   assert.match(summarySql, /inventory_snapshots_operator_id/)
-  assert.match(summarySql, /feishu_bitable_settings_updated_by/)
-  assert.match(summarySql, /feishu_bitable_sync_runs_triggered_by/)
   assert.match(summarySql, /feishu_inventory_source_previews/)
   assert.match(summarySql, /feishu_inventory_settings_updated_by/)
   assert.match(summarySql, /folio_business_snapshots_captured_by/)
@@ -35,8 +33,6 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /update customer_plans\s+set created_by = null/)
   assert.match(applySql, /update customer_plan_split_templates\s+set created_by = null/)
   assert.match(applySql, /update actual_pickups\s+set created_by = null,\s+cancelled_by = null/)
-  assert.match(applySql, /union all select 1 from feishu_bitable_settings where updated_by in \(select id from target\)/)
-  assert.match(applySql, /union all select 1 from feishu_bitable_sync_runs where triggered_by in \(select id from target\)/)
   assert.match(applySql, /delete from feishu_inventory_source_previews\s+where actor_id in \(select id from target\)/)
   assert.match(applySql, /union all select 1 from feishu_inventory_source_previews where actor_id in \(select id from target\)/)
   assert.match(applySql, /update feishu_inventory_settings\s+set updated_by = null/)
@@ -58,8 +54,6 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
     /\b(?:source_table|source_record_id|references|fields|captured_at)\s*=/,
   )
   assert.match(applySql, /update inventory_snapshots\s+set operator_id = null/)
-  assert.match(applySql, /update feishu_bitable_settings\s+set updated_by = null/)
-  assert.match(applySql, /update feishu_bitable_sync_runs\s+set triggered_by = null/)
   assert.match(applySql, /update shipment_import_mappings\s+set updated_by = null/)
   assert.match(applySql, /update shipment_schedule_snapshots\s+set confirmed_by = null/)
   assert.match(applySql, /union all select 1 from shipment_schedule_snapshots where confirmed_by in \(select id from target\)/)
@@ -103,8 +97,6 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
     'user_permission_overrides',
     'user_responsible_customers',
     'inventory_snapshots',
-    'feishu_bitable_settings',
-    'feishu_bitable_sync_runs',
     'feishu_inventory_source_previews',
     'feishu_inventory_settings',
     'folio_business_snapshots',
@@ -209,8 +201,6 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     'calculation_runs_triggered_by',
     'customer_plan_split_templates_created_by',
     'customer_plans_created_by',
-    'feishu_bitable_settings_updated_by',
-    'feishu_bitable_sync_runs_triggered_by',
     'feishu_inventory_source_previews',
     'feishu_inventory_settings_updated_by',
     'folio_business_snapshots_captured_by',

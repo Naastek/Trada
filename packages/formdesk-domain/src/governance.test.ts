@@ -25,6 +25,8 @@ const allowedConsumerSourceRoots = [
 const governanceEvidenceFiles = new Set([
   'trada/tooling/scripts/check-boundaries.mjs',
   'trada/tooling/scripts/check-boundaries.test.mjs',
+  'trada/tooling/scripts/path-ownership.mjs',
+  'trada/tooling/scripts/path-ownership.test.mjs',
 ])
 const ignoredDirectories = new Set([
   '.git',
@@ -307,7 +309,8 @@ describe('FormDesk domain ownership', () => {
     expect(backendManifest.scripts?.dev).not.toContain('packages/formdesk-domain')
 
     const scripts = rootManifest.scripts ?? {}
-    expect(scripts.build).toContain('npm run check:architecture')
+    expect(scripts['check:architecture']).toContain('verify-architecture.mjs')
+    expect(scripts.build).toContain('npm run build:packages')
     expect(scripts['build:packages']).toContain('packages/formdesk-domain run build')
     expect(scripts['lint:packages']).toContain('packages/formdesk-domain run lint')
     expect(scripts['test:packages']).toContain('packages/formdesk-domain run test:run')

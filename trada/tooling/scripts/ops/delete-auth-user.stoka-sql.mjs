@@ -108,8 +108,6 @@ function stokaTargetSnapshotExpression(authExpr) {
       'user_responsible_customers', ${stokaJsonRows('user_responsible_customers', 'user_id in (select id from target)')},
       'customer_plans', ${stokaJsonRows('customer_plans', 'created_by in (select id from target)')},
       'customer_plan_split_templates', ${stokaJsonRows('customer_plan_split_templates', 'created_by in (select id from target)')},
-      'feishu_bitable_settings', ${stokaJsonRows('feishu_bitable_settings', 'updated_by in (select id from target)')},
-      'feishu_bitable_sync_runs', ${stokaJsonRows('feishu_bitable_sync_runs', 'triggered_by in (select id from target)')},
       'feishu_inventory_source_previews', ${stokaJsonRows('feishu_inventory_source_previews', 'actor_id in (select id from target)', 'token_hash')},
       'feishu_inventory_settings', ${stokaJsonRows('feishu_inventory_settings', 'updated_by in (select id from target)')},
       'folio_business_snapshots', ${stokaJsonRows('folio_business_snapshots', 'captured_by in (select id from target)')},
@@ -156,8 +154,6 @@ union all select 'user_default_managed_customers', count(*)::bigint from user_de
 union all select 'user_responsible_customers', count(*)::bigint from user_responsible_customers where user_id in (select id from target)
 union all select 'customer_plans_created_by', count(*)::bigint from customer_plans where created_by in (select id from target)
 union all select 'customer_plan_split_templates_created_by', count(*)::bigint from customer_plan_split_templates where created_by in (select id from target)
-union all select 'feishu_bitable_settings_updated_by', count(*)::bigint from feishu_bitable_settings where updated_by in (select id from target)
-union all select 'feishu_bitable_sync_runs_triggered_by', count(*)::bigint from feishu_bitable_sync_runs where triggered_by in (select id from target)
 union all select 'feishu_inventory_source_previews', count(*)::bigint from feishu_inventory_source_previews where actor_id in (select id from target)
 union all select 'feishu_inventory_settings_updated_by', count(*)::bigint from feishu_inventory_settings where updated_by in (select id from target)
 union all select 'folio_business_snapshots_captured_by', count(*)::bigint from folio_business_snapshots where captured_by in (select id from target)
@@ -524,25 +520,6 @@ updated as (
 select 'customer_plan_split_templates_created_by', count(*)::bigint from updated;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
-updated as (
-  update feishu_bitable_settings
-  set updated_by = null,
-      updated_at = now()
-  where updated_by in (select id from target)
-  returning 1
-)
-select 'feishu_bitable_settings_updated_by', count(*)::bigint from updated;
-
-with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
-updated as (
-  update feishu_bitable_sync_runs
-  set triggered_by = null
-  where triggered_by in (select id from target)
-  returning 1
-)
-select 'feishu_bitable_sync_runs_triggered_by', count(*)::bigint from updated;
-
-with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 deleted as (
   delete from feishu_inventory_source_previews
   where actor_id in (select id from target)
@@ -755,8 +732,6 @@ begin
     union all select 1 from user_responsible_customers where user_id in (select id from target)
     union all select 1 from customer_plans where created_by in (select id from target)
     union all select 1 from customer_plan_split_templates where created_by in (select id from target)
-    union all select 1 from feishu_bitable_settings where updated_by in (select id from target)
-    union all select 1 from feishu_bitable_sync_runs where triggered_by in (select id from target)
     union all select 1 from feishu_inventory_source_previews where actor_id in (select id from target)
     union all select 1 from feishu_inventory_settings where updated_by in (select id from target)
     union all select 1 from folio_business_snapshots where captured_by in (select id from target)

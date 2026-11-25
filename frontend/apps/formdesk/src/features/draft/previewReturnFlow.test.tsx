@@ -50,8 +50,8 @@ async function renderDraft(options: { blank?: boolean; readOnly?: boolean } = {}
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/trada/formdesk/')
-  window.sessionStorage.clear()
-  window.localStorage.clear()
+  window.sessionStorage?.clear?.()
+  window.localStorage?.clear?.()
   // Only HTTP is replaced. Unexpected HTTP is an error rather than fake success.
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)

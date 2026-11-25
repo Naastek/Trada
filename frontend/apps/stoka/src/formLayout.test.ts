@@ -77,13 +77,15 @@ describe('Stoka form layout', () => {
   })
 
   it('defines fast shared motion for dialogs and reduced-motion users', () => {
-    expect(appStyles).toContain('@media (prefers-reduced-motion: no-preference)')
-    expect(appStyles).toContain('.modal-backdrop {')
-    expect(appStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
-    expect(appStyles).toContain('.modal-panel {')
-    expect(appStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
-    expect(appStyles).toContain('@media (prefers-reduced-motion: reduce)')
-    expect(appStyles).toContain('animation: none !important;')
+    const motionStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/motion.css'), 'utf8')
+    const combinedStyles = `${motionStyles}\n${appStyles}`
+    expect(combinedStyles).toContain('@media (prefers-reduced-motion: no-preference)')
+    expect(combinedStyles).toContain('.modal-backdrop {')
+    expect(combinedStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
+    expect(combinedStyles).toContain('.modal-panel {')
+    expect(combinedStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
+    expect(combinedStyles).toContain('@media (prefers-reduced-motion: reduce)')
+    expect(combinedStyles).toContain('animation: none !important;')
   })
 
   it('delegates floating help, tooltips, and popover motion to the shared floating module', () => {

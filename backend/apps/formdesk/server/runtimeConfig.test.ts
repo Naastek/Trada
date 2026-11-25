@@ -7,6 +7,7 @@ describe('loadRuntimeConfig', () => {
   const strongBridgeSecret = 'formdesk-bridge-secret-32-bytes-minimum'
   const strongInternalToken = 'formdesk-internal-token-32-bytes-minimum'
   const platformAuthVerifyUrl = 'http://127.0.0.1:5176'
+  const coreDatabaseUrl = 'postgresql://core:test@127.0.0.1:5432/core'
 
   it.each([undefined, '', '0', 'false', ' FALSE '])('keeps evidence deduplication off for %s', value => {
     expect(loadRuntimeConfig({ FORMDESK_EVIDENCE_DEDUPLICATION_ENABLED: value }).evidenceDeduplicationEnabled).toBe(false)
@@ -40,6 +41,7 @@ describe('loadRuntimeConfig', () => {
       loadRuntimeConfig(
         {
           AUTH_BRIDGE_SECRET: strongBridgeSecret,
+          CORE_DATABASE_URL: coreDatabaseUrl,
           NODE_ENV: 'production',
           PLATFORM_AUTH_MODE: 'required',
           PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
@@ -56,9 +58,20 @@ describe('loadRuntimeConfig', () => {
     )
   })
 
+  it('requires CORE_DATABASE_URL or DATABASE_URL in production', () => {
+    expect(() => loadRuntimeConfig({
+      AUTH_BRIDGE_SECRET: strongBridgeSecret,
+      NODE_ENV: 'production',
+      PLATFORM_AUTH_MODE: 'required',
+      PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
+      TRADA_INTERNAL_TOKEN: strongInternalToken,
+    }, '/tmp/formdesk')).toThrow(/CORE_DATABASE_URL/)
+  })
+
   it('rejects short and placeholder production secrets using UTF-8 byte length', () => {
     expect(() => loadRuntimeConfig({
       AUTH_BRIDGE_SECRET: 'x',
+      CORE_DATABASE_URL: coreDatabaseUrl,
       NODE_ENV: 'production',
       PLATFORM_AUTH_MODE: 'required',
       TRADA_INTERNAL_TOKEN: strongInternalToken,
@@ -66,6 +79,7 @@ describe('loadRuntimeConfig', () => {
 
     expect(() => loadRuntimeConfig({
       AUTH_BRIDGE_SECRET: 'change-me',
+      CORE_DATABASE_URL: coreDatabaseUrl,
       NODE_ENV: 'production',
       PLATFORM_AUTH_MODE: 'required',
       TRADA_INTERNAL_TOKEN: strongInternalToken,
@@ -73,6 +87,7 @@ describe('loadRuntimeConfig', () => {
 
     expect(() => loadRuntimeConfig({
       AUTH_BRIDGE_SECRET: 'replace-with-same-secret-as-stoka',
+      CORE_DATABASE_URL: coreDatabaseUrl,
       NODE_ENV: 'production',
       PLATFORM_AUTH_MODE: 'required',
       TRADA_INTERNAL_TOKEN: strongInternalToken,
@@ -80,6 +95,7 @@ describe('loadRuntimeConfig', () => {
 
     expect(() => loadRuntimeConfig({
       AUTH_BRIDGE_SECRET: strongBridgeSecret,
+      CORE_DATABASE_URL: coreDatabaseUrl,
       NODE_ENV: 'production',
       PLATFORM_AUTH_MODE: 'required',
       TRADA_INTERNAL_TOKEN: 'short-token',
@@ -87,6 +103,7 @@ describe('loadRuntimeConfig', () => {
 
     expect(loadRuntimeConfig({
       AUTH_BRIDGE_SECRET: '密'.repeat(11),
+      CORE_DATABASE_URL: coreDatabaseUrl,
       NODE_ENV: 'production',
       PLATFORM_AUTH_MODE: 'required',
       PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
@@ -97,12 +114,14 @@ describe('loadRuntimeConfig', () => {
   it('requires PassAuth required mode in production', () => {
     expect(() => loadRuntimeConfig({
       AUTH_BRIDGE_SECRET: strongBridgeSecret,
+      CORE_DATABASE_URL: coreDatabaseUrl,
       NODE_ENV: 'production',
       TRADA_INTERNAL_TOKEN: strongInternalToken,
     }, '/tmp/formdesk')).toThrow(/PLATFORM_AUTH_MODE/)
 
     expect(() => loadRuntimeConfig({
       AUTH_BRIDGE_SECRET: strongBridgeSecret,
+      CORE_DATABASE_URL: coreDatabaseUrl,
       NODE_ENV: 'production',
       PLATFORM_AUTH_MODE: 'bridge',
       TRADA_INTERNAL_TOKEN: strongInternalToken,
@@ -116,6 +135,7 @@ describe('loadRuntimeConfig', () => {
         ...(nodeEnv === 'production'
           ? {
               AUTH_BRIDGE_SECRET: strongBridgeSecret,
+              CORE_DATABASE_URL: coreDatabaseUrl,
               SESSION_COOKIE_SECURE: 'true',
               TRADA_INTERNAL_TOKEN: strongInternalToken,
             }
@@ -166,6 +186,7 @@ describe('loadRuntimeConfig', () => {
     (platformAuthMode) => {
       const baseEnv = {
         AUTH_BRIDGE_SECRET: strongBridgeSecret,
+        CORE_DATABASE_URL: coreDatabaseUrl,
         NODE_ENV: 'production',
         PLATFORM_AUTH_MODE: platformAuthMode,
         SESSION_COOKIE_SECURE: 'true',
@@ -183,6 +204,7 @@ describe('loadRuntimeConfig', () => {
   it('rejects an explicitly insecure session cookie in production', () => {
     expect(() => loadRuntimeConfig({
       AUTH_BRIDGE_SECRET: strongBridgeSecret,
+      CORE_DATABASE_URL: coreDatabaseUrl,
       NODE_ENV: 'production',
       PLATFORM_AUTH_MODE: 'required',
       SESSION_COOKIE_SECURE: 'false',
@@ -197,6 +219,7 @@ describe('loadRuntimeConfig', () => {
 
       const hardenedEnv = {
         AUTH_BRIDGE_SECRET: strongBridgeSecret,
+        CORE_DATABASE_URL: coreDatabaseUrl,
         NODE_ENV: nodeEnv,
         PLATFORM_AUTH_MODE: 'required',
         PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,

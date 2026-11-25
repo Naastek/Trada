@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readFile, mkdtemp, mkdir, cp, rm, writeFile } from 'node:fs/promises'
+import { readFile, mkdtemp, mkdir, cp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, resolve, join } from 'node:path'
 import test from 'node:test'
@@ -336,6 +336,7 @@ test('container COPY inputs include the complete executable and typed release pr
     const stage = await mkdtemp(join(tmpdir(), `trada-${app}-tooling-copy-`))
     try {
       await writeFile(join(stage, 'package.json'), '{"type":"module"}')
+      await symlink(join(repositoryRoot, 'node_modules'), join(stage, 'node_modules'))
       const dockerfile = await readFile(join(repositoryRoot, 'backend/apps', app, 'Dockerfile'), 'utf8')
       for (const line of dockerfile.split('\n').filter(line => line.startsWith('COPY trada/tooling/'))) {
         const fields = line.split(/\s+/).slice(1)

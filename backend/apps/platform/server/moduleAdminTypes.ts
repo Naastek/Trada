@@ -1,164 +1,59 @@
 import type { ModuleKey } from '@trada/shared/moduleAccess'
+import type {
+  AppCustomerScopeStateDto,
+  AppPagePermissionStateDto,
+  AppRolePermissionDefaultDto,
+  BusinessPermissionCatalogItemDto,
+  FormDeskBusinessPermissionsDto,
+  FormDeskCustomerPermissionOptionDto,
+  FormDeskPermissionProfileDto,
+  FormDeskRoleDto,
+  RicherBusinessPermissionsDto,
+  RicherLocalStatusDto,
+  RicherPermissionProfileDto,
+  RicherRoleDto,
+  SealBusinessPermissionsDto,
+  SealLocalStatusDto,
+  SealPermissionProfileDto,
+  StokaBusinessPermissionsDto,
+  StokaCustomerPermissionOptionDto,
+  StokaLocalStatusDto,
+  StokaPermissionProfileDto,
+  StokaRoleDto,
+  StokaRolePermissionItemDto,
+  StokaRolePermissionSetDto,
+} from '@trada/contracts/platform'
 
-export interface FormDeskCustomerPermissionOption {
-  id: string
-  name: string
-  shortName: string
-  status: string
-}
-
-export interface FormDeskPermissionProfile {
-  authUserId: string
-  id: string
-  username: string
-  displayName: string
-  role?: 'admin' | 'user'
-  customerIds: string[]
-  updatedAt: unknown
-}
-
-export type FormDeskRole = 'admin' | 'user'
-export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
-export type StokaLocalStatus = 'active' | 'inactive'
-export type RicherRole = 'admin' | 'finance' | 'sales'
-export type RicherLocalStatus = 'active' | 'inactive'
-
-export interface StokaCustomerPermissionOption {
-  id: string
-  name: string
-  status: string
-}
-
-export interface StokaRolePermissionItem {
-  label: string
-  access: string
-}
-
-export interface StokaRolePermissionSet {
-  role: StokaRole
-  label: string
-  permissions: StokaRolePermissionItem[]
-}
-
-export interface StokaPermissionProfile {
-  authUserId: string
-  id: string
-  username: string
-  displayName: string
-  role: StokaRole
-  status: string
-  defaultManagedCustomerIds: string[]
-  customerScope?: {
-    restricted: boolean
-    customerIds: string[]
-  }
-  modulePermissions: {
-    mode: 'role-only' | 'role-overrides'
-    role: StokaRole
-    locked?: boolean
-    permissions: StokaRolePermissionItem[]
-    defaultPermissionKeys?: string[]
-    overrides?: {
-      allow: string[]
-      deny: string[]
-    }
-    effectivePermissionKeys?: string[]
-  }
-  updatedAt: unknown
-}
-
-export interface SealPermissionProfile {
-  authUserId: string
-  username: string
-  displayName: string
-  role?: string
-  status: 'active' | 'inactive'
-  createdAt: unknown
-  updatedAt: unknown
-}
-
-export type SealLocalStatus = 'active' | 'inactive'
-
-export interface RicherPermissionProfile {
-  authUserId: string
-  id: string
-  displayName: string
-  role: RicherRole
-  status: RicherLocalStatus
-  createdAt: unknown
-  updatedAt: unknown
-}
-
-export interface RicherRolePermissionDefault {
-  role: RicherRole
-  label: string
-  defaultPermissionKeys: string[]
-}
-
-export interface ModuleRolePermissionDefault<Role extends string = string> {
-  role: Role
-  label: string
-  defaultPermissionKeys: string[]
-}
+export type FormDeskCustomerPermissionOption = FormDeskCustomerPermissionOptionDto
+export type FormDeskPermissionProfile = FormDeskPermissionProfileDto
+export type FormDeskRole = FormDeskRoleDto
+export type StokaRole = StokaRoleDto
+export type StokaLocalStatus = StokaLocalStatusDto
+export type RicherRole = RicherRoleDto
+export type RicherLocalStatus = RicherLocalStatusDto
+export type StokaCustomerPermissionOption = StokaCustomerPermissionOptionDto
+export type StokaRolePermissionItem = StokaRolePermissionItemDto
+export type StokaRolePermissionSet = StokaRolePermissionSetDto
+export type StokaPermissionProfile = StokaPermissionProfileDto
+export type SealPermissionProfile = SealPermissionProfileDto
+export type SealLocalStatus = SealLocalStatusDto
+export type RicherPermissionProfile = RicherPermissionProfileDto
+export type RicherRolePermissionDefault = AppRolePermissionDefaultDto<RicherRole>
+export type ModuleRolePermissionDefault<Role extends string = string> = AppRolePermissionDefaultDto<Role>
 
 export interface ModulePermissionContext {
   targetIsPlatformAdmin: boolean
 }
 
-export interface ModulePagePermissionItem {
-  key: string
-  label: string
-  group: string
-  overrideable?: boolean
-  overrideReason?: string
-}
-
-export interface ModulePagePermissionState<Role extends string = string> {
-  catalog: ModulePagePermissionItem[]
-  role: Role
-  roleLabel: string
-  roleDefaultPermissionKeys: string[]
-  overrides: {
-    allow: string[]
-    deny: string[]
-  }
-  effectivePermissionKeys: string[]
-  locked: boolean
-}
-
-export interface ModuleCustomerScopeState {
-  customerIds: string[]
-  locked: boolean
-}
+export type ModulePagePermissionItem = BusinessPermissionCatalogItemDto
+export type ModulePagePermissionState<Role extends string = string> = AppPagePermissionStateDto<Role>
+export type ModuleCustomerScopeState = AppCustomerScopeStateDto
 
 export interface ModuleBusinessPermissions {
-  formdesk: {
-    profile: FormDeskPermissionProfile | null
-    customers: FormDeskCustomerPermissionOption[]
-    pagePermissions?: ModulePagePermissionState<FormDeskRole>
-    rolePermissionDefaults?: ModuleRolePermissionDefault<FormDeskRole>[]
-  }
-  stoka: {
-    profile: StokaPermissionProfile | null
-    rolePermissions: StokaRolePermissionSet[]
-    customers: StokaCustomerPermissionOption[]
-    customerScope?: ModuleCustomerScopeState
-    pagePermissions?: ModulePagePermissionState<StokaRole>
-    rolePermissionDefaults?: ModuleRolePermissionDefault<StokaRole>[]
-  }
-  seal: {
-    profile: SealPermissionProfile | null
-    pagePermissions?: ModulePagePermissionState
-    rolePermissionDefaults?: ModuleRolePermissionDefault[]
-    note?: string
-  }
-  richer: {
-    profile: RicherPermissionProfile | null
-    effectiveRole?: RicherRole
-    pagePermissions?: ModulePagePermissionState<RicherRole>
-    rolePermissionDefaults?: RicherRolePermissionDefault[]
-    note?: string
-  }
+  formdesk: FormDeskBusinessPermissionsDto
+  stoka: StokaBusinessPermissionsDto
+  seal: SealBusinessPermissionsDto
+  richer: RicherBusinessPermissionsDto
 }
 
 export type ModuleConnectionStatus =

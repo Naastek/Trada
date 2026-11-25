@@ -178,6 +178,7 @@ describe('coreFolioCatalog adoption and isolation guards', () => {
     })
     app.use('/api', createMasterDataRoutes())
     app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      void _next
       res.status(error.status ?? 500).json({ message: error.message })
     })
 

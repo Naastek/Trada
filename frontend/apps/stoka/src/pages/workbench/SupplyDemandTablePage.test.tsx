@@ -264,6 +264,9 @@ describe('SupplyDemandTablePage', () => {
     const firstCustomEnd = screen.getByLabelText('自定义第一段结束')
     const firstEnd = addDays(businessDate, 2)
     await user.click(firstCustomEnd)
+    if (!screen.queryByRole('button', { name: `选择 ${firstEnd}` })) {
+      await user.click(screen.getByRole('button', { name: /上个月|上一月/ }))
+    }
     await user.click(screen.getByRole('button', { name: `选择 ${firstEnd}` }))
     await waitFor(() => expect(JSON.parse(String((fetchMock.mock.calls.at(-1)?.[1] as RequestInit).body))).toMatchObject({ mode: 'custom', to: observedEnd, customEnds: [firstEnd, observedEnd] }))
   })

@@ -33,7 +33,6 @@ it('serves live group relations through authenticated bootstrap and reports conn
   const response = await agent.get('/api/bootstrap').expect(200)
   expect(response.body.receivingRelations).toContainEqual({ customerId: company.id, groupNames: ['示例集团'], warehouseIds: [warehouse.id] })
   unavailable = true
-  const failure = await agent.get('/api/bootstrap').set('If-None-Match', response.headers.etag ?? '').expect(200)
-  expect(failure.body.receivingRelations).toEqual([])
-  expect(failure.body.receivingRelationsError).toBe('收货资料关系加载失败，请稍后重试。')
+  const failure = await agent.get('/api/bootstrap').set('If-None-Match', response.headers.etag ?? '').expect(503)
+  expect(failure.body.message).toBe('Folio 核心资料库暂不可用，请稍后重试。')
 })
