@@ -7,10 +7,6 @@
   padding-right: 0;
 }
 
-.app-shell--sidebar-collapsed .sidebar-user-menu__trigger {
-  justify-content: center;
-}
-
 .stoka-common-data-notices:not(:empty) {
   display: grid;
   gap: var(--panel-gap);

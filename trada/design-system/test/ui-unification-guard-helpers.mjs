@@ -21,9 +21,7 @@ const shellSelectors = [
 
 const allowedExistingShellSelectorDefinitions = new Map([
   ['frontend/apps/seal/src/App.css:.brand-block', 1],
-  ['frontend/apps/seal/src/App.css:.sidebar-footer', 1],
   ['frontend/apps/stoka/src/styles/trada-redesign.css:.mobile-header', 1],
-  ['frontend/apps/stoka/src/styles/trada-redesign.css:.sidebar-footer', 1],
 ])
 
 const migratedDialogRootClasses = [

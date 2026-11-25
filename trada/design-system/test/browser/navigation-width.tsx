@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Package } from 'lucide-react'
 import { ScrollArea } from '../../src/scrollArea'
-import { AppShell, AppSwitchMenu, SidebarCollapseButton } from '../../src/shell'
+import { AppShell } from '../../src/shell'
 import { SidebarUserMenu } from '../../src/userMenu'
 import { Button, ButtonLink } from '../../src/controls'
 import { Page } from '../../src/surfaces'
@@ -30,21 +30,12 @@ function Fixture() {
     if (app === 'stoka') return <nav className="nav-list"><section className="nav-group"><div className="nav-group-title">数据录入</div><div className="nav-group-items">{buttons.map((button, i) => <div key={i} className={i === 2 ? 'nav-item-with-badges' : undefined}>{button}{i === 2 ? <small>示例预警</small> : null}</div>)}</div></section></nav>
     if (app === 'expenses') children = [<div className="nav-group" key="group"><span className="nav-group__label">工作台</span>{buttons}</div>]
     if (app === 'richer') children = [<section className="richer-nav-group" key="group"><span className="richer-nav-group__label">工作台</span>{buttons}</section>]
-    const className = app === 'folio' ? 'folio-nav' : app === 'platform' ? 'passauth-sidebar-nav' : 'nav-list'
+    const className = app === 'folio' ? 'folio-nav' : app === 'platform' ? 'nav-list passauth-sidebar-nav' : 'nav-list'
     return <><nav className={className}>{children}</nav>{app === 'formdesk' ? <nav className="nav-list sidebar-account-nav"><button className="nav-item" type="button"><Package size={17} /><span>账号</span></button></nav> : null}</>
   }
   const mobile = app === 'richer' ? <div className="richer-mobile-menu-content"><ScrollArea className="richer-mobile-menu__nav-scroll-area" viewportClassName="richer-mobile-menu__nav"><section className="richer-nav-group">{items()}</section></ScrollArea><div className="richer-mobile-menu__footer">示例账号</div></div> : app === 'expenses' ? <div className="mobile-menu__group"><span className="mobile-menu__group-label">工作台</span>{items(true)}</div> : items(true)
   const switchOptions = [{ key: 'stoka', label: 'Stoka', description: '计划', href: '#stoka' }] as const
   const accountMenu = <SidebarUserMenu userIdentity={{ displayName: '示例账号', role: '管理员' }} />
-  if (app === 'platform') return <div className={collapsed ? 'passauth-layout passauth-layout--sidebar-collapsed' : 'passauth-layout'}>
-    <header className="mobile-header passauth-mobile-header"><span>PassAuth</span><button className="mobile-menu-toggle" onClick={() => setOpen(!open)}>菜单</button>{open ? <ScrollArea as="nav" className="mobile-menu" viewportClassName="mobile-menu__viewport">{mobile}</ScrollArea> : null}</header>
-    <ScrollArea as="aside" className="passauth-sidebar-scroll-area" viewportClassName="passauth-sidebar">
-      <div className="passauth-sidebar-top"><div className="passauth-sidebar-brand">PassAuth</div><SidebarCollapseButton collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} /></div>
-      <ScrollArea as="nav" className="passauth-sidebar-nav-scroll-area" viewportClassName="passauth-sidebar-nav">{items()}</ScrollArea>
-      <div className="sidebar-switch-cluster"><AppSwitchMenu options={switchOptions} collapsed={collapsed} /></div>
-      <div className="passauth-sidebar-end"><div className="passauth-sidebar-footer">{accountMenu}</div></div>
-    </ScrollArea><main className="passauth-main"><output data-clicked={clicked}>{clicked}</output></main>
-  </div>
   return <AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)}
     brand={{ title: app, subtitle: '导航宽度示例' }} nav={nav()} appSwitchOptions={switchOptions} version="1.0.0"
     footer={accountMenu} mobile={{ menuOpen: open, onToggleMenu: () => setOpen(!open), menu: mobile }}>

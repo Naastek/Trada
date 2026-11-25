@@ -53,12 +53,12 @@ function cssProperties(rule) { return Object.fromEntries(rule.body.split(';').ma
 // - Stoka shortage-worklist coverage is covered by frontend/apps/stoka/src/pages/analytics/ResultPage.test.tsx.
 test('AppShell-adopting apps use the shared shell skeleton via slots', async () => {
   const appShellAdoptingApps = [
+    'platform',
     'formdesk',
     'seal',
     'expenses',
     'stoka',
     'richer',
-    // Platform/PassAuth is excluded by docs/ui/trada-ui-design-system.md "AppShell 采用与例外登记".
   ]
   const violations = []
 

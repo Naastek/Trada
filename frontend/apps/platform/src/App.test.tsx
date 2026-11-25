@@ -51,7 +51,7 @@ describe('PassAuth UI', () => {
     })
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: /我的账号/i })
-    const footer = container.querySelector('.passauth-sidebar-footer')
+    const footer = container.querySelector('.sidebar-footer')
     expect(footer).toHaveTextContent('admin 管理员')
     expect(footer).not.toHaveTextContent('备注：')
     if (remark.trim()) expect(screen.getByText('显示备注')).toBeInTheDocument()
@@ -68,7 +68,7 @@ describe('PassAuth UI', () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: /我的账号/i })
 
-    const footer = container.querySelector('.passauth-sidebar-footer')!
+    const footer = container.querySelector('.sidebar-footer')!
     expect(footer).toHaveTextContent('admin 管理员 备注：运营负责人')
     await user.click(screen.getByRole('button', { name: '用户菜单' }))
     expect(within(screen.getByRole('menu', { name: '用户菜单' })).queryByText('运营负责人')).not.toBeInTheDocument()

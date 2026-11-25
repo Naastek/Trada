@@ -69,13 +69,7 @@ test('every runtime-enabled App shows the shared app sub-version in the desktop 
     assert.ok(files.some(text => nodes(text, n => ts.isImportDeclaration(n) && n.moduleSpecifier.text === '@trada/shared/releaseVersions').length), `${app.key} release import`)
     const matches = files.flatMap(text => nodes(text, n => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'getAppReleaseVersion' && ts.isStringLiteral(n.arguments[0]) && n.arguments[0].text === app.key))
     assert.ok(matches.length, `${app.key} release version`)
-    if (app.key === 'passauth') {
-      assert.ok(files.some(text => jsx(text, 'SidebarReleaseVersion').length))
-      assert.ok(files.some(text => nodes(text, n => ts.isJsxAttribute(n) && n.name.getText() === 'className' && ts.isStringLiteral(n.initializer) && n.initializer.text === 'sidebar-switch-cluster').length))
-      assert.ok(!files.some(text => nodes(text, n => ts.isJsxAttribute(n) && n.name.getText() === 'className' && ts.isStringLiteral(n.initializer) && n.initializer.text === 'sidebar-version').length))
-    } else {
-      assert.ok(files.some(text => jsx(text, 'AppShell').some(n => contains(attr(n, 'version'), x => ts.isCallExpression(x) && ts.isIdentifier(x.expression) && x.expression.text === 'getAppReleaseVersion'))), `${app.key} must pass version to AppShell`)
-    }
+    assert.ok(files.some(text => jsx(text, 'AppShell').some(n => contains(attr(n, 'version'), x => ts.isCallExpression(x) && ts.isIdentifier(x.expression) && x.expression.text === 'getAppReleaseVersion'))), `${app.key} must pass version to AppShell`)
   }
 })
 

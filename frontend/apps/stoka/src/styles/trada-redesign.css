@@ -28,7 +28,6 @@
 }
 
 .brand-block span,
-.sidebar-footer span,
 .nav-group-title {
   color: var(--color-sidebar-muted);
 }
@@ -37,11 +36,6 @@
   font-size: 12px;
   letter-spacing: 0;
   text-transform: none;
-}
-
-.sidebar-app-switch__summary,
-.sidebar-footer {
-  border-color: color-mix(in srgb, var(--color-sidebar-text) 14%, transparent);
 }
 
 .stat-grid,
