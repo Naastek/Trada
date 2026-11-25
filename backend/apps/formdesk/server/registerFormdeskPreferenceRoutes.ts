@@ -6,6 +6,7 @@ ProductSettingsInput,
 WarehouseSettingsInput
 } from '../shared/types.js'
 import {
+applyCoreMasterDataOverlay,
 type FolioConsumerCatalog
 } from './coreFolioReader.js'
 import { completeUserMasterDataPreferenceOptions,extractResource,favoriteValue,isPlainObject,masterDataPermissionKeys,masterDataPreferenceKeysValue,masterDataPreferenceKeyValue,masterDataPreferenceVisibleValue,preferenceAuditActor,repositoryUserForRequest,requireMasterDataPreferenceAccess,requirePermissions,requirePreferenceAdministrator,userIdsValue,visibilityResourceValue,type AuthenticatedRequest } from './formdeskFields.js'
@@ -41,16 +42,29 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     response.json(repository.setCustomerAssignedUsers(request.params.customerId, userIdsValue(payload.userIds), eligibleAccounts))
   })
 
-  app.put('/api/product-preferences/:productId', (request, response) => {
+  app.put('/api/product-preferences/:productId', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
     const user = requirePermissions(
       repository,
-      request as AuthenticatedRequest,
+      authRequest,
       ['formdesk.page.products', 'formdesk.masterData.products.read'],
       { mutable: true },
     )
     const payload = isPlainObject(request.body) ? request.body : {}
     const productId = request.params.productId
-    if (!repository.listRecords('products', repositoryUserForRequest(user)).some((product) => product.id === productId)) {
+    const accessUser = repositoryUserForRequest(user)
+    const localProducts = repository.listRecords('products', accessUser)
+    let visibleProducts = localProducts
+    if (!localProducts.some((product) => product.id === productId)) {
+      const catalog = await loadPreferenceFolioCatalog(authRequest)
+      if (catalog) {
+        visibleProducts = applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(accessUser), {
+          repository,
+          user: accessUser,
+        }).products
+      }
+    }
+    if (!visibleProducts.some((product) => product.id === productId)) {
       throw new HttpError(404, '产品不存在')
     }
     response.json({ favoriteProductIds: repository.setUserFavoriteProduct(user.id, productId, favoriteValue(payload.favorite)) })
@@ -140,7 +154,7 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     response.json({ updatedUserIds })
   })
 
-  app.put('/api/master-data-preferences/:resource', (request, response) => {
+  app.put('/api/master-data-preferences/:resource', async (request, response) => {
     const resource = extractResource(request.params.resource)
     const authRequest = request as AuthenticatedRequest
     const user = requireMasterDataPreferenceAccess(repository, authRequest, resource)
@@ -150,8 +164,19 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     }
     const preference = masterDataPreferenceKeyValue(payload.key)
     const visible = masterDataPreferenceVisibleValue(payload.visible)
-    if (!visible && preference.kind === 'local' && !repository.listSharedCatalog(repositoryUserForRequest(user))[resource].some((record) => record.id === preference.recordId)) {
-      throw new HttpError(404, '资料不存在或无权访问')
+    if (!visible && preference.kind === 'local') {
+      const accessUser = repositoryUserForRequest(user)
+      const localShared = repository.listSharedCatalog(accessUser)
+      let visibleRecords = localShared[resource]
+      if (!visibleRecords.some((record) => record.id === preference.recordId)) {
+        const catalog = await loadPreferenceFolioCatalog(authRequest)
+        if (catalog) {
+          visibleRecords = applyCoreMasterDataOverlay(catalog, [], localShared, { repository, user: accessUser })[resource]
+        }
+      }
+      if (!visibleRecords.some((record) => record.id === preference.recordId)) {
+        throw new HttpError(404, '资料不存在或无权访问')
+      }
     }
     response.json({ hiddenKeys: repository.setUserMasterDataPreferenceVisibility(user.id, resource, preference.key, visible) })
   })

@@ -106,7 +106,7 @@ export function DraftWorkbench({
   const preferenceState = useMasterDataPreferences()
   const {
     confirmDialog, hasLineMissing, isReadOnly, isMultiLineMode, handleMultiLineModeToggle,
-    recognitionMode, bindingFolioResource, selectableProductOptions, directFolioOptions,
+    recognitionMode, bindingFolioResource, selectableProductOptions, selectableWarehouseOptions,
     selectFolioProduct, hasMissingField, setProductSelectionScope, productSelectionScope,
     vehicleGroups, expandedLineItems, toggleLineItemExpanded, updateVehicleFields,
     updateLineItem, captureFolioSnapshot, bindFolioRecord, syncRawInputProduct,
@@ -146,7 +146,7 @@ export function DraftWorkbench({
           ) : null}
         </div>
         <div className="line-items__global-controls">
-          {recognitionMode === 'single' ? <SelectField showEmptyOption={false} ariaLabel="产品" disabled={isReadOnly || Boolean(bindingFolioResource)} label="产品" options={[...selectableProductOptions, ...directFolioOptions('products')]} sortOptions={false} value={draft.productId} onChange={selectFolioProduct} highlight={hasMissingField('产品')} /> : null}
+          {recognitionMode === 'single' ? <SelectField showEmptyOption={false} ariaLabel="产品" disabled={isReadOnly || Boolean(bindingFolioResource)} label="产品" options={selectableProductOptions} sortOptions={false} value={draft.productId} onChange={selectFolioProduct} highlight={hasMissingField('产品')} /> : null}
           <Button disabled={isReadOnly} onClick={() => setProductSelectionScope((current) => current === 'favorites' ? 'all' : 'favorites')}>
             {productSelectionScope === 'favorites' ? '显示全部产品' : '仅看常用产品'}
           </Button>
@@ -204,7 +204,7 @@ export function DraftWorkbench({
                         const item = draft.lineItems[lineIndex] ?? createEmptyLineItem()
                         return <div className="cargo-row" key={lineIndex}>
                           <strong>货物 {cargoIndex + 1}</strong>
-                          <ChoiceSelectControl showEmptyOption={false} ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}产品`} disabled={isReadOnly || Boolean(bindingFolioResource)} label="产品" options={[...selectableProductOptions, ...directFolioOptions('products')]} rootClassName="choice-select line-item__choice-select" selectedValues={item.productId ? [item.productId] : []} onSelectedValuesChange={(values) => {
+                          <ChoiceSelectControl showEmptyOption={false} ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}产品`} disabled={isReadOnly || Boolean(bindingFolioResource)} label="产品" options={selectableProductOptions} rootClassName="choice-select line-item__choice-select" selectedValues={item.productId ? [item.productId] : []} onSelectedValuesChange={(values) => {
                             const value = values[0] ?? ''
                             if (!directFolioId('products', value)) {
                               const next = updateLineItem(lineIndex, 'productId', value)
@@ -477,8 +477,8 @@ export function DraftWorkbench({
               </div>
               <div className="draft-document-grid">
               <FilterGrid variant="compact">
-                <SelectField showEmptyOption={false} ariaLabel="提货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="提货抬头" options={[...visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name })), ...directFolioOptions('serviceCompanies')]} sortOptions={false} value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'pickupServiceCompanyId')} highlight={hasMissingField('提货抬头')} />
-                <SelectField showEmptyOption={false} ariaLabel="上游公司" disabled={isReadOnly || Boolean(bindingFolioResource)} label="上游公司" options={[...upstreamCompanyOptions(), ...directFolioOptions('upstreamCompanies')]} sortOptions={false} value={upstreamCompanySelectValue} onChange={selectFolioUpstreamCompany} highlight={hasMissingField('上游公司')} />
+                <SelectField showEmptyOption={false} ariaLabel="提货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="提货抬头" options={visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'pickupServiceCompanyId')} highlight={hasMissingField('提货抬头')} />
+                <SelectField showEmptyOption={false} ariaLabel="上游公司" disabled={isReadOnly || Boolean(bindingFolioResource)} label="上游公司" options={upstreamCompanyOptions()} sortOptions={false} value={upstreamCompanySelectValue} onChange={selectFolioUpstreamCompany} highlight={hasMissingField('上游公司')} />
                 <SelectField showEmptyOption={false} ariaLabel={contractRequired ? '合同编号' : '合同编号（选填）'} disabled={isReadOnly} label={contractRequired ? '合同编号' : '合同编号（选填）'} options={contractOptions(upstreamContracts, draft.upstreamContractNumber)} sortOptions={false} value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')} />
                 <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
                 <TextField label="提货日期" type="date" value={draft.pickupDate} onChange={(value) => updateDraft('pickupDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
@@ -496,8 +496,8 @@ export function DraftWorkbench({
               </div>
               <div className="draft-document-grid">
               <FilterGrid variant="compact">
-                <SelectField showEmptyOption={false} ariaLabel="送货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="送货抬头" options={[...visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name })), ...directFolioOptions('serviceCompanies')]} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'deliveryServiceCompanyId')} highlight={hasMissingField('送货抬头')} />
-                <SelectField showEmptyOption={false} ariaLabel="客户" disabled={isReadOnly || !customerIdentityCatalog || Boolean(bindingFolioResource)} label="客户" error={customerIdentityError} description={!customerIdentityCatalog && !customerIdentityError ? '正在核对客户身份…' : legacyGroupCustomer ? `原关联：${legacyCustomerName}（集团）。新制单请另选具体公司；原有业务关系保留。` : undefined} options={[...localFolioCustomerOptions(visibleLocal('customers').filter(row => !draft.recognizedGroupName || row.id === draft.customerId || bootstrap.receivingRelations?.some(relation => relation.customerId === row.id && relation.groupNames.includes(draft.recognizedGroupName!))), customerIdentityCatalog), ...(!draft.recognizedGroupName ? directFolioOptions('customers') : [])]} sortOptions={false} value={legacyGroupCustomer ? '' : draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} />
+                <SelectField showEmptyOption={false} ariaLabel="送货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="送货抬头" options={visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'deliveryServiceCompanyId')} highlight={hasMissingField('送货抬头')} />
+                <SelectField showEmptyOption={false} ariaLabel="客户" disabled={isReadOnly || !customerIdentityCatalog || Boolean(bindingFolioResource)} label="客户" error={customerIdentityError} description={!customerIdentityCatalog && !customerIdentityError ? '正在核对客户身份…' : legacyGroupCustomer ? `原关联：${legacyCustomerName}（集团）。新制单请另选具体公司；原有业务关系保留。` : undefined} options={localFolioCustomerOptions(visibleLocal('customers').filter(row => !draft.recognizedGroupName || row.id === draft.customerId || bootstrap.receivingRelations?.some(relation => relation.customerId === row.id && relation.groupNames.includes(draft.recognizedGroupName!))), customerIdentityCatalog)} sortOptions={false} value={legacyGroupCustomer ? '' : draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} />
                 {draft.recognizedGroupName ? <div><span>已识别集团：{draft.recognizedGroupName}，请确认具体客户公司。</span><Button onClick={() => updateDraft('recognizedGroupName', '')} disabled={isReadOnly}>显示全部客户</Button></div> : null}
 
                 <SelectField showEmptyOption={false} ariaLabel="下游销售合同编号" disabled={isReadOnly} label="下游销售合同编号" options={contractOptions(downstreamContracts, draft.downstreamContractNumber)} sortOptions={false} value={draft.downstreamContractNumber} onChange={(value) => updateDraft('downstreamContractNumber', value)} />
@@ -506,6 +506,7 @@ export function DraftWorkbench({
                   const feedback = receivingFeedback(bootstrap, draft.customerId, draft, legacyGroupCustomer, recognitionAttempted)
                   return <>
                     <TextField label="收货仓" value={draft.receiverWarehouseName || draft.destinationName} onChange={value => updateDraft('receiverWarehouseName', value)} description={feedback.description ? <span role="status">{feedback.description}</span> : undefined} error={feedback.error} highlight={hasMissingField('收货仓')} readOnly={isReadOnly} />
+                    {selectableWarehouseOptions.length > 0 ? <SelectField showEmptyOption={false} ariaLabel="选择客户收货仓" disabled={isReadOnly} emptyLabel="从可用收货仓选择" label="选择收货仓" options={selectableWarehouseOptions} sortOptions={false} value={draft.receiverWarehouseId || ''} onChange={selectFolioWarehouse} /> : null}
                     {feedback.candidates.length > 1 ? <SelectField showEmptyOption={false} label="确认收货仓库" ariaLabel="确认收货仓库" value={draft.receiverWarehouseId || ''} options={feedback.candidates.map(row => ({ value: row.id, label: `${row.warehouseName}（${row.receiverAddress || '地址待补'}）` }))} onChange={value => updateDraft('receiverWarehouseId', value)} disabled={isReadOnly} /> : null}
                   </>
                 })()}
@@ -524,11 +525,6 @@ export function DraftWorkbench({
                 <TextField label="收货地址" value={draft.receiverAddress} onChange={(value) => updateDraft('receiverAddress', value)} highlight={hasMissingField('收货地址')} readOnly={isReadOnly} />
               </FilterGrid>
               </div>
-              {directFolioOptions('warehouses').length > 0 ? <details>
-                <summary>从共享目录添加仓库（可选）</summary>
-                <p>仅在客户现有仓库中没有所需资料时使用。选择后会将目录中的仓库关联到当前客户，并用于本单收货信息；已自动填好时无需操作。</p>
-                <SelectField showEmptyOption={false} ariaLabel="从共享目录添加仓库" disabled={isReadOnly || !draft.customerId || Boolean(bindingFolioResource)} emptyLabel={draft.customerId ? '选择要关联的仓库' : '请先选择客户'} label="目录中的仓库" options={directFolioOptions('warehouses')} sortOptions={false} value="" onChange={selectFolioWarehouse} />
-              </details> : null}
             </section>
 
             {renderLineItemsPanel()}

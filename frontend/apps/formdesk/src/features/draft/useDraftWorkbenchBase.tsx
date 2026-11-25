@@ -9,8 +9,8 @@ import type { BootstrapPayload,ContractRecord,DraftFormValues,DraftLineItem,Reso
 import { requestErrorMessage,requestErrorStatus,requestJson } from "../../api/client"
 import { type PreviewEditableField,type PreviewFieldOption,type PreviewFieldValues } from "../../components/DocumentPreview"
 import { emptyFolioCatalog,folioFieldText,folioRecordForLocalId,folioSourceTable,type FolioCatalogPayload,type FolioViewResource } from "../../components/folioCatalog"
-import { directFolioId,directFolioLabel,directFolioProductOptions,directFolioValue,isDirectFolioRecord,isLegacyGroupCustomer,localFolioCustomerOptions } from "../../components/folioSelectionOptions"
-import { folioPreferenceKeys,isPreferenceVisible,localPreferenceKeys,useMasterDataPreferences } from "../../components/masterDataPreferences"
+import { directFolioId,isLegacyGroupCustomer,localFolioCustomerOptions } from "../../components/folioSelectionOptions"
+import { isPreferenceVisible,localPreferenceKeys,useMasterDataPreferences } from "../../components/masterDataPreferences"
 import { observeFolioCatalog } from '../../components/observeFolioCatalog'
 import { canAccessFormDeskPermission,isSigningPresetVisibleForUser,sortContractsByAddedDateDesc,type DocumentSide } from "../../workspaceModel"
 import { retainFolioSnapshots,selectedFolioSourceKeys,type CapturedFolioSnapshot } from "./draftFolioSnapshots"
@@ -382,36 +382,47 @@ export function useDraftWorkbenchBase({
     return bootstrap.currentUser.role === 'admin' || (resource !== 'customers' && resource !== 'serviceCompanies')
   }
 
-  function directFolioOptions(resource: FolioViewResource) {
-    if (!canDirectlyBindFolio(resource) || (resource === 'customers' && !customerIdentityCatalog)) {
-      return []
-    }
-    const catalog = folioCatalogs[resource]
-    if (resource === 'products') {
-      return directFolioProductOptions(catalog).filter(option => preferences.showAll || isPreferenceVisible(preferences.hiddenKeys, resource, folioPreferenceKeys(directFolioId(resource, option.value)!, catalog)))
-    }
-    const boundIds = new Set(catalog.boundRecordIds)
-    return catalog.records
-      .filter((record) => isDirectFolioRecord(resource, record) && !boundIds.has(record.id) && (preferences.showAll || isPreferenceVisible(preferences.hiddenKeys, resource, [`folio:${record.id}`])))
-      .map((record) => ({ value: directFolioValue(resource, record.id), label: directFolioLabel(resource, record) }))
+  function directFolioOptions(_resource: FolioViewResource) {
+    // Core PG mode serves all authorized Folio records directly in bootstrap.masterData;
+    // do not concatenate legacy `folio:*` options or trigger retired SQLite binding calls.
+    void _resource
+    return [] as Array<{ value: string; label: string }>
   }
   const legacyGroupCustomer = isLegacyGroupCustomer(customerIdentityCatalog, draft.customerId)
   const legacyCustomerName = bootstrap.masterData.customers.find(customer => customer.id === draft.customerId)?.name || '集团'
+  const availableCustomerWarehouses = useMemo(() => {
+    if (!draft.customerId || legacyGroupCustomer || bootstrap.receivingRelationsError) return []
+    const effective = bootstrapWithPreferences()
+    const hidden = new Set(effective.hiddenWarehouseIds ?? [])
+    const relation = effective.receivingRelations?.find((row) => row.customerId === draft.customerId)
+    if (effective.receivingRelations && !relation) return []
+    const allowed = effective.masterData.warehouses.filter((warehouse) => (
+      !hidden.has(warehouse.id) &&
+      (warehouse.customerId === draft.customerId || Boolean(relation?.warehouseIds.includes(warehouse.id)))
+    ))
+    return [...new Map(allowed.map((row) => [row.id, row])).values()]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bootstrap, draft.customerId, legacyGroupCustomer, preferences.hiddenKeys, preferences.loading])
+  const selectableWarehouseOptions = useMemo(
+    () => availableCustomerWarehouses.map((warehouse) => {
+      const name = warehouse.warehouseName || warehouse.destinationName
+      const detail = [warehouse.receiverName, warehouse.receiverAddress].filter(Boolean).join(' · ')
+      return { value: warehouse.id, label: detail ? `${name}（${detail}）` : name }
+    }),
+    [availableCustomerWarehouses],
+  )
   const previewFieldOptions: Partial<Record<PreviewEditableField, PreviewFieldOption[]>> = {
     serviceCompanyId: [
       { label: '请选择', value: '' },
       ...visibleLocal('serviceCompanies').map((company) => ({ label: company.shortName || company.name, value: company.id })),
-      ...directFolioOptions('serviceCompanies'),
     ],
     customerId: [
       { label: '请选择', value: '' },
       ...localFolioCustomerOptions(visibleLocal('customers'), customerIdentityCatalog),
-      ...directFolioOptions('customers'),
     ],
     productId: [
       { label: '请选择', value: '' },
       ...selectableProductOptions,
-      ...directFolioOptions('products'),
     ],
   }
 
@@ -646,40 +657,34 @@ export function useDraftWorkbenchBase({
     })
   }
 
-  function selectFolioWarehouse(value: string) {
-    if (!directFolioId('warehouses', value)) return
-    const customerId = latestDraftRef.current.customerId
-    if (!customerId) {
-      onToast('请先选择客户，再选用共同仓库。', 'error')
+  function selectFolioWarehouse(warehouseId: string) {
+    if (isReadOnly || !warehouseId) return
+    const currentDraft = latestDraftRef.current
+    if (!currentDraft.customerId) {
+      onToast('请先选择客户，再选择收货仓。', 'error')
       return
     }
-    void bindFolioRecord('warehouses', value, { customerId }).then(async (bound) => {
-      if (!bound) return
-      const warehouse = bound.record as BoundFolioRecord & {
-        destinationName?: string
-        warehouseName?: string
-        receiverName?: string
-        receiverPhone?: string
-        receiverAddress?: string
-      }
-      const destinationName = warehouse.destinationName || warehouse.warehouseName || ''
-      if (!destinationName) {
-        onToast('共同仓库信息不完整，请刷新后重试。', 'error')
-        return
-      }
-      const currentDraft = latestDraftRef.current
-      if (currentDraft.customerId !== customerId) {
-        return
-      }
-      const next = syncReceiverWarehouseFromMasterData({
+    const warehouse = availableCustomerWarehouses.find((item) => item.id === warehouseId)
+    if (!warehouse) return
+    const destinationName = warehouse.destinationName || warehouse.warehouseName || ''
+    const warehouseName = warehouse.warehouseName || destinationName
+    const next = syncReceiverWarehouseFromMasterData(
+      {
         ...currentDraft,
         destinationName,
-        receiverWarehouseName: warehouse.warehouseName || destinationName,
-        receiverWarehouseId: bound.record.id,
-      }, bootstrapWithPreferences(bound.bootstrap))
-      latestDraftRef.current = next
-      onDraftChange(syncDraftFromLineItems(next, bound.bootstrap))
-    })
+        receiverWarehouseName: warehouseName,
+        receiverWarehouseId: warehouse.id,
+        receiverName: '',
+        receiverPhone: '',
+        receiverAddress: '',
+        receiverAutoValues: undefined,
+        receiverManualFields: [],
+      },
+      bootstrapWithPreferences(),
+    )
+    const synchronized = syncDraftFromLineItems(next, bootstrap)
+    latestDraftRef.current = synchronized
+    onDraftChange(synchronized)
   }
 
   function applyUpstreamCompany(value: string) {
@@ -832,7 +837,7 @@ export function useDraftWorkbenchBase({
     selectedStampPresetId, signingTargetSide, setSelectedSignatureLayer, selectedSignatureLayer,
     selectedLayer, canExport, exportBlockers, missingFields, resolved,
     folioSnapshots, setFolioSnapshotErrors, firstIncompleteField, hasLineMissing,
-    bindingFolioResource, selectableProductOptions, directFolioOptions, hasMissingField,
+    bindingFolioResource, selectableProductOptions, selectableWarehouseOptions, directFolioOptions, hasMissingField,
     setProductSelectionScope, productSelectionScope, expandedLineItems, unrecognizedItems,
     directFolioResources, folioCatalogErrors, isSummaryOpen, summaryTriggerRef,
     setSummaryInitialFocus, setIsSummaryOpen, isSigningOpen, setIsSigningOpen,

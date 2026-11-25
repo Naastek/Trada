@@ -76,6 +76,7 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
       const payload = request.body as ExportDocumentInput
       const exportId = documentExportId(payload.exportId)
       const fingerprint = documentExportFingerprint(payload)
+      const coreCatalog = await folioDocumentSnapshots.loadAccessCatalog()
       const assertEvidenceAccess = (draft: DraftFormValues) => {
         const localUser = repository.getUserById(dataAccessUser.id)
         if (!localUser) throw new HttpError(403, 'FormDesk 本地账号不存在')
@@ -86,7 +87,7 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
         // Re-read local role/customer assignments after rendering. The platform
         // administrator flag remains the identity verified for this HTTP request.
         const currentAccessUser = permissions.locked ? { ...localUser, role: 'admin' as const } : localUser
-        folioDocumentSnapshots.assertCurrentAccess(draft, currentAccessUser)
+        folioDocumentSnapshots.assertCurrentAccess(draft, currentAccessUser, coreCatalog)
       }
       let evidence = repository.getDocumentExportEvidence(exportId, {
         actorUserId: dataAccessUser.id,
@@ -103,7 +104,7 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
         if (evidence.actorUserId !== dataAccessUser.id || evidence.requestFingerprint !== fingerprint) {
           throw new HttpError(409, '导出批次已用于其它制单内容，请重新导出')
         }
-        folioDocumentSnapshots.assertCurrentAccess(evidence.draft, dataAccessUser)
+        folioDocumentSnapshots.assertCurrentAccess(evidence.draft, dataAccessUser, coreCatalog)
         exportDraft = evidence.draft
         resolved = evidence.resolved
         folioSnapshots = evidence.folioSnapshots

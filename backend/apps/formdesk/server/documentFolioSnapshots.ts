@@ -1,5 +1,11 @@
 import type { DraftFormValues, FolioDocumentSnapshotReference, FolioManagedMasterDataResource, UserRecord } from '../shared/types.js'
-import { overlayCoreMasterData, type CoreQueryable } from './coreFolioReader.js'
+import {
+  applyCoreMasterDataOverlay,
+  fetchCoreFolioCatalog,
+  overlayCoreMasterData,
+  type CoreQueryable,
+  type FolioConsumerCatalog,
+} from './coreFolioReader.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
 
@@ -24,14 +30,25 @@ function selectedSourceIds(draft: DraftFormValues, resource: FolioManagedMasterD
 }
 
 export function createDocumentFolioSnapshotResolver(repository: Repository, corePool?: CoreQueryable) {
-  return {
-    assertCurrentAccess(draft: DraftFormValues, user: UserRecord) {
-      for (const resource of Object.values(tableResources) as FolioManagedMasterDataResource[]) {
-        const visible = new Set(repository.listRecords(resource, user).map((record) => record.id))
-        for (const sourceId of selectedSourceIds(draft, resource)) {
-          if (!visible.has(sourceId)) throw new HttpError(403, '无权使用当前制单资料')
-        }
+  function assertVisibleAccess(draft: DraftFormValues, user: UserRecord, coreCatalog?: FolioConsumerCatalog) {
+    const localMasterData = repository.listMasterData(user)
+    const masterData = coreCatalog
+      ? applyCoreMasterDataOverlay(coreCatalog, [], localMasterData, { repository, user })
+      : localMasterData
+    for (const resource of Object.values(tableResources) as FolioManagedMasterDataResource[]) {
+      const visible = new Set(masterData[resource].map((record) => record.id))
+      for (const sourceId of selectedSourceIds(draft, resource)) {
+        if (!visible.has(sourceId)) throw new HttpError(403, '无权使用当前制单资料')
       }
+    }
+  }
+
+  return {
+    async loadAccessCatalog(): Promise<FolioConsumerCatalog | undefined> {
+      return corePool ? fetchCoreFolioCatalog(corePool, repository) : undefined
+    },
+    assertCurrentAccess(draft: DraftFormValues, user: UserRecord, coreCatalog?: FolioConsumerCatalog) {
+      assertVisibleAccess(draft, user, coreCatalog)
     },
     async resolve(
       draft: DraftFormValues,
@@ -63,12 +80,8 @@ export function createDocumentFolioSnapshotResolver(repository: Repository, core
       if (!Array.isArray(sources) || !sources.length || sources.length > 20) {
         throw new HttpError(400, '共同资料引用无效')
       }
-      for (const resource of Object.values(tableResources) as FolioManagedMasterDataResource[]) {
-        const visible = new Set(repository.listRecords(resource, user).map((record) => record.id))
-        for (const sourceId of selectedSourceIds(draft, resource)) {
-          if (!visible.has(sourceId)) throw new HttpError(403, '无权使用当前制单资料')
-        }
-      }
+      const coreCatalog = corePool ? await fetchCoreFolioCatalog(corePool, repository) : undefined
+      assertVisibleAccess(draft, user, coreCatalog)
       return []
     },
   }

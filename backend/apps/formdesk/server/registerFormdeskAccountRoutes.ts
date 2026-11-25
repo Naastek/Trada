@@ -57,17 +57,19 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
       response.removeHeader('ETag')
       response.setHeader('Cache-Control', 'private, no-store')
       try {
+        const catalog = ctx.loadReceivingCatalog ? await ctx.loadReceivingCatalog() : undefined
         const bootstrap = ctx.corePool
           ? {
               ...baseBootstrap,
               masterData: await overlayCoreMasterData(ctx.corePool, baseBootstrap.masterData, {
                 repository,
                 user: currentUser,
+                catalog,
               }),
             }
           : baseBootstrap
-        if (ctx.loadReceivingCatalog) {
-          response.json({ ...bootstrap, receivingRelations: receivingRelations(bootstrap, await ctx.loadReceivingCatalog()) })
+        if (catalog) {
+          response.json({ ...bootstrap, receivingRelations: receivingRelations(bootstrap, catalog) })
         } else {
           response.json(bootstrap)
         }
