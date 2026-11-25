@@ -94,6 +94,7 @@ export interface Repository {
     authUserId: string,
     customerIds: string[],
     actor?: CustomerPermissionAuditActor,
+    allowedCustomerIds?: ReadonlySet<string>,
   ): UserRecord
   listCustomerPermissionAuditLogs(): CustomerPermissionAuditLog[]
   listPermissionAuditLogs(): FormDeskPermissionAuditLog[]

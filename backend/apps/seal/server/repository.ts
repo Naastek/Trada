@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, rmSync } from 'node:fs'
 import { copyFile, mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { openTradaSqlite } from '@trada/backend-kit/sqlite'
 import { DatabaseSync } from 'node:sqlite'
 import type { SealAssetFolder, ProvisionPlatformUserProfileInput, SealAssetKind, SealAssetVersion, SealAuditLog, SealCaseInput, SealCaseRecord, FeishuBatchFinalizeFile, FeishuBatchWorkbench, SealLayer, SealProfile } from '../shared/types.js'
 import { readPdfPageCount } from './sealPdf.js'
@@ -12,6 +13,7 @@ import { SealRuntimeRepository, normalizeAssetImage, ASSET_IMAGE_MAX_SIDE_PX } f
 export { normalizeAssetImage, ASSET_IMAGE_MAX_SIDE_PX }
 
 export interface Repository {
+  readonly sqliteDb?: DatabaseSync
   close(): void
   checkHealth(): void
   provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): SealProfile
@@ -459,12 +461,13 @@ export function createRepository(options: CreateRepositoryOptions): Repository {
     ?? ((path: string) => rmSync(path, { recursive: true, force: true }))
   mkdirSync(dirname(sqlitePath), { recursive: true })
   mkdirSync(storageDir, { recursive: true })
-  const db = new DatabaseSync(sqlitePath)
+  const db = openTradaSqlite(sqlitePath)
   // Schema and recovery remain on the startup path; business operations are
   // class methods whose bodies can change independently of that fingerprint.
   ensureSchema(db)
   const runtime = new SealRuntimeRepository(db, storageDir, removeBatchFinalizationDirectory)
   return {
+    sqliteDb: db,
     close: runtime.close.bind(runtime),
     checkHealth: runtime.checkHealth.bind(runtime),
     provisionPlatformUserProfile: runtime.provisionPlatformUserProfile.bind(runtime),

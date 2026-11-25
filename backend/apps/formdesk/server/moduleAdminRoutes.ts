@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express'
 import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
 
 import type { FormDeskModulePermissions, FormDeskPermissionOverrides, UserRecord, UserRole } from '../shared/types.js'
+import { listCoreFolioCustomerOptions, type CoreQueryable } from './coreFolioReader.js'
 import {
   FORMDESK_PERMISSION_CATALOG,
   FORMDESK_ROLE_DEFAULT_PERMISSION_KEYS,
@@ -118,11 +119,33 @@ function permissionOverridesValue(payload: Record<string, unknown>): FormDeskPer
   }
 }
 
+type CustomerPermissionOption = {
+  id: string
+  name: string
+  shortName: string
+  status: 'active'
+}
+
+export interface ModuleAdminRoutesOptions {
+  corePool?: CoreQueryable
+}
+
+async function listCustomerPermissionOptions(
+  repository: Repository,
+  corePool?: CoreQueryable,
+): Promise<CustomerPermissionOption[]> {
+  if (corePool) {
+    return listCoreFolioCustomerOptions(corePool)
+  }
+  return repository.listRecords('customers').map(toCustomerPermissionOption)
+}
+
 function toProfile(
   repository: Repository,
   authUserId: string,
   user: UserRecord,
   locked = false,
+  allCustomerIds?: string[],
 ) {
   const effectiveRole: UserRole = locked ? 'admin' : user.role
   return {
@@ -132,7 +155,7 @@ function toProfile(
     displayName: user.name || user.username,
     role: effectiveRole,
     customerIds: locked
-      ? repository.listRecords('customers').map((customer) => customer.id)
+      ? (allCustomerIds ?? repository.listRecords('customers').map((customer) => customer.id))
       : user.customerIds ?? [],
     modulePermissions: {
       ...repository.getUserModulePermissions(user.id, { locked }),
@@ -147,8 +170,9 @@ function permissionsResponse(
   authUserId: string,
   user: UserRecord,
   locked = false,
+  allCustomerIds?: string[],
 ) {
-  const profile = toProfile(repository, authUserId, user, locked)
+  const profile = toProfile(repository, authUserId, user, locked, allCustomerIds)
   const modulePermissions = profile.modulePermissions as FormDeskModulePermissions
 
   return {
@@ -175,15 +199,16 @@ function businessPermissionsResponse(
   repository: Repository,
   authUserId: string,
   user: UserRecord,
+  customers: CustomerPermissionOption[],
   locked = false,
 ) {
   return {
-    ...permissionsResponse(repository, authUserId, user, locked),
-    customers: repository.listRecords('customers').map(toCustomerPermissionOption),
+    ...permissionsResponse(repository, authUserId, user, locked, customers.map((customer) => customer.id)),
+    customers,
   }
 }
 
-function toCustomerPermissionOption(customer: { id: string; name: string; shortName: string }) {
+function toCustomerPermissionOption(customer: { id: string; name: string; shortName: string }): CustomerPermissionOption {
   return {
     id: customer.id,
     name: customer.name,
@@ -202,7 +227,12 @@ function findUser(repository: Repository, authUserId: string): UserRecord {
   return user
 }
 
-export function createModuleAdminRoutes(repository: Repository, internalPlatformToken: string) {
+export function createModuleAdminRoutes(
+  repository: Repository,
+  internalPlatformToken: string,
+  options: ModuleAdminRoutesOptions = {},
+) {
+  const { corePool } = options
   const router = Router()
 
   router.use(requireInternalToken(internalPlatformToken))
@@ -212,13 +242,21 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
     response.json({ ok: true, moduleKey: 'formdesk' })
   })
 
-  router.get('/platform/users/:authUserId/profile', (request, response) => {
-    const authUserId = request.params.authUserId
-    const user = findUser(repository, authUserId)
+  router.get('/platform/users/:authUserId/profile', async (request, response, next) => {
+    try {
+      const authUserId = request.params.authUserId
+      const user = findUser(repository, authUserId)
+      const locked = targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin)
+      const allCustomerIds = locked
+        ? (await listCustomerPermissionOptions(repository, corePool)).map((customer) => customer.id)
+        : undefined
 
-    response.json({
-      ...permissionsResponse(repository, authUserId, user, targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin)),
-    })
+      response.json({
+        ...permissionsResponse(repository, authUserId, user, locked, allCustomerIds),
+      })
+    } catch (error) {
+      next(error)
+    }
   })
 
   router.put('/platform/users/:authUserId/profile', (request, response) => {
@@ -231,28 +269,43 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
     })
   })
 
-  router.get('/platform/users/:authUserId/permissions', (request, response) => {
-    const authUserId = request.params.authUserId
-    const user = findUser(repository, authUserId)
+  router.get('/platform/users/:authUserId/permissions', async (request, response, next) => {
+    try {
+      const authUserId = request.params.authUserId
+      const user = findUser(repository, authUserId)
+      const locked = targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin)
+      const allCustomerIds = locked
+        ? (await listCustomerPermissionOptions(repository, corePool)).map((customer) => customer.id)
+        : undefined
 
-    response.json(permissionsResponse(
-      repository,
-      authUserId,
-      user,
-      targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin),
-    ))
+      response.json(permissionsResponse(
+        repository,
+        authUserId,
+        user,
+        locked,
+        allCustomerIds,
+      ))
+    } catch (error) {
+      next(error)
+    }
   })
 
-  router.get('/platform/users/:authUserId/business-permissions', (request, response) => {
-    const authUserId = request.params.authUserId
-    const user = findUser(repository, authUserId)
+  router.get('/platform/users/:authUserId/business-permissions', async (request, response, next) => {
+    try {
+      const authUserId = request.params.authUserId
+      const user = findUser(repository, authUserId)
+      const customers = await listCustomerPermissionOptions(repository, corePool)
 
-    response.json(businessPermissionsResponse(
-      repository,
-      authUserId,
-      user,
-      targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin),
-    ))
+      response.json(businessPermissionsResponse(
+        repository,
+        authUserId,
+        user,
+        customers,
+        targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin),
+      ))
+    } catch (error) {
+      next(error)
+    }
   })
 
   router.put('/platform/users/:authUserId/role', (request, response) => {
@@ -283,26 +336,38 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
     response.json(permissionsResponse(repository, authUserId, user))
   })
 
-  router.get('/platform/customers', (_request, response) => {
-    response.json({
-      customers: repository.listRecords('customers').map(toCustomerPermissionOption),
-    })
+  router.get('/platform/customers', async (_request, response, next) => {
+    try {
+      response.json({
+        customers: await listCustomerPermissionOptions(repository, corePool),
+      })
+    } catch (error) {
+      next(error)
+    }
   })
 
-  router.put('/platform/users/:authUserId/customer-permissions', (request, response) => {
-    const authUserId = request.params.authUserId
-    const payload = request.body as Record<string, unknown>
-    if (targetIsPlatformAdminFromPayload(payload)) {
-      throw new HttpError(409, '平台管理员始终可以访问 FormDesk 全部客户')
+  router.put('/platform/users/:authUserId/customer-permissions', async (request, response, next) => {
+    try {
+      const authUserId = request.params.authUserId
+      const payload = request.body as Record<string, unknown>
+      if (targetIsPlatformAdminFromPayload(payload)) {
+        throw new HttpError(409, '平台管理员始终可以访问 FormDesk 全部客户')
+      }
+
+      const allowedCustomerIds = corePool
+        ? new Set((await listCoreFolioCustomerOptions(corePool)).map((customer) => customer.id))
+        : undefined
+      const updatedUser = repository.setUserCustomerPermissionsByAuthUserId(
+        authUserId,
+        customerIdsValue(payload.customerIds),
+        actorValue(payload),
+        allowedCustomerIds,
+      )
+
+      response.json(permissionsResponse(repository, authUserId, updatedUser))
+    } catch (error) {
+      next(error)
     }
-
-    const updatedUser = repository.setUserCustomerPermissionsByAuthUserId(
-      authUserId,
-      customerIdsValue(payload.customerIds),
-      actorValue(payload),
-    )
-
-    response.json(permissionsResponse(repository, authUserId, updatedUser))
   })
 
   return router

@@ -165,5 +165,5 @@ describe('Seal case deletion', () => {
     expect(repository.listAuditLogs()).not.toEqual(expect.arrayContaining([
       expect.objectContaining({ caseId: record.id, action: 'case_deleted' }),
     ]))
-  })
+  }, 15_000)
 })

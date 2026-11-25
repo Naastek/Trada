@@ -1,5 +1,5 @@
+import { openTradaSqlite } from '@trada/backend-kit/sqlite'
 import { createCapabilityPermissions, type CapabilityPermissions } from './capabilityPermissions.js'
-import { DatabaseSync } from 'node:sqlite'
 
 import { HttpError } from './httpError.js'
 import type { LabelTemplate } from './template.js'
@@ -13,9 +13,8 @@ export interface Repository {
 }
 
 export function createRepository(sqlitePath: string): Repository {
-  const db = new DatabaseSync(sqlitePath)
+  const db = openTradaSqlite(sqlitePath)
   db.exec(`
-    pragma journal_mode = WAL;
     create table if not exists label_user_templates (
       owner_auth_user_id text primary key,
       template_json text not null,

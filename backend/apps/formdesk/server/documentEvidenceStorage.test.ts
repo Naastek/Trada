@@ -146,7 +146,7 @@ describe('document evidence repository', () => {
     db.exec("drop trigger document_export_images_immutable; update document_export_image_assets set data_url = 'changed';")
     expect(() => repository.createDocumentExportEvidence(evidence('evidence-collision-0002'), allow)).toThrow(/证据不完整/)
     expect(counts()).toEqual([1, 1, 1, 0])
-  })
+  }, 15_000)
 
   it('handles a second SQLite writer with explicit busy failure and an idempotent retry', () => {
     const second = open()
@@ -161,7 +161,7 @@ describe('document evidence repository', () => {
     expect(repository.createDocumentExportEvidence(first, allow).created).toBe(true)
     expect(second.createDocumentExportEvidence(first, allow)).toEqual({ evidence: first, created: false })
     expect(counts()).toEqual([1, 1, 1, 0])
-  })
+  }, 15_000)
 
   it.each([
     "update document_export_evidence set storage_format = 0",

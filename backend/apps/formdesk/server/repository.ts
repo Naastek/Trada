@@ -1,4 +1,5 @@
 import { createHash,pbkdf2Sync,randomBytes,randomUUID,timingSafeEqual } from 'node:crypto'
+import { openTradaSqlite } from '@trada/backend-kit/sqlite'
 import { DatabaseSync } from 'node:sqlite'
 import { todayInputValue } from '../shared/draftModel.js'
 import { ensureDocumentEvidenceStorage } from './documentEvidenceStorage.js'
@@ -740,7 +741,7 @@ export function createBootstrapDataFingerprint(db: DatabaseSync): string {
 
 export function createRepository({ sqlitePath, initialPasswordProvider, initialPasswordEntropyProvider, evidenceDeduplicationEnabled = false }: CreateRepositoryOptions): Repository {
   const initialPasswordForUsername = createLifecycleInitialPasswordProvider(initialPasswordProvider, initialPasswordEntropyProvider)
-  const db = new DatabaseSync(sqlitePath)
+  const db = openTradaSqlite(sqlitePath)
   // Keep migration and seed calls in this startup path. Runtime methods live on
   // the adapter prototype so ordinary writes do not change the startup fingerprint.
   ensureSchema(db, initialPasswordForUsername)

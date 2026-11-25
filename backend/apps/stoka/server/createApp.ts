@@ -1,3 +1,4 @@
+import { getTradaApp } from '@trada/shared/appManifest'
 import { authorizePassAuthPreviewRequest } from '@trada/backend-kit/passauthRequest'
 import { READ_ONLY_PREVIEW_COOKIE } from '@trada/shared/moduleAccess'
 import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
@@ -198,9 +199,10 @@ export function createApp(options: CreateAppOptions = {}) {
     ...(options.backupNow ? { now: options.backupNow } : {}),
   }
   const restoreMaintenanceBarrier = options.restoreMaintenanceBarrier ?? createRestoreMaintenanceBarrier(pool)
+  const scheduledTasks: Array<{ stop?: () => void | Promise<void> }> = []
   const backupScheduler = options.backupScheduler ?? (env.NODE_ENV === 'test' ? undefined : nodeCronBackupScheduler)
   if (backupScheduler) {
-    startBackupScheduler({
+    scheduledTasks.push(startBackupScheduler({
       scheduler: backupScheduler,
       expression: env.BACKUP_CRON,
       run: async () => {
@@ -210,16 +212,19 @@ export function createApp(options: CreateAppOptions = {}) {
           ...(options.backupAutomaticLock ? { lock: options.backupAutomaticLock } : {}),
         })
       },
-    })
+    }))
   }
   const feishuDailySyncScheduler = options.feishuDailySyncScheduler
     ?? (env.NODE_ENV === 'test' ? undefined : nodeCronFeishuDailySyncScheduler)
   if (feishuDailySyncScheduler) {
-    startFeishuDailySyncScheduler({
+    scheduledTasks.push(startFeishuDailySyncScheduler({
       scheduler: feishuDailySyncScheduler,
       restoreMaintenanceBarrier,
       run: () => runFeishuDailySyncCycle({ pool, feishuInventoryRuntime }),
-    })
+    }))
+  }
+  app.locals.stopBackgroundTasks = async () => {
+    await Promise.allSettled(scheduledTasks.map((task) => task.stop?.()))
   }
 
   if (env.TRUST_PROXY) {
@@ -356,8 +361,9 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   })
 
+  const appDefinition = getTradaApp('stoka')
   app.get('/api/health', (_request, response) => {
-    response.json({ ok: true })
+    response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled, ok: true })
   })
   app.use('/api', withPersonalPlanView)
   app.use('/api', createPersonalPlanRoutes())

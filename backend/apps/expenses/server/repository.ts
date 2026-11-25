@@ -19,6 +19,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   const { db, readCustom, readItemTypes, rowToRuleBackupSummary, readCategoryAliases, readEffectiveRules, writeAudit, writeRuleBackup, markRuleReclassificationPending, ruleReclassificationPending, rowToBatch, rowToBatchSummary, withDuplicateWarnings, withDuplicateWarningsForExport, rowToBatchException, readBatch, readBatchItems, readBatchAttachments, readBatchExceptions, publicAttachment, validateCategory, validateItemType, assertDefaultCategory, insertItemType, itemTypeMoveEntry, validateBatchTitle, validateCategoryName, validatePdfCornerConfig, validatePdfExportSettings, requireOwnedBatch, requireMutableBatch, touchBatch, findDefaultableItemType, saveExceptionResolution, saveBatchUpload } = createRepositoryContext({ sqlitePath })
 
   return {
+    sqliteDb: db,
     permissions: createCapabilityPermissions(db),
     close() { db.close() },
     checkHealth() { db.prepare('select 1').get() },

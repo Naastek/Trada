@@ -8,7 +8,7 @@ import { createFeishuStateRefresher, ExpensesFeishuIntegration } from './feishuI
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 const repository = createRepository({ sqlitePath: config.sqlitePath })
-const feishuIntegration = new ExpensesFeishuIntegration(config.sqlitePath, repository, config.feishuConfigEncryptionKey, undefined, { storageDir: config.storageDir })
+const feishuIntegration = new ExpensesFeishuIntegration(repository.sqliteDb ?? config.sqlitePath, repository, config.feishuConfigEncryptionKey, undefined, { storageDir: config.storageDir })
 const refreshFeishuState = createFeishuStateRefresher(feishuIntegration, (error) => { console.error('expenses.feishu_refresh_failed', error instanceof Error ? error.message : '未知错误') })
 setImmediate(() => void refreshFeishuState())
 const feishuRetryTimer = setInterval(() => void refreshFeishuState(), 60_000)

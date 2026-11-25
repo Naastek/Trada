@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { registerCapabilityRoutes } from './capabilityPermissions.js'
 import { registerCapabilityGuards } from './capabilityPolicy.js'
 
+import { getTradaApp } from '@trada/shared/appManifest'
 import { TRADA_INTERNAL_PLATFORM_PATH,tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 
 import { attachActor,requireActor,requireRuleAdministrator,type AuthenticatedRequest,type AuthOptions } from './auth.js'
@@ -46,6 +47,10 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 102
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
   const app = express()
   app.disable('x-powered-by')
+  const appDefinition = getTradaApp('expenses')
+  app.get('/api/health', (_request, response) => {
+    response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled })
+  })
   app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
   const storageDir = options.storageDir ?? resolve(process.cwd(), 'data/uploads')

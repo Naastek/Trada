@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { openTradaSqlite } from '@trada/backend-kit/sqlite'
 import { initializeRepositoryStorage } from './repositoryStorage.js'
 
 import { HttpError } from './httpError.js'
@@ -50,7 +50,7 @@ function rowToCustom(row: CustomCategoryRow): CustomCategory { return { ...(row.
 function rowToCustomItemType(row: CustomItemTypeRow): CustomItemType { return { ...(row.original_key ? { original_key: row.original_key } : {}), key: row.key, default_category: row.default_category, keywords: JSON.parse(row.keywords_json) as string[], context_sensitive: Boolean(row.context_sensitive), context_categories: stringList(JSON.parse(row.context_categories_json)), note: row.note } }
 
 export function createRepositoryContext({ sqlitePath }: { sqlitePath: string }) {
-  const db = new DatabaseSync(sqlitePath)
+  const db = openTradaSqlite(sqlitePath)
   initializeRepositoryStorage(db, DEFAULT_PDF_CORNER_CONFIG, DEFAULT_PDF_EXPORT_SETTINGS, now)
   const readCustom = () => (db.prepare('select * from custom_rule_categories order by rowid').all() as unknown as CustomCategoryRow[]).map(rowToCustom)
   const readItemTypes = () => (db.prepare('select * from custom_item_types order by rowid').all() as unknown as CustomItemTypeRow[]).map(rowToCustomItemType)

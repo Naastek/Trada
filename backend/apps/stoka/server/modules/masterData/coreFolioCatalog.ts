@@ -1,3 +1,12 @@
+import {
+  folioGroupName,
+  folioLinkedGroupIds,
+  folioLocationName,
+  folioLocationRegion,
+  folioProductShortOrFullName,
+  isFolioCustomerGroup,
+  isFolioRecordActive,
+} from '@trada/core-db'
 import type { Queryable } from '../../shared/types.js'
 import { badRequest, HttpError } from '../../shared/errors.js'
 import { folioProductPackaging } from './folioProduct.js'
@@ -112,9 +121,7 @@ export async function enrichCustomersWithCoreFolio<T extends Record<string, unkn
     const id = String(row.id)
     const rec = folioRecords.get(bindings.get(id) ?? id) ?? folioRecords.get(id)
     if (!rec) return row
-    const liveName = typeof rec.fields?.['集团名称'] === 'string' && rec.fields['集团名称'].trim()
-      ? rec.fields['集团名称'].trim()
-      : null
+    const liveName = folioGroupName(rec.fields ?? {}) || null
     return {
       ...row,
       ...(liveName ? { customer_name: liveName } : {}),
@@ -136,8 +143,7 @@ export async function enrichProductsWithCoreFolio<T extends Record<string, unkno
     const id = String(row.id)
     const rec = folioRecords.get(bindings.get(id) ?? id) ?? folioRecords.get(id)
     if (!rec) return row
-    const rawName = rec.fields?.['产品名称'] ?? rec.fields?.['产品全名']
-    const liveName = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : null
+    const liveName = folioProductShortOrFullName(rec.fields ?? {}) || null
     return {
       ...row,
       ...(liveName ? { product_name: liveName } : {}),
@@ -159,12 +165,8 @@ export async function enrichWarehousesWithCoreFolio<T extends Record<string, unk
     const id = String(row.id)
     const rec = folioRecords.get(bindings.get(id) ?? id) ?? folioRecords.get(id)
     if (!rec) return row
-    const liveName = typeof rec.fields?.['仓库名称'] === 'string' && rec.fields['仓库名称'].trim()
-      ? rec.fields['仓库名称'].trim()
-      : null
-    const liveRegion = typeof rec.fields?.['所在地区'] === 'string' && rec.fields['所在地区'].trim()
-      ? rec.fields['所在地区'].trim()
-      : null
+    const liveName = folioLocationName(rec.fields ?? {}) || null
+    const liveRegion = folioLocationRegion(rec.fields ?? {}) || null
     return {
       ...row,
       ...(liveName ? { warehouse_name: liveName } : {}),
@@ -188,8 +190,7 @@ async function findCustomerGroupIds(
     uniqueIds,
   )
   for (const row of result.rows) {
-    const roles = Array.isArray(row.fields?.['往来角色']) ? row.fields['往来角色'] : []
-    if (roles.includes('客户')) {
+    if (isFolioCustomerGroup({ kind: 'groups', fields: row.fields ?? {} })) {
       customerGroupIds.add(row.id)
     }
   }
@@ -239,24 +240,21 @@ export async function listCoreFolioCatalog(pool: Queryable): Promise<{
   )
   const customerGroupIds = new Set<string>()
   for (const row of result.rows) {
-    if (row.kind !== 'groups') continue
-    const roles = Array.isArray(row.fields?.['往来角色']) ? row.fields['往来角色'] : []
-    if (roles.includes('客户')) customerGroupIds.add(row.id)
+    if (isFolioCustomerGroup({ kind: row.kind, fields: row.fields ?? {} })) customerGroupIds.add(row.id)
   }
   const customers: CoreFolioCatalogItem[] = []
   const products: CoreFolioCatalogItem[] = []
   const warehouses: CoreFolioCatalogItem[] = []
   for (const row of result.rows) {
     const fields = row.fields ?? {}
-    if (String(fields['资料状态'] ?? '正常') !== '正常') continue
+    if (!isFolioRecordActive({ availability: row.availability, fields })) continue
     if (row.kind === 'groups') {
-      const roles = Array.isArray(fields['往来角色']) ? fields['往来角色'] : []
-      if (!roles.includes('客户')) continue
+      if (!isFolioCustomerGroup({ kind: row.kind, fields })) continue
       customers.push({
         id: row.id,
         kind: 'groups',
         code: row.code,
-        name: String(fields['集团名称'] ?? row.code ?? row.id),
+        name: folioGroupName(fields) || row.code || row.id,
         availability: row.availability,
         fields,
       })
@@ -265,18 +263,18 @@ export async function listCoreFolioCatalog(pool: Queryable): Promise<{
         id: row.id,
         kind: 'products',
         code: row.code,
-        name: String(fields['产品名称'] ?? fields['产品全名'] ?? row.code ?? row.id),
+        name: folioProductShortOrFullName(fields) || row.code || row.id,
         availability: row.availability,
         fields,
       })
     } else if (row.kind === 'locations') {
-      const linkedGroups = Array.isArray(fields['所属集团']) ? fields['所属集团'].map(String) : []
+      const linkedGroups = folioLinkedGroupIds(fields)
       if (linkedGroups.some((gid) => customerGroupIds.has(gid))) continue
       warehouses.push({
         id: row.id,
         kind: 'locations',
         code: row.code,
-        name: String(fields['仓库名称'] ?? row.code ?? row.id),
+        name: folioLocationName(fields) || row.code || row.id,
         availability: row.availability,
         fields,
       })
@@ -313,16 +311,15 @@ export async function adoptCoreFolioRecord(
     badRequest('Folio 共同资料不存在或已归档')
   }
   const fields = record.fields ?? {}
-  if (String(fields['资料状态'] ?? '正常') !== '正常') {
+  if (!isFolioRecordActive({ availability: record.availability, fields })) {
     badRequest('Folio 共同资料未处于正常状态，不能接入 Stoka')
   }
   if (resource === 'customers') {
-    const roles = Array.isArray(fields['往来角色']) ? fields['往来角色'] : []
-    if (!roles.includes('客户')) {
+    if (!isFolioCustomerGroup({ kind: record.kind, fields })) {
       badRequest('仅带有“客户”角色的往来集团可接入 Stoka')
     }
     const existing = await pool.query<{ id: string }>('select id from customers where id = $1', [record.id])
-    const customerName = String(fields['集团名称'] ?? '').trim()
+    const customerName = folioGroupName(fields)
     if (!customerName) badRequest('Folio 集团名称缺失')
     if (existing.rows[0]) {
       await recordFolioSourceBinding(pool, 'customers', record.id, record.id, userId)
@@ -333,7 +330,7 @@ export async function adoptCoreFolioRecord(
     return created
   }
   if (resource === 'warehouses') {
-    const linkedGroups = Array.isArray(fields['所属集团']) ? fields['所属集团'].map(String).filter(Boolean) : []
+    const linkedGroups = folioLinkedGroupIds(fields)
     if (linkedGroups.length > 0) {
       const customerGroupIds = await findCustomerGroupIds(pool, linkedGroups)
       if (linkedGroups.some((gid) => customerGroupIds.has(gid))) {
@@ -341,8 +338,8 @@ export async function adoptCoreFolioRecord(
       }
     }
     const existing = await pool.query<{ id: string }>('select id from warehouses where id = $1', [record.id])
-    const warehouseName = String(fields['仓库名称'] ?? '').trim()
-    const region = String(fields['所在地区'] ?? '未分区').trim() || '未分区'
+    const warehouseName = folioLocationName(fields)
+    const region = folioLocationRegion(fields) || '未分区'
     if (!warehouseName) badRequest('Folio 仓库名称缺失')
     if (existing.rows[0]) {
       await recordFolioSourceBinding(pool, 'warehouses', record.id, record.id, userId)
@@ -365,7 +362,7 @@ export async function adoptCoreFolioRecord(
     return created
   }
   const existing = await pool.query<{ id: string }>('select id from products where id = $1', [record.id])
-  const productName = String(fields['产品名称'] ?? fields['产品全名'] ?? '').trim()
+  const productName = folioProductShortOrFullName(fields)
   if (!productName) badRequest('Folio 产品名称缺失')
   const packaging = folioProductPackaging(fields)
   if (existing.rows[0]) {

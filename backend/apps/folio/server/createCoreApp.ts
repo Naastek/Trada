@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import express from 'express'
 import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 import { getTradaApp } from '@trada/shared/appManifest'
-import { AUTO_NUMBER_KINDS } from '@trada/core-db'
+import { AUTO_NUMBER_KINDS, folioEntityName, folioStringArray, isFolioRecordActive } from '@trada/core-db'
 import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { requiredCapabilities } from './capabilityPolicy.js'
 import { catalogGroupingFields, isActiveRecordKind, isRecordKind, normalizeFields, unifiedCatalogs } from './catalog.js'
@@ -75,16 +75,13 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
       }
       const [records, allContacts] = await Promise.all([repository.listRecords(), repository.listContacts()])
       const entities = records
-        .filter((r) => {
-          const status = typeof r.fields['资料状态'] === 'string' ? r.fields['资料状态'].trim() : ''
-          return r.kind === 'entities' && r.availability === 'available' && !['停用', '归档'].includes(status) && typeof r.fields['全名'] === 'string' && r.fields['全名'].trim()
-        })
+        .filter((r) => r.kind === 'entities' && isFolioRecordActive(r) && Boolean(folioEntityName(r.fields)))
         .map((r) => ({
           id: r.id,
           version: r.version,
           code: r.code,
-          name: String(r.fields['全名']),
-          usage: Array.isArray(r.fields['主体用途']) ? r.fields['主体用途'] : [],
+          name: folioEntityName(r.fields),
+          usage: folioStringArray(r.fields['主体用途']),
         }))
       const available = new Map(entities.map((e) => [e.id, e.version]))
       const contacts = allContacts.flatMap((contact) => {

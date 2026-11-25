@@ -22,6 +22,7 @@ import {
 } from './auth/permissions.js'
 import type { Queryable, Role } from '../shared/types.js'
 import { createId } from '../shared/ids.js'
+import { enrichCustomersWithCoreFolio } from './masterData/coreFolioCatalog.js'
 import { reconcileCustomerPreferencesAfterScopeChange } from './userPreferences/userPreferencesService.js'
 
 const roleSchema = z.enum(['admin', 'planner', 'sales_assistant', 'key_account', 'upstream_china', 'upstream_singapore', 'dashboard_viewer'])
@@ -430,8 +431,9 @@ async function listCustomers(pool: Queryable): Promise<StokaCustomerPermissionOp
      from customers
      order by customer_code`,
   )
+  const enriched = await enrichCustomersWithCoreFolio(pool, result.rows)
 
-  return result.rows.map((row) => ({
+  return enriched.map((row) => ({
     id: row.id,
     name: row.customer_name,
     status: 'active',

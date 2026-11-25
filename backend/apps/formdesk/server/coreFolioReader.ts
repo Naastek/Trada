@@ -1,4 +1,21 @@
 import type pg from 'pg'
+import {
+  extractFolioProductSpecification,
+  folioEntityName,
+  folioEntityShortName,
+  folioGroupName,
+  folioLinkedGroupIds,
+  folioLocationName,
+  folioLocationRegion,
+  folioProductName,
+  folioStringArray,
+  folioText,
+  isFolioCustomerEntity,
+  isFolioOwnEntity,
+  isFolioRecordActive,
+  isFolioSupplierEntity,
+  isFolioSupplierOnlyGroup,
+} from '@trada/core-db'
 import type {
   AssignableUserAccount,
   BootstrapPayload,
@@ -54,41 +71,11 @@ const RESOURCE_KIND: Record<FolioManagedMasterDataResource, string> = {
   warehouses: 'locations',
 }
 
-function str(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
-}
+const str = folioText
+const strArray = folioStringArray
+const isRecordActive = isFolioRecordActive
 
-function num(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
-}
-
-function strArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
-}
-
-function isRecordActive(record: CoreFolioRecord): boolean {
-  return record.availability === 'available' && !['停用', '归档'].includes(str(record.fields['资料状态']))
-}
-
-export function extractProductSpecification(fields: Record<string, unknown>): string {
-  const derived = str(fields['规格名称'])
-  if (derived && derived !== '待完善规格') return derived
-
-  const packageUnit = str(fields['包装单位'])
-  const contentAmount = num(fields['每包装净含量'])
-  const contentUnit = str(fields['计量单位'])
-  if (contentAmount !== null && contentUnit) {
-    return `${contentAmount} ${contentUnit}${packageUnit ? `/${packageUnit}` : ''}`
-  }
-
-  const netWeightAmount = num(fields['每包装净重'])
-  const netWeightUnit = str(fields['净重单位'])
-  if (netWeightAmount !== null && netWeightUnit) {
-    return `${netWeightAmount} ${netWeightUnit}${packageUnit ? `/${packageUnit}` : ''}`
-  }
-
-  return str(fields['规格型号'] ?? fields['包装规格'])
-}
+export const extractProductSpecification = extractFolioProductSpecification
 
 export function isUnifiedFolioProduct(record: CoreFolioRecord): boolean {
   return record.kind === 'products' && str(record.fields['产品全名']).length > 0
@@ -100,20 +87,38 @@ export async function assertCoreFolioReadable(pool: CoreQueryable): Promise<void
   await pool.query('select 1 from folio.contracts limit 0')
 }
 
-function isCustomerEntity(record: CoreFolioRecord): boolean {
-  return (
-    record.kind === 'entities' &&
-    strArray(record.fields['主体用途']).includes('往来主体') &&
-    strArray(record.fields['往来角色']).includes('客户')
+const isCustomerEntity = isFolioCustomerEntity
+const isServiceCompanyEntity = isFolioOwnEntity
+const isUpstreamCompanyEntity = isFolioSupplierEntity
+
+export async function listCoreFolioCustomerOptions(
+  pool: CoreQueryable,
+): Promise<Array<{ id: string; name: string; shortName: string; status: 'active' }>> {
+  const result = await pool.query<{
+    id: string
+    kind: string
+    availability: string
+    fields: Record<string, unknown>
+  }>(
+    `select id, kind, availability, fields
+     from folio.records
+     where kind = 'entities' and availability = 'available'
+     order by code asc nulls last, id asc`,
   )
-}
-
-function isServiceCompanyEntity(record: CoreFolioRecord): boolean {
-  return record.kind === 'entities' && strArray(record.fields['主体用途']).includes('我方主体')
-}
-
-function isUpstreamCompanyEntity(record: CoreFolioRecord): boolean {
-  return record.kind === 'entities' && strArray(record.fields['往来角色']).includes('供应商')
+  const customers: Array<{ id: string; name: string; shortName: string; status: 'active' }> = []
+  for (const row of result.rows) {
+    const rec = { kind: row.kind, availability: row.availability, fields: row.fields ?? {} }
+    if (!isCustomerEntity(rec) || !isRecordActive(rec)) continue
+    const name = folioEntityName(rec.fields)
+    if (!name) continue
+    customers.push({
+      id: row.id,
+      name,
+      shortName: folioEntityShortName(rec.fields),
+      status: 'active',
+    })
+  }
+  return customers
 }
 
 function groupIdsForRecord(record: CoreFolioRecord | undefined): string[] {
@@ -379,12 +384,12 @@ export function applyCoreMasterDataOverlay(
   for (const rec of catalog.records) {
     if (!isCustomerEntity(rec) || !isRecordActive(rec)) continue
     if (allowedCustomerIds && !allowedCustomerIds.has(rec.id)) continue
-    const name = str(rec.fields['全名'])
+    const name = folioEntityName(rec.fields)
     if (!name) continue
     customers.push({
       id: rec.id,
       name,
-      shortName: str(rec.fields['简称']) || name,
+      shortName: folioEntityShortName(rec.fields),
       pickupServiceCompanyId: '',
       deliveryServiceCompanyId: '',
     })
@@ -394,7 +399,7 @@ export function applyCoreMasterDataOverlay(
   const serviceCompanies: ServiceCompanyRecord[] = []
   for (const rec of catalog.records) {
     if (!isServiceCompanyEntity(rec) || !isRecordActive(rec)) continue
-    const name = str(rec.fields['全名'])
+    const name = folioEntityName(rec.fields)
     if (!name) continue
     const legacyIds = folioToLegacyIds.get(`service_companies:${rec.id}`) ?? []
     if (isRestrictedUser && user) {
@@ -408,16 +413,16 @@ export function applyCoreMasterDataOverlay(
         continue
       }
     }
-    serviceCompanies.push({ id: rec.id, name, shortName: str(rec.fields['简称']) || name })
+    serviceCompanies.push({ id: rec.id, name, shortName: folioEntityShortName(rec.fields) })
   }
 
   // 3. Upstream companies: purely active Folio supplier entities keyed by Folio UUID
   const upstreamCompanies: UpstreamCompanyRecord[] = []
   for (const rec of catalog.records) {
     if (!isUpstreamCompanyEntity(rec) || !isRecordActive(rec)) continue
-    const name = str(rec.fields['全名'])
+    const name = folioEntityName(rec.fields)
     if (!name) continue
-    upstreamCompanies.push({ id: rec.id, name, shortName: str(rec.fields['简称']) || name })
+    upstreamCompanies.push({ id: rec.id, name, shortName: folioEntityShortName(rec.fields) })
   }
 
   // 4. Products: purely active Folio products keyed by Folio UUID + FormDesk-only product settings
@@ -425,7 +430,7 @@ export function applyCoreMasterDataOverlay(
   const products: ProductRecord[] = []
   for (const rec of catalog.records) {
     if (rec.kind !== 'products' || !isRecordActive(rec)) continue
-    const officialName = str(rec.fields['产品全名'] ?? rec.fields['产品名称'])
+    const officialName = folioProductName(rec.fields)
     if (!officialName) continue
     const legacyIds = folioToLegacyIds.get(`products:${rec.id}`) ?? []
     const custom =
@@ -445,19 +450,14 @@ export function applyCoreMasterDataOverlay(
   const warehouseCustomerLinks = repository?.listWarehouseCustomerLinks?.() ?? {}
   const supplierOnlyGroupIds = new Set(
     catalog.records
-      .filter(
-        (rec) =>
-          rec.kind === 'groups' &&
-          strArray(rec.fields['往来角色']).includes('供应商') &&
-          !strArray(rec.fields['往来角色']).includes('客户'),
-      )
+      .filter((rec) => isFolioSupplierOnlyGroup(rec))
       .map((rec) => rec.id),
   )
 
   const warehouses: WarehouseRecord[] = []
   for (const rec of catalog.records) {
     if (rec.kind !== 'locations' || !isRecordActive(rec)) continue
-    const locationGroups = strArray(rec.fields['所属集团'])
+    const locationGroups = folioLinkedGroupIds(rec.fields)
     if (locationGroups.some((gid) => supplierOnlyGroupIds.has(gid))) continue
     const legacyIds = folioToLegacyIds.get(`warehouses:${rec.id}`) ?? []
     const linkedRawCustomer =
@@ -476,12 +476,12 @@ export function applyCoreMasterDataOverlay(
       const directCustomerAllowed = Boolean(mappedCustomerId && allowedCustomerIds?.has(mappedCustomerId))
       if (!groupAllowed && !directCustomerAllowed) continue
     }
-    const warehouseName = str(rec.fields['仓库名称'])
+    const warehouseName = folioLocationName(rec.fields)
     if (!warehouseName) continue
     warehouses.push({
       id: rec.id,
       customerId: mappedCustomerId,
-      destinationName: str(rec.fields['所在地区']) || warehouseName,
+      destinationName: folioLocationRegion(rec.fields) || warehouseName,
       warehouseName,
       receiverName: str(rec.fields['联系人'] ?? rec.fields['收货联系人']),
       receiverPhone: str(rec.fields['联系电话'] ?? rec.fields['收货电话']),
@@ -514,7 +514,7 @@ export function applyCoreMasterDataOverlay(
         linkedCustomer ||
         (contract.customerGroupId ? groupToCustomerId.get(contract.customerGroupId) ?? '' : '')
       const groupRec = contract.customerGroupId ? byId.get(contract.customerGroupId) : undefined
-      const customerGroupName = groupRec ? str(groupRec.fields['集团名称']) : undefined
+      const customerGroupName = groupRec ? folioGroupName(groupRec.fields) || undefined : undefined
       return {
         ...contract,
         customerId: mappedCustomerId,

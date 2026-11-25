@@ -73,6 +73,19 @@ async function shutdown() {
   } catch (error) {
     console.error('PassAuth shutdown failed', error)
     process.exitCode = 1
+  } finally {
+    try {
+      feishuIdentity?.close()
+    } catch (error) {
+      console.error('PassAuth feishu identity close failed', error)
+      process.exitCode = 1
+    }
+    try {
+      repository.close()
+    } catch (error) {
+      console.error('PassAuth repository close failed', error)
+      process.exitCode = 1
+    }
   }
 }
 process.once('SIGTERM', () => { void shutdown() })

@@ -537,11 +537,13 @@ replaceUserCustomerPermissions(this: FormDeskRuntimeRepository,
     userId: string,
     customerIds: string[] | undefined,
     audit?: CustomerPermissionAuditActor & { targetAuthUserId: string },
+    allowedCustomerIds?: ReadonlySet<string>,
   ) {
     const normalizedCustomerIds = [...new Set(customerIds ?? [])]
     const oldCustomerIds = audit ? this.listCustomerIdsForUser(userId) : []
 
     normalizedCustomerIds.forEach((customerId) => {
+      if (allowedCustomerIds?.has(customerId)) return
       const existing = this.db.prepare('select id from customers where id = ?').get(customerId)
 
       if (!existing) {
@@ -603,6 +605,7 @@ setUserCustomerPermissionsByAuthUserId(this: FormDeskRuntimeRepository,
     authUserId: string,
     customerIds: string[],
     actor?: CustomerPermissionAuditActor,
+    allowedCustomerIds?: ReadonlySet<string>,
   ): UserRecord {
     const user = this.getUserByAuthUserId(authUserId)
 
@@ -623,7 +626,7 @@ setUserCustomerPermissionsByAuthUserId(this: FormDeskRuntimeRepository,
       throw new HttpError(400, 'actorAuthUserId 必须是非空字符串')
     }
 
-    this.replaceUserCustomerPermissions(user.id, customerIds, normalizedActor)
+    this.replaceUserCustomerPermissions(user.id, customerIds, normalizedActor, allowedCustomerIds)
     this.bumpDataVersion()
 
     const updatedUser = this.getUserByAuthUserId(authUserId)

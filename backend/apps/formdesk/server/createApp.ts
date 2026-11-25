@@ -6,6 +6,7 @@ parsePlatformAuthMode,
 permissionDebugCookieName,READ_ONLY_PREVIEW_COOKIE,type PlatformAuthMode,
 type VerifyPlatformModuleAccess
 } from '@trada/shared/moduleAccess'
+import { getTradaApp } from '@trada/shared/appManifest'
 import { tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 import express from 'express'
 import { resolveDocument } from '../shared/documentResolver.js'
@@ -76,9 +77,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     return fetchCoreFolioCatalog(corePool, repository)
   }
 
+  const appDefinition = getTradaApp('formdesk')
+  app.get('/api/health', (_request, response) => {
+    response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled })
+  })
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
-  app.use('/internal', createModuleAdminRoutes(repository, internalPlatformToken))
+  app.use('/internal', createModuleAdminRoutes(repository, internalPlatformToken, { corePool }))
   app.use('/api', (request, response, next) => {
     if (isRetiredApiPath(request.path)) {
       response.status(404).json({ message: '接口不存在' })

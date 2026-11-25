@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite'
+import { openTradaSqlite } from '@trada/backend-kit/sqlite'
 
 const DEFAULT_ACQUISITION_TIMEOUT_MS = 30_000
 const DEFAULT_RETRY_INTERVAL_MS = 10
@@ -165,7 +165,7 @@ export function createPlatformAdminOperationLock(
     }
   }
 
-  const openDatabase = options.openDatabase ?? ((sqlitePath: string) => new DatabaseSync(sqlitePath))
+  const openDatabase = options.openDatabase ?? ((sqlitePath: string) => openTradaSqlite(sqlitePath, { wal: false, busyTimeoutMs: 0 }))
   const closeDatabase = options.closeDatabase ?? ((database: LockDatabase) => database.close())
   const database = openDatabase(platformAdminOperationLockPath(options.sqlitePath))
   let physicallyClosed = false

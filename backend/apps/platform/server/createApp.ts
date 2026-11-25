@@ -1,6 +1,7 @@
 import { SharedIdentityError } from '@trada/feishu-identity'
 import express from 'express'
 
+import { getTradaApp } from '@trada/shared/appManifest'
 import { PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, READ_ONLY_PREVIEW_COOKIE } from '@trada/shared/moduleAccess'
 import { tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 import { registerAccountPermissionRoutes } from './accountPermissionRoutes.js'
@@ -53,6 +54,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   // The encrypted Feishu signature covers the exact request bytes. Mount its
   // opaque router before any JSON parser or session middleware changes them.
   if (options.feishuIngress) app.use('/api/passauth/integrations/feishu/events', options.feishuIngress)
+  const appDefinition = getTradaApp('passauth')
+  app.get('/api/health', (_request, response) => {
+    response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled })
+  })
   app.use(express.json({ limit: '1mb' }))
 
   app.use((request, response, next) => {

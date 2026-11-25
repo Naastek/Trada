@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite'
+import { openTradaSqlite } from '@trada/backend-kit/sqlite'
 import { createCapabilityPermissions, type CapabilityPermissions } from './capabilityPermissions.js'
 import { randomInt, randomUUID } from 'node:crypto'
 
@@ -69,7 +69,7 @@ function prepareNext(task: Task, actor: Actor, action: string, kind: 'content' |
 
 export function createRepository(options: RepositoryOptions = {}): Repository {
   if (process.env.NODE_ENV !== 'test' && !options.permissionSqlitePath) throw new Error('Buttercheck requires a durable permission database path')
-  const permissionDb = new DatabaseSync(options.permissionSqlitePath ?? ':memory:')
+  const permissionDb = openTradaSqlite(options.permissionSqlitePath ?? ':memory:')
   const permissionTables = permissionDb.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%'").all().map(row => row.name)
   if ((['production', 'staging'].includes(process.env.NODE_ENV ?? '') && permissionTables.length !== 2) || permissionTables.some(name => !['buttercheck_capability_overrides', 'buttercheck_capability_audit'].includes(String(name))) || (permissionTables.length !== 0 && permissionTables.length !== 2)) {
     permissionDb.close(); throw new Error('Buttercheck permission database identity mismatch')

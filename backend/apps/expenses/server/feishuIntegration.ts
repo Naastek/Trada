@@ -1,7 +1,8 @@
 import type { IdentityBridge,IdentityConnection } from '@trada/feishu-identity'
 import { createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { DatabaseSync } from 'node:sqlite'
+import { openTradaSqlite } from '@trada/backend-kit/sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import { createExpensesFeishuApi,errorText,FeishuCreateRejected,type FeishuApi } from './feishuApi.js'
 import { buildConnectFields } from './feishuConnectFields.js'
 import { validateDefinition } from './feishuDefinitionValidation.js'
@@ -53,23 +54,25 @@ export class ExpensesFeishuIntegration {
   private sharedProjectionReady = false
   private sharedIdentityValidated = false
   private readonly db: DatabaseSync
+  private readonly ownsConnection: boolean
   private readonly encryptionKey: Buffer
   private readonly activityMetadataCache = new Map<string, { expiresAt: number; value?: ReturnType<typeof activityMetadata>; inFlight?: Promise<ReturnType<typeof activityMetadata>> }>()
   constructor(
-    sqlitePath: string,
+    sqlitePathOrDb: string | DatabaseSync,
     private readonly repository: Repository,
     encryptionSecret: string,
     private readonly api: FeishuApi = createExpensesFeishuApi(),
     private readonly options: { now?: () => Date; pdfFontPath?: string; readPdfFile?: (path: string) => Promise<Buffer>; connectMetadataBudgetMs?: number; storageDir?: string } = {},
   ) {
-    this.db = new DatabaseSync(sqlitePath)
+    this.ownsConnection = typeof sqlitePathOrDb === 'string'
+    this.db = typeof sqlitePathOrDb === 'string' ? openTradaSqlite(sqlitePathOrDb) : sqlitePathOrDb
     this.sharedProjectionReady = Boolean(this.db.prepare("select 1 from sqlite_master where name='expenses_shared_identity_projection' and type='table'").get())
     this.encryptionKey = createHash('sha256').update(encryptionSecret).digest()
     initializeFeishuStorage(this.db)
     recoverFeishuState(this.db, this.repository, () => this.timestamp(), (submission, actor) => this.completeSubmissionAudit(submission, actor))
   }
 
-  close() { this.db.close() }
+  close() { if (this.ownsConnection) this.db.close() }
   private timestamp() { return (this.options.now?.() ?? new Date()).toISOString() }
   private writeAudit(actor: ExpensesActor, action: string, summary: string) {
     this.db.prepare('insert into expenses_audit_logs (id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at) values (?, ?, ?, ?, null, ?, ?)')

@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
+import { openTradaSqlite } from '@trada/backend-kit/sqlite'
 import { DatabaseSync } from 'node:sqlite'
 
 
@@ -65,11 +66,12 @@ function createId(prefix: string) {
 }
 
 export function createFeishuStore(
-  sqlitePath: string,
+  sqlitePathOrDb: string | DatabaseSync,
   repository: Repository,
   encryptionSecret = 'seal-feishu-local-development-key',
 ): FeishuStore {
-  const db = new DatabaseSync(sqlitePath)
+  const ownsConnection = typeof sqlitePathOrDb === 'string'
+  const db = typeof sqlitePathOrDb === 'string' ? openTradaSqlite(sqlitePathOrDb) : sqlitePathOrDb
   let sharedProjectionReady=Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='seal_shared_identity_projection'").get())
   let sharedIdentityValidated=false
   const encryptionKey = createHash('sha256').update(encryptionSecret).digest()
@@ -281,7 +283,7 @@ export function createFeishuStore(
       }catch(error){db.exec('rollback');throw error}
     },
     close() {
-      db.close()
+      if (ownsConnection) db.close()
     },
     listConnectionConfigs() {
       const rows = db.prepare('select * from seal_feishu_connections order by name, id').all() as unknown as ConnectionConfigRow[]

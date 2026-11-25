@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { openTradaSqlite } from '@trada/backend-kit/sqlite'
 
 import type { CalculationInput, CalculationResult } from './calculation.js'
 import { HttpError } from './httpError.js'
@@ -24,10 +24,8 @@ function row(row: Record<string, unknown>): SavedCalculation {
 }
 
 export function createRepository(sqlitePath: string): Repository {
-  const db = new DatabaseSync(sqlitePath)
+  const db = openTradaSqlite(sqlitePath)
   db.exec(`
-    pragma journal_mode = WAL;
-    pragma foreign_keys = on;
     create table if not exists calculator_saved_calculations (
       id text primary key, owner_auth_user_id text not null, name text not null,
       input_json text not null, result_json text not null, created_at text not null, updated_at text not null

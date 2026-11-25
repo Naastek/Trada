@@ -3,6 +3,7 @@ import { createRepositoryOrgRoles } from './repositoryOrgRoles.js'
 import { TRUSTED_DEVICE_IDLE_TIMEOUT_MS } from './repositorySessionConstants.js'
 import { createRepositoryLoginThrottle } from './repositoryLoginThrottle.js'
 import { nowIso, sessionExpiresAt, idleCutoffIso, absoluteCutoffIso, createId, normalizeDisplayName, normalizeRoleLabel, toAccount, toModuleGrant, profileSyncSnapshot, profileSyncSnapshotsEqual, moduleGrantsEqual, toAuditLog, toLoginRecord, passwordMatchesAccount, type AccountRow, type ProfileSyncTargetRow, type ModuleGrantRow, type AuditLogRow } from './repositoryMapping.js'
+import { openTradaSqlite } from '@trada/backend-kit/sqlite'
 import { DatabaseSync } from 'node:sqlite'
 import { hashPasswordAsync } from '../auth/password.js'
 import { createSessionToken, hashSessionToken } from '../auth/session.js'
@@ -95,7 +96,7 @@ export { PlatformCommitOutcomeUnknownError }
 export { toPublicAccount } from './publicAccount.js'
 export function createRepository(options: CreateRepositoryOptions): PlatformRepository {
   const { sqlitePath } = options
-  const db = new DatabaseSync(sqlitePath)
+  const db = openTradaSqlite(sqlitePath)
   const closeConnection = options.closeDatabase ?? ((database: DatabaseSync) => database.close())
   let physicallyClosed = false
   let tombstone: PlatformRepositoryUnavailableError | null = null
@@ -111,7 +112,6 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
   }
 
   try {
-    db.exec('pragma busy_timeout = 5000')
     migratePlatformDatabase(db)
   } catch (initializationFailure) {
     bestEffortCloseAfterInitializationFailure()

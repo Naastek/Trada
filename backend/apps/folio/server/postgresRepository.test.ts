@@ -99,6 +99,22 @@ describe('Core PG Folio backend', () => {
         .set('x-folio-service-token', 'label-secret')
       expect(labelRes.status).toBe(200)
       expect(labelRes.body.entities).toHaveLength(2)
+
+      // Capability overrides & audit log persistence
+      const capState = await repo.setCapabilityState('user-1', {
+        actorAuthUserId: 'admin-1',
+        targetIsPlatformAdmin: false,
+        deniedKeys: ['records.edit'],
+      })
+      expect(capState.deniedKeys).toEqual(['records.edit'])
+      expect(capState.effectivePermissionKeys).not.toContain('records.edit')
+
+      const auditRows = (await pool.query<{ action: string; target_type: string; target_id: string }>(
+        'SELECT action, target_type, target_id FROM folio.audit_logs ORDER BY created_at ASC',
+      )).rows
+      expect(auditRows.some((row) => row.action === 'record.created' && row.target_type === 'groups')).toBe(true)
+      expect(auditRows.some((row) => row.action === 'record.created' && row.target_type === 'contracts')).toBe(true)
+      expect(auditRows.some((row) => row.action === 'update_capabilities' && row.target_id === 'user-1')).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

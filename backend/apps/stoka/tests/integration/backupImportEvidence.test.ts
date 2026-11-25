@@ -75,7 +75,7 @@ describe('backup api', () => {
     // Reads and logout stay available, so the old session cannot deadlock the
     // operator out of the recovery flow.
     await request(restartedApp).get('/api/backups').set('Cookie', oldCookie).expect(200)
-    await request(restartedApp).get('/api/health').set('Cookie', oldCookie).expect(200, { ok: true })
+    await request(restartedApp).get('/api/health').set('Cookie', oldCookie).expect(200, { status: 'ok', app: 'stoka', runtimeEnabled: true, ok: true })
     await request(restartedApp).post('/api/auth/logout').set('Cookie', oldCookie).send({}).expect(200)
     await request(restartedApp).delete('/api/auth/permission-debug').set('Cookie', oldCookie).expect(200)
 

@@ -83,6 +83,11 @@ export function createFeishuIdentityStore(path: string, options: { requireExisti
     }
   }
   const db = options.requireExisting ? openExistingFeishuIdentityDatabase(path) : new DatabaseSync(path)
+  db.exec('pragma busy_timeout = 5000;')
+  if (path !== ':memory:') {
+    db.exec('pragma journal_mode = WAL;')
+  }
+  db.exec('pragma foreign_keys = ON;')
   const existingTables=db.prepare("select name from sqlite_master where type='table'").all() as {name:string}[]
   const ownedTables=new Set(['integration_identity_schema','feishu_person_identities','feishu_identity_connections','feishu_identity_evidence','feishu_identity_audit','feishu_identity_conflicts','feishu_identity_binding_intents'])
   if (existingTables.some(table=>!ownedTables.has(table.name))) {db.close();throw new SharedIdentityError(409,'共享身份必须使用独立数据库，不能复用账号或业务数据库')}

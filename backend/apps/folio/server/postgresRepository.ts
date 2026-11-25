@@ -44,7 +44,7 @@ import type {
   RecordChangeQuery,
   RecordRevision,
   UpdateRecordInput,
-} from './repository.js'
+} from './types.js'
 
 const EDITABLE_CAPABILITIES = CAPABILITY_CATALOG.filter((item) => !item.adminOnly).map((item) => item.key)
 
@@ -159,6 +159,33 @@ export class PostgresFolioRepository {
     }
   }
 
+  private async writeAuditLog(
+    executor: Pick<Pool, 'query'>,
+    input: {
+      actorAuthUserId: string
+      actorDisplayName?: string | null
+      action: string
+      targetType: string
+      targetId: string
+      details?: Record<string, unknown>
+    },
+  ): Promise<void> {
+    await executor.query(
+      `INSERT INTO folio.audit_logs (
+        id, actor_auth_user_id, actor_display_name, action, target_type, target_id, details
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+      [
+        randomUUID(),
+        input.actorAuthUserId,
+        input.actorDisplayName ?? null,
+        input.action,
+        input.targetType,
+        input.targetId,
+        JSON.stringify(input.details ?? {}),
+      ],
+    )
+  }
+
   async setCapabilityState(authUserId: string, input: unknown): Promise<CapabilityState> {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, '权限设置格式无效')
     const data = input as Record<string, unknown>
@@ -166,12 +193,24 @@ export class PostgresFolioRepository {
     const denied = Array.isArray(data.deniedKeys)
       ? data.deniedKeys.filter((k): k is string => typeof k === 'string' && EDITABLE_CAPABILITIES.includes(k))
       : []
-    await this.pool.query(
-      `INSERT INTO folio.capability_overrides (auth_user_id, allow, deny, updated_at)
-       VALUES ($1, '[]'::jsonb, $2::jsonb, now())
-       ON CONFLICT (auth_user_id) DO UPDATE SET deny = EXCLUDED.deny, updated_at = now()`,
-      [authUserId, JSON.stringify(denied)],
-    )
+    const actorAuthUserId = typeof data.actorAuthUserId === 'string' && data.actorAuthUserId.trim()
+      ? data.actorAuthUserId.trim()
+      : 'platform-admin'
+    await this.withTx(async (client) => {
+      await client.query(
+        `INSERT INTO folio.capability_overrides (auth_user_id, allow, deny, updated_at)
+         VALUES ($1, '[]'::jsonb, $2::jsonb, now())
+         ON CONFLICT (auth_user_id) DO UPDATE SET deny = EXCLUDED.deny, updated_at = now()`,
+        [authUserId, JSON.stringify(denied)],
+      )
+      await this.writeAuditLog(client, {
+        actorAuthUserId,
+        action: 'update_capabilities',
+        targetType: 'capability_override',
+        targetId: authUserId,
+        details: { deniedKeys: denied },
+      })
+    })
     return this.getCapabilityState(authUserId, false)
   }
 
@@ -306,6 +345,14 @@ export class PostgresFolioRepository {
           actorAuthUserId: input.actorAuthUserId,
           actorDisplayName: input.actorDisplayName ?? null,
         })
+        await this.writeAuditLog(client, {
+          actorAuthUserId: input.actorAuthUserId,
+          actorDisplayName: input.actorDisplayName ?? null,
+          action: 'record.created',
+          targetType: 'contracts',
+          targetId: contract.id,
+          details: { code: contract.code, version: contract.version },
+        })
         return contractToFolioRecord(contract)
       })
     }
@@ -344,6 +391,15 @@ export class PostgresFolioRepository {
           input.actorDisplayName ?? null,
         ],
       )
+
+      await this.writeAuditLog(client, {
+        actorAuthUserId: input.actorAuthUserId,
+        actorDisplayName: input.actorDisplayName ?? null,
+        action: 'record.created',
+        targetType: input.kind,
+        targetId: id,
+        details: { code, version: 1 },
+      })
 
       return {
         id,
@@ -395,6 +451,14 @@ export class PostgresFolioRepository {
             fileIds: files.map((f) => f.fileToken),
             actorAuthUserId: input.actorAuthUserId,
             actorDisplayName: input.actorDisplayName ?? null,
+          })
+          await this.writeAuditLog(client, {
+            actorAuthUserId: input.actorAuthUserId,
+            actorDisplayName: input.actorDisplayName ?? null,
+            action: 'record.updated',
+            targetType: 'contracts',
+            targetId: updated.id,
+            details: { code: updated.code, version: updated.version },
           })
           return contractToFolioRecord(updated)
         } catch (error) {
@@ -457,6 +521,15 @@ export class PostgresFolioRepository {
           input.actorDisplayName ?? null,
         ],
       )
+
+      await this.writeAuditLog(client, {
+        actorAuthUserId: input.actorAuthUserId,
+        actorDisplayName: input.actorDisplayName ?? null,
+        action: 'record.updated',
+        targetType: input.kind,
+        targetId: input.id,
+        details: { code: existing.code, version: nextVersion },
+      })
 
       return {
         id: input.id,
@@ -644,6 +717,14 @@ export class PostgresFolioRepository {
          VALUES ($1, $2, $3::jsonb, $4, $5)`,
         [randomUUID(), id, JSON.stringify(contact), input.actorAuthUserId, input.actorDisplayName ?? null],
       )
+      await this.writeAuditLog(client, {
+        actorAuthUserId: input.actorAuthUserId,
+        actorDisplayName: input.actorDisplayName ?? null,
+        action: 'contact.created',
+        targetType: 'contacts',
+        targetId: id,
+        details: { entityId: contact.entityId, version: 1 },
+      })
       return contact
     })
   }
@@ -685,6 +766,14 @@ export class PostgresFolioRepository {
          VALUES ($1, $2, $3::jsonb, $4, $5)`,
         [randomUUID(), id, JSON.stringify(contact), input.actorAuthUserId, input.actorDisplayName ?? null],
       )
+      await this.writeAuditLog(client, {
+        actorAuthUserId: input.actorAuthUserId,
+        actorDisplayName: input.actorDisplayName ?? null,
+        action: 'contact.updated',
+        targetType: 'contacts',
+        targetId: id,
+        details: { entityId: contact.entityId, version: nextVersion },
+      })
       return contact
     })
   }

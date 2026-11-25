@@ -22,6 +22,14 @@
     "vitest": "^4.1.2"
   },
   "exports": {
+    "./capabilityPermissions": {
+      "types": "./dist/capabilityPermissions.d.ts",
+      "default": "./dist/capabilityPermissions.js"
+    },
+    "./httpError": {
+      "types": "./dist/httpError.d.ts",
+      "default": "./dist/httpError.js"
+    },
     "./internalToken": {
       "types": "./dist/internalToken.d.ts",
       "default": "./dist/internalToken.js"
@@ -29,6 +37,10 @@
     "./passauthRequest": {
       "types": "./dist/passauthRequest.d.ts",
       "default": "./dist/passauthRequest.js"
+    },
+    "./sqlite": {
+      "types": "./dist/sqlite.d.ts",
+      "default": "./dist/sqlite.js"
     }
   },
   "files": ["dist"]

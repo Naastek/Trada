@@ -1,4 +1,5 @@
 import { SharedIdentityError } from '@trada/feishu-identity'
+import { getTradaApp } from '@trada/shared/appManifest'
 import { tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 import express from 'express'
 import { randomUUID } from 'node:crypto'
@@ -39,6 +40,10 @@ export interface CreateAppOptions extends AuthOptions {
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
   const app = express()
   app.disable('x-powered-by')
+  const appDefinition = getTradaApp('seal')
+  app.get('/api/health', (_request, response) => {
+    response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled })
+  })
   app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   const pdfConverter = options.pdfConverter ?? createPdfConverter()
   const pdfRenderer = options.pdfRenderer ?? renderSealedPdf

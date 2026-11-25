@@ -20,7 +20,7 @@ const listEligibleSealUsers = config.platformAuthVerifyUrl
     })
   : undefined
 const feishuStore = createFeishuStore(
-  config.sqlitePath,
+  repository.sqliteDb ?? config.sqlitePath,
   repository,
   config.feishuConfigEncryptionKey,
 )

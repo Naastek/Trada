@@ -1,3 +1,4 @@
+import type { DatabaseSync } from 'node:sqlite'
 import type { CapabilityPermissions } from './capabilityPermissions.js'
 import type { InvoiceType } from './invoiceTax.js'
 import type { CustomCategory, CustomItemType, RuleSet } from './ruleEngine.js'
@@ -39,6 +40,7 @@ export interface BatchException { id: string; batch_id: string; batch_item_id: s
 export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; recognitionMethod?: RecognitionMethod; contentSha256: string; invoiceIdentity: string | null; extractedText?: string; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'confirmed' | 'exception'; amountCents?: number | null; amountVerificationStatus?: AmountVerificationStatus; invoiceType?: InvoiceType; taxAmountCents?: number | null; /** Accepted from legacy internal callers but intentionally ignored. */ reimbursementPerson?: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
 export interface UploadBatchAttachment { id: string; kind: 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; contentSha256: string }
 export interface Repository {
+  readonly sqliteDb?: DatabaseSync
   permissions: CapabilityPermissions
   close(): void; checkHealth(): void; checkMutableBatch(batchId: string, ownerAuthUserId: string): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; listRuleBackups(): RuleBackupSummary[]; getRuleBackup(id: string): RuleBackup | undefined; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
   reclassifyRuleAffectedInvoices(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
