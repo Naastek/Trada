@@ -1,16 +1,19 @@
 import { useEffect } from "react";
 import { type Bootstrap,type BusinessPortfolio,type CustomerGroup,type LegalContract,type OwnEntity,type TradeDeal } from "../api";
 import { FolioCreateModal } from "../FolioCreateModal";
-import { openFolioDirectory,type RicherBindingTable } from "../folioNavigation";
+import { type RicherBindingTable } from "../folioNavigation";
 import { MasterDataWorkflowModal } from "../MasterDataWorkflowModal";
 import { SettlementWorkflowModal } from "../SettlementWorkflowModal";
 import { masterDataWorkflowKinds,settlementWorkflowKinds,type ModalKind,type Selection } from "../workflowTypes";
+import { type View } from "../workspaceModel";
 import { WorkflowModalContent } from "./WorkflowModalContent";
 
 export function WorkflowModal(props: {
   boot: Bootstrap;
   selection: Selection;
   onClose: () => void;
+  onNavigate?: (view: View) => void;
+  onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void;
   onOwnEntityCreated: (ownEntity: OwnEntity) => void;
   onCustomerGroupCreated: (customerGroup: CustomerGroup) => void;
   onBusinessPortfolioCreated?: (portfolio: BusinessPortfolio) => void;
@@ -25,10 +28,10 @@ export function WorkflowModal(props: {
     const table: RicherBindingTable = props.selection.kind === "party" ? "parties"
       : props.selection.kind === "customerGroup" ? "customer_groups"
       : props.selection.kind === "ownEntity" ? "own_entities" : "products";
-    return <FolioCreateModal table={table} onClose={props.onClose} onCreated={() => props.onSaved("已写入 Folio 资料库，可立即选用")} />;
+    return <FolioCreateModal table={table} onClose={props.onClose} onCreated={() => props.onSaved("资料已保存，可立即选用")} />;
   }
   if (props.selection.kind && folioDirectoryKinds.has(props.selection.kind)) {
-    return <FolioRedirect kind={props.selection.kind} onClose={props.onClose} />;
+    return <FolioRedirect kind={props.selection.kind} onClose={props.onClose} onNavigate={props.onNavigate} />;
   }
   if (props.selection.kind && masterDataWorkflowKinds.has(props.selection.kind)) {
     return <MasterDataWorkflowModal {...props} />;
@@ -47,13 +50,13 @@ const folioDirectoryKinds = new Set<NonNullable<ModalKind>>([
   "partyEdit", "customerGroupEdit", "ownEntityEdit", "productEdit",
 ]);
 
-function FolioRedirect({ kind, onClose }: { kind: NonNullable<ModalKind>; onClose: () => void }) {
+function FolioRedirect({ kind, onClose, onNavigate }: { kind: NonNullable<ModalKind>; onClose: () => void; onNavigate?: (view: View) => void }) {
   useEffect(() => {
-    const table: RicherBindingTable = kind === "partyEdit" ? "parties"
-      : kind === "customerGroupEdit" ? "customer_groups"
-      : kind === "ownEntityEdit" ? "own_entities" : "products";
+    const targetView: View = kind === "partyEdit" ? "folioCounterparties"
+      : kind === "customerGroupEdit" ? "folioGroups"
+      : kind === "ownEntityEdit" ? "folioOwnEntities" : "folioProducts";
     onClose();
-    openFolioDirectory(table);
-  }, [kind, onClose]);
+    onNavigate?.(targetView);
+  }, [kind, onClose, onNavigate]);
   return null;
 }

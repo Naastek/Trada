@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react"
-import { Archive, ArrowLeft, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react"
+import { Archive, ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
@@ -16,7 +16,6 @@ import {
 import { BusinessDealDocuments } from "../BusinessDealRecords"
 import { Metric, Status, Table } from "../components/WorkspacePrimitives"
 import { useDeleteResolution } from "../deleteContext"
-import { folioHomeUrl } from "../folioNavigation"
 import { notify } from "../toast"
 import { type Selection } from "../workflowTypes"
 import {
@@ -62,6 +61,7 @@ export function DealsView({
   onNavigate,
   onNavigateToGlobalLedger,
   onBusinessMapDealSelectedChange,
+  onOpenFolioContract,
   onOpen,
   onReload,
 }: {
@@ -73,6 +73,7 @@ export function DealsView({
   onNavigate: (view: View) => void
   onNavigateToGlobalLedger: (tab: GlobalLedgerTab) => void
   onBusinessMapDealSelectedChange: (selected: boolean) => void
+  onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void
   onOpen: (selection: Selection) => void
   onReload: () => void
 }) {
@@ -231,7 +232,7 @@ export function DealsView({
 
         {detailTab === "overview" ? (
           <Stack>
-            <Panel title="项目经营测算" titleHint="基于当前项目下已登记的采购与销售合同测算（多币种分列）。">
+            <Panel title="项目经营测算">
               <div className="richer-metrics">
                 <Metric label="采购 / 销售合同" value={`${purchaseContracts.length} 采 / ${saleContracts.length} 销`} note={`共 ${dealContracts.length} 份真实合同`} />
                 <Metric label="预计合同销售额" value={primaryAnalysis ? formatAmount(primaryAnalysis.revenueAmount, primaryAnalysis.currency) : "—"} note={primaryAnalysis ? primaryAnalysis.currency : "待补销售合同条款"} />
@@ -268,6 +269,7 @@ export function DealsView({
             onNavigate={onNavigate}
             onNavigateToBusinessDeal={(deal, tab) => openProject(deal, toDetailTab(tab))}
             onNavigateToGlobalLedger={() => onNavigateToGlobalLedger("contracts")}
+            onOpenFolioContract={onOpenFolioContract}
             onOpen={onOpen}
             onReload={onReload}
           />
@@ -277,7 +279,6 @@ export function DealsView({
           <Stack>
             <Panel
               title={`项目费用（${dealCosts.length}）`}
-              titleHint="可直接挂在业务项目下记账，不再强制要求先建立背靠背采销关系；收到对账单后可登记实际金额冲抵预估。"
               actions={
                 isActive && boot.capabilities.manageContracts ? (
                   <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "otherCost", deal: selectedDeal })}>
@@ -350,29 +351,16 @@ export function DealsView({
 
   return (
     <Stack>
-      <Panel
-        title="业务项目总览"
-        titleHint="每个客户集团下的合作主题建为一个业务项目（如「正新集团 · 薯条」），采销合同、报价与项目费用统一归属该项目。"
-        actions={
-          <PageActions>
-            <a className="button button--secondary" href={folioHomeUrl()} target="_blank" rel="noreferrer">
-              <ExternalLink aria-hidden="true" size={14} /> 打开 Folio 资料中心
-            </a>
-          </PageActions>
-        }
-      >
+      <Panel title="业务项目总览">
         <div className="richer-metrics">
           <Metric label="进行中项目" value={`${activeCount} 个`} note={`已归档 ${closedCount} 个`} />
-          <Metric label="覆盖往来集团" value={`${groupCount} 个`} note="按集团归类项目" />
-          <Metric label="已登记合同" value={`${boot.legalContracts.length} 份`} note="严格 1:1 对齐 Folio" />
-          <Metric label="项目费用条目" value={`${boot.otherCosts.length} 笔`} note="项目直挂与关联费用" />
+          <Metric label="覆盖往来集团" value={`${groupCount} 个`} />
+          <Metric label="已登记合同" value={`${boot.legalContracts.length} 份`} />
+          <Metric label="项目费用条目" value={`${boot.otherCosts.length} 笔`} />
         </div>
       </Panel>
 
-      <Panel
-        title={`业务项目列表（${filteredDeals.length}）`}
-        titleHint="点击项目名称进入项目详情，可集中管理该项目的采购/销售合同、分产品报价及项目费用。"
-      >
+      <Panel title={`业务项目列表（${filteredDeals.length}）`}>
         <TableToolbar
           label="筛选业务项目"
           summary={`${filteredDeals.length} 个项目`}

@@ -7,9 +7,21 @@ export type View =
   | "analysis"
   | "business"
   | "globalLedger"
-  | "masterData"
+  | "folioGroups"
+  | "folioCounterparties"
+  | "folioOwnEntities"
+  | "folioProducts"
+  | "folioContracts"
   | "access"
   | "settings";
+
+export const FOLIO_CATALOG_VIEWS = new Set<View>([
+  "folioGroups",
+  "folioCounterparties",
+  "folioOwnEntities",
+  "folioProducts",
+  "folioContracts",
+]);
 
 export type BusinessLedgerView = "current" | "full_cycle";
 

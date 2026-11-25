@@ -225,31 +225,40 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByRole('combobox', { name: '选择供应商往来主体' })).toHaveValue('p-s')
   })
 
-  it('routes unmatched recognized contract identities to embedded Folio create modal without creating local shared records', async () => {
+  it('routes unmatched recognized contract identities to native Folio create modal without iframe or local shared writes', async () => {
+    const folioBootstrap = {
+      actor: { authUserId: 'u-1', displayName: '林可', canEdit: true, isAdmin: true },
+      masterDataMode: 'core-db',
+      catalogs: [{ key: 'entities', label: '主体', nameField: '全名', fields: [{ name: '全名', type: 'text', required: true }, { name: '主体用途', type: 'multiSelect', options: ['我方主体', '往来主体'] }, { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商', '物流商'] }] }],
+      records: [],
+    }
     const recognition = { dealId: deal.id, direction: 'purchase' as const, fields: Object.fromEntries([...['contractNumber','orderReference','signedDate','effectiveDate','expiryDate','currency','quantity','unitPrice','taxBasis','taxRate','priceBasis','paymentDays','executionStartDate','executionEndDate'].map((key) => [key, { value: null, sourceText: null, confidence: 'low' as const }]), ...[['ownEntityName', { value: '识别我方主体', sourceText: '识别我方主体', confidence: 'high' as const }], ['ownEntityTaxId', { value: '91310000AI', sourceText: '91310000AI', confidence: 'high' as const }], ['counterpartyName', { value: '识别供应商', sourceText: '识别供应商', confidence: 'high' as const }], ['counterpartyTaxId', { value: '91320000AI', sourceText: '91320000AI', confidence: 'high' as const }]]]) as never, directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
-    const fetch = mockApi({ [`POST ${API}/contract-recognitions`]: { recognition } })
+    const fetch = mockApi({ [`POST ${API}/contract-recognitions`]: { recognition }, '/trada/folio/api/bootstrap': folioBootstrap })
     render(<App />); await screen.findByText('合同资金与利润摘要'); openContractEntry(); uploadContractForRecognition()
     fireEvent.click(await screen.findByRole('button', { name: '去 Folio 新增主体' }))
-    const ownEntityFrame = await screen.findByTitle('新增我方主体') as HTMLIFrameElement
-    expect(ownEntityFrame.src).toContain('/trada/folio/?embed=1&kind=entities&action=create')
-    expect(ownEntityFrame.src).toContain(encodeURIComponent('我方主体'))
-    fireEvent.click(within(ownEntityFrame.closest('[role="dialog"]') as HTMLElement).getByRole('button', { name: /关闭|Close/i }))
+    const ownEntityDialog = await screen.findByRole('dialog', { name: /新建主体/ })
+    expect(ownEntityDialog.querySelector('iframe')).toBeNull()
+    fireEvent.click(within(ownEntityDialog).getByRole('button', { name: '取消' }))
     fireEvent.click(screen.getByRole('button', { name: '去 Folio 新增往来主体' }))
-    const supplierFrame = await screen.findByTitle('新增供应商') as HTMLIFrameElement
-    expect(supplierFrame.src).toContain('/trada/folio/?embed=1&kind=entities&action=create')
-    expect(supplierFrame.src).toContain(encodeURIComponent('供应商'))
+    const supplierDialog = await screen.findByRole('dialog', { name: /新建主体/ })
+    expect(supplierDialog.querySelector('iframe')).toBeNull()
     expect(fetch.mock.calls.some(([input, init]) => [`${API}/own-entities`, `${API}/parties`].includes(String(input)) && init?.method === 'POST')).toBe(false)
   })
 
-  it('reviews every recognized value and sends unmatched counterparty creation to embedded Folio modal', async () => {
+  it('reviews every recognized value and sends unmatched counterparty creation to native Folio modal', async () => {
+    const folioBootstrap = {
+      actor: { authUserId: 'u-1', displayName: '林可', canEdit: true, isAdmin: true },
+      masterDataMode: 'core-db',
+      catalogs: [{ key: 'entities', label: '主体', nameField: '全名', fields: [{ name: '全名', type: 'text', required: true }, { name: '主体用途', type: 'multiSelect', options: ['我方主体', '往来主体'] }, { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商', '物流商'] }] }],
+      records: [],
+    }
     const field = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
     const recognition = { dealId: deal.id, direction: 'sale' as const, fields: { contractNumber: field('SO-AI'), orderReference: field(null), ownEntityName: field('上海自有贸易有限公司'), ownEntityTaxId: field('91310000TEST'), counterpartyName: field('识别客户公司'), counterpartyTaxId: field('91320000CUSTOMER'), signedDate: field(null), effectiveDate: field(null), expiryDate: field(null), currency: field('CNY'), quantity: field('10.000'), unitPrice: field('100.00'), totalAmount: field(null), taxBasis: field('tax_inclusive'), taxRate: field('13'), priceBasis: field('delivered'), paymentDays: field('30'), executionStartDate: field('2026-08-01'), executionEndDate: field('2026-08-31') }, directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: 'oe-1', partyId: null, partyMatchStatus: 'unresolved' as const } }
-    const fetch = mockApi({ [`POST ${API}/contract-recognitions`]: { recognition } })
+    const fetch = mockApi({ [`POST ${API}/contract-recognitions`]: { recognition }, '/trada/folio/api/bootstrap': folioBootstrap })
     render(<App />); await screen.findByText('合同资金与利润摘要'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ })); uploadContractForRecognition()
     expect(await screen.findByText('识别客户公司')).toBeInTheDocument(); fireEvent.click(screen.getByRole('button', { name: '去 Folio 新增客户' }))
-    const customerFrame = await screen.findByTitle('新增客户') as HTMLIFrameElement
-    expect(customerFrame.src).toContain('/trada/folio/?embed=1&kind=entities&action=create')
-    expect(customerFrame.src).toContain(encodeURIComponent('客户'))
+    const customerDialog = await screen.findByRole('dialog', { name: /新建主体/ })
+    expect(customerDialog.querySelector('iframe')).toBeNull()
     expect(fetch.mock.calls.some(([input, init]) => String(input) === `${API}/parties` && init?.method === 'POST')).toBe(false)
   })
 
@@ -319,7 +328,7 @@ describe('Richer management accounting workspace', () => {
     mockApi(); render(<App />)
     await screen.findByText('合同资金与利润摘要')
     openGlobalLedger()
-    await screen.findByRole('heading', { name: '合同管理', level: 2 })
+    await screen.findByRole('heading', { name: '合同列表', level: 2 })
     openContractEntry()
     selectContractBusiness()
     fireEvent.click(screen.getByRole('button', { name: '完成录入' }))
@@ -401,7 +410,7 @@ describe('Richer management accounting workspace', () => {
     const fetch = mockApi({ [`${API}/legal-contracts`]: { legalContracts: [framework] }, [`${API}/documents`]: { documents: [frameworkMain] }, [`POST ${API}/legal-contracts/${framework.id}/revisions`]: { legalContract: framework } }); render(<App />)
     await screen.findByText('合同资金与利润摘要'); openGlobalLedger()
     expect(screen.getByText('框架合同')).toBeInTheDocument()
-    expect(screen.getByText('合同正文未约定价格')).toBeInTheDocument()
+    expect(screen.getByText('待补报价')).toBeInTheDocument()
     expect(screen.getByText('无执行依据')).toBeInTheDocument()
     openContractActions('PO-FRAMEWORK')
     expect(screen.getByRole('menuitem', { name: '新增独立执行依据' })).toBeInTheDocument()
@@ -524,9 +533,9 @@ describe('Richer management accounting workspace', () => {
     await screen.findByText('合同资金与利润摘要'); fireEvent.click(screen.getByRole('button', { name: '资金与利润' }));
     const customerGroupFilter = screen.getByRole('combobox', { name: '选择客户集团' })
     fireEvent.click(customerGroupFilter); fireEvent.click(within(screen.getByRole('dialog', { name: '客户集团选择器' })).getByRole('option', { name: '广州往来集团' }))
-    expect(screen.getByText('正在更新资金与利润测算…')).toBeInTheDocument(); expect(screen.queryByRole('heading', { name: '多维度资金与利润查看' })).not.toBeInTheDocument()
+    expect(screen.getByText('正在更新资金与利润测算…')).toBeInTheDocument(); expect(screen.queryByRole('heading', { name: '多维度查看' })).not.toBeInTheDocument()
     resolveFiltered(new Response(JSON.stringify({ summary: reportingSummary }), { status: 200, headers: { 'content-type': 'application/json' } }))
-    expect(await screen.findByRole('heading', { name: '多维度资金与利润查看' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '多维度查看' })).toBeInTheDocument()
   })
 
 })

@@ -305,14 +305,13 @@ export function Reports({
       <DynamicSummary
         preferenceKey="contract-analysis"
         title={reporting.scope === "owner" ? "我的合同资金与利润摘要" : "合同资金与利润摘要"}
-        scopeLabel={activeFilterLabels.length ? activeFilterLabels.join("，") : "全部可见合同（无订单合同口径）"}
+        scopeLabel={activeFilterLabels.length ? activeFilterLabels.join("，") : "全部可见合同"}
         items={summaryItems}
         defaultVisibleCount={5}
       />
 
       <Panel
         title="筛选范围"
-        titleHint="基于已登记合同的产品、数量、金额、税率、账期和履行/生效时间测算；多币种严格分列不合并。"
         actions={
           <div className="richer-analysis-tools">
             <ChoiceSelectControl
@@ -409,15 +408,14 @@ export function Reports({
         ) : resultsReady ? (
           <EmptyState
             title="当前范围暂无已登记合同"
-            message="请先在左侧「业务录入」登记采购或销售合同电子档，录完后这里会自动展示预计资金需求与利润。"
+            message="请先前往「登记合同」录入采购或销售合同。"
           />
         ) : null}
       </Panel>
 
       {resultsReady && analysis.totalContractCount > 0 ? (
         <Panel
-          title="多维度资金与利润查看"
-          titleHint="切换「按合同」「按客户」「按时间」三个维度核对资金占用和利润情况。"
+          title="多维度查看"
           actions={
             <div className="richer-dimension-tabs" role="tablist" aria-label="查看维度">
               <button

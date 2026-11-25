@@ -86,7 +86,7 @@ export function SettlementWorkflowModal({ boot, selection, onClose, onSaved, onD
         if (!selection.period || !form.executionId || !form.amount.trim() || !form.reason.trim()) throw new Error("请完整填写调整。");
         await richerApi.addAdjustment(selection.period.id, { executionId: form.executionId, amount: form.amount, reason: form.reason });
       } else throw new Error("当前结算操作需要通过草稿提交。");
-      onSaved("保存成功，已刷新服务端证据。");
+      onSaved("结算已保存。");
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setSaving(false); }
   };

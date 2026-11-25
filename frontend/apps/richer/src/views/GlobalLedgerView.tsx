@@ -14,6 +14,7 @@ export function GlobalLedgerView({
   onContractViewModeChange,
   onNavigate,
   onNavigateToBusinessDeal,
+  onOpenFolioContract,
   onOpen,
   onReload,
   actions,
@@ -26,6 +27,7 @@ export function GlobalLedgerView({
   onContractViewModeChange: (view: ContractViewMode) => void
   onNavigate?: (view: View) => void
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
+  onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void
   onOpen: (selection: Selection) => void
   onReload: () => void
   actions?: ReactNode
@@ -55,6 +57,7 @@ export function GlobalLedgerView({
           onViewModeChange={onContractViewModeChange}
           onNavigate={onNavigate}
           onNavigateToBusinessDeal={onNavigateToBusinessDeal}
+          onOpenFolioContract={onOpenFolioContract}
           onOpen={onOpen}
           onReload={onReload}
         />

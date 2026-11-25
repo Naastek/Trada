@@ -26,10 +26,7 @@ export function OperationsView({ boot, onOpen, onNavigateToBusinessDeal }: { boo
   const executions = useMemo(() => boot.executions.filter((execution) => { const deal = dealsById.get(execution.dealId); return (!businessPortfolioId || deal?.businessPortfolioId === businessPortfolioId) && (!deferredQuery || `${deal ? dealBusinessPath(boot, deal) : execution.dealId} ${execution.reference}`.toLowerCase().includes(deferredQuery)); }), [boot, businessPortfolioId, dealsById, deferredQuery]);
   return (
     <Stack>
-      <Panel
-        title="订单记录"
-        titleHint="已执行数量来自订单；支持手填或 AI 识别，暂不支持 Excel 导入。"
-      >
+      <Panel title="订单记录">
         <div className="richer-filters"><SearchField ariaLabel="搜索订单" placeholder="搜索业务路径或订单号" value={query} onValueChange={setQuery} /><ChoiceSelectControl label="业务组" allLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} selectedValues={businessPortfolioId ? [businessPortfolioId] : []} onSelectedValuesChange={(values) => setBusinessPortfolioId(values[0] ?? "")} sortOptions={false} /></div>
         <ExecutionTable rows={executions} deals={boot.deals} legalContracts={boot.legalContracts} boot={boot} onOpen={onOpen} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />
       </Panel>

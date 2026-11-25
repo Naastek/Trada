@@ -1,5 +1,6 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
+import { folioApi, FOLIO_SESSION_EXPIRED_EVENT, FolioRecordEditorModal } from '../../../integrations/folioCatalog'
 import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
@@ -14,9 +15,9 @@ import { notifySessionRevoked,useIdleSessionGuard } from "@trada/ui/sessionGuard
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
-import { Page } from "@trada/ui/surfaces"
+import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
-import { BarChart3,BookOpenCheck,FilePenLine,FileText,Gauge,LogOut,Plus,RefreshCw,Settings,ShieldCheck } from "lucide-react"
+import { BarChart3,BookOpenCheck,BookUser,Building2,FilePenLine,FileText,Gauge,LogOut,Package,Plus,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
 import { DeleteResolutionProvider } from "./DeleteResolution"
@@ -24,12 +25,12 @@ import type { DeleteReference } from "./deletionPlan"
 import { inputDraftApi,type InputDraft } from "./inputDraftApi"
 import { ContractDetails } from "./ContractDetails"
 import { InputDraftList } from "./InputDraftList"
-import { notify } from "./toast"
+import { notify, RICHER_TOAST_EVENT } from "./toast"
 import { ViewContent } from "./views/ViewContent"
 import { selectionFromInputDraft } from "./workflowDraftState"
 import { WorkflowModal } from "./workflows/WorkflowModal"
 import { type Selection } from "./workflowTypes"
-import { downloadDocument, errorMessage, readBusinessMapLocation, replaceBusinessMapLocation, type BusinessLedgerView, type BusinessMapTab, type ContractViewMode, type GlobalLedgerTab, type View } from "./workspaceModel";
+import { downloadDocument, errorMessage, FOLIO_CATALOG_VIEWS, readBusinessMapLocation, replaceBusinessMapLocation, type BusinessLedgerView, type BusinessMapTab, type ContractViewMode, type GlobalLedgerTab, type View } from "./workspaceModel";
 
 type NavigationSubviews = {
   business: BusinessLedgerView;
@@ -68,7 +69,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   return null;
 }
 
-const NAV_GROUPS = ["核心业务", "系统管理"] as const;
+const NAV_GROUPS = ["核心业务", "共同资料 · Folio", "系统管理"] as const;
 const RICHER_APP_SWITCH_OPTIONS = appSwitchOptionsFor("richer");
 
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -84,6 +85,11 @@ const NAV: Array<{
   { view: "analysis", label: "资金与利润", icon: Gauge, group: "核心业务" },
   { view: "globalLedger", label: "合同管理", icon: FileText, group: "核心业务" },
   { view: "business", label: "业务项目", icon: BookOpenCheck, group: "核心业务" },
+  { view: "folioGroups", label: "往来集团", icon: Users, group: "共同资料 · Folio" },
+  { view: "folioCounterparties", label: "往来主体", icon: BookUser, group: "共同资料 · Folio" },
+  { view: "folioOwnEntities", label: "我方主体", icon: Building2, group: "共同资料 · Folio" },
+  { view: "folioProducts", label: "产品", icon: Package, group: "共同资料 · Folio" },
+  { view: "folioContracts", label: "合同原档", icon: ScrollText, group: "共同资料 · Folio" },
   { view: "access", label: "权限与审计", icon: ShieldCheck, group: "系统管理", gated: "audit" },
   { view: "settings", label: "系统设置", icon: Settings, group: "系统管理", gated: "systemSettings" },
 ];
@@ -107,7 +113,7 @@ function readNavigationState(): { requestedView: View | null; subviews: Navigati
   const requestedView = legacyTasksBookmark
     ? "business"
     : requestedViewValue === "masterData"
-      ? "settings"
+      ? "folioCounterparties"
     : requestedViewValue === "contracts" || requestedViewValue === "operations" || requestedViewValue === "settlements"
       ? "globalLedger"
       : NAV.some((item) => item.view === requestedViewValue) ? requestedViewValue as View : null;
@@ -173,7 +179,7 @@ function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
 function allowed(boot: Bootstrap, item: (typeof NAV)[number]) {
   return !item.gated ||
     (item.gated === "audit" && boot.capabilities.viewAudit) ||
-    (item.gated === "systemSettings" && (boot.capabilities.manageApiSettings || boot.capabilities.rebuildReporting || boot.capabilities.manageMasterData));
+    (item.gated === "systemSettings" && (boot.capabilities.manageApiSettings || boot.capabilities.manageMasterData));
 }
 
 function apiStatus(cause: unknown) {
@@ -197,6 +203,18 @@ export default function App() {
   const restoredDraftRef = useRef(false);
   const [logoutError, setLogoutError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
+  const [folioWorkspaceDirty, setFolioWorkspaceDirty] = useState(false);
+  const [folioRefreshError, setFolioRefreshError] = useState("");
+  const [folioContractRecordId, setFolioContractRecordId] = useState<string | null>(null);
+  const folioContractLookupSeq = useRef(0);
+  const { confirm: confirmExit, confirmDialog: exitConfirmDialog } = useConfirmDialog();
+  useEffect(() => {
+    const forwardFolioSessionExpired = () => {
+      window.dispatchEvent(new Event(RICHER_SESSION_EXPIRED_EVENT));
+    };
+    window.addEventListener(FOLIO_SESSION_EXPIRED_EVENT, forwardFolioSessionExpired);
+    return () => window.removeEventListener(FOLIO_SESSION_EXPIRED_EVENT, forwardFolioSessionExpired);
+  }, []);
   const sessionExpired = useIdleSessionGuard({
     checkSession: checkPassAuthSession,
     enabled: Boolean(boot) && !loggingOut,
@@ -214,6 +232,7 @@ export default function App() {
   const load = useCallback(async () => {
     try {
       const nextBoot = await refresh();
+      setFolioRefreshError("");
       if (!initialViewApplied.current) {
         initialViewApplied.current = true;
         const initialNav = NAV.filter((item) => allowed(nextBoot, item));
@@ -241,6 +260,7 @@ export default function App() {
   }, [load]);
   useEffect(() => {
     if (view !== "business") setBusinessMapDealSelected(false);
+    if (!FOLIO_CATALOG_VIEWS.has(view)) setFolioWorkspaceDirty(false);
   }, [view]);
   const nav = useMemo(
     () => (boot ? NAV.filter((item) => allowed(boot, item)) : []),
@@ -251,10 +271,28 @@ export default function App() {
     globalLedger: globalLedgerTab,
     contracts: contractViewMode,
   }), [businessLedgerView, contractViewMode, globalLedgerTab]);
+  const confirmFolioExitIfDirty = useCallback(async () => {
+    if (!FOLIO_CATALOG_VIEWS.has(view) || !folioWorkspaceDirty) return true;
+    return confirmExit({
+      title: "放弃未保存修改",
+      message: "当前共同资料修改尚未保存。继续切换页面将丢失这些修改。",
+      confirmLabel: "放弃修改",
+    });
+  }, [confirmExit, folioWorkspaceDirty, view]);
   const navigateToView = useCallback((nextView: View) => {
-    setView(nextView);
-    replaceNavigationState(nextView, navigationSubviews);
-  }, [navigationSubviews]);
+    if (nextView === view) return;
+    if (!FOLIO_CATALOG_VIEWS.has(view) || !folioWorkspaceDirty) {
+      setView(nextView);
+      replaceNavigationState(nextView, navigationSubviews);
+      return;
+    }
+    void confirmFolioExitIfDirty().then((allowedToLeave) => {
+      if (!allowedToLeave) return;
+      setFolioWorkspaceDirty(false);
+      setView(nextView);
+      replaceNavigationState(nextView, navigationSubviews);
+    });
+  }, [confirmFolioExitIfDirty, folioWorkspaceDirty, navigationSubviews, view]);
   const navigateToBusinessDeal = useCallback((deal: TradeDeal, tab: BusinessMapTab) => {
     replaceBusinessMapLocation({ customerGroupId: deal.customerGroupId ?? "", businessPortfolioId: deal.businessPortfolioId ?? "", dealId: deal.id, tab });
     setView("business");
@@ -315,6 +353,44 @@ export default function App() {
       setDraftResumeError(errorMessage(cause));
     }
   }, [load, navigationSubviews]);
+  const refreshAfterFolioMutation = useCallback(async () => {
+    setFolioRefreshError("");
+    try {
+      await refresh({ quiet: true, customerTitles: true });
+    } catch (cause) {
+      if ((cause instanceof DOMException && cause.name === "AbortError") || (cause && typeof cause === "object" && "name" in cause && (cause as { name?: string }).name === "AbortError")) {
+        return;
+      }
+      setFolioRefreshError(errorMessage(cause, "业务目录刷新失败，请重试。"));
+    }
+  }, [refresh]);
+  const openFolioContract = useCallback(async (target: { recordId?: string | null; code?: string | null }) => {
+    const directId = target.recordId?.trim();
+    if (directId) {
+      folioContractLookupSeq.current += 1;
+      setFolioContractRecordId(directId);
+      return;
+    }
+    const code = target.code?.trim();
+    if (!code) return;
+    const seq = ++folioContractLookupSeq.current;
+    try {
+      const folioBoot = await folioApi.bootstrap();
+      if (folioContractLookupSeq.current !== seq) return;
+      const normalized = code.toLowerCase();
+      const matched = folioBoot.records.find(
+        (record) => record.kind === "contracts" && (record.code?.trim().toLowerCase() === normalized || record.id === code),
+      );
+      if (matched) {
+        setFolioContractRecordId(matched.id);
+      } else {
+        notify(`未在共同资料中找到合同原档 ${code}`, "error");
+      }
+    } catch (cause) {
+      if (folioContractLookupSeq.current !== seq) return;
+      notify(errorMessage(cause, `无法打开合同原档 ${code}`), "error");
+    }
+  }, []);
   useEffect(() => {
     if (!boot || restoredDraftRef.current || isReadOnlyPreviewActive()) return;
     restoredDraftRef.current = true;
@@ -443,7 +519,7 @@ export default function App() {
     if (target.kind === "categories") openWorkflow({ kind: "categoryEdit", category: boot.categories.find(row => row.id === target.id) });
     if (target.kind === "entities") openWorkflow({ kind: "ownEntityEdit", ownEntity: boot.ownEntities.find(row => row.id === target.id) });
   };
-  const usesWorkspaceTabsPage = view === "globalLedger" || view === "entry";
+  const usesWorkspaceTabsPage = view === "globalLedger" || view === "entry" || FOLIO_CATALOG_VIEWS.has(view);
   const showDeletionNotices = !isReadOnlyPreviewActive();
   const showWorkflowActions = view !== "settings" && !(view === "business" && businessMapDealSelected);
   const pageActions = showDeletionNotices || showWorkflowActions ? (
@@ -459,6 +535,7 @@ export default function App() {
   ) : undefined;
   const viewNotices = <>
     {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}
+    {folioRefreshError ? <ErrorState title="资料已保存，业务目录刷新失败" message={folioRefreshError} action={<Button onClick={() => void refreshAfterFolioMutation()}>重试刷新</Button>} /> : null}
     {draftResumeError ? <ErrorState message={draftResumeError} action={<Button onClick={() => { setDraftResumeError(""); setDraftsOpen(true); }}>查看我的草稿</Button>} /> : null}
     {draftCompletionMessage ? <SuccessState message={draftCompletionMessage} /> : null}
   </>;
@@ -503,7 +580,9 @@ export default function App() {
     onBusinessPortfolioCreated={handleBusinessPortfolioCreated}
     onDealCreated={handleDealCreated}
     onReload={load}
-    onMasterDataReload={async () => { setBoot(await richerApi.bootstrap()); }}
+    onFolioDirtyChange={setFolioWorkspaceDirty}
+    onFolioRecordMutated={() => { void refreshAfterFolioMutation(); }}
+    onOpenFolioContract={(target) => { void openFolioContract(target); }}
     pageActions={usesWorkspaceTabsPage ? pageActions : undefined}
     pageNotices={usesWorkspaceTabsPage ? viewNotices : undefined}
   />;
@@ -560,12 +639,14 @@ export default function App() {
       <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={resumeDraft} onViewCompleted={(draft) => { void recoverCompletedDraft(draft); }} />
       {selection.kind === "contractDetails" && selection.contract ? <ContractDetails
         boot={boot} contract={boot.legalContracts.find(item => item.id === selection.contract?.id) ?? selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}
-        onClose={closeWorkflow} onOpen={openWorkflow} onReload={load} onGoToBusiness={deal => { closeWorkflow(); navigateToBusinessDeal(deal, "contracts"); }}
+        onClose={closeWorkflow} onOpen={openWorkflow} onReload={load} onGoToBusiness={deal => { closeWorkflow(); navigateToBusinessDeal(deal, "contracts"); }} onOpenFolioContract={(target) => { closeWorkflow(); void openFolioContract(target); }}
       /> : selection.kind ? <WorkflowModal
         key={`${selection.kind}:${selection.inputDraftId ?? "new"}:${selection.contractDirection ?? ""}:${selection.contract?.id ?? selection.deal?.id ?? selection.period?.id ?? selection.otherCost?.id ?? ""}`}
         boot={boot}
         selection={selection}
         onClose={closeWorkflow}
+        onNavigate={navigateToView}
+        onOpenFolioContract={(target) => { void openFolioContract(target); }}
         onSwitchContractDirection={(direction) => openWorkflow({ ...selection, inputDraftId: undefined, inputDraftBaseVersion: undefined, contractDirection: direction })}
         onContractRegistered={draft => { closeWorkflow(); void recoverCompletedDraft(draft); }}
         onDraftPersisted={(id) => {
@@ -590,6 +671,15 @@ export default function App() {
           void load();
         }}
       /> : null}
+      <FolioRecordEditorModal
+        open={Boolean(folioContractRecordId)}
+        catalogKey="contracts"
+        recordId={folioContractRecordId}
+        toastEventName={RICHER_TOAST_EVENT}
+        onClose={() => setFolioContractRecordId(null)}
+        onSaved={() => { void refreshAfterFolioMutation(); }}
+      />
+      {exitConfirmDialog}
     </AppShell></FeishuSettingsProvider>
     </DeleteResolutionProvider>
     </SummaryPreferencesProvider></AccountThemeProvider>

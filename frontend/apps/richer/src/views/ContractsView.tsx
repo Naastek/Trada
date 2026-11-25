@@ -3,7 +3,7 @@ import { TableToolbar } from '@trada/ui/table'
 import { BusinessContractPairs } from "../BusinessContractPairs"
 import { folioReferenceLabel } from '../folioReferenceLabel'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
-import { ArrowRight, Archive, CalendarRange, ChevronDown, ChevronRight, ExternalLink, Plus, RefreshCw, List, Paperclip, Trash2 } from "lucide-react"
+import { ArrowRight, Archive, CalendarRange, ChevronDown, ChevronRight, Plus, RefreshCw, List, Paperclip, Trash2 } from "lucide-react"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, TextAction } from "@trada/ui/controls"
 import { FloatingPopover } from "@trada/ui/floating"
@@ -13,7 +13,6 @@ import { HelpTip, Panel, useConfirmDialog } from "@trada/ui/surfaces"
 import { TableEmptyState } from "@trada/ui/table"
 import { EmptyState } from "@trada/ui/states"
 import { richerApi, type Bootstrap, type LegalContract, type Product, type OtherCostItem, type TradeDeal } from "../api"
-import { folioContractUrl } from "../folioNavigation"
 import { type Selection } from "../workflowTypes"
 import { notify } from "../toast"
 import { useDeleteResolution } from "../deleteContext"
@@ -121,6 +120,7 @@ export function ContractsView({
   onNavigate,
   onNavigateToBusinessDeal,
   onNavigateToGlobalLedger,
+  onOpenFolioContract,
   onOpen,
   onReload,
 }: {
@@ -132,6 +132,7 @@ export function ContractsView({
   onNavigate?: (view: View) => void;
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
   onNavigateToGlobalLedger?: () => void;
+  onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
@@ -419,10 +420,10 @@ export function ContractsView({
       {confirmDialog}
     </Stack>;
   }
-  const viewActions = <div className="richer-header-tools">{viewSwitch}{!deal && onNavigate && boot.capabilities.manageContracts ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onNavigate("entry")}>登记合同</Button> : null}</div>;
+  const viewActions = <div className="richer-header-tools">{viewSwitch}</div>;
   return (
     <Stack>
-      <Panel title={deal ? "当前项目合同" : "合同管理"} titleHint={viewMode === "calendar" ? "像甘特图一样并排查看采购、销售价格的生效区间；色块不表示订单进度。" : deal ? "在当前业务项目中查看合同；点击合同记录可编辑、录报价、补资料或管理状态。" : "一份真实合同仅对应一条记录，与 Folio 编号严格 1:1；点击合同行可快速编辑、录报价、归档或跳转 Folio 原档。"} actions={viewActions}>
+      <Panel title={deal ? "当前项目合同" : "合同列表"} actions={viewActions}>
         {viewMode === "calendar" ? <ContractPriceCalendar boot={scopedBoot} selectedLinkId={selectedLinkId} onSelectLink={setSelectedLinkId} onOpen={onOpen} /> : <>
         {!deal ? (
           <div className="richer-dimension-tabs" role="tablist" aria-label="合同快捷筛选" style={{ marginBottom: 12 }}>
@@ -504,15 +505,17 @@ export function ContractsView({
                 </TextAction>
                 {row.folioCode ? (
                   <div>
-                    <a
-                      className="richer-link-button"
-                      href={folioContractUrl(row.folioCode)}
-                      target="_blank"
-                      rel="noreferrer"
-                      title="在 Folio 查看合同原档"
-                    >
-                      {row.folioCode} <ExternalLink aria-hidden="true" size={11} style={{ verticalAlign: "middle" }} />
-                    </a>
+                    {onOpenFolioContract ? (
+                      <TextAction onClick={() => onOpenFolioContract({ recordId: row.folioContractId, code: row.folioCode })}>
+                        {row.folioCode}
+                      </TextAction>
+                    ) : onNavigate ? (
+                      <TextAction onClick={() => onNavigate("folioContracts")}>
+                        {row.folioCode}
+                      </TextAction>
+                    ) : (
+                      <span className="richer-cell-muted">{row.folioCode}</span>
+                    )}
                   </div>
                 ) : null}
                 <span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span>
@@ -544,11 +547,7 @@ export function ContractsView({
                     <span className="richer-cell-muted">增值税率 {row.taxRate ? `${row.taxRate}%` : "—"}，{row.direction === "purchase" ? "付款账期" : "回款账期"} {row.paymentDays ?? "—"} 天，{row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}</span>
                   </>
                 ) : (
-                  <>
-                    <span>合同正文未约定价格</span>
-                    <br />
-                    <span className="richer-cell-muted">点击操作「录报价 / 调价」维护分产品报价</span>
-                  </>
+                  <span className="richer-cell-muted">待补报价</span>
                 )}
               </td>
               <td>{row.executionStartDate || "—"} 至 {row.executionEndDate || "—"}</td>

@@ -251,7 +251,7 @@ const save = async () => {
           documentKind: form.linkedType === "settlement_period" ? "reconciliation_statement" : "supporting",
         });
       }
-      onSaved("保存成功，已刷新服务端证据。");
+      onSaved("已保存。");
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {

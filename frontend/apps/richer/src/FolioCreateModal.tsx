@@ -3,9 +3,15 @@ import { Button } from "@trada/ui/controls";
 import { Stack } from "@trada/ui/layout";
 import { ErrorState, LoadingState } from "@trada/ui/states";
 import { Modal, ModalActions } from "@trada/ui/surfaces";
+import {
+  FolioRecordEditorModal,
+  type FolioCatalogKey,
+  type FolioRecord,
+} from "../../../integrations/folioCatalog";
 import { richerApi } from "./api";
 import { errorMessage } from "./errorMessage";
-import { folioEmbedCreateUrl, folioOrigin, type RicherBindingTable } from "./folioNavigation";
+import { type RicherBindingTable } from "./folioNavigation";
+import { RICHER_TOAST_EVENT } from "./toast";
 
 export type FolioCreateRole = "客户" | "供应商" | "物流商";
 
@@ -17,11 +23,11 @@ export type FolioCreateModalProps = {
   onCreated: (sourceId: string) => Promise<void> | void;
 };
 
-type CreatedRecordPayload = {
-  id: string;
-  kind: string;
-  version: number;
-  code?: string | null;
+const CATALOG_KEY_BY_TABLE: Record<RicherBindingTable, FolioCatalogKey> = {
+  customer_groups: "groups",
+  own_entities: "entities",
+  parties: "entities",
+  products: "products",
 };
 
 const DEFAULT_TITLES: Record<RicherBindingTable, string> = {
@@ -39,36 +45,32 @@ function modalTitleFor(table: RicherBindingTable, role?: FolioCreateRole, custom
   return DEFAULT_TITLES[table];
 }
 
-function createHostTicket() {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `folio-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
 export function FolioCreateModal({ table, role, title, onClose, onCreated }: FolioCreateModalProps) {
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const [ticket, setTicket] = useState(() => createHostTicket());
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState("");
-  const [pendingRecord, setPendingRecord] = useState<CreatedRecordPayload | null>(null);
-  const [frameHeight, setFrameHeight] = useState<number | null>(null);
+  const [pendingRecord, setPendingRecord] = useState<FolioRecord | null>(null);
+  const savedInSessionRef = useRef(false);
 
   useEffect(() => {
     if (!table) return;
-    setTicket(createHostTicket());
+    savedInSessionRef.current = false;
     setSyncing(false);
     setSyncError("");
     setPendingRecord(null);
-    setFrameHeight(null);
   }, [table, role]);
 
-  const iframeSrc = useMemo(
-    () => (table ? folioEmbedCreateUrl(table, { hostTicket: ticket, role }) : ""),
-    [table, ticket, role],
-  );
+  const initialFields = useMemo<Record<string, unknown> | undefined>(() => {
+    if (table === "customer_groups") return { 往来角色: ["客户"] };
+    if (table === "own_entities") return { 主体用途: ["我方主体"] };
+    if (table === "parties") {
+      return role
+        ? { 主体用途: ["往来主体"], 往来角色: [role] }
+        : { 主体用途: ["往来主体"] };
+    }
+    return undefined;
+  }, [table, role]);
 
-  const finalizeRecord = useCallback(async (targetTable: RicherBindingTable, record: CreatedRecordPayload) => {
+  const finalizeRecord = useCallback(async (targetTable: RicherBindingTable, record: FolioRecord) => {
     setSyncing(true);
     setSyncError("");
     try {
@@ -79,85 +81,62 @@ export function FolioCreateModal({ table, role, title, onClose, onCreated }: Fol
       });
       if (ensured.businessReady === false) {
         const missing = ensured.missingFields?.length ? ensured.missingFields.join("、") : "必填信息";
-        setSyncError(`已写入 Folio 资料库，但尚缺 ${missing}，暂不可立即选用。请补齐后再试。`);
+        setSyncError(`已写入共同资料，但尚缺 ${missing}，请补齐后再试。`);
         return;
       }
       await onCreated(ensured.sourceRecordId);
       onClose();
     } catch (cause) {
-      setSyncError(errorMessage(cause, "已写入 Folio，但同步到当前页面失败，请点击重试。"));
+      setSyncError(errorMessage(cause, "资料已保存，但同步到当前页面失败，请点击重试。"));
     } finally {
       setSyncing(false);
     }
   }, [onClose, onCreated]);
 
-  useEffect(() => {
-    if (!table) return;
-    const expectedOrigin = new URL(folioOrigin()).origin;
-    const handleMessage = (event: MessageEvent) => {
-      if (event.origin !== expectedOrigin) return;
-      const frameWindow = iframeRef.current?.contentWindow;
-      if (frameWindow && event.source !== frameWindow) return;
-      const data = event.data;
-      if (!data || typeof data !== "object" || data.ticket !== ticket) return;
-      if (data.type === "folio:embed-close") {
-        if (!syncing) onClose();
-        return;
-      }
-      if (data.type === "folio:embed-resize") {
-        if (typeof data.height === "number" && Number.isFinite(data.height) && data.height > 0) {
-          setFrameHeight(Math.ceil(data.height));
-        }
-        return;
-      }
-      if (data.type === "folio:embed-created") {
-        const record = data.record as CreatedRecordPayload | undefined;
-        if (!record || typeof record.id !== "string" || typeof record.version !== "number") return;
-        setPendingRecord(record);
-        void finalizeRecord(table, record);
-      }
-    };
-    window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
-  }, [table, ticket, syncing, onClose, finalizeRecord]);
-
   if (!table) return null;
 
-  const resolvedTitle = modalTitleFor(table, role, title);
+  if (syncing || syncError) {
+    return (
+      <Modal
+        open
+        title={modalTitleFor(table, role, title)}
+        closeOnEscape={!syncing}
+        hideCloseButton={syncing}
+        onClose={onClose}
+      >
+        <Stack compact>
+          {syncing ? (
+            <LoadingState message="正在同步资料到当前页面…" />
+          ) : (
+            <>
+              <ErrorState title="同步未完成" message={syncError} />
+              <ModalActions align="end">
+                {pendingRecord ? (
+                  <Button variant="primary" onClick={() => void finalizeRecord(table, pendingRecord)}>重试同步</Button>
+                ) : null}
+                <Button onClick={onClose}>关闭</Button>
+              </ModalActions>
+            </>
+          )}
+        </Stack>
+      </Modal>
+    );
+  }
 
   return (
-    <Modal
+    <FolioRecordEditorModal
       open
-      className="richer-folio-create-modal"
-      title={resolvedTitle}
-      closeOnEscape={!syncing}
-      hideCloseButton={syncing}
-      onClose={onClose}
-    >
-      <Stack compact>
-        <p className="richer-guidance">保存后直接写入 Folio 资料库，并在当前页面立即可用。</p>
-        {syncing ? (
-          <LoadingState message="已写入 Folio，正在回填到当前页面…" />
-        ) : syncError ? (
-          <Stack compact>
-            <ErrorState title="同步未完成" message={syncError} />
-            <ModalActions align="end">
-              {pendingRecord ? (
-                <Button variant="primary" onClick={() => void finalizeRecord(table, pendingRecord)}>重试同步</Button>
-              ) : null}
-              <Button onClick={onClose}>关闭</Button>
-            </ModalActions>
-          </Stack>
-        ) : (
-          <iframe
-            ref={iframeRef}
-            className="richer-folio-create-modal__frame"
-            src={iframeSrc}
-            style={frameHeight !== null ? { height: `${frameHeight}px` } : undefined}
-            title={resolvedTitle}
-          />
-        )}
-      </Stack>
-    </Modal>
+      catalogKey={CATALOG_KEY_BY_TABLE[table]}
+      initialFields={initialFields}
+      toastEventName={RICHER_TOAST_EVENT}
+      onClose={() => {
+        if (!savedInSessionRef.current) onClose();
+      }}
+      onSaved={(record) => {
+        savedInSessionRef.current = true;
+        setPendingRecord(record);
+        void finalizeRecord(table, record);
+      }}
+    />
   );
 }

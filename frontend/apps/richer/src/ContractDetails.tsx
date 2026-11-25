@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, CheckCircle2, ExternalLink, FileUp, Pencil, PlusCircle, RefreshCw, Tag } from "lucide-react";
+import { Archive, CheckCircle2, FileUp, Pencil, PlusCircle, RefreshCw, ScrollText, Tag } from "lucide-react";
 import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport";
 import { Button, TextAction } from "@trada/ui/controls";
 import { DisplayField, FormGrid } from "@trada/ui/form";
@@ -7,7 +7,6 @@ import { PageActions, Stack } from "@trada/ui/layout";
 import { Modal, ModalActions, useConfirmDialog } from "@trada/ui/surfaces";
 import { richerApi, type Bootstrap, type Execution, type LegalContract, type TradeDeal } from "./api";
 import { Status, Table } from "./components/WorkspacePrimitives";
-import { folioContractUrl } from "./folioNavigation";
 import { notify } from "./toast";
 import {
   dealBusinessPath,
@@ -50,13 +49,14 @@ const CONTRACT_STATUS_LABELS: Record<LegalContract["status"], string> = {
   archived: "已归档",
 };
 
-export function ContractDetails({ boot, contract, revisionId, priceIntervalId, onClose, onGoToBusiness, onOpen, onReload }: {
+export function ContractDetails({ boot, contract, revisionId, priceIntervalId, onClose, onGoToBusiness, onOpenFolioContract, onOpen, onReload }: {
   boot: Bootstrap;
   contract: LegalContract;
   revisionId?: string;
   priceIntervalId?: string;
   onClose: () => void;
   onGoToBusiness: (deal: TradeDeal) => void;
+  onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void;
   onOpen?: (selection: Selection) => void;
   onReload?: () => void;
 }) {
@@ -144,7 +144,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
           <DisplayField label="所属业务项目" value={deal ? dealBusinessPath(boot, deal) : "项目已不可见"} />
           <DisplayField label="合同状态" value={`${CONTRACT_STATUS_LABELS[contract.status]}${revisionId ? (revision ? `（冻结版本 v${revision.revisionNumber}）` : "（冻结版本不可见）") : ` · v${contract.currentRevision}`}`} />
           {contract.folioCode ? (
-            <DisplayField label="Folio 统一编号" value={contract.folioCode} hint="与 Folio 合同档案严格 1:1 绑定" />
+            <DisplayField label="Folio 编号" value={contract.folioCode} />
           ) : null}
           {basis && interval ? <DisplayField label="冻结执行依据" value={basis.basisNumber} hint={`${interval.startDate ?? "不限"} 至 ${interval.endDate ?? "不限"}`} /> : null}
           {(!revisionId || revision) ? <>
@@ -214,10 +214,13 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
         ) : null}
       </Stack>
       <ModalActions>
-        {contract.folioCode ? (
-          <a className="button button--secondary" href={folioContractUrl(contract.folioCode)} target="_blank" rel="noreferrer">
-            <ExternalLink aria-hidden="true" size={14} /> 在 Folio 查看原档
-          </a>
+        {(contract.folioContractId || contract.folioCode) && onOpenFolioContract ? (
+          <Button
+            icon={<ScrollText aria-hidden="true" size={14} />}
+            onClick={() => onOpenFolioContract({ recordId: contract.folioContractId, code: contract.folioCode })}
+          >
+            查看合同原档
+          </Button>
         ) : null}
         {deal ? <Button onClick={() => onGoToBusiness(deal)}>进入所属项目</Button> : null}
         <Button onClick={onClose}>关闭</Button>

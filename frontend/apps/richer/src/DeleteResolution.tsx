@@ -75,7 +75,7 @@ export function DeleteResolutionProvider({ boot, children, onRefresh, onInspect,
         {!completed && (plan.references.length ? <ul>{plan.references.map(reference => <li key={reference.key}><strong>{reference.label}：{reference.name}</strong> <TextAction disabled={busy} onClick={() => {
           if (reference.target) { setPath([...path, reference.target]); setError(''); setSuccess('') }
           else { if (!reference.documentId) setPath([]); onInspect(reference) }
-        }}>{reference.target ? '处理关联' : reference.documentId ? '查看文件' : '查看记录'}</TextAction></li>)}</ul> : <p>当前可见范围内未发现下级关联；最终以服务端删除校验为准。</p>)}
+        }}>{reference.target ? '处理关联' : reference.documentId ? '查看文件' : '查看记录'}</TextAction></li>)}</ul> : <p>当前可见范围内未发现下级关联；删除前将再次校验关联记录。</p>)}
         <ModalActions>
           <Button disabled={busy} onClick={() => { setPath([]); setError(''); }}>关闭</Button>
           <Button disabled={busy} onClick={() => void refresh()}>刷新关联清单</Button>

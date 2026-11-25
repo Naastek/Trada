@@ -41,7 +41,7 @@ function labelOfAuditTarget(boot: Bootstrap, targetType: string, targetId: strin
   if (targetType === "product") return boot.products.find((row) => row.id === targetId)?.name ?? "产品已不可见";
   if (targetType === "business_portfolio") return boot.businessPortfolios.find((row) => row.id === targetId)?.name ?? "业务组已不可见";
   if (targetType === "customer_group") return boot.customerGroups.find((row) => row.id === targetId)?.name ?? "往来集团已不可见";
-  if (targetType === "reporting_projection") return "经营报表投影";
+  if (targetType === "reporting_projection") return "经营分析";
   if (targetType === "system_setting") return "系统设置";
   if (targetType === "richer_profile") return labelOfOwner(boot, targetId);
   return "历史记录已不可见";
@@ -126,9 +126,9 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
     product: "产品",
     business_portfolio: "业务组",
     customer_group: "往来集团",
-    reporting_projection: "经营报表投影",
+    reporting_projection: "经营分析",
     system_setting: "系统设置",
-    richer_profile: "Richer 用户资料",
+    richer_profile: "用户资料",
   };
   const reasonLabel = (reason: string) =>
     reason === "Richer business operation"
@@ -136,10 +136,7 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
       : reason || "系统记录";
   return (
     <Stack>
-      <Panel
-        title="权限与治理"
-        titleHint="账号角色与状态在 PassAuth 管理。"
-      >
+      <Panel title="权限与治理">
         <div className="richer-profile">
           <span>账号</span>
           <strong>{boot.actor.displayName}</strong>
@@ -154,10 +151,7 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
           管理账号角色
         </Button>
       </Panel>
-      <Panel
-        title="审计记录"
-        titleHint="仅记录操作人、时间、动作和对象。"
-      >
+      <Panel title="审计记录">
         <Table label="审计记录">
           <thead>
             <tr>
@@ -165,7 +159,7 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
               <th>操作者</th>
               <th>动作</th>
               <th>对象类型</th>
-              <th>对象标识</th>
+              <th>对象</th>
               <th>原因</th>
             </tr>
           </thead>
@@ -182,13 +176,7 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
                 <td>{labelOfOwner(boot, row.actorAuthUserId)}</td>
                 <td>{actionLabels[row.action] ?? row.action}</td>
                 <td>{targetLabels[row.targetType] ?? row.targetType}</td>
-                <td>
-                  <div>{labelOfAuditTarget(boot, row.targetType, row.targetId)}</div>
-                  <details>
-                    <summary>记录标识</summary>
-                    <code>{row.targetId}</code>
-                  </details>
-                </td>
+                <td>{labelOfAuditTarget(boot, row.targetType, row.targetId)}</td>
                 <td>{reasonLabel(row.reason)}</td>
               </tr>
             ))}

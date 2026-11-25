@@ -1,7 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
-import { API, createRicherFixtures, setViewport, json, openContractEntry } from './appTestFixtures'
+import { API, createRicherFixtures, setViewport, openContractEntry } from './appTestFixtures'
 
 type RicherFixtures = ReturnType<typeof createRicherFixtures>
 let responses: RicherFixtures['responses']
@@ -21,34 +21,25 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('redirects legacy masterData bookmarks to settings and keeps legacy maintenance collapsed by default', async () => {
+it('redirects legacy masterData bookmarks to fused Folio counterparties view', async () => {
   window.history.replaceState(null, '', '/trada/richer/?view=masterData&subview=entities&source=qa#records')
   mockApi()
   render(<App />)
-  expect(await screen.findByRole('heading', { name: '产品品类维护' })).toBeInTheDocument()
-  expect(new URLSearchParams(window.location.search).get('view')).toBe('settings')
+  expect(await screen.findByRole('button', { name: '往来主体' })).toHaveAttribute('aria-current', 'page')
+  expect(new URLSearchParams(window.location.search).get('view')).toBe('folioCounterparties')
   expect(new URLSearchParams(window.location.search).get('source')).toBe('qa')
   expect(window.location.hash).toBe('#records')
-  expect(screen.queryByText('待配置的共同资料')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
 })
 
-it('keeps the settings dialog visible when refresh after saving legacy business settings fails', async () => {
+it('keeps product category maintenance in 系统设置 without legacy master-data or reporting rebuild panels', async () => {
   window.history.replaceState(null, '', '/trada/richer/?view=settings')
-  let bootstrapCalls = 0
-  const ownEntity = (responses[`${API}/own-entities`] as { ownEntities: unknown[] }).ownEntities[0]
-  mockApi({
-    [`${API}/bootstrap`]: () => ++bootstrapCalls === 1 ? json(responses[`${API}/bootstrap`]) : json({ message: 'QA 刷新暂不可用' }, 503),
-    [`PATCH ${API}/own-entities/oe-1/business-settings`]: { ownEntity },
-  })
+  mockApi()
   render(<App />)
-  fireEvent.click(await screen.findByText('展开历史旧资料关联与本地业务配置'))
-  fireEvent.click(screen.getByRole('tab', { name: /我方主体/ }))
-  fireEvent.click(screen.getByRole('button', { name: '编辑业务资料' }))
-  const dialog = await screen.findByRole('dialog', { name: '编辑 Richer 我方主体业务资料' })
-  fireEvent.click(within(dialog).getByRole('button', { name: '保存业务资料' }))
-  expect(await within(dialog).findByRole('alert')).toHaveTextContent('QA 刷新暂不可用')
-  expect(dialog).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '产品品类' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '历史资料维护' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '经营分析数据维护' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '重新生成经营分析数据' })).not.toBeInTheDocument()
 })
 
 it('keeps an unsaved contract field while refreshed directories add another product', async () => {

@@ -63,7 +63,7 @@
 .richer-contract-file-input--selected .file-input-button, .richer-contract-file-input--selected .file-input-name { color: var(--color-brand-strong); }
 .richer-contract-file-input--selected .file-input-button svg { color: var(--color-brand); }
 .richer-submodal-backdrop { z-index: calc(var(--trada-z-modal) + 1); background: color-mix(in srgb, var(--color-brand-strong) 48%, transparent); }
-.richer-master-data-submodal { width: min(560px, 100%); }
+.richer-master-data-submodal { width: fit-content; min-width: min(320px, 100%); max-width: min(560px, calc(100vw - 40px)); height: auto; }
 .richer-master-data-submodal .richer-inline-create { padding: 0; border: 0; background: transparent; }
 .richer-master-data-submodal .richer-inline-create > strong { display: none; }
 .richer-contract-sections { display: grid; gap: 14px; padding-top: 2px; }
@@ -97,7 +97,7 @@
 .richer-view-switch { display: flex; align-items: center; gap: 4px; }
 .richer-analysis-tools .choice-select { min-width: 132px; }
 .richer-contract-tabs { display: flex; gap: 6px; padding-bottom: 2px; border-bottom: 1px solid var(--color-divider); }
-.richer-contract-modal { width: min(1080px, 100%); }
+.richer-contract-modal { width: fit-content; min-width: min(440px, calc(100vw - 40px)); max-width: min(1080px, calc(100vw - 40px)); height: auto; }
 .richer-contract-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; border: 1px solid var(--color-border-panel); border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-text-secondary); font: inherit; font-weight: 700; padding: 6px 10px; cursor: pointer; }
 .richer-contract-tabs button.is-active { border-color: var(--color-brand); background: var(--color-brand-soft); color: var(--color-brand-strong); }
 .richer-contract-tabs button span { border-radius: 999px; background: var(--color-surface-muted); color: inherit; font-size: 12px; font-weight: 650; padding: 2px 6px; }
@@ -777,26 +777,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.richer-folio-create-modal {
-  width: min(760px, calc(100vw - 32px));
-}
-
-.richer-folio-create-modal__frame {
-  display: block;
-  width: 100%;
-  min-height: 200px;
-  height: 360px;
-  max-height: calc(100dvh - 180px);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md, 8px);
-  background: var(--color-surface);
-}
-
-.richer-settings-legacy-details summary {
-  cursor: pointer;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  padding: 4px 0;
 }

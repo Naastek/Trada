@@ -1,6 +1,8 @@
 import { type ReactNode } from "react"
+import { FolioCatalogWorkspace, type FolioCatalogKey, type FolioEntityPresetFilter } from "../../../../integrations/folioCatalog"
 import { type Bootstrap, type BusinessPortfolio, type TradeDeal } from "../api"
 import { type InputDraft } from "../inputDraftApi"
+import { RICHER_TOAST_EVENT } from "../toast"
 import { type Selection } from "../workflowTypes"
 import { type View, type BusinessLedgerView, type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab } from "../workspaceModel"
 import { AccessView } from "./AccessView"
@@ -9,6 +11,14 @@ import { DealsView } from "./DealsView"
 import { GlobalLedgerView } from "./GlobalLedgerView"
 import { ManagementCockpitView } from "./ManagementCockpitView"
 import { SettingsView } from "./SettingsView"
+
+const FOLIO_VIEW_CONFIG: Partial<Record<View, { catalogKey: FolioCatalogKey; presetFilter?: FolioEntityPresetFilter; title: string }>> = {
+  folioGroups: { catalogKey: "groups", title: "往来集团" },
+  folioCounterparties: { catalogKey: "entities", presetFilter: "counterparty", title: "往来主体" },
+  folioOwnEntities: { catalogKey: "entities", presetFilter: "own", title: "我方主体" },
+  folioProducts: { catalogKey: "products", title: "产品" },
+  folioContracts: { catalogKey: "contracts", title: "合同原档" },
+}
 
 export function ViewContent({
   boot,
@@ -30,7 +40,9 @@ export function ViewContent({
   onBusinessPortfolioCreated,
   onDealCreated,
   onReload,
-  onMasterDataReload,
+  onFolioDirtyChange,
+  onFolioRecordMutated,
+  onOpenFolioContract,
   pageActions,
   pageNotices,
 }: {
@@ -53,10 +65,29 @@ export function ViewContent({
   onBusinessPortfolioCreated: (portfolio: BusinessPortfolio) => void
   onDealCreated: (deal: TradeDeal) => void
   onReload: () => void
-  onMasterDataReload: () => Promise<void>
+  onFolioDirtyChange: (dirty: boolean) => void
+  onFolioRecordMutated: () => void
+  onOpenFolioContract: (target: { recordId?: string | null; code?: string | null }) => void
   pageActions?: ReactNode
   pageNotices?: ReactNode
 }) {
+  const folioConfig = FOLIO_VIEW_CONFIG[view]
+  if (folioConfig) {
+    return (
+      <>
+        {pageNotices}
+        <FolioCatalogWorkspace
+          key={view}
+          catalogKey={folioConfig.catalogKey}
+          presetFilter={folioConfig.presetFilter}
+          title={folioConfig.title}
+          toastEventName={RICHER_TOAST_EVENT}
+          onDirtyChange={onFolioDirtyChange}
+          onRecordMutated={onFolioRecordMutated}
+        />
+      </>
+    )
+  }
   if (view === "entry") {
     return (
       <BusinessEntryView
@@ -67,17 +98,17 @@ export function ViewContent({
         onContractRegistered={onContractRegistered}
         onBusinessPortfolioCreated={onBusinessPortfolioCreated}
         onDealCreated={onDealCreated}
-        onNavigate={onNavigate}
         onNavigateToBusinessDeal={onNavigateToBusinessDeal}
+        onOpenFolioContract={onOpenFolioContract}
         onReload={onReload}
         actions={pageActions}
         notices={pageNotices}
       />
     )
   }
-  if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpen={onOpen} onReload={onReload} />
-  if (view === "globalLedger") return <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
+  if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} />
+  if (view === "globalLedger") return <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
   if (view === "analysis") return <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
-  if (view === "settings") return <SettingsView boot={boot} onReload={onReload} onOpen={onOpen} onMasterDataReload={onMasterDataReload} />
+  if (view === "settings") return <SettingsView boot={boot} onReload={onReload} onOpen={onOpen} />
   return <AccessView boot={boot} />
 }

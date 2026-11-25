@@ -3,13 +3,12 @@ import { CheckboxField,DisplayField,Field,FileInput,FormGrid,SelectField,TextAre
 import { Stack } from "@trada/ui/layout";
 import { EmptyState,ErrorState } from "@trada/ui/states";
 import { Modal,ModalActions,Panel } from "@trada/ui/surfaces";
-import { Check,ExternalLink,Plus,Sparkles,Trash2 } from "lucide-react";
+import { Check,Plus,Sparkles,Trash2 } from "lucide-react";
 import { ApiError,richerApi,type ContractRecognition,type LinkedType,type RecognitionDocumentType } from "../api";
 import { DraftAttachmentPreview } from "../DraftAttachmentPreview";
 import { DraftAttachments } from "../DraftAttachments";
 import { FolioBindingDialog } from "../FolioBindingDialog";
 import { FolioCreateModal } from "../FolioCreateModal";
-import { folioContractUrl } from "../folioNavigation";
 import { folioReferenceLabel } from '../folioReferenceLabel';
 import { type InputDraftAttachmentRole } from "../inputDraftApi";
 import { InputDraftSaveStatus } from "../InputDraftList";
@@ -41,8 +40,8 @@ function summarizeContractRecognitionWarnings(warnings: string[], direction: "pu
 import { InlineDealCreateModal, InlinePortfolioCreateModal } from "./InlineBusinessCreateModals";
 import { useWorkflowModalContent } from "./useWorkflowModalContent";
 
-export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalContent>[0] & { inline?: boolean }) {
-  const { inline = false, ...hookProps } = props;
+export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalContent>[0] & { inline?: boolean; onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void }) {
+  const { inline = false, onOpenFolioContract, ...hookProps } = props;
   const state = useWorkflowModalContent(hookProps);
   if (!state) return null;
   const { addContractLineRow, addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolios, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseContractDeal, chooseOwnEntity, chooseParty, clearFolioBinding, closeWorkflow, confirmDialog, confirmRecognizedIdentity, contractDealOptions, contractDocumentTypes, contractFiles, contractLineRows, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, creatingBusinessPortfolio, creatingDeal, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, deals, draftEnabled, duplicateContract, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioContracts, folioCreate, form, handleInlineDealCreated, handleInlinePortfolioCreated, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onContractTabKeyDown, onOpenContract, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, products, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeContractLineRow, removeDeal, save, saveContractSide, saving, selectExistingFolioContract, selectedContractDeal, selectedContractProductIds, selectedDraftAttachment, selectedExecutionIds, selectedFolioContract, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractFiles, setContractRecognition, setCreatingBusinessPortfolio, setCreatingDeal, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, sharedContractDealId, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, title, updateContractLineRow } = state;
@@ -105,13 +104,16 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
   const duplicateBanner = duplicateContract && (duplicateContract.legalContract || duplicateContract.folioContractId) ? (
     <div className="richer-coverage-note richer-coverage-note--warning" role="alert">
       <strong>该合同文件已归档（{duplicateContract.folioCode ?? duplicateContract.title ?? "已登记合同"}）</strong>
-      <span>一份真实合同仅对应一条记录，请勿重复登记。</span>
+      <span>该合同已有记录，请勿重复登记。</span>
       {duplicateContract.legalContract && onOpenContract ? (
         <Button variant="secondary" onClick={() => onOpenContract(duplicateContract.legalContract!)}>打开已有合同</Button>
-      ) : duplicateContract.folioCode ? (
-        <a className="button button--secondary" href={folioContractUrl(duplicateContract.folioCode)} target="_blank" rel="noreferrer">
-          <ExternalLink aria-hidden="true" size={14} /> 查看 Folio 原档
-        </a>
+      ) : (duplicateContract.folioContractId || duplicateContract.folioCode) && onOpenFolioContract ? (
+        <Button
+          variant="secondary"
+          onClick={() => onOpenFolioContract({ recordId: duplicateContract.folioContractId, code: duplicateContract.folioCode })}
+        >
+          查看合同原档
+        </Button>
       ) : null}
     </div>
   ) : null;

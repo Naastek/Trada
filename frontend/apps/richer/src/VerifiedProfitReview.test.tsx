@@ -11,7 +11,7 @@ describe('verified profit review', () => {
   it('requires an explicit conclusion and swaps a component to exactly one selected source without guessing a profit result', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ review }), { status: 200 })))
     render(<VerifiedProfitReview boot={boot} deal={deal} onSaved={vi.fn()} />)
-    await screen.findByText('服务端应收 1,000.00 CNY')
+    await screen.findByText('已对账应收 1,000.00 CNY')
     expect(screen.queryByText(/核实结果预览/)).not.toBeInTheDocument()
     const conclusions = screen.getAllByRole('combobox', { name: '选择核实结论' })
     fireEvent.click(conclusions[0]); fireEvent.click(screen.getByRole('option', { name: '核实为零' }))

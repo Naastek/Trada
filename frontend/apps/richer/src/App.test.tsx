@@ -45,7 +45,7 @@ describe('Richer management accounting workspace', () => {
 
     expect(await screen.findByRole('table', { name: '合同管理' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '价格时间轴' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '合同管理', level: 2 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '合同列表', level: 2 })).toBeInTheDocument()
     expect(window.location.search).toContain('source=bookmark')
     expect(window.location.hash).toBe('#prices')
   })
@@ -90,13 +90,13 @@ describe('Richer management accounting workspace', () => {
     expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith('/submit') && init?.method === 'POST')).toBe(false)
   })
 
-  it('redirects legacy masterData bookmark to settings and still renders a failed draft-resume notice', async () => {
+  it('redirects legacy masterData bookmark to fused Folio view and still renders a failed draft-resume notice', async () => {
     window.history.replaceState({}, '', '/trada/richer/?view=masterData&subview=customerGroups&inputDraftId=missing-draft')
     mockApi({ [`GET ${API}/input-drafts/missing-draft`]: () => json({ message: '草稿读取失败' }, 500) })
     render(<App />)
 
     expect(await screen.findByText('草稿读取失败')).toBeInTheDocument()
-    expect(window.location.search).toContain('view=settings')
+    expect(window.location.search).toContain('view=folioCounterparties')
   })
 
   it('opens a project from 业务项目 list and displays its overview metrics and tabs', async () => {
@@ -132,8 +132,8 @@ describe('Richer management accounting workspace', () => {
     const table = await screen.findByRole('table', { name: '合同管理' })
     expect(within(table).getByText('FW-001')).toBeInTheDocument()
     expect(within(table).queryByText('PO-001')).not.toBeInTheDocument()
-    const folioLink = within(table).getByRole('link', { name: /FC-000003/ })
-    expect(folioLink.getAttribute('href')).toContain('/trada/folio/?view=contracts&q=FC-000003')
+    const folioButton = within(table).getByRole('button', { name: 'FC-000003' })
+    expect(folioButton).toBeInTheDocument()
 
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索合同' }), { target: { value: '' } })
     const pills = screen.getByRole('tablist', { name: '合同快捷筛选' })
@@ -151,7 +151,7 @@ describe('Richer management accounting workspace', () => {
     const table = await screen.findByRole('table', { name: '合同管理' })
     fireEvent.click(within(table).getByRole('button', { name: 'PO-001' }))
     const dialog = await screen.findByRole('dialog', { name: /采购合同 PO-001/ })
-    expect(within(dialog).getByRole('link', { name: /在 Folio 查看原档/ }).getAttribute('href')).toContain('/trada/folio/?view=contracts&q=FC-000004')
+    expect(within(dialog).getByRole('button', { name: '查看合同原档' })).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '录报价 / 调价' })).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: '录报价 / 调价' }))
     expect(await screen.findByRole('dialog', { name: '录报价 / 调价' })).toBeInTheDocument()

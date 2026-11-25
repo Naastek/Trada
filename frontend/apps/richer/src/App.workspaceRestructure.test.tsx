@@ -129,7 +129,7 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     fireEvent.click(screen.getByRole('button', { name: 'PO-001' }))
     const dialog = await screen.findByRole('dialog', { name: '采购合同 PO-001' })
     expect(within(dialog).getByRole('button', { name: '录报价 / 调价' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('link', { name: /在 Folio 查看原档/ })).toHaveAttribute('href', expect.stringContaining('FC-000003'))
+    expect(within(dialog).getByRole('button', { name: '查看合同原档' })).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '进入所属项目' })).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
 
@@ -210,9 +210,9 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     render(<App />)
 
     expect(await screen.findByRole('heading', { level: 1, name: '登记合同' })).toBeInTheDocument()
-    // Duplicate 已登记合同 tab is removed; only 登记合同 & 待续填草稿 remain
+    // Duplicate 已登记合同 tab and redundant 前往合同管理 button are removed
     expect(screen.queryByRole('tab', { name: /已登记合同/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /前往合同管理/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /前往合同管理/ })).not.toBeInTheDocument()
     // Single-layer project selector (no separate 业务组 dropdown)
     expect(screen.queryByRole('combobox', { name: '选择业务组' })).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择所属业务项目' })).toBeInTheDocument()

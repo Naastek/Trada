@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
-import { Archive, CheckCircle2, FilePenLine, FileText, RefreshCw } from "lucide-react"
+import { Archive, CheckCircle2, FilePenLine, RefreshCw } from "lucide-react"
 import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport"
 import { Button } from "@trada/ui/controls"
 import { PageActions } from "@trada/ui/layout"
@@ -20,7 +20,6 @@ import {
   dealProjectName,
   errorMessage,
   type BusinessMapTab,
-  type View,
 } from "../workspaceModel"
 
 type EntryTab = "register" | "drafts"
@@ -62,7 +61,7 @@ export function BusinessEntryView({
   onContractRegistered,
   onBusinessPortfolioCreated,
   onDealCreated,
-  onNavigate,
+  onOpenFolioContract,
   onReload,
   actions,
   notices,
@@ -74,8 +73,8 @@ export function BusinessEntryView({
   onContractRegistered: (draft: InputDraft) => void
   onBusinessPortfolioCreated: (portfolio: BusinessPortfolio) => void
   onDealCreated: (deal: TradeDeal) => void
-  onNavigate?: (view: View) => void
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
+  onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void
   onReload: () => void
   actions?: ReactNode
   notices?: ReactNode
@@ -175,17 +174,6 @@ export function BusinessEntryView({
     },
   ], [editableDrafts.length])
 
-  const headerActions = (
-    <PageActions>
-      {onNavigate ? (
-        <Button icon={<FileText size={15} />} onClick={() => onNavigate("globalLedger")}>
-          前往合同管理（{boot.legalContracts.length}）
-        </Button>
-      ) : null}
-      {actions}
-    </PageActions>
-  )
-
   return (
     <WorkspaceTabsPage
       title="登记合同"
@@ -193,7 +181,7 @@ export function BusinessEntryView({
       options={tabs}
       value={entryTab}
       onChange={setEntryTab}
-      actions={headerActions}
+      actions={actions}
       beforeTabs={notices}
     >
       {entryTab === "register" ? (
@@ -215,6 +203,7 @@ export function BusinessEntryView({
             selection={inlineSelection}
             onClose={resetInlineContract}
             onOpenContract={(contract) => onOpen({ kind: "contractDetails", contract })}
+            onOpenFolioContract={onOpenFolioContract}
             onBusinessPortfolioCreated={onBusinessPortfolioCreated}
             onDealCreated={onDealCreated}
             onDraftPersisted={() => {
@@ -244,17 +233,16 @@ export function BusinessEntryView({
       {entryTab === "drafts" ? (
         <Panel
           title={`我的待续填草稿${editableDrafts.length ? `（${editableDrafts.length}）` : ""}`}
-          titleHint="未录完的合同会自动保存在草稿里，点「继续填写」会直接回到登记页面接着填；已提交的合同请前往「合同管理」统一查看与维护。"
           actions={!readOnlyPreview ? <Button icon={<RefreshCw size={14} />} onClick={() => void loadDrafts()}>刷新草稿</Button> : undefined}
         >
           {readOnlyPreview ? (
-            <EmptyState title="只读预览模式不展示私人草稿" message="退出只读预览后可查看并续填本账号的录入草稿。" />
+            <EmptyState title="只读预览模式不展示私人草稿" message="退出只读预览后可查看本账号的录入草稿。" />
           ) : draftsLoading ? (
             <LoadingState message="正在加载待续填草稿…" />
           ) : draftsError ? (
             <ErrorState message={draftsError} action={<Button onClick={() => void loadDrafts()}>重试</Button>} />
           ) : !editableDrafts.length && !completedDrafts.length ? (
-            <EmptyState title="暂无待续填草稿" message="在「登记合同」中填写一半或保存草稿的内容会出现在这里，方便下次接着填。" />
+            <EmptyState title="暂无待续填草稿" message="未提交的草稿会自动保存在这里。" />
           ) : (
             <div className="richer-input-draft-list__rows">
               {editableDrafts.map(draft => (

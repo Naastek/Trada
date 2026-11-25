@@ -55,7 +55,7 @@ export function MasterDataWorkflowModal({ boot, selection, onClose, onSaved }: P
           await richerApi.createBusinessPortfolio({ customerGroupId, name: name.trim() });
         }
       } else throw new Error("共同资料请前往 Folio 管理。");
-      onSaved("保存成功，已刷新服务端证据。");
+      onSaved(isCategory ? "品类已保存。" : "业务组已保存。");
     } catch (cause) { setError(errorMessage(cause, "请求失败，请稍后重试。")); }
     finally { setSaving(false); }
   };
