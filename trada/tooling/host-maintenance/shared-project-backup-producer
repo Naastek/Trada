@@ -150,7 +150,7 @@ verify_trada_daily() {
     docker exec -i "$core_pg_container" pg_restore --list < "$directory/core.dump" >/dev/null || return 1
     tar --list --gzip --file "$directory/folio-attachments.tar.gz" >/dev/null || return 1
   else
-    docker exec -i stoka-postgres-1 pg_restore --list < "$directory/stoka.dump" >/dev/null || return 1
+    docker exec -i richer-postgres-1 pg_restore --list < "$directory/stoka.dump" >/dev/null || return 1
   fi
   tar --list --gzip --file "$directory/seal-files.tar.gz" >/dev/null || return 1
   if ! grep -qx 'expenses_attachments=excluded' "$directory/metadata.env"; then

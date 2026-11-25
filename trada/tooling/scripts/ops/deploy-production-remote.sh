@@ -407,11 +407,32 @@ release_stoka_deploy_locks() {
   return "$status"
 }
 
+stoka_compose_has_postgres() {
+  local compose_file="$1"
+  [[ -r "$compose_file" ]] && grep -Eq '^[[:space:]]+postgres:[[:space:]]*$' "$compose_file"
+}
+
+stoka_uses_core_pg() {
+  ! stoka_compose_has_postgres "$release_root/backend/apps/stoka/docker-compose.yml"
+}
+
+run_stoka_compose() {
+  local compose_file="$1"
+  local env_file="$2"
+  shift 2
+  local -a compose_args=(-p "$stoka_project" --env-file "$env_file" -f "$compose_file")
+  if stoka_compose_has_postgres "$compose_file"; then
+    compose_args+=(-f "$release_root/docs/ops/postgres-logging.override.yml")
+  fi
+  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose "${compose_args[@]}" "$@"
+}
+
 acquire_stoka_deploy_locks() {
   local lock_attempt=1
   local marker_status=0
   local lock_conflict=0
   local write_status=0
+  local stoka_lock_search_path=""
   while ((lock_attempt <= 2)); do
   rm -rf -- "$stoka_lock_root"
   install -d -m 700 -- "$stoka_lock_root"
@@ -420,11 +441,21 @@ acquire_stoka_deploy_locks() {
   chmod 600 "$stoka_lock_output" "$stoka_lock_error"
   mkfifo -m 600 "$stoka_lock_fifo"
 
-  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
-    --env-file "$stoka_env_file" \
-    -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
-    exec -T postgres psql -X -v ON_ERROR_STOP=1 -U stoka -d stoka \
-    < "$stoka_lock_fifo" > "$stoka_lock_output" 2> "$stoka_lock_error" &
+  if stoka_compose_has_postgres "$previous_active_release/backend/apps/stoka/docker-compose.yml"; then
+    stoka_lock_search_path=""
+    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+      --env-file "$stoka_env_file" \
+      -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+      exec -T postgres psql -X -v ON_ERROR_STOP=1 -U stoka -d stoka \
+      < "$stoka_lock_fifo" > "$stoka_lock_output" 2> "$stoka_lock_error" &
+  else
+    stoka_lock_search_path="set search_path = stoka, public;"
+    sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
+      --env-file "$richer_env_file" \
+      -f "$previous_active_release/backend/apps/richer/docker-compose.yml" \
+      exec -T postgres sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-richer_app}" -d "${POSTGRES_DB:-richer}"' \
+      < "$stoka_lock_fifo" > "$stoka_lock_output" 2> "$stoka_lock_error" &
+  fi
   stoka_lock_pid=$!
   exec 8>"$stoka_lock_fifo"
   stoka_lock_input_fd=8
@@ -433,6 +464,7 @@ acquire_stoka_deploy_locks() {
     trap '' PIPE
     printf '%s\n' \
     "set application_name = 'trada-deploy-$release_id';" \
+    ${stoka_lock_search_path:+"$stoka_lock_search_path"} \
     "set statement_timeout = '30s';" \
     "set lock_timeout = '5s';" \
     "set idle_session_timeout = '${stoka_lock_max_seconds}s';" \
@@ -770,9 +802,7 @@ restore_stoka_container() {
   start_preserved_app_container "$previous_stoka_container" "$previous_stoka_image" "$stoka_project" || preserved_status=$?
   [[ "$preserved_status" != 0 ]] || return 0
   [[ "$preserved_status" == 2 && "$stoka_container_switch_attempted" == 1 ]] || return 1
-  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
-    --env-file "$stoka_env_file" \
-    -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" \
+  run_stoka_compose "$previous_active_release/backend/apps/stoka/docker-compose.yml" "$stoka_env_file" \
     up -d --no-deps --no-build app
 }
 
@@ -790,7 +820,9 @@ start_preserved_app_container() {
 
 verify_postgres_runtime() {
   [[ "$postgres_runtime_captured" == 1 ]] || return 1
-  sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" verify "$rollback_root/stoka.postgres.json" || return 1
+  if ! stoka_uses_core_pg; then
+    sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" verify "$rollback_root/stoka.postgres.json" || return 1
+  fi
   sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" verify "$rollback_root/richer.postgres.json"
 }
 
@@ -799,6 +831,13 @@ assert_stoka_retirement_stopped_and_quiet() {
   running="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
     --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
     ps --services --status running | LC_ALL=C sort)"
+  if ! stoka_compose_has_postgres "$previous_active_release/backend/apps/stoka/docker-compose.yml"; then
+    [[ -z "$running" ]] || {
+      echo "Controlled Stoka retirement requires no stoka compose services to remain running; found: $running" >&2
+      return 1
+    }
+    return 0
+  fi
   [[ "$running" == postgres ]] || {
     echo "Controlled Stoka retirement requires only postgres to remain running; found: $running" >&2
     return 1
@@ -1627,12 +1666,19 @@ NODE
 
   if ! (
     umask 077
-    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
-      --env-file "$stoka_env_file" \
-      -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
-      exec -T postgres pg_dump \
-      --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable \
-      -U stoka -d stoka > "$backup_stage/stoka.sql"
+    if stoka_compose_has_postgres "$previous_active_release/backend/apps/stoka/docker-compose.yml"; then
+      sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+        --env-file "$stoka_env_file" \
+        -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+        exec -T postgres pg_dump \
+        --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable \
+        -U stoka -d stoka > "$backup_stage/stoka.sql"
+    else
+      sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
+        --env-file "$richer_env_file" \
+        -f "$previous_active_release/backend/apps/richer/docker-compose.yml" \
+        exec -T postgres sh -c 'pg_dump --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable -n stoka -U "${POSTGRES_USER:-richer_app}" -d "${POSTGRES_DB:-richer}"' > "$backup_stage/stoka.sql"
+    fi
   ); then
     echo 'Consistent Stoka pg_dump failed; refusing production cutover.' >&2
     return 1
@@ -2052,7 +2098,9 @@ fi
 
 # Database provisioning and logging changes have a separate lifecycle. Capture
 # the exact existing containers, including stopped duplicates, before maintenance.
-sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" capture "$stoka_project" "$rollback_root/stoka.postgres.json"
+if ! stoka_uses_core_pg; then
+  sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" capture "$stoka_project" "$rollback_root/stoka.postgres.json"
+fi
 sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" capture "$richer_project" "$rollback_root/richer.postgres.json"
 postgres_runtime_captured=1
 
@@ -2113,7 +2161,7 @@ if [[ "$previous_richer_running" == 1 ]]; then
   wait_for_http_status baseline-richer http://127.0.0.1:8795/api/health '200'
 fi
 
-sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_sanitized_env" -f "$release_root/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" config --quiet
+run_stoka_compose "$release_root/backend/apps/stoka/docker-compose.yml" "$stoka_sanitized_env" config --quiet
 if [[ -n "$prebuilt_manifest_sha" ]]; then
   checkpoint prebuilt-stoka-image
   sudo python3 "$release_root/trada/tooling/scripts/ops/prebuilt-container-bundle.py" \
@@ -2404,7 +2452,7 @@ run_with_stoka_lock_watchdog wait_for_http_status richer http://127.0.0.1:8795/a
 run_with_stoka_lock_watchdog verify_postgres_runtime
 assert_stoka_deploy_locks_held
 
-run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" config --quiet
+run_with_stoka_lock_watchdog run_stoka_compose "$release_root/backend/apps/stoka/docker-compose.yml" "$stoka_env_file" config --quiet
 stoka_rollback_tag_created=1
 run_with_stoka_lock_watchdog sudo docker image tag "$previous_stoka_image" "$stoka_rollback_image"
 stoka_stable_tag_mutated=1
@@ -2417,7 +2465,7 @@ fi
 run_with_stoka_lock_watchdog sudo docker image tag "$stoka_candidate_image" "$stoka_stable_image"
 run_with_stoka_lock_watchdog verify_postgres_runtime
 stoka_container_switch_attempted=1
-run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" up -d --no-deps --no-build app
+run_with_stoka_lock_watchdog run_stoka_compose "$release_root/backend/apps/stoka/docker-compose.yml" "$stoka_env_file" up -d --no-deps --no-build app
 run_with_stoka_lock_watchdog wait_for_http_status stoka http://127.0.0.1:3000/api/health '200'
 run_with_stoka_lock_watchdog verify_postgres_runtime
 assert_stoka_deploy_locks_held

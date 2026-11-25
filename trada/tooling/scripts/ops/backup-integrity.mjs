@@ -264,7 +264,7 @@ function inspectCopyBlocks(sql) {
   let current = null
 
   for (const line of lines) {
-    const copyMatch = /^COPY public\.([a-z_][a-z0-9_]*)\s+\([^)]*\)\s+FROM stdin;$/.exec(line)
+    const copyMatch = /^COPY (?:public|stoka)\.([a-z_][a-z0-9_]*)\s+\([^)]*\)\s+FROM stdin;$/.exec(line)
     if (copyMatch) {
       if (current) throw new Error(`PostgreSQL dump COPY block for ${current.table} is not closed`)
       current = { dataRows: 0, table: copyMatch[1] }
@@ -298,7 +298,7 @@ export function verifyStokaPostgresPlainDump(contentsInput) {
   if (!pgDumpVersion) {
     throw new Error('stoka.sql backup is missing the pg_dump version identity')
   }
-  if (!/^CREATE TABLE public\.users\s*\(/m.test(sql)) {
+  if (!/^CREATE TABLE (?:public|stoka)\.users\s*\(/m.test(sql)) {
     throw new Error('stoka.sql backup is missing the Stoka users schema marker')
   }
   if (!/^-- PostgreSQL database dump complete\s*$/m.test(sql)) {
@@ -308,7 +308,7 @@ export function verifyStokaPostgresPlainDump(contentsInput) {
   const copyBlocks = inspectCopyBlocks(sql)
   for (const table of STOKA_CRITICAL_TABLES) {
     const escapedTable = table.replaceAll('_', '\\_')
-    if (!new RegExp(`^CREATE TABLE public\\.${escapedTable}\\s*\\(`, 'm').test(sql)) {
+    if (!new RegExp(`^CREATE TABLE (?:public|stoka)\\.${escapedTable}\\s*\\(`, 'm').test(sql)) {
       throw new Error(`stoka.sql backup is missing critical Stoka table schema: ${table}`)
     }
     if (!copyBlocks.has(table)) {

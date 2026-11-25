@@ -200,7 +200,7 @@ verify_trada_daily() {
     expected_tree="$(printf '%s\n' SHA256SUMS "trada-richer-daily-$backup_date" "$expected" | LC_ALL=C sort)" || return 1
     [[ "$actual_tree" == "$expected_tree" ]] || return 1
   fi
-  docker exec -i stoka-postgres-1 pg_restore --list < "$directory/stoka.dump" >/dev/null || return 1
+  docker exec -i richer-postgres-1 pg_restore --list < "$directory/stoka.dump" >/dev/null || return 1
   tar --list --gzip --file "$directory/seal-files.tar.gz" >/dev/null || return 1
   if ! grep -qx 'expenses_attachments=excluded' "$directory/metadata.env"; then
     tar --list --gzip --file "$directory/expenses-uploads.tar.gz" >/dev/null || return 1

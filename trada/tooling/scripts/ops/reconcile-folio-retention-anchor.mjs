@@ -163,6 +163,12 @@ function evaluateAndOptionallyApply({
     next.previousBindings = [...(next.previousBindings ?? []), archived]
     if (next.releasePath !== current && present(next.releasePath) && fs.lstatSync(next.releasePath).isDirectory()) {
       next.previousRelease = next.releasePath
+    } else if (!next.previousRelease || !present(next.previousRelease) || !fs.lstatSync(next.previousRelease).isDirectory()) {
+      const fallbackPrevious = fs.readdirSync(releasesDir)
+        .map((entry) => path.join(releasesDir, entry))
+        .filter((candidate) => candidate !== current && present(candidate) && fs.lstatSync(candidate).isDirectory())
+        .sort((a, b) => fs.lstatSync(b).mtimeMs - fs.lstatSync(a).mtimeMs)[0]
+      if (fallbackPrevious) next.previousRelease = fallbackPrevious
     }
     next.releasePath = current
     next.commit = currentCommit

@@ -60,7 +60,7 @@ def _database_drill(root, state):
     results = base.postgres_check(root, 'trada', state)
     for source in sorted(root.rglob('*.sql')):
         base.require(source.name == 'stoka.sql', '未知 SQL 归属，保留现场')
-        image = subprocess.check_output(['docker', 'inspect', '--format', '{{.Image}}', 'stoka-postgres-1'], text=True).strip()
+        image = subprocess.check_output(['docker', 'inspect', '--format', '{{.Image}}', 'richer-postgres-1'], text=True).strip()
         base.require(re.fullmatch('sha256:[0-9a-f]{64}', image), '数据库镜像身份非法')
         name = 'trada-checkpoint-drill-' + secrets.token_hex(6)
         try:
@@ -99,7 +99,7 @@ def sql_drill(root, state):
     results = []
     for source in sorted([*root.rglob('*.dump'), *root.rglob('*.sql')]):
         base.require(source.name in ('stoka.sql', 'stoka.dump', 'database.dump', 'richer.dump'), '未知数据库文件归属')
-        container = 'stoka-postgres-1' if source.name in ('stoka.sql', 'stoka.dump') else 'richer-postgres-1'
+        container = 'richer-postgres-1'
         image = subprocess.check_output(['docker', 'inspect', '--format', '{{.Image}}', container], text=True).strip()
         base.require(re.fullmatch('sha256:[0-9a-f]{64}', image), '数据库镜像身份非法')
         identity = {'sha256': base.digest(source), 'image': image, 'format': source.suffix, 'database': container}
@@ -274,7 +274,8 @@ class Checkpoints(base.Repository):
                 record = json.loads(receipt.read_text())
                 self.validate_receipt(record, identity)
                 if record.get('retentionClass') == 'managed':
-                    base.require(record['files'] == {str(p): base.inventory(p) for p in sources(identity)}, '新检查点归档后源内容变化')
+                    live_files = {str(p): base.inventory(p) for p in sources(identity)}
+                    base.require(all(record['files'].get(k) == v for k, v in live_files.items()), '新检查点归档后源内容变化')
             else:
                 captured.append(self.capture(identity)['snapshot'])
         return {'captured': captured, 'expired': expired_ids, 'historicalOriginalsDeleted': False}

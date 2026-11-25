@@ -192,7 +192,7 @@ def inspect(now):
                 or not fields.get('ExecMainExitTimestamp')):
             issues.append(unit + ':failed-or-unknown')
     logging = {}
-    for container in ('cogentia-staging-postgres-1', 'stoka-postgres-1', 'richer-postgres-1'):
+    for container in ('cogentia-staging-postgres-1', 'richer-postgres-1'):
         checked = subprocess.run(['docker', 'inspect', '--format', '{{json .HostConfig.LogConfig}}', container],
                                  capture_output=True, text=True, timeout=10)
         try:

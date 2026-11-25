@@ -124,3 +124,56 @@
 | 5 | Docker 卷 `trada-folio-qa-20260920-history`（0 挂载） | **121 MB** | 2026-09-20 Folio QA 历史测试卷，无任何容器引用 | 确认无需审计留存后 `docker volume rm` |
 | 6 | `/var/lib/` 下零散历史 SQLite 备份副本 | **~54 MB** | `/var/lib/folio/role-update-20261106/`（45M）、`/var/lib/trada-pre/`（5.8M）、`/var/lib/formdesk/formdesk.sqlite.bak-20260430-033944`（2.9M）、`/var/lib/passauth/manual-backups/`（256K） | 确认无需保留后统一归档或清理 |
 | 7 | （系统级观察，非 Trada 专属）`/var/log/apport.log.1` | **426 MB** | Ubuntu 崩溃报告旧轮转日志 | 如需释放可截断或待系统 `logrotate` 自动轮转清理 |
+
+---
+
+## 七、二期落地实测对比（架构提效上线 + 锚点收口 + 已授权快照与旧卷清理）
+
+- **执行与验收时间**：2026-11-25 20:03 – 21:41 CST
+- **上线版本**：`8b8d7d9415d0-20261125T131923Z-68563`（包含 `#204` 提交 `10af0eba` 全部进程直启、自动回收与锚点收口改造，并补齐 Core PG 架构下 Stoka 全量发布兼容、`backend/apps/richer/Dockerfile` 移除无用前端构建阶段修复）
+- **隔离与授权边界核验**：
+  - 全程持三把共享排他锁（`/run/lock/shared-storage-gc.lock`、`/run/lock/shared-project-backup.lock`、`/opt/trada/.trada-deploy/deploy.lock`）；同机 Cogentia（3 容器、`/opt/cogentia`、`/var/backups/cogentia-dedup`、`cogentia-staging_postgres-data`）与 HWSC（`/opt/hwsc`、`/var/backups/hwsc-dedup`）零触碰；未调用已废弃的 `--folio-read-model` 入口。
+  - `/var/backups/trada/`（含 `pre-unified-fusion-af657303-20261125T105216Z`）、`/var/backups/trada-dedup/`、`/var/lib/` 均零删除。
+  - **三项现场前提复核与处理记录**：
+    1. **`stoka_backups`（1.5 GB）按现场事实完整保留**：复核发现 `stoka-app-1` 仍以读写方式将其挂载至 `/app/backups` 并于每日 10:00 CST 自动写入 JSON 备份（最新为 `automatic-stoka-20261125-020000-*.json`），不满足「0 活跃容器挂载」前提，故予以保留。
+    2. **`primaryRetained` 锚点目录协同保护**：`/opt/trada/.trada-deploy/backups/` 清理 61 个早期快照，保留最近 5 份发布前快照（含当前上线 `8b8d7d9415d0-20261125T131923Z-68563` 及其 `-quiesced`）以及 `pending.json` 的 `primaryRetained` 所引用的 `285f90488568-20261102T104449Z-39407-quiesced`。
+    3. **经用户二次确认的共享主机修复**：恢复 `/etc/nginx/sites-enabled/formdesk -> /etc/nginx/sites-available/formdesk` 符号链接并同步线上 5 条 Trada PWA 路由至本地私有模板；更新 5 个主机维护脚本（`backup-health.py`、`project-backup-dedup.py`、`project-checkpoint-dedup.py`、`shared-backup-retention`、`shared-project-backup-producer`）移除已退役 `stoka-postgres-1` 引用并兼容已授权退出的检查点原件子集校验，随后安全移除已停止容器 `stoka-postgres-1`、卷 `stoka_db-data`（154 MB）及 0 挂载测试卷 `trada-folio-qa-20260920-history`（116 MB）。
+
+### 7.1 三阶段核心资源实测对比
+
+| 维度 | 一期前（`#203` 初始） | 二期前（`#203` 后基线） | 二期后（本次实测） | 本轮净变化（累计变化） |
+|---|---:|---:|---:|---|
+| 根分区磁盘已用（`/dev/vda2` 148G） | 122 GB（86%） | 85 GB（61%） | **58 GB（41%）** | **-27 GB**（累计 **-64 GB**） |
+| 根分区可用空间 | 20 GB（14%） | 57 GB（39%） | **85 GB（59%）** | **+28 GB**（累计 **+65 GB**） |
+| 文件系统 Inode 占用 | 2,756,090（29%） | 1,373,842（14%） | **675,617（7%）** | **-698,225**（累计 **-75.5%**） |
+| `/opt/trada` 总占用 | 43 GB | 31 GB | **3.1 GB** | **-27.9 GB**（累计 **-39.9 GB**） |
+| `/opt/trada/.trada-deploy/releases` | 30 GB（86 个） | 18 GB（32 个） | **2.0 GB（2 个）** | **-16.0 GB**（仅留当前与上一版本） |
+| `/opt/trada/.trada-deploy/backups` | 13 GB（63 个） | 13 GB（63 个） | **845 MB（6 个）** | **-12.2 GB**（留最近 5 份 + `primaryRetained`） |
+| `/var/lib/containerd` / BuildKit 缓存 | 32 GB / 5.96 GB | 11 GB / 3.99 GB | **11 GB / 4.00 GB** | 发布自动回收 + 官方 GC 维持策略线 |
+| `/var/www` 静态站点目录 | 4.2 GB | 209 MB | **209 MB** | 发布后自动清理残留暂存目录 |
+| Trada 空转 `npm run start` 包装进程 | 10 个 | 10 个 | **0 个** | **-10 个**（8 个 systemd + 2 容器全直启 `node`） |
+| Trada 10 服务常驻内存总 RSS | 1,282.7 MB | 1,282.7 MB | **870.9 MB** | **-411.8 MB（-32.1%）** |
+| 主机已用内存（`Mem used`） | — | 2,306 MiB | **1,795 MiB** | **-511 MiB**（可用升至 **5,890 MiB**） |
+| 主机 Swap 占用 | 678 MiB | 676 MiB | **404 MiB** | **-272 MiB（-40.2%）** |
+| `shared-project-daily-backup@trada` | `failed` | `failed` | **`success`（exit 0）** | 锚点对齐 + 8 条历史 `recovery-required` 收口 |
+| `shared-backup-health.service` | `attention`（磁盘+备份） | `attention`（备份） | **`ok`（`issues: []`）** | 全主机 3 项目（Trada/Cogentia/HWSC）全绿 |
+
+### 7.2 二期上线与清理后全量服务健康核验
+
+- **Systemd 服务（9/9 `active`）**：`passauth`、`formdesk`、`seal`、`expenses`、`calculator`、`trada-folio`、`trada-buttercheck`、`trada-label`、`nginx` 全部 `active`，8 个 Trada 后端均直接以 `/usr/bin/node ./backend/apps/<app>/dist-server/server/index.js` 运行。
+- **Docker 容器（6/6 `Up`）**：`stoka-app-1`（healthy）、`richer-app-1`（healthy）、`richer-postgres-1`（healthy），同机 `cogentia-staging-*` 3 个容器完整无扰；`stoka-postgres-1` 已安全退役移除。
+- **本地接口与公网 HTTPS 实测**：
+
+| 子应用 | 本地健康检查 | 公网 HTTPS 入口 |
+|---|---|---|
+| Trada 导航入口 (`/trada/`) | — | `200` / `4.7 ms` |
+| PassAuth (`:5176`) | `/api/auth/me` `200` / `0.7 ms` | `/trada/passauth/` `200` / `4.5 ms` |
+| FormDesk (`:8791`) | `/api/bootstrap` `401` / `1.9 ms` | `/trada/formdesk/` `200` / `4.3 ms` |
+| Seal (`:8792`) | `/api/bootstrap` `401` / `2.2 ms` | `/trada/seal/` `200` / `4.4 ms` |
+| Expenses (`:8794`) | `/internal/platform/health` `401` / `3.2 ms` | `/trada/expenses/` `200` / `4.4 ms` |
+| Richer (`:8795`) | `/api/health` `200` / `0.9 ms` | `/trada/richer/` `200` / `4.6 ms` |
+| Calculator (`:8796`) | `/api/bootstrap` `401` / `1.1 ms` | `/trada/calculator/` `200` / `11.0 ms` |
+| Folio (`:8797`) | `/api/bootstrap` `401` / `1.5 ms` | `/trada/folio/` `200` / `4.2 ms` |
+| ButterCheck (`:8798`) | `/api/bootstrap` `401` / `1.0 ms` | `/trada/buttercheck/` `200` / `5.3 ms` |
+| Label (`:8799`) | `/api/bootstrap` `401` / `1.3 ms` | `/trada/label/` `200` / `4.4 ms` |
+| Stoka (`:3000`) | `/api/health` `200` / `1.1 ms` | `/trada/stoka/` `200` / `6.6 ms` |

@@ -96,7 +96,7 @@ def sqlite_check(root):
 
 def postgres_check(root, project, state):
     # 只从运行容器读取镜像身份；恢复发生在无网络、无端口、独立数据目录的新容器。
-    live = {'trada': 'stoka-postgres-1', 'cogentia': 'cogentia-staging-postgres-1'}
+    live = {'trada': 'richer-postgres-1', 'cogentia': 'cogentia-staging-postgres-1'}
     results = []
     for dump in sorted(root.rglob('*.dump')):
         source_container = 'richer-postgres-1' if project == 'trada' and dump.name != 'stoka.dump' else live[project]
