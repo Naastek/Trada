@@ -9,20 +9,20 @@ import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
-import { ButtonLink, Button } from '@trada/ui/controls'
+import { Button, TextAction } from '@trada/ui/controls'
 import { CheckboxField, Field, FormGrid, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { FOLIO_SESSION_EXPIRED_EVENT, FolioRecordEditorModal } from '../../../integrations/folioCatalog'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
-import { api, ApiError, SESSION_EXPIRED_EVENT, toast } from './api'
+import { api, ApiError, SESSION_EXPIRED_EVENT, TOAST_EVENT, toast } from './api'
 import { contentDateError, fieldText, kindNames, labelContents, makeField, makeTemplate, templatePlan, type Catalog, type Kind, type LabelContent, type LabelField, type Template } from './model'
 import { LabelPreview } from './LabelPreview'
 import { FieldActions } from './FieldActions'
 import { SourceField } from './SourceField'
-const folioOrigin = import.meta.env.DEV ? import.meta.env.VITE_FOLIO_WEB_ORIGIN || 'http://127.0.0.1:5182' : window.location.origin
 const loginHref = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/label/')}`
 const switches = appSwitchOptionsFor('label')
 const borderOptions = [['solid','实线框'],['dashed','虚线框'],['dotted','点线框'],['double','双线框'],['none','无边框']] as const
@@ -52,8 +52,20 @@ export default function App() {
   const [addKind, setAddKind] = useState<Kind>('custom'), [overflow, setOverflow] = useState(false)
   const [activeIndex, setActiveIndex] = useState(sampleIndexFromLocation), [outputOpen, setOutputOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
+  const [folioEditor, setFolioEditor] = useState<{
+    recordId: string | null
+    initialFields?: Record<string, unknown>
+    initialTab?: 'details' | 'contacts' | 'history'
+    targetFieldId?: string
+  } | null>(null)
+  const skipNextCloseRefresh = useRef(false)
   const [copyCount, setCopyCount] = useState('7')
   const sessionExpired = useIdleSessionGuard({ checkSession: checkPassAuthSession, enabled: Boolean(actor) && !loggingOut, passAuthKeepAlive: api.refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
+  useEffect(() => {
+    const forwardFolioSessionExpired = () => { window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)) }
+    window.addEventListener(FOLIO_SESSION_EXPIRED_EVENT, forwardFolioSessionExpired)
+    return () => window.removeEventListener(FOLIO_SESSION_EXPIRED_EVENT, forwardFolioSessionExpired)
+  }, [])
   useLayoutEffect(() => { printSessionAllowed.current = Boolean(actor) && !sessionExpired && !loggingOut; return () => { printSessionAllowed.current = false } }, [actor, sessionExpired, loggingOut])
   useEffect(() => () => { printAttempt.current += 1 }, [])
   useEffect(() => {
@@ -166,12 +178,12 @@ export default function App() {
     catch { setLogoutError('退出失败，请重试。') }
     finally { setLoggingOut(false) }
   }
-  async function refreshCatalog() {
+  async function refreshCatalog(): Promise<Catalog | null> {
     const sequence = catalogRequest.current
     const request = ++sequence.value
     setCatalogBusy(true)
-    try { const next = await api.catalog(); if (request === sequence.value) { setCatalog(next); setCatalogError('') } }
-    catch(error) { if (request === sequence.value) setCatalogError((error instanceof ApiError && error.message) || '资料加载失败') }
+    try { const next = await api.catalog(); if (request === sequence.value) { setCatalog(next); setCatalogError(''); return next } return null }
+    catch(error) { if (request === sequence.value) setCatalogError((error instanceof ApiError && error.message) || '资料加载失败'); return null }
     finally { if (request === sequence.value) setCatalogBusy(false) }
   }
   function move(index: number, direction: number) { const fields = [...current.fields]; [fields[index], fields[index + direction]] = [fields[index + direction], fields[index]]; changeCurrent({ ...current, fields }) }
@@ -223,19 +235,27 @@ export default function App() {
 
           </div>}
 
-          <div className="label-sample-actions"><Button loading={catalogBusy} disabled={printing} onClick={() => void refreshCatalog()}>刷新主体和联系人</Button><ButtonLink href={`${import.meta.env.DEV ? (import.meta.env.VITE_FOLIO_WEB_ORIGIN || 'http://127.0.0.1:5182') : window.location.origin}/trada/folio/?view=entities`} target="_blank" rel="noopener noreferrer">在 Folio 维护资料</ButtonLink></div>
+          <div className="label-sample-actions"><Button loading={catalogBusy} disabled={printing} onClick={() => void refreshCatalog()}>刷新主体和联系人</Button><Button icon={<Plus size={14} />} disabled={printing} onClick={() => setFolioEditor({ recordId: null })}>新建主体</Button></div>
           {catalogError && <ErrorState message={catalogError} action={<Button onClick={() => void refreshCatalog()}>重试资料</Button>} />}
           <div className="label-field-columns" aria-hidden="true"><span>字段</span><span>内容</span></div>
-          <div className="label-fields">{current.fields.map((field,index) => <section className={`label-field${field.kind === 'expiry' ? '' : ' label-field--simple'}`} key={field.id} aria-label={`${kindNames[field.kind]}字段`}>
+          <div className="label-fields">{current.fields.map((field,index) => {
+            const linkedSampleEntityId = field.kind === 'contact' && !field.sourceId
+              ? current.fields.find(f => (f.kind === 'company' || f.kind === 'manufacturer') && f.sourceId && catalog.entities.some(e => e.id === f.sourceId))?.sourceId
+              : undefined
+            return <section className={`label-field${field.kind === 'expiry' ? '' : ' label-field--simple'}`} key={field.id} aria-label={`${kindNames[field.kind]}字段`}>
             <div className="label-field-head"><Field label={`${kindNames[field.kind]}字段名称`} value={field.label} maxLength={80} onChange={label => updateField(field.id,{label})} /></div>
             <FormGrid onSubmit={e => e.preventDefault()}>
               {['company','manufacturer','contact'].includes(field.kind) ? <SourceField label={field.label} value={field.value} sourceId={field.sourceId} onChange={value => updateField(field.id,{value,sourceId:undefined,sourceVersion:undefined})} options={(field.kind === 'contact' ? catalog.contacts.map(r => ({ value: r.id, label: `${catalog.entities.find(e => e.id === r.entityId)?.code?.trim() || '待补号'}，${r.name}${r.role ? `（${r.role}）` : ''} ${r.phone}，${catalog.entities.find(e => e.id === r.entityId)?.name ?? ''}` })) : catalog.entities.filter(r => field.kind !== 'company' || r.usage.includes('我方主体')).map(r => ({value:r.id,label:`${r.code?.trim() || '待补号'}，${r.name}`}))).concat(field.sourceId && !(field.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === field.sourceId) ? [{value:field.sourceId,label:`${field.value}（不可用）`}] : [])} onSelect={value => selectSource(field,value)} /> : field.kind === 'expiry' ? <><SelectField label="有效期方式" value={current.expiry.mode} sortOptions={false} options={[{value:'duration',label:'按保质期计算'},{value:'date',label:'直接填写到期日期'}]} onChange={mode => changeCurrent({...current,expiry:{...current.expiry,mode:mode as 'duration'|'date'}})} />{current.expiry.mode === 'date' ? <Field label="到期日期" type="date" value={current.expiry.date} onChange={date => changeCurrent({...current,expiry:{...current.expiry,date}})} /> : <><Field label="保质期" type="number" value={String(current.expiry.amount)} onChange={value => changeCurrent({...current,expiry:{...current.expiry,amount:Number(value)}})} /><SelectField label="保质期单位" value={current.expiry.unit} sortOptions={false} options={[{value:'days',label:'天'},{value:'months',label:'个月'},{value:'years',label:'年'}]} onChange={unit => changeCurrent({...current,expiry:{...current.expiry,unit:unit as Template['expiry']['unit']}})} /></>}</> : ['notes','custom'].includes(field.kind) ? <TextAreaField label={field.label} value={field.value} rows={1} maxLength={2000} onChange={value => updateField(field.id,{value})} /> : <Field label={field.label} value={field.value} type={field.kind === 'productionDate' ? 'date' : 'text'} maxLength={2000} onChange={value => updateField(field.id,{value})} />}
             </FormGrid>
             <FieldActions label={field.label} first={index === 0} last={index === current.fields.length - 1} onMove={direction => move(index,direction)} onRemove={() => changeCurrent({...current,fields:current.fields.filter(f => f.id !== field.id),expiry:field.kind === 'expiry' ? makeTemplate().expiry : current.expiry})} />
-            {['company','manufacturer','contact'].includes(field.kind) && field.sourceId ? (() => { const entityId = field.kind === 'contact' ? catalog.contacts.find(row => row.id === field.sourceId)?.entityId : field.sourceId; const entity = catalog.entities.find(row => row.id === entityId); return <span className="label-field-summary">{field.kind === 'contact' ? '所属主体 Folio 编号' : 'Folio 资料编号'}：{entity?.code?.trim() || (entity ? '待补号' : '资料读取失败')}{entity ? <> <ButtonLink href={`${folioOrigin}/trada/folio/?view=entities&record=${encodeURIComponent(entity.id)}`} target="_blank" rel="noopener noreferrer">在 Folio 管理</ButtonLink></> : null}</span> })() : null}
+            {['company','manufacturer','contact'].includes(field.kind) && field.sourceId ? (() => { const entityId = field.kind === 'contact' ? catalog.contacts.find(row => row.id === field.sourceId)?.entityId : field.sourceId; const entity = catalog.entities.find(row => row.id === entityId); return <span className="label-field-summary">{field.kind === 'contact' ? '所属主体 Folio 编号' : 'Folio 资料编号'}：{entity?.code?.trim() || (entity ? '待补号' : '资料读取失败')}{entity ? <> <TextAction disabled={printing} onClick={() => setFolioEditor({ recordId: entity.id, initialTab: field.kind === 'contact' ? 'contacts' : 'details', targetFieldId: field.id })}>{field.kind === 'contact' ? '维护联系人' : '维护资料'}</TextAction></> : null}</span> })() : null}
+            {field.kind === 'company' && !field.sourceId ? <span className="label-field-summary"><TextAction disabled={printing} onClick={() => setFolioEditor({ recordId: null, initialFields: { 主体用途: ['我方主体'] }, targetFieldId: field.id })}>新建我方主体</TextAction></span> : null}
+            {field.kind === 'manufacturer' && !field.sourceId ? <span className="label-field-summary"><TextAction disabled={printing} onClick={() => setFolioEditor({ recordId: null, initialFields: { 主体用途: ['往来主体'], 往来角色: ['供应商'] }, targetFieldId: field.id })}>新建生产商</TextAction></span> : null}
+            {linkedSampleEntityId ? <span className="label-field-summary"><TextAction disabled={printing} onClick={() => setFolioEditor({ recordId: linkedSampleEntityId, initialTab: 'contacts', targetFieldId: field.id })}>维护主体联系人</TextAction></span> : null}
             {['company','manufacturer','contact'].includes(field.kind) && field.sourceId && (field.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === field.sourceId && r.version !== field.sourceVersion) && <Button onClick={() => selectSource(field,field.sourceId!)}>更新所选资料</Button>}
             {field.kind === 'expiry' && current.expiry.mode === 'duration' && <div className="label-field-summary">{fieldText(field,current)}</div>}
-          </section>)}</div>
+          </section>
+          })}</div>
         <div className="label-add"><SelectField label="添加字段" value={addKind} options={(Object.keys(kindNames) as Kind[]).filter(k => k === 'custom' || !current.fields.some(f => f.kind === k)).map(k => ({value:k,label:kindNames[k]}))} onChange={value => setAddKind(value as Kind)} /><Button icon={<Plus size={15} />} disabled={current.fields.length >= 40 || !addKind || (addKind !== 'custom' && current.fields.some(f => f.kind === addKind))} onClick={() => { changeCurrent({...current,fields:[...current.fields,makeField(addKind)]}); setAddKind('custom') }}>添加字段</Button></div>
 
           {template.contentMode === 'different' && <section className="label-copy-section" aria-label="复制当前内容"><strong>复制当前内容</strong>
@@ -254,6 +274,40 @@ export default function App() {
         <ModalActions><Button onClick={closeOutput}>返回编辑</Button><Button variant="primary" icon={<Printer size={15} />} disabled={Boolean(printError) || printing || sessionExpired} onClick={() => void printLabels()}>打印 / 另存 PDF</Button></ModalActions>
       </Modal>
       <Modal title="删除当前样品" open={removeOpen} onClose={() => setRemoveOpen(false)}><p>将移除样品 {activeIndex + 1} 的内容，其余样品保留。</p><ModalActions><Button onClick={() => setRemoveOpen(false)}>取消</Button><Button variant="danger" onClick={removeSample}>删除样品</Button></ModalActions></Modal>
+      <FolioRecordEditorModal
+        open={Boolean(folioEditor)}
+        catalogKey="entities"
+        recordId={folioEditor?.recordId ?? null}
+        initialFields={folioEditor?.initialFields}
+        initialTab={folioEditor?.initialTab}
+        toastEventName={TOAST_EVENT}
+        onClose={() => {
+          setFolioEditor(null)
+          if (skipNextCloseRefresh.current) {
+            skipNextCloseRefresh.current = false
+            return
+          }
+          void refreshCatalog()
+        }}
+        onSaved={(record) => {
+          skipNextCloseRefresh.current = true
+          const targetFieldId = folioEditor?.targetFieldId
+          const isCreate = !folioEditor?.recordId
+          void refreshCatalog().then((latest) => {
+            if (!latest || !targetFieldId || !isCreate) return
+            const created = latest.entities.find((item) => item.id === record.id)
+            if (!created) return
+            const targetField = current.fields.find((field) => field.id === targetFieldId)
+            if (!targetField) return
+            if (targetField.kind === 'company' && !created.usage.includes('我方主体')) return
+            updateField(targetField.id, {
+              sourceId: created.id,
+              sourceVersion: created.version,
+              value: created.name,
+            })
+          })
+        }}
+      />
     </Page>
     {printAuthorized && !sessionExpired ? createPortal(<div className="label-print-root" data-print-authorized="true"><style>{`@page { size: A4 ${template.layout.landscape ? 'landscape' : 'portrait'}; margin: 0; }`}</style><LabelPreview template={template} print /></div>, document.body) : null}
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>

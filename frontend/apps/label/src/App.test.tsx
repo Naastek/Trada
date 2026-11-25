@@ -678,3 +678,164 @@ it('shows the effective administrator identity alongside the label user name', a
   expect(menu).toHaveTextContent('管理员验收')
   expect(menu).toHaveTextContent('管理员')
 })
+
+it('creates a new company in-place via FolioRecordEditorModal, refreshes catalog, and binds the field', async () => {
+  const folioBootstrap = {
+    masterDataMode: 'core-pg',
+    actor: { authUserId: 'label-qa', displayName: 'QA', isPlatformAdmin: false, canEdit: true, permissionKeys: ['records.create', 'records.edit', 'contacts.view', 'contacts.create', 'contacts.edit'] },
+    catalogs: [
+      {
+        key: 'entities',
+        label: '主体',
+        nameField: '全名',
+        fields: [
+          { name: '全名', type: 'text', required: true },
+          { name: '简称', type: 'text' },
+          { name: '主体用途', type: 'multiSelect', options: ['我方主体', '往来主体'] },
+          { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商', '物流商'] },
+          { name: '资料状态', type: 'select', options: ['正常', '归档'] },
+        ],
+      },
+    ],
+    records: [],
+    sync: { configured: false, running: false, lastRun: null, counts: {}, conflicts: [] },
+  }
+  const createdRecord = {
+    id: 'ent-new-1',
+    kind: 'entities',
+    code: 'ZT-001',
+    fields: { 全名: '原位新建科技有限公司', 主体用途: ['我方主体'], 资料状态: '正常' },
+    version: 1,
+    createdAt: '2026-11-25T10:00:00.000Z',
+    updatedAt: '2026-11-25T10:00:00.000Z',
+    syncStatus: 'synced',
+    availability: 'available',
+    readonlyFields: [],
+  }
+
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === '/trada/passauth/api/auth/preferences/theme' && init?.method === 'GET') {
+      return Response.json({ theme: 'turquoise', revision: 0 })
+    }
+    if (url === '/trada/folio/api/bootstrap') {
+      return Response.json(folioBootstrap)
+    }
+    if (url === '/trada/folio/api/records/entities' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { fields: Record<string, unknown> }
+      expect(body.fields['全名']).toBe('原位新建科技有限公司')
+      expect(body.fields['主体用途']).toEqual(['我方主体'])
+      return Response.json({ record: createdRecord }, { status: 201 })
+    }
+    throw new Error(`Unexpected Label test request: ${url}`)
+  })
+
+  vi.mocked(api.catalog)
+    .mockResolvedValueOnce(emptyCatalog)
+    .mockResolvedValueOnce({ entities: [{ id: 'ent-new-1', version: 1, code: 'ZT-001', name: '原位新建科技有限公司', usage: ['我方主体'] }], contacts: [] })
+
+  await renderEditor()
+  expect(screen.queryByRole('link', { name: '在 Folio 维护资料' })).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: '新建我方主体' }))
+  const dialog = await screen.findByRole('dialog', { name: '新建主体' })
+  expect(dialog.closest('.modal-panel')).toHaveClass('folio-editor--entity-create')
+
+  fireEvent.change(within(dialog).getByLabelText(/全名/), { target: { value: '原位新建科技有限公司' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: '保存资料' }))
+
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '新建主体' })).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.getByRole('textbox', { name: '公司' })).toHaveValue('原位新建科技有限公司'))
+  expect(screen.getByText(/Folio 资料编号：ZT-001/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '维护资料' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: '在 Folio 管理' })).not.toBeInTheDocument()
+})
+
+it('opens entity contacts in-place from a selected contact field and refreshes catalog on close', async () => {
+  const folioBootstrap = {
+    masterDataMode: 'core-pg',
+    actor: { authUserId: 'label-qa', displayName: 'QA', isPlatformAdmin: false, canEdit: true, permissionKeys: ['records.create', 'records.edit', 'contacts.view', 'contacts.create', 'contacts.edit'] },
+    catalogs: [
+      {
+        key: 'entities',
+        label: '主体',
+        nameField: '全名',
+        fields: [
+          { name: '全名', type: 'text', required: true },
+          { name: '资料状态', type: 'select', options: ['正常', '归档'] },
+        ],
+      },
+    ],
+    records: [
+      {
+        id: 'ent-1',
+        kind: 'entities',
+        code: 'ZT-009',
+        fields: { 全名: '既有主体公司', 资料状态: '正常' },
+        version: 2,
+        createdAt: '2026-11-25T10:00:00.000Z',
+        updatedAt: '2026-11-25T10:00:00.000Z',
+        syncStatus: 'synced',
+        availability: 'available',
+        readonlyFields: [],
+      },
+    ],
+    sync: { configured: false, running: false, lastRun: null, counts: {}, conflicts: [] },
+  }
+
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === '/trada/passauth/api/auth/preferences/theme' && init?.method === 'GET') {
+      return Response.json({ theme: 'turquoise', revision: 0 })
+    }
+    if (url === '/trada/folio/api/bootstrap') {
+      return Response.json(folioBootstrap)
+    }
+    if (url === '/trada/folio/api/contacts?entityId=ent-1') {
+      return Response.json({
+        contacts: [{ id: 'c-1', entityId: 'ent-1', name: '张三', phone: '13800000000', rolePhones: [{ role: '销售', phone: '13800000000' }], status: '正常', version: 1, createdAt: '2026-11-25T10:00:00.000Z', updatedAt: '2026-11-25T10:00:00.000Z' }],
+      })
+    }
+    throw new Error(`Unexpected Label test request: ${url}`)
+  })
+
+  const template = makeTemplate()
+  template.fields = template.fields.map((field) =>
+    field.kind === 'contact'
+      ? { ...field, value: '张三 13800000000', sourceId: 'c-1', sourceVersion: 1 }
+      : field,
+  )
+  vi.mocked(api.catalog).mockResolvedValue({
+    entities: [{ id: 'ent-1', version: 2, code: 'ZT-009', name: '既有主体公司', usage: ['我方主体'] }],
+    contacts: [{ id: 'c-1', version: 1, name: '张三', phone: '13800000000', role: '销售', entityId: 'ent-1', entityVersion: 2 }],
+  })
+
+  await renderEditor(template)
+  expect(api.catalog).toHaveBeenCalledTimes(1)
+
+  fireEvent.click(screen.getByRole('button', { name: '维护联系人' }))
+  const dialog = await screen.findByRole('dialog', { name: '编辑主体' })
+  expect(within(dialog).getByRole('tab', { name: '联系人' })).toHaveAttribute('aria-selected', 'true')
+  expect(await within(dialog).findByText('张三')).toBeInTheDocument()
+
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑主体' })).not.toBeInTheDocument())
+  await waitFor(() => expect(api.catalog).toHaveBeenCalledTimes(2))
+})
+
+it('opens the session expired dialog when Folio returns 401 inside the embedded modal', async () => {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === '/trada/passauth/api/auth/preferences/theme' && init?.method === 'GET') {
+      return Response.json({ theme: 'turquoise', revision: 0 })
+    }
+    if (url === '/trada/folio/api/bootstrap') {
+      return Response.json({ message: '请先登录' }, { status: 401 })
+    }
+    throw new Error(`Unexpected Label test request: ${url}`)
+  })
+
+  await renderEditor()
+  fireEvent.click(screen.getByRole('button', { name: '新建主体' }))
+  expect(await screen.findByRole('dialog', { name: '登录已过期' })).toBeInTheDocument()
+})
