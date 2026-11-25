@@ -48,16 +48,30 @@ test('structured identity suppresses a duplicate role remark without hiding a me
   }
 })
 
-test('identity text has bounded shrinkable grid tracks and wraps each metadata item', () => {
+test('structured identity suppresses username when it duplicates displayName', async () => {
+  for (const [displayName, username] of [['junyu', 'junyu'], ['Junyu', ' junyu '], ['管理员', '管理员']]) {
+    await act(async () => root.render(h(SidebarUserMenu, {
+      userIdentity: { displayName, username, role: '管理员' },
+    }, h(SidebarUserMenuAction, { label: '退出登录', icon: null }))))
+    const trigger = document.querySelector('[aria-label="用户菜单"]')
+    assert.equal(trigger.querySelector('.sidebar-user-menu__username'), null)
+    assert.equal(trigger.textContent, `${displayName}管理员`)
+  }
+})
+
+test('identity text stays bounded and wraps metadata compactly without stacking duplicate footer chrome', () => {
   const css = readFileSync(new URL('../src/styles/shell.css', import.meta.url), 'utf8')
   const rules = collectCssRules(css)
   const ruleFor = selector => rules.find(rule => splitSelectorList(rule.selector).includes(selector))?.body ?? ''
-  for (const selector of ['.sidebar-user-menu__identity', '.sidebar-user-menu__identity > .sidebar-user-menu__metadata']) {
-    const rule = ruleFor(selector)
-    assert.match(rule, /grid-template-columns:\s*minmax\(0,\s*1fr\)/)
-    assert.match(rule, /min-width:\s*0/)
-    assert.match(rule, /max-width:\s*100%/)
-  }
+  const identityRule = ruleFor('.sidebar-user-menu__identity')
+  assert.match(identityRule, /grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  assert.match(identityRule, /min-width:\s*0/)
+  assert.match(identityRule, /max-width:\s*100%/)
+  const metadataRule = ruleFor('.sidebar-user-menu__identity > .sidebar-user-menu__metadata')
+  assert.match(metadataRule, /display:\s*flex/)
+  assert.match(metadataRule, /flex-wrap:\s*wrap/)
+  assert.match(metadataRule, /min-width:\s*0/)
+  assert.match(metadataRule, /max-width:\s*100%/)
   for (const selector of ['.sidebar-user-menu__username', '.sidebar-user-menu__role', '.sidebar-user-menu__remark']) {
     const rule = ruleFor(selector)
     assert.match(rule, /min-width:\s*0/)
@@ -66,4 +80,9 @@ test('identity text has bounded shrinkable grid tracks and wraps each metadata i
     assert.match(rule, /white-space:\s*normal/)
     assert.doesNotMatch(rule, /text-overflow:\s*ellipsis|overflow:\s*hidden/)
   }
+  const footerRule = ruleFor('.sidebar-footer')
+  assert.doesNotMatch(footerRule, /border-top\s*:/)
+  assert.match(footerRule, /padding:\s*0/)
+  const sidebarRule = ruleFor('.sidebar')
+  assert.match(sidebarRule, /height:\s*100dvh/)
 })

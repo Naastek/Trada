@@ -315,10 +315,6 @@ button {
   background: color-mix(in srgb, var(--color-sidebar-text) 13%, transparent);
 }
 
-.sidebar-account-nav + .sidebar-footer {
-  margin-top: 0;
-}
-
 .workspace--draft {
   container: draft-workspace / inline-size;
 }

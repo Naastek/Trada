@@ -55,7 +55,7 @@ export function ContentRefreshTransition({
 
   useLayoutEffect(() => {
     if (preserveScroll || !window.matchMedia?.('(max-width: 1023px)').matches) return
-    const viewport = transitionRef.current?.closest<HTMLElement>('.app-shell__main-viewport, .passauth-main')
+    const viewport = transitionRef.current?.closest<HTMLElement>('.app-shell__main-viewport')
     if (!viewport) return
 
     const position = viewPositions.current.get(transitionKey)

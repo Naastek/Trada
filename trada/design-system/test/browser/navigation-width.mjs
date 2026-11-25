@@ -28,11 +28,11 @@ try {
       await page.locator('output').waitFor({ state: 'attached', timeout: 15000 })
       await page.evaluate(() => document.fonts.ready)
       if (width < 1024) {
-        assert.equal(await page.locator(app === 'platform' ? '.passauth-sidebar-scroll-area' : '.sidebar').isVisible(), false)
+        assert.equal(await page.locator('.sidebar').isVisible(), false)
         await page.locator('.mobile-menu-toggle').click()
       }
-      if (width >= 1024) assert.equal(await page.locator(app === 'platform' ? '.passauth-sidebar-nav' : '.sidebar-navigation').evaluate(e => e.scrollWidth > e.clientWidth + 1), false, `${app}: navigation overflow`)
-      const selector = width < 1024 ? '.mobile-menu button[data-index]' : app === 'platform' ? '.passauth-sidebar button[data-index]' : '.sidebar button[data-index]'
+      if (width >= 1024) assert.equal(await page.locator('.sidebar-navigation').evaluate(e => e.scrollWidth > e.clientWidth + 1), false, `${app}: navigation overflow`)
+      const selector = width < 1024 ? '.mobile-menu button[data-index]' : '.sidebar button[data-index]'
       const buttons = page.locator(selector)
       assert.ok(await buttons.count() > 0, `${app}: navigation items missing`)
       for (let i = 0; i < await buttons.count(); i++) {
@@ -57,7 +57,7 @@ try {
         assert.equal(await page.locator('output').getAttribute('data-clicked'), String(i))
       }
       if (collapsed) {
-        const sidebar = page.locator(app === 'platform' ? '.passauth-sidebar' : '.sidebar')
+        const sidebar = page.locator('.sidebar')
         const trigger = sidebar.getByRole('button', { name: '切换软件' })
         for (const icon of [
           sidebar.getByRole('button', { name: '展开导航' }).locator('svg'),

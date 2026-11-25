@@ -155,8 +155,7 @@ test('every runtime App explicitly supplies product actions while shared chrome 
     const text = await appSource(app)
     assert.equal(jsx(text, 'FeishuSettingsProvider').length, 1, `${app.key} needs one product host`)
     assert.ok(nodes(text, n => ts.isJsxAttribute(n) && n.name.getText() === 'productActions' && contains(n.initializer, x => isJsx(x, 'FeishuSettingsSidebarAction'))).length, `${app.key} desktop action`)
-    if (app.key === 'passauth') assert.ok(jsx(text, 'FeishuSettingsMobileAction').length)
-    else assert.ok(nodes(text, n => ts.isPropertyAssignment(n) && n.name.getText() === 'productActions' && contains(n.initializer, x => isJsx(x, 'FeishuSettingsMobileAction'))).length, `${app.key} mobile action`)
+    assert.ok(nodes(text, n => ts.isPropertyAssignment(n) && n.name.getText() === 'productActions' && contains(n.initializer, x => isJsx(x, 'FeishuSettingsMobileAction'))).length, `${app.key} mobile action`)
   }
   for (const url of [shellUrl, new URL('../src/userMenu.tsx', import.meta.url)]) {
     const text = await readFile(url, 'utf8')

@@ -72,10 +72,11 @@ describe('PassAuth UI', () => {
     expect(screen.queryByText(/role-only/i)).not.toBeInTheDocument()
   })
 
-  it('uses the unified sidebar width tokens for PassAuth', async () => {
+  it('uses the unified sidebar width tokens for PassAuth via shared AppShell', async () => {
     expect(sharedTokensStyles).toContain('--sidebar-width: 184px;')
     expect(sharedTokensStyles).toContain('--sidebar-collapsed-width: 72px;')
-    expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
+    expect(sharedShellStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
+    expect(appStyles).not.toContain('.passauth-layout')
   })
 
   it('imports shared Trada UI stylesheet layers before PassAuth overrides', () => {
@@ -106,11 +107,11 @@ describe('PassAuth UI', () => {
 
     expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '折叠菜单' })).toBeInTheDocument()
-    expect(container.querySelector('.passauth-layout--sidebar-collapsed')).not.toBeInTheDocument()
+    expect(container.querySelector('.app-shell--sidebar-collapsed')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '折叠菜单' }))
 
-    expect(container.querySelector('.passauth-layout--sidebar-collapsed')).toBeInTheDocument()
+    expect(container.querySelector('.app-shell--sidebar-collapsed')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '切换软件' })).toHaveAttribute('title', '切换软件')
     expect(screen.getByRole('button', { name: '展开菜单' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '切换软件' }))
@@ -129,9 +130,8 @@ describe('PassAuth UI', () => {
     expect(appStyles).not.toContain('data-theme')
   })
 
-  it('renders PassAuth desktop shell chrome through shared shell components', () => {
-    expect(appSource).toContain('SidebarCollapseButton')
-    expect(appSource).toContain('AppSwitchMenu')
+  it('renders PassAuth desktop shell chrome through shared AppShell', () => {
+    expect(appSource).toContain('AppShell')
     expect(appSource).toContain("from '@trada/ui/shell'")
     expect(appSource).not.toContain('PanelLeftClose')
     expect(appSource).not.toContain('PanelLeftOpen')
@@ -232,10 +232,11 @@ describe('PassAuth UI', () => {
     expect(appStyles).not.toContain('.passauth-nav-item.is-active')
   })
 
-  it('keeps the PassAuth software switch from stretching inside the sidebar', () => {
-    expect(appStyles).toContain('display: flex;\n  flex-direction: column;')
+  it('keeps the PassAuth software switch from stretching inside the shared sidebar', () => {
+    expect(sharedShellStyles).toContain('display: flex;\n  flex-direction: column;')
     expect(appStyles).not.toContain('grid-template-rows: auto auto minmax(0, 1fr) auto auto;')
     expect(appStyles).not.toContain('.sidebar-app-switch__menu {')
+    expect(appStyles).not.toContain('.passauth-sidebar-footer')
   })
 
   it('shows the PassAuth sub-version above the software switch', async () => {
@@ -249,15 +250,14 @@ describe('PassAuth UI', () => {
     expect(version).toHaveTextContent(formatAppReleaseVersionLabel(getAppReleaseVersion('passauth')))
     expect(version.compareDocumentPosition(switchLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0)
     expect(within(sidebar).queryByText(formatTradaReleaseVersionLabel())).not.toBeInTheDocument()
-    expect(appSource).toContain('sidebar-switch-cluster')
+    expect(sidebar.querySelector('.sidebar-switch-cluster')).toBeInTheDocument()
   })
 
   it('uses shared motion for account modals and floating menus', () => {
-    expect(appStyles).toContain('.mobile-menu {\n    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);')
+    expect(sharedShellStyles).toContain('.mobile-menu,\n  .permission-debug-floating {\n    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);')
     expect(appStyles).not.toContain('.sidebar-app-switch[open] .sidebar-app-switch__menu')
     expect(sharedFloatingStyles).toContain(".trada-floating-layer[data-state='open'] > .trada-floating-surface")
     expect(sharedFloatingStyles).toContain('animation: trada-floating-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter) both;')
-    expect(appStyles).toContain('animation: trada-motion-popover-enter var(--trada-motion-duration-fast)')
     expect(sharedComponentStyles).toContain('.modal-backdrop')
     expect(sharedComponentStyles).toContain('.modal-panel')
     expect(accountDetailSource).toContain('className="account-detail-dialog"')
@@ -267,8 +267,7 @@ describe('PassAuth UI', () => {
   })
 
   it('keeps PassAuth page layout rules compact and even', () => {
-    expect(appStyles).toMatch(/\.passauth-main\s*\{\s*min-width:\s*0;\s*\}/)
-    expect(appStyles).not.toContain('.passauth-main > .workspace')
+    expect(appStyles).not.toContain('.passauth-main')
     expect(appStyles).not.toContain('.section-title-row')
     expect(appStyles).not.toMatch(
       /\.passauth-main \.workspace-header,\s*\.admin-shell > \.workspace \.workspace-header\s*\{[^}]*padding-bottom:\s*16px/s,
@@ -304,9 +303,9 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
-    expect(appStyles).toContain('@media (max-width: 1023px)')
-    expect(appStyles).toContain('.mobile-header')
-    expect(appStyles).toContain('.passauth-sidebar {\n    display: none;')
+    expect(sharedShellStyles).toContain('@media (max-width: 1023px)')
+    expect(sharedShellStyles).toContain('.mobile-header')
+    expect(sharedShellStyles).toContain('.sidebar {\n    display: none;')
 
     const mobileToggle = screen.getByRole('button', { name: '打开导航菜单' })
     expect(mobileToggle).not.toHaveClass('icon-button--light')
@@ -330,9 +329,6 @@ describe('PassAuth UI', () => {
     const mobileMedia = sharedShellStyles.slice(sharedShellStyles.indexOf('@media (max-width: 1023px)'))
     const toggleRule = cssBlock(mobileMedia, '.mobile-menu-toggle')
     expect(cssDeclaration(toggleRule, 'background')).toBe('var(--color-brand-strong)')
-    const appToggleRule = cssBlock(appStyles.slice(appStyles.indexOf('@media (max-width: 1023px)')), '.mobile-menu-toggle')
-    expect(cssDeclaration(appToggleRule, 'background')).toBe('var(--color-brand-strong)')
-    expect(cssDeclaration(appToggleRule, 'color')).toBe('var(--color-brand-contrast)')
     const defaults = cssBlock(sharedTokensStyles, ':root')
     const resolveColor = (role: string, theme: string) => {
       const override = theme === 'turquoise' ? '' : cssBlock(sharedTokensStyles, `:root[data-theme="${theme}"]`)
