@@ -1,15 +1,25 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
-import { resolveReleaseMetadata, loadArchivedReleaseMetadata, serializeReleaseMetadata } from '../../../tooling/scripts/release/resolve-release-metadata.mjs'
+import {
+  bumpVersion,
+  classifyCommitBump,
+  classifyReleasePaths,
+  loadArchivedReleaseMetadata,
+  resolveReleaseMetadata,
+  serializeReleaseMetadata,
+} from '../../../tooling/scripts/release/resolve-release-metadata.mjs'
 import { compareReleaseVersions, parseReleaseMetadata } from '../src/releaseVersions.ts'
 import { RUNTIME_ENABLED_APPS } from '../src/appManifest.ts'
 
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'trada-identity-')); roots.push(root)
   const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim()
@@ -23,25 +33,95 @@ function fixture() {
   write('frontend/apps/stoka/src/example.ts', 'export const value = 1\n')
   git('add', '.'); git('commit', '-qm', 'chore: initialize identity')
   const baseline = git('rev-parse', 'HEAD')
-  write('trada/foundation/shared/releaseVersionPolicy.json', { baselineCommit: baseline, trada: { version: '1.2.3' },
+  write('trada/foundation/shared/releaseVersionPolicy.json', {
+    schemaVersion: 1,
+    baselineCommit: baseline,
+    trada: { version: '1.2.3' },
     apps: Object.fromEntries(apps.map(app => [app.key, { version: '1.0.0', lastChangedCommit: baseline, lastChangedAt: '2026-01-01T00:00:00Z' }])),
-    allAppsPaths: ['trada/design-system/'], ignoredPaths: [], appPaths: {} })
+    allAppsPaths: ['trada/design-system/'],
+    ignoredPaths: ['trada/foundation/shared/releaseVersionPolicy.json', 'trada/tooling/scripts/ops/'],
+    sharedPaths: {
+      'frontend/integrations/folioCatalog/': ['folio', 'formdesk', 'richer', 'stoka', 'label'],
+      'packages/trada-core-db/': ['folio', 'formdesk', 'richer', 'stoka'],
+      'packages/document-text/': ['expenses', 'buttercheck'],
+    },
+    appPaths: {},
+  })
   git('add', '.'); git('commit', '-qm', 'chore: pin version identity')
   return { root, git, write }
 }
-it('generates deterministic identity without reading or requiring commit descriptions', () => {
+
+it('evolves semantic versions by commit type (feat -> minor with patch reset, fix/perf/refactor -> patch, breaking -> major)', () => {
   const { root, git, write } = fixture()
   write('frontend/apps/stoka/src/example.ts', 'export const value = 2\n')
-  git('add', '.'); git('commit', '-qm', 'fix: change value')
-  const options = { repoRoot: root, includeWorkingTree: false }
-  const identity = resolveReleaseMetadata(options)
-  expect(resolveReleaseMetadata(options)).toEqual(identity)
-  expect(identity.source.commit).toBe(git('rev-parse', 'HEAD'))
+  git('add', '.'); git('commit', '-qm', 'fix(stoka): fix rounding')
+  let identity = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+  expect(identity.trada.version).toBe('1.2.4')
   expect(identity.apps.stoka.version).toBe('1.0.1')
+  expect(identity.apps.seal.version).toBe('1.0.0')
+
+  write('frontend/apps/stoka/src/example.ts', 'export const value = 3\n')
+  git('add', '.'); git('commit', '-qm', 'feat(stoka): add batch import')
+  identity = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+  expect(identity.trada.version).toBe('1.3.0')
+  expect(identity.apps.stoka.version).toBe('1.1.0')
+  expect(identity.apps.seal.version).toBe('1.0.0')
+
+  write('frontend/apps/stoka/src/example.ts', 'export const value = 4\n')
+  git('add', '.'); git('commit', '-qm', 'perf(stoka): memoize table rows')
+  identity = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+  expect(identity.trada.version).toBe('1.3.1')
+  expect(identity.apps.stoka.version).toBe('1.1.1')
+
+  write('frontend/apps/stoka/src/example.ts', 'export const value = 5\n')
+  git('add', '.'); git('commit', '-qm', 'feat(stoka)!: replace legacy api')
+  identity = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+  expect(identity.trada.version).toBe('2.0.0')
+  expect(identity.apps.stoka.version).toBe('2.0.0')
   expect(identity.apps.seal.version).toBe('1.0.0')
   expect(identity).not.toHaveProperty('history')
   expect(parseReleaseMetadata(identity).source.commit).toBe(identity.source.commit)
 })
+
+it('uses the highest bump level across merged branch commits and ignores docs, tests and ops scripts', () => {
+  const { root, git, write } = fixture()
+  write('docs/notes.md', '# notes\n')
+  write('frontend/apps/stoka/src/example.test.ts', 'export {}\n')
+  write('trada/tooling/scripts/ops/check.mjs', 'console.log(1)\n')
+  git('add', '.'); git('commit', '-qm', 'feat(ops): update docs, tests and ops')
+  let identity = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+  expect(identity.trada.version).toBe('1.2.3')
+  expect(identity.apps.stoka.version).toBe('1.0.0')
+
+  const mainBranch = git('rev-parse', '--abbrev-ref', 'HEAD')
+  git('checkout', '-qb', 'feature/stoka-upgrade')
+  write('frontend/apps/stoka/src/example.ts', 'export const value = 10\n')
+  git('add', '.'); git('commit', '-qm', 'feat(stoka): upgrade layout')
+  write('frontend/apps/stoka/src/example.ts', 'export const value = 11\n')
+  git('add', '.'); git('commit', '-qm', 'fix(stoka): adjust spacing')
+  git('checkout', '-q', mainBranch)
+  git('merge', '--no-ff', '-q', '-m', 'Merge feature/stoka-upgrade into main', 'feature/stoka-upgrade')
+
+  identity = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+  expect(identity.trada.version).toBe('1.3.0')
+  expect(identity.apps.stoka.version).toBe('1.1.0')
+  expect(identity.apps.calculator.version).toBe('1.0.0')
+})
+
+it('links shared modules only to their actual consumer apps without bumping unrelated apps', () => {
+  const { root, git, write } = fixture()
+  write('frontend/integrations/folioCatalog/Editor.tsx', 'export const Editor = () => null\n')
+  git('add', '.'); git('commit', '-qm', 'feat(folio): add shared entity editor')
+  const identity = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+  expect(identity.trada.version).toBe('1.3.0')
+  for (const consumer of ['folio', 'formdesk', 'richer', 'stoka', 'label'] as const) {
+    expect(identity.apps[consumer].version).toBe('1.1.0')
+  }
+  for (const unrelated of ['passauth', 'seal', 'expenses', 'calculator', 'buttercheck'] as const) {
+    expect(identity.apps[unrelated].version).toBe('1.0.0')
+  }
+})
+
 it('keeps committed versions while fingerprinting local modifications', () => {
   const { root, write } = fixture()
   const before = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
@@ -51,6 +131,7 @@ it('keeps committed versions while fingerprinting local modifications', () => {
   expect(dirty.source.workingTreeHash).toMatch(/^[a-f0-9]{64}$/)
   expect(dirty.apps).toEqual(before.apps)
 })
+
 it('verifies archived identity and rejects wrong commits and corruption', () => {
   const { root, write } = fixture()
   const identity = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
@@ -65,6 +146,26 @@ it('verifies archived identity and rejects wrong commits and corruption', () => 
   write('.trada-release.json', { ...identity, trada: { version: '9.9.9' } })
   expect(() => loadArchivedReleaseMetadata({ repoRoot: root })).toThrow(/integrity/)
 })
+
+it('classifies commit bump levels, bumps versions, and matches repo shared policy consumers', () => {
+  expect(classifyCommitBump(['fix(ui): align icon'])).toBe('patch')
+  expect(classifyCommitBump(['feat(folio): add tab', 'fix(folio): typo'])).toBe('minor')
+  expect(classifyCommitBump(['refactor: drop v1\n\nBREAKING CHANGE: removed endpoint'])).toBe('major')
+  expect(bumpVersion('1.11.4', 'minor')).toBe('1.12.0')
+  expect(bumpVersion('1.12.0', 'patch')).toBe('1.12.1')
+  expect(bumpVersion('1.12.1', 'major')).toBe('2.0.0')
+
+  const repoPolicy = JSON.parse(readFileSync(join(REPO_ROOT, 'trada/foundation/shared/releaseVersionPolicy.json'), 'utf8'))
+  expect(classifyReleasePaths(['frontend/integrations/folioCatalog/Modal.tsx'], { apps: RUNTIME_ENABLED_APPS, policy: repoPolicy }))
+    .toEqual(['formdesk', 'stoka', 'richer', 'folio', 'label'])
+  expect(classifyReleasePaths(['packages/trada-core-db/src/schema.ts'], { apps: RUNTIME_ENABLED_APPS, policy: repoPolicy }))
+    .toEqual(['formdesk', 'stoka', 'richer', 'folio'])
+  expect(classifyReleasePaths(['packages/document-text/src/ocr.ts'], { apps: RUNTIME_ENABLED_APPS, policy: repoPolicy }))
+    .toEqual(['expenses', 'buttercheck'])
+  expect(classifyReleasePaths(['trada/foundation/shared/releaseVersionPolicy.json', 'docs/development.md'], { apps: RUNTIME_ENABLED_APPS, policy: repoPolicy }))
+    .toEqual([])
+})
+
 it('compares semantic version identities numerically', () => {
   expect(compareReleaseVersions('1.2.9', '1.2.10')).toBe(-1)
   expect(compareReleaseVersions('2.0.0', '1.9.9')).toBe(1)

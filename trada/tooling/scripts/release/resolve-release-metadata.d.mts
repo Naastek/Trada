@@ -14,9 +14,12 @@ export interface ReleaseMetadata {
   integrity: string
 }
 
+export type VersionBumpLevel = 'major' | 'minor' | 'patch'
 export const RELEASE_METADATA_FILENAME: '.trada-release.json'
 export const RELEASE_METADATA_SCHEMA_VERSION: 1
 export function classifyReleasePaths(paths: string[], context: { apps: unknown[]; policy: Record<string, unknown> }): string[]
+export function classifyCommitBump(messages: string[]): VersionBumpLevel
+export function bumpVersion(version: string, level?: VersionBumpLevel): string
 export function resolveReleaseMetadata(options?: {
   repoRoot?: string
   revision?: string

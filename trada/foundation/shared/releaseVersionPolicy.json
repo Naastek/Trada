@@ -1,6 +1,8 @@
 {
+  "schemaVersion": 1,
   "allAppsPaths": [
     "frontend/integrations/feishuIdentity/",
+    "frontend/integrations/passAuthSession.ts",
     "frontend/integrations/themePreference/",
     "trada/design-system/",
     "trada/foundation/shared/",
@@ -13,82 +15,93 @@
     "trada/foundation/shared/releaseVersionPolicy.json",
     "trada/tooling/scripts/release/",
     "trada/tooling/scripts/ops/",
-    "trada/tooling/config-presets/",
-    "scripts/release/",
-    "scripts/ops/",
-    "tooling/config-presets/"
+    "trada/tooling/config-presets/"
   ],
-  "appPaths": {
-    "passauth": [
-      "packages/feishu-identity/",
-      "backend/integrations/feishu-ingress/"
+  "sharedPaths": {
+    "frontend/integrations/folioCatalog/": [
+      "folio",
+      "formdesk",
+      "richer",
+      "stoka",
+      "label"
     ],
-    "seal": [
-      "packages/feishu-identity/"
+    "packages/trada-core-db/": [
+      "folio",
+      "formdesk",
+      "richer",
+      "stoka"
     ],
-    "formdesk": [
-      "packages/formdesk-domain/"
+    "packages/document-text/": [
+      "expenses",
+      "buttercheck"
     ],
-    "expenses": [
-      "packages/document-text/",
-      "packages/feishu-identity/"
+    "packages/feishu-identity/": [
+      "passauth",
+      "seal",
+      "expenses"
+    ],
+    "packages/formdesk-domain/": [
+      "formdesk"
+    ],
+    "backend/integrations/feishu-ingress/": [
+      "passauth"
     ]
   },
-  "schemaVersion": 1,
-  "baselineCommit": "d5adb5acbe7dc18ff078149e84b21e1632feafd6",
+  "appPaths": {},
+  "baselineCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
   "trada": {
-    "version": "1.42.1"
+    "version": "1.43.0"
   },
   "apps": {
     "passauth": {
-      "version": "1.11.0",
-      "lastChangedCommit": "402f2a0abf7157fed22d666c8ab1e536a10fffbe",
-      "lastChangedAt": "2026-11-03T22:52:30+08:00"
+      "version": "1.12.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     },
     "formdesk": {
-      "version": "1.10.3",
-      "lastChangedCommit": "f1c2a9100f51572208b75c73532a6fef01e3ccf5",
-      "lastChangedAt": "2026-11-06T12:33:55+08:00"
+      "version": "1.11.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     },
     "stoka": {
-      "version": "1.16.1",
-      "lastChangedCommit": "f1c2a9100f51572208b75c73532a6fef01e3ccf5",
-      "lastChangedAt": "2026-11-06T12:33:55+08:00"
+      "version": "1.17.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     },
     "seal": {
-      "version": "1.8.6",
-      "lastChangedCommit": "047c1a3c636ae594b404fe0f3ea43d746d6f3c8a",
-      "lastChangedAt": "2026-10-27T12:54:59+08:00"
+      "version": "1.9.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     },
     "expenses": {
-      "version": "1.9.0",
-      "lastChangedCommit": "402f2a0abf7157fed22d666c8ab1e536a10fffbe",
-      "lastChangedAt": "2026-11-03T22:52:30+08:00"
+      "version": "1.10.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     },
     "richer": {
-      "version": "1.8.8",
-      "lastChangedCommit": "b849898d52141aff544a012eb58e79406fe0665b",
-      "lastChangedAt": "2026-11-06T18:49:21+08:00"
+      "version": "1.9.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     },
     "calculator": {
-      "version": "1.7.0",
-      "lastChangedCommit": "402f2a0abf7157fed22d666c8ab1e536a10fffbe",
-      "lastChangedAt": "2026-11-03T22:52:30+08:00"
+      "version": "1.8.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     },
     "folio": {
-      "version": "1.19.0",
-      "lastChangedCommit": "f1c2a9100f51572208b75c73532a6fef01e3ccf5",
-      "lastChangedAt": "2026-11-06T12:33:55+08:00"
+      "version": "1.20.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     },
     "buttercheck": {
-      "version": "1.7.0",
-      "lastChangedCommit": "402f2a0abf7157fed22d666c8ab1e536a10fffbe",
-      "lastChangedAt": "2026-11-03T22:52:30+08:00"
+      "version": "1.8.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     },
     "label": {
-      "version": "1.8.0",
-      "lastChangedCommit": "402f2a0abf7157fed22d666c8ab1e536a10fffbe",
-      "lastChangedAt": "2026-11-03T22:52:30+08:00"
+      "version": "1.9.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     }
   }
 }

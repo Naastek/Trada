@@ -39,20 +39,31 @@ function git(repoRoot, args, options = {}) {
 }
 function gitText(repoRoot, args, options = {}) { return String(git(repoRoot, args, options).stdout ?? '').trim() }
 
-/** Map repository paths to runtime Apps. Shared runtime paths affect every App. */
+/** Map repository paths to runtime Apps. Shared modules affect only their declared consumers. */
 export function classifyReleasePaths(paths, { apps, policy }) {
   const appKeys = apps.map((app) => app.key)
+  const appKeySet = new Set(appKeys)
   const affected = new Set()
+  const ignoredPaths = policy.ignoredPaths ?? []
+  const allAppsPaths = policy.allAppsPaths ?? []
+  const sharedPaths = policy.sharedPaths ?? {}
+  const appPaths = policy.appPaths ?? {}
   for (const path of [...new Set(paths.map(normalizeRepoPath).filter(Boolean))]) {
     if (isNonRuntimePath(path)) continue
-    if ((policy.ignoredPaths ?? []).some((prefix) => pathMatches(path, prefix))) continue
-    if (policy.allAppsPaths.some((prefix) => pathMatches(path, prefix))) {
+    if (ignoredPaths.some((prefix) => pathMatches(path, prefix))) continue
+    if (allAppsPaths.some((prefix) => pathMatches(path, prefix))) {
       for (const appKey of appKeys) affected.add(appKey)
       continue
     }
+    for (const [prefix, targetApps] of Object.entries(sharedPaths)) {
+      if (!pathMatches(path, prefix)) continue
+      for (const targetKey of targetApps) {
+        if (appKeySet.has(targetKey)) affected.add(targetKey)
+      }
+    }
     for (const app of apps) {
       const prefixes = [`${normalizeRepoPath(app.frontend.workspace)}/`, `${normalizeRepoPath(app.backend.workspace)}/`,
-        ...((policy.appPaths[app.key] ?? []).map(normalizeRepoPath))]
+        ...((appPaths[app.key] ?? []).map(normalizeRepoPath))]
       if (prefixes.some((prefix) => pathMatches(path, prefix))) affected.add(app.key)
     }
   }
@@ -101,11 +112,37 @@ function readRuntimeApps(root) {
   if (!apps?.length) fail('App manifest has no runtime-enabled Apps')
   return apps
 }
-function increment(version, count) {
-  if (!SEMVER_PATTERN.test(version)) fail('invalid baseline version')
-  const parts = version.split('.').map(Number)
-  return `${parts[0]}.${parts[1]}.${parts[2] + count}`
+/** Determine semantic version bump level from one or more Conventional Commit messages. */
+export function classifyCommitBump(messages) {
+  let level = 'patch'
+  for (const raw of messages) {
+    const message = String(raw ?? '').trim()
+    if (!message) continue
+    const subject = message.split(/\r?\n/, 1)[0] ?? ''
+    if (/^[a-z][a-z0-9-]*(?:\([^)]*\))?!:/i.test(subject) || /^BREAKING[ -]CHANGE:/m.test(message)) {
+      return 'major'
+    }
+    if (/^feat(?:\([^)]*\))?:/i.test(subject)) level = 'minor'
+  }
+  return level
 }
+
+/** Advance a semantic version X.Y.Z by major, minor (resetting patch to 0), or patch. */
+export function bumpVersion(version, level = 'patch') {
+  if (!SEMVER_PATTERN.test(version)) fail('invalid baseline version')
+  const [major, minor, patch] = version.split('.').map(Number)
+  if (level === 'major') return `${major + 1}.0.0`
+  if (level === 'minor') return `${major}.${minor + 1}.0`
+  if (level === 'patch') return `${major}.${minor}.${patch + 1}`
+  fail(`unknown version bump level: ${level}`)
+}
+
+function resolveCommitBump(repoRoot, change) {
+  const raw = gitText(repoRoot, ['log', '--format=%s%n%b%x1e', `${change}^1..${change}`])
+  const messages = raw.split('\x1e').map((entry) => entry.trim()).filter(Boolean)
+  return classifyCommitBump(messages)
+}
+
 function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
   const commit = gitText(repoRoot, ['rev-parse', '--verify', `${revision}^{commit}`])
   const working = includeWorkingTree && revision === 'HEAD'
@@ -116,23 +153,31 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
   if (git(repoRoot, ['merge-base', '--is-ancestor', policy.baselineCommit, commit], { allowFailure: true }).status !== 0) {
     fail('version identity baseline must be an ancestor of the target')
   }
-  const versions = Object.fromEntries(apps.map(app => [app.key, { ...policy.apps[app.key] }]))
-  let count = 0
+  let tradaVersion = policy.trada.version
+  if (!SEMVER_PATTERN.test(tradaVersion)) fail('invalid baseline version')
+  const versions = Object.fromEntries(apps.map(app => {
+    const baselineApp = policy.apps[app.key]
+    if (!baselineApp || !SEMVER_PATTERN.test(baselineApp.version)) fail(`invalid baseline version for ${app.key}`)
+    return [app.key, { ...baselineApp }]
+  }))
   const commits = gitText(repoRoot, ['rev-list', '--first-parent', '--reverse', `${policy.baselineCommit}..${commit}`]).split(/\r?\n/).filter(Boolean)
   for (const change of commits) {
     const paths = gitText(repoRoot, ['diff', '--name-only', `${change}^`, change]).split(/\r?\n/).filter(Boolean)
     const affected = classifyReleasePaths(paths, { apps, policy })
     if (!affected.length) continue
-    count++
+    const level = resolveCommitBump(repoRoot, change)
     const at = gitText(repoRoot, ['show', '-s', '--format=%cI', change])
-    for (const key of affected) versions[key] = { version: increment(versions[key].version, 1), lastChangedCommit: change, lastChangedAt: at }
+    tradaVersion = bumpVersion(tradaVersion, level)
+    for (const key of affected) {
+      versions[key] = { version: bumpVersion(versions[key].version, level), lastChangedCommit: change, lastChangedAt: at }
+    }
   }
   const committedAt = gitText(repoRoot, ['show', '-s', '--format=%cI', commit])
   const worktree = includeWorkingTree && revision === 'HEAD' ? workingTreeState(repoRoot) : { dirty: false, workingTreeHash: null }
   return withIntegrity({ schemaVersion: RELEASE_METADATA_SCHEMA_VERSION, generatedAt: committedAt,
     source: { kind: worktree.dirty ? 'development' : 'git', commit, shortCommit: commit.slice(0, 8), committedAt,
       dirty: worktree.dirty, workingTreeHash: worktree.workingTreeHash },
-    trada: { version: increment(policy.trada.version, count) }, apps: versions })
+    trada: { version: tradaVersion }, apps: versions })
 }
 function assertMetadataShape(metadata, appKeys) {
   if (!isObject(metadata) || metadata.schemaVersion !== RELEASE_METADATA_SCHEMA_VERSION) fail(`metadata must use schema version ${RELEASE_METADATA_SCHEMA_VERSION}`)
