@@ -36,6 +36,7 @@ export type ModalKind =
   | "contractDetails"
   | "legalContract"
   | "contractRevision"
+  | "contractLines"
   | "contractLink"
   | "contractFile"
   | "executionBasis"

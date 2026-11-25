@@ -56,6 +56,38 @@ type EvaluatedContract = {
   taxExclusiveAmount: DecimalValue | null
 }
 
+function selectEffectivePricedLines(lines: NonNullable<LegalContract['lines']>, referenceDate: string) {
+  const priced = lines.filter((line) =>
+    line.pricingMode === 'total_amount'
+      ? Boolean(line.totalAmount)
+      : Boolean(line.quantity && line.unitPrice),
+  )
+  if (priced.length <= 1) return priced
+
+  const byProduct = new Map<string, NonNullable<LegalContract['lines']>>()
+  for (const line of priced) {
+    byProduct.set(line.productId, [...(byProduct.get(line.productId) ?? []), line])
+  }
+
+  const pickBest = (candidates: NonNullable<LegalContract['lines']>) => {
+    if (candidates.length === 1) return candidates[0]!
+    const activeOnRef = candidates.filter(
+      (line) => (!line.validFrom || line.validFrom <= referenceDate) && (!line.validTo || line.validTo >= referenceDate),
+    )
+    const openEnded = candidates.filter((line) => !line.validTo)
+    const pool = activeOnRef.length > 0 ? activeOnRef : openEnded.length > 0 ? openEnded : candidates
+    return [...pool].sort((left, right) => {
+      const fromCmp = (right.validFrom ?? '').localeCompare(left.validFrom ?? '')
+      if (fromCmp !== 0) return fromCmp
+      const toCmp = (right.validTo ?? '9999-99-99').localeCompare(left.validTo ?? '9999-99-99')
+      if (toCmp !== 0) return toCmp
+      return (right.sortOrder - left.sortOrder) || right.createdAt.localeCompare(left.createdAt)
+    })[0]!
+  }
+
+  return [...byProduct.values()].map(pickBest)
+}
+
 function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedContract {
   const gaps: string[] = []
   const isFramework = contract.contractStructure === 'framework'
@@ -63,7 +95,31 @@ function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedCo
   if (!contract.currency) gaps.push('缺少币种')
 
   let rawAmount: DecimalValue | null = null
-  if (contract.pricingMode === 'total_amount') {
+  const referenceDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+  const pricedLines = selectEffectivePricedLines(contract.lines ?? [], referenceDate)
+  let resolvedQuantity = contract.quantity
+  let resolvedQuantityUnit = contract.quantityUnit
+  if (pricedLines.length > 0) {
+    rawAmount = sumDecimals(
+      pricedLines.map((line) =>
+        line.pricingMode === 'total_amount'
+          ? DecimalValue.parse(line.totalAmount!)
+          : DecimalValue.parse(line.quantity!).multiply(DecimalValue.parse(line.unitPrice!)),
+      ),
+    )
+    const lineUnits = new Set(pricedLines.map((line) => line.quantityUnit).filter((u): u is string => Boolean(u)))
+    if (!resolvedQuantityUnit && lineUnits.size === 1) {
+      resolvedQuantityUnit = [...lineUnits][0]!
+    }
+    if (!resolvedQuantity && lineUnits.size <= 1 && pricedLines.every((line) => Boolean(line.quantity))) {
+      resolvedQuantity = sumDecimals(pricedLines.map((line) => DecimalValue.parse(line.quantity!))).toString(3)
+    }
+  } else if (contract.pricingMode === 'total_amount') {
     if (contract.totalAmount) rawAmount = DecimalValue.parse(contract.totalAmount)
     else gaps.push(isFramework ? '框架合同缺少合同总额' : '缺少合同总额')
   } else {
@@ -136,8 +192,8 @@ function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedCo
     category: deal.category,
     ownerAuthUserId: deal.ownerAuthUserId,
     currency: contract.currency,
-    quantity: contract.quantity,
-    quantityUnit: contract.quantityUnit,
+    quantity: resolvedQuantity,
+    quantityUnit: resolvedQuantityUnit,
     pricingMode: contract.pricingMode,
     unitPrice: contract.unitPrice,
     totalAmount: contract.totalAmount,

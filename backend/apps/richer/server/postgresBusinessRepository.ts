@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { type Pool,type PoolClient,type QueryResultRow } from 'pg'
-import type { BusinessPortfolioInput,ConfirmSettlementInput,ContractEvidenceDocumentInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ReviseLegalContractInput,RicherBusinessRepository,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput } from './businessRepository.js'
+import type { BusinessPortfolioInput,ConfirmSettlementInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ReviseLegalContractInput,RicherBusinessRepository,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput } from './businessRepository.js'
 import { assertContractExecutableOn,priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights,DecimalValue,sumDecimals } from './decimal.js'
 import type { Category,ContributionFilters,ContributionReport,CreateVerifiedProfitDeclarationInput,Currency,CustomerGroup,CustomerTitle,Execution,ExecutionBasis,LegalContract,OwnEntity,ReportingFilters,ReportingSummary,RicherActor,RicherDocument,SettlementDirection,TradeDeal,VerifiedProfitReview } from './domain.js'
 import { HttpError } from './httpError.js'
 import { otherCostForReportingMonth } from './otherCosts.js'
-import { repo_activateLegalContract,repo_createContractAmountItem,repo_createContractLegalEvent,repo_createContractLink,repo_createExecutionBasis,repo_createLegalContract,repo_createOtherCost,repo_deactivateLegalContract,repo_deleteContractLink,repo_deleteLegalContract,repo_listContractLinks,repo_listLegalContracts,repo_listOtherCosts,repo_lockOtherCostLink,repo_reconcileOtherCost,repo_reviseLegalContract,repo_updateDraftLegalContract,repo_updateExecutionBasis } from './postgresContracts.js'
+import { repo_activateLegalContract,repo_createContractAmountItem,repo_createContractLegalEvent,repo_createContractLink,repo_createDealOtherCost,repo_createExecutionBasis,repo_createLegalContract,repo_createOtherCost,repo_deactivateLegalContract,repo_deleteContractLink,repo_deleteLegalContract,repo_findContractByFileSha256,repo_listContractLinks,repo_listLegalContracts,repo_listOtherCosts,repo_lockOtherCostLink,repo_reconcileOtherCost,repo_reviseLegalContract,repo_updateDraftLegalContract,repo_updateExecutionBasis,repo_upsertContractLines } from './postgresContracts.js'
 import { repo_archiveDeal,repo_contractCommercial,repo_contractProductIds,repo_createDeal,repo_deleteDeal,repo_getDeal,repo_listDeals,repo_listExecutions,repo_requirePartyRole,repo_updateDeal } from './postgresDealsExecution.js'
 import { repo_createFreight,repo_listFreight,repo_loadFreight,repo_refreshSnapshot } from './postgresFreight.js'
 import { repo_createBusinessPortfolio,repo_createCustomerGroup,repo_createCustomerTitle,repo_createOwnEntity,repo_createParty,repo_createProduct,repo_deleteBusinessPortfolio,repo_deleteCustomerGroup,repo_deleteCustomerTitle,repo_deleteOwnEntity,repo_deleteParty,repo_deleteProduct,repo_listBusinessPortfolios,repo_listCustomerGroups,repo_listCustomerTitles,repo_listOwnEntities,repo_listParties,repo_listProducts,repo_updateBusinessPortfolio,repo_updateCustomerGroup,repo_updateCustomerGroupBusinessSettings,repo_updateCustomerTitle,repo_updateOwnEntity,repo_updateOwnEntityBusinessSettings,repo_updateParty,repo_updatePartyBusinessSettings,repo_updateProduct,repo_updateProductBusinessSettings } from './postgresMasterData.js'
@@ -421,6 +421,12 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
   async reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, documentInput?: ContractMainDocumentInput) { return repo_reviseLegalContract.call(this, id, input, actor, documentInput) }
 
+  async createDealOtherCost(dealId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) { return repo_createDealOtherCost.call(this, dealId, input, actor, document) }
+
+  async upsertContractLines(contractId: string, lines: ContractLineInput[], actor: RicherActor, options?: { mode?: 'replace' | 'quote_update'; sourceDocument?: ContractEvidenceDocumentInput }) { return repo_upsertContractLines.call(this, contractId, lines, actor, options) }
+
+  async findContractByFileSha256(sha256: string, actor: RicherActor) { return repo_findContractByFileSha256.call(this, sha256, actor) }
+
   async activateLegalContract(id: string, actor: RicherActor) { return repo_activateLegalContract.call(this, id, actor) }
 
   async deactivateLegalContract(id: string, actor: RicherActor) { return repo_deactivateLegalContract.call(this, id, actor) }
@@ -506,10 +512,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
   async reportingSummary(actor: RicherActor, filters: ReportingFilters = {}): Promise<ReportingSummary> {
     const { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, month } = normalizedReportingFilters(filters)
-    const deals = (await loadDeals(this.pool, actor)).filter(deal => (!customerGroupId || deal.customerGroupId === customerGroupId) && (!businessPortfolioId || deal.businessPortfolioId === businessPortfolioId) && (!dealId || deal.id === dealId) && (!customerPartyId || deal.customerPartyId === customerPartyId) && (!productId || deal.productId === productId))
+    const allContracts = await loadContracts(this.pool, actor)
+    const dealsMatchingProduct = productId
+      ? new Set(allContracts.filter(c => (c.productIds ?? []).includes(productId) || (c.lines ?? []).some(l => l.productId === productId)).map(c => c.dealId))
+      : null
+    const deals = (await loadDeals(this.pool, actor)).filter(deal => (!customerGroupId || deal.customerGroupId === customerGroupId) && (!businessPortfolioId || deal.businessPortfolioId === businessPortfolioId) && (!dealId || deal.id === dealId) && (!customerPartyId || deal.customerPartyId === customerPartyId) && (!productId || deal.productId === productId || Boolean(dealsMatchingProduct?.has(deal.id))))
     const dealIds = new Set(deals.map(deal => deal.id))
     const executions = (await loadExecutions(this.pool, actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
-    const contracts = await loadContracts(this.pool, actor)
+    const contracts = allContracts
     const visibleContracts = contracts.filter(contract => dealIds.has(contract.dealId))
     const amountContexts = visibleContracts.flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: deals.find(deal => deal.id === contract.dealId)! })))
     const otherCostContexts = (await loadOtherCosts(this.pool, actor)).flatMap(item => {

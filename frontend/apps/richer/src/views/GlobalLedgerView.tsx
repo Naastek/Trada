@@ -1,17 +1,18 @@
-import { useEffect, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { DynamicSummary } from "@trada/ui/dynamicSummary"
 import { Stack } from "@trada/ui/layout"
 import { Page } from "@trada/ui/surfaces"
 import { type Bootstrap, type TradeDeal } from "../api"
 import { type Selection } from "../workflowTypes"
 import { globalLedgerSummaryItems } from "../summaryItems"
-import { type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab } from "../workspaceModel"
+import { type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab, type View } from "../workspaceModel"
 import { ContractsView } from "./ContractsView"
 
 export function GlobalLedgerView({
   boot,
   contractViewMode,
   onContractViewModeChange,
+  onNavigate,
   onNavigateToBusinessDeal,
   onOpen,
   onReload,
@@ -23,12 +24,15 @@ export function GlobalLedgerView({
   contractViewMode: ContractViewMode
   onTabChange: (tab: GlobalLedgerTab) => void
   onContractViewModeChange: (view: ContractViewMode) => void
+  onNavigate?: (view: View) => void
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
   onOpen: (selection: Selection) => void
   onReload: () => void
   actions?: ReactNode
   notices?: ReactNode
 }) {
+  const [initialQuery] = useState(() => new URLSearchParams(window.location.search).get("q") ?? "")
+
   useEffect(() => {
     if (contractViewMode !== "ledger") onContractViewModeChange("ledger")
   }, [contractViewMode, onContractViewModeChange])
@@ -40,14 +44,16 @@ export function GlobalLedgerView({
   )
 
   return (
-    <Page title="合同台账" action={actions}>
+    <Page title="合同管理" action={actions}>
       <Stack>
         {notices}
-        <DynamicSummary preferenceKey="global-ledger" title="合同台账摘要" scopeLabel="当前账号可见合同与资料" items={summaryItems} defaultVisibleCount={3} />
+        <DynamicSummary preferenceKey="global-ledger" title="合同管理摘要" scopeLabel="当前账号可见合同与资料" items={summaryItems} defaultVisibleCount={3} />
         <ContractsView
           boot={boot}
+          initialQuery={initialQuery}
           viewMode="ledger"
           onViewModeChange={onContractViewModeChange}
+          onNavigate={onNavigate}
           onNavigateToBusinessDeal={onNavigateToBusinessDeal}
           onOpen={onOpen}
           onReload={onReload}

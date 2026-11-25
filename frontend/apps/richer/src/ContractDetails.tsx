@@ -1,9 +1,24 @@
+import { useState } from "react";
+import { Archive, CheckCircle2, ExternalLink, FileUp, Pencil, PlusCircle, RefreshCw, Tag } from "lucide-react";
+import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport";
 import { Button, TextAction } from "@trada/ui/controls";
 import { DisplayField, FormGrid } from "@trada/ui/form";
-import { Stack } from "@trada/ui/layout";
-import { Modal, ModalActions } from "@trada/ui/surfaces";
-import type { Bootstrap, Execution, LegalContract, TradeDeal } from "./api";
-import { dealBusinessPath, downloadDocument, formatBusinessDate, formatQuantity, labelOfParty } from "./workspaceModel";
+import { PageActions, Stack } from "@trada/ui/layout";
+import { Modal, ModalActions, useConfirmDialog } from "@trada/ui/surfaces";
+import { richerApi, type Bootstrap, type Execution, type LegalContract, type TradeDeal } from "./api";
+import { Status, Table } from "./components/WorkspacePrimitives";
+import { folioContractUrl } from "./folioNavigation";
+import { notify } from "./toast";
+import {
+  dealBusinessPath,
+  downloadDocument,
+  errorMessage,
+  formatAmount,
+  formatBusinessDate,
+  formatQuantity,
+  labelOfParty,
+  labelOfProduct,
+} from "./workspaceModel";
 import type { Selection } from "./workflowTypes";
 
 export function OrderContractLinks({ row, contracts, onOpen }: {
@@ -27,7 +42,15 @@ export function OrderContractLinks({ row, contracts, onOpen }: {
   });
 }
 
-export function ContractDetails({ boot, contract, revisionId, priceIntervalId, onClose, onGoToBusiness }: {
+const CONTRACT_STATUS_LABELS: Record<LegalContract["status"], string> = {
+  draft: "待核对",
+  effective: "已生效",
+  terminated: "已终止",
+  expired: "已到期",
+  archived: "已归档",
+};
+
+export function ContractDetails({ boot, contract, revisionId, priceIntervalId, onClose, onGoToBusiness, onOpen, onReload }: {
   boot: Bootstrap;
   contract: LegalContract;
   revisionId?: string;
@@ -35,7 +58,11 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
   onClose: () => void;
   onGoToBusiness: (deal: TradeDeal) => void;
   onOpen?: (selection: Selection) => void;
+  onReload?: () => void;
 }) {
+  const [busy, setBusy] = useState(false);
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const readOnly = isReadOnlyPreviewActive();
   const deal = boot.deals.find(item => item.id === contract.dealId);
   const revision = contract.revisions?.find(item => item.id === revisionId);
   const terms = revision ?? contract;
@@ -43,40 +70,159 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
   const interval = basis?.priceIntervals.find(row => row.id === priceIntervalId);
   const documents = boot.documents.filter(item => item.linkedType === "legal_contract" && item.linkedId === contract.id
     && (revisionId ? item.contractRevisionId === revisionId || item.id === interval?.sourceDocumentId : item.isCurrent));
+  const currentMainDocument = boot.documents.find(item => item.linkedType === "legal_contract" && item.linkedId === contract.id && item.documentKind === "main_contract" && item.isCurrent);
   const orders = boot.executions.filter(item => item.dealId === contract.dealId
     && (item.purchaseContractId === contract.id || item.saleContractId === contract.id));
+  const lines = contract.lines ?? [];
+  const dealActive = !deal || deal.status === "active";
+  const canEdit = !readOnly && !revisionId && dealActive && contract.status !== "archived" && contract.status !== "terminated";
 
-  return <Modal open title={`${contract.direction === "purchase" ? "采购" : "销售"}合同 ${terms.contractNumber}`} onClose={onClose}>
-    <Stack>
-      <FormGrid>
-        <DisplayField label="业务归属" value={deal ? dealBusinessPath(boot, deal) : "业务已不可见"} />
-        <DisplayField label="合同版本" value={revisionId ? revision ? `订单冻结版本 v${revision.revisionNumber}` : "订单冻结版本已不可见" : contract.entryStatus === "draft" ? "已登记，待核对" : `当前版本 v${contract.currentRevision}`} />
-        {basis && interval ? <DisplayField label="冻结执行依据" value={basis.basisNumber} hint={`${interval.startDate ?? "不限"} 至 ${interval.endDate ?? "不限"}`} /> : null}
-        {(!revisionId || revision) ? <>
-          <DisplayField label="我方签约主体" value={boot.ownEntities.find(row => row.id === terms.ownEntityId)?.name ?? "—"} />
-          <DisplayField label="往来主体" value={labelOfParty(boot.parties, terms.partyId)} />
-          <DisplayField label="签署日期" value={formatBusinessDate(terms.signedDate ?? undefined)} />
-          <DisplayField label="合同结构" value={contract.contractStructure === "framework" ? "框架合同" : "完整合同"} />
-        </> : null}
-      </FormGrid>
-      <section aria-label="合同文件">
-        <h3>合同文件</h3>
-        {documents.length ? <ul>{documents.map(document => <li key={document.id}>
-          <TextAction onClick={() => void downloadDocument(document)}>{document.fileName} · 文件 v{document.version}</TextAction>
-        </li>)}</ul> : <p>本版本暂无可查看的合同文件。</p>}
-      </section>
-      {orders.length ? (
-        <section aria-label="关联履行订单">
-          <h3>关联履行订单 · {orders.length} 笔</h3>
-          <ul>{orders.map(row => <li key={row.id}>
-            {[row.reference, formatBusinessDate(row.executionDate), formatQuantity(row.quantity)].filter(Boolean).join(" · ")}
-          </li>)}</ul>
+  const runLifecycle = async (action: "activate" | "archive" | "restore") => {
+    const config = action === "activate"
+      ? { title: "确认合同核对生效", message: `确定合同「${contract.contractNumber}」已核对完成并生效吗？`, confirmLabel: "确认生效", success: "合同已核对生效" }
+      : action === "archive"
+        ? { title: "确认归档合同", message: `确定归档合同「${contract.contractNumber}」吗？`, confirmLabel: "确认归档", success: "合同已归档" }
+        : { title: "确认恢复归档合同", message: `确定恢复合同「${contract.contractNumber}」吗？`, confirmLabel: "确认恢复", success: "合同已恢复" };
+    if (!await confirm({ ...config, impact: ["合同修订、报价行与附件历史均会完整保留。"] })) return;
+    setBusy(true);
+    try {
+      if (action === "archive") await richerApi.deactivateLegalContract(contract.id);
+      else await richerApi.activateLegalContract(contract.id);
+      notify(config.success, "success");
+      onReload?.();
+    } catch (cause) {
+      notify(errorMessage(cause), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <>
+    <Modal open title={`${contract.direction === "purchase" ? "采购" : "销售"}合同 ${terms.contractNumber}`} onClose={onClose}>
+      <Stack>
+        {canEdit && onOpen ? (
+          <PageActions>
+            {boot.capabilities.manageContracts ? (
+              <Button icon={<Pencil size={15} />} variant="primary" onClick={() => onOpen({ kind: "contractRevision", contract })}>
+                {contract.status === "draft" ? "编辑 / 补全条款" : "修订合同"}
+              </Button>
+            ) : null}
+            {boot.capabilities.manageContracts ? (
+              <Button icon={<Tag size={15} />} onClick={() => onOpen({ kind: "contractLines", contract })}>
+                录报价 / 调价
+              </Button>
+            ) : null}
+            {boot.capabilities.uploadDocuments ? (
+              <Button icon={<FileUp size={15} />} onClick={() => onOpen(currentMainDocument ? { kind: "contractRevision", contract, document: currentMainDocument } : { kind: "contractFile", contract })}>
+                {currentMainDocument ? "更新合同原件" : "上传合同原件"}
+              </Button>
+            ) : null}
+            {boot.capabilities.settle && contract.status === "draft" ? (
+              <Button disabled={busy} icon={<CheckCircle2 size={15} />} onClick={() => void runLifecycle("activate")}>
+                核对生效
+              </Button>
+            ) : null}
+            {boot.capabilities.settle && contract.entryStatus === "completed" ? (
+              <Button icon={<PlusCircle size={15} />} onClick={() => onOpen({ kind: "contractAmount", contract })}>
+                登记额外金额
+              </Button>
+            ) : null}
+            {boot.capabilities.settle && contract.entryStatus === "completed" && (contract.legalEvents ?? []).length === 0 ? (
+              <Button onClick={() => onOpen({ kind: "legalEvent", contract })}>登记终止 / 解约</Button>
+            ) : null}
+            {boot.capabilities.settle && contract.status === "effective" ? (
+              <Button disabled={busy} icon={<Archive size={15} />} onClick={() => void runLifecycle("archive")}>归档</Button>
+            ) : null}
+          </PageActions>
+        ) : !readOnly && !revisionId && dealActive && boot.capabilities.settle && contract.status === "archived" ? (
+          <PageActions>
+            <Button disabled={busy} icon={<RefreshCw size={15} />} onClick={() => void runLifecycle("restore")}>恢复归档合同</Button>
+          </PageActions>
+        ) : null}
+
+        <FormGrid>
+          <DisplayField label="所属业务项目" value={deal ? dealBusinessPath(boot, deal) : "项目已不可见"} />
+          <DisplayField label="合同状态" value={`${CONTRACT_STATUS_LABELS[contract.status]}${revisionId ? (revision ? `（冻结版本 v${revision.revisionNumber}）` : "（冻结版本不可见）") : ` · v${contract.currentRevision}`}`} />
+          {contract.folioCode ? (
+            <DisplayField label="Folio 统一编号" value={contract.folioCode} hint="与 Folio 合同档案严格 1:1 绑定" />
+          ) : null}
+          {basis && interval ? <DisplayField label="冻结执行依据" value={basis.basisNumber} hint={`${interval.startDate ?? "不限"} 至 ${interval.endDate ?? "不限"}`} /> : null}
+          {(!revisionId || revision) ? <>
+            <DisplayField label="我方签约主体" value={boot.ownEntities.find(row => row.id === terms.ownEntityId)?.name ?? "—"} />
+            <DisplayField label="往来主体" value={labelOfParty(boot.parties, terms.partyId)} />
+            <DisplayField label="合同结构" value={contract.contractStructure === "framework" ? "框架合同" : "完整合同"} />
+            <DisplayField label="签署日期" value={formatBusinessDate(terms.signedDate ?? undefined)} />
+            <DisplayField label="生效 / 到期日期" value={`${formatBusinessDate(terms.effectiveDate ?? undefined)} ~ ${formatBusinessDate(terms.expiryDate ?? undefined)}`} />
+            <DisplayField label="履行区间与账期" value={`${formatBusinessDate(terms.executionStartDate ?? undefined)} ~ ${formatBusinessDate(terms.executionEndDate ?? undefined)} · ${terms.paymentDays !== null ? `${terms.paymentDays} 天` : "账期未填"}`} />
+            <DisplayField label="合同口径金额" value={terms.pricingMode === "total_amount" ? formatAmount(terms.totalAmount, terms.currency) : terms.quantity && terms.unitPrice ? `${formatQuantity(terms.quantity)} ${terms.quantityUnit ?? ""} × ${formatAmount(terms.unitPrice, terms.currency)}` : "按产品报价行或待补报价"} />
+            <DisplayField label="税率与交付" value={`${terms.taxBasis === "tax_inclusive" ? "含税" : terms.taxBasis === "tax_exclusive" ? "不含税" : "未填"}${terms.taxRate !== null ? ` ${terms.taxRate}%` : ""} · ${terms.priceBasis === "delivered" ? "到货价" : terms.priceBasis === "ex_works" ? "出厂价" : "交付方式未填"}`} />
+          </> : null}
+        </FormGrid>
+
+        <section aria-label="产品与报价明细">
+          <h3>产品与报价明细（{lines.length} 行）</h3>
+          {lines.length ? (
+            <Table label="合同产品报价行">
+              <thead>
+                <tr>
+                  <th>产品</th>
+                  <th>数量</th>
+                  <th>单价 / 总价</th>
+                  <th>有效期</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map(line => (
+                  <tr key={line.id}>
+                    <td><strong>{labelOfProduct(boot.products, line.productId) ?? line.productId}</strong></td>
+                    <td>{line.quantity ? `${formatQuantity(line.quantity)} ${line.quantityUnit ?? ""}` : "—"}</td>
+                    <td>
+                      {line.pricingMode === "total_amount"
+                        ? formatAmount(line.totalAmount, contract.currency)
+                        : line.unitPrice ? formatAmount(line.unitPrice, contract.currency) : <Status tone="warning">待报价</Status>}
+                    </td>
+                    <td>{line.validFrom || "不限"} ~ {line.validTo || "长期有效"}</td>
+                    <td>{line.changeReason || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <p className="richer-cell-muted">
+              {contract.contractStructure === "framework"
+                ? "框架合同尚未录入分产品报价，可点击上方「录报价 / 调价」维护不同品名与调价生效日期。"
+                : "当前合同按表头统一条款维护；如需拆分为多产品或按月调价，可点击「录报价 / 调价」。"}
+            </p>
+          )}
         </section>
-      ) : null}
-    </Stack>
-    <ModalActions>
-      {deal ? <Button onClick={() => onGoToBusiness(deal)}>进入所属业务</Button> : null}
-      <Button onClick={onClose}>关闭</Button>
-    </ModalActions>
-  </Modal>;
+
+        <section aria-label="合同文件">
+          <h3>合同文件</h3>
+          {documents.length ? <ul>{documents.map(document => <li key={document.id}>
+            <TextAction onClick={() => void downloadDocument(document)}>{document.fileName} · 文件 v{document.version}</TextAction>
+          </li>)}</ul> : <p>本版本暂无可查看的合同文件。</p>}
+        </section>
+
+        {orders.length ? (
+          <section aria-label="关联履行订单">
+            <h3>关联履行订单 · {orders.length} 笔</h3>
+            <ul>{orders.map(row => <li key={row.id}>
+              {[row.reference, formatBusinessDate(row.executionDate), formatQuantity(row.quantity)].filter(Boolean).join(" · ")}
+            </li>)}</ul>
+          </section>
+        ) : null}
+      </Stack>
+      <ModalActions>
+        {contract.folioCode ? (
+          <a className="button button--secondary" href={folioContractUrl(contract.folioCode)} target="_blank" rel="noreferrer">
+            <ExternalLink aria-hidden="true" size={14} /> 在 Folio 查看原档
+          </a>
+        ) : null}
+        {deal ? <Button onClick={() => onGoToBusiness(deal)}>进入所属项目</Button> : null}
+        <Button onClick={onClose}>关闭</Button>
+      </ModalActions>
+    </Modal>
+    {confirmDialog}
+  </>;
 }

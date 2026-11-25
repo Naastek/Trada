@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type QueryResultRow } from 'pg'
+import { attachFolioContractFile } from '@trada/core-db'
 import type { ConfirmSettlementInput,InsertDocumentInput } from './businessRepository.js'
 import { DecimalValue,sumDecimals } from './decimal.js'
 import type { Execution,RicherActor,RicherDocument,SettlementPeriod } from './domain.js'
@@ -258,6 +259,9 @@ export async function repo_addAdjustment(this: PostgresRicherBusinessRepository,
   }
 
 export async function repo_insertDocument(this: PostgresRicherBusinessRepository, input: InsertDocumentInput, actor: RicherActor) {
+    const hasFolioContracts = input.linkedType === 'legal_contract'
+      ? await this.pool.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
+      : false
     return withTransaction(this.pool, async client => {
       await this.assertDocumentTargetWith(client, input.linkedType, input.linkedId, actor)
       const prior = input.replacesDocumentId
@@ -298,6 +302,19 @@ export async function repo_insertDocument(this: PostgresRicherBusinessRepository
       await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason,contract_revision_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,$11,$12)', [id, required(input.fileName, '文件名', 255), input.mimeType, input.byteSize, input.sha256, input.storageKey, actor.authUserId, rootDocumentId, version, documentKind, changeReason, contractRevisionId])
       await client.query('insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,$3,$4)', [randomUUID(), id, input.linkedType, input.linkedId])
       if (input.linkedType === 'legal_contract' && documentKind === 'main_contract') await client.query('insert into contract_document_heads(contract_id,document_id,updated_at) values($1,$2,now())', [input.linkedId, id])
+      if (input.linkedType === 'legal_contract' && hasFolioContracts) {
+        const folioContractId = (await client.query<{ folio_contract_id: string | null }>('select folio_contract_id from legal_contracts where id=$1', [input.linkedId])).rows[0]?.folio_contract_id
+        if (folioContractId) {
+          await attachFolioContractFile(client, folioContractId, {
+            fileName: input.fileName,
+            mimeType: input.mimeType,
+            byteSize: input.byteSize,
+            sha256: input.sha256,
+            storageKey: input.storageKey,
+            ownerAuthUserId: actor.authUserId,
+          })
+        }
+      }
       await audit(client, actor, prior ? 'document.versioned' : 'document.created', 'document', id)
       return {
         fileName: input.fileName,

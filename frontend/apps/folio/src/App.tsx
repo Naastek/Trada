@@ -11,7 +11,7 @@ import { MobileConnectionStatus, SidebarUserMenu, SidebarUserMenuAction } from '
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
-import { Boxes, Building2, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
+import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -531,7 +531,7 @@ export default function App() {
     if (Object.hasOwn(fields, '资料状态')) fields['资料状态'] = '正常'
     if (target.key === 'locations' && availableRecords.some(row => row.kind === 'groups' && row.id === group)) fields['所属集团'] = [group]
     const role = params.get('role')
-    if (['groups', 'entities'].includes(target.key) && (role === '客户' || role === '供应商')) fields['往来角色'] = [role]
+    if ((target.key === 'groups' && (role === '客户' || role === '供应商')) || (target.key === 'entities' && (role === '客户' || role === '供应商' || role === '物流商'))) fields['往来角色'] = [role]
     const usage = params.get('usage')
     if (target.key === 'entities' && (usage === '我方主体' || usage === '往来主体')) fields['主体用途'] = [usage]
     formDeskDraft.current?.dispose()
@@ -1053,6 +1053,16 @@ export default function App() {
     </Tabs>
     <ModalActions align="end">
       {selected && detailTab !== 'details' ? <Button disabled={saving || uploading || contactBusy} onClick={() => void abandon()}>关闭</Button> : <>
+      {selected?.kind === 'contracts' && selected.code && ['采购合同', '销售合同', '三方协议'].includes(String(selected.fields['合同类型'] ?? '')) ? (
+        <a
+          className="button button--secondary"
+          href={`${TRADA_DEPLOY_BASE_PATHS.richer.replace(/\/$/, '')}/?view=globalLedger&q=${encodeURIComponent(selected.code)}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <ExternalLink aria-hidden="true" size={14} /> 在 Richer 查看商业条款与利润
+        </a>
+      ) : null}
       {hasCapability('system.manage') && boot.actor.isPlatformAdmin && primaryMode && selected && !selected.code?.trim() && !boot.autoNumberKinds?.includes(selected.kind) ? <Button disabled={saving || uploading} onClick={() => void assignCode()}>补齐资料编号</Button> : null}
         {canCreateMasterData && selected?.kind === 'products' && !isUnifiedProduct(catalog) ? <Button disabled={saving || uploading} onClick={() => { const target = boot.catalogs.find(item => item.key === 'skus'); if (target) { const parentId = selected.id; beginCreate(target); setDraft(current => ({ ...current, 所属产品: [parentId] })) } }}>新增产品规格</Button> : null}
         {canCreateMasterData && selected?.kind === 'skus' ? <Button disabled={saving || uploading} onClick={() => { setSelected(null); setDirty(true); updateLocation('skus') }}>以此新建规格</Button> : null}

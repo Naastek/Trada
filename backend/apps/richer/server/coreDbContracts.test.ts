@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { newDb } from 'pg-mem'
+import { DataType, newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { ensureCoreSchema, getFolioContract, listFolioContracts } from '@trada/core-db'
+import { createFolioContract, ensureCoreSchema, getFolioContract, listFolioContracts } from '@trada/core-db'
 import { createApp } from './createApp.js'
 import { FileDocumentStorage } from './documentStorage.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
@@ -14,6 +14,18 @@ const admin = { authUserId: 'admin-1', displayName: '管理员', role: 'admin' a
 
 async function createCoreRicherFixture() {
   const db = newDb()
+  db.public.registerFunction({
+    name: 'hashtextextended',
+    args: [DataType.text, DataType.integer],
+    returns: DataType.bigint,
+    implementation: () => 0,
+  })
+  db.public.registerFunction({
+    name: 'pg_advisory_xact_lock',
+    args: [DataType.bigint],
+    returns: DataType.integer,
+    implementation: () => 0,
+  })
   const { Pool } = db.adapters.createPg()
   const rawPool = new Pool()
   const sanitizeSql = (sql: unknown) =>
@@ -50,7 +62,7 @@ async function createCoreRicherFixture() {
     CREATE TABLE customer_titles (id text PRIMARY KEY, customer_party_id text NOT NULL, name text NOT NULL, tax_id text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE products (id text NOT NULL, code text NOT NULL UNIQUE, name text NOT NULL, category_id text NOT NULL, specification text, unit text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE trade_deals (
-      id text PRIMARY KEY, code text NOT NULL UNIQUE, category_id text NOT NULL, product_id text, customer_group_id text,
+      id text PRIMARY KEY, code text NOT NULL UNIQUE, name text, category_id text, product_id text, customer_group_id text,
       business_portfolio_id text, customer_party_id text, owner_auth_user_id text NOT NULL, committed_quantity numeric(18,3),
       execution_start_date date, execution_end_date date, currency text, status text NOT NULL DEFAULT 'active',
       current_terms_version integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
@@ -68,6 +80,14 @@ async function createCoreRicherFixture() {
       owner_auth_user_id text NOT NULL DEFAULT 'system', folio_contract_id text, folio_code text,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE UNIQUE INDEX uq_legal_contracts_folio_contract_id ON legal_contracts (folio_contract_id) WHERE folio_contract_id IS NOT NULL;
+    CREATE TABLE contract_lines (
+      id text PRIMARY KEY, contract_id text NOT NULL, product_id text NOT NULL,
+      quantity numeric(18,3), quantity_unit text, unit_weight_kg numeric(18,4),
+      pricing_mode text NOT NULL DEFAULT 'unit_price', unit_price numeric(18,6), total_amount numeric(18,2),
+      valid_from date, valid_to date, source_file_id text, change_reason text NOT NULL DEFAULT '',
+      sort_order integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
     CREATE TABLE legal_contract_revisions (
       id text PRIMARY KEY, contract_id text NOT NULL, revision_number integer NOT NULL, amendment_type text NOT NULL,
       change_reason text NOT NULL DEFAULT '', contract_number text NOT NULL, own_entity_id text, party_id text,
@@ -78,6 +98,18 @@ async function createCoreRicherFixture() {
     );
     CREATE TABLE legal_contract_products (contract_id text NOT NULL, product_id text NOT NULL, sort_order integer NOT NULL);
     CREATE TABLE legal_contract_revision_products (contract_revision_id text NOT NULL, product_id text NOT NULL, sort_order integer NOT NULL);
+    CREATE TABLE contract_links (id text PRIMARY KEY, deal_id text NOT NULL, purchase_contract_id text NOT NULL, sale_contract_id text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE other_cost_items (
+      id text PRIMARY KEY, deal_id text NOT NULL, contract_link_id text, cost_type text NOT NULL, label text NOT NULL,
+      currency text NOT NULL DEFAULT 'CNY', period_start date, period_end date, expected_payment_date date,
+      notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE other_cost_entries (
+      id text PRIMARY KEY, cost_item_id text NOT NULL, entry_type text NOT NULL, amount numeric(18,2) NOT NULL,
+      occurred_on date NOT NULL, evidence_document_id text, notes text NOT NULL DEFAULT '',
+      created_by_auth_user_id text NOT NULL, idempotency_key text, created_at timestamptz NOT NULL DEFAULT now()
+    );
     CREATE TABLE execution_bases (id text PRIMARY KEY, contract_id text NOT NULL, basis_number text NOT NULL, source_type text NOT NULL, source_document_id text NOT NULL, contract_revision_id text NOT NULL, purpose text NOT NULL DEFAULT 'independent', target_basis_id text, entry_status text NOT NULL DEFAULT 'draft', quantity numeric(18,3), quantity_unit text, valid_from date, valid_to date, created_by_auth_user_id text NOT NULL, completed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE price_intervals (id text PRIMARY KEY, basis_id text NOT NULL, origin_draft_basis_id text, contract_revision_id text NOT NULL, source_document_id text NOT NULL, start_date date, end_date date, currency text, pricing_mode text NOT NULL DEFAULT 'unit_price', unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, payment_days integer, direct_costs jsonb NOT NULL DEFAULT '[]'::jsonb, entry_status text NOT NULL DEFAULT 'draft', change_reason text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE contract_legal_events (id text PRIMARY KEY, contract_id text NOT NULL, event_type text NOT NULL, last_executable_date date NOT NULL, reason text NOT NULL, evidence_document_id text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
@@ -86,7 +118,17 @@ async function createCoreRicherFixture() {
     CREATE TABLE document_links (id text PRIMARY KEY, document_id text NOT NULL, linked_type text NOT NULL, linked_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE contract_document_heads (contract_id text PRIMARY KEY, document_id text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE executions (id text PRIMARY KEY, deal_id text NOT NULL, purchase_execution_basis_id text, sale_execution_basis_id text, quantity numeric(18,3) NOT NULL);
+    CREATE TABLE settlement_periods (id text PRIMARY KEY, deal_id text NOT NULL);
+    CREATE TABLE verified_profit_declarations (id text PRIMARY KEY, deal_id text NOT NULL);
+    CREATE TABLE folio_source_bindings (
+      id text PRIMARY KEY, source_table text NOT NULL, source_id text NOT NULL, folio_record_id text NOT NULL,
+      field_bindings jsonb NOT NULL DEFAULT '{}'::jsonb, record_versions jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX uq_folio_source_bindings_source ON folio_source_bindings (source_table, source_id);
+    CREATE UNIQUE INDEX uq_folio_source_bindings_folio ON folio_source_bindings (source_table, folio_record_id);
     CREATE TABLE folio_reference_snapshots (id text PRIMARY KEY, owner_type text NOT NULL, owner_id text NOT NULL, source_table text NOT NULL, source_record_id text NOT NULL, snapshot jsonb NOT NULL, is_current boolean NOT NULL DEFAULT true, selected_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE idempotency_requests (id text PRIMARY KEY, operation text NOT NULL, idempotency_key text NOT NULL, actor_auth_user_id text NOT NULL, request_fingerprint text NOT NULL, resource_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE audit_events (id text PRIMARY KEY, action text NOT NULL, actor_auth_user_id text NOT NULL, target_type text NOT NULL, target_id text NOT NULL, reason text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
   `)
 
@@ -100,33 +142,31 @@ async function createCoreRicherFixture() {
 }
 
 describe('Richer + Folio Core PG single-transaction contracts', () => {
-  it('writes folio.contracts in the same transaction, supports blank framework contract number, and reuses 1:N across deals without re-uploading PDF', async () => {
+  it('enforces strict 1:1 with folio.contracts, resolves folio_source_bindings, preserves exact dates, and exposes duplicate SHA-256 lookup', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'richer-core-db-'))
     try {
       const { pool, repo, profiles } = await createCoreRicherFixture()
 
       const catId = 'cat-1'
-      const groupId = 'grp-1'
-      const ownId = 'own-1'
-      const supplierId = 'sup-1'
-      const p1Id = 'prod-1'
-      const p2Id = 'prod-2'
-      const portfolioId = 'pf-1'
-      const deal1Id = 'deal-1'
-      const deal2Id = 'deal-2'
+      const groupLocalId = 'grp-local-1'
+      const ownLocalId = 'own-local-1'
+      const supplierLocalId = 'sup-local-1'
+      const p1LocalId = 'prod-local-1'
+      const p2LocalId = 'prod-local-2'
+      const folioGroupId = 'folio-grp-1'
+      const folioOwnId = 'folio-own-1'
+      const folioSupplierId = 'folio-sup-1'
+      const folioP1Id = 'folio-prod-1'
+      const folioP2Id = 'folio-prod-2'
 
       await pool.query(`INSERT INTO categories (id, name) VALUES ($1, '薯制品')`, [catId])
-      await pool.query(`INSERT INTO customer_groups (id, name) VALUES ($1, '正新集团')`, [groupId])
-      await pool.query(`INSERT INTO own_entities (id, name, short_name) VALUES ($1, '恒伟实创（上海）', '恒伟实创')`, [ownId])
-      await pool.query(`INSERT INTO parties (id, name) VALUES ($1, '爱味客（上海）')`, [supplierId])
-      await pool.query(`INSERT INTO party_roles (id, party_id, role) VALUES ('pr-1', $1, 'supplier')`, [supplierId])
-      await pool.query(`INSERT INTO products (id, code, name, category_id) VALUES ($1, 'FP-000001', '1/4细薯', $3), ($2, 'FP-000002', '3/8粗薯', $3)`, [p1Id, p2Id, catId])
-      await pool.query(`INSERT INTO business_portfolios (id, customer_group_id, name, created_by_auth_user_id) VALUES ($1, $2, '正新薯条', 'admin-1')`, [portfolioId, groupId])
+      await pool.query(`INSERT INTO customer_groups (id, name) VALUES ($1, '正新集团')`, [groupLocalId])
+      await pool.query(`INSERT INTO own_entities (id, name, short_name) VALUES ($1, '恒伟实创（上海）', '恒伟实创')`, [ownLocalId])
+      await pool.query(`INSERT INTO parties (id, name) VALUES ($1, '爱味客（上海）')`, [supplierLocalId])
+      await pool.query(`INSERT INTO party_roles (id, party_id, role) VALUES ('pr-1', $1, 'supplier')`, [supplierLocalId])
       await pool.query(
-        `INSERT INTO trade_deals (id, code, category_id, product_id, customer_group_id, business_portfolio_id, owner_auth_user_id) VALUES
-          ($1, '20260824-ZXJT-001', $3, $4, $6, $7, 'admin-1'),
-          ($2, '20260824-ZXJT-002', $3, $5, $6, $7, 'admin-1')`,
-        [deal1Id, deal2Id, catId, p1Id, p2Id, groupId, portfolioId],
+        `INSERT INTO products (id, code, name, category_id) VALUES ($1, 'FP-000001', '1/4细薯', $3), ($2, 'FP-000002', '3/8粗薯', $3)`,
+        [p1LocalId, p2LocalId, catId],
       )
       await pool.query(
         `INSERT INTO folio.records (id, kind, code, fields) VALUES
@@ -135,20 +175,41 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
           ($3, 'entities', 'FE-000002', '{"全名":"爱味客（上海）"}'::jsonb),
           ($4, 'products', 'FP-000001', '{"产品名称":"1/4细薯"}'::jsonb),
           ($5, 'products', 'FP-000002', '{"产品名称":"3/8粗薯"}'::jsonb)`,
-        [groupId, ownId, supplierId, p1Id, p2Id],
+        [folioGroupId, folioOwnId, folioSupplierId, folioP1Id, folioP2Id],
+      )
+      // Simulate real production state where Richer local UUIDs differ from folio.records.id (Bug 3 regression)
+      await pool.query(
+        `INSERT INTO folio_source_bindings (id, source_table, source_id, folio_record_id, status) VALUES
+          ('b-1', 'customer_groups', $1, $6, 'active'),
+          ('b-2', 'own_entities', $2, $7, 'active'),
+          ('b-3', 'parties', $3, $8, 'active'),
+          ('b-4', 'products', $4, $9, 'active'),
+          ('b-5', 'products', $5, $10, 'active')`,
+        [groupLocalId, ownLocalId, supplierLocalId, p1LocalId, p2LocalId, folioGroupId, folioOwnId, folioSupplierId, folioP1Id, folioP2Id],
       )
 
-      // 1. Register framework contract with BLANK contractNumber + PDF -> creates folio.contracts with FC-000001 in SAME transaction
+      // 1. Create single-layer business project without businessPortfolioId or productId
+      const project = await repo.createDeal({ customerGroupId: groupLocalId, name: '正新薯条' }, admin)
+      expect(project.name).toBe('正新薯条')
+      expect(project.businessPortfolioId).toBeNull()
+      expect(project.productId).toBeNull()
+
+      // 2. Register framework contract with BLANK contractNumber + PDF + multi-product lines -> creates folio.contracts with FC-000001
       const lc1 = await repo.createLegalContract(
         {
-          dealId: deal1Id,
+          dealId: project.id,
           direction: 'purchase',
           contractStructure: 'framework',
           contractNumber: '',
-          ownEntityId: ownId,
-          partyId: supplierId,
+          ownEntityId: ownLocalId,
+          partyId: supplierLocalId,
+          productIds: [p1LocalId, p2LocalId],
           effectiveDate: '2026-09-01',
           expiryDate: '2027-03-31',
+          lines: [
+            { productId: p1LocalId, quantity: '100', quantityUnit: '吨', unitPrice: '8500', validFrom: '2026-09-01', validTo: '2026-10-31' },
+            { productId: p2LocalId, quantity: '50', quantityUnit: '吨', unitPrice: '8300', validFrom: '2026-09-01', validTo: '2026-10-31' },
+          ],
           mainDocument: {
             fileName: '爱味客年度合同2026.pdf',
             mimeType: 'application/pdf',
@@ -163,68 +224,223 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       expect(lc1.folioCode).toBe('FC-000001')
       expect(lc1.folioContractId).toBeTruthy()
       expect(lc1.contractNumber).toBe('FC-000001')
+      expect(lc1.lines).toHaveLength(2)
 
       const folioC1 = await getFolioContract(pool, lc1.folioContractId!)
       expect(folioC1?.code).toBe('FC-000001')
       expect(folioC1?.originalContractNumber).toBeNull()
-      expect(folioC1?.productIds).toEqual([p1Id])
+      expect(folioC1?.customerGroupId).toBe(folioGroupId)
+      expect(folioC1?.ownEntityIds).toEqual([folioOwnId])
+      expect(folioC1?.counterpartyEntityIds).toEqual([folioSupplierId])
+      expect(folioC1?.productIds.sort()).toEqual([folioP1Id, folioP2Id].sort())
+      expect(folioC1?.effectiveDate).toBe('2026-09-01')
+      expect(folioC1?.expiryDate).toBe('2027-03-31')
       expect(folioC1?.files).toHaveLength(1)
 
-      // 2. Register second deal's contract by REUSING folioContractId (no re-upload!)
-      const lc2 = await repo.createLegalContract(
+      // 3. Strict 1:1 enforcement: trying to bind the same folioContractId again fails with 409
+      await expect(
+        repo.createLegalContract(
+          {
+            dealId: project.id,
+            direction: 'purchase',
+            contractStructure: 'framework',
+            contractNumber: '',
+            folioContractId: lc1.folioContractId!,
+            ownEntityId: ownLocalId,
+            partyId: supplierLocalId,
+            productIds: [p1LocalId],
+            effectiveDate: '2026-09-01',
+            expiryDate: '2027-03-31',
+          },
+          admin,
+        ),
+      ).rejects.toMatchObject({ status: 409 })
+      expect((await listFolioContracts(pool)).length).toBe(1)
+
+      // Create an unbound Folio contract created by a subordinate sales user to verify 1:1 exclusion + sales visibility + local ID mapping
+      const unboundFolio = await createFolioContract(pool, {
+        title: '待认领采购合同',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: [folioOwnId],
+        counterpartyEntityIds: [folioSupplierId],
+        productIds: [folioP1Id],
+        signedDate: '2026-09-10',
+        effectiveDate: '2026-09-15',
+        expiryDate: '2027-03-15',
+        actorAuthUserId: 'sales-sub',
+      })
+
+      // 4. HTTP endpoints: folio-contracts (RBAC + 1:1 bound exclusion + sales isolation + local IDs), by-sha256, PUT /lines (quote_update), POST /trade-deals/:id/other-costs, POST /folio-intake/ensure (carrier)
+      const makeAuthedApp = (authOverride: { authUserId: string; username: string; displayName: string; role: 'admin' | 'finance' | 'sales'; isPlatformAdmin: boolean; subordinateAuthUserIds?: string[]; permissionKeys?: Array<'deals.manage' | 'contracts.manage'> }) =>
+        createApp({
+          coreDbPool: pool,
+          profileRepository: profiles,
+          businessRepository: repo,
+          documentStorage: new FileDocumentStorage(dir),
+          auth: { authOverride },
+        })
+      const app = makeAuthedApp({
+        authUserId: admin.authUserId,
+        username: 'admin',
+        displayName: admin.displayName,
+        role: 'admin',
+        isPlatformAdmin: true,
+      })
+
+      // Admin sees only unbound FC-000002 (bound FC-000001 is excluded) with local reverse-mapped IDs
+      const folioRes = await request(app)
+        .get('/api/folio-contracts?direction=purchase')
+        .set('Cookie', 'passauth_session=ok')
+        .expect(200)
+      expect(folioRes.body.contracts).toHaveLength(1)
+      expect(folioRes.body.contracts[0]).toMatchObject({
+        id: unboundFolio.id,
+        code: 'FC-000002',
+        localOwnEntityIds: [ownLocalId],
+        localCounterpartyEntityIds: [supplierLocalId],
+        localProductIds: [p1LocalId],
+      })
+
+      // Actor without contracts.manage permission gets 403 on /api/folio-contracts
+      const noContractPermApp = makeAuthedApp({ authUserId: 'fin-1', username: 'fin', displayName: '受限用户', role: 'finance', isPlatformAdmin: false, permissionKeys: ['deals.manage'] })
+      await request(noContractPermApp).get('/api/folio-contracts?direction=purchase').set('Cookie', 'passauth_session=ok').expect(403)
+
+      // Unrelated sales user cannot see sales-sub's unbound contract; sales manager with subordinateAuthUserIds CAN
+      const otherSalesApp = makeAuthedApp({ authUserId: 'sales-other', username: 'sales-other', displayName: '其他销售', role: 'sales', isPlatformAdmin: false })
+      const otherSalesRes = await request(otherSalesApp).get('/api/folio-contracts?direction=purchase').set('Cookie', 'passauth_session=ok').expect(200)
+      expect(otherSalesRes.body.contracts).toEqual([])
+
+      const managerSalesApp = makeAuthedApp({
+        authUserId: 'sales-mgr',
+        username: 'sales-mgr',
+        displayName: '销售主管',
+        role: 'sales',
+        isPlatformAdmin: false,
+        subordinateAuthUserIds: ['sales-sub'],
+      })
+      const managerSalesRes = await request(managerSalesApp).get('/api/folio-contracts?direction=purchase').set('Cookie', 'passauth_session=ok').expect(200)
+      expect(managerSalesRes.body.contracts.map((c: { id: string }) => c.id)).toEqual([unboundFolio.id])
+
+      // Sales user can natively ensure a 物流商 entity from Folio -> carrier role without admin permission
+      await pool.query(
+        `INSERT INTO folio.records (id, kind, code, fields) VALUES ('folio-carrier-1', 'entities', 'FE-000099', '{"全名":"顺丰冷链物流","主体用途":["往来主体"],"往来角色":["物流商"]}'::jsonb)`,
+      )
+      const ensureCarrierRes = await request(otherSalesApp)
+        .post('/api/folio-intake/ensure')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ resource: 'parties', folioRecordId: 'folio-carrier-1', recordVersion: 1 })
+        .expect(200)
+      const ensuredRoles = (await pool.query<{ role: string }>('SELECT role FROM party_roles WHERE party_id = $1', [ensureCarrierRes.body.sourceRecordId])).rows.map((r) => r.role)
+      expect(ensuredRoles).toEqual(['carrier'])
+
+      const dupRes = await request(app)
+        .get('/api/legal-contracts/by-sha256/sha256-awike-2026')
+        .set('Cookie', 'passauth_session=ok')
+        .expect(200)
+      expect(dupRes.body.duplicate?.legalContract?.id).toBe(lc1.id)
+      expect(dupRes.body.duplicate?.folioCode).toBe('FC-000001')
+
+      // Draft update replaces Folio products authoritatively (replaceRelations: true), no 25P02
+      await repo.updateDraftLegalContract(
+        lc1.id,
         {
-          dealId: deal2Id,
-          direction: 'purchase',
+          contractNumber: 'FC-000001',
           contractStructure: 'framework',
-          contractNumber: '',
-          folioContractId: lc1.folioContractId!,
-          ownEntityId: ownId,
-          partyId: supplierId,
-          effectiveDate: '2026-09-01',
+          ownEntityId: ownLocalId,
+          partyId: supplierLocalId,
+          productIds: [p2LocalId],
+          effectiveDate: '2026-09-02',
           expiryDate: '2027-03-31',
         },
         admin,
       )
+      const folioAfterDraftUpdate = await getFolioContract(pool, lc1.folioContractId!)
+      expect(folioAfterDraftUpdate?.productIds).toEqual([folioP2Id])
+      expect(folioAfterDraftUpdate?.effectiveDate).toBe('2026-09-02')
 
-      expect(lc2.folioContractId).toBe(lc1.folioContractId)
-      expect(lc2.folioCode).toBe('FC-000001')
-      const headDocs = (
-        await pool.query(
-          `SELECT d.file_name, d.sha256 FROM contract_document_heads h JOIN documents d ON d.id = h.document_id WHERE h.contract_id = $1`,
-          [lc2.id],
-        )
-      ).rows
-      expect(headDocs).toHaveLength(1)
-      expect(headDocs[0].file_name).toBe('爱味客年度合同2026.pdf')
-      expect(headDocs[0].sha256).toBe('sha256-awike-2026')
-
-      const folioC1After = await getFolioContract(pool, lc1.folioContractId!)
-      expect(folioC1After?.productIds.sort()).toEqual([p1Id, p2Id].sort())
-      expect((await listFolioContracts(pool)).length).toBe(1)
-
-      // 3. GET /api/folio-contracts exposes active Folio contracts directly from Core PG
-      const app = createApp({
-        coreDbPool: pool,
-        profileRepository: profiles,
-        businessRepository: repo,
-        documentStorage: new FileDocumentStorage(dir),
-        auth: {
-          authOverride: {
-            authUserId: admin.authUserId,
-            username: 'admin',
-            displayName: admin.displayName,
-            role: 'admin',
-            isPlatformAdmin: true,
-          },
+      // Uploading a quotation document to legal_contract syncs to folio.contract_files in the same transaction
+      await repo.insertDocument(
+        {
+          fileName: '爱味客9月报价单.pdf',
+          mimeType: 'application/pdf',
+          byteSize: 1234,
+          sha256: 'sha256-quote-sep',
+          storageKey: 'uploads/quote-sep.pdf',
+          linkedType: 'legal_contract',
+          linkedId: lc1.id,
+          documentKind: 'quotation',
+          changeReason: '补传报价单',
         },
-      })
+        admin,
+      )
+      expect((await getFolioContract(pool, lc1.folioContractId!))?.files.map((f) => f.fileName)).toContain('爱味客9月报价单.pdf')
 
-      const res = await request(app)
-        .get('/api/folio-contracts?direction=purchase')
+      // Invalid line productId returns 400 (not 500 FK error)
+      await expect(
+        repo.createLegalContract(
+          {
+            dealId: project.id,
+            direction: 'purchase',
+            contractStructure: 'framework',
+            contractNumber: '',
+            ownEntityId: ownLocalId,
+            partyId: supplierLocalId,
+            productIds: [p1LocalId],
+            lines: [{ productId: 'non-existent-prod', quantity: '10', quantityUnit: '吨', unitPrice: '100' }],
+          },
+          admin,
+        ),
+      ).rejects.toMatchObject({ status: 400 })
+
+      // quote_update auto-closes prior open/overlapping line for same product to validFrom - 1 day
+      const linesRes = await request(app)
+        .put(`/api/legal-contracts/${lc1.id}/lines`)
         .set('Cookie', 'passauth_session=ok')
-      expect(res.status).toBe(200)
-      expect(res.body.contracts).toHaveLength(1)
-      expect(res.body.contracts[0].code).toBe('FC-000001')
+        .send({
+          mode: 'quote_update',
+          lines: [
+            { productId: p1LocalId, quantity: '120', quantityUnit: '吨', unitPrice: '8800', validFrom: '2026-10-01', changeReason: '10月调价' },
+          ],
+        })
+        .expect(200)
+      const p1Lines = (linesRes.body.legalContract.lines as Array<{ productId: string | null; validFrom: string | null; validTo: string | null; unitPrice: string | null }>)
+        .filter((line) => line.productId === p1LocalId)
+      expect(p1Lines).toHaveLength(2)
+      expect(p1Lines.find((line) => Number(line.unitPrice) === 8500)?.validTo).toBe('2026-09-30')
+      expect(p1Lines.find((line) => Number(line.unitPrice) === 8800)?.validFrom).toBe('2026-10-01')
+
+      // Project-direct other cost without requiring contract_links
+      const costRes = await request(app)
+        .post(`/api/trade-deals/${project.id}/other-costs`)
+        .set('Cookie', 'passauth_session=ok')
+        .send({
+          costType: 'warehousing',
+          label: '冷链前置仓租',
+          currency: 'CNY',
+          entryType: 'estimate',
+          amount: '12000',
+          occurredOn: '2026-09-15',
+          idempotencyKey: 'cost-direct-1',
+        })
+        .expect(201)
+      expect(costRes.body.otherCost.dealId).toBe(project.id)
+      expect(costRes.body.otherCost.contractLinkId).toBeNull()
+      expect(costRes.body.otherCost.effectiveAmount).toBe('12000.00')
+
+      // Deleting a project with direct other_cost_items (0 contracts) returns 409 (not 500 FK error)
+      const costOnlyProject = await repo.createDeal({ customerGroupId: groupLocalId, name: '仅有费用的项目' }, admin)
+      await repo.createDealOtherCost(
+        costOnlyProject.id,
+        { costType: 'warehousing', label: '冷链仓租', currency: 'CNY', entryType: 'estimate', amount: '500', occurredOn: '2026-09-16', idempotencyKey: 'cost-only-1' },
+        admin,
+      )
+      await expect(repo.deleteDeal(costOnlyProject.id, admin)).rejects.toMatchObject({ status: 409 })
+
+      // Deleting a project with verified_profit_declarations returns 409
+      const declOnlyProject = await repo.createDeal({ customerGroupId: groupLocalId, name: '有核实利润申报的项目' }, admin)
+      await pool.query(`INSERT INTO verified_profit_declarations (id, deal_id) VALUES ('vpd-1', $1)`, [declOnlyProject.id])
+      await expect(repo.deleteDeal(declOnlyProject.id, admin)).rejects.toMatchObject({ status: 409 })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

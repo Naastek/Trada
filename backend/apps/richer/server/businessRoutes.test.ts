@@ -297,7 +297,7 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(admin)).get(`/api/trade-deals/${empty.id}`).expect(404)
 
     const { deal } = await createDeal()
-    await request(appFor(sales)).delete(`/api/trade-deals/${deal.id}`).expect(409, { message: '业务已有合同、订单、对账或文件，不能删除' })
+    await request(appFor(sales)).delete(`/api/trade-deals/${deal.id}`).expect(409, { message: '业务已有合同、订单、费用、对账、核实利润或文件，不能删除' })
   })
 
   it('archives an owner-visible business and exposes the closed state', async () => {

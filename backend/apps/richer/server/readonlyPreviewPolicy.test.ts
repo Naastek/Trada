@@ -6,4 +6,9 @@ describe('richer preview private data and side-effect boundary', () => {
     expect(readonlyPreviewRead(path).actorCanRead).toBe(false)
     expect(readonlyPreviewRead('/api' + path).sideEffectFree).toBe(false)
   })
+
+  it('authorizes /folio-contracts for read-only preview', () => {
+    expect(readonlyPreviewRead('/folio-contracts')).toMatchObject({ actorCanRead: true, sideEffectFree: true })
+    expect(readonlyPreviewRead('/api/folio-contracts')).toMatchObject({ actorCanRead: true, sideEffectFree: true })
+  })
 })

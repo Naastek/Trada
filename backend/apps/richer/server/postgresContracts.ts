@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { type PoolClient,type QueryResultRow } from 'pg'
-import { upsertFolioContractFromRicher } from '@trada/core-db'
-import type { ContractEvidenceDocumentInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateLegalContractInput,CreateOtherCostInput,ExecutionBasisInput,ReconcileOtherCostInput,ReviseLegalContractInput,UpdateDraftLegalContractInput } from './businessRepository.js'
+import { findFolioContractByFileSha256,resolveFolioRecordId,upsertFolioContractFromRicher,upsertFolioFile } from '@trada/core-db'
+import type { ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateLegalContractInput,CreateOtherCostInput,DuplicateContractLookupResult,ExecutionBasisInput,ReconcileOtherCostInput,ReviseLegalContractInput,UpdateDraftLegalContractInput } from './businessRepository.js'
 import type { LegalContract,RicherActor,RicherDocument,TradeDeal } from './domain.js'
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
-import { assertFolioReferenceSources,audit,ContractRow,dec,ExecutionBasisRow,idempotencyReplay,loadContractLinks,loadContracts,loadDeals,loadOtherCosts,recordIdempotency,replaceFolioReferences,requestFingerprint,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
+import { assertFolioReferenceSources,audit,ContractRow,dec,ExecutionBasisRow,idempotencyReplay,loadContractLinks,loadContracts,loadDeals,loadOtherCosts,previousDate,recordIdempotency,replaceFolioReferences,requestFingerprint,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 
 export async function repo_listLegalContracts(this: PostgresRicherBusinessRepository, actor: RicherActor, dealId?: string) {
     return loadContracts(this.pool, actor, undefined, dealId)
@@ -100,9 +100,47 @@ export async function repo_createOtherCost(this: PostgresRicherBusinessRepositor
       const itemId = randomUUID()
       let evidenceDocumentId: string | null = null
       if (document) evidenceDocumentId = await this.insertContractEvidence(client, link.sale_contract_id, link.sale_revision_id, document, actor)
-      await client.query('insert into other_cost_items(id,contract_link_id,cost_type,label,currency,period_start,period_end,expected_payment_date,notes,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [itemId, contractLinkId, input.costType, label, input.currency, periodStart, periodEnd, expectedPaymentDate, notes, actor.authUserId])
+      await client.query('insert into other_cost_items(id,deal_id,contract_link_id,cost_type,label,currency,period_start,period_end,expected_payment_date,notes,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [itemId, link.deal_id, contractLinkId, input.costType, label, input.currency, periodStart, periodEnd, expectedPaymentDate, notes, actor.authUserId])
       await client.query('insert into other_cost_entries(id,cost_item_id,entry_type,amount,occurred_on,evidence_document_id,notes,created_by_auth_user_id,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [randomUUID(), itemId, input.entryType, amount, occurredOn, evidenceDocumentId, notes, actor.authUserId, key])
       await recordIdempotency(client, `other-cost:${contractLinkId}`, key, actor, fingerprint, itemId)
+      await audit(client, actor, 'other_cost.created', 'other_cost', itemId)
+      return { otherCost: (await loadOtherCosts(client, actor, { id: itemId }))[0]!, replayed: false }
+    })
+  }
+
+export async function repo_createDealOtherCost(this: PostgresRicherBusinessRepository, dealId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
+    return withTransaction(this.pool, async client => {
+      const dealParams = actor.role === 'sales' ? [dealId, visibleOwnerAuthUserIds(actor)] : [dealId]
+      const deal = (await client.query<{ id: string; status: TradeDeal['status'] }>(`select td.id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
+      if (!deal) throw new HttpError(404, '业务项目不存在或无权访问')
+      if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护费用')
+      if (!['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'].includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
+      if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '其他成本币种无效')
+      if (input.entryType !== 'estimate' && input.entryType !== 'actual') throw new HttpError(400, '其他成本金额类型无效')
+      if (input.entryType === 'actual' && !document) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
+      const label = required(input.label, '其他成本名称', 120)
+      const amount = dec(input.amount, '其他成本金额', false, 2).toString(2)
+      const occurredOn = validDate(input.occurredOn, '成本发生日期')
+      const periodStart = input.periodStart ? validDate(input.periodStart, '成本周期开始日期') : null
+      const periodEnd = input.periodEnd ? validDate(input.periodEnd, '成本周期结束日期') : null
+      if (periodStart && periodEnd && periodEnd < periodStart) throw new HttpError(400, '成本周期结束日期不能早于开始日期')
+      const expectedPaymentDate = input.expectedPaymentDate ? validDate(input.expectedPaymentDate, '预计付款日期') : null
+      const notes = input.notes?.trim() || ''
+      const key = required(input.idempotencyKey, 'Idempotency-Key', 200)
+      const fingerprint = requestFingerprint({ dealId, ...input, document: document ? { sha256: document.sha256, fileName: document.fileName } : null })
+      const replayId = await idempotencyReplay(client, `deal-other-cost:${dealId}`, key, actor, fingerprint)
+      if (replayId) return { otherCost: (await loadOtherCosts(client, actor, { id: replayId }))[0]!, replayed: true }
+      const itemId = randomUUID()
+      let evidenceDocumentId: string | null = null
+      if (document) {
+        evidenceDocumentId = randomUUID()
+        await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason) values($1,$2,$3,$4,$5,$6,$7,$1,1,1,$8,\'\')', [evidenceDocumentId, required(document.fileName, '文件名', 255), document.mimeType, document.byteSize, document.sha256, document.storageKey, actor.authUserId, document.documentKind])
+        await client.query("insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,'trade_deal',$3)", [randomUUID(), evidenceDocumentId, dealId])
+        await audit(client, actor, 'document.created', 'document', evidenceDocumentId)
+      }
+      await client.query('insert into other_cost_items(id,deal_id,contract_link_id,cost_type,label,currency,period_start,period_end,expected_payment_date,notes,created_by_auth_user_id) values($1,$2,null,$3,$4,$5,$6,$7,$8,$9,$10)', [itemId, dealId, input.costType, label, input.currency, periodStart, periodEnd, expectedPaymentDate, notes, actor.authUserId])
+      await client.query('insert into other_cost_entries(id,cost_item_id,entry_type,amount,occurred_on,evidence_document_id,notes,created_by_auth_user_id,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [randomUUID(), itemId, input.entryType, amount, occurredOn, evidenceDocumentId, notes, actor.authUserId, key])
+      await recordIdempotency(client, `deal-other-cost:${dealId}`, key, actor, fingerprint, itemId)
       await audit(client, actor, 'other_cost.created', 'other_cost', itemId)
       return { otherCost: (await loadOtherCosts(client, actor, { id: itemId }))[0]!, replayed: false }
     })
@@ -112,7 +150,31 @@ export async function repo_reconcileOtherCost(this: PostgresRicherBusinessReposi
     return withTransaction(this.pool, async client => {
       const visible = (await loadOtherCosts(client, actor, { id }))[0]
       if (!visible) throw new HttpError(404, '其他成本不存在')
-      const link = await this.lockOtherCostLink(client, visible.contractLinkId, actor)
+      let evidenceDocumentId: string
+      if (visible.contractLinkId) {
+        const link = await this.lockOtherCostLink(client, visible.contractLinkId, actor)
+        await client.query('select id from other_cost_items where id=$1 for update', [id])
+        const actualAmount = dec(input.actualAmount, '实际成本金额', false, 2).toString(2)
+        const occurredOn = validDate(input.occurredOn, '实际成本发生日期')
+        const expectedPaymentDate = input.expectedPaymentDate ? validDate(input.expectedPaymentDate, '预计付款日期') : visible.expectedPaymentDate
+        const notes = input.notes?.trim() || ''
+        const key = required(input.idempotencyKey, 'Idempotency-Key', 200)
+        const fingerprint = requestFingerprint({ id, ...input, document: { sha256: document.sha256, fileName: document.fileName } })
+        const replayId = await idempotencyReplay(client, `other-cost-reconcile:${id}`, key, actor, fingerprint)
+        if (replayId) return { otherCost: (await loadOtherCosts(client, actor, { id: replayId }))[0]!, replayed: true }
+        const locked = (await loadOtherCosts(client, actor, { id }))[0]!
+        if (locked.entries.some(entry => entry.entryType === 'actual')) throw new HttpError(409, '该其他成本已登记实际金额')
+        evidenceDocumentId = await this.insertContractEvidence(client, link.sale_contract_id, link.sale_revision_id, document, actor)
+        await client.query('insert into other_cost_entries(id,cost_item_id,entry_type,amount,occurred_on,evidence_document_id,notes,created_by_auth_user_id,idempotency_key) values($1,$2,\'actual\',$3,$4,$5,$6,$7,$8),($9,$2,\'offset\',$10,$4,$5,$11,$7,$8)', [randomUUID(), id, actualAmount, occurredOn, evidenceDocumentId, notes, actor.authUserId, key, randomUUID(), locked.estimatedAmount, '实际成本入账后冲抵预估'])
+        await client.query('update other_cost_items set expected_payment_date=$2,notes=case when $3=\'\' then notes else $3 end,updated_at=now() where id=$1', [id, expectedPaymentDate, notes])
+        await recordIdempotency(client, `other-cost-reconcile:${id}`, key, actor, fingerprint, id)
+        await audit(client, actor, 'other_cost.reconciled', 'other_cost', id)
+        return { otherCost: (await loadOtherCosts(client, actor, { id }))[0]!, replayed: false }
+      }
+      const dealParams = actor.role === 'sales' ? [visible.dealId, visibleOwnerAuthUserIds(actor)] : [visible.dealId]
+      const deal = (await client.query<{ status: TradeDeal['status'] }>(`select td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
+      if (!deal) throw new HttpError(404, '其他成本不存在')
+      if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护其他成本')
       await client.query('select id from other_cost_items where id=$1 for update', [id])
       const actualAmount = dec(input.actualAmount, '实际成本金额', false, 2).toString(2)
       const occurredOn = validDate(input.occurredOn, '实际成本发生日期')
@@ -124,7 +186,10 @@ export async function repo_reconcileOtherCost(this: PostgresRicherBusinessReposi
       if (replayId) return { otherCost: (await loadOtherCosts(client, actor, { id: replayId }))[0]!, replayed: true }
       const locked = (await loadOtherCosts(client, actor, { id }))[0]!
       if (locked.entries.some(entry => entry.entryType === 'actual')) throw new HttpError(409, '该其他成本已登记实际金额')
-      const evidenceDocumentId = await this.insertContractEvidence(client, link.sale_contract_id, link.sale_revision_id, document, actor)
+      evidenceDocumentId = randomUUID()
+      await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason) values($1,$2,$3,$4,$5,$6,$7,$1,1,1,$8,\'\')', [evidenceDocumentId, required(document.fileName, '文件名', 255), document.mimeType, document.byteSize, document.sha256, document.storageKey, actor.authUserId, document.documentKind])
+      await client.query("insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,'trade_deal',$3)", [randomUUID(), evidenceDocumentId, visible.dealId])
+      await audit(client, actor, 'document.created', 'document', evidenceDocumentId)
       await client.query('insert into other_cost_entries(id,cost_item_id,entry_type,amount,occurred_on,evidence_document_id,notes,created_by_auth_user_id,idempotency_key) values($1,$2,\'actual\',$3,$4,$5,$6,$7,$8),($9,$2,\'offset\',$10,$4,$5,$11,$7,$8)', [randomUUID(), id, actualAmount, occurredOn, evidenceDocumentId, notes, actor.authUserId, key, randomUUID(), locked.estimatedAmount, '实际成本入账后冲抵预估'])
       await client.query('update other_cost_items set expected_payment_date=$2,notes=case when $3=\'\' then notes else $3 end,updated_at=now() where id=$1', [id, expectedPaymentDate, notes])
       await recordIdempotency(client, `other-cost-reconcile:${id}`, key, actor, fingerprint, id)
@@ -134,6 +199,7 @@ export async function repo_reconcileOtherCost(this: PostgresRicherBusinessReposi
   }
 
 export async function repo_createLegalContract(this: PostgresRicherBusinessRepository, input: CreateLegalContractInput, actor: RicherActor) {
+    const hasFolioContracts = await this.pool.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
     return withTransaction(this.pool, async client => {
       if (input.direction !== 'purchase' && input.direction !== 'sale') throw new HttpError(400, '合同方向无效')
       const params = actor.role === 'sales' ? [input.dealId, visibleOwnerAuthUserIds(actor)] : [input.dealId]
@@ -167,53 +233,58 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
           })()
       if (input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
       if (input.direction === 'sale' && !input.ownEntityId) await this.requirePartyRole(client, commercial.partyId, 'customer')
-      const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
+      const completeCommercialTerms = Boolean(commercial.currency && (Boolean(input.lines?.length) || (commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null))) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
       const contractStructure = input.contractStructure
       if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
       if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
       const id = randomUUID()
       const revisionId = randomUUID()
       const rawContractNumber = input.contractNumber?.trim() ?? ''
-      if (!rawContractNumber && contractStructure !== 'framework') {
-        throw new HttpError(400, '合同编号不能为空')
-      }
       if (rawContractNumber.length > 120) throw new HttpError(400, '合同编号长度不能超过 120')
       const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null
       const effectiveDate = input.effectiveDate ? validDate(input.effectiveDate, '生效日期') : null
       const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
-      const productIds = await this.contractProductIds(client, input.productIds, deal)
+      const lineProductIds = input.lines?.length ? [...new Set(input.lines.map(l => l.productId.trim()).filter(Boolean))] : []
+      const extraLineProductIds = lineProductIds.filter(pid => !(input.productIds ?? []).includes(pid))
+      const mergedProductIds = input.productIds !== undefined
+        ? [...input.productIds, ...extraLineProductIds]
+        : extraLineProductIds.length > 0
+          ? extraLineProductIds
+          : undefined
+      const productIds = await this.contractProductIds(client, mergedProductIds, deal)
 
-      // Same-DB single-transaction write/bind to folio.contracts when Core PG folio schema is present
+      // Strict 1:1 guard + same-DB single-transaction write/bind to folio.contracts
       let folioContractId: string | null = input.folioContractId?.trim() || null
       let folioCode: string | null = null
       let inheritedFolioFile: { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string } | null = null
-      const hasFolioContracts = await client.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
+      if (folioContractId) {
+        const existingBound = (await client.query<{ id: string; contract_number: string }>('select id,contract_number from legal_contracts where folio_contract_id=$1 limit 1', [folioContractId])).rows[0]
+        if (existingBound) throw new HttpError(409, `该 Folio 合同已在 Richer 登记（${existingBound.contract_number}），一份真合同仅对应一条记录，请直接打开编辑`)
+      }
       if (hasFolioContracts && (folioContractId || (commercial.ownEntityId && commercial.partyId))) {
-        const canAutoCreate = folioContractId
-          ? true
-          : Boolean(
-              (await client.query('select 1 from folio.records where id=$1', [commercial.ownEntityId])).rowCount &&
-              (await client.query('select 1 from folio.records where id=$1', [commercial.partyId])).rowCount,
-            )
+        const resolvedOwnId = await resolveFolioRecordId(client, 'own_entities', commercial.ownEntityId)
+        const resolvedPartyId = await resolveFolioRecordId(client, 'parties', commercial.partyId)
+        const canAutoCreate = Boolean(folioContractId || (resolvedOwnId && resolvedPartyId))
         if (canAutoCreate) {
           const validFolioProducts: string[] = []
           for (const pid of productIds) {
-            if ((await client.query('select 1 from folio.records where id=$1', [pid])).rowCount) validFolioProducts.push(pid)
+            const resolvedProd = await resolveFolioRecordId(client, 'products', pid)
+            if (resolvedProd && !validFolioProducts.includes(resolvedProd)) validFolioProducts.push(resolvedProd)
           }
-          const validFolioGroup = deal.customerGroupId && (await client.query('select 1 from folio.records where id=$1', [deal.customerGroupId])).rowCount
-            ? deal.customerGroupId
-            : null
+          const validFolioGroup = await resolveFolioRecordId(client, 'customer_groups', deal.customerGroupId)
           const folioContract = await upsertFolioContractFromRicher(client, {
             folioContractId,
             direction: input.direction,
             contractStructure,
-            title: rawContractNumber
-              ? `${input.direction === 'purchase' ? '采购' : '销售'}${contractStructure === 'framework' ? '框架' : '正式'}合同 ${rawContractNumber}`
-              : `${input.direction === 'purchase' ? '采购' : '销售'}${contractStructure === 'framework' ? '框架' : '正式'}合同`,
+            title: input.mainDocument?.fileName
+              ? input.mainDocument.fileName.replace(/\.[^.]+$/, '')
+              : rawContractNumber
+                ? `${input.direction === 'purchase' ? '采购' : '销售'}${contractStructure === 'framework' ? '框架' : '正式'}合同 ${rawContractNumber}`
+                : `${input.direction === 'purchase' ? '采购' : '销售'}${contractStructure === 'framework' ? '框架' : '正式'}合同`,
             originalContractNumber: rawContractNumber || null,
-            ownEntityId: commercial.ownEntityId!,
-            counterpartyEntityId: commercial.partyId,
+            ownEntityId: resolvedOwnId ?? commercial.ownEntityId!,
+            counterpartyEntityId: resolvedPartyId ?? commercial.partyId,
             customerGroupId: validFolioGroup,
             productIds: validFolioProducts,
             signedDate,
@@ -249,6 +320,9 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
         }
       }
 
+      if (!rawContractNumber && !folioCode && contractStructure !== 'framework') {
+        throw new HttpError(400, '合同编号不能为空')
+      }
       const contractNumber = rawContractNumber || folioCode || `FW-${id.slice(0, 8)}`
       const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
       try {
@@ -263,6 +337,9 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
           await client.query('insert into legal_contract_products(contract_id,product_id,sort_order) values($1,$2,$3)', [id, productId, sortOrder])
           await client.query('insert into legal_contract_revision_products(contract_revision_id,product_id,sort_order) values($1,$2,$3)', [revisionId, productId, sortOrder])
         }
+        if (input.lines?.length) {
+          await insertNormalizedContractLines(client, id, input.lines)
+        }
         for (const cost of commercial.directCosts) await client.query('insert into direct_costs(id,contract_revision_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), revisionId, cost.label, cost.amount])
         assertFolioReferenceSources(input.folioReferences, [{ sourceTable: 'own_entities', sourceRecordId: commercial.ownEntityId }, { sourceTable: 'parties', sourceRecordId: commercial.partyId }, ...productIds.map(sourceRecordId => ({ sourceTable: 'products' as const, sourceRecordId }))])
         await replaceFolioReferences(client, 'legal_contract_revision', revisionId, input.folioReferences)
@@ -276,6 +353,8 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
   }
 
 export async function repo_updateDraftLegalContract(this: PostgresRicherBusinessRepository, id: string, input: UpdateDraftLegalContractInput, actor: RicherActor) {
+    const hasFolioContracts = await this.pool.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
+    const hasContractLines = await this.pool.query('select 1 from contract_lines limit 0').then(() => true, () => false)
     return withTransaction(this.pool, async client => {
       const currentContract = (await loadContracts(client, actor, id))[0]
       if (!currentContract) throw new HttpError(404, '法律合同不存在')
@@ -289,7 +368,15 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
       const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
       const commercial = await this.contractCommercial(client, input, row.direction, currentContract)
-      const productIds = await this.contractProductIds(client, input.productIds, deal, currentContract)
+      const lineProductIds = input.lines?.length ? [...new Set(input.lines.map(l => l.productId.trim()).filter(Boolean))] : []
+      const baseProductIds = input.productIds ?? currentContract.productIds
+      const extraLineProductIds = lineProductIds.filter(pid => !baseProductIds.includes(pid))
+      const requestedProductIds = input.productIds !== undefined
+        ? [...input.productIds, ...extraLineProductIds]
+        : extraLineProductIds.length > 0
+          ? [...currentContract.productIds, ...extraLineProductIds]
+          : undefined
+      const productIds = await this.contractProductIds(client, requestedProductIds, deal, currentContract)
       if (row.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
       const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
       if (row.contract_structure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
@@ -308,6 +395,39 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
           await client.query('insert into legal_contract_products(contract_id,product_id,sort_order) values($1,$2,$3)', [id, productId, sortOrder])
           await client.query('insert into legal_contract_revision_products(contract_revision_id,product_id,sort_order) values($1,$2,$3)', [revisionId, productId, sortOrder])
         }
+        if (input.lines !== undefined && hasContractLines) {
+          await client.query('delete from contract_lines where contract_id=$1', [id])
+          if (input.lines.length > 0) await insertNormalizedContractLines(client, id, input.lines)
+        }
+        if (currentContract.folioContractId && hasFolioContracts) {
+          const validFolioProducts: string[] = []
+          for (const pid of productIds) {
+            const resolved = await resolveFolioRecordId(client, 'products', pid)
+            if (resolved && !validFolioProducts.includes(resolved)) validFolioProducts.push(resolved)
+          }
+          const resolvedOwn = await resolveFolioRecordId(client, 'own_entities', commercial.ownEntityId)
+          const resolvedParty = await resolveFolioRecordId(client, 'parties', commercial.partyId)
+          const resolvedGroup = await resolveFolioRecordId(client, 'customer_groups', deal.customerGroupId)
+          await upsertFolioContractFromRicher(client, {
+            folioContractId: currentContract.folioContractId,
+            direction: row.direction,
+            contractStructure: row.contract_structure,
+            title: contractNumber,
+            originalContractNumber: contractNumber === currentContract.folioCode ? null : contractNumber,
+            ownEntityId: resolvedOwn ?? '',
+            counterpartyEntityId: resolvedParty ?? '',
+            customerGroupId: resolvedGroup,
+            productIds: validFolioProducts,
+            signedDate,
+            effectiveDate,
+            expiryDate,
+            currency: commercial.currency ?? null,
+            totalAmount: commercial.totalAmount != null ? Number(commercial.totalAmount) : null,
+            actorAuthUserId: actor.authUserId,
+            actorDisplayName: actor.displayName,
+            replaceRelations: true,
+          })
+        }
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '法律合同已存在')
         throw error
@@ -318,6 +438,7 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
   }
 
 export async function repo_reviseLegalContract(this: PostgresRicherBusinessRepository, id: string, input: ReviseLegalContractInput, actor: RicherActor, documentInput?: ContractMainDocumentInput) {
+    const hasFolioContracts = await this.pool.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
     return withTransaction(this.pool, async client => {
       const visible = await loadContracts(client, actor, id)
       if (!visible[0]) throw new HttpError(404, '法律合同不存在')
@@ -401,6 +522,45 @@ export async function repo_reviseLegalContract(this: PostgresRicherBusinessRepos
         await client.query("insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,'legal_contract',$3)", [randomUUID(), documentId, id])
         if (documentKind === 'main_contract') await client.query('insert into contract_document_heads(contract_id,document_id,updated_at) values($1,$2,now()) on conflict(contract_id) do update set document_id=excluded.document_id,updated_at=excluded.updated_at', [id, documentId])
         await audit(client, actor, current ? 'document.versioned' : 'document.created', 'document', documentId)
+      }
+      if (currentContract.folioContractId && hasFolioContracts) {
+        const validFolioProducts: string[] = []
+        for (const pid of productIds) {
+          const resolved = await resolveFolioRecordId(client, 'products', pid)
+          if (resolved && !validFolioProducts.includes(resolved)) validFolioProducts.push(resolved)
+        }
+        const resolvedOwn = await resolveFolioRecordId(client, 'own_entities', commercial.ownEntityId)
+        const resolvedParty = await resolveFolioRecordId(client, 'parties', commercial.partyId)
+        const resolvedGroup = await resolveFolioRecordId(client, 'customer_groups', deal.customerGroupId)
+        await upsertFolioContractFromRicher(client, {
+          folioContractId: currentContract.folioContractId,
+          direction: row.direction,
+          contractStructure: row.contract_structure,
+          title: contractNumber,
+          originalContractNumber: contractNumber === currentContract.folioCode ? null : contractNumber,
+          ownEntityId: resolvedOwn ?? '',
+          counterpartyEntityId: resolvedParty ?? '',
+          customerGroupId: resolvedGroup,
+          productIds: validFolioProducts,
+          signedDate,
+          effectiveDate,
+          expiryDate,
+          currency: commercial.currency ?? null,
+          totalAmount: commercial.totalAmount != null ? Number(commercial.totalAmount) : null,
+          mainFile: documentInput
+            ? {
+                fileName: documentInput.fileName,
+                mimeType: documentInput.mimeType,
+                byteSize: documentInput.byteSize,
+                sha256: documentInput.sha256,
+                storageKey: documentInput.storageKey,
+                ownerAuthUserId: actor.authUserId,
+              }
+            : null,
+          actorAuthUserId: actor.authUserId,
+          actorDisplayName: actor.displayName,
+          replaceRelations: true,
+        })
       }
       await audit(client, actor, input.amendmentType === 'termination' ? 'legal_contract.terminated' : 'legal_contract.revised', 'legal_contract', id)
       return (await loadContracts(client, actor, id))[0]!
@@ -562,4 +722,153 @@ export async function repo_deleteLegalContract(this: PostgresRicherBusinessRepos
       return deletedStorageKeys
     })
   }
+
+async function insertNormalizedContractLines(client: PoolClient, contractId: string, lines: ContractLineInput[], startSortOrder = 0, sourceFileId?: string | null) {
+  for (const [idx, line] of lines.entries()) {
+    const productId = required(line.productId, '明细产品', 120)
+    const pricingMode = line.pricingMode === 'total_amount' ? 'total_amount' : 'unit_price'
+    const quantity = line.quantity ? dec(line.quantity, '明细数量', true, 3).toString(3) : null
+    const quantityUnit = line.quantityUnit?.trim() || null
+    const unitWeightKg = line.unitWeightKg ? dec(line.unitWeightKg, '包装净重', true, 4).toString(4) : null
+    const unitPrice = pricingMode === 'unit_price' && line.unitPrice ? dec(line.unitPrice, '明细单价', false, 6).toString(6) : null
+    const totalAmount = pricingMode === 'total_amount' && line.totalAmount ? dec(line.totalAmount, '明细总价', false, 2).toString(2) : null
+    const validFrom = line.validFrom ? validDate(line.validFrom, '价格生效日') : null
+    const validTo = line.validTo ? validDate(line.validTo, '价格截止日') : null
+    if (validFrom && validTo && validTo < validFrom) throw new HttpError(400, '明细价格截止日不能早于生效日')
+    const changeReason = line.changeReason?.trim().slice(0, 500) ?? ''
+    await client.query(
+      'insert into contract_lines(id,contract_id,product_id,quantity,quantity_unit,unit_weight_kg,pricing_mode,unit_price,total_amount,valid_from,valid_to,source_file_id,change_reason,sort_order) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
+      [line.id?.trim() || randomUUID(), contractId, productId, quantity, quantityUnit, unitWeightKg, pricingMode, unitPrice, totalAmount, validFrom, validTo, line.sourceFileId ?? sourceFileId ?? null, changeReason, startSortOrder + idx],
+    )
+  }
+}
+
+export async function repo_upsertContractLines(
+  this: PostgresRicherBusinessRepository,
+  contractId: string,
+  lines: ContractLineInput[],
+  actor: RicherActor,
+  options: { mode?: 'replace' | 'quote_update'; sourceDocument?: ContractEvidenceDocumentInput } = {},
+) {
+  const hasFolioContracts = await this.pool.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
+  return withTransaction(this.pool, async client => {
+    const current = (await loadContracts(client, actor, contractId))[0]
+    if (!current) throw new HttpError(404, '法律合同不存在')
+    const deal = (await loadDeals(client, actor, current.dealId))[0]!
+    if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护合同价格明细')
+    if (current.status === 'archived' || current.status === 'terminated') throw new HttpError(409, '已终止或归档合同不能维护价格明细')
+    if (!lines.length) throw new HttpError(400, '请至少提供一条产品与价格明细')
+    const mode = options.mode ?? 'quote_update'
+    if (mode === 'replace' && current.status !== 'draft') throw new HttpError(409, '正式合同请通过追加报价/调价方式更新价格，不直接覆盖历史行')
+
+    const lineProductIds = [...new Set(lines.map(item => item.productId.trim()).filter(Boolean))]
+    await this.contractProductIds(client, [...new Set([...current.productIds, ...lineProductIds])], deal, current)
+
+    let sourceFileId: string | null = null
+    const revision = current.revisions.find(item => item.revisionNumber === current.currentRevision) ?? current.revisions.at(-1)!
+    if (options.sourceDocument) {
+      sourceFileId = await this.insertContractEvidence(client, contractId, revision.id, options.sourceDocument, actor)
+      if (current.folioContractId && hasFolioContracts) {
+        const folioFile = await upsertFolioFile(client, {
+          fileName: options.sourceDocument.fileName,
+          mimeType: options.sourceDocument.mimeType,
+          byteSize: options.sourceDocument.byteSize,
+          sha256: options.sourceDocument.sha256,
+          storageKey: options.sourceDocument.storageKey,
+          ownerAuthUserId: actor.authUserId,
+        })
+        const existingCount = Number((await client.query<{ cnt: string }>('select count(*) cnt from folio.contract_files where contract_id=$1', [current.folioContractId])).rows[0]?.cnt ?? 0)
+        await client.query('insert into folio.contract_files(contract_id,file_id,sort_order) values($1,$2,$3) on conflict(contract_id,file_id) do nothing', [current.folioContractId, folioFile.id, existingCount])
+      }
+    }
+
+    if (mode === 'replace') {
+      await client.query('delete from contract_lines where contract_id=$1', [contractId])
+      await insertNormalizedContractLines(client, contractId, lines, 0, sourceFileId)
+    } else {
+      // Quote update: close overlapping open/active lines of the same product at previousDate(validFrom)
+      for (const line of lines) {
+        if (!line.validFrom) continue
+        const nextStart = validDate(line.validFrom, '价格生效日')
+        const cutoff = previousDate(nextStart)
+        await client.query(
+          'update contract_lines set valid_to=$3,updated_at=now() where contract_id=$1 and product_id=$2 and (valid_from is null or valid_from < $4) and (valid_to is null or valid_to >= $4)',
+          [contractId, line.productId.trim(), cutoff, nextStart],
+        )
+      }
+      const nextSort = (current.lines?.length ?? 0)
+      await insertNormalizedContractLines(client, contractId, lines, nextSort, sourceFileId)
+    }
+
+    // Ensure unioned productIds on legal_contract_products & folio.contract_products
+    const unionProducts = [...new Set([...current.productIds, ...lineProductIds])]
+    if (unionProducts.length > current.productIds.length) {
+      for (let i = current.productIds.length; i < unionProducts.length; i++) {
+        await client.query('insert into legal_contract_products(contract_id,product_id,sort_order) values($1,$2,$3) on conflict do nothing', [contractId, unionProducts[i], i])
+        await client.query('insert into legal_contract_revision_products(contract_revision_id,product_id,sort_order) values($1,$2,$3) on conflict do nothing', [revision.id, unionProducts[i], i])
+      }
+      if (current.folioContractId && hasFolioContracts) {
+        for (const pid of lineProductIds) {
+          const resolved = await resolveFolioRecordId(client, 'products', pid)
+          if (resolved) {
+            const cnt = Number((await client.query<{ cnt: string }>('select count(*) cnt from folio.contract_products where contract_id=$1', [current.folioContractId])).rows[0]?.cnt ?? 0)
+            await client.query('insert into folio.contract_products(contract_id,product_id,sort_order) values($1,$2,$3) on conflict(contract_id,product_id) do nothing', [current.folioContractId, resolved, cnt])
+          }
+        }
+      }
+    }
+
+    await client.query('update legal_contracts set updated_at=now() where id=$1', [contractId])
+    await audit(client, actor, mode === 'quote_update' ? 'legal_contract.lines_quoted' : 'legal_contract.lines_replaced', 'legal_contract', contractId)
+    return (await loadContracts(client, actor, contractId))[0]!
+  })
+}
+
+export async function repo_findContractByFileSha256(
+  this: PostgresRicherBusinessRepository,
+  sha256: string,
+  actor: RicherActor,
+): Promise<DuplicateContractLookupResult> {
+  const normalized = sha256.trim()
+  if (!normalized) return { legalContract: null, folioContractId: null, folioCode: null, title: null }
+
+  const visibleContracts = await loadContracts(this.pool, actor)
+  const visibleById = new Map(visibleContracts.map(c => [c.id, c]))
+  const visibleByFolioId = new Map(visibleContracts.filter(c => c.folioContractId).map(c => [c.folioContractId!, c]))
+
+  // 1. Check Folio files/contracts first
+  const hasFolio = await this.pool.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
+  if (hasFolio) {
+    const folioMatch = await findFolioContractByFileSha256(this.pool, normalized)
+    if (folioMatch) {
+      return {
+        legalContract: visibleByFolioId.get(folioMatch.id) ?? null,
+        folioContractId: folioMatch.id,
+        folioCode: folioMatch.code,
+        title: folioMatch.title,
+      }
+    }
+  }
+
+  // 2. Fallback to Richer documents table
+  const docMatch = (
+    await this.pool.query<{ linked_id: string }>(
+      `select dl.linked_id from documents d join document_links dl on dl.document_id=d.id
+       where d.sha256=$1 and d.is_current=1 and dl.linked_type='legal_contract'
+       order by case when d.document_kind='main_contract' then 0 else 1 end, d.created_at asc limit 1`,
+      [normalized],
+    )
+  ).rows[0]
+  if (docMatch && visibleById.has(docMatch.linked_id)) {
+    const lc = visibleById.get(docMatch.linked_id)!
+    return {
+      legalContract: lc,
+      folioContractId: lc.folioContractId ?? null,
+      folioCode: lc.folioCode ?? null,
+      title: lc.contractNumber,
+    }
+  }
+
+  return { legalContract: null, folioContractId: null, folioCode: null, title: null }
+}
 

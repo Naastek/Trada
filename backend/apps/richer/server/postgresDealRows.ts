@@ -13,9 +13,10 @@ function frozenReferenceField(references: FolioReferenceSnapshot[] | undefined, 
 export type DealRow = QueryResultRow & {
   id: string
   code: string
+  name?: string | null
   product_id: string | null
   product_name: string | null
-  category: string
+  category: string | null
   customer_group_id: string | null
   customer_group_name: string | null
   business_portfolio_id: string | null
@@ -86,9 +87,10 @@ export function mapDealRows(
       return ({
       id: deal.id,
       code: deal.code,
+      name: deal.name ?? null,
       productId: deal.product_id,
       productName: frozenReferenceField(references, 'products', deal.product_id, 'name') ?? deal.product_name,
-      category: deal.category,
+      category: deal.category ?? '未分类',
       customerGroupId: deal.customer_group_id,
       customerGroupName: frozenReferenceField(references, 'customer_groups', deal.customer_group_id, 'name') ?? deal.customer_group_name,
       businessPortfolioId: deal.business_portfolio_id,

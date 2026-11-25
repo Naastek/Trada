@@ -7,7 +7,7 @@ import { richerApi } from "./api";
 import { errorMessage } from "./errorMessage";
 import { folioEmbedCreateUrl, folioOrigin, type RicherBindingTable } from "./folioNavigation";
 
-export type FolioCreateRole = "客户" | "供应商";
+export type FolioCreateRole = "客户" | "供应商" | "物流商";
 
 export type FolioCreateModalProps = {
   table: RicherBindingTable | null;
@@ -35,6 +35,7 @@ function modalTitleFor(table: RicherBindingTable, role?: FolioCreateRole, custom
   if (customTitle) return customTitle;
   if (table === "parties" && role === "客户") return "新增客户";
   if (table === "parties" && role === "供应商") return "新增供应商";
+  if (table === "parties" && role === "物流商") return "新增物流商";
   return DEFAULT_TITLES[table];
 }
 

@@ -56,7 +56,7 @@ const actionsByKind: Record<InputDraftFormKind, readonly InputDraftSubmitAction[
 
 export type DraftRecognitionFileLoader = (
   actor: RicherActor,
-  input: { draftId: string; attachmentId: string; dealId: string },
+  input: { draftId: string; attachmentId: string; dealId?: string },
 ) => Promise<{ fileName: string; mimeType: StoredInputDraftAttachment['mimeType']; base64: string }>
 
 function requestInt(value: unknown, field: string, min = 1, max = Number.MAX_SAFE_INTEGER) {
@@ -150,7 +150,7 @@ export function createDraftRecognitionFileLoader(options: {
     if (!draft) throw new HttpError(404, '草稿不存在或无权访问')
     await assertDraftContext(options.businessRepository, actor, draft)
     if (draft.status !== 'editing') throw new HttpError(409, '草稿当前不可识别附件')
-    if (draft.dealId && draft.dealId !== input.dealId) throw new HttpError(409, '草稿关联业务与识别业务不一致')
+    if (input.dealId && draft.dealId && draft.dealId !== input.dealId) throw new HttpError(409, '草稿关联业务与识别业务不一致')
     const attachment = await options.repository.getAttachment(draft.id, input.attachmentId, actor.authUserId)
     if (!attachment) throw new HttpError(404, '草稿附件不存在或无权访问')
     const file = await options.documentStorage.read(attachment.storageKey)
@@ -196,11 +196,19 @@ function storedFolioReferences(fields: Record<string, unknown>) {
 async function draftFolioSources(repository: RicherBusinessRepository, actor: RicherActor, formKind: InputDraftFormKind, fields: Record<string, unknown>): Promise<FolioSourceRequest[]> {
   const id = (key: string) => typeof fields[key] === 'string' && fields[key] ? fields[key] as string : undefined
   if (formKind === 'trade_deal') {
-    const productId = id('productId'); const portfolioId = id('businessPortfolioId')
-    if (!productId || !portfolioId) return []
-    const portfolio = (await repository.listBusinessPortfolios(actor)).find(row => row.id === portfolioId)
-    if (!portfolio) throw new HttpError(409, '草稿选择的业务组已不存在')
-    return [{ sourceTable: 'products', sourceRecordId: productId }, { sourceTable: 'customer_groups', sourceRecordId: portfolio.customerGroupId }, ...(id('customerPartyId') ? [{ sourceTable: 'parties' as const, sourceRecordId: id('customerPartyId')! }] : [])]
+    const productId = id('productId')
+    const portfolioId = id('businessPortfolioId')
+    let customerGroupId = id('customerGroupId')
+    if (!customerGroupId && portfolioId) {
+      const portfolio = (await repository.listBusinessPortfolios(actor)).find(row => row.id === portfolioId)
+      if (!portfolio) throw new HttpError(409, '草稿选择的业务组已不存在')
+      customerGroupId = portfolio.customerGroupId
+    }
+    return [
+      ...(productId ? [{ sourceTable: 'products' as const, sourceRecordId: productId }] : []),
+      ...(customerGroupId ? [{ sourceTable: 'customer_groups' as const, sourceRecordId: customerGroupId }] : []),
+      ...(id('customerPartyId') ? [{ sourceTable: 'parties' as const, sourceRecordId: id('customerPartyId')! }] : []),
+    ]
   }
   if (formKind === 'legal_contract') {
     const productIds = Array.isArray(fields.productIds) ? fields.productIds.filter((value): value is string => typeof value === 'string' && Boolean(value)) : []
@@ -414,13 +422,16 @@ async function executeSubmit(
 
   if (action === 'create_trade_deal') {
     const result = await repository.createDeal({
-      productId: stringValue(body.productId, 'productId', { max: 120 })!, businessPortfolioId: stringValue(body.businessPortfolioId, 'businessPortfolioId', { max: 120 })!,
+      name: optionalText(body, 'name', 200),
+      productId: optionalText(body, 'productId', 120),
+      businessPortfolioId: optionalText(body, 'businessPortfolioId', 120),
       customerGroupId: optionalText(body, 'customerGroupId', 120), customerPartyId: optionalText(body, 'customerPartyId', 120), ownerAuthUserId: optionalText(body, 'ownerAuthUserId', 120), folioReferences,
     }, actor)
     resourceType = 'trade_deal'; resourceId = result.id; documentTarget = { linkedType: 'trade_deal', linkedId: result.id }
   } else if (action === 'update_trade_deal') {
     if (!draft.targetId) throw new HttpError(400, '编辑业务草稿缺少 targetId')
     const result = await repository.updateDeal(draft.targetId, {
+      name: optionalText(body, 'name', 200),
       productId: optionalText(body, 'productId', 120), businessPortfolioId: optionalText(body, 'businessPortfolioId', 120), customerGroupId: optionalText(body, 'customerGroupId', 120),
       customerPartyId: optionalText(body, 'customerPartyId', 120), ownerAuthUserId: optionalText(body, 'ownerAuthUserId', 120), folioReferences,
     }, actor)
@@ -428,23 +439,31 @@ async function executeSubmit(
   } else if (action === 'create_legal_contract') {
     const productIds = optionalStringArray(body, 'productIds')
     const newDeal = body.contractDealMode === 'new'
+    const mainAttachment = selected.find(item => item.attachment.role === 'main_contract')
+    const contractStructure = enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const)
+    const rawNumber = optionalText(body, 'contractNumber', 120) ?? ''
+    const folioContractId = optionalText(body, 'folioContractId', 120)
     const input: CreateLegalContractInput = {
       ...requiredContractCommercial(body), dealId: newDeal ? '' : draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!,
       productIds, direction: enumValue(body.direction ?? body.contractDirection, 'direction', ['purchase', 'sale'] as const),
-      contractStructure: enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const),
-      contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences,
+      contractStructure,
+      contractNumber: rawNumber,
+      ...(folioContractId ? { folioContractId } : {}),
+      ...(mainAttachment ? { mainDocument: { fileName: mainAttachment.attachment.fileName, mimeType: mainAttachment.attachment.mimeType, byteSize: mainAttachment.attachment.byteSize, sha256: mainAttachment.attachment.sha256, storageKey: mainAttachment.attachment.storageKey, documentKind: 'main_contract' as const } } : {}),
+      signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences,
     }
-    if ((newDeal || body.contractDealMode === 'existing') && !selected.some(item => item.attachment.role === 'main_contract')) {
+    if ((newDeal || body.contractDealMode === 'existing') && !mainAttachment && !folioContractId) {
       throw new HttpError(400, '请上传正式合同文件（主件）')
     }
     if (newDeal) {
       if (draft.dealId || body.dealId) throw new HttpError(400, '请选择已有业务或新建业务')
       if (!hasRicherPermission(actor, 'deals.manage')) throw new HttpError(403, '没有 Richer 新建业务权限')
       if (!transactional) throw new HttpError(503, '当前环境无法同时保存业务和合同')
-      const businessPortfolioId = stringValue(body.businessPortfolioId, 'businessPortfolioId', { max: 120 })!
-      const portfolio = (await repository.listBusinessPortfolios(actor)).find(row => row.id === businessPortfolioId && row.status === 'active')
-      if (!portfolio) throw new HttpError(400, '请选择可访问的启用业务组')
-      const productId = stringValue(productIds?.[0], '首个合同产品', { max: 120 })!
+      const businessPortfolioId = optionalText(body, 'businessPortfolioId', 120)
+      const customerGroupId = optionalText(body, 'customerGroupId', 120)
+      const portfolio = businessPortfolioId ? (await repository.listBusinessPortfolios(actor)).find(row => row.id === businessPortfolioId && row.status === 'active') : undefined
+      if (businessPortfolioId && !portfolio) throw new HttpError(400, '请选择可访问的启用业务组')
+      const productId = optionalText(body, 'productId', 120) ?? productIds?.[0]
       const ownerAuthUserId = optionalText(body, 'ownerAuthUserId', 120)
       if (actor.role !== 'sales') {
         if (!ownerAuthUserId) throw new HttpError(400, '管理员或财务创建业务时必须指定业务负责人')
@@ -453,16 +472,22 @@ async function executeSubmit(
         if (!owner || owner.status !== 'active' || owner.role !== 'sales') throw new HttpError(400, '业务负责人必须是启用的 Richer 业务员')
       }
       const result = await repository.createDeal({
-        businessPortfolioId, productId, ownerAuthUserId,
+        name: optionalText(body, 'name', 200),
+        businessPortfolioId, customerGroupId: portfolio?.customerGroupId ?? customerGroupId, productId, ownerAuthUserId,
         folioReferences: folioReferences?.filter(ref =>
           ref.sourceTable === 'products' && ref.sourceRecordId === productId
-          || ref.sourceTable === 'customer_groups' && ref.sourceRecordId === portfolio.customerGroupId),
+          || ref.sourceTable === 'customer_groups' && ref.sourceRecordId === (portfolio?.customerGroupId ?? customerGroupId)),
       }, actor)
       input.dealId = result.id
       input.folioReferences = folioReferences?.filter(ref => ref.sourceTable !== 'customer_groups')
     }
     const result = await repository.createLegalContract(input, actor)
     resourceType = 'legal_contract'; resourceId = result.id; documentTarget = { linkedType: 'legal_contract', linkedId: result.id }
+    // Avoid duplicating the main_contract already inserted via createLegalContract(mainDocument)
+    if (mainAttachment) {
+      const idx = selected.indexOf(mainAttachment)
+      if (idx >= 0) selected.splice(idx, 1)
+    }
   } else if (action === 'update_legal_contract' || action === 'revise_legal_contract') {
     if (!draft.targetId) throw new HttpError(400, '合同草稿缺少 targetId')
     const contractNumber = stringValue(body.contractNumber, 'contractNumber', { max: 120 })!
@@ -505,12 +530,16 @@ async function executeSubmit(
   } else if (action === 'create_other_cost') {
     const entryType = enumValue(body.entryType ?? body.costEntryType, 'entryType', ['estimate', 'actual'] as const)
     if (entryType === 'actual' && !evidence) throw new HttpError(400, '登记实际成本必须选择一份主凭证')
-    const result = await repository.createOtherCost(stringValue(body.contractLinkId, 'contractLinkId', { max: 120 })!, {
+    const costPayload = {
       costType: enumValue(body.costType, 'costType', ['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'] as const),
       label: stringValue(body.label, 'label', { max: 120 })!, currency: enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const), entryType,
       amount: decimalString(body.amount, 'amount', 2, { positive: true }), occurredOn: dateString(body.occurredOn, 'occurredOn'),
       periodStart: optionalDate(body, 'periodStart'), periodEnd: optionalDate(body, 'periodEnd'), expectedPaymentDate: optionalDate(body, 'expectedPaymentDate'), notes: optionalText(body, 'notes', 2_000), idempotencyKey,
-    }, actor, evidence)
+    }
+    const contractLinkId = optionalText(body, 'contractLinkId', 120)
+    const result = contractLinkId
+      ? await repository.createOtherCost(contractLinkId, costPayload, actor, evidence)
+      : await repository.createDealOtherCost(draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!, costPayload, actor, evidence)
     resourceType = 'other_cost'; resourceId = result.otherCost.id
     if (draft.dealId) documentTarget = { linkedType: 'trade_deal', linkedId: draft.dealId }
   } else if (action === 'reconcile_other_cost') {

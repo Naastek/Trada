@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { RefreshCw, LockKeyhole, Plus } from "lucide-react"
+import { ExternalLink, RefreshCw, LockKeyhole, Plus } from "lucide-react"
 import { DynamicSummary } from "@trada/ui/dynamicSummary"
 import { Button, TextAction } from "@trada/ui/controls"
 import { Field, SelectField } from "@trada/ui/form"
@@ -10,7 +10,7 @@ import { richerApi, type Bootstrap, type ApiSettingsStatus, type CustomerGroup, 
 import { Status, Table } from "../components/WorkspacePrimitives"
 import { FolioBindingDialog, RicherBusinessSettingsDialog, type RicherBusinessSettingsTarget } from "../FolioBindingDialog"
 import { FolioNumber } from "../FolioNumber"
-import type { RicherBindingTable } from "../folioNavigation"
+import { folioHomeUrl, type RicherBindingTable } from "../folioNavigation"
 import { notify } from "../toast"
 import { settingsSummaryItems } from "../summaryItems"
 import type { Selection } from "../workflowTypes"
@@ -147,7 +147,15 @@ export function SettingsView({
           <EmptyState title="暂无自定义品类" message="新同步的产品会自动归入默认品类，也可按需新增细分品类。" />
         )}
       </Panel>
-      <Panel title="历史资料维护" titleHint="低频维护入口：用于核对历史旧资料的 Folio 关联或调整 Richer 本地业务属性。">
+      <Panel
+        title="历史资料维护"
+        titleHint="低频维护入口：用于核对历史旧资料的 Folio 关联或调整 Richer 本地业务属性；日常主档与合同原档请前往 Folio 资料中心维护。"
+        actions={
+          <a className="button button--secondary" href={folioHomeUrl()} target="_blank" rel="noreferrer">
+            <ExternalLink aria-hidden="true" size={14} /> 打开 Folio 资料中心
+          </a>
+        }
+      >
         <details className="richer-settings-legacy-details">
           <summary>展开历史旧资料关联与本地业务配置</summary>
           <Stack compact>

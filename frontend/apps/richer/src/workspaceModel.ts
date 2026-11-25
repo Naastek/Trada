@@ -128,9 +128,13 @@ export function labelOfOwnEntity(entities: OwnEntity[], id: string | null) {
   return row ? (row.shortName || row.name) : "历史合同未记录抬头";
 }
 
+export function dealProjectName(row: TradeDeal) {
+  return row.name?.trim() || row.businessPortfolioName?.trim() || row.productName?.trim() || row.code;
+}
+
 export function labelOfDeal(deals: TradeDeal[], id: string) {
   const row = deals.find((deal) => deal.id === id);
-  return row ? `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定往来集团"}，${row.category}，${row.productName ?? "历史品名"}` : "—";
+  return row ? dealDisplayName(row) : "—";
 }
 
 function controlledRecordNumber(id: string, peerIds: string[]) {
@@ -166,13 +170,23 @@ export function labelOfSettlementPeriod(periods: SettlementPeriod[], id: string)
 }
 
 export function dealDisplayName(row: TradeDeal) {
-  return `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定往来集团"}，${row.category}，${row.productName ?? "历史业务未关联品名"}`;
+  const group = row.customerGroupName ?? row.customerName ?? "未绑定集团";
+  const project = dealProjectName(row);
+  if (row.name?.trim() || row.businessPortfolioName?.trim()) return `${group} · ${project}`;
+  return `${group}，${row.category}，${row.productName ?? project}`;
 }
 
 export function dealBusinessPath(boot: Bootstrap, deal: TradeDeal) {
-  const group = boot.customerGroups.find((item) => item.id === deal.customerGroupId)?.name ?? deal.customerGroupName ?? "未归类历史业务";
-  const portfolio = boot.businessPortfolios.find((item) => item.id === deal.businessPortfolioId)?.name ?? deal.businessPortfolioName ?? "未归业务组";
-  return `${group} / ${portfolio} / ${deal.code}`;
+  const group = boot.customerGroups.find((item) => item.id === deal.customerGroupId)?.name ?? deal.customerGroupName ?? "未归类集团";
+  const project = dealProjectName(deal);
+  return `${group} / ${project}`;
+}
+
+export function dealProjectFilterOptions(boot: Bootstrap) {
+  return boot.deals.map((deal) => ({
+    value: deal.id,
+    label: `${dealBusinessPath(boot, deal)}（${deal.code}）`,
+  }));
 }
 
 export function businessPortfolioFilterOptions(boot: Bootstrap) {

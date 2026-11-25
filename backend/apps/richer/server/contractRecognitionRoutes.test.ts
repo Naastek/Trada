@@ -168,6 +168,24 @@ describe('Richer contract recognition route', () => {
     expect(recognize).not.toHaveBeenCalled()
   })
 
+  it('allows recognition without dealId and scopes suggestedDealIds by actor visibility', async () => {
+    const recognize = vi.fn(async () => recognitionResult())
+    const salesRes = await request(await httpServers.listen(appFor(sales, { recognize })))
+      .post('/api/contract-recognitions')
+      .send({ direction: 'purchase', contractText: '合同编号 PO-001 买方 集团交易主体 卖方 上游公司 人民币' })
+      .expect(200)
+    expect(salesRes.body.recognition.dealId).toBeNull()
+    expect(salesRes.body.recognition.matches.partyMatchStatus).toBe('matched')
+    expect(Array.isArray(salesRes.body.recognition.matches.suggestedDealIds)).toBe(true)
+
+    const otherSalesRes = await request(await httpServers.listen(appFor(otherSales, { recognize })))
+      .post('/api/contract-recognitions')
+      .send({ direction: 'purchase', contractText: '合同编号 PO-001 买方 集团交易主体 卖方 上游公司 人民币' })
+      .expect(200)
+    expect(otherSalesRes.body.recognition.dealId).toBeNull()
+    expect(otherSalesRes.body.recognition.matches.suggestedDealIds).toEqual([])
+  })
+
   it('rejects ambiguous recognition sources and files when visual input is unavailable', async () => {
     const recognize = vi.fn(async () => recognitionResult())
     const app = appFor(sales, { recognize })

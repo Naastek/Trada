@@ -204,4 +204,68 @@ describe('buildContractAnalysis', () => {
     expect(result.availableMonths).toEqual(expect.arrayContaining(['2026-09', '2026-08']))
     expect(result.contracts.map(row => row.contractNumber)).toEqual(['PO-SEP'])
   })
+
+  it('deduplicates multi-period quote_update contract_lines per product and derives framework quantity from active lines', () => {
+    const fwPurchase = makeContract({
+      id: 'fw-p',
+      dealId: 'deal-a',
+      direction: 'purchase',
+      contractNumber: 'FW-P-001',
+      contractStructure: 'framework',
+      quantity: null,
+      quantityUnit: null,
+      unitPrice: null,
+      totalAmount: null,
+      paymentDays: 0,
+      executionStartDate: '2026-10-05',
+      executionEndDate: '2026-10-31',
+      effectiveDate: '2026-09-01',
+      expiryDate: '2026-12-31',
+      lines: [
+        {
+          id: 'line-sep',
+          contractId: 'fw-p',
+          productId: 'prod-1',
+          quantity: '100',
+          quantityUnit: '吨',
+          unitWeightKg: null,
+          pricingMode: 'unit_price',
+          unitPrice: '8500',
+          totalAmount: null,
+          validFrom: '2026-09-01',
+          validTo: '2026-09-30',
+          sourceFileId: null,
+          changeReason: '9月报价',
+          sortOrder: 0,
+          createdAt: '2026-09-01T00:00:00Z',
+          updatedAt: '2026-09-01T00:00:00Z',
+        },
+        {
+          id: 'line-oct',
+          contractId: 'fw-p',
+          productId: 'prod-1',
+          quantity: '120',
+          quantityUnit: '吨',
+          unitWeightKg: null,
+          pricingMode: 'unit_price',
+          unitPrice: '8800',
+          totalAmount: null,
+          validFrom: '2026-10-01',
+          validTo: null,
+          sourceFileId: null,
+          changeReason: '10月调价',
+          sortOrder: 1,
+          createdAt: '2026-10-01T00:00:00Z',
+          updatedAt: '2026-10-01T00:00:00Z',
+        },
+      ],
+    })
+    const result = buildContractAnalysis([dealA], [fwPurchase])
+    const row = result.contracts[0]!
+    expect(row.contractAmount).toBe('1056000.00')
+    expect(row.quantity).toBe('120.000')
+    expect(row.quantityUnit).toBe('吨')
+    expect(result.byDeal[0]?.purchaseQuantity).toBe('120.000')
+    expect(result.byDeal[0]?.quantityUnit).toBe('吨')
+  })
 })

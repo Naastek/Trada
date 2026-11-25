@@ -35,23 +35,42 @@ export async function repo_getDeal(this: MemoryRicherBusinessRepository, id: str
 
 export async function repo_createDeal(this: MemoryRicherBusinessRepository, input: CreateTradeDealInput, actor: RicherActor) {
     const legacyCustomer = input.customerPartyId ? this.requiredPartyRole(input.customerPartyId, 'customer') : undefined
-    const portfolio = this.businessPortfolios.get(cleanText(input.businessPortfolioId ?? '', '业务组', 120))
-    if (!portfolio || portfolio.status !== 'active') throw new HttpError(400, '请选择启用的业务组')
-    const customerGroup = this.customerGroups.get(portfolio.customerGroupId)
-    if (!customerGroup || customerGroup.status !== 'active') throw new HttpError(400, '请选择启用的客户集团')
-    if (input.customerGroupId && input.customerGroupId !== customerGroup.id) throw new HttpError(400, '客户集团必须与业务组归属一致')
-    if (legacyCustomer && legacyCustomer.customerGroupId !== customerGroup.id) throw new HttpError(400, '客户往来单位必须属于业务组的客户集团')
+    let portfolio: { id: string; name: string; customerGroupId: string } | undefined
+    let customerGroup: { id: string; name: string; status: string } | undefined
+    if (input.businessPortfolioId?.trim()) {
+      const found = this.businessPortfolios.get(input.businessPortfolioId.trim())
+      if (!found || found.status !== 'active') throw new HttpError(400, '请选择启用的业务组')
+      portfolio = found
+      customerGroup = this.customerGroups.get(found.customerGroupId)
+      if (!customerGroup || customerGroup.status !== 'active') throw new HttpError(400, '请选择启用的客户集团')
+      if (input.customerGroupId && input.customerGroupId !== customerGroup.id) throw new HttpError(400, '客户集团必须与业务组归属一致')
+    } else {
+      const groupId = cleanText(input.customerGroupId ?? '', '往来集团', 120)
+      customerGroup = this.customerGroups.get(groupId)
+      if (!customerGroup || customerGroup.status !== 'active') throw new HttpError(400, '请选择启用的往来集团')
+    }
+    if (legacyCustomer && legacyCustomer.customerGroupId !== customerGroup.id) throw new HttpError(400, '客户往来单位必须属于业务项目的客户集团')
     const prefix = dealCodePrefix(new Date(), customerGroup.name)
     const code = nextDealCode(prefix, [...this.deals.values()].map((deal) => deal.code))
-    const product = this.products.get(cleanText(input.productId, '品名', 120))
-    if (!product || product.status !== 'active') throw new HttpError(400, '请选择启用的品名')
-    const category = this.categories.get(product.categoryId)
-    if (!category || category.status !== 'active') throw new HttpError(400, '所选品名未归入启用的品类')
+    let productId: string | null = null
+    let productName: string | null = null
+    let categoryName = '未分类'
+    if (input.productId?.trim()) {
+      const product = this.products.get(input.productId.trim())
+      if (!product || product.status !== 'active') throw new HttpError(400, '请选择启用的品名')
+      const category = this.categories.get(product.categoryId)
+      if (!category || category.status !== 'active') throw new HttpError(400, '所选品名未归入启用的品类')
+      productId = product.id
+      productName = product.name
+      categoryName = category.name
+    }
+    const name = input.name?.trim() || (portfolio ? `${customerGroup.name} · ${portfolio.name}` : null)
+    if (!productId && !name) throw new HttpError(400, '请填写业务项目名称')
     const ownerAuthUserId = actor.role === 'sales' ? actor.authUserId : cleanText(input.ownerAuthUserId ?? actor.authUserId, '负责人')
     const now = new Date().toISOString()
     const deal: TradeDeal = {
-      id: randomUUID(), code, productId: product.id, productName: product.name, category: category.name, customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, customerPartyId: input.customerPartyId ?? null, customerName: input.customerPartyId ? this.parties.get(input.customerPartyId)?.name ?? null : null, ownerAuthUserId,
-      businessPortfolioId: portfolio.id, businessPortfolioName: portfolio.name,
+      id: randomUUID(), code, name, productId, productName, category: categoryName, customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, customerPartyId: input.customerPartyId ?? null, customerName: input.customerPartyId ? this.parties.get(input.customerPartyId)?.name ?? null : null, ownerAuthUserId,
+      businessPortfolioId: portfolio?.id ?? null, businessPortfolioName: portfolio?.name ?? null,
       committedQuantity: null, executionStartDate: null, executionEndDate: null,
       currency: null, status: 'active', currentTermsVersion: 0, ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}), terms: [],
       createdAt: now, updatedAt: now,
@@ -74,6 +93,7 @@ export async function repo_updateDeal(this: MemoryRicherBusinessRepository, id: 
     let customerPartyId = deal.customerPartyId
     let customerName = deal.customerName
     let category = deal.category
+    const name = input.name !== undefined ? cleanText(input.name, '业务项目名称', 200) : (deal.name ?? null)
     if (input.businessPortfolioId !== undefined) {
       const portfolio = this.businessPortfolios.get(cleanText(input.businessPortfolioId, '业务组', 120))
       if (!portfolio) throw new HttpError(400, '业务组不存在')
@@ -117,7 +137,7 @@ export async function repo_updateDeal(this: MemoryRicherBusinessRepository, id: 
       category = productCategory.name
     }
     if (input.customerPartyId !== undefined) { customerPartyId = input.customerPartyId; customerName = customerPartyId ? this.parties.get(customerPartyId)?.name ?? null : null }
-    Object.assign(deal, { customerGroupId, customerGroupName, businessPortfolioId, businessPortfolioName, customerPartyId, customerName, ownerAuthUserId, productId, productName, category, ...(input.folioReferences !== undefined ? { folioReferences: structuredClone(input.folioReferences) } : {}), updatedAt: new Date().toISOString() })
+    Object.assign(deal, { name, customerGroupId, customerGroupName, businessPortfolioId, businessPortfolioName, customerPartyId, customerName, ownerAuthUserId, productId, productName, category, ...(input.folioReferences !== undefined ? { folioReferences: structuredClone(input.folioReferences) } : {}), updatedAt: new Date().toISOString() })
     this.auditEvent('trade_deal.updated', 'trade_deal', deal.id, actor)
     return this.presentDeal(deal)
   }
@@ -130,8 +150,10 @@ export async function repo_deleteDeal(this: MemoryRicherBusinessRepository, id: 
       || [...this.legalContracts.values()].some((contract) => contract.dealId === id)
       || [...this.executions.values()].some((execution) => execution.dealId === id)
       || [...this.settlements.values()].some((period) => period.dealId === id)
+      || [...this.otherCosts.values()].some((cost) => cost.dealId === id)
+      || [...this.verifiedProfitDeclarations.values()].some((declaration) => declaration.dealId === id)
       || [...this.documents.values()].some((document) => document.linkedType === 'trade_deal' && document.linkedId === id)
-    if (hasEvidence) throw new HttpError(409, '业务已有合同、订单、对账或文件，不能删除')
+    if (hasEvidence) throw new HttpError(409, '业务已有合同、订单、费用、对账、核实利润或文件，不能删除')
     this.deals.delete(id)
     this.auditEvent('trade_deal.deleted', 'trade_deal', id, actor)
   }

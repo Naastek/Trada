@@ -1656,4 +1656,36 @@ describe('Folio catalog navigation state', () => {
     expect(saveButton.closest('.folio-embed-create__footer')).not.toBeNull()
     expect(saveButton.closest('.folio-embed-create__scroll')).toBeNull()
   })
+  it('links trade contracts to Richer without adding AI recognition to Folio create modal', async () => {
+    const contractsCatalog = {
+      key: 'contracts',
+      label: '合同',
+      nameField: '合同名称',
+      fields: [
+        { name: '合同名称', type: 'text', required: true },
+        { name: '合同类型', type: 'select', required: true, options: ['采购合同', '销售合同', '运输合同', '三方协议'] },
+        { name: '资料状态', type: 'select', options: ['正常', '归档'] },
+      ],
+    }
+    const saleContractRecord = { id: 'fc-sale-1', kind: 'contracts', code: 'FC-000003', fields: { 合同名称: '正新销售框架合同', 合同类型: '销售合同', 资料状态: '正常' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    const transportContractRecord = { id: 'fc-trans-1', kind: 'contracts', code: 'FC-000009', fields: { 合同名称: '干线运输合同', 合同类型: '运输合同', 资料状态: '正常' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    const contractsBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'contracts'), contractsCatalog], records: [saleContractRecord, transportContractRecord] }
+    window.history.replaceState(null, '', '/trada/folio/?view=contracts&record=fc-sale-1')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(contractsBoot) : json({ record: saleContractRecord, revisions: [] }))
+    renderFolio()
+    const dialog = await screen.findByRole('dialog', { name: '编辑合同' })
+    const richerLink = within(dialog).getByRole('link', { name: /在 Richer 查看商业条款与利润/ })
+    expect(richerLink).toHaveAttribute('href', '/trada/richer/?view=globalLedger&q=FC-000003')
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭弹窗' }))
+
+    fireEvent.click(within(screen.getByText('干线运输合同').closest('tr')!).getByRole('button', { name: /^查看资料 · / }))
+    const transportDialog = await screen.findByRole('dialog', { name: '编辑合同' })
+    expect(within(transportDialog).queryByRole('link', { name: /在 Richer 查看商业条款与利润/ })).not.toBeInTheDocument()
+    fireEvent.click(within(transportDialog).getByRole('button', { name: '关闭弹窗' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
+    const createRow = await screen.findByRole('row', { name: '合同行编辑' })
+    expect(within(createRow).queryByRole('button', { name: /AI 识别/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /AI 识别/ })).not.toBeInTheDocument()
+  })
 })

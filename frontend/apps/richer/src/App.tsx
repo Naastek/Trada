@@ -68,7 +68,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   return null;
 }
 
-const NAV_GROUPS = ["业务录入", "业务查看", "系统管理"] as const;
+const NAV_GROUPS = ["核心业务", "系统管理"] as const;
 const RICHER_APP_SWITCH_OPTIONS = appSwitchOptionsFor("richer");
 
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -80,10 +80,10 @@ const NAV: Array<{
   group: NavGroup;
   gated?: "audit" | "systemSettings";
 }> = [
-  { view: "entry", label: "登记合同", icon: FilePenLine, group: "业务录入" },
-  { view: "analysis", label: "资金与利润", icon: Gauge, group: "业务查看" },
-  { view: "business", label: "业务总览", icon: BookOpenCheck, group: "业务查看" },
-  { view: "globalLedger", label: "合同台账", icon: FileText, group: "业务查看" },
+  { view: "entry", label: "登记合同", icon: FilePenLine, group: "核心业务" },
+  { view: "analysis", label: "资金与利润", icon: Gauge, group: "核心业务" },
+  { view: "globalLedger", label: "合同管理", icon: FileText, group: "核心业务" },
+  { view: "business", label: "业务项目", icon: BookOpenCheck, group: "核心业务" },
   { view: "access", label: "权限与审计", icon: ShieldCheck, group: "系统管理", gated: "audit" },
   { view: "settings", label: "系统设置", icon: Settings, group: "系统管理", gated: "systemSettings" },
 ];
@@ -445,13 +445,13 @@ export default function App() {
   };
   const usesWorkspaceTabsPage = view === "globalLedger" || view === "entry";
   const showDeletionNotices = !isReadOnlyPreviewActive();
-  const showWorkflowActions = view !== "settings" && !(view === "business" && (boot.businessPortfoliosSupported || businessMapDealSelected));
+  const showWorkflowActions = view !== "settings" && !(view === "business" && businessMapDealSelected);
   const pageActions = showDeletionNotices || showWorkflowActions ? (
     <PageActions>
       {showDeletionNotices ? <DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /> : null}
       {showWorkflowActions ? (
         <>
-          <WorkflowActions view={view} boot={boot} onOpen={openWorkflow} />
+          <WorkflowActions view={view} boot={boot} onOpen={openWorkflow} onNavigate={navigateToView} />
           <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>
         </>
       ) : null}
@@ -559,8 +559,8 @@ export default function App() {
       {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
       <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={resumeDraft} onViewCompleted={(draft) => { void recoverCompletedDraft(draft); }} />
       {selection.kind === "contractDetails" && selection.contract ? <ContractDetails
-        boot={boot} contract={selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}
-        onClose={closeWorkflow} onOpen={openWorkflow} onGoToBusiness={deal => { closeWorkflow(); navigateToBusinessDeal(deal, "contracts"); }}
+        boot={boot} contract={boot.legalContracts.find(item => item.id === selection.contract?.id) ?? selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}
+        onClose={closeWorkflow} onOpen={openWorkflow} onReload={load} onGoToBusiness={deal => { closeWorkflow(); navigateToBusinessDeal(deal, "contracts"); }}
       /> : selection.kind ? <WorkflowModal
         key={`${selection.kind}:${selection.inputDraftId ?? "new"}:${selection.contractDirection ?? ""}:${selection.contract?.id ?? selection.deal?.id ?? selection.period?.id ?? selection.otherCost?.id ?? ""}`}
         boot={boot}
@@ -583,6 +583,7 @@ export default function App() {
         } : current)}
         onBusinessPortfolioCreated={handleBusinessPortfolioCreated}
         onDealCreated={handleDealCreated}
+        onOpenContract={(contract) => openWorkflow({ kind: "contractDetails", contract })}
         onSaved={(message, tone = "success") => {
           closeWorkflow();
           if (message) notify(message, tone);
@@ -595,13 +596,16 @@ export default function App() {
   );
 }
 
-function WorkflowActions({ view, boot, onOpen }: { view: View; boot: Bootstrap; onOpen: (selection: Selection) => void }) {
-  if (view === "business" && (boot.capabilities.createDeals || boot.capabilities.createBusinessPortfolios))
+function WorkflowActions({ view, boot, onOpen, onNavigate }: { view: View; boot: Bootstrap; onOpen: (selection: Selection) => void; onNavigate: (view: View) => void }) {
+  if (view === "business" && boot.capabilities.createDeals) {
     return (
-      <>
-        {boot.capabilities.createBusinessPortfolios ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "businessPortfolio" })}>新建业务组</Button> : null}
-        {boot.capabilities.createDeals ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>{boot.businessPortfoliosSupported ? "新建具体业务" : "新建业务"}</Button> : null}
-      </>
+      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>新建业务项目</Button>
     );
+  }
+  if (view === "globalLedger" && boot.capabilities.manageContracts) {
+    return (
+      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onNavigate("entry")}>登记合同</Button>
+    );
+  }
   return null;
 }

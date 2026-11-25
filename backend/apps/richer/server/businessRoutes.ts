@@ -5,6 +5,7 @@ import { requireRicherActor } from './auth.js'
 import type {
   ConfirmSettlementInput,
   BusinessPortfolioInput,
+  ContractLineInput,
   CreateContractAmountItemInput,
   CreateContractLegalEventInput,
   CreateExecutionInput,
@@ -228,15 +229,20 @@ function parseProductBusinessSettings(value: unknown): ProductBusinessSettingsIn
 
 function parseDeal(value: unknown): CreateTradeDealInput {
   const body = objectValue(value)
-  const businessPortfolioId = stringValue(body.businessPortfolioId, 'businessPortfolioId', { max: 120 })!
+  const name = stringValue(body.name, 'name', { required: false, max: 200 })
+  const businessPortfolioId = stringValue(body.businessPortfolioId, 'businessPortfolioId', { required: false, max: 120 })
   const customerGroupId = stringValue(body.customerGroupId, 'customerGroupId', { required: false, max: 120 })
   const customerPartyId = stringValue(body.customerPartyId, 'customerPartyId', { required: false, max: 120 })
-  return { productId: stringValue(body.productId, 'productId', { max: 120 })!, businessPortfolioId, customerGroupId, customerPartyId, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
+  const productId = stringValue(body.productId, 'productId', { required: false, max: 120 })
+  if (!businessPortfolioId && !customerGroupId) throw new HttpError(400, '请选择往来集团')
+  if (!productId && !name) throw new HttpError(400, '请填写业务项目名称')
+  return { name, productId, businessPortfolioId, customerGroupId, customerPartyId, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
 }
 
 function parseDealUpdate(value: unknown): UpdateTradeDealInput {
   const body = objectValue(value)
   const result: UpdateTradeDealInput = {}
+  if (body.name !== undefined) result.name = stringValue(body.name, 'name', { max: 200 })!
   if (body.businessPortfolioId !== undefined) result.businessPortfolioId = stringValue(body.businessPortfolioId, 'businessPortfolioId', { max: 120 })!
   if (body.customerGroupId !== undefined) result.customerGroupId = stringValue(body.customerGroupId, 'customerGroupId', { max: 120 })!
   if (body.customerPartyId !== undefined) result.customerPartyId = stringValue(body.customerPartyId, 'customerPartyId', { max: 120 })!
@@ -244,6 +250,28 @@ function parseDealUpdate(value: unknown): UpdateTradeDealInput {
   if (body.ownerAuthUserId !== undefined) result.ownerAuthUserId = stringValue(body.ownerAuthUserId, 'ownerAuthUserId')!
   if (Object.keys(result).length === 0) throw new HttpError(400, '至少提供一个可编辑字段')
   return result
+}
+
+function parseContractLines(value: unknown): ContractLineInput[] {
+  if (!Array.isArray(value)) throw new HttpError(400, 'lines 必须是数组')
+  if (value.length > 100) throw new HttpError(400, '合同明细行不能超过 100 条')
+  return value.map((entry, idx) => {
+    const row = objectValue(entry, `lines[${idx}]`)
+    return {
+      id: stringValue(row.id, `lines[${idx}].id`, { required: false, max: 120 }),
+      productId: stringValue(row.productId, `lines[${idx}].productId`, { max: 120 })!,
+      quantity: optionalDecimal(row.quantity, `lines[${idx}].quantity`, 3, true) ?? null,
+      quantityUnit: stringValue(row.quantityUnit, `lines[${idx}].quantityUnit`, { required: false, max: 40 }) ?? null,
+      unitWeightKg: optionalDecimal(row.unitWeightKg, `lines[${idx}].unitWeightKg`, 4, true) ?? null,
+      pricingMode: row.pricingMode === undefined || row.pricingMode === '' ? 'unit_price' : enumValue(row.pricingMode, `lines[${idx}].pricingMode`, ['unit_price', 'total_amount'] as const),
+      unitPrice: optionalDecimal(row.unitPrice, `lines[${idx}].unitPrice`, 6) ?? null,
+      totalAmount: optionalDecimal(row.totalAmount, `lines[${idx}].totalAmount`, 2) ?? null,
+      validFrom: optionalDate(row.validFrom, `lines[${idx}].validFrom`) ?? null,
+      validTo: optionalDate(row.validTo, `lines[${idx}].validTo`) ?? null,
+      sourceFileId: stringValue(row.sourceFileId, `lines[${idx}].sourceFileId`, { required: false, max: 120 }) ?? null,
+      changeReason: stringValue(row.changeReason, `lines[${idx}].changeReason`, { required: false, max: 500 }) ?? '',
+    }
+  })
 }
 
 function parseExecution(request: express.Request): CreateExecutionInput {
@@ -323,16 +351,16 @@ function parseSettlementPeriod(value: unknown): CreateSettlementPeriodInput {
 function parseLegalContract(value: unknown): CreateLegalContractInput {
   const body = objectValue(value)
   const contractStructure = enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const)
-  const contractNumber = contractStructure === 'framework'
-    ? (stringValue(body.contractNumber, 'contractNumber', { required: false, max: 120 }) ?? '')
-    : stringValue(body.contractNumber, 'contractNumber', { max: 120 })!
+  const contractNumber = stringValue(body.contractNumber, 'contractNumber', { required: false, max: 120 }) ?? ''
   const folioContractId = stringValue(body.folioContractId, 'folioContractId', { required: false, max: 120 })
-  return { dealId: stringValue(body.dealId, 'dealId')!, productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractStructure, contractNumber, ...(folioContractId ? { folioContractId } : {}), ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
+  const lines = body.lines === undefined ? undefined : parseContractLines(body.lines)
+  return { dealId: stringValue(body.dealId, 'dealId')!, productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), ...(lines ? { lines } : {}), direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractStructure, contractNumber, ...(folioContractId ? { folioContractId } : {}), ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
 }
 
 function parseDraftLegalContract(value: unknown): UpdateDraftLegalContractInput {
   const body = objectValue(value)
-  return { productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, true), signedDate: optionalDate(body.signedDate, 'signedDate'), effectiveDate: optionalDate(body.effectiveDate, 'effectiveDate'), expiryDate: optionalDate(body.expiryDate, 'expiryDate') }
+  const lines = body.lines === undefined ? undefined : parseContractLines(body.lines)
+  return { productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), ...(lines ? { lines } : {}), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, true), signedDate: optionalDate(body.signedDate, 'signedDate'), effectiveDate: optionalDate(body.effectiveDate, 'effectiveDate'), expiryDate: optionalDate(body.expiryDate, 'expiryDate') }
 }
 
 function parseContractRevision(value: unknown): ReviseLegalContractInput {
@@ -427,7 +455,7 @@ function parseApiSettingsUpdate(value: unknown) {
 type ConfigurableContractRecognizer = ContractRecognizer & { isConfigured?: () => Promise<boolean> }
 export type DraftRecognitionFileLoader = (
   actor: ReturnType<typeof requireRicherActor>,
-  input: { draftId: string; attachmentId: string; dealId: string },
+  input: { draftId: string; attachmentId: string; dealId?: string },
 ) => Promise<{ fileName: string; mimeType: 'application/pdf' | 'image/png' | 'image/jpeg'; base64: string }>
 
 async function recognitionIsConfigured(contractRecognizer?: ConfigurableContractRecognizer) {
@@ -440,10 +468,18 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   async function resolveFolioReferences(sources: FolioSourceRequest[], mode: 'initial' | 'reselect') {
     return folioReferences ? folioReferences.resolve(sources, mode) : []
   }
-  async function dealReferenceSources(actor: ReturnType<typeof requireRicherActor>, productId: string, portfolioId: string, customerPartyId?: string | null) {
-    const portfolio = (await repository.listBusinessPortfolios(actor)).find(row => row.id === portfolioId)
-    if (!portfolio) throw new HttpError(400, '请选择启用的业务组')
-    return [{ sourceTable: 'products' as const, sourceRecordId: productId }, { sourceTable: 'customer_groups' as const, sourceRecordId: portfolio.customerGroupId }, ...(customerPartyId ? [{ sourceTable: 'parties' as const, sourceRecordId: customerPartyId }] : [])]
+  async function dealReferenceSources(actor: ReturnType<typeof requireRicherActor>, productId: string | undefined | null, portfolioId: string | undefined | null, customerGroupId?: string | null, customerPartyId?: string | null) {
+    let resolvedGroupId = customerGroupId ?? null
+    if (portfolioId) {
+      const portfolio = (await repository.listBusinessPortfolios(actor)).find(row => row.id === portfolioId)
+      if (!portfolio) throw new HttpError(400, '请选择启用的业务组')
+      resolvedGroupId = portfolio.customerGroupId
+    }
+    return [
+      ...(productId ? [{ sourceTable: 'products' as const, sourceRecordId: productId }] : []),
+      ...(resolvedGroupId ? [{ sourceTable: 'customer_groups' as const, sourceRecordId: resolvedGroupId }] : []),
+      ...(customerPartyId ? [{ sourceTable: 'parties' as const, sourceRecordId: customerPartyId }] : []),
+    ]
   }
   function contractReferenceSources(input: { ownEntityId?: string | null; partyId?: string; productIds?: string[] }) {
     return [
@@ -563,7 +599,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       const owner = await profiles.getByAuthUserId(input.ownerAuthUserId)
       if (!owner || owner.status !== 'active' || owner.role !== 'sales') throw new HttpError(400, '业务负责人必须是启用的 Richer 业务员')
     }
-    input.folioReferences = await mergeFolioReferenceSnapshots(folioReferences, undefined, await dealReferenceSources(actor, input.productId, input.businessPortfolioId, input.customerPartyId), 'initial')
+    input.folioReferences = await mergeFolioReferenceSnapshots(folioReferences, undefined, await dealReferenceSources(actor, input.productId, input.businessPortfolioId, input.customerGroupId, input.customerPartyId), 'initial')
     response.status(201).json({ tradeDeal: await repository.createDeal(input, actor) })
   })
   router.patch('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => {
@@ -582,13 +618,14 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const productChanged = input.productId !== undefined && input.productId !== current.productId
     const nextPortfolio = input.businessPortfolioId === undefined ? undefined : (await repository.listBusinessPortfolios(actor)).find(item => item.id === input.businessPortfolioId)
     if (nextPortfolio && current.customerGroupId && nextPortfolio.customerGroupId !== current.customerGroupId) throw new HttpError(409, '业务只能移动到同一客户集团的业务组')
-    const customerGroupChanged = Boolean(nextPortfolio && nextPortfolio.customerGroupId !== current.customerGroupId)
+    const customerGroupChanged = Boolean((nextPortfolio && nextPortfolio.customerGroupId !== current.customerGroupId) || (input.customerGroupId && input.customerGroupId !== current.customerGroupId))
     const partyChanged = input.customerPartyId !== undefined && input.customerPartyId !== current.customerPartyId
     if (productChanged || customerGroupChanged || partyChanged) {
       const productId = input.productId ?? current.productId
       const portfolioId = input.businessPortfolioId ?? current.businessPortfolioId
+      const groupId = nextPortfolio?.customerGroupId ?? input.customerGroupId ?? current.customerGroupId
       const customerPartyId = input.customerPartyId === undefined ? current.customerPartyId : input.customerPartyId
-      if (productId && portfolioId) input.folioReferences = await mergeFolioReferenceSnapshots(folioReferences, current.folioReferences, await dealReferenceSources(actor, productId, portfolioId, customerPartyId), 'reselect', current.productId && current.businessPortfolioId ? await dealReferenceSources(actor, current.productId, current.businessPortfolioId, current.customerPartyId) : [])
+      input.folioReferences = await mergeFolioReferenceSnapshots(folioReferences, current.folioReferences, await dealReferenceSources(actor, productId, portfolioId, groupId, customerPartyId), 'reselect', await dealReferenceSources(actor, current.productId, current.businessPortfolioId, current.customerGroupId, current.customerPartyId))
     }
     response.json({ tradeDeal: await repository.updateDeal(id, input, actor) })
   })
@@ -672,13 +709,69 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       throw error
     }
   })
+  router.post('/trade-deals/:id/other-costs', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
+    const body = objectValue(request.body)
+    const input = parseOtherCost(request)
+    const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
+    if (input.entryType === 'actual' && !base64) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
+    let stored: Awaited<ReturnType<DocumentStorage['save']>> | undefined
+    try {
+      const document = base64 ? {
+        fileName: stringValue(body.fileName, 'fileName', { max: 255 })!,
+        mimeType: enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const),
+        documentKind: 'supporting' as const,
+      } : undefined
+      if (base64 && document) stored = await storage.save({ base64, mimeType: document.mimeType })
+      const result = await repository.createDealOtherCost(requiredString(request.params.id, 'id'), input, actor, document && stored ? { ...document, ...stored } : undefined)
+      if (result.replayed && stored) {
+        await storage.remove(stored.storageKey)
+        stored = undefined
+      }
+      response.status(201).json({ otherCost: result.otherCost })
+    } catch (error) {
+      if (stored) await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+  router.get('/legal-contracts/by-sha256/:sha256', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    const sha256 = requiredString(request.params.sha256, 'sha256')
+    response.json({ duplicate: await repository.findContractByFileSha256(sha256, actor) })
+  })
+  router.put('/legal-contracts/:id/lines', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
+    const body = objectValue(request.body)
+    const lines = parseContractLines(body.lines)
+    const mode = body.mode === undefined ? 'quote_update' : enumValue(body.mode, 'mode', ['replace', 'quote_update'] as const)
+    const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
+    let stored: Awaited<ReturnType<DocumentStorage['save']>> | undefined
+    try {
+      const document = base64 ? {
+        fileName: stringValue(body.fileName, 'fileName', { max: 255 })!,
+        mimeType: enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const),
+        documentKind: (body.documentKind === undefined ? 'quotation' : enumValue(body.documentKind, 'documentKind', ['quotation', 'addendum', 'main_contract', 'supporting'] as const)) as 'quotation' | 'addendum' | 'main_contract' | 'supporting',
+      } : undefined
+      if (base64 && document) stored = await storage.save({ base64, mimeType: document.mimeType })
+      const legalContract = await repository.upsertContractLines(requiredString(request.params.id, 'id'), lines, actor, {
+        mode,
+        sourceDocument: document && stored ? { ...document, ...stored } : undefined,
+      })
+      response.json({ legalContract })
+    } catch (error) {
+      if (stored) await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
   router.post('/contract-recognitions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
     if (!await recognitionIsConfigured(contractRecognizer)) throw new HttpError(503, '千问合同识别尚未配置')
     if (!contractRecognizer) throw new HttpError(503, '千问合同识别尚未配置')
     const body = objectValue(request.body)
-    const dealId = stringValue(body.dealId, 'dealId', { max: 120 })!
+    const dealId = stringValue(body.dealId, 'dealId', { required: false, max: 120 })
     const direction = enumValue(body.direction, 'direction', ['purchase', 'sale'] as const)
     const documentType = (body.documentType === undefined ? 'contract' : enumValue(body.documentType, 'documentType', ['contract', 'addendum', 'quotation', 'order'] as const)) as ContractRecognitionDocumentType
     const providedText = stringValue(body.contractText, 'contractText', { required: false, max: 60_000 })
@@ -690,9 +783,11 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     if (Boolean(draftId) !== Boolean(attachmentId)) throw new HttpError(400, 'draftId 与 attachmentId 必须同时提供')
     const inputCount = Number(Boolean(providedText)) + Number(Boolean(base64)) + Number(Boolean(draftId))
     if (inputCount !== 1) throw new HttpError(400, '请使用草稿附件、上传一个合同文件，或粘贴合同文字三者之一')
-    const deal = await repository.getDeal(dealId, actor)
-    if (!deal) throw new HttpError(404, '业务不存在')
-    if (direction === 'sale' && !deal.customerGroupId && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能识别销售合同')
+    if (dealId) {
+      const deal = await repository.getDeal(dealId, actor)
+      if (!deal) throw new HttpError(404, '业务不存在')
+      if (direction === 'sale' && !deal.customerGroupId && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能识别销售合同')
+    }
     if (providedText && providedText.length < 20) throw new HttpError(400, 'contractText 至少需要 20 个字符')
     if (draftId && attachmentId) {
       if (!loadDraftRecognitionFile) throw new HttpError(503, '草稿附件识别暂不可用')
@@ -712,7 +807,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       documentImages = visual.images
       input = { method: 'qwen_vision', pagesProcessed: visual.pagesProcessed, pagesTotal: visual.pagesTotal }
     }
-    const [ownEntities, parties] = await Promise.all([repository.listOwnEntities(actor), repository.listParties(actor)])
+    const [ownEntities, parties, visibleDeals] = await Promise.all([repository.listOwnEntities(actor), repository.listParties(actor), repository.listDeals(actor)])
     const recognition = await contractRecognizer.recognize({
       direction,
       documentType,
@@ -722,7 +817,11 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     })
     const aligned = alignRecognitionWithOwnEntities(recognition.fields, ownEntities)
     const matches = recognitionMatches(direction, aligned.fields, ownEntities, parties)
-    response.json({ recognition: { ...recognition, fields: aligned.fields, dealId, direction, documentType, input, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...(documentImages ? ['视觉模型证据来自合同页面，回填前请对照原件核对'] : []), ...(aligned.corrected ? ['已根据自有主体资料校正签约双方'] : []), ...matches.warnings])] } })
+    const matchedParty = matches.partyId ? parties.find(p => p.id === matches.partyId) : undefined
+    const suggestedDealIds = matchedParty?.customerGroupId
+      ? visibleDeals.filter(d => d.status === 'active' && d.customerGroupId === matchedParty.customerGroupId).map(d => d.id)
+      : []
+    response.json({ recognition: { ...recognition, fields: aligned.fields, dealId: dealId ?? null, direction, documentType, input, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus, suggestedDealIds }, warnings: [...new Set([...recognition.warnings, ...(documentImages ? ['视觉模型证据来自合同页面，回填前请对照原件核对'] : []), ...(aligned.corrected ? ['已根据自有主体资料校正签约双方'] : []), ...matches.warnings])] } })
   })
   router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); const input = parseLegalContract(request.body); input.folioReferences = await resolveFolioReferences(contractReferenceSources(input), 'initial'); response.status(201).json({ legalContract: await repository.createLegalContract(input, actor) }) })
   router.patch('/legal-contracts/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); const id = requiredString(request.params.id, 'id'); const input = parseDraftLegalContract(request.body); const current = (await repository.listLegalContracts(actor)).find(row => row.id === id); if (!current) throw new HttpError(404, '法律合同不存在'); const revision = current.revisions.find(row => row.revisionNumber === current.currentRevision); const changed = (input.ownEntityId !== undefined && input.ownEntityId !== current.ownEntityId) || (input.partyId !== undefined && input.partyId !== current.partyId) || (input.productIds !== undefined && JSON.stringify(input.productIds) !== JSON.stringify(current.productIds)); input.folioReferences = changed ? await mergeFolioReferenceSnapshots(folioReferences, revision?.folioReferences, contractReferenceSources({ ownEntityId: input.ownEntityId ?? current.ownEntityId, partyId: input.partyId ?? current.partyId, productIds: input.productIds ?? current.productIds }), 'reselect', contractReferenceSources({ ownEntityId: current.ownEntityId, partyId: current.partyId, productIds: current.productIds })) : revision?.folioReferences; response.json({ legalContract: await repository.updateDraftLegalContract(id, input, actor) }) })

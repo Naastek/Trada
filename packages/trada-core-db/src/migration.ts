@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import { ensureCoreSchema, syncSequencesToMax, type AutoNumberKind } from './sequences.js'
-import { createFolioContract, upsertFolioFile } from './contracts.js'
+import { createFolioContract, resolveFolioRecordId, toDateOnly, upsertFolioFile } from './contracts.js'
 
 export interface MigrationOptions {
   /** Path to the read-only folio.sqlite snapshot (optional if migrating Richer/Stoka only). */
@@ -56,13 +56,6 @@ function isPlaceholderContractNumber(value: string | null | undefined): boolean 
   if (!value) return true
   const trimmed = value.trim()
   return trimmed === '' || trimmed === '0' || trimmed === '1'
-}
-
-function toDateOnly(value: unknown): string | null {
-  if (!value) return null
-  if (value instanceof Date) return value.toISOString().slice(0, 10)
-  if (typeof value === 'string') return value.slice(0, 10)
-  return null
 }
 
 function parseJsonSafe<T>(raw: unknown, fallback: T): T {
@@ -410,26 +403,21 @@ async function migrateRicherContractsIntoFolio(client: PoolClient, actorAuthUser
       ),
     ]
 
-    // Ensure referenced entities/products exist in folio.records before inserting FK rows
+    // Resolve referenced entities/products/groups via folio.records or folio_source_bindings
     const validOwnIds: string[] = []
     for (const eid of ownEntityIds) {
-      if ((await client.query(`SELECT 1 FROM folio.records WHERE id = $1`, [eid])).rowCount) validOwnIds.push(eid)
+      const resolved = await resolveFolioRecordId(client, 'own_entities', eid)
+      if (resolved && !validOwnIds.includes(resolved)) validOwnIds.push(resolved)
     }
     const validCounterpartyIds: string[] = []
-    if ((await client.query(`SELECT 1 FROM folio.records WHERE id = $1`, [primary.party_id])).rowCount) {
-      validCounterpartyIds.push(primary.party_id)
-    }
+    const resolvedParty = await resolveFolioRecordId(client, 'parties', primary.party_id)
+    if (resolvedParty) validCounterpartyIds.push(resolvedParty)
     const validProductIds: string[] = []
     for (const pid of productIds) {
-      if ((await client.query(`SELECT 1 FROM folio.records WHERE id = $1`, [pid])).rowCount) validProductIds.push(pid)
+      const resolved = await resolveFolioRecordId(client, 'products', pid)
+      if (resolved && !validProductIds.includes(resolved)) validProductIds.push(resolved)
     }
-    let validGroupId: string | null = null
-    if (
-      primary.customer_group_id &&
-      (await client.query(`SELECT 1 FROM folio.records WHERE id = $1`, [primary.customer_group_id])).rowCount
-    ) {
-      validGroupId = primary.customer_group_id
-    }
+    const validGroupId = await resolveFolioRecordId(client, 'customer_groups', primary.customer_group_id)
 
     const fileIds: string[] = []
     if (primary.doc_sha256 && primary.doc_file_name && primary.doc_storage_key && primary.doc_byte_size) {

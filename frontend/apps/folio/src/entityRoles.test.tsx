@@ -6,7 +6,7 @@ import App from './App'
 const entityCatalog = { key: 'entities', label: '主体', nameField: '全名', fields: [
   { name: '全名', type: 'text', required: true },
   { name: '主体用途', type: 'multiSelect', options: ['我方主体', '往来主体'] },
-  { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商'] },
+  { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商', '物流商'] },
   { name: '资料状态', type: 'select', options: ['正常', '归档'] },
 ] }
 const sync = { configured: true, running: false, conflicts: [], counts: {}, primary: { deliveries: [], backupConfigured: true } }
@@ -58,6 +58,18 @@ it.each(['客户', '供应商'])('prefills the entity usage and %s tag from Form
   for (const tag of ['客户', '供应商']) expect(screen.getByRole('checkbox', { name: `选择标签 ${tag}` })).toBeChecked()
   fireEvent.keyDown(screen.getByRole('dialog', { name: '标签选择器' }), { key: 'Escape' })
   expect(within(restored).getByRole('combobox', { name: '选择主体用途' })).toHaveTextContent('往来主体')
+})
+
+it('prefills 物流商 tag when opened from Richer freight creation flow', async () => {
+  window.history.replaceState(null, '', `/trada/folio/?view=entities&action=create&usage=${encodeURIComponent('往来主体')}&role=${encodeURIComponent('物流商')}`)
+  const mock = setupFetch(); renderFolio()
+  const editor = await screen.findByRole('dialog', { name: '新建主体' })
+  expect(within(editor).getByRole('combobox', { name: '选择主体用途' })).toHaveTextContent('往来主体')
+  expect(within(editor).getByRole('combobox', { name: '选择标签' })).toHaveTextContent('物流商')
+  fireEvent.change(within(editor).getByRole('textbox', { name: '全名' }), { target: { value: '华东冷链物流有限公司' } })
+  fireEvent.click(within(editor).getByRole('button', { name: '保存资料' }))
+  await waitFor(() => expect(mock.writes).toHaveLength(1))
+  expect(mock.writes[0].fields).toMatchObject({ 全名: '华东冷链物流有限公司', 主体用途: ['往来主体'], 往来角色: ['物流商'] })
 })
 
 it('ignores URL role and usage values outside their separate allowlists', async () => {

@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto'
 import type { MemoryRicherBusinessRepository } from './businessRepository.js'
 import type {
 ContractEvidenceDocumentInput,
+ContractLineInput,
 ContractMainDocumentInput,
 CreateContractAmountItemInput,
 CreateContractLegalEventInput,
 CreateContractLinkInput,
 CreateLegalContractInput,
 CreateOtherCostInput,
+DuplicateContractLookupResult,
 ExecutionBasisInput,
 ReconcileOtherCostInput,
 ReviseLegalContractInput,
@@ -16,6 +18,7 @@ UpdateDraftLegalContractInput
 import type {
 ContractAmountItem,
 ContractLegalEvent,
+ContractLine,
 ContractLink,
 ExecutionBasis,
 LegalContract,
@@ -59,9 +62,10 @@ export async function repo_deleteContractLink(this: MemoryRicherBusinessReposito
 export async function repo_listOtherCosts(this: MemoryRicherBusinessRepository, actor: RicherActor, filters: { dealId?: string; contractLinkId?: string } = {}) {
     return [...this.otherCosts.values()]
       .filter((item) => {
-        const link = this.contractLinks.get(item.contractLinkId)
-        const deal = link ? this.deals.get(link.dealId) : undefined
-        return Boolean(link && deal && this.visibleDeal(deal, actor) && (!filters.dealId || link.dealId === filters.dealId) && (!filters.contractLinkId || link.id === filters.contractLinkId))
+        const link = item.contractLinkId ? this.contractLinks.get(item.contractLinkId) : undefined
+        const dealId = item.dealId || link?.dealId
+        const deal = dealId ? this.deals.get(dealId) : undefined
+        return Boolean(deal && this.visibleDeal(deal, actor) && (!filters.dealId || deal.id === filters.dealId) && (!filters.contractLinkId || item.contractLinkId === filters.contractLinkId))
       })
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
   }
@@ -108,10 +112,48 @@ export async function repo_createOtherCost(this: MemoryRicherBusinessRepository,
     return { otherCost: item, replayed: false }
   }
 
+export async function repo_createDealOtherCost(this: MemoryRicherBusinessRepository, dealId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
+    const deal = this.requiredDeal(dealId, actor)
+    if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护费用')
+    if (!['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'].includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
+    if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '其他成本币种无效')
+    if (input.entryType !== 'estimate' && input.entryType !== 'actual') throw new HttpError(400, '其他成本金额类型无效')
+    if (input.entryType === 'actual' && !document) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
+    const label = cleanText(input.label, '其他成本名称', 120)
+    const amount = decimal(input.amount, '其他成本金额', false, 2).toString(2)
+    const occurredOn = dateValue(input.occurredOn, '成本发生日期')
+    const periodStart = input.periodStart ? dateValue(input.periodStart, '成本周期开始日期') : null
+    const periodEnd = input.periodEnd ? dateValue(input.periodEnd, '成本周期结束日期') : null
+    if (periodStart && periodEnd && periodEnd < periodStart) throw new HttpError(400, '成本周期结束日期不能早于开始日期')
+    const expectedPaymentDate = input.expectedPaymentDate ? dateValue(input.expectedPaymentDate, '预计付款日期') : null
+    const notes = input.notes?.trim() || ''
+    const key = cleanText(input.idempotencyKey, 'Idempotency-Key', 200)
+    const fingerprint = this.requestFingerprint({ dealId, ...input, document: document ? { sha256: document.sha256, fileName: document.fileName } : null })
+    const prior = this.replay(`deal-other-cost:${dealId}`, key, actor, fingerprint)
+    if (prior) return { otherCost: this.otherCosts.get(prior.id)!, replayed: true }
+    const evidenceDocumentId = document ? (await this.insertDocument({ ...document, linkedType: 'trade_deal', linkedId: dealId, ownerAuthUserId: actor.authUserId }, actor)).id : null
+    const now = new Date().toISOString()
+    const itemId = randomUUID()
+    const item = withOtherCostAmounts({
+      id: itemId, contractLinkId: null, dealId, purchaseContractId: null, saleContractId: null, costType: input.costType, label, currency: input.currency,
+      periodStart, periodEnd, expectedPaymentDate, notes, createdByAuthUserId: actor.authUserId,
+      createdAt: now, updatedAt: now,
+      entries: [{ id: randomUUID(), costItemId: itemId, entryType: input.entryType, amount, occurredOn, evidenceDocumentId, notes, createdByAuthUserId: actor.authUserId, createdAt: now }],
+    })
+    this.otherCosts.set(item.id, item)
+    this.idempotency.set(`deal-other-cost:${dealId}:${key}`, { type: 'other_cost', id: item.id, actorAuthUserId: actor.authUserId, fingerprint })
+    this.auditEvent('other_cost.created', 'other_cost', item.id, actor)
+    return { otherCost: item, replayed: false }
+  }
+
 export async function repo_reconcileOtherCost(this: MemoryRicherBusinessRepository, id: string, input: ReconcileOtherCostInput, actor: RicherActor, document: ContractEvidenceDocumentInput) {
     const current = this.otherCosts.get(id)
     if (!current) throw new HttpError(404, '其他成本不存在')
-    const link = this.requiredOtherCostLink(current.contractLinkId, actor)
+    const link = current.contractLinkId ? this.requiredOtherCostLink(current.contractLinkId, actor) : null
+    if (!link) {
+      const deal = this.requiredDeal(current.dealId, actor)
+      if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护其他成本')
+    }
     const actualAmount = decimal(input.actualAmount, '实际成本金额', false, 2).toString(2)
     const occurredOn = dateValue(input.occurredOn, '实际成本发生日期')
     const expectedPaymentDate = input.expectedPaymentDate ? dateValue(input.expectedPaymentDate, '预计付款日期') : current.expectedPaymentDate
@@ -121,7 +163,9 @@ export async function repo_reconcileOtherCost(this: MemoryRicherBusinessReposito
     const prior = this.replay(`other-cost-reconcile:${id}`, key, actor, fingerprint)
     if (prior) return { otherCost: this.otherCosts.get(prior.id)!, replayed: true }
     if (current.entries.some(entry => entry.entryType === 'actual')) throw new HttpError(409, '该其他成本已登记实际金额')
-    const evidenceDocumentId = (await this.insertDocument({ ...document, linkedType: 'legal_contract', linkedId: link.saleContractId, ownerAuthUserId: actor.authUserId }, actor)).id
+    const evidenceDocumentId = link
+      ? (await this.insertDocument({ ...document, linkedType: 'legal_contract', linkedId: link.saleContractId, ownerAuthUserId: actor.authUserId }, actor)).id
+      : (await this.insertDocument({ ...document, linkedType: 'trade_deal', linkedId: current.dealId, ownerAuthUserId: actor.authUserId }, actor)).id
     const now = new Date().toISOString()
     const entries = [...current.entries,
       { id: randomUUID(), costItemId: id, entryType: 'actual' as const, amount: actualAmount, occurredOn, evidenceDocumentId, notes, createdByAuthUserId: actor.authUserId, createdAt: now },
@@ -153,7 +197,14 @@ export async function repo_createLegalContract(this: MemoryRicherBusinessReposit
     const contractStructure = input.contractStructure
     if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
     if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
-    const productIds = this.contractProductIds(input.productIds, deal)
+    const lineProductIds = input.lines?.length ? [...new Set(input.lines.map(l => l.productId.trim()).filter(Boolean))] : []
+    const extraLineProductIds = lineProductIds.filter(pid => !(input.productIds ?? []).includes(pid))
+    const mergedProductIds = input.productIds !== undefined
+      ? [...input.productIds, ...extraLineProductIds]
+      : extraLineProductIds.length > 0
+        ? extraLineProductIds
+        : undefined
+    const productIds = this.contractProductIds(mergedProductIds, deal)
     const now = new Date().toISOString(); const id = randomUUID(); const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
     const revision = { id: randomUUID(), contractId: id, productIds, revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status: 'draft' as const, createdByAuthUserId: actor.authUserId, createdAt: now, ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}) }
     const contract: LegalContract = { id, dealId: deal.id, productIds, direction: input.direction, contractStructure, ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
@@ -173,7 +224,15 @@ export async function repo_updateDraftLegalContract(this: MemoryRicherBusinessRe
     const expiryDate = input.expiryDate ? dateValue(input.expiryDate, '到期日期') : null
     if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
     const commercial = this.contractCommercial(input, contract.direction, contract)
-    const productIds = this.contractProductIds(input.productIds, deal, contract)
+    const lineProductIds = input.lines?.length ? [...new Set(input.lines.map(l => l.productId.trim()).filter(Boolean))] : []
+    const baseProductIds = input.productIds ?? contract.productIds
+    const extraLineProductIds = lineProductIds.filter(pid => !baseProductIds.includes(pid))
+    const requestedProductIds = input.productIds !== undefined
+      ? [...input.productIds, ...extraLineProductIds]
+      : extraLineProductIds.length > 0
+        ? [...contract.productIds, ...extraLineProductIds]
+        : undefined
+    const productIds = this.contractProductIds(requestedProductIds, deal, contract)
     if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
     const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
     if (contract.contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
@@ -410,4 +469,96 @@ export async function repo_deleteLegalContract(this: MemoryRicherBusinessReposit
     for (const storageKey of storageKeys) this.documentCleanupJobs.set(storageKey, { attempts: 0, lastError: '' })
     return storageKeys
   }
+
+function previousIsoDate(value: string) {
+  const date = new Date(`${value}T00:00:00.000Z`)
+  date.setUTCDate(date.getUTCDate() - 1)
+  return date.toISOString().slice(0, 10)
+}
+
+export async function repo_upsertContractLines(
+  this: MemoryRicherBusinessRepository,
+  contractId: string,
+  lines: ContractLineInput[],
+  actor: RicherActor,
+  options: { mode?: 'replace' | 'quote_update'; sourceDocument?: ContractEvidenceDocumentInput } = {},
+) {
+  const contract = this.legalContracts.get(contractId)
+  if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+  const deal = this.deals.get(contract.dealId)!
+  if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护合同价格明细')
+  if (contract.status === 'archived' || contract.status === 'terminated') throw new HttpError(409, '已终止或归档合同不能维护价格明细')
+  if (!lines.length) throw new HttpError(400, '请至少提供一条产品与价格明细')
+  const mode = options.mode ?? 'quote_update'
+  if (mode === 'replace' && contract.status !== 'draft') throw new HttpError(409, '正式合同请通过追加报价/调价方式更新价格，不直接覆盖历史行')
+
+  const lineProductIds = [...new Set(lines.map(l => cleanText(l.productId, '明细产品', 120)))]
+  this.contractProductIds([...new Set([...contract.productIds, ...lineProductIds])], deal, contract)
+
+  const sourceDoc = options.sourceDocument ? this.insertContractEvidence(contract, options.sourceDocument, actor) : null
+  const now = new Date().toISOString()
+  const existing = [...(contract.lines ?? [])]
+  if (mode === 'quote_update') {
+    for (const line of lines) {
+      if (!line.validFrom) continue
+      const nextStart = dateValue(line.validFrom, '价格生效日')
+      const cutoff = previousIsoDate(nextStart)
+      for (const prev of existing) {
+        if (prev.productId === line.productId.trim() && (!prev.validFrom || prev.validFrom < nextStart) && (!prev.validTo || prev.validTo >= nextStart)) {
+          prev.validTo = cutoff
+          prev.updatedAt = now
+        }
+      }
+    }
+  }
+  const startSort = mode === 'replace' ? 0 : existing.length
+  const created: ContractLine[] = lines.map((line, idx) => {
+    const pricingMode = line.pricingMode === 'total_amount' ? 'total_amount' : 'unit_price'
+    const validFrom = line.validFrom ? dateValue(line.validFrom, '价格生效日') : null
+    const validTo = line.validTo ? dateValue(line.validTo, '价格截止日') : null
+    if (validFrom && validTo && validTo < validFrom) throw new HttpError(400, '明细价格截止日不能早于生效日')
+    return {
+      id: line.id?.trim() || randomUUID(),
+      contractId,
+      productId: cleanText(line.productId, '明细产品', 120),
+      quantity: line.quantity ? decimal(line.quantity, '明细数量', true, 3).toString(3) : null,
+      quantityUnit: line.quantityUnit?.trim() || null,
+      unitWeightKg: line.unitWeightKg ? decimal(line.unitWeightKg, '包装净重', true, 4).toString(4) : null,
+      pricingMode,
+      unitPrice: pricingMode === 'unit_price' && line.unitPrice ? decimal(line.unitPrice, '明细单价', false, 6).toString(6) : null,
+      totalAmount: pricingMode === 'total_amount' && line.totalAmount ? decimal(line.totalAmount, '明细总价', false, 2).toString(2) : null,
+      validFrom,
+      validTo,
+      sourceFileId: line.sourceFileId ?? sourceDoc?.id ?? null,
+      changeReason: line.changeReason?.trim().slice(0, 500) ?? '',
+      sortOrder: startSort + idx,
+      createdAt: now,
+      updatedAt: now,
+    }
+  })
+  contract.lines = mode === 'replace' ? created : [...existing, ...created]
+  contract.productIds = [...new Set([...contract.productIds, ...lineProductIds])]
+  contract.updatedAt = now
+  this.auditEvent(mode === 'quote_update' ? 'legal_contract.lines_quoted' : 'legal_contract.lines_replaced', 'legal_contract', contractId, actor)
+  return this.legalContractView(contract)
+}
+
+export async function repo_findContractByFileSha256(
+  this: MemoryRicherBusinessRepository,
+  sha256: string,
+  actor: RicherActor,
+): Promise<DuplicateContractLookupResult> {
+  const normalized = sha256.trim()
+  if (!normalized) return { legalContract: null, folioContractId: null, folioCode: null, title: null }
+  const doc = [...this.documents.values()].find(d => d.sha256 === normalized && d.isCurrent && d.linkedType === 'legal_contract')
+  if (!doc) return { legalContract: null, folioContractId: null, folioCode: null, title: null }
+  const contract = this.legalContracts.get(doc.linkedId)
+  if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) return { legalContract: null, folioContractId: null, folioCode: null, title: null }
+  return {
+    legalContract: this.legalContractView(contract),
+    folioContractId: contract.folioContractId ?? null,
+    folioCode: contract.folioCode ?? null,
+    title: contract.contractNumber,
+  }
+}
 

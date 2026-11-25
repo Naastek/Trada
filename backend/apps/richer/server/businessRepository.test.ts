@@ -184,7 +184,7 @@ describe('Richer business invariants', () => {
     expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'trade_deal.deleted', targetType: 'trade_deal', targetId: empty.id, actorAuthUserId: salesA.authUserId }))
 
     const withTerms = await createDeal('DELETE-TERMS', salesA.authUserId)
-    await expect(repository.deleteDeal(withTerms.id, salesA)).rejects.toMatchObject({ status: 409, message: '业务已有合同、订单、对账或文件，不能删除' })
+    await expect(repository.deleteDeal(withTerms.id, salesA)).rejects.toMatchObject({ status: 409, message: '业务已有合同、订单、费用、对账、核实利润或文件，不能删除' })
 
     const withContract = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     await repository.createLegalContract({ dealId: withContract.id, direction: 'purchase', contractStructure: 'complete', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-DELETE-BLOCKED', currency: 'CNY', quantity: '1.000', quantityUnit: '吨', unitPrice: '1', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, salesA)

@@ -219,11 +219,30 @@ export function Reports({
       .map(deal => [deal.customerGroupId!, deal.customerGroupName!]),
   ).entries()].map(([value, label]) => ({ value, label })), [boot.deals])
 
-  const productOptions = useMemo(() => [...new Map(
-    boot.deals
-      .filter(deal => deal.productId && deal.productName)
-      .map(deal => [deal.productId!, `${deal.category}，${deal.productName!}`]),
-  ).entries()].map(([value, label]) => ({ value, label })), [boot.deals])
+  const productOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    const categoryById = new Map(boot.categories.map((cat) => [cat.id, cat.name]))
+    const productById = new Map(boot.products.map((prod) => [prod.id, prod]))
+    for (const deal of boot.deals) {
+      if (deal.productId && deal.productName) {
+        map.set(deal.productId, deal.category ? `${deal.category}，${deal.productName}` : deal.productName)
+      }
+    }
+    for (const contract of boot.legalContracts) {
+      const ids = [
+        ...(contract.productIds ?? []),
+        ...(contract.lines ?? []).map((line) => line.productId),
+      ]
+      for (const pid of ids) {
+        if (!pid || map.has(pid)) continue
+        const prod = productById.get(pid)
+        if (!prod) continue
+        const catName = prod.categoryId ? categoryById.get(prod.categoryId) : undefined
+        map.set(pid, catName ? `${catName}，${prod.name}` : prod.name)
+      }
+    }
+    return [...map.entries()].map(([value, label]) => ({ value, label }))
+  }, [boot.categories, boot.deals, boot.legalContracts, boot.products])
 
   const monthOptions = useMemo(() => {
     const months = new Set<string>([

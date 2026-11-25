@@ -16,57 +16,56 @@ export const API = '/trada/richer/api'
 export function json(body: unknown, status = 200) { return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })) }
 
 export function selectContractBusiness() {
-  const selector = screen.queryByRole('combobox', { name: '选择关联业务' })
+  const selector = screen.queryByRole('combobox', { name: '选择所属业务项目' })
   if (!selector) return
   fireEvent.click(selector)
-  fireEvent.click(screen.getByRole('option', { name: /广州往来集团，铜精矿，标准铜精矿/ }))
+  fireEvent.click(screen.getByRole('option', { name: /广州往来集团/ }))
 }
-export function navButton(name: '登记合同' | '合同录入与草稿' | '资金与利润' | '业务总览' | '合同台账' | '基础档案' | '业务地图' | '全局台账') {
-  const mapped = name === '合同录入与草稿' ? '登记合同' : name === '业务地图' ? '业务总览' : name === '全局台账' ? '合同台账' : name
+export function navButton(name: '登记合同' | '合同录入与草稿' | '资金与利润' | '业务项目' | '业务总览' | '合同管理' | '合同台账' | '基础档案' | '业务地图' | '全局台账') {
+  const mapped = name === '合同录入与草稿' ? '登记合同'
+    : (name === '业务地图' || name === '业务总览') ? '业务项目'
+      : (name === '全局台账' || name === '合同台账') ? '合同管理'
+        : name
   return within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: mapped })
 }
 export function openBusinessLedger() {
-  fireEvent.click(navButton('业务总览'))
-  fireEvent.click(screen.getByRole('button', { name: '经营汇总' }))
+  fireEvent.click(navButton('业务项目'))
 }
 export function openContractEntry() {
-  fireEvent.click(navButton('业务总览'))
-  const fullMap = screen.queryByRole('button', { name: '查看完整地图' })
-  if (fullMap) fireEvent.click(fullMap)
-  const group = screen.getByRole('button', { name: /广州往来集团 (展开|收起)/ })
-  if (group.getAttribute('aria-expanded') !== 'true') fireEvent.click(group)
-  const portfolio = screen.getByRole('button', { name: /华南现货 (展开|收起)/ })
-  if (portfolio.getAttribute('aria-expanded') !== 'true') fireEvent.click(portfolio)
-  fireEvent.click(screen.getByRole('button', { name: /TD-001，标准铜精矿/ }))
-  const contractsTab = screen.queryByRole('tab', { name: '合同与价格' })
+  fireEvent.click(navButton('业务项目'))
+  const addBtn = screen.queryByRole('button', { name: '+合同' })
+  if (addBtn) {
+    fireEvent.click(addBtn)
+    return
+  }
+  const projectBtn = screen.queryByRole('button', { name: /华南现货|TD-001/ })
+  if (projectBtn) fireEvent.click(projectBtn)
+  const contractsTab = screen.queryByRole('tab', { name: /采销合同/ })
   if (contractsTab && contractsTab.getAttribute('aria-selected') !== 'true') fireEvent.click(contractsTab)
-  fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
+  fireEvent.click(screen.getByRole('button', { name: /新增合同|登记采购合同/ }))
 }
 export function openBusinessContractActions(contractNumber = 'PO-001') {
   fireEvent.click(screen.getByRole('button', { name: `打开合同 ${contractNumber} 操作` }))
   return screen.getByRole('menu', { name: `合同 ${contractNumber} 操作` })
 }
 export function openOrderEntry() {
-  fireEvent.click(navButton('业务总览'))
-  const group = screen.getByRole('button', { name: /广州往来集团 (展开|收起)/ })
-  if (group.getAttribute('aria-expanded') !== 'true') fireEvent.click(group)
-  const portfolio = screen.getByRole('button', { name: /华南现货 (展开|收起)/ })
-  if (portfolio.getAttribute('aria-expanded') !== 'true') fireEvent.click(portfolio)
-  fireEvent.click(screen.getByRole('button', { name: /TD-001，标准铜精矿/ }))
-  fireEvent.click(screen.getByRole('tab', { name: '订单与费用' }))
-  fireEvent.click(screen.getByRole('button', { name: '登记订单' }))
+  fireEvent.click(navButton('业务项目'))
+  const projectBtn = screen.queryByRole('button', { name: /华南现货|TD-001/ })
+  if (projectBtn) fireEvent.click(projectBtn)
+  fireEvent.click(screen.getByRole('tab', { name: /费用与附件/ }))
 }
 export function openGlobalLedger(tab: '合同' | '订单' | '对账' = '合同') {
-  fireEvent.click(navButton('合同台账'))
+  fireEvent.click(navButton('合同管理'))
   const tabEl = screen.queryByRole('tab', { name: tab })
   if (tabEl) fireEvent.click(tabEl)
 }
 export function getBusinessAnalysisRow(code = 'TD-001') {
-  return within(screen.getByRole('table', { name: '业务当前进度' })).getByRole('row', { name: `业务 ${code} 操作` })
+  const table = screen.getByRole('table', { name: '业务项目列表' })
+  return within(table).getByRole('row', { name: new RegExp(code) })
 }
 export function openContractActions(contractNumber = 'PO-001') {
-  if (!screen.queryByRole('table', { name: '合同台账' })) fireEvent.click(screen.getByRole('button', { name: '明细台账' }))
-  fireEvent.click(within(screen.getByRole('table', { name: '合同台账' })).getByRole('row', { name: `打开合同 ${contractNumber} 操作` }))
+  const table = screen.queryByRole('table', { name: '合同管理' }) ?? screen.getByRole('table', { name: '当前项目合同' })
+  fireEvent.click(within(table).getByRole('row', { name: `打开合同 ${contractNumber} 操作` }))
   return screen.getByRole('menu', { name: `合同 ${contractNumber} 操作` })
 }
 export function uploadContractForRecognition(fileName = 'recognition-source.pdf') {
@@ -271,6 +270,8 @@ function mockApi(overrides: Record<string, unknown> = {}, postStatus = 201, logo
     const url = String(input); const method = init?.method ?? 'GET'; const methodConfigured = overrides[`${method} ${url}`]
     const recognitionConfigured = url.includes('/contract-recognitions') ? Object.entries(overrides).find(([key]) => key.includes('/contract-recognitions'))?.[1] : undefined
     const configured = methodConfigured ?? recognitionConfigured ?? { ...responses, ...overrides }[url]
+    if (method === 'GET' && url.includes('/legal-contracts/by-sha256/')) return json(configured ?? { duplicate: { legalContract: null, folioContractId: null, folioCode: null, title: null } })
+    if (method === 'GET' && url.includes('/folio-contracts')) return json(configured ?? { contracts: [] })
     if (method === 'GET' && /\/input-drafts\/[^/]+\/attachments\/[^/]+\/(preview|download)$/.test(url)) return Promise.resolve(new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), { headers: { 'content-type': 'application/pdf' } }))
     const inputDraft = inputDraftResponse(url, init)
     if (inputDraft !== undefined) {

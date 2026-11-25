@@ -18,6 +18,7 @@ export type InputDraftAttachment = {
   fileName: string
   mimeType: 'application/pdf' | 'image/png' | 'image/jpeg'
   byteSize: number
+  sha256?: string
   isCurrent: boolean
   createdAt: string
 }

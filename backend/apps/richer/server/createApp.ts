@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto'
 import express from 'express'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
-import { listFolioContracts, type FolioContractKind } from '@trada/core-db'
+import { listFolioContracts, resolveFolioRecordId, resolveLocalSourceId, type FolioContractKind } from '@trada/core-db'
 
 import { HttpError } from './httpError.js'
 import {
+  hasRicherPermission,
   isRicherPermissionKey,
   normalizeRicherPermissionOverrides,
   richerPagePermissionState,
@@ -13,7 +15,7 @@ import {
 } from './permissions.js'
 import { effectiveRicherRole, isRicherRole, type RicherProfileStatus } from './profile.js'
 import type { ProfileRepository } from './profileRepository.js'
-import { attachRicherActor, type RicherAuthenticatedRequest, type RicherAuthOptions } from './auth.js'
+import { attachRicherActor, requireRicherActor, type RicherAuthenticatedRequest, type RicherAuthOptions } from './auth.js'
 import { runWithPermissionDebug } from './permissionDebugContext.js'
 import type { RicherBusinessRepository } from './businessRepository.js'
 import { createBusinessRouter } from './businessRoutes.js'
@@ -23,6 +25,7 @@ import type { ContractVisionPreparer } from './contractVision.js'
 import type { ApiSettingsStore } from './apiSettings.js'
 import type { InputDraftRepository } from './inputDraftRepository.js'
 import { createDraftRecognitionFileLoader, createInputDraftRouter } from './inputDraftRoutes.js'
+import { visibleOwnerAuthUserIds } from './postgresRepositoryHelpers.js'
 import type { Pool, PoolClient } from 'pg'
 
 const appDefinition = getTradaApp("richer")
@@ -113,8 +116,12 @@ export function createApp(options: CreateAppOptions = {}) {
     })
 
     // Direct Core PG query for Folio contracts (used by Richer "选用 Folio 已有合同")
-    app.get('/api/folio-contracts', async (request, response, next) => {
+    app.get('/api/folio-contracts', async (request: RicherAuthenticatedRequest, response, next) => {
       try {
+        const actor = requireRicherActor(request)
+        if (!hasRicherPermission(actor, 'contracts.manage')) {
+          throw new HttpError(403, '没有 Richer 合同维护权限')
+        }
         if (!corePool) {
           response.json({ contracts: [] })
           return
@@ -132,8 +139,239 @@ export function createApp(options: CreateAppOptions = {}) {
           response.json({ contracts: [] })
           return
         }
-        const contracts = await listFolioContracts(corePool, { status: 'active', contractKinds, query })
-        response.json({ contracts })
+        const allContracts = await listFolioContracts(corePool, { status: 'active', contractKinds, query })
+
+        // Exclude Folio contracts already bound 1:1 to a Richer legal_contract
+        const hasLegalContracts = await corePool.query('select 1 from legal_contracts limit 0').then(() => true, () => false)
+        const boundIds = new Set<string>()
+        if (hasLegalContracts) {
+          const boundRows = await corePool.query<{ folio_contract_id: string }>(
+            'select distinct folio_contract_id from legal_contracts where folio_contract_id is not null',
+          )
+          for (const row of boundRows.rows) boundIds.add(row.folio_contract_id)
+        }
+
+        let visibleContracts = allContracts.filter((contract) => !boundIds.has(contract.id))
+
+        // Enforce sales + subordinateAuthUserIds visibility isolation
+        if (actor.role === 'sales') {
+          const ownerIds = visibleOwnerAuthUserIds(actor)
+          const visibleCreatedIds = new Set<string>()
+          const hasChanges = await corePool.query('select 1 from folio.record_changes limit 0').then(() => true, () => false)
+          if (hasChanges) {
+            const createdRows = await corePool.query<{ record_id: string }>(
+              `select distinct record_id from folio.record_changes
+               where kind = 'contracts' and action = 'created' and actor_auth_user_id = any($1::text[])`,
+              [ownerIds],
+            )
+            for (const row of createdRows.rows) visibleCreatedIds.add(row.record_id)
+          }
+
+          const visibleFolioGroupIds = new Set<string>()
+          const hasDeals = await corePool.query('select 1 from trade_deals limit 0').then(() => true, () => false)
+          if (hasDeals) {
+            const dealGroupRows = await corePool.query<{ customer_group_id: string }>(
+              `select distinct customer_group_id from trade_deals
+               where owner_auth_user_id = any($1::text[]) and customer_group_id is not null`,
+              [ownerIds],
+            )
+            for (const row of dealGroupRows.rows) {
+              visibleFolioGroupIds.add(row.customer_group_id)
+              const resolved = await resolveFolioRecordId(corePool, 'customer_groups', row.customer_group_id)
+              if (resolved) visibleFolioGroupIds.add(resolved)
+            }
+          }
+
+          visibleContracts = visibleContracts.filter(
+            (contract) =>
+              visibleCreatedIds.has(contract.id) ||
+              (contract.customerGroupId !== null && visibleFolioGroupIds.has(contract.customerGroupId)),
+          )
+        }
+
+        // Map Folio record IDs to Richer local IDs via folio_source_bindings / direct match
+        const enriched = await Promise.all(
+          visibleContracts.map(async (contract) => {
+            const localOwnEntityIds = (
+              await Promise.all(contract.ownEntityIds.map((id) => resolveLocalSourceId(corePool, 'own_entities', id)))
+            ).filter((id): id is string => Boolean(id))
+            const localCounterpartyEntityIds = (
+              await Promise.all(contract.counterpartyEntityIds.map((id) => resolveLocalSourceId(corePool, 'parties', id)))
+            ).filter((id): id is string => Boolean(id))
+            const localProductIds = (
+              await Promise.all(contract.productIds.map((id) => resolveLocalSourceId(corePool, 'products', id)))
+            ).filter((id): id is string => Boolean(id))
+            return {
+              ...contract,
+              localOwnEntityIds,
+              localCounterpartyEntityIds,
+              localProductIds,
+            }
+          }),
+        )
+
+        response.json({ contracts: enriched })
+      } catch (error) {
+        next(error)
+      }
+    })
+
+    // Direct Core PG intake bridge for embedded FolioCreateModal (natively maps 客户/供应商/物流商 -> customer/supplier/carrier)
+    app.post('/api/folio-intake/ensure', async (request: RicherAuthenticatedRequest, response, next) => {
+      try {
+        const actor = requireRicherActor(request)
+        if (request.readonlyPreview) throw new HttpError(403, '只读预览模式不能写入数据')
+        const body = (request.body ?? {}) as Record<string, unknown>
+        const resource = requiredString(body.resource, 'resource') as 'customer_groups' | 'own_entities' | 'parties' | 'products'
+        if (!['customer_groups', 'own_entities', 'parties', 'products'].includes(resource)) {
+          throw new HttpError(400, 'resource 无效')
+        }
+        if (resource === 'customer_groups' && !hasRicherPermission(actor, 'master_data.customer_groups.create')) {
+          throw new HttpError(403, '没有新建客户集团权限')
+        }
+        if (resource === 'parties' && !hasRicherPermission(actor, 'master_data.parties.create')) {
+          throw new HttpError(403, '没有新建往来主体权限')
+        }
+        if (resource === 'products' && !hasRicherPermission(actor, 'master_data.products.create')) {
+          throw new HttpError(403, '没有新建产品权限')
+        }
+        if (resource === 'own_entities' && actor.role === 'sales') {
+          throw new HttpError(403, '只有管理员或财务可以接入我方主体')
+        }
+        const folioRecordId = requiredString(body.folioRecordId, 'folioRecordId')
+        const recordVersion = typeof body.recordVersion === 'number' && Number.isFinite(body.recordVersion) ? body.recordVersion : 1
+        if (!corePool) throw new HttpError(503, '核心数据库暂不可用')
+
+        const folioRow = (
+          await corePool.query<{ id: string; kind: string; code: string | null; fields: Record<string, unknown>; version: number; availability: string }>(
+            'select id, kind, code, fields, version, availability from folio.records where id = $1 limit 1',
+            [folioRecordId],
+          )
+        ).rows[0]
+        if (!folioRow) throw new HttpError(404, 'Folio 资料记录不存在')
+
+        const fields = (folioRow.fields ?? {}) as Record<string, unknown>
+        const status = fields['资料状态'] === '归档' || folioRow.availability === 'archived' ? 'inactive' : 'active'
+        const hasBindingsTable = await corePool.query('select 1 from folio_source_bindings limit 0').then(() => true, () => false)
+
+        const client = await corePool.connect()
+        try {
+          await client.query('BEGIN')
+          let sourceRecordId = await resolveLocalSourceId(client, resource, folioRecordId)
+
+          if (resource === 'customer_groups') {
+            const name = typeof fields['集团名称'] === 'string' && fields['集团名称'].trim() ? fields['集团名称'].trim() : folioRow.code ?? folioRecordId
+            if (!sourceRecordId) {
+              const byName = (await client.query<{ id: string }>('select id from customer_groups where name=$1 limit 1', [name])).rows[0]
+              sourceRecordId = byName?.id ?? folioRecordId
+              if (!byName) {
+                await client.query('insert into customer_groups(id, name, status) values($1, $2, $3) on conflict(id) do update set name=excluded.name, status=excluded.status, updated_at=now()', [sourceRecordId, name, status])
+              }
+            } else {
+              await client.query('update customer_groups set name=$2, status=$3, updated_at=now() where id=$1', [sourceRecordId, name, status])
+            }
+          } else if (resource === 'own_entities') {
+            const name = typeof fields['全名'] === 'string' && fields['全名'].trim() ? fields['全名'].trim() : folioRow.code ?? folioRecordId
+            const shortName = typeof fields['简称'] === 'string' && fields['简称'].trim() ? fields['简称'].trim() : null
+            const taxId = typeof fields['税号'] === 'string' && fields['税号'].trim() ? fields['税号'].trim() : null
+            if (!sourceRecordId) {
+              const byName = (await client.query<{ id: string }>('select id from own_entities where name=$1 limit 1', [name])).rows[0]
+              sourceRecordId = byName?.id ?? folioRecordId
+              if (!byName) {
+                await client.query('insert into own_entities(id, name, short_name, tax_id, status) values($1, $2, $3, $4, $5) on conflict(id) do update set name=excluded.name, short_name=excluded.short_name, tax_id=excluded.tax_id, status=excluded.status, updated_at=now()', [sourceRecordId, name, shortName, taxId, status])
+              }
+            } else {
+              await client.query('update own_entities set name=$2, short_name=$3, tax_id=$4, status=$5, updated_at=now() where id=$1', [sourceRecordId, name, shortName, taxId, status])
+            }
+          } else if (resource === 'parties') {
+            const name = typeof fields['全名'] === 'string' && fields['全名'].trim() ? fields['全名'].trim() : folioRow.code ?? folioRecordId
+            const taxId = typeof fields['税号'] === 'string' && fields['税号'].trim() ? fields['税号'].trim() : null
+            const rawRoles = Array.isArray(fields['往来角色']) ? fields['往来角色'].map(String) : []
+            const roleMap: Record<string, 'customer' | 'supplier' | 'carrier'> = { 客户: 'customer', 供应商: 'supplier', 物流商: 'carrier' }
+            const mappedRoles = [...new Set(rawRoles.map((r) => roleMap[r]).filter((r): r is 'customer' | 'supplier' | 'carrier' => Boolean(r)))]
+            const folioGroupIds = Array.isArray(fields['所属集团']) ? fields['所属集团'].map(String).filter(Boolean) : []
+            const localGroupId = folioGroupIds[0] ? await resolveLocalSourceId(client, 'customer_groups', folioGroupIds[0]) : null
+            if (!sourceRecordId) {
+              const byName = (await client.query<{ id: string }>('select id from parties where name=$1 limit 1', [name])).rows[0]
+              sourceRecordId = byName?.id ?? folioRecordId
+              if (!byName) {
+                await client.query('insert into parties(id, name, tax_id, customer_group_id, status) values($1, $2, $3, $4, $5) on conflict(id) do update set name=excluded.name, tax_id=excluded.tax_id, customer_group_id=coalesce(excluded.customer_group_id, parties.customer_group_id), status=excluded.status, updated_at=now()', [sourceRecordId, name, taxId, mappedRoles.includes('customer') ? localGroupId : null, status])
+              }
+            } else {
+              await client.query('update parties set name=$2, tax_id=$3, customer_group_id=coalesce($4, customer_group_id), status=$5, updated_at=now() where id=$1', [sourceRecordId, name, taxId, mappedRoles.includes('customer') ? localGroupId : null, status])
+            }
+            for (const role of mappedRoles) {
+              const hasRole = (await client.query('select 1 from party_roles where party_id=$1 and role=$2 limit 1', [sourceRecordId, role])).rowCount
+              if (!hasRole) {
+                await client.query('insert into party_roles(id, party_id, role) values($1, $2, $3)', [randomUUID(), sourceRecordId, role])
+              }
+            }
+          } else if (resource === 'products') {
+            const name = (typeof fields['产品全名'] === 'string' && fields['产品全名'].trim())
+              || (typeof fields['产品名称'] === 'string' && fields['产品名称'].trim())
+              || folioRow.code
+              || folioRecordId
+            const code = folioRow.code?.trim() || `FP-${folioRecordId.slice(0, 8)}`
+            let categoryId = (await client.query<{ id: string }>("select id from categories where status='active' order by created_at asc limit 1")).rows[0]?.id ?? null
+            if (!categoryId) {
+              categoryId = randomUUID()
+              await client.query("insert into categories(id, name, status) values($1, '通用产品', 'active') on conflict(name) do nothing", [categoryId])
+              categoryId = (await client.query<{ id: string }>("select id from categories where status='active' order by created_at asc limit 1")).rows[0]!.id
+            }
+            if (!sourceRecordId) {
+              const byCode = (await client.query<{ id: string }>('select id from products where code=$1 limit 1', [code])).rows[0]
+              sourceRecordId = byCode?.id ?? folioRecordId
+              if (!byCode) {
+                await client.query('insert into products(id, code, name, category_id, status) values($1, $2, $3, $4, $5) on conflict(id) do update set name=excluded.name, status=excluded.status, updated_at=now()', [sourceRecordId, code, name, categoryId, status])
+              }
+            } else {
+              await client.query('update products set name=$2, status=$3, updated_at=now() where id=$1', [sourceRecordId, name, status])
+            }
+          }
+
+          if (hasBindingsTable && sourceRecordId) {
+            const existingBinding = (
+              await client.query<{ id: string }>(
+                `select id from folio_source_bindings
+                 where source_table = $1 and (folio_record_id = $2 or source_id = $3)
+                 limit 1`,
+                [resource, folioRecordId, sourceRecordId],
+              )
+            ).rows[0]
+            const versionsJson = JSON.stringify({ [folioRecordId]: folioRow.version ?? recordVersion })
+            if (existingBinding) {
+              await client.query(
+                `update folio_source_bindings
+                 set source_id = $2, folio_record_id = $3, record_versions = $4::jsonb, status = 'active', updated_at = now()
+                 where id = $1`,
+                [existingBinding.id, sourceRecordId, folioRecordId, versionsJson],
+              )
+            } else {
+              await client.query(
+                `insert into folio_source_bindings(id, source_table, source_id, folio_record_id, field_bindings, record_versions, status, updated_at)
+                 values($1, $2, $3, $4, '{}'::jsonb, $5::jsonb, 'active', now())`,
+                [randomUUID(), resource, sourceRecordId, folioRecordId, versionsJson],
+              )
+            }
+          }
+
+          await client.query('COMMIT')
+          response.json({
+            app: 'richer',
+            resource,
+            sourceTable: resource,
+            sourceRecordId: sourceRecordId!,
+            folioRecordId,
+            recordVersion: folioRow.version ?? recordVersion,
+            state: 'active' as const,
+            businessReady: true,
+          })
+        } catch (txError) {
+          await client.query('ROLLBACK').catch(() => {})
+          throw txError
+        } finally {
+          client.release()
+        }
       } catch (error) {
         next(error)
       }

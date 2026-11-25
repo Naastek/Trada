@@ -1,11 +1,12 @@
 import { createHash,randomUUID } from 'node:crypto'
 
 import pg,{ type Pool,type PoolClient,type QueryResultRow } from 'pg'
+import { toDateOnly } from '@trada/core-db'
 
 
 import type { ExecutionBasisInput } from './businessRepository.js'
 
-import { visibleOwnerAuthUserIds, type ContractAmountItem, type ContractLegalEvent, type ContractLink, type Currency, type Execution, type ExecutionBasis, type FolioReferenceSnapshot, type LegalContract, type OtherCostEntry, type OtherCostItem, type OwnEntity, type Party, type PriceInterval, type Product, type ReportingFilters, type RicherActor } from './domain.js'
+import { visibleOwnerAuthUserIds, type ContractAmountItem, type ContractLegalEvent, type ContractLine, type ContractLink, type Currency, type Execution, type ExecutionBasis, type FolioReferenceSnapshot, type LegalContract, type OtherCostEntry, type OtherCostItem, type OwnEntity, type Party, type PriceInterval, type Product, type ReportingFilters, type RicherActor } from './domain.js'
 
 export { visibleOwnerAuthUserIds }
 
@@ -502,6 +503,17 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     >('select id,contract_revision_id,label,amount from direct_costs where contract_revision_id=any($1::text[]) order by created_at,id', [revisions.map(revision => revision.id)])
   ).rows
   const contractIds = rows.map(row => row.id)
+  const hasContractLinesTable = (await queryable.query<{ exists: boolean }>(
+    `select exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'contract_lines') as exists`,
+  )).rows[0]?.exists === true
+  const lineRows = hasContractLinesTable
+    ? (await queryable.query<QueryResultRow & {
+        id: string; contract_id: string; product_id: string; quantity: string | null; quantity_unit: string | null
+        unit_weight_kg: string | null; pricing_mode: 'unit_price' | 'total_amount'; unit_price: string | null
+        total_amount: string | null; valid_from: string | null; valid_to: string | null; source_file_id: string | null
+        change_reason: string; sort_order: number; created_at: Date; updated_at: Date
+      }>('select * from contract_lines where contract_id=any($1::text[]) order by sort_order asc,created_at asc,id asc', [contractIds])).rows
+    : []
   const basisRows = (await queryable.query<ExecutionBasisRow>('select * from execution_bases where contract_id=any($1::text[]) order by created_at,id', [contractIds])).rows
   const basisIds = basisRows.map(row => row.id)
   const intervalRows = basisIds.length ? (await queryable.query<PriceIntervalRow>('select * from price_intervals where basis_id=any($1::text[]) or origin_draft_basis_id=any($1::text[]) order by created_at,id', [basisIds])).rows : []
@@ -570,10 +582,29 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
         completedAt: basis.completed_at ? nowIso(basis.completed_at) : null, createdAt: nowIso(basis.created_at), updatedAt: nowIso(basis.updated_at),
       }
     })
+    const lines: ContractLine[] = lineRows.filter(line => line.contract_id === row.id).map(line => ({
+      id: line.id,
+      contractId: line.contract_id,
+      productId: line.product_id,
+      quantity: line.quantity != null ? String(line.quantity) : null,
+      quantityUnit: line.quantity_unit,
+      unitWeightKg: line.unit_weight_kg != null ? String(line.unit_weight_kg) : null,
+      pricingMode: line.pricing_mode,
+      unitPrice: line.unit_price != null ? String(line.unit_price) : null,
+      totalAmount: line.total_amount != null ? String(line.total_amount) : null,
+      validFrom: toDateOnly(line.valid_from),
+      validTo: toDateOnly(line.valid_to),
+      sourceFileId: line.source_file_id,
+      changeReason: line.change_reason ?? '',
+      sortOrder: Number(line.sort_order),
+      createdAt: nowIso(line.created_at),
+      updatedAt: nowIso(line.updated_at),
+    }))
     const contract = {
       id: row.id,
       dealId: row.deal_id,
       productIds: contractProducts.filter(item => item.contract_id === row.id).map(item => item.product_id),
+      lines,
       direction: row.direction,
       contractStructure: row.contract_structure,
       ...commercial(row, currentRevision?.id),
@@ -646,7 +677,7 @@ export async function loadContractLinks(queryable: Queryable, actor: RicherActor
 
 
 export type OtherCostItemRow = QueryResultRow & {
-  id: string; contract_link_id: string; deal_id: string; purchase_contract_id: string; sale_contract_id: string
+  id: string; contract_link_id: string | null; deal_id: string; purchase_contract_id: string | null; sale_contract_id: string | null
   cost_type: OtherCostItem['costType']; label: string; currency: Currency; period_start: string | null; period_end: string | null
   expected_payment_date: string | null; notes: string; created_by_auth_user_id: string; created_at: Date; updated_at: Date
 }
@@ -659,25 +690,44 @@ export type OtherCostEntryRow = QueryResultRow & {
 
 export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, filters: { dealId?: string; contractLinkId?: string; id?: string } = {}) {
   const params: unknown[] = []
-  let where = 'where true'
-  const add = (clause: string, value: string) => { params.push(value); where += ` and ${clause}=$${params.length}` }
-  if (filters.dealId) add('cl.deal_id', filters.dealId)
-  if (filters.contractLinkId) add('oci.contract_link_id', filters.contractLinkId)
-  if (filters.id) add('oci.id', filters.id)
+  const clauses: string[] = []
+  if (filters.dealId) {
+    params.push(filters.dealId)
+    clauses.push(`(oci.deal_id=$${params.length} or cl.deal_id=$${params.length})`)
+  }
+  if (filters.contractLinkId) {
+    params.push(filters.contractLinkId)
+    clauses.push(`oci.contract_link_id=$${params.length}`)
+  }
+  if (filters.id) {
+    params.push(filters.id)
+    clauses.push(`oci.id=$${params.length}`)
+  }
   if (actor.role === 'sales') {
     params.push(visibleOwnerAuthUserIds(actor))
-    where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
+    clauses.push(`coalesce(td_direct.owner_auth_user_id, td_link.owner_auth_user_id)=any($${params.length}::text[])`)
   }
-  const items = (await queryable.query<OtherCostItemRow>(`select oci.*,cl.deal_id,cl.purchase_contract_id,cl.sale_contract_id from other_cost_items oci join contract_links cl on cl.id=oci.contract_link_id join trade_deals td on td.id=cl.deal_id ${where} order by oci.created_at desc,oci.id`, params)).rows
+  const where = clauses.length ? `where ${clauses.join(' and ')}` : ''
+  const items = (await queryable.query<OtherCostItemRow>(
+    `select oci.id,oci.contract_link_id,coalesce(oci.deal_id,cl.deal_id) as deal_id,cl.purchase_contract_id,cl.sale_contract_id,
+            oci.cost_type,oci.label,oci.currency,oci.period_start,oci.period_end,oci.expected_payment_date,oci.notes,
+            oci.created_by_auth_user_id,oci.created_at,oci.updated_at
+     from other_cost_items oci
+     left join contract_links cl on cl.id=oci.contract_link_id
+     left join trade_deals td_direct on td_direct.id=oci.deal_id
+     left join trade_deals td_link on td_link.id=cl.deal_id
+     ${where} order by oci.created_at desc,oci.id`,
+    params,
+  )).rows
   if (!items.length) return []
   const entries = (await queryable.query<OtherCostEntryRow>('select * from other_cost_entries where cost_item_id=any($1::text[]) order by created_at,id', [items.map(item => item.id)])).rows
   return items.map((item) => withOtherCostAmounts({
     id: item.id, contractLinkId: item.contract_link_id, dealId: item.deal_id, purchaseContractId: item.purchase_contract_id, saleContractId: item.sale_contract_id,
-    costType: item.cost_type, label: item.label, currency: item.currency, periodStart: item.period_start, periodEnd: item.period_end,
-    expectedPaymentDate: item.expected_payment_date, notes: item.notes, createdByAuthUserId: item.created_by_auth_user_id,
+    costType: item.cost_type, label: item.label, currency: item.currency, periodStart: toDateOnly(item.period_start), periodEnd: toDateOnly(item.period_end),
+    expectedPaymentDate: toDateOnly(item.expected_payment_date), notes: item.notes, createdByAuthUserId: item.created_by_auth_user_id,
     createdAt: nowIso(item.created_at), updatedAt: nowIso(item.updated_at),
     entries: entries.filter(entry => entry.cost_item_id === item.id).map((entry): OtherCostEntry => ({
-      id: entry.id, costItemId: entry.cost_item_id, entryType: entry.entry_type, amount: entry.amount, occurredOn: entry.occurred_on,
+      id: entry.id, costItemId: entry.cost_item_id, entryType: entry.entry_type, amount: String(entry.amount), occurredOn: toDateOnly(entry.occurred_on) ?? String(entry.occurred_on),
       evidenceDocumentId: entry.evidence_document_id, notes: entry.notes, createdByAuthUserId: entry.created_by_auth_user_id, createdAt: nowIso(entry.created_at),
     })),
   }))
@@ -691,7 +741,7 @@ export async function loadDeals(queryable: Queryable, actor: RicherActor, id?: s
     params.push(visibleOwnerAuthUserIds(actor))
     where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
   }
-  const deals = (await queryable.query<DealRow>(`select td.*,c.name category,p.name product_name,cg.name customer_group_name,bp.name business_portfolio_name,customer.name customer_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join customer_groups cg on cg.id=td.customer_group_id left join business_portfolios bp on bp.id=td.business_portfolio_id left join parties customer on customer.id=td.customer_party_id${where} order by td.created_at desc`, params)).rows
+  const deals = (await queryable.query<DealRow>(`select td.*,c.name category,p.name product_name,cg.name customer_group_name,bp.name business_portfolio_name,customer.name customer_name from trade_deals td left join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join customer_groups cg on cg.id=td.customer_group_id left join business_portfolios bp on bp.id=td.business_portfolio_id left join parties customer on customer.id=td.customer_party_id${where} order by td.created_at desc`, params)).rows
   if (deals.length === 0) return []
   const ids = deals.map(deal => deal.id)
   const folioReferences = await folioReferencesByOwner(queryable, 'trade_deal', ids)

@@ -312,4 +312,19 @@ describe('Richer input draft routes', () => {
       formKind: 'freight', fields: { executionIds: ['unknown-execution'] }, idempotencyKey: 'invalid-freight-scope',
     }).expect(404, { message: '运费草稿包含不存在或无权访问的订单' })
   })
+
+  it('supports single-layer trade_deal draft with only customerGroupId and name (no productId or businessPortfolioId)', async () => {
+    const group = await business.createCustomerGroup({ name: '单层项目集团' }, actor)
+    const created = await request(await httpServers.listen(app)).post('/api/input-drafts').send({
+      formKind: 'trade_deal',
+      fields: { workflowKind: 'deal', customerGroupId: group.id, name: '单层薯条项目' },
+      idempotencyKey: 'single-layer-deal-draft',
+    }).expect(201)
+    const submitted = await request(await httpServers.listen(app)).post(`/api/input-drafts/${created.body.draft.id}/submit`).send({
+      expectedVersion: 1, action: 'create_trade_deal', idempotencyKey: 'single-layer-deal-submit', attachmentBindings: [],
+    }).expect(200)
+    expect(submitted.body.result.resourceType).toBe('trade_deal')
+    const deals = await business.listDeals(actor)
+    expect(deals).toEqual([expect.objectContaining({ customerGroupId: group.id, name: '单层薯条项目', productId: null, businessPortfolioId: null })])
+  })
 })

@@ -3,17 +3,18 @@ import { CheckboxField,DisplayField,Field,FileInput,FormGrid,SelectField,TextAre
 import { Stack } from "@trada/ui/layout";
 import { EmptyState,ErrorState } from "@trada/ui/states";
 import { Modal,ModalActions,Panel } from "@trada/ui/surfaces";
-import { Check,Sparkles,Trash2 } from "lucide-react";
+import { Check,ExternalLink,Plus,Sparkles,Trash2 } from "lucide-react";
 import { ApiError,richerApi,type ContractRecognition,type LinkedType,type RecognitionDocumentType } from "../api";
 import { DraftAttachmentPreview } from "../DraftAttachmentPreview";
 import { DraftAttachments } from "../DraftAttachments";
 import { FolioBindingDialog } from "../FolioBindingDialog";
 import { FolioCreateModal } from "../FolioCreateModal";
+import { folioContractUrl } from "../folioNavigation";
 import { folioReferenceLabel } from '../folioReferenceLabel';
 import { type InputDraftAttachmentRole } from "../inputDraftApi";
 import { InputDraftSaveStatus } from "../InputDraftList";
 import { notify } from "../toast";
-import { dealBusinessPath,dealDisplayName,errorMessage,formatAmount,formatQuantity,labelOfDeal,labelOfOwner,labelOfParty } from "../workspaceModel";
+import { dealBusinessPath,dealDisplayName,dealProjectName,errorMessage,formatAmount,formatQuantity,labelOfDeal,labelOfOwner,labelOfParty } from "../workspaceModel";
 import { BORNE_OPTIONS,CONTRACT_RECOGNITION_DATE_FIELDS,CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,CONTRACT_STRUCTURE_OPTIONS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,PRICE_OPTIONS,RECOGNITION_CONFIDENCE_LABELS,RECOGNITION_DOCUMENT_TYPE_LABELS,RECOGNITION_DOCUMENT_TYPE_OPTIONS,RECOGNITION_INPUT_LABELS,TAX_OPTIONS,contractRecognitionFieldLabel,folioOptionSelection,paymentTermsHelp,paymentTermsLabel,recognizedContractEntries } from "./workflowModalModel";
 function summarizeContractRecognitionWarnings(warnings: string[], direction: "purchase" | "sale") {
   const grouped = new Map<string, string[]>();
@@ -44,7 +45,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
   const { inline = false, ...hookProps } = props;
   const state = useWorkflowModalContent(hookProps);
   if (!state) return null;
-  const { addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolios, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseContractBusinessPortfolio, chooseContractDeal, chooseOwnEntity, chooseParty, clearFolioBinding, closeWorkflow, confirmDialog, confirmRecognizedIdentity, contractBusinessPortfolioOptions, contractDealOptions, contractDocumentTypes, contractFiles, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, creatingBusinessPortfolio, creatingDeal, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, draftEnabled, draftFolioReferences, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioContracts, folioCreate, form, handleInlineDealCreated, handleInlinePortfolioCreated, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onContractTabKeyDown, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, products, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeDeal, save, saveContractSide, saving, selectExistingFolioContract, selectFromFolio, selectedContractDeal, selectedContractProductIds, selectedDraftAttachment, selectedExecutionIds, selectedFolioContract, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractFiles, setContractRecognition, setCreatingBusinessPortfolio, setCreatingDeal, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, sharedContractDealId, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, title } = state;
+  const { addContractLineRow, addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolios, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseContractDeal, chooseOwnEntity, chooseParty, clearFolioBinding, closeWorkflow, confirmDialog, confirmRecognizedIdentity, contractDealOptions, contractDocumentTypes, contractFiles, contractLineRows, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, creatingBusinessPortfolio, creatingDeal, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, deals, draftEnabled, duplicateContract, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioContracts, folioCreate, form, handleInlineDealCreated, handleInlinePortfolioCreated, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onContractTabKeyDown, onOpenContract, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, products, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeContractLineRow, removeDeal, save, saveContractSide, saving, selectExistingFolioContract, selectedContractDeal, selectedContractProductIds, selectedDraftAttachment, selectedExecutionIds, selectedFolioContract, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractFiles, setContractRecognition, setCreatingBusinessPortfolio, setCreatingDeal, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, sharedContractDealId, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, title, updateContractLineRow } = state;
   const createOwnEntityAction = boot.capabilities.manageMasterData ? {
     label: "新增我方主体",
     onSelect: () => openFolioCreateModal({
@@ -97,38 +98,242 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
         : selection.kind === "executionBasis" && selection.executionBasis
           ? "调整执行价格"
           : title[selection.kind];
+  const supportsInlineContractAi = selection.kind === "legalContract" || (selection.kind === "contractRevision" && !selection.document && selection.contract?.status !== "draft");
+  const suggestedDeals = (contractRecognition?.matches.suggestedDealIds ?? [])
+    .map((id) => deals.find((item) => item.id === id))
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const duplicateBanner = duplicateContract && (duplicateContract.legalContract || duplicateContract.folioContractId) ? (
+    <div className="richer-coverage-note richer-coverage-note--warning" role="alert">
+      <strong>该合同文件已归档（{duplicateContract.folioCode ?? duplicateContract.title ?? "已登记合同"}）</strong>
+      <span>一份真实合同仅对应一条记录，请勿重复登记。</span>
+      {duplicateContract.legalContract && onOpenContract ? (
+        <Button variant="secondary" onClick={() => onOpenContract(duplicateContract.legalContract!)}>打开已有合同</Button>
+      ) : duplicateContract.folioCode ? (
+        <a className="button button--secondary" href={folioContractUrl(duplicateContract.folioCode)} target="_blank" rel="noreferrer">
+          <ExternalLink aria-hidden="true" size={14} /> 查看 Folio 原档
+        </a>
+      ) : null}
+    </div>
+  ) : null;
+  const contractAiResultPanel = recognitionError || contractRecognition ? (
+    <div className="richer-ai-recognition__panel" id="richer-ai-recognition-panel" aria-label="AI 识别结果">
+      {recognitionError ? <div className="richer-ai-recognition__error" role="alert"><strong>识别未完成</strong><span>{recognitionError}</span></div> : null}
+      {contractRecognition ? (() => {
+        const recognizedFields = recognizedContractEntries(contractRecognition);
+        const contractFillableFieldCount = recognizedFields.filter(([name]) => Boolean(CONTRACT_RECOGNITION_FORM_FIELDS[name])).length;
+        const warnings = summarizeContractRecognitionWarnings(contractRecognition.warnings, contractRecognition.direction);
+        return <div className="richer-ai-recognition__result">
+          <div className="richer-ai-recognition__summary" role="status" aria-live="polite">
+            <div>
+              <strong>{RECOGNITION_DOCUMENT_TYPE_LABELS[contractRecognition.documentType ?? contractDocumentTypes[form.contractDirection as "purchase" | "sale"]]}识别结果，{recognizedFields.length} 个字段{contractRecognition.fields.orderReference.value ? `（${contractFillableFieldCount} 个可填入合同）` : ""}</strong>
+              {contractRecognition.input ? <small>{RECOGNITION_INPUT_LABELS[contractRecognition.input.method]}{contractRecognition.input.pagesTotal > 0 ? `，${contractRecognition.input.pagesProcessed}/${contractRecognition.input.pagesTotal} 页` : ""}</small> : null}
+            </div>
+            <Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已填入全部字段" : "全部填入"}</Button>
+          </div>
+          {!selectedContractDeal && suggestedDeals.length > 0 && selection.kind === "legalContract" ? (
+            <div className="richer-ai-recognition__warnings" aria-label="推荐业务项目">
+              <strong>推荐所属业务项目（点击一键选中）</strong>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
+                {suggestedDeals.map((deal) => (
+                  <Button key={deal.id} variant="secondary" onClick={() => chooseContractDeal(deal.id, deal)}>
+                    选用：{dealBusinessPath({ ...boot, customerGroups, businessPortfolios }, deal)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {warnings.length > 0 ? <div className="richer-ai-recognition__warnings"><strong>需核对</strong><ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div> : null}
+          <div className="richer-ai-recognition__identities" aria-label="签约双方识别建议">
+            {recognizedIdentitySuggestions.map((suggestion) => {
+              const target = recognitionIdentityTargets[suggestion.key];
+              const targetLabel = target === "ownEntity" ? "我方签约主体" : recognitionPartyLabel;
+              const recordOptions = (target === "ownEntity" ? ownEntityOptions : form.contractDirection === "purchase" ? supplierOptions : customerPartyOptions)
+                .filter((option) => !folioOptionSelection(option.value));
+              const selectedId = recognitionIdentitySelections[suggestion.key];
+              const confirmedId = target === "ownEntity" ? form.ownEntityId : form.contractPartyId;
+              const name = suggestion.name ?? "未识别公司";
+              return <div className={`richer-ai-recognition__identity is-${suggestion.confidence}`} key={suggestion.key}>
+                <div className="richer-ai-recognition__identity-source"><span className={`richer-ai-recognition__confidence is-${suggestion.confidence}`}>{RECOGNITION_CONFIDENCE_LABELS[suggestion.confidence]}</span><strong>{name}</strong>{suggestion.taxId ? <span>税号：{suggestion.taxId}</span> : null}{suggestion.sourceText ? <small>“{suggestion.sourceText}”</small> : null}</div>
+                <div className="richer-ai-recognition__identity-controls">
+                  <SelectField ariaLabel={`选择${name} 填入位置`} label="识别身份" options={[{ value: "ownEntity", label: "我方签约主体" }, { value: "party", label: recognitionPartyLabel }]} value={target} onChange={(value) => changeRecognitionIdentityTarget(suggestion.key, value as "ownEntity" | "party")} sortOptions={false} />
+                  <SelectField ariaLabel={`选择${name} 对应${targetLabel}资料`} emptyLabel={`请选择${targetLabel}资料`} label={`对应${targetLabel}`} options={recordOptions} value={selectedId} onChange={(value) => setRecognitionIdentitySelections((current) => ({ ...current, [suggestion.key]: value }))} sortOptions={false} wrapOptionLabels />
+                  <div className="richer-ai-recognition__identity-actions">
+                    <Button aria-label={`确认将${name}填入${targetLabel}`} disabled={!selectedId || confirmedId === selectedId} variant="primary" onClick={() => confirmRecognizedIdentity(suggestion.key)}>{confirmedId === selectedId && selectedId ? "已确认填入" : "确认填入"}</Button>
+                    {suggestion.name && (target === "ownEntity" ? boot.capabilities.manageMasterData : boot.capabilities.createParties) ? <Button onClick={() => beginRecognizedIdentityCreate(suggestion.key, suggestion, target)}>{target === "party" ? form.contractDirection === "sale" ? "去 Folio 新增客户" : "去 Folio 新增往来主体" : "去 Folio 新增主体"}</Button> : null}
+                  </div>
+                </div>
+              </div>;
+            })}
+          </div>
+          <div className="richer-ai-recognition__details">
+            {contractRecognition.fields.orderReference.value ? <p className="richer-guidance">订单参考号“{contractRecognition.fields.orderReference.value}”不作为合同编号，请在订单页登记。</p> : null}
+            <dl className="richer-ai-recognition__evidence">{recognizedFields.flatMap(([name, field]) => {
+              const formName = CONTRACT_RECOGNITION_FORM_FIELDS[name];
+              if (!formName) return [];
+              const value = recognitionFieldValues[name] ?? field.value ?? "";
+              const applied = recognitionAppliedFields.has(name) && Boolean(value) && form[formName] === value;
+              const updateValue = (nextValue: string) => { setRecognitionFieldValues((current) => ({ ...current, [name]: nextValue })); setRecognitionAppliedFields((current) => { const next = new Set(current); next.delete(name); return next; }); setRecognitionApplied(false); };
+              return [<div key={name} className={`richer-ai-recognition__evidence-item is-${field.confidence}`}>
+                <dt><span>{contractRecognitionFieldLabel(name, contractRecognition.direction)}</span><span className={`richer-ai-recognition__confidence is-${field.confidence}`}>{RECOGNITION_CONFIDENCE_LABELS[field.confidence]}</span></dt>
+                <dd>
+                  {name === "taxBasis" ? <SelectField label="识别结果：当前报价是否含税" options={TAX_OPTIONS} value={value} onChange={updateValue} sortOptions={false} /> : <Field label={`识别结果：${contractRecognitionFieldLabel(name, contractRecognition.direction)}`} type={CONTRACT_RECOGNITION_DATE_FIELDS.has(name) ? "date" : "text"} value={value} onChange={updateValue} />}
+                  {name === "taxBasis" ? <p className="richer-ai-recognition__field-help">选择这份报价中的单价是否已经包含增值税。“报价已含税”表示税额已在单价内；“报价未含税”表示税额需按增值税率另计。</p> : null}
+                  {name === "priceBasis" ? <p className="richer-ai-recognition__field-help">到货价已包含运输，不另计运费；出厂价如由本公司承担运输，应另行登记运费。</p> : null}
+                  {name === "paymentDays" ? <p className="richer-ai-recognition__field-help">{paymentTermsHelp(contractRecognition.direction)}</p> : null}
+                  {field.sourceText ? <q>{field.sourceText}</q> : null}
+                  <Button disabled={!value || applied} onClick={() => applyRecognizedField(name)}>{applied ? "已填入此字段" : "填入此字段"}</Button>
+                </dd>
+              </div>];
+            })}</dl>
+            {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到 {recognitionDirectCosts.length} 项其他成本</strong><p className="richer-guidance">其他成本不会写入合同。保存后可在所属业务项目的「费用与附件」直接记账。</p></div> : null}
+          </div>
+        </div>;
+      })() : null}
+    </div>
+  ) : null;
+
   const workspaceBody = (
       <div onSubmit={(event) => event.preventDefault()}>
       <Stack compact>
-        {draftEnabled ? <div className="richer-input-workspace__summary"><p>可以先上传资料，也可以先填写。未完成的内容会自动保存到“待续填草稿”。</p><InputDraftSaveStatus state={inputDraft.saveState} savedAt={inputDraft.draft?.updatedAt} error={inputDraft.error} pendingAttachmentCount={pendingAttachmentCount} /></div> : null}
+        {draftEnabled ? <div className="richer-input-workspace__summary"><p>可以先上传合同附件触发 AI 识别，也可以直接填写。未完成的内容会自动保存到“待续填草稿”。</p><InputDraftSaveStatus state={inputDraft.saveState} savedAt={inputDraft.draft?.updatedAt} error={inputDraft.error} pendingAttachmentCount={pendingAttachmentCount} /></div> : null}
         <fieldset className={`richer-input-workspace__fields${draftEnabled && ["legalContract", "contractRevision", "executionBasis", "document", "contractFile"].includes(selection.kind) ? " richer-input-workspace__fields--split" : ""}`} disabled={saving || inlineSaving || inputDraft.saveState === "loading"}>
         {draftEnabled ? <aside className="richer-input-workspace__files"><details className="richer-input-workspace__attachments" open={selection.kind !== "deal" && selection.kind !== "dealEdit"}>
-          <summary>附件资料{currentDraftAttachments.length ? `，${currentDraftAttachments.length} 份已保存` : "，支持拖拽、粘贴和多选"}</summary>
-          <DraftAttachments draftId={inputDraft.draft?.id} attachments={inputDraft.attachments} disabled={saving || inlineSaving} uploadAttachment={inputDraft.uploadAttachment} removeAttachment={inputDraft.removeAttachment} defaultRole={(selection.kind === "legalContract" || selection.kind === "contractFile" ? "main_contract" : selection.kind === "execution" ? "order" : selection.kind === "executionBasis" ? "quotation" : selection.kind === "contractRevision" ? form.revisionDocumentKind : "supporting") as InputDraftAttachmentRole} onPendingCountChange={setPendingAttachmentCount} />
+          <summary>{supportsInlineContractAi ? "附件与 AI 识别" : "附件资料"}{currentDraftAttachments.length ? `，${currentDraftAttachments.length} 份已保存` : "，支持拖拽、粘贴和多选"}</summary>
+          <DraftAttachments
+            draftId={inputDraft.draft?.id}
+            attachments={inputDraft.attachments}
+            disabled={saving || inlineSaving}
+            uploadAttachment={inputDraft.uploadAttachment}
+            removeAttachment={inputDraft.removeAttachment}
+            defaultRole={(selection.kind === "legalContract" || selection.kind === "contractFile" ? "main_contract" : selection.kind === "execution" ? "order" : selection.kind === "executionBasis" ? "quotation" : selection.kind === "contractRevision" ? form.revisionDocumentKind : "supporting") as InputDraftAttachmentRole}
+            onPendingCountChange={setPendingAttachmentCount}
+            duplicateBanner={duplicateBanner}
+            aiRecognition={supportsInlineContractAi ? {
+              enabled: Boolean(boot.capabilities.recognizeContracts),
+              visionReady: Boolean(boot.capabilities.recognizeContractFiles),
+              modelLabel: boot.contractRecognition?.model ?? "Qwen",
+              recognizing,
+              hasResult: Boolean(contractRecognition && !recognitionError),
+              error: recognitionError,
+              onRecognize: (attachmentId) => void recognizeContract(undefined, attachmentId),
+              resultSlot: contractAiResultPanel,
+            } : undefined}
+          />
           {currentDraftAttachments.length > 1 ? <SelectField label="本次识别或金额核对的主凭证" value={form.primaryAttachmentId} options={currentDraftAttachments.map(row => ({ value: row.id, label: row.fileName }))} onChange={set("primaryAttachmentId")} /> : null}
         </details>{["legalContract", "contractRevision", "executionBasis", "document", "contractFile"].includes(selection.kind) ? <DraftAttachmentPreview draftId={inputDraft.draft?.id} attachment={selectedDraftAttachment} /> : null}</aside> : null}
         <div className="richer-input-workspace__form">
         {selection.kind === "deal" || selection.kind === "dealEdit" ? (
           <div className="richer-deal-form-sections">
             <fieldset className="richer-form-section">
-              <legend>客户与产品</legend>
-              <p className="richer-guidance">{selection.kind === "dealEdit" && !selection.deal?.customerGroupId ? "历史业务未绑定集团；管理员或财务可补绑，编码不变。" : selection.kind === "dealEdit" ? "业务可在同一往来集团的进行中业务组之间调整；销售合同按签约主体带入集团。" : "保存后生成业务编号；签约主体在销售合同中选择。"}</p>
+              <legend>业务项目信息</legend>
+              <p className="richer-guidance">{selection.kind === "dealEdit" ? "修改项目名称或负责人不影响已登记合同的编码与归属。" : "每个客户集团下的合作主题建为一个业务项目（如「正新集团 · 薯条」），可挂多份采购与销售合同。"}</p>
               <FormGrid>
-                {selection.businessPortfolio ? <DisplayField label="往来集团" value={folioReferenceLabel(draftFolioReferences, 'customer_groups', selection.businessPortfolio?.customerGroupId ?? null) ?? customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "已绑定往来集团"} hint="从业务组内新建，不可修改" /> : selection.deal?.customerGroupId ? <DisplayField label="往来集团" value={selection.deal.customerGroupName ?? "已绑定往来集团"} hint="业务组必须属于该集团" /> : <SelectField label="往来集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("customerGroupId")(value); set("businessPortfolioId")(""); return; } void bindFolioDirect("customer_groups", selected, {}, async (sourceId) => { setCustomerGroups(await richerApi.customerGroups()); set("customerGroupId")(sourceId); set("businessPortfolioId")(""); }); }} createAction={boot.capabilities.createCustomers ? { label: "新增往来集团", onSelect: () => openFolioCreateModal({ table: "customer_groups", onCreated: async (sourceId) => { setCustomerGroups(await richerApi.customerGroups()); set("customerGroupId")(sourceId); set("businessPortfolioId")(""); notify("往来集团已写入 Folio 并自动选中", "success"); } }) } : undefined} />}
-                {boot.businessPortfoliosSupported ? selection.businessPortfolio ? <DisplayField label="业务组" value={selection.businessPortfolio.name} hint="具体业务将归入当前业务组" /> : <SelectField label="业务组" required options={businessPortfolioOptions} value={form.businessPortfolioId} onChange={set("businessPortfolioId")} sortOptions={false} /> : null}
-                <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("productId")(value); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); set("productId")(sourceId); }, undefined, selected); }} createAction={boot.capabilities.createProducts ? { label: "新增产品", onSelect: () => openFolioCreateModal({ table: "products", onCreated: async (sourceId) => { setProducts(await richerApi.products()); set("productId")(sourceId); notify("产品已写入 Folio 并自动选中", "success"); } }) } : undefined} sortOptions={false} />
-                <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
+                {selection.deal?.customerGroupId ? (
+                  <DisplayField label="往来集团" value={selection.deal.customerGroupName ?? "已绑定往来集团"} hint="所属往来集团不可变更" />
+                ) : (
+                  <SelectField
+                    label="往来集团"
+                    required
+                    options={customerGroupOptions}
+                    value={form.customerGroupId}
+                    onChange={(value) => {
+                      const selected = folioOptionSelection(value);
+                      if (!selected) { set("customerGroupId")(value); return; }
+                      void bindFolioDirect("customer_groups", selected, {}, async (sourceId) => { setCustomerGroups(await richerApi.customerGroups()); set("customerGroupId")(sourceId); });
+                    }}
+                    createAction={boot.capabilities.createCustomers ? {
+                      label: "新增往来集团",
+                      onSelect: () => openFolioCreateModal({
+                        table: "customer_groups",
+                        onCreated: async (sourceId) => {
+                          setCustomerGroups(await richerApi.customerGroups());
+                          set("customerGroupId")(sourceId);
+                          notify("往来集团已写入 Folio 并自动选中", "success");
+                        },
+                      }),
+                    } : undefined}
+                  />
+                )}
+                <Field label="业务项目名称" required placeholder="例如：薯条、起酥油、华东冷链供应" value={form.name} onChange={set("name")} />
               </FormGrid>
               {addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()} loading={inlineSaving}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}
             </fieldset>
             <fieldset className="richer-form-section">
               <legend>责任归属</legend>
-              <p className="richer-guidance">负责人决定业务范围；管理员和财务可查看全局。</p>
+              <p className="richer-guidance">负责人决定数据可见范围（含上下级汇报树）；管理员和财务可查看全局。</p>
               <FormGrid>
-                {boot.capabilities.assignDealOwners ? <SelectField label="业务负责人" required options={ownerOptions} value={form.ownerAuthUserId} onChange={set("ownerAuthUserId")} /> : <DisplayField label="业务负责人" value={`${boot.actor.displayName}（本人）`} />}
+                {boot.capabilities.assignDealOwners ? <SelectField label="项目负责人" required options={ownerOptions} value={form.ownerAuthUserId} onChange={set("ownerAuthUserId")} /> : <DisplayField label="项目负责人" value={`${boot.actor.displayName}（本人）`} />}
               </FormGrid>
             </fieldset>
           </div>
+        ) : null}
+        {selection.kind === "contractLines" && selection.contract ? (
+          <Stack compact>
+            <DisplayField
+              label="目标合同"
+              value={`${selection.contract.direction === "purchase" ? "采购合同" : "销售合同"} · ${selection.contract.contractNumber}${selection.contract.folioCode ? ` (${selection.contract.folioCode})` : ""}`}
+              hint={selection.contract.status === "draft" ? "草稿合同可直接维护或替换产品报价行。" : "正式合同追加新价时，同产品前序报价行会自动截断至新价生效日前一天。"}
+            />
+            <fieldset className="richer-form-section">
+              <legend>产品与报价行</legend>
+              <Stack compact>
+                {contractLineRows.map((row, index) => (
+                  <div key={row.id ?? `line-${index}`} style={{ border: "1px solid var(--color-border)", borderRadius: 8, padding: 12 }}>
+                    <FormGrid>
+                      <SelectField
+                        label={`产品 ${index + 1}`}
+                        required
+                        options={productOptions}
+                        value={row.productId}
+                        onChange={(value) => updateContractLineRow(index, { productId: value })}
+                        createAction={boot.capabilities.createProducts ? {
+                          label: "新增产品",
+                          onSelect: () => openFolioCreateModal({
+                            table: "products",
+                            onCreated: async (sourceId) => {
+                              setProducts(await richerApi.products());
+                              updateContractLineRow(index, { productId: sourceId });
+                              notify("产品已写入 Folio 并自动选中", "success");
+                            },
+                          }),
+                        } : undefined}
+                        wrapOptionLabels
+                      />
+                      <Field label="数量" inputMode="decimal" value={row.quantity} onChange={(value) => updateContractLineRow(index, { quantity: value })} />
+                      <SelectField label="数量单位" options={quantityUnitOptions} value={row.quantityUnit} onChange={(value) => updateContractLineRow(index, { quantityUnit: value })} sortOptions={false} />
+                      <Field label="单件净重 (kg，可选)" inputMode="decimal" placeholder="如：10 / 20" value={row.unitWeightKg} onChange={(value) => updateContractLineRow(index, { unitWeightKg: value })} />
+                      <SelectField label="计价方式" options={[{ value: "unit_price", label: "按单价" }, { value: "total_amount", label: "按总价" }]} value={row.pricingMode} onChange={(value) => updateContractLineRow(index, { pricingMode: value as "unit_price" | "total_amount" })} sortOptions={false} />
+                      {row.pricingMode === "total_amount" ? (
+                        <Field label="行总价" inputMode="decimal" value={row.totalAmount} onChange={(value) => updateContractLineRow(index, { totalAmount: value })} />
+                      ) : (
+                        <Field label="单价" inputMode="decimal" value={row.unitPrice} onChange={(value) => updateContractLineRow(index, { unitPrice: value })} />
+                      )}
+                      <Field label="新价生效日" type="date" value={row.validFrom} onChange={(value) => updateContractLineRow(index, { validFrom: value })} />
+                      <Field label="有效期至（留空长期）" type="date" value={row.validTo} onChange={(value) => updateContractLineRow(index, { validTo: value })} />
+                      <Field label="调价 / 报价说明" placeholder="例如：2026年10月调价单" value={row.changeReason} onChange={(value) => updateContractLineRow(index, { changeReason: value })} />
+                    </FormGrid>
+                    {contractLineRows.length > 1 ? (
+                      <div style={{ marginTop: 8 }}>
+                        <Button icon={<Trash2 size={14} />} variant="danger" onClick={() => removeContractLineRow(index)}>移除此行</Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+                <div>
+                  <Button icon={<Plus size={15} />} variant="secondary" onClick={addContractLineRow}>增加一行产品报价</Button>
+                </div>
+              </Stack>
+            </fieldset>
+            <FileInput
+              label="上传报价单 / 调价函（可选，自动归档至 Folio）"
+              accept="application/pdf,image/png,image/jpeg"
+              file={file}
+              formats={["PDF", "PNG", "JPG"]}
+              instruction="选择、拖拽或粘贴报价依据"
+              placeholder=""
+              onFileSelect={setFile}
+            />
+          </Stack>
         ) : null}
         {selection.kind === "contractLink" && selection.contract ? (() => {
           const linkedCounterpartIds = new Set(boot.contractLinks
@@ -170,124 +375,46 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
               <legend>业务归属</legend>
               <FormGrid>
                 {selection.deal ? (
-                  <>
-                    {boot.businessPortfoliosSupported && selection.deal.businessPortfolioName ? (
-                      <DisplayField label="业务组" value={selection.deal.businessPortfolioName} />
-                    ) : null}
-                    <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="沿用当前业务归属" />
-                  </>
+                  <DisplayField label="所属业务项目" value={dealDisplayName(selection.deal)} hint="沿用当前业务项目归属" />
                 ) : (
-                  <>
-                    {boot.businessPortfoliosSupported ? (
-                      <SelectField
-                        label="业务组"
-                        options={contractBusinessPortfolioOptions}
-                        value={form.businessPortfolioId}
-                        onChange={chooseContractBusinessPortfolio}
-                        createAction={boot.capabilities.createBusinessPortfolios ? {
-                          label: "新建业务组",
-                          onSelect: () => setCreatingBusinessPortfolio(true),
-                        } : undefined}
-                        wrapOptionLabels
-                      />
-                    ) : null}
-                    <SelectField
-                      label="关联业务"
-                      required
-                      highlight={missingContractField("dealId")}
-                      options={contractDealOptions}
-                      value={sharedContractDealId}
-                      onChange={(value) => chooseContractDeal(value)}
-                      createAction={boot.capabilities.createDeals ? {
-                        label: "新建业务",
-                        onSelect: () => setCreatingDeal(true),
-                      } : undefined}
-                      wrapOptionLabels
-                    />
-                  </>
+                  <SelectField
+                    label="所属业务项目"
+                    required
+                    highlight={missingContractField("dealId")}
+                    options={contractDealOptions}
+                    value={sharedContractDealId}
+                    onChange={(value) => chooseContractDeal(value)}
+                    createAction={boot.capabilities.createDeals ? {
+                      label: "新建业务项目",
+                      onSelect: () => setCreatingDeal(true),
+                    } : undefined}
+                    wrapOptionLabels
+                  />
                 )}
-                {selectedContractDeal ? <DisplayField label={form.contractDirection === "sale" ? "业务往来集团" : "往来集团"} value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定往来集团"} /> : null}
-                {selectedContractDeal && !selection.deal ? <DisplayField label="业务负责人" value={labelOfOwner(boot, selectedContractDeal.ownerAuthUserId)} /> : null}
+                {selectedContractDeal ? <DisplayField label={form.contractDirection === "sale" ? "业务往来集团" : "往来集团"} value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "未绑定往来集团"} /> : null}
+                {selectedContractDeal && !selection.deal ? <DisplayField label="项目负责人" value={labelOfOwner(boot, selectedContractDeal.ownerAuthUserId)} /> : null}
               </FormGrid>
             </fieldset>
             {contractProductEditor}
-            <fieldset className="richer-form-section richer-contract-document-section">
-              <legend>文件与智能识别</legend>
-              <div className="richer-contract-intake">
-            {draftEnabled ? null : <div className="richer-contract-subsection"><h3>上传文件</h3><FileInput label="合同文件" accept="application/pdf,image/png,image/jpeg" file={contractFiles[form.contractDirection as "purchase" | "sale"]} formats={["PDF", "PNG", "JPG"]} instruction={contractFiles[form.contractDirection as "purchase" | "sale"] ? "已选择合同" : "选择、拖拽或粘贴合同"} placeholder="" className={contractFiles[form.contractDirection as "purchase" | "sale"] ? "richer-contract-file-input--selected" : undefined} onFileSelect={(nextFile) => { recognitionRequestIdRef.current += 1; setRecognizing(false); const direction = form.contractDirection as "purchase" | "sale"; setContractDocumentTypes((current) => ({ ...current, [direction]: "contract" })); setContractRecognition(null); setRecognitionApplied(false); setRecognitionAppliedFields(new Set()); setRecognitionFieldValues({}); setRecognitionDirectCosts([]); if (nextFile && nextFile.size > MAX_CONTRACT_RECOGNITION_FILE_BYTES) { setContractFiles((current) => ({ ...current, [direction]: null })); setRecognitionError("合同识别文件不能超过 10 MB。"); return; } setContractFiles((current) => ({ ...current, [direction]: nextFile })); setRecognitionError(""); }} /><p className="richer-guidance">PDF 最多支持 50 页，文件不超过 10 MB。</p></div>}
-            <div className={`richer-contract-subsection richer-ai-recognition${contractFiles[form.contractDirection as "purchase" | "sale"] ? " is-ready" : ""}${recognitionError || contractRecognition ? " has-result" : ""}`}>
-              <h3>AI 识别</h3>
-              <div className="richer-ai-recognition__header">
-                <div className="richer-ai-recognition__capabilities" aria-label="识别能力">
-                  <span className={`richer-ai-capability ${boot.capabilities.recognizeContractFiles ? "is-ready" : ""}`} aria-label={`视觉输入 ${boot.capabilities.recognizeContractFiles ? "可用" : "不可用"}`}><span>视觉输入</span>{boot.capabilities.recognizeContractFiles ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
-                  <span className={`richer-ai-capability ${boot.capabilities.recognizeContracts ? "is-ready" : ""}`} aria-label={`${boot.contractRecognition?.model ?? "Qwen"} ${boot.capabilities.recognizeContracts ? "可用" : "不可用"}`}><span>{boot.contractRecognition?.model ?? "Qwen"}</span>{boot.capabilities.recognizeContracts ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
-                </div>
-                <Button aria-label="AI 识别上传文件" disabled={recognizing || !(selectedDraftAttachment || contractFiles[form.contractDirection as "purchase" | "sale"]) || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles || Boolean(contractRecognition && !recognitionError)} icon={<Sparkles aria-hidden="true" size={15} />} variant={recognitionError ? "primary" : "secondary"} onClick={() => void recognizeContract()}>{recognizing ? "正在识别…" : recognitionError ? "重新识别" : "识别上传文件"}</Button>
-              </div>
-              {!boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles ? <p className="richer-ai-recognition__configuration">识别服务暂不可用</p> : null}
-            </div>
-            {recognitionError || contractRecognition ? (
-                <div className="richer-ai-recognition__panel" id="richer-ai-recognition-panel" aria-label="AI 识别结果">
-                  {recognitionError ? <div className="richer-ai-recognition__error" role="alert"><strong>识别未完成</strong><span>{recognitionError}</span></div> : null}
-                  {contractRecognition ? (() => {
-                    const recognizedFields = recognizedContractEntries(contractRecognition);
-                    const contractFillableFieldCount = recognizedFields.filter(([name]) => Boolean(CONTRACT_RECOGNITION_FORM_FIELDS[name])).length;
-                    const warnings = summarizeContractRecognitionWarnings(contractRecognition.warnings, contractRecognition.direction);
-                    return <div className="richer-ai-recognition__result">
-                      <div className="richer-ai-recognition__summary" role="status" aria-live="polite"><div><strong>{RECOGNITION_DOCUMENT_TYPE_LABELS[contractRecognition.documentType ?? contractDocumentTypes[form.contractDirection as "purchase" | "sale"]]}识别结果，{recognizedFields.length} 个字段{contractRecognition.fields.orderReference.value ? `（${contractFillableFieldCount} 个可填入合同）` : ""}</strong>{contractRecognition.input ? <small>{RECOGNITION_INPUT_LABELS[contractRecognition.input.method]}{contractRecognition.input.pagesTotal > 0 ? `，${contractRecognition.input.pagesProcessed}/${contractRecognition.input.pagesTotal} 页` : ""}</small> : null}</div><Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已填入全部字段" : "全部填入"}</Button></div>
-                      {warnings.length > 0 ? <div className="richer-ai-recognition__warnings"><strong>需核对</strong><ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div> : null}
-                      <div className="richer-ai-recognition__identities" aria-label="签约双方识别建议">
-                        {recognizedIdentitySuggestions.map((suggestion) => {
-                          const target = recognitionIdentityTargets[suggestion.key];
-                          const targetLabel = target === "ownEntity" ? "我方签约主体" : recognitionPartyLabel;
-                          // 识别建议只接受已经接入 Richer 的稳定 ID。Folio 候选必须由
-                          // 真实业务选择器选中后自动绑定，不能把编码候选写进草稿。
-                          const recordOptions = (target === "ownEntity" ? ownEntityOptions : form.contractDirection === "purchase" ? supplierOptions : customerPartyOptions)
-                            .filter((option) => !folioOptionSelection(option.value));
-                          const selectedId = recognitionIdentitySelections[suggestion.key];
-                          const confirmedId = target === "ownEntity" ? form.ownEntityId : form.contractPartyId;
-                          const name = suggestion.name ?? "未识别公司";
-                          return <div className={`richer-ai-recognition__identity is-${suggestion.confidence}`} key={suggestion.key}>
-                            <div className="richer-ai-recognition__identity-source"><span className={`richer-ai-recognition__confidence is-${suggestion.confidence}`}>{RECOGNITION_CONFIDENCE_LABELS[suggestion.confidence]}</span><strong>{name}</strong>{suggestion.taxId ? <span>税号：{suggestion.taxId}</span> : null}{suggestion.sourceText ? <small>“{suggestion.sourceText}”</small> : null}</div>
-                            <div className="richer-ai-recognition__identity-controls">
-                              <SelectField ariaLabel={`选择${name} 填入位置`} label="识别身份" options={[{ value: "ownEntity", label: "我方签约主体" }, { value: "party", label: recognitionPartyLabel }]} value={target} onChange={(value) => changeRecognitionIdentityTarget(suggestion.key, value as "ownEntity" | "party")} sortOptions={false} />
-                              <SelectField ariaLabel={`选择${name} 对应${targetLabel}资料`} emptyLabel={`请选择${targetLabel}资料`} label={`对应${targetLabel}`} options={recordOptions} value={selectedId} onChange={(value) => setRecognitionIdentitySelections((current) => ({ ...current, [suggestion.key]: value }))} sortOptions={false} wrapOptionLabels />
-                              <div className="richer-ai-recognition__identity-actions">
-                                <Button aria-label={`确认将${name}填入${targetLabel}`} disabled={!selectedId || confirmedId === selectedId} variant="primary" onClick={() => confirmRecognizedIdentity(suggestion.key)}>{confirmedId === selectedId && selectedId ? "已确认填入" : "确认填入"}</Button>
-                                {suggestion.name && (target === "ownEntity" ? boot.capabilities.manageMasterData : boot.capabilities.createParties) ? <Button onClick={() => beginRecognizedIdentityCreate(suggestion.key, suggestion, target)}>{target === "party" ? form.contractDirection === "sale" ? "去 Folio 新增客户" : "去 Folio 新增往来主体" : "去 Folio 新增主体"}</Button> : null}
-                              </div>
-                            </div>
-                          </div>;
-                        })}
+            {!draftEnabled ? (
+              <fieldset className="richer-form-section richer-contract-document-section">
+                <legend>合同附件与 AI 识别</legend>
+                <div className="richer-contract-intake">
+                  <div className="richer-contract-subsection">
+                    <FileInput label="合同文件" accept="application/pdf,image/png,image/jpeg" file={contractFiles[form.contractDirection as "purchase" | "sale"]} formats={["PDF", "PNG", "JPG"]} instruction={contractFiles[form.contractDirection as "purchase" | "sale"] ? "已选择合同" : "选择、拖拽或粘贴合同"} placeholder="" className={contractFiles[form.contractDirection as "purchase" | "sale"] ? "richer-contract-file-input--selected" : undefined} onFileSelect={(nextFile) => { recognitionRequestIdRef.current += 1; setRecognizing(false); const direction = form.contractDirection as "purchase" | "sale"; setContractDocumentTypes((current) => ({ ...current, [direction]: "contract" })); setContractRecognition(null); setRecognitionApplied(false); setRecognitionAppliedFields(new Set()); setRecognitionFieldValues({}); setRecognitionDirectCosts([]); if (nextFile && nextFile.size > MAX_CONTRACT_RECOGNITION_FILE_BYTES) { setContractFiles((current) => ({ ...current, [direction]: null })); setRecognitionError("合同识别文件不能超过 10 MB。"); return; } setContractFiles((current) => ({ ...current, [direction]: nextFile })); setRecognitionError(""); }} />
+                    <div className="richer-ai-recognition__header" style={{ marginTop: 8 }}>
+                      <div className="richer-ai-recognition__capabilities" aria-label="识别能力">
+                        <span className={`richer-ai-capability ${boot.capabilities.recognizeContractFiles ? "is-ready" : ""}`} aria-label={`视觉输入 ${boot.capabilities.recognizeContractFiles ? "可用" : "不可用"}`}><span>视觉输入</span>{boot.capabilities.recognizeContractFiles ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
+                        <span className={`richer-ai-capability ${boot.capabilities.recognizeContracts ? "is-ready" : ""}`} aria-label={`${boot.contractRecognition?.model ?? "Qwen"} ${boot.capabilities.recognizeContracts ? "可用" : "不可用"}`}><span>{boot.contractRecognition?.model ?? "Qwen"}</span>{boot.capabilities.recognizeContracts ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
                       </div>
-                      <div className="richer-ai-recognition__details">
-                        {contractRecognition.fields.orderReference.value ? <p className="richer-guidance">订单参考号“{contractRecognition.fields.orderReference.value}”不作为合同编号，请在订单页登记。</p> : null}
-                        <dl className="richer-ai-recognition__evidence">{recognizedFields.flatMap(([name, field]) => {
-                          const formName = CONTRACT_RECOGNITION_FORM_FIELDS[name];
-                          if (!formName) return [];
-                          const value = recognitionFieldValues[name] ?? field.value ?? "";
-                          const applied = recognitionAppliedFields.has(name) && Boolean(value) && form[formName] === value;
-                          const updateValue = (nextValue: string) => { setRecognitionFieldValues((current) => ({ ...current, [name]: nextValue })); setRecognitionAppliedFields((current) => { const next = new Set(current); next.delete(name); return next; }); setRecognitionApplied(false); };
-                          return [<div key={name} className={`richer-ai-recognition__evidence-item is-${field.confidence}`}>
-                            <dt><span>{contractRecognitionFieldLabel(name, contractRecognition.direction)}</span><span className={`richer-ai-recognition__confidence is-${field.confidence}`}>{RECOGNITION_CONFIDENCE_LABELS[field.confidence]}</span></dt>
-                            <dd>
-                              {name === "taxBasis" ? <SelectField label="识别结果：当前报价是否含税" options={TAX_OPTIONS} value={value} onChange={updateValue} sortOptions={false} /> : <Field label={`识别结果：${contractRecognitionFieldLabel(name, contractRecognition.direction)}`} type={CONTRACT_RECOGNITION_DATE_FIELDS.has(name) ? "date" : "text"} value={value} onChange={updateValue} />}
-                              {name === "taxBasis" ? <p className="richer-ai-recognition__field-help">选择这份报价中的单价是否已经包含增值税。“报价已含税”表示税额已在单价内；“报价未含税”表示税额需按增值税率另计。</p> : null}
-                              {name === "priceBasis" ? <p className="richer-ai-recognition__field-help">到货价已包含运输，不另计运费；出厂价如由本公司承担运输，应另行登记运费。</p> : null}
-                              {name === "paymentDays" ? <p className="richer-ai-recognition__field-help">{paymentTermsHelp(contractRecognition.direction)}</p> : null}
-                              {field.sourceText ? <q>{field.sourceText}</q> : null}
-                              <Button disabled={!value || applied} onClick={() => applyRecognizedField(name)}>{applied ? "已填入此字段" : "填入此字段"}</Button>
-                            </dd>
-                          </div>];
-                        })}</dl>
-                        {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到 {recognitionDirectCosts.length} 项其他成本</strong><p className="richer-guidance">其他成本不会写入合同。请先保存采销合同并建立背靠背关系，再在价格时间轴下方逐项追加。</p></div> : null}
-                      </div>
-                    </div>;
-                  })() : null}
+                      <Button aria-label="AI 识别上传文件" disabled={recognizing || !contractFiles[form.contractDirection as "purchase" | "sale"] || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} icon={<Sparkles aria-hidden="true" size={15} />} variant={recognitionError ? "primary" : "secondary"} onClick={() => void recognizeContract()}>{recognizing ? "正在识别…" : recognitionError ? "重新识别" : "AI 识别"}</Button>
+                    </div>
+                    <p className="richer-guidance">上传后自动识别，无需先选业务项目；PDF 最多支持 50 页，不超过 10 MB。</p>
+                  </div>
+                  {contractAiResultPanel}
                 </div>
-              ) : null}
-              </div>
-            </fieldset>
+              </fieldset>
+            ) : null}
             <div className="richer-contract-sections">
             <fieldset className="richer-form-section"><legend>签约信息</legend><div className="richer-contract-subsection"><h3>签约双方</h3><FormGrid><SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptionsWithFrozen} value={form.ownEntityId} onChange={chooseOwnEntity} createAction={createOwnEntityAction} />{contractCounterpartyField}</FormGrid></div>
             <div className="richer-contract-subsection"><h3>合同日期</h3><FormGrid><Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} /><Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} /><Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} /></FormGrid></div></fieldset>
@@ -339,6 +466,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
           </Stack>
         ) : (
           <Stack compact>
+            {!draftEnabled ? (
             <fieldset className={`richer-form-section richer-ai-recognition${file ? " is-ready" : ""}${recognitionError || contractRecognition ? " has-result" : ""}`}>
               <legend>重新上传并识别</legend>
               <FormGrid>
@@ -352,7 +480,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
                   setRecognitionError("");
                   setRecognitionApplied(false);
                 }} sortOptions={false} />
-                {draftEnabled ? null : <FileInput label="重新上传并识别文件（可选）" accept="application/pdf,image/png,image/jpeg" file={file} formats={["PDF", "PNG", "JPG"]} instruction="选择、拖拽或粘贴文件" placeholder="" onFileSelect={(nextFile) => {
+                <FileInput label="重新上传并识别文件（可选）" accept="application/pdf,image/png,image/jpeg" file={file} formats={["PDF", "PNG", "JPG"]} instruction="选择、拖拽或粘贴文件" placeholder="" onFileSelect={(nextFile) => {
                   recognitionRequestIdRef.current += 1;
                   const direction = form.contractDirection as "purchase" | "sale";
                   setContractRecognition(null);
@@ -369,40 +497,13 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
                   setFile(nextFile);
                   setContractFiles((current) => ({ ...current, [direction]: nextFile }));
                   setRecognitionError("");
-                }} />}
+                }} />
               </FormGrid>
               <p className="richer-guidance">重新识别不覆盖合同；核对后提交新修订。</p>
-              <Button disabled={recognizing || !(selectedDraftAttachment || file) || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles || Boolean(contractRecognition && !recognitionError)} icon={<Sparkles aria-hidden="true" size={15} />} variant={recognitionError ? "primary" : "secondary"} onClick={() => void recognizeContract()}>{recognizing ? "正在重新识别…" : recognitionError ? "重新识别" : "AI 重新识别"}</Button>
-              {recognitionError ? <ErrorState title="合同重新识别失败" message={recognitionError} /> : null}
-              {contractRecognition ? <div className="richer-ai-recognition__result" aria-label="现有合同重新识别结果">
-                <div className="richer-ai-recognition__summary" role="status"><div><strong>重新识别完成，{recognizedContractEntries(contractRecognition).length} 个字段</strong><small>请填入后逐项核对下方合同内容</small></div><Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已填入识别结果" : "填入识别结果"}</Button></div>
-                {summarizeContractRecognitionWarnings(contractRecognition.warnings, contractRecognition.direction).length ? <div className="richer-ai-recognition__warnings"><strong>需核对</strong><ul>{summarizeContractRecognitionWarnings(contractRecognition.warnings, contractRecognition.direction).map((warning) => <li key={warning}>{warning}</li>)}</ul></div> : null}
-                <dl className="richer-ai-recognition__evidence">{recognizedContractEntries(contractRecognition).flatMap(([name, field]) => {
-                  const formName = CONTRACT_RECOGNITION_FORM_FIELDS[name];
-                  if (!formName) return [];
-                  const value = recognitionFieldValues[name] ?? field.value ?? "";
-                  const applied = recognitionAppliedFields.has(name) && Boolean(value) && form[formName] === value;
-                  const updateValue = (nextValue: string) => {
-                    setRecognitionFieldValues((current) => ({ ...current, [name]: nextValue }));
-                    setRecognitionAppliedFields((current) => {
-                      const next = new Set(current);
-                      next.delete(name);
-                      return next;
-                    });
-                    setRecognitionApplied(false);
-                  };
-                  return [<div key={name} className={`richer-ai-recognition__evidence-item is-${field.confidence}`}>
-                    <dt><span>{contractRecognitionFieldLabel(name, contractRecognition.direction)}</span><span className={`richer-ai-recognition__confidence is-${field.confidence}`}>{RECOGNITION_CONFIDENCE_LABELS[field.confidence]}</span></dt>
-                    <dd>
-                      {name === "taxBasis" ? <SelectField label="识别结果：当前报价是否含税" options={TAX_OPTIONS} value={value} onChange={updateValue} sortOptions={false} /> : <Field label={`识别结果：${contractRecognitionFieldLabel(name, contractRecognition.direction)}`} type={CONTRACT_RECOGNITION_DATE_FIELDS.has(name) ? "date" : "text"} value={value} onChange={updateValue} />}
-                      {field.sourceText ? <q>{field.sourceText}</q> : null}
-                      <Button disabled={!value || applied} onClick={() => applyRecognizedField(name)}>{applied ? "已填入此字段" : "填入此字段"}</Button>
-                    </dd>
-                  </div>];
-                })}</dl>
-                {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到 {recognitionDirectCosts.length} 项其他成本</strong><p className="richer-guidance">其他成本不会写入合同修订。请在对应背靠背关系的价格时间轴下方登记或对账。</p></div> : null}
-              </div> : null}
+              <Button disabled={recognizing || !file || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles || Boolean(contractRecognition && !recognitionError)} icon={<Sparkles aria-hidden="true" size={15} />} variant={recognitionError ? "primary" : "secondary"} onClick={() => void recognizeContract()}>{recognizing ? "正在重新识别…" : recognitionError ? "重新识别" : "AI 重新识别"}</Button>
+              {contractAiResultPanel}
             </fieldset>
+            ) : null}
             {contractProductEditor}
             <FormGrid>
             <SelectField label="修订类型" options={[{ value: "administrative", label: "信息更正" }, { value: "content_update", label: "法律文本变更" }, { value: "renewal", label: "续签" }]} value={form.amendmentType} onChange={set("amendmentType")} sortOptions={false} />
@@ -470,8 +571,8 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
           <TextAreaField label="原因" required value={form.reason} onChange={set("reason")} /><TextAreaField label="备注" value={form.notes} onChange={set("notes")} />
           {draftEnabled ? null : <FileInput label="证据文件（可选）" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴金额证据" placeholder="选择 PDF、PNG 或 JPEG 证据" onFileSelect={setFile} />}
         </Stack> : null}
-        {selection.kind === "otherCost" && selection.contractLink ? <Stack compact>
-          <p className="richer-guidance">费用归属当前背靠背关系，不写入采购或销售合同条款。预估费用收到对账单后可登记实际金额并自动冲抵。</p>
+        {selection.kind === "otherCost" && (selection.contractLink || selection.deal) ? <Stack compact>
+          <p className="richer-guidance">{selection.contractLink ? "费用归属当前背靠背关系，不写入采购或销售合同条款。" : `费用直接归属业务项目「${dealProjectName(selection.deal!)}」，无需先建立背靠背关系。`}预估费用收到对账单后可登记实际金额并自动冲抵。</p>
           <FormGrid>
             <SelectField label="费用类型" required options={[{ value: "freight", label: "运费" }, { value: "warehousing", label: "仓储费" }, { value: "handling", label: "装卸费" }, { value: "customs", label: "报关费" }, { value: "inspection", label: "检验费" }, { value: "insurance", label: "保险费" }, { value: "commission", label: "佣金" }, { value: "other", label: "其他成本" }]} value={form.costType} onChange={set("costType")} sortOptions={false} />
             <Field label="费用名称" required value={form.name} onChange={set("name")} placeholder="例如：8 月干线运费" />
@@ -569,6 +670,19 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
                 options={carrierOptionsWithFolio}
                 value={form.carrierPartyId}
                 onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("carrierPartyId")(value); return; } void bindFolioDirect("parties", selected, { roles: ["carrier"] }, async (sourceId) => { const refreshed = await richerApi.parties(); const party = refreshed.find((row) => row.id === sourceId); if (!party?.roles.includes("carrier")) throw new ApiError("该 Folio 资料已接入的往来主体不是物流商，请先核对 Richer 业务资料。", 409); setParties(refreshed); set("carrierPartyId")(sourceId); }); }}
+                createAction={boot.capabilities.createParties ? {
+                  label: "新增物流商",
+                  onSelect: () => openFolioCreateModal({
+                    table: "parties",
+                    role: "物流商",
+                    title: "新增物流商",
+                    onCreated: async (sourceId) => {
+                      setParties(await richerApi.parties());
+                      set("carrierPartyId")(sourceId);
+                      notify("物流商已写入 Folio 并自动选中", "success");
+                    },
+                  }),
+                } : undefined}
               />
               <Field
                 label="运费单号"
@@ -686,7 +800,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
       <div className="richer-inline-contract-panel">
         <Panel
           title={selection.inputDraftId ? "继续填写合同草稿" : "登记合同电子档"}
-          titleHint="直接选择合同方向、所属业务组和业务，上传合同并填写条款；录完后即可在「资金与利润」查看预计资金需求与利润。"
+          titleHint="在左侧上传合同附件即可触发 AI 识别，无需先选业务项目；一份真合同仅需登记一次，与 Folio 自动同步。"
         >
           {workspaceBody}
         </Panel>

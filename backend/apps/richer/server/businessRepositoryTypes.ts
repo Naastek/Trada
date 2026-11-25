@@ -51,15 +51,36 @@ export type OwnEntityInput = { name: string; shortName?: string; taxId?: string;
 export type CreateProductInput = { name: string; categoryId: string; specification?: string }
 export type UpdateProductInput = CreateProductInput & { status: Product['status'] }
 export type CreateTradeDealInput = {
-  productId: string
-  businessPortfolioId: string
+  name?: string
+  productId?: string
+  businessPortfolioId?: string
   customerGroupId?: string
   customerPartyId?: string
   ownerAuthUserId?: string
   /** Server-resolved Folio evidence; public request parsers never accept it. */
   folioReferences?: FolioReferenceSnapshot[]
 }
-export type UpdateTradeDealInput = { businessPortfolioId?: string; customerGroupId?: string; customerPartyId?: string; productId?: string; ownerAuthUserId?: string; folioReferences?: FolioReferenceSnapshot[] }
+export type UpdateTradeDealInput = { name?: string; businessPortfolioId?: string; customerGroupId?: string; customerPartyId?: string; productId?: string; ownerAuthUserId?: string; folioReferences?: FolioReferenceSnapshot[] }
+export type ContractLineInput = {
+  id?: string
+  productId: string
+  quantity?: string | null
+  quantityUnit?: string | null
+  unitWeightKg?: string | null
+  pricingMode?: 'unit_price' | 'total_amount'
+  unitPrice?: string | null
+  totalAmount?: string | null
+  validFrom?: string | null
+  validTo?: string | null
+  sourceFileId?: string | null
+  changeReason?: string
+}
+export type DuplicateContractLookupResult = {
+  legalContract: LegalContract | null
+  folioContractId: string | null
+  folioCode: string | null
+  title: string | null
+}
 export type CreateExecutionInput = { dealId: string; purchaseContractId?: string; saleContractId?: string; purchaseExecutionBasisId?: string; saleExecutionBasisId?: string; executionDate: string; quantity: string; reference?: string; idempotencyKey: string }
 export type CreateContractLinkInput = { purchaseContractId: string; saleContractId: string }
 export type CreateOtherCostInput = {
@@ -106,9 +127,9 @@ export type ContractCommercialInput = {
   executionEndDate?: string
   directCosts?: Array<{ label: string; amount: string }>
 }
-export type CreateLegalContractInput = ContractCommercialInput & { dealId: string; productIds?: string[]; direction: 'purchase' | 'sale'; contractStructure: LegalContract['contractStructure']; contractNumber: string; folioContractId?: string; mainDocument?: ContractMainDocumentInput; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
-export type UpdateDraftLegalContractInput = ContractCommercialInput & { productIds?: string[]; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
-export type ReviseLegalContractInput = Partial<ContractCommercialInput> & { productIds?: string[]; amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
+export type CreateLegalContractInput = ContractCommercialInput & { dealId: string; productIds?: string[]; lines?: ContractLineInput[]; direction: 'purchase' | 'sale'; contractStructure: LegalContract['contractStructure']; contractNumber: string; folioContractId?: string; mainDocument?: ContractMainDocumentInput; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
+export type UpdateDraftLegalContractInput = ContractCommercialInput & { productIds?: string[]; lines?: ContractLineInput[]; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
+export type ReviseLegalContractInput = Partial<ContractCommercialInput> & { productIds?: string[]; lines?: ContractLineInput[]; amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
 export type ContractMainDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; documentKind?: 'main_contract' | 'quotation' | 'addendum' }
 export type ContractEvidenceDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; documentKind: 'main_contract' | 'quotation' | 'addendum' | 'order' | 'supporting' }
 export type ExecutionBasisInput = {
@@ -204,10 +225,13 @@ export interface RicherBusinessRepository {
   deleteContractLink(id: string, actor: RicherActor): Promise<void>
   listOtherCosts(actor: RicherActor, filters?: { dealId?: string; contractLinkId?: string }): Promise<OtherCostItem[]>
   createOtherCost(contractLinkId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput): Promise<OtherCostWriteResult>
+  createDealOtherCost(dealId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput): Promise<OtherCostWriteResult>
   reconcileOtherCost(id: string, input: ReconcileOtherCostInput, actor: RicherActor, document: ContractEvidenceDocumentInput): Promise<OtherCostWriteResult>
   createLegalContract(input: CreateLegalContractInput, actor: RicherActor): Promise<LegalContract>
   updateDraftLegalContract(id: string, input: UpdateDraftLegalContractInput, actor: RicherActor): Promise<LegalContract>
   reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, document?: ContractMainDocumentInput): Promise<LegalContract>
+  upsertContractLines(contractId: string, lines: ContractLineInput[], actor: RicherActor, options?: { mode?: 'replace' | 'quote_update'; sourceDocument?: ContractEvidenceDocumentInput }): Promise<LegalContract>
+  findContractByFileSha256(sha256: string, actor: RicherActor): Promise<DuplicateContractLookupResult>
   activateLegalContract(id: string, actor: RicherActor): Promise<LegalContract>
   deactivateLegalContract(id: string, actor: RicherActor): Promise<LegalContract>
   createExecutionBasis(contractId: string, input: ExecutionBasisInput, actor: RicherActor, document: ContractEvidenceDocumentInput): Promise<ExecutionBasis>

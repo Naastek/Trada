@@ -3,7 +3,7 @@ import { TableToolbar } from '@trada/ui/table'
 import { BusinessContractPairs } from "../BusinessContractPairs"
 import { folioReferenceLabel } from '../folioReferenceLabel'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
-import { ArrowRight, Archive, CalendarRange, ChevronDown, ChevronRight, Plus, RefreshCw, List, Paperclip, Trash2 } from "lucide-react"
+import { ArrowRight, Archive, CalendarRange, ChevronDown, ChevronRight, ExternalLink, Plus, RefreshCw, List, Paperclip, Trash2 } from "lucide-react"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, TextAction } from "@trada/ui/controls"
 import { FloatingPopover } from "@trada/ui/floating"
@@ -13,10 +13,11 @@ import { HelpTip, Panel, useConfirmDialog } from "@trada/ui/surfaces"
 import { TableEmptyState } from "@trada/ui/table"
 import { EmptyState } from "@trada/ui/states"
 import { richerApi, type Bootstrap, type LegalContract, type Product, type OtherCostItem, type TradeDeal } from "../api"
+import { folioContractUrl } from "../folioNavigation"
 import { type Selection } from "../workflowTypes"
 import { notify } from "../toast"
 import { useDeleteResolution } from "../deleteContext"
-import { labelOfParty, labelOfProduct, formatAmount, downloadDocument, type ContractViewMode, type BusinessMapTab, labelOfDeal, labelOfOwnEntity, errorMessage, businessPortfolioFilterOptions, hasCompleteCommercialTerms, formatBusinessDate, dealBusinessPath, formatQuantity } from "../workspaceModel";
+import { labelOfParty, labelOfProduct, formatAmount, downloadDocument, type ContractViewMode, type BusinessMapTab, type View, labelOfDeal, labelOfOwnEntity, errorMessage, dealProjectFilterOptions, hasCompleteCommercialTerms, formatBusinessDate, dealBusinessPath, formatQuantity } from "../workspaceModel";
 import { Status, Table, ContractClosureSummary } from "../components/WorkspacePrimitives";
 
 type ContractGroupBy = "none" | "customer" | "product" | "ownEntity" | "relationship";
@@ -114,8 +115,10 @@ function ContractPriceCalendar({ boot, selectedLinkId, onSelectLink, onOpen }: {
 export function ContractsView({
   boot,
   deal,
+  initialQuery = "",
   viewMode,
   onViewModeChange,
+  onNavigate,
   onNavigateToBusinessDeal,
   onNavigateToGlobalLedger,
   onOpen,
@@ -123,8 +126,10 @@ export function ContractsView({
 }: {
   boot: Bootstrap;
   deal?: TradeDeal;
+  initialQuery?: string;
   viewMode: ContractViewMode;
   onViewModeChange: (view: ContractViewMode) => void;
+  onNavigate?: (view: View) => void;
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
   onNavigateToGlobalLedger?: () => void;
   onOpen: (selection: Selection) => void;
@@ -137,10 +142,11 @@ export function ContractsView({
   const scopedLinks = useMemo(() => dealId ? boot.contractLinks.filter((link) => scopedContractIds.has(link.purchaseContractId) && scopedContractIds.has(link.saleContractId)) : boot.contractLinks, [boot.contractLinks, dealId, scopedContractIds]);
   const scopedBoot = useMemo(() => dealId ? { ...boot, legalContracts: scopedContracts, contractLinks: scopedLinks } : boot, [boot, dealId, scopedContracts, scopedLinks]);
   const [selectedLinkId, setSelectedLinkId] = useState(scopedLinks[0]?.id ?? "");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [status, setStatus] = useState("all");
+  const [quickFilter, setQuickFilter] = useState<"all" | "draft" | "gaps" | "framework_unquoted" | "effective" | "archived">("all");
   const [direction, setDirection] = useState("all");
-  const [businessPortfolioFilter, setBusinessPortfolioFilter] = useState("all");
+  const [projectFilter, setProjectFilter] = useState("all");
   const [groupBy, setGroupBy] = useState<ContractGroupBy>("none");
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [actionMenu, setActionMenu] = useState<{ contract: LegalContract; point: { x: number; y: number }; initialFocus: boolean } | null>(null);
@@ -148,11 +154,44 @@ export function ContractsView({
   const actionMenuAnchorRef = useRef<HTMLElement | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
   const deferred = useDeferredValue(query.trim().toLowerCase());
+  const mainDocContractIds = useMemo(() => new Set(
+    boot.documents
+      .filter((doc) => doc.linkedType === "legal_contract" && doc.documentKind === "main_contract" && doc.isCurrent)
+      .map((doc) => doc.linkedId),
+  ), [boot.documents]);
+  const hasContractGaps = useCallback((row: LegalContract) => {
+    if (row.status === "archived" || row.status === "terminated") return false;
+    const hasMain = mainDocContractIds.has(row.id);
+    if (!hasMain) return true;
+    const hasPricedLines = Boolean(row.lines?.some((line) => line.unitPrice !== null || line.totalAmount !== null));
+    if (row.contractStructure === "framework") {
+      return !hasPricedLines && !(row.executionBases ?? []).some((b) => b.entryStatus === "completed");
+    }
+    return !hasCompleteCommercialTerms(row) && !hasPricedLines;
+  }, [mainDocContractIds]);
+  const isFrameworkUnquoted = useCallback((row: LegalContract) => {
+    if (row.contractStructure !== "framework" || row.status === "archived" || row.status === "terminated") return false;
+    const hasPricedLines = Boolean(row.lines?.some((line) => line.unitPrice !== null || line.totalAmount !== null));
+    return !hasPricedLines && !(row.executionBases ?? []).some((b) => b.entryStatus === "completed");
+  }, []);
   useEffect(() => {
     if (scopedLinks.some((link) => link.id === selectedLinkId)) return;
     setSelectedLinkId(scopedLinks[0]?.id ?? "");
   }, [scopedLinks, selectedLinkId]);
-  const rows = useMemo(() => scopedContracts.filter((row) => { const rowDeal = boot.deals.find((item) => item.id === row.dealId); return (!deferred || `${row.contractNumber} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfContractProducts(boot.products, row, boot.deals)} ${contractPartyName(boot, row)} ${contractOwnEntityName(boot, row)}`.toLowerCase().includes(deferred)) && (status === "all" || row.status === status) && (direction === "all" || row.direction === direction) && (businessPortfolioFilter === "all" || rowDeal?.businessPortfolioId === businessPortfolioFilter); }), [boot, businessPortfolioFilter, deferred, direction, scopedContracts, status]);
+  const rows = useMemo(() => scopedContracts.filter((row) => {
+    const matchesQuick =
+      quickFilter === "all" ? true
+      : quickFilter === "draft" ? row.status === "draft"
+      : quickFilter === "gaps" ? hasContractGaps(row)
+      : quickFilter === "framework_unquoted" ? isFrameworkUnquoted(row)
+      : quickFilter === "effective" ? row.status === "effective"
+      : row.status === "archived";
+    return matchesQuick
+      && (!deferred || `${row.contractNumber} ${row.folioCode ?? ""} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfContractProducts(boot.products, row, boot.deals)} ${contractPartyName(boot, row)} ${contractOwnEntityName(boot, row)}`.toLowerCase().includes(deferred))
+      && (status === "all" || row.status === status)
+      && (direction === "all" || row.direction === direction)
+      && (projectFilter === "all" || row.dealId === projectFilter);
+  }), [boot, deferred, direction, hasContractGaps, isFrameworkUnquoted, projectFilter, quickFilter, scopedContracts, status]);
   const groups = useMemo<ContractLedgerGroup[]>(() => {
     if (groupBy === "none") return [];
     const dealsById = new Map(boot.deals.map((deal) => [deal.id, deal]));
@@ -211,6 +250,14 @@ export function ContractsView({
       { kind: "group" as const, group },
       ...(collapsedGroups.has(group.key) ? [] : group.rows.map((contract) => ({ kind: "contract" as const, key: `${group.key}:${contract.id}`, contract }))),
     ]), [collapsedGroups, groupBy, groups, rows]);
+  const quickFilterCounts = useMemo(() => ({
+    all: scopedContracts.length,
+    draft: scopedContracts.filter((row) => row.status === "draft").length,
+    gaps: scopedContracts.filter((row) => hasContractGaps(row)).length,
+    framework_unquoted: scopedContracts.filter((row) => isFrameworkUnquoted(row)).length,
+    effective: scopedContracts.filter((row) => row.status === "effective").length,
+    archived: scopedContracts.filter((row) => row.status === "archived").length,
+  }), [hasContractGaps, isFrameworkUnquoted, scopedContracts]);
   const toggleGroup = (key: string) => setCollapsedGroups((current) => {
     const next = new Set(current);
     if (next.has(key)) next.delete(key);
@@ -283,7 +330,8 @@ export function ContractsView({
         <span>{actionMenuContract.direction === "purchase" ? "采购合同" : "销售合同"}，{statusLabel[actionMenuContract.status]}</span>
       </div>
       <div className="richer-contract-row-menu__actions">
-        <Button role="menuitem" variant="secondary" onClick={() => { closeActionMenu(false); onOpen({ kind: "contractDetails", contract: actionMenuContract }); }}>查看合同电子档</Button>
+        <Button role="menuitem" variant="secondary" onClick={() => { closeActionMenu(false); onOpen({ kind: "contractDetails", contract: actionMenuContract }); }}>查看合同详情</Button>
+        {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status !== "archived" && actionMenuContract.status !== "terminated" ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractLines", contract }); }}>录报价 / 调价</Button> : null}
         {!lifecycleLocked && boot.capabilities.manageContracts ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractLink", contract }); }}>建立背靠背关系</Button> : null}
         {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status !== "archived" && actionMenuContract.status !== "terminated" ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractRevision", contract }); }}>{actionMenuEntryStatus === "draft" ? "编辑合同草稿" : "编辑正式合同"}</Button> : null}
         {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status === "effective" && actionMenuEntryStatus === "completed" ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "executionBasis", contract }); }}>新增独立执行依据</Button> : null}
@@ -371,20 +419,43 @@ export function ContractsView({
       {confirmDialog}
     </Stack>;
   }
-  const viewActions = <div className="richer-header-tools">{viewSwitch}</div>;
+  const viewActions = <div className="richer-header-tools">{viewSwitch}{!deal && onNavigate && boot.capabilities.manageContracts ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onNavigate("entry")}>登记合同</Button> : null}</div>;
   return (
     <Stack>
-      <Panel title={deal ? "当前业务合同" : "合同台账"} titleHint={viewMode === "calendar" ? "像甘特图一样并排查看采购、销售价格的生效区间；色块不表示订单进度。" : deal ? "在当前业务中查看合同；点击合同记录可编辑、补资料、建立关系或管理状态。" : "点击合同记录可编辑、归档，或在无业务证据时删除。"} actions={viewActions}>
+      <Panel title={deal ? "当前项目合同" : "合同管理"} titleHint={viewMode === "calendar" ? "像甘特图一样并排查看采购、销售价格的生效区间；色块不表示订单进度。" : deal ? "在当前业务项目中查看合同；点击合同记录可编辑、录报价、补资料或管理状态。" : "一份真实合同仅对应一条记录，与 Folio 编号严格 1:1；点击合同行可快速编辑、录报价、归档或跳转 Folio 原档。"} actions={viewActions}>
         {viewMode === "calendar" ? <ContractPriceCalendar boot={scopedBoot} selectedLinkId={selectedLinkId} onSelectLink={setSelectedLinkId} onOpen={onOpen} /> : <>
-        <TableToolbar label="筛选合同" summary={`${rows.length} 份合同`} onReset={query || status !== "all" || direction !== "all" || businessPortfolioFilter !== "all" ? () => { setQuery(""); setStatus("all"); setDirection("all"); setBusinessPortfolioFilter("all") } : undefined}>
-          {!deal ? <SearchField ariaLabel="搜索合同" placeholder="搜索合同编号、业务或相对方" value={query} onValueChange={setQuery} /> : null}
+        {!deal ? (
+          <div className="richer-dimension-tabs" role="tablist" aria-label="合同快捷筛选" style={{ marginBottom: 12 }}>
+            {([
+              ["all", `全部（${quickFilterCounts.all}）`],
+              ["draft", `待核对（${quickFilterCounts.draft}）`],
+              ["gaps", `有缺口（${quickFilterCounts.gaps}）`],
+              ["framework_unquoted", `框架待补报价（${quickFilterCounts.framework_unquoted}）`],
+              ["effective", `已生效（${quickFilterCounts.effective}）`],
+              ["archived", `已归档（${quickFilterCounts.archived}）`],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={quickFilter === key}
+                className={quickFilter === key ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
+                onClick={() => setQuickFilter(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <TableToolbar label="筛选合同" summary={`${rows.length} 份合同`} onReset={query || status !== "all" || quickFilter !== "all" || direction !== "all" || projectFilter !== "all" ? () => { setQuery(""); setStatus("all"); setQuickFilter("all"); setDirection("all"); setProjectFilter("all") } : undefined}>
+          {!deal ? <SearchField ariaLabel="搜索合同" placeholder="搜索合同号、Folio 编号、项目或相对方" value={query} onValueChange={setQuery} /> : null}
           <ChoiceSelectControl label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} selectedValues={[status]} onSelectedValuesChange={(values) => setStatus(values[0] ?? "all")} sortOptions={false} />
           <ChoiceSelectControl label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]} selectedValues={[direction]} onSelectedValuesChange={(values) => setDirection(values[0] ?? "all")} sortOptions={false} />
-          {!deal ? <ChoiceSelectControl label="业务组" allLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} selectedValues={businessPortfolioFilter === "all" ? [] : [businessPortfolioFilter]} onSelectedValuesChange={(values) => setBusinessPortfolioFilter(values[0] || "all")} sortOptions={false} /> : null}
+          {!deal ? <ChoiceSelectControl label="业务项目" allLabel="全部业务项目" options={dealProjectFilterOptions(boot)} selectedValues={projectFilter === "all" ? [] : [projectFilter]} onSelectedValuesChange={(values) => setProjectFilter(values[0] || "all")} sortOptions={false} /> : null}
           {!deal ? <ChoiceSelectControl label="分组方式" options={CONTRACT_GROUP_OPTIONS} selectedValues={[groupBy]} onSelectedValuesChange={(values) => setGroupBy((values[0] as ContractGroupBy) ?? "none")} sortOptions={false} /> : null}
         </TableToolbar>
-        <Table className="richer-contract-table" label={deal ? "当前业务合同" : "合同台账"}>
-          <thead><tr><th>合同编号</th>{!deal ? <th>业务</th> : null}<th>我方抬头 / 相对方</th><th>方向</th><th>采销关系</th><th>合同条款</th><th>履行区间</th><th>录入 / 法律 / 执行</th><th>资料与修订</th></tr></thead>
+        <Table className="richer-contract-table" label={deal ? "当前项目合同" : "合同管理"}>
+          <thead><tr><th>合同编号 / Folio</th>{!deal ? <th>所属业务项目</th> : null}<th>我方抬头 / 相对方</th><th>方向</th><th>采销关系</th><th>合同条款 / 报价行</th><th>履行区间</th><th>录入 / 法律 / 执行</th><th>资料与修订</th></tr></thead>
           <tbody>{rows.length === 0 ? <TableEmptyState colSpan={deal ? 8 : 9} title={scopedContracts.length ? "没有匹配的合同" : deal ? "当前业务暂无合同" : "暂无合同"} message={scopedContracts.length ? "调整筛选条件。" : "新增采购或销售合同后，可建立背靠背关系。"} /> : ledgerEntries.map((entry) => {
             if (entry.kind === "group") {
               const collapsed = collapsedGroups.has(entry.group.key);
@@ -427,8 +498,26 @@ export function ContractsView({
               } : undefined}
               tabIndex={canOpenActions ? 0 : undefined}
             >
-              <td><strong>{row.contractNumber}</strong><br /><span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span></td>
-              {!deal ? <td>{(() => { const rowDeal = boot.deals.find((item) => item.id === row.dealId); return rowDeal ? <>{dealBusinessPath(boot, rowDeal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(rowDeal, "contracts")}>进入业务</TextAction><br /><span className="richer-cell-muted">产品：{labelOfContractProducts(boot.products, row, boot.deals)}</span></> : labelOfDeal(boot.deals, row.dealId); })()}</td> : null}
+              <td>
+                <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: row })}>
+                  <strong>{row.contractNumber}</strong>
+                </TextAction>
+                {row.folioCode ? (
+                  <div>
+                    <a
+                      className="richer-link-button"
+                      href={folioContractUrl(row.folioCode)}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="在 Folio 查看合同原档"
+                    >
+                      {row.folioCode} <ExternalLink aria-hidden="true" size={11} style={{ verticalAlign: "middle" }} />
+                    </a>
+                  </div>
+                ) : null}
+                <span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span>
+              </td>
+              {!deal ? <td>{(() => { const rowDeal = boot.deals.find((item) => item.id === row.dealId); return rowDeal ? <>{dealBusinessPath(boot, rowDeal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(rowDeal, "contracts")}>进入项目</TextAction><br /><span className="richer-cell-muted">产品：{labelOfContractProducts(boot.products, row, boot.deals)}</span></> : labelOfDeal(boot.deals, row.dealId); })()}</td> : null}
               <td>{contractOwnEntityName(boot, row)}<br /><span className="richer-cell-muted">{contractPartyName(boot, row)}</span></td>
               <td>{row.direction === "purchase" ? "采购合同" : "销售合同"}</td>
               <td>{links.length ? <ul className="richer-evidence-list">{links.map((link) => {
@@ -436,7 +525,32 @@ export function ContractsView({
                 const counterpart = boot.legalContracts.find((contract) => contract.id === counterpartId);
                 return <li key={link.id}><strong>{counterpart?.contractNumber ?? "合同已不可见"}</strong></li>;
               })}</ul> : <span className="richer-cell-muted">尚未关联</span>}</td>
-              <td><Status tone={row.contractStructure === "framework" ? "warning" : "neutral"}>{contractStructure}</Status><br />{row.quantity ? row.pricingMode === "total_amount" ? `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""}，总价 ${formatAmount(row.totalAmount, row.currency ?? "CNY")}` : `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}` : "合同正文未约定价格"}<br /><span className="richer-cell-muted">{row.quantity ? <>增值税率 {row.taxRate ? `${row.taxRate}%` : "—"}，{row.direction === "purchase" ? "付款账期" : "回款账期"} {row.paymentDays ?? "—"} 天，{row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}</> : "完成录入后，通过执行依据维护报价"}</span></td>
+              <td>
+                <Status tone={row.contractStructure === "framework" ? "warning" : "neutral"}>{contractStructure}</Status>
+                <br />
+                {row.lines?.length ? (
+                  <>
+                    <span>{row.lines.length} 条产品报价行</span>
+                    <br />
+                    <span className="richer-cell-muted">
+                      {row.lines.slice(0, 2).map((line) => `${labelOfProduct(boot.products, line.productId) ?? "产品"} ${line.unitPrice ? formatAmount(line.unitPrice, row.currency ?? "CNY") : line.totalAmount ? formatAmount(line.totalAmount, row.currency ?? "CNY") : "待报价"}`).join("；")}
+                      {row.lines.length > 2 ? ` 等 ${row.lines.length} 项` : ""}
+                    </span>
+                  </>
+                ) : row.quantity ? (
+                  <>
+                    {row.pricingMode === "total_amount" ? `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""}，总价 ${formatAmount(row.totalAmount, row.currency ?? "CNY")}` : `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}`}
+                    <br />
+                    <span className="richer-cell-muted">增值税率 {row.taxRate ? `${row.taxRate}%` : "—"}，{row.direction === "purchase" ? "付款账期" : "回款账期"} {row.paymentDays ?? "—"} 天，{row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>合同正文未约定价格</span>
+                    <br />
+                    <span className="richer-cell-muted">点击操作「录报价 / 调价」维护分产品报价</span>
+                  </>
+                )}
+              </td>
               <td>{row.executionStartDate || "—"} 至 {row.executionEndDate || "—"}</td>
               <td><Status tone={entryStatus === "completed" ? "positive" : "warning"}>{CONTRACT_ENTRY_STATUS_LABELS[entryStatus]}</Status><br /><Status tone={dateStatus === "active" ? "positive" : dateStatus === "pending" ? "warning" : "neutral"}>{CONTRACT_DATE_STATUS_LABELS[dateStatus]}</Status><br /><Status tone={readiness.tone}>{readiness.label}</Status>{row.scheduledLegalEvent ? <><br /><span className="richer-cell-muted">{row.scheduledLegalEvent.lastExecutableDate} 后停止</span></> : null}</td>
               <td><details><summary>资料链，合同 v{row.currentRevision}，{documents.length} 份资料</summary><ol className="richer-evidence-list richer-contract-evidence-chain">{row.revisions.map((revision) => {

@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import type { QueryResultRow } from 'pg'
+import pg, { type QueryResultRow } from 'pg'
 import { nextFolioCode, type Queryable } from './sequences.js'
+
+// Keep PostgreSQL DATE values as literal YYYY-MM-DD strings so local/UTC
+// timezone conversions can never shift calendar dates backward by 1 day.
+pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value)
 
 export type FolioContractKind = 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other'
 export type FolioDocumentNature = 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
@@ -138,6 +142,8 @@ export interface UpsertRicherContractInput {
   mainFile?: UpsertFolioFileInput | null
   actorAuthUserId: string
   actorDisplayName?: string | null
+  /** When true, authoritatively replaces parties, products, and customerGroupId on an existing 1:1 Folio contract. */
+  replaceRelations?: boolean
 }
 
 function toIso(value: unknown): string {
@@ -146,11 +152,147 @@ function toIso(value: unknown): string {
   return new Date().toISOString()
 }
 
-function toDateOnly(value: unknown): string | null {
+export function toDateOnly(value: unknown): string | null {
   if (!value) return null
-  if (value instanceof Date) return value.toISOString().slice(0, 10)
-  if (typeof value === 'string') return value.slice(0, 10)
+  if (typeof value === 'string') {
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim())
+    return match ? match[1]! : null
+  }
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null
+    const year = value.getFullYear().toString().padStart(4, '0')
+    const month = (value.getMonth() + 1).toString().padStart(2, '0')
+    const day = value.getDate().toString().padStart(2, '0')
+    return `${year}-${month}-${day}`
+  }
   return null
+}
+
+export type FolioBindingSourceTable = 'customer_groups' | 'own_entities' | 'parties' | 'products'
+
+async function hasPublicTable(client: Queryable, tableName: string): Promise<boolean> {
+  const res = await client.query<QueryResultRow & { exists: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.tables
+       WHERE table_schema = 'public' AND table_name = $1
+     ) AS exists`,
+    [tableName],
+  )
+  return Boolean(res.rows[0]?.exists)
+}
+
+/**
+ * Resolves either a canonical `folio.records.id` or a Richer-local UUID (via
+ * `public.folio_source_bindings`) to the verified `folio.records.id`.
+ */
+export async function resolveFolioRecordId(
+  client: Queryable,
+  sourceTable: FolioBindingSourceTable,
+  localOrFolioId: string | null | undefined,
+): Promise<string | null> {
+  const candidate = localOrFolioId?.trim()
+  if (!candidate) return null
+
+  const direct = await client.query<QueryResultRow & { id: string }>(
+    `SELECT id FROM folio.records WHERE id = $1 LIMIT 1`,
+    [candidate],
+  )
+  if (direct.rows[0]?.id) return direct.rows[0].id
+
+  if (!(await hasPublicTable(client, 'folio_source_bindings'))) return null
+
+  const bound = await client.query<QueryResultRow & { folio_record_id: string }>(
+    `SELECT fsb.folio_record_id
+     FROM folio_source_bindings fsb
+     JOIN folio.records fr ON fr.id = fsb.folio_record_id
+     WHERE fsb.source_table = $1 AND fsb.source_id = $2
+     ORDER BY CASE WHEN fsb.status = 'active' THEN 0 ELSE 1 END, fsb.updated_at DESC
+     LIMIT 1`,
+    [sourceTable, candidate],
+  )
+  return bound.rows[0]?.folio_record_id ?? null
+}
+
+/**
+ * Reverse lookup: resolves a `folio.records.id` to Richer's local `source_id`
+ * via `public.folio_source_bindings`, or returns the ID itself if it already exists
+ * in the target Richer table (`customer_groups`, `own_entities`, `parties`, `products`).
+ */
+export async function resolveLocalSourceId(
+  client: Queryable,
+  sourceTable: FolioBindingSourceTable,
+  folioRecordId: string | null | undefined,
+): Promise<string | null> {
+  const candidate = folioRecordId?.trim()
+  if (!candidate) return null
+
+  if (await hasPublicTable(client, 'folio_source_bindings')) {
+    const bound = await client.query<QueryResultRow & { source_id: string }>(
+      `SELECT source_id
+       FROM folio_source_bindings
+       WHERE source_table = $1 AND folio_record_id = $2
+       ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, updated_at DESC
+       LIMIT 1`,
+      [sourceTable, candidate],
+    )
+    if (bound.rows[0]?.source_id) return bound.rows[0].source_id
+  }
+
+  if (await hasPublicTable(client, sourceTable)) {
+    const direct = await client.query<QueryResultRow & { id: string }>(
+      `SELECT id FROM ${sourceTable} WHERE id = $1 LIMIT 1`,
+      [candidate],
+    )
+    if (direct.rows[0]?.id) return direct.rows[0].id
+  }
+
+  return null
+}
+
+/**
+ * Deduplicates a file into `folio.files` by SHA-256 and attaches it to an existing `folio.contracts` row.
+ */
+export async function attachFolioContractFile(
+  client: Queryable,
+  folioContractId: string,
+  fileInput: UpsertFolioFileInput,
+): Promise<FolioFileRecord> {
+  const fileRecord = await upsertFolioFile(client, fileInput)
+  const existing = await client.query<QueryResultRow & { cnt: string | number }>(
+    `SELECT count(*) AS cnt FROM folio.contract_files WHERE contract_id = $1`,
+    [folioContractId],
+  )
+  const sortOrder = Number(existing.rows[0]?.cnt ?? 0)
+  await client.query(
+    `INSERT INTO folio.contract_files (contract_id, file_id, sort_order)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (contract_id, file_id) DO NOTHING`,
+    [folioContractId, fileRecord.id, sortOrder],
+  )
+  await client.query(`UPDATE folio.contracts SET updated_at = now() WHERE id = $1`, [folioContractId])
+  return fileRecord
+}
+
+export async function findFolioContractByFileSha256(
+  client: Queryable,
+  sha256: string,
+): Promise<FolioContract | null> {
+  const normalized = sha256.trim()
+  if (!normalized) return null
+  const row = (
+    await client.query<QueryResultRow & { contract_id: string }>(
+      `SELECT cf.contract_id
+       FROM folio.files f
+       JOIN folio.contract_files cf ON cf.file_id = f.id
+       JOIN folio.contracts c ON c.id = cf.contract_id
+       WHERE f.sha256 = $1
+       ORDER BY CASE WHEN c.status = 'active' THEN 0 ELSE 1 END, cf.sort_order ASC, c.created_at ASC
+       LIMIT 1`,
+      [normalized],
+    )
+  ).rows[0]
+  if (!row?.contract_id) return null
+  return getFolioContract(client, row.contract_id)
 }
 
 /**
@@ -504,6 +646,7 @@ export async function listFolioContracts(
   if (!rows.length) return []
 
   const ids = rows.map((r) => r.id)
+  const inPlaceholders = ids.map((_, i) => `$${i + 1}`).join(', ')
   const [partyRows, productRows, fileRows] = await Promise.all([
     client.query<QueryResultRow & {
       contract_id: string
@@ -514,16 +657,16 @@ export async function listFolioContracts(
     }>(
       `SELECT contract_id, entity_id, party_side, role_label, sort_order
        FROM folio.contract_parties
-       WHERE contract_id = ANY($1::text[])
+       WHERE contract_id IN (${inPlaceholders})
        ORDER BY sort_order ASC, entity_id ASC`,
-      [ids],
+      ids,
     ),
     client.query<QueryResultRow & { contract_id: string; product_id: string; sort_order: number }>(
       `SELECT contract_id, product_id, sort_order
        FROM folio.contract_products
-       WHERE contract_id = ANY($1::text[])
+       WHERE contract_id IN (${inPlaceholders})
        ORDER BY sort_order ASC, product_id ASC`,
-      [ids],
+      ids,
     ),
     client.query<QueryResultRow & {
       contract_id: string
@@ -539,9 +682,9 @@ export async function listFolioContracts(
       `SELECT cf.contract_id, f.id, f.file_name, f.mime_type, f.byte_size, f.sha256, f.storage_key, f.owner_auth_user_id, f.created_at
        FROM folio.contract_files cf
        JOIN folio.files f ON f.id = cf.file_id
-       WHERE cf.contract_id = ANY($1::text[])
+       WHERE cf.contract_id IN (${inPlaceholders})
        ORDER BY cf.sort_order ASC, f.created_at ASC`,
-      [ids],
+      ids,
     ),
   ])
 
@@ -647,22 +790,106 @@ export async function upsertFolioContractFromRicher(
       throw new Error(`Folio 合同不存在：${input.folioContractId}`)
     }
 
-    const existingProducts = new Set(existing.productIds)
-    let nextSort = existing.productIds.length
-    for (const productId of input.productIds ?? []) {
-      if (!productId || existingProducts.has(productId)) continue
-      await client.query(
-        `INSERT INTO folio.contract_products (contract_id, product_id, sort_order)
-         VALUES ($1, $2, $3)`,
-        [existing.id, productId, nextSort++],
-      )
-      existingProducts.add(productId)
+    const replaceRelations = Boolean(input.replaceRelations)
+    if (replaceRelations) {
+      if (input.ownEntityId) {
+        await client.query(`DELETE FROM folio.contract_parties WHERE contract_id = $1 AND party_side = 'own'`, [existing.id])
+        await client.query(
+          `INSERT INTO folio.contract_parties (id, contract_id, entity_id, party_side, role_label, sort_order)
+           VALUES ($1, $2, $3, 'own', NULL, 0)`,
+          [randomUUID(), existing.id, input.ownEntityId],
+        )
+      }
+      if (input.counterpartyEntityId) {
+        await client.query(`DELETE FROM folio.contract_parties WHERE contract_id = $1 AND party_side = 'counterparty'`, [existing.id])
+        await client.query(
+          `INSERT INTO folio.contract_parties (id, contract_id, entity_id, party_side, role_label, sort_order)
+           VALUES ($1, $2, $3, 'counterparty', NULL, 0)`,
+          [randomUUID(), existing.id, input.counterpartyEntityId],
+        )
+      }
+    } else {
+      if (input.ownEntityId && !existing.ownEntityIds.includes(input.ownEntityId)) {
+        await client.query(
+          `INSERT INTO folio.contract_parties (id, contract_id, entity_id, party_side, role_label, sort_order)
+           VALUES ($1, $2, $3, 'own', NULL, $4)`,
+          [randomUUID(), existing.id, input.ownEntityId, existing.ownEntityIds.length],
+        )
+      }
+      if (input.counterpartyEntityId && !existing.counterpartyEntityIds.includes(input.counterpartyEntityId)) {
+        await client.query(
+          `INSERT INTO folio.contract_parties (id, contract_id, entity_id, party_side, role_label, sort_order)
+           VALUES ($1, $2, $3, 'counterparty', NULL, $4)`,
+          [randomUUID(), existing.id, input.counterpartyEntityId, existing.counterpartyEntityIds.length],
+        )
+      }
+    }
+
+    const nextGroupId = replaceRelations
+      ? (input.customerGroupId !== undefined ? input.customerGroupId : existing.customerGroupId)
+      : (existing.customerGroupId ?? input.customerGroupId ?? null)
+    const nextSignedDate = input.signedDate !== undefined ? input.signedDate : existing.signedDate
+    const nextEffectiveDate = input.effectiveDate !== undefined ? input.effectiveDate : existing.effectiveDate
+    const nextExpiryDate = input.expiryDate !== undefined ? input.expiryDate : existing.expiryDate
+    const nextCurrency = input.currency !== undefined ? input.currency : existing.currency
+    const nextTotalAmount = input.totalAmount !== undefined ? input.totalAmount : existing.totalAmount
+    const nextOriginalNumber =
+      input.originalContractNumber !== undefined ? (input.originalContractNumber?.trim() || null) : existing.originalContractNumber
+
+    await client.query(
+      `UPDATE folio.contracts
+       SET customer_group_id = $2,
+           original_contract_number = $3,
+           signed_date = $4,
+           effective_date = $5,
+           expiry_date = $6,
+           currency = $7,
+           total_amount = $8,
+           updated_at = now()
+       WHERE id = $1`,
+      [
+        existing.id,
+        nextGroupId,
+        nextOriginalNumber,
+        nextSignedDate ?? null,
+        nextEffectiveDate ?? null,
+        nextExpiryDate ?? null,
+        nextCurrency ?? null,
+        nextTotalAmount ?? null,
+      ],
+    )
+
+    if (replaceRelations && input.productIds !== undefined) {
+      await client.query(`DELETE FROM folio.contract_products WHERE contract_id = $1`, [existing.id])
+      const uniqueProducts = [...new Set(input.productIds.filter(Boolean))]
+      for (const [sortOrder, productId] of uniqueProducts.entries()) {
+        await client.query(
+          `INSERT INTO folio.contract_products (contract_id, product_id, sort_order)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (contract_id, product_id) DO NOTHING`,
+          [existing.id, productId, sortOrder],
+        )
+      }
+    } else {
+      const existingProducts = new Set(existing.productIds)
+      let nextSort = existing.productIds.length
+      for (const productId of input.productIds ?? []) {
+        if (!productId || existingProducts.has(productId)) continue
+        await client.query(
+          `INSERT INTO folio.contract_products (contract_id, product_id, sort_order)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (contract_id, product_id) DO NOTHING`,
+          [existing.id, productId, nextSort++],
+        )
+        existingProducts.add(productId)
+      }
     }
 
     if (fileRecord && !existing.files.some((f) => f.id === fileRecord!.id)) {
       await client.query(
         `INSERT INTO folio.contract_files (contract_id, file_id, sort_order)
-         VALUES ($1, $2, $3)`,
+         VALUES ($1, $2, $3)
+         ON CONFLICT (contract_id, file_id) DO NOTHING`,
         [existing.id, fileRecord.id, existing.files.length],
       )
     }

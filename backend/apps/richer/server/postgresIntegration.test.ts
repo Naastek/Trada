@@ -312,7 +312,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
 
     const documented = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
     await repository.insertDocument({ fileName: 'business.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `delete-${suffix}`, storageKey: `delete-${suffix}`, linkedType: 'trade_deal', linkedId: documented.id, ownerAuthUserId: actor.authUserId }, actor)
-    await expect(repository.deleteDeal(documented.id, actor)).rejects.toMatchObject({ status: 409, message: '业务已有合同、订单、对账或文件，不能删除' })
+    await expect(repository.deleteDeal(documented.id, actor)).rejects.toMatchObject({ status: 409, message: '业务已有合同、订单、费用、对账、核实利润或文件，不能删除' })
   })
 
   it('deletes a formal contract, its empty relationship, pricing evidence, and exclusively linked document metadata atomically', async () => {

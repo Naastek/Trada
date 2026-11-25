@@ -92,6 +92,7 @@ export type DealTerms = {
 export type TradeDeal = {
   id: string
   code: string
+  name?: string | null
   productId: string | null
   productName: string | null
   category: string
@@ -114,10 +115,30 @@ export type TradeDeal = {
   updatedAt: string
 }
 
+export type ContractLine = {
+  id: string
+  contractId: string
+  productId: string
+  quantity: string | null
+  quantityUnit: string | null
+  unitWeightKg: string | null
+  pricingMode: 'unit_price' | 'total_amount'
+  unitPrice: string | null
+  totalAmount: string | null
+  validFrom: string | null
+  validTo: string | null
+  sourceFileId: string | null
+  changeReason: string
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
 export type LegalContract = {
   id: string
   dealId: string
   productIds: string[]
+  lines?: ContractLine[]
   direction: 'purchase' | 'sale'
   contractStructure: 'complete' | 'framework'
   ownEntityId: string | null
@@ -299,10 +320,10 @@ export type OtherCostEntry = {
 }
 export type OtherCostItem = {
   id: string
-  contractLinkId: string
+  contractLinkId: string | null
   dealId: string
-  purchaseContractId: string
-  saleContractId: string
+  purchaseContractId: string | null
+  saleContractId: string | null
   costType: OtherCostType
   label: string
   currency: Currency

@@ -31,6 +31,7 @@ export type InputDraftAttachment = {
   fileName: string
   mimeType: 'application/pdf' | 'image/png' | 'image/jpeg'
   byteSize: number
+  sha256?: string
   isCurrent: boolean
   createdAt: string
 }
@@ -100,11 +101,11 @@ const commercial = {
 
 export const inputDraftFieldRules: Record<InputDraftFormKind, Record<string, FieldRule>> = {
   trade_deal: {
-    ...common, productId: id(), businessPortfolioId: id(), customerGroupId: id(), customerPartyId: id(), ownerAuthUserId: id(),
+    ...common, name: text(200), productId: id(), businessPortfolioId: id(), customerGroupId: id(), customerPartyId: id(), ownerAuthUserId: id(),
     embeddedMasterData,
   },
   legal_contract: {
-    ...common, ...commercial, dealId: id(), contractDealMode: text(20), businessPortfolioId: id(), ownerAuthUserId: id(), productIds: ids(50), direction: text(20), contractDirection: text(20),
+    ...common, ...commercial, dealId: id(), name: text(200), customerGroupId: id(), folioContractId: id(), contractDealMode: text(20), businessPortfolioId: id(), ownerAuthUserId: id(), productIds: ids(50), direction: text(20), contractDirection: text(20),
     contractStructure: text(40), contractNumber: text(120), signedDate: text(20), effectiveDate: text(20), expiryDate: text(20),
     commercialTermsMode: text(40), amendmentType: text(40), revisionDocumentKind: text(40), replacesDocumentId: id(), changeReason: text(500),
     recognitionDocumentType: text(40), recognizedFields, recognitionAppliedFields: ids(100), embeddedMasterData,
@@ -123,7 +124,7 @@ export const inputDraftFieldRules: Record<InputDraftFormKind, Record<string, Fie
     ...common, carrierPartyId: id(), reference: text(120), amount: text(80), borneBy: text(40), executionIds: ids(500), selectedExecutionIds: ids(500), embeddedMasterData,
   },
   other_cost: {
-    ...common, contractLinkId: id(), otherCostId: id(), costType: text(40), label: text(120), currency: text(10),
+    ...common, dealId: id(), contractLinkId: id(), otherCostId: id(), costType: text(40), label: text(120), currency: text(10),
     entryType: text(40), costEntryType: text(40), amount: text(80), actualAmount: text(80), occurredOn: text(20),
     periodStart: text(20), periodEnd: text(20), expectedPaymentDate: text(20),
   },
@@ -220,6 +221,6 @@ export function publicInputDraft(draft: InputDraft): Omit<InputDraft, 'ownerAuth
 export function publicInputDraftAttachment(item: StoredInputDraftAttachment): InputDraftAttachment {
   return {
     id: item.id, rootAttachmentId: item.rootAttachmentId, generation: item.generation, role: item.role,
-    fileName: item.fileName, mimeType: item.mimeType, byteSize: item.byteSize, isCurrent: item.isCurrent, createdAt: item.createdAt,
+    fileName: item.fileName, mimeType: item.mimeType, byteSize: item.byteSize, sha256: item.sha256, isCurrent: item.isCurrent, createdAt: item.createdAt,
   }
 }
