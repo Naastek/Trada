@@ -5,7 +5,7 @@ import type { CustomerPermissionAuditActor,PermissionAuditActor } from './reposi
 import { BOOTSTRAP_FINGERPRINT_METADATA_KEY,DATA_VERSION_METADATA_KEY,createBootstrapDataFingerprint,createId,nowIso } from './repository.js'
 
 import type { FormDeskRuntimeRepository } from './repositoryRuntime.js'
-import { ServiceCompanyAccess,createServiceCompanyAccess,isServiceCompanyVisibleForAccess,mapUser,validateUserRole } from './repositoryRuntimeHelpers.js'
+import { ServiceCompanyAccess,isServiceCompanyVisibleForAccess,mapUser,validateUserRole } from './repositoryRuntimeHelpers.js'
 
 export class RepositoryRuntimeAccess {
 readDataVersion(this: FormDeskRuntimeRepository): number {
@@ -268,16 +268,17 @@ filterMasterDataForUser(this: FormDeskRuntimeRepository, masterData: MasterDataS
     }
 
     const customers = masterData.customers.filter((customer) => allowedCustomerIds.has(customer.id))
-    const serviceCompanyAccess = createServiceCompanyAccess(masterData.customers, allowedCustomerIds)
+    const serviceCompanyAccess = this.expandServiceCompanyAccessWithBindings(masterData.customers, allowedCustomerIds)
 
     return {
       ...masterData,
       customers,
-      serviceCompanies: masterData.serviceCompanies.filter((company) =>
-        this.hasConfiguredMasterDataVisibility('serviceCompanies', company.id)
-          ? this.hasExplicitMasterDataAccess('serviceCompanies', company.id, user!.id)
-          : isServiceCompanyVisibleForAccess(company.id, serviceCompanyAccess),
-      ),
+      serviceCompanies: masterData.serviceCompanies.filter((company) => {
+        const configured = this.getConfiguredMasterDataVisibility('serviceCompanies', company.id)
+        return configured !== null
+          ? configured.includes(user!.id)
+          : isServiceCompanyVisibleForAccess(company.id, serviceCompanyAccess)
+      }),
       products: masterData.products.filter((product) => this.canUserSeeMasterDataRecord('products', product.id, user!)),
       contracts: masterData.contracts.filter((contract) => allowedCustomerIds.has(contract.customerId)),
       warehouses: masterData.warehouses.filter((warehouse) => allowedCustomerIds.has(warehouse.customerId)),
@@ -287,7 +288,7 @@ filterMasterDataForUser(this: FormDeskRuntimeRepository, masterData: MasterDataS
 serviceCompanyAccessForUser(this: FormDeskRuntimeRepository, user?: UserRecord): ServiceCompanyAccess | null {
     const allowedCustomerIds = this.customerFilterForUser(user)
 
-    return allowedCustomerIds ? createServiceCompanyAccess(this.listCustomers(), allowedCustomerIds) : null
+    return allowedCustomerIds ? this.expandServiceCompanyAccessWithBindings(this.listCustomers(), allowedCustomerIds) : null
   }
 
 getUserById(this: FormDeskRuntimeRepository, id: string): UserRecord | null {

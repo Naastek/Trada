@@ -104,8 +104,9 @@ export interface Repository {
   listRecords<K extends MasterDataResourceName>(resource: K, user?: UserRecord): MasterDataSet[K]
   listCustomerAssignments(eligibleAccounts?: AssignableUserAccount[], extraCustomerIds?: string[]): CustomerAssignmentsPayload
   setCustomerAssignedUsers(customerId: string, userIds: string[], eligibleAccounts?: AssignableUserAccount[], extraCustomerIds?: string[]): CustomerAssignmentsPayload
-  listMasterDataVisibility(resource: MasterDataVisibilityResource, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
-  setMasterDataVisibleUsers(resource: MasterDataVisibilityResource, recordId: string, userIds: string[], actor: PermissionAuditActor, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
+  listMasterDataVisibility(resource: MasterDataVisibilityResource, eligibleAccounts?: AssignableUserAccount[], extraRecordIds?: string[]): MasterDataVisibilityPayload
+  setMasterDataVisibleUsers(resource: MasterDataVisibilityResource, recordId: string, userIds: string[], actor: PermissionAuditActor, eligibleAccounts?: AssignableUserAccount[], extraRecordIds?: string[]): MasterDataVisibilityPayload
+  getConfiguredMasterDataVisibility(resource: MasterDataVisibilityResource, recordId: string): string[] | null
   setUserFavoriteProduct(userId: string, productId: string, favorite: boolean, allowExternalProductId?: boolean): string[]
   listUserCustomerHeaderPreferences(userId: string): Record<string, { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }>
   setUserCustomerHeaderPreference(userId: string, customerId: string, input: { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }, allowedIds?: { customerIds?: Set<string>; serviceCompanyIds?: Set<string> }): void
@@ -152,6 +153,7 @@ export interface Repository {
   getFolioSourceRecord<K extends FolioManagedMasterDataResource>(resource: K, sourceId: string): MasterDataSet[K][number] | null
   activateFolioRecord(resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord, expectedValues?: Record<string, string>, serviceActor?: 'folio:service'): void
   setFolioAvailability(resource: FolioManagedMasterDataResource, sourceId: string, availability: FolioAvailability, fieldRecords: Record<string, string>): void
+  isFolioSourceArchived(resource: FolioManagedMasterDataResource, sourceId: string): boolean
   createRecord<K extends MasterDataResourceName>(
     resource: K,
     payload: CreateRecordInputMap[K],

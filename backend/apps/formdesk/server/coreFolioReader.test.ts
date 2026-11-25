@@ -597,4 +597,229 @@ describe('FormDesk Core PG reader & authorization', () => {
       signatureLayers: { pickup: [], delivery: [] },
     }).expect(403)
   })
+
+  it('aligns serviceCompanies visibility across bootstrap, resolve/capture/export, signing presets, and admin settings after Folio UUID migration', async () => {
+    const adminUser = repository.getUserByUsername(adminUsername)!
+    const giverny = repository.listRecords('serviceCompanies').find((c) => c.id === 'service-giverny')!
+    const hengwei =
+      repository.listRecords('serviceCompanies').find((c) => c.name === '恒伟实创（上海）食品科技有限公司') ??
+      repository.createRecord('serviceCompanies', {
+        name: '恒伟实创（上海）食品科技有限公司',
+        shortName: '恒伟实创',
+      })
+    const guanghui =
+      repository.listRecords('serviceCompanies').find((c) => c.name === '广荟（广州）食品有限公司') ??
+      repository.createRecord('serviceCompanies', {
+        name: '广荟（广州）食品有限公司',
+        shortName: '广荟',
+      })
+
+    // Legacy customers bound to legacy service company IDs (mirroring production)
+    const ensureCustomer = (name: string, shortName: string, serviceCompanyId: string) => {
+      const existing = repository.listRecords('customers').find((c) => c.name === name)
+      if (existing) {
+        return repository.updateCustomerSettings(existing.id, {
+          pickupServiceCompanyId: serviceCompanyId,
+          deliveryServiceCompanyId: serviceCompanyId,
+        })
+      }
+      return repository.createRecord('customers', {
+        name,
+        shortName,
+        pickupServiceCompanyId: serviceCompanyId,
+        deliveryServiceCompanyId: serviceCompanyId,
+      })
+    }
+    const tastient = ensureCustomer('塔斯汀餐饮管理有限公司', '塔斯汀', giverny.id)
+    const jiagui = ensureCustomer('上海佳规供应链管理有限公司', '佳规', hengwei.id)
+    const otherCustomer = ensureCustomer('上海国际主题乐园有限公司', '迪士尼', '')
+
+    // Bind legacy records to Folio UUIDs (status = active)
+    const bindActive = (
+      resource: 'customers' | 'serviceCompanies',
+      sourceId: string,
+      folioRecordId: string,
+      name: string,
+      shortName: string,
+    ) => {
+      repository.provisionExistingFolioRecord(
+        resource,
+        sourceId,
+        folioRecordId,
+        { name, shortName },
+        { name, shortName },
+        { name: folioRecordId, shortName: folioRecordId },
+        adminUser,
+      )
+      repository.activateFolioRecord(resource, sourceId, adminUser, { name, shortName })
+    }
+
+    bindActive('serviceCompanies', giverny.id, 'fe-giverny', giverny.name, giverny.shortName)
+    bindActive('serviceCompanies', hengwei.id, 'fe-hengwei', hengwei.name, hengwei.shortName)
+    bindActive('serviceCompanies', guanghui.id, 'fe-guanghui', guanghui.name, guanghui.shortName)
+    bindActive('customers', tastient.id, 'fe-tastient', tastient.name, tastient.shortName)
+    bindActive('customers', jiagui.id, 'fe-jiagui', jiagui.name, jiagui.shortName)
+    bindActive('customers', otherCustomer.id, 'fe-other', otherCustomer.name, otherCustomer.shortName)
+
+    const jessie = repository.createUser({ username: 'jessie-sc', name: 'Jessie', role: 'user', customerIds: [] })
+    const lizizhao = repository.createUser({ username: 'lizizhao-sc', name: 'Lizizhao', role: 'user', customerIds: [] })
+    const johnson = repository.createUser({ username: 'johnson-sc', name: 'Johnson', role: 'user', customerIds: [] })
+
+    // Stamps keyed by migrated Folio UUIDs
+    repository.createSigningPreset({
+      kind: 'stamp',
+      name: '吉维尼业务章',
+      imageData: 'data:image/png;base64,iVBORw0KGgo=',
+      serviceCompanyId: 'fe-giverny',
+      documentSides: ['pickup', 'delivery'],
+      isDefault: false,
+    })
+    repository.createSigningPreset({
+      kind: 'stamp',
+      name: '恒伟实创章',
+      imageData: 'data:image/png;base64,iVBORw0KGgo=',
+      serviceCompanyId: 'fe-hengwei',
+      documentSides: ['pickup', 'delivery'],
+      isDefault: false,
+    })
+
+    const coreRecords = [
+      { id: 'fe-giverny', kind: 'entities', code: 'FE-000001', version: 1, availability: 'available', fields: { 全名: giverny.name, 简称: '吉维尼', 主体用途: ['我方主体'], 资料状态: '正常' } },
+      { id: 'fe-hengwei', kind: 'entities', code: 'FE-000002', version: 1, availability: 'available', fields: { 全名: hengwei.name, 简称: '恒伟实创', 主体用途: ['我方主体'], 资料状态: '正常' } },
+      { id: 'fe-guanghui', kind: 'entities', code: 'FE-000003', version: 1, availability: 'available', fields: { 全名: guanghui.name, 简称: '广荟', 主体用途: ['我方主体'], 资料状态: '正常' } },
+      { id: 'fe-tastient', kind: 'entities', code: 'FE-000010', version: 1, availability: 'available', fields: { 全名: tastient.name, 简称: '塔斯汀', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '正常' } },
+      { id: 'fe-jiagui', kind: 'entities', code: 'FE-000011', version: 1, availability: 'available', fields: { 全名: jiagui.name, 简称: '佳规', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '正常' } },
+      { id: 'fe-other', kind: 'entities', code: 'FE-000012', version: 1, availability: 'available', fields: { 全名: otherCustomer.name, 简称: '迪士尼', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '正常' } },
+      { id: 'fp-item', kind: 'products', code: 'FP-000001', version: 1, availability: 'available', fields: { 产品全名: '测试产品', 产品名称: '测试产品', 规格名称: '10 kg/箱', 资料状态: '正常' } },
+    ]
+    const corePool: CoreQueryable = {
+      query: (async (sql: string) => {
+        if (sql.includes('from folio.contracts')) return { rows: [] }
+        return { rows: coreRecords }
+      }) as CoreQueryable['query'],
+    }
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 sc-visibility'))
+    const app = await createTestApp(repository, { corePool, renderPdf })
+
+    const adminAgent = request.agent(app)
+    await adminAgent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+
+    // Assign customers using migrated Folio UUIDs (no legacy customer IDs in user_customer_permissions)
+    await adminAgent.put('/api/customer-assignments/fe-tastient').send({ userIds: [jessie.id] }).expect(200)
+    await adminAgent.put('/api/customer-assignments/fe-jiagui').send({ userIds: [jessie.id, lizizhao.id] }).expect(200)
+    await adminAgent.put('/api/customer-assignments/fe-other').send({ userIds: [johnson.id] }).expect(200)
+
+    // Explicitly configure 恒伟实创 on Folio UUID for jessie + lizizhao (leave 吉维尼 & 广荟 unconfigured)
+    const putVis = await adminAgent
+      .put('/api/master-data-visibility/serviceCompanies/fe-hengwei')
+      .send({ userIds: [jessie.id, lizizhao.id] })
+      .expect(200)
+    expect(putVis.body.assignments['fe-hengwei'].sort()).toEqual([jessie.id, lizizhao.id].sort())
+    expect(putVis.body.assignments['fe-giverny']).toContain(jessie.id)
+    expect(putVis.body.assignments['fe-giverny']).not.toContain(lizizhao.id)
+    expect(putVis.body.assignments['fe-giverny']).not.toContain(johnson.id)
+    expect(putVis.body.assignments['fe-guanghui']).toEqual(expect.arrayContaining([jessie.id, lizizhao.id, johnson.id]))
+
+    // GET /api/master-data-visibility/serviceCompanies returns the same Folio UUID assignments
+    const getVis = await adminAgent.get('/api/master-data-visibility/serviceCompanies').expect(200)
+    expect(getVis.body.assignments['fe-hengwei'].sort()).toEqual([jessie.id, lizizhao.id].sort())
+    expect(getVis.body.assignments['fe-giverny']).toContain(jessie.id)
+    expect(getVis.body.assignments['fe-giverny']).not.toContain(lizizhao.id)
+    expect(getVis.body.assignments['fe-giverny']).not.toContain(johnson.id)
+
+    // 1. Jessie: sees 吉维尼, 恒伟实创, 广荟 + both stamps; snapshot/resolve/export all succeed for 吉维尼 & 恒伟实创
+    const jessieAgent = request.agent(app)
+    await jessieAgent.post('/api/auth/login').send({ username: jessie.username, password: initialPasswordFor(jessie.username) }).expect(200)
+    const jessieBoot = await jessieAgent.get('/api/bootstrap').expect(200)
+    expect(jessieBoot.body.masterData.serviceCompanies.map((c: { id: string }) => c.id).sort()).toEqual([
+      'fe-giverny',
+      'fe-guanghui',
+      'fe-hengwei',
+    ])
+    expect(jessieBoot.body.signingPresets.map((p: { name: string }) => p.name)).toEqual(
+      expect.arrayContaining(['吉维尼业务章', '恒伟实创章']),
+    )
+
+    for (const [label, scId, custId] of [
+      ['giverny', 'fe-giverny', 'fe-tastient'],
+      ['hengwei', 'fe-hengwei', 'fe-jiagui'],
+    ] as const) {
+      const draft = buildExportDraft({
+        customerId: custId,
+        serviceCompanyId: scId,
+        pickupServiceCompanyId: scId,
+        deliveryServiceCompanyId: scId,
+        productId: 'fp-item',
+      })
+      await jessieAgent.post('/api/folio-document-snapshots').send({
+        draft,
+        sources: [{ sourceTable: 'service_companies', sourceRecordId: scId }],
+      }).expect(200)
+      await jessieAgent.post('/api/document/resolve').send({ draft }).expect(200)
+      const batchId = `jessie-${label}-batch-001`
+      await jessieAgent.post('/api/document-export/pdf/pickup').send({
+        exportId: batchId,
+        draft,
+        signatureLayers: { pickup: [], delivery: [] },
+      }).expect(200)
+      await jessieAgent.post('/api/document-export/pdf/delivery').send({
+        exportId: batchId,
+        draft,
+        signatureLayers: { pickup: [], delivery: [] },
+      }).expect(200)
+    }
+
+    // 2. Lizizhao: sees 恒伟实创 & 广荟, NOT 吉维尼 (and not 吉维尼业务章); 吉维尼 resolve/export -> 403
+    const lizizhaoAgent = request.agent(app)
+    await lizizhaoAgent.post('/api/auth/login').send({ username: lizizhao.username, password: initialPasswordFor(lizizhao.username) }).expect(200)
+    const lizizhaoBoot = await lizizhaoAgent.get('/api/bootstrap').expect(200)
+    expect(lizizhaoBoot.body.masterData.serviceCompanies.map((c: { id: string }) => c.id).sort()).toEqual([
+      'fe-guanghui',
+      'fe-hengwei',
+    ])
+    expect(lizizhaoBoot.body.signingPresets.map((p: { name: string }) => p.name)).not.toContain('吉维尼业务章')
+    await lizizhaoAgent.post('/api/document/resolve').send({
+      draft: buildExportDraft({
+        customerId: 'fe-jiagui',
+        serviceCompanyId: 'fe-giverny',
+        pickupServiceCompanyId: 'fe-giverny',
+        deliveryServiceCompanyId: 'fe-giverny',
+        productId: 'fp-item',
+      }),
+    }).expect(403)
+
+    // 3. Johnson: cannot see or use 恒伟实创 until admin grants it, and clearing to [] blocks everyone except admin
+    const johnsonAgent = request.agent(app)
+    await johnsonAgent.post('/api/auth/login').send({ username: johnson.username, password: initialPasswordFor(johnson.username) }).expect(200)
+    const johnsonBootBefore = await johnsonAgent.get('/api/bootstrap').expect(200)
+    expect(johnsonBootBefore.body.masterData.serviceCompanies.map((c: { id: string }) => c.id)).toEqual(['fe-guanghui'])
+    await johnsonAgent.post('/api/document/resolve').send({
+      draft: buildExportDraft({
+        customerId: 'fe-other',
+        serviceCompanyId: 'fe-hengwei',
+        pickupServiceCompanyId: 'fe-hengwei',
+        deliveryServiceCompanyId: 'fe-hengwei',
+        productId: 'fp-item',
+      }),
+    }).expect(403)
+
+    // Admin clears 恒伟实创 visibility to [] (explicitly hidden from all ordinary users)
+    await adminAgent.put('/api/master-data-visibility/serviceCompanies/fe-hengwei').send({ userIds: [] }).expect(200)
+    const jessieBootAfterClear = await jessieAgent.get('/api/bootstrap').expect(200)
+    expect(jessieBootAfterClear.body.masterData.serviceCompanies.map((c: { id: string }) => c.id)).not.toContain('fe-hengwei')
+    await jessieAgent.post('/api/document/resolve').send({
+      draft: buildExportDraft({
+        customerId: 'fe-jiagui',
+        serviceCompanyId: 'fe-hengwei',
+        pickupServiceCompanyId: 'fe-hengwei',
+        deliveryServiceCompanyId: 'fe-hengwei',
+        productId: 'fp-item',
+      }),
+    }).expect(403)
+
+    // 4. Explicit local archival via folio_source_availability is still respected
+    repository.setFolioAvailability('serviceCompanies', guanghui.id, 'archived', { name: guanghui.name, shortName: guanghui.shortName })
+    const jessieBootAfterArchive = await jessieAgent.get('/api/bootstrap').expect(200)
+    expect(jessieBootAfterArchive.body.masterData.serviceCompanies.map((c: { id: string }) => c.id)).not.toContain('fe-guanghui')
+  })
 })

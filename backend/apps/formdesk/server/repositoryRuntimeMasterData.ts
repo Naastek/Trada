@@ -528,6 +528,14 @@ setFolioAvailability(this: FormDeskRuntimeRepository,
     this.bumpDataVersion()
   }
 
+  isFolioSourceArchived(this: FormDeskRuntimeRepository, resource: FolioManagedMasterDataResource, sourceId: string): boolean {
+    return Boolean(this.db.prepare(
+      `select 1
+       from folio_source_availability
+       where resource_type = ? and source_id = ? and availability = 'archived'`,
+    ).get(resource, sourceId))
+  }
+
 listServiceCompanies(this: FormDeskRuntimeRepository): ServiceCompanyRecord[] {
     return this.db
       .prepare('select id, name, short_name as shortName from service_companies order by name asc')

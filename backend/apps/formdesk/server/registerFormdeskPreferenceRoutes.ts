@@ -7,6 +7,7 @@ WarehouseSettingsInput
 } from '../shared/types.js'
 import {
 applyCoreMasterDataOverlay,
+buildCoreMasterDataVisibility,
 type FolioConsumerCatalog
 } from './coreFolioReader.js'
 import { completeUserMasterDataPreferenceOptions,extractResource,favoriteValue,isPlainObject,masterDataPermissionKeys,masterDataPreferenceKeysValue,masterDataPreferenceKeyValue,masterDataPreferenceVisibleValue,preferenceAuditActor,repositoryUserForRequest,requireMasterDataPreferenceAccess,requirePermissions,requirePreferenceAdministrator,userIdsValue,visibilityResourceValue,type AuthenticatedRequest } from './formdeskFields.js'
@@ -283,14 +284,21 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
   })
 
   app.get('/api/master-data-visibility/:resource', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
     const resource = visibilityResourceValue(request.params.resource)
     requirePermissions(
       repository,
-      request as AuthenticatedRequest,
+      authRequest,
       [masterDataPermissionKeys[resource].page, 'formdesk.customerAssignments.manage'],
       { mutable: true },
     )
-    response.json(repository.listMasterDataVisibility(resource, await listAssignableUsers?.()))
+    const eligibleAccounts = await listAssignableUsers?.()
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    response.json(
+      catalog
+        ? buildCoreMasterDataVisibility(repository, resource, catalog, eligibleAccounts)
+        : repository.listMasterDataVisibility(resource, eligibleAccounts),
+    )
   })
 
   app.put('/api/master-data-visibility/:resource/:recordId', async (request, response) => {
@@ -304,7 +312,11 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
     )
     const payload = isPlainObject(request.body) ? request.body : {}
     const eligibleAccounts = await listAssignableUsers?.()
-    response.json(repository.setMasterDataVisibleUsers(
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    const extraRecordIds = catalog
+      ? applyCoreMasterDataOverlay(catalog, [], repository.listMasterData(), { repository })[resource].map((r) => r.id)
+      : undefined
+    const updated = repository.setMasterDataVisibleUsers(
       resource,
       request.params.recordId,
       userIdsValue(payload.userIds),
@@ -314,7 +326,13 @@ export function registerFormdeskPreferenceRoutes(app: express.Express, ctx: {
         actorDisplayName: authRequest.permissionDebug?.actor.displayName ?? actor.name,
       },
       eligibleAccounts,
-    ))
+      extraRecordIds,
+    )
+    response.json(
+      catalog
+        ? buildCoreMasterDataVisibility(repository, resource, catalog, eligibleAccounts)
+        : updated,
+    )
   })
 
 }

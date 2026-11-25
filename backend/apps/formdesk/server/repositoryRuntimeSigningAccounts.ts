@@ -15,7 +15,11 @@ normalizeSigningServiceCompanyId(this: FormDeskRuntimeRepository, value: string 
       return ''
     }
 
-    const existing = this.db.prepare('select id from service_companies where id = ?').get(serviceCompanyId)
+    const existing =
+      this.db.prepare('select id from service_companies where id = ?').get(serviceCompanyId) ||
+      this.db
+        .prepare("select folio_record_id from folio_source_bindings where resource_type = 'serviceCompanies' and folio_record_id = ?")
+        .get(serviceCompanyId)
 
     if (!existing) {
       throw new HttpError(400, '关联抬头不存在')

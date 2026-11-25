@@ -1,10 +1,13 @@
 import type pg from 'pg'
 import type {
+  AssignableUserAccount,
   BootstrapPayload,
   ContractRecord,
   CustomerRecord,
   FolioManagedMasterDataResource,
   MasterDataSet,
+  MasterDataVisibilityPayload,
+  MasterDataVisibilityResource,
   ProductRecord,
   ServiceCompanyRecord,
   UpstreamCompanyRecord,
@@ -527,10 +530,28 @@ export function applyCoreMasterDataOverlay(
 
   // 2. Service companies: purely active Folio own entities keyed by Folio UUID, honoring visibility configs
   const hasCoreServiceCompanies = catalog.records.some(isServiceCompanyEntity)
-  const localServiceIds = new Set(local.serviceCompanies.map((c) => c.id))
-  const serviceVisibility = isRestrictedUser && repository
-    ? repository.listMasterDataVisibility('serviceCompanies').assignments
-    : null
+  const linkedCoreServiceCompanyIds = new Set<string>()
+  const allowedCoreServiceCompanyIds = new Set<string>()
+  if (isRestrictedUser && user && hasCoreServiceCompanies) {
+    const rawUserCustomerIds = new Set(user.customerIds ?? [])
+    const allLocalCustomers = repository ? repository.listMasterData().customers : local.customers
+    for (const customer of allLocalCustomers) {
+      const linkedRawIds = [customer.pickupServiceCompanyId, customer.deliveryServiceCompanyId].filter(
+        (id): id is string => Boolean(id),
+      )
+      if (linkedRawIds.length === 0) continue
+      const canonicalCustomerId = resolveFolioId(mappingLookup, repository, 'customers', customer.id)
+      const customerRec = byId.get(canonicalCustomerId)
+      const customerAllowed = customerRec?.kind === 'groups'
+        ? allowedGroupIds.has(customerRec.id) || rawUserCustomerIds.has(customer.id)
+        : Boolean(allowedCustomerIds?.has(canonicalCustomerId)) || rawUserCustomerIds.has(customer.id)
+      for (const rawServiceId of linkedRawIds) {
+        const canonicalServiceId = resolveFolioId(mappingLookup, repository, 'serviceCompanies', rawServiceId)
+        linkedCoreServiceCompanyIds.add(canonicalServiceId)
+        if (customerAllowed) allowedCoreServiceCompanyIds.add(canonicalServiceId)
+      }
+    }
+  }
   const serviceCompanies: ServiceCompanyRecord[] = []
   if (hasCoreServiceCompanies) {
     for (const rec of catalog.records) {
@@ -538,15 +559,23 @@ export function applyCoreMasterDataOverlay(
       const name = str(rec.fields['全名'])
       if (!name) continue
       const legacyIds = folioToLegacyIds.get(`service_companies:${rec.id}`) ?? []
-      // Respect local folio_source_availability archival when a legacy binding exists and was archived locally
-      if (legacyIds.length > 0 && !legacyIds.some((id) => localServiceIds.has(id)) && repository?.getFolioBindingMetadata('serviceCompanies', legacyIds[0]!)?.status === 'active') {
-        if (repository.getFolioSourceRecord('serviceCompanies', legacyIds[0]!)) continue
-      }
-      if (serviceVisibility && user) {
-        const configuredKeys = [rec.id, ...legacyIds].filter((id) => Object.hasOwn(serviceVisibility, id) && serviceVisibility[id].length > 0)
-        if (configuredKeys.length > 0) {
-          const permitted = configuredKeys.some((id) => serviceVisibility[id].includes(user.id))
-          if (!permitted) continue
+      // Respect explicit local folio_source_availability archival without confusing permission filtering for archival
+      const boundSourceId = repository?.findFolioBindingSource?.('serviceCompanies', rec.id)
+      const isLocallyArchived = [...new Set([rec.id, ...legacyIds, ...(boundSourceId ? [boundSourceId] : [])])].some(
+        (id) => repository?.isFolioSourceArchived?.('serviceCompanies', id) === true,
+      )
+      if (isLocallyArchived) continue
+      if (isRestrictedUser && user) {
+        const explicitUsers =
+          repository?.getConfiguredMasterDataVisibility?.('serviceCompanies', rec.id) ??
+          legacyIds
+            .map((id) => repository?.getConfiguredMasterDataVisibility?.('serviceCompanies', id))
+            .find((configured): configured is string[] => configured !== null && configured !== undefined) ??
+          null
+        if (explicitUsers !== null) {
+          if (!explicitUsers.includes(user.id)) continue
+        } else if (linkedCoreServiceCompanyIds.has(rec.id) && !allowedCoreServiceCompanyIds.has(rec.id)) {
+          continue
         }
       }
       serviceCompanies.push({ id: rec.id, name, shortName: str(rec.fields['简称']) || name })
@@ -810,4 +839,32 @@ export function buildFolioCatalogForUser(
         return !records.some((record) => record.id === sourceId && record.kind === expectedKind)
       }),
   }
+}
+
+export function buildCoreMasterDataVisibility(
+  repository: Repository,
+  resource: MasterDataVisibilityResource,
+  catalog: FolioConsumerCatalog,
+  eligibleAccounts?: AssignableUserAccount[],
+): MasterDataVisibilityPayload {
+  const users = repository.listAssignableUsers(eligibleAccounts)
+  const localAll = repository.listMasterData()
+  const allRecords = applyCoreMasterDataOverlay(catalog, [], localAll, { repository })[resource]
+  const visibleIdsByUser = new Map<string, Set<string>>()
+
+  for (const user of users) {
+    const fullUser = repository.getUserById(user.id)
+    if (!fullUser) continue
+    const visible = applyCoreMasterDataOverlay(catalog, [], localAll, { repository, user: fullUser })[resource]
+    visibleIdsByUser.set(user.id, new Set(visible.map((record) => record.id)))
+  }
+
+  const assignments = Object.fromEntries(
+    allRecords.map((record) => [
+      record.id,
+      users.flatMap((user) => (visibleIdsByUser.get(user.id)?.has(record.id) ? [user.id] : [])),
+    ]),
+  )
+
+  return { resource, users, assignments }
 }

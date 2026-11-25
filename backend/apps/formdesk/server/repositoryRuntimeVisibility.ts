@@ -6,7 +6,7 @@ import { createId,hashPassword,nowIso } from './repository.js'
 import { emptyMasterDataPreferenceHiddenKeys,masterDataPreferenceResources } from './repositoryPreferenceModel.js'
 
 import type { FormDeskRuntimeRepository } from './repositoryRuntime.js'
-import { createServiceCompanyAccess,isServiceCompanyVisibleForAccess,validateName,validateUsername } from './repositoryRuntimeHelpers.js'
+import { type ServiceCompanyAccess,isServiceCompanyVisibleForAccess,validateName,validateUsername } from './repositoryRuntimeHelpers.js'
 
 export class RepositoryRuntimeVisibility {
 listUserCustomerHeaderPreferences(this: FormDeskRuntimeRepository, userId: string): Record<string, { pickupServiceCompanyId: string; deliveryServiceCompanyId: string }> {
@@ -351,21 +351,83 @@ masterDataVisibilityRecordIds(this: FormDeskRuntimeRepository, resource: MasterD
       .all() as Array<{ id: string }>).map((row) => row.id)
   }
 
-hasConfiguredMasterDataVisibility(this: FormDeskRuntimeRepository, resource: MasterDataVisibilityResource, recordId: string): boolean {
-    return Boolean(this.db
+folioBindingAliasIds(this: FormDeskRuntimeRepository, resource: 'customers' | 'serviceCompanies' | 'products', recordId: string): string[] {
+    const rows = this.db
       .prepare(
-        `select 1
-         from master_data_visibility_configurations
-         where resource_type = ? and record_id = ?`,
+        `select source_id as sourceId, folio_record_id as folioRecordId
+         from folio_source_bindings
+         where resource_type = ? and (source_id = ? or folio_record_id = ?)`,
       )
-      .get(resource, recordId))
+      .all(resource, recordId, recordId) as Array<{ sourceId: string; folioRecordId: string }>
+    const aliases = new Set<string>()
+    for (const row of rows) {
+      if (row.sourceId && row.sourceId !== recordId) aliases.add(row.sourceId)
+      if (row.folioRecordId && row.folioRecordId !== recordId) aliases.add(row.folioRecordId)
+    }
+    return [...aliases]
   }
 
-hasExplicitMasterDataAccess(this: FormDeskRuntimeRepository,
-    resource: MasterDataVisibilityResource,
-    recordId: string,
-    userId: string,
-  ): boolean {
+expandServiceCompanyAccessWithBindings(this: FormDeskRuntimeRepository,
+    customers: CustomerRecord[],
+    allowedCustomerIds: Set<string>,
+  ): ServiceCompanyAccess {
+    const bindingRows = this.db
+      .prepare(
+        `select resource_type as resource, source_id as sourceId, folio_record_id as folioRecordId
+         from folio_source_bindings
+         where resource_type in ('customers', 'serviceCompanies')`,
+      )
+      .all() as Array<{ resource: 'customers' | 'serviceCompanies'; sourceId: string; folioRecordId: string }>
+
+    const customerAliases = new Map<string, Set<string>>()
+    const serviceAliases = new Map<string, Set<string>>()
+    const linkAlias = (map: Map<string, Set<string>>, left: string, right: string) => {
+      if (!left || !right) return
+      let leftSet = map.get(left)
+      if (!leftSet) { leftSet = new Set([left]); map.set(left, leftSet) }
+      leftSet.add(right)
+      let rightSet = map.get(right)
+      if (!rightSet) { rightSet = new Set([right]); map.set(right, rightSet) }
+      rightSet.add(left)
+    }
+
+    for (const row of bindingRows) {
+      linkAlias(row.resource === 'customers' ? customerAliases : serviceAliases, row.sourceId, row.folioRecordId)
+    }
+
+    const expandedAllowedCustomerIds = new Set<string>(allowedCustomerIds)
+    for (const customerId of allowedCustomerIds) {
+      for (const alias of customerAliases.get(customerId) ?? []) {
+        expandedAllowedCustomerIds.add(alias)
+      }
+    }
+
+    const linkedServiceCompanyIds = new Set<string>()
+    const allowedServiceCompanyIds = new Set<string>()
+    const addServiceId = (serviceCompanyId: string, target: Set<string>) => {
+      if (!serviceCompanyId) return
+      target.add(serviceCompanyId)
+      for (const alias of serviceAliases.get(serviceCompanyId) ?? []) {
+        target.add(alias)
+      }
+    }
+
+    for (const customer of customers) {
+      const customerAllowed = expandedAllowedCustomerIds.has(customer.id)
+      if (customer.pickupServiceCompanyId) {
+        addServiceId(customer.pickupServiceCompanyId, linkedServiceCompanyIds)
+        if (customerAllowed) addServiceId(customer.pickupServiceCompanyId, allowedServiceCompanyIds)
+      }
+      if (customer.deliveryServiceCompanyId) {
+        addServiceId(customer.deliveryServiceCompanyId, linkedServiceCompanyIds)
+        if (customerAllowed) addServiceId(customer.deliveryServiceCompanyId, allowedServiceCompanyIds)
+      }
+    }
+
+    return { linkedServiceCompanyIds, allowedServiceCompanyIds }
+  }
+
+readConfiguredMasterDataVisibilityRow(this: FormDeskRuntimeRepository, resource: MasterDataVisibilityResource, recordId: string): string[] | null {
     const row = this.db
       .prepare(
         `select user_ids as userIds
@@ -373,13 +435,36 @@ hasExplicitMasterDataAccess(this: FormDeskRuntimeRepository,
          where resource_type = ? and record_id = ?`,
       )
       .get(resource, recordId) as { userIds: string } | undefined
-    if (!row) return false
+    if (!row) return null
     try {
       const parsed = JSON.parse(row.userIds) as unknown
-      return Array.isArray(parsed) && parsed.includes(userId)
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
     } catch {
-      return false
+      return []
     }
+  }
+
+getConfiguredMasterDataVisibility(this: FormDeskRuntimeRepository, resource: MasterDataVisibilityResource, recordId: string): string[] | null {
+    const direct = this.readConfiguredMasterDataVisibilityRow(resource, recordId)
+    if (direct !== null) return direct
+    for (const aliasId of this.folioBindingAliasIds(resource, recordId)) {
+      const aliased = this.readConfiguredMasterDataVisibilityRow(resource, aliasId)
+      if (aliased !== null) return aliased
+    }
+    return null
+  }
+
+hasConfiguredMasterDataVisibility(this: FormDeskRuntimeRepository, resource: MasterDataVisibilityResource, recordId: string): boolean {
+    return this.getConfiguredMasterDataVisibility(resource, recordId) !== null
+  }
+
+hasExplicitMasterDataAccess(this: FormDeskRuntimeRepository,
+    resource: MasterDataVisibilityResource,
+    recordId: string,
+    userId: string,
+  ): boolean {
+    const configured = this.getConfiguredMasterDataVisibility(resource, recordId)
+    return configured !== null && configured.includes(userId)
   }
 
 legacyMasterDataAccess(this: FormDeskRuntimeRepository,
@@ -391,7 +476,7 @@ legacyMasterDataAccess(this: FormDeskRuntimeRepository,
       return true
     }
 
-    const access = createServiceCompanyAccess(this.listCustomers(), new Set(user.customerIds ?? []))
+    const access = this.expandServiceCompanyAccessWithBindings(this.listCustomers(), new Set(user.customerIds ?? []))
     return isServiceCompanyVisibleForAccess(recordId, access)
   }
 
@@ -411,17 +496,23 @@ canUserSeeMasterDataRecord(this: FormDeskRuntimeRepository,
       return true
     }
 
-    return this.hasConfiguredMasterDataVisibility(resource, recordId)
-      ? this.hasExplicitMasterDataAccess(resource, recordId, user.id)
+    const configured = this.getConfiguredMasterDataVisibility(resource, recordId)
+    return configured !== null
+      ? configured.includes(user.id)
       : this.legacyMasterDataAccess(resource, recordId, user)
   }
 
 listMasterDataVisibility(this: FormDeskRuntimeRepository,
     resource: MasterDataVisibilityResource,
     eligibleAccounts?: AssignableUserAccount[],
+    extraRecordIds?: string[],
   ): MasterDataVisibilityPayload {
     const users = this.listAssignableUsers(eligibleAccounts)
-    const assignments = Object.fromEntries(this.masterDataVisibilityRecordIds(resource).map((recordId) => {
+    const allRecordIds = [...new Set([
+      ...this.masterDataVisibilityRecordIds(resource),
+      ...(extraRecordIds ?? []),
+    ])]
+    const assignments = Object.fromEntries(allRecordIds.map((recordId) => {
       const userIds = users.flatMap((user) => {
         const fullUser = this.getUserById(user.id)
         return fullUser && this.canUserSeeMasterDataRecord(resource, recordId, fullUser) ? [user.id] : []
@@ -438,8 +529,11 @@ setMasterDataVisibleUsers(this: FormDeskRuntimeRepository,
     userIds: string[],
     actor: PermissionAuditActor,
     eligibleAccounts?: AssignableUserAccount[],
+    extraRecordIds?: string[],
   ): MasterDataVisibilityPayload {
-    const existingRecord = this.db.prepare(`select id from ${this.masterDataVisibilityTable(resource)} where id = ?`).get(recordId)
+    const existingRecord =
+      this.db.prepare(`select id from ${this.masterDataVisibilityTable(resource)} where id = ?`).get(recordId) ||
+      extraRecordIds?.includes(recordId)
     if (!existingRecord) {
       throw new HttpError(404, resource === 'serviceCompanies' ? '主体不存在' : '产品不存在')
     }
@@ -455,7 +549,7 @@ setMasterDataVisibleUsers(this: FormDeskRuntimeRepository,
 
     this.db.exec('begin immediate')
     try {
-      const oldUserIds = [...(this.listMasterDataVisibility(resource, eligibleAccounts).assignments[recordId] ?? [])].sort()
+      const oldUserIds = [...(this.listMasterDataVisibility(resource, eligibleAccounts, extraRecordIds).assignments[recordId] ?? [])].sort()
       this.db.prepare(
         `insert into master_data_visibility_configurations(resource_type, record_id, user_ids)
          values(?, ?, ?)
@@ -484,7 +578,7 @@ setMasterDataVisibleUsers(this: FormDeskRuntimeRepository,
     }
 
     this.bumpDataVersion()
-    return this.listMasterDataVisibility(resource, eligibleAccounts)
+    return this.listMasterDataVisibility(resource, eligibleAccounts, extraRecordIds)
   }
 
 setUserFavoriteProduct(this: FormDeskRuntimeRepository, userId: string, productId: string, favorite: boolean, allowExternalProductId = false): string[] {
