@@ -136,8 +136,11 @@ function sourcePlan(nginxSite, runtimeRoot, candidateRoot, stateFile, expectedCo
   const dependencyContext = loadReleaseDependencyContext(baseline,candidate,manifest,{baselineRoots,candidateRoot,baselineSources:overlay?.dependencySources})
   const verifiedNginxAdditions = Boolean(nginxSite && baseline.nginxHash !== candidate.nginxHash)
   if (verifiedNginxAdditions) {
-    verifyManagedNginxRelease(execFileSync('sudo', ['cat', '--', nginxSite]),
-      readFileSync(path.join(candidateRoot, 'docs/ops/nginx-trada-dual-app.conf')), baseline.nginxHash, candidate.nginxHash)
+    const liveNginx = execFileSync('sudo', ['cat', '--', nginxSite])
+    const candidateNginx = readFileSync(path.join(candidateRoot, 'docs/ops/nginx-trada-dual-app.conf'))
+    if (!liveNginx.equals(candidateNginx) || `sha256:${sha256(candidateNginx)}` !== candidate.nginxHash) {
+      verifyManagedNginxRelease(liveNginx, candidateNginx, baseline.nginxHash, candidate.nginxHash)
+    }
   }
   const plan = planAppRelease(baseline, candidate, manifest, {dependencyContext, verifiedNginxAdditions,
     relocatedMigrationPaths:relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, candidate, manifest)})
