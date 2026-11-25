@@ -97,12 +97,11 @@
     gap: 12px;
     min-width: 0;
     min-height: 64px;
-    padding: 10px 12px;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 12px 10px;
     border-bottom: 1px solid var(--color-border-panel);
-    background: color-mix(in srgb, var(--color-surface) 96%, transparent);
+    background: var(--color-surface);
     color: var(--color-text);
     box-shadow: var(--shadow-panel);
-    backdrop-filter: blur(12px);
   }
 
   .mobile-header__brand {
